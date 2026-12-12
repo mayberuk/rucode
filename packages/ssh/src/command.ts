@@ -133,6 +133,39 @@ export function baseSshArgs(
   ];
 }
 
+export function ownForwardBindFailure(
+  stderrLines: ReadonlyArray<string>,
+  ownLocalPorts: ReadonlyArray<number>,
+): string | null {
+  let unrecognisedLine: string | undefined;
+
+  for (const stderrLine of stderrLines) {
+    const line = stderrLine.trim();
+    if (!/bind|listen|socket|forward|fwd|getaddrinfo/iu.test(line)) {
+      continue;
+    }
+
+    const portText =
+      /^(?:bind|socket) \[[^\]]*\]:(\d+): /u.exec(line)?.[1] ??
+      /^channel_setup_fwd_listener_tcpip: cannot listen to port: (\d+)\s*$/u.exec(line)?.[1];
+    if (portText !== undefined) {
+      const port = Number.parseInt(portText, 10);
+      if (ownLocalPorts.includes(port)) {
+        return `RuCode's own forward on 127.0.0.1:${port} failed to bind`;
+      }
+      continue;
+    }
+
+    if (!/^cannot (?:bind to|listen on) path /u.test(line)) {
+      unrecognisedLine ??= line;
+    }
+  }
+
+  return unrecognisedLine === undefined
+    ? null
+    : `unrecognised forward diagnostic: ${unrecognisedLine.slice(0, 200)}`;
+}
+
 // `-F none` keeps the user's configured forwards out of T3's requests, and ProxyCommand=false
 // fails closed instead of dialing the host directly once the master is gone.
 export function controlMasterArgs(controlPath: string): string[] {
