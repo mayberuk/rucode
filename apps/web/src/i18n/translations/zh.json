@@ -5526,7 +5526,7 @@
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
   "cae675e4fe1f0bae": [["duration"], " 后重置"],
   "57b9b005b24f55c5": "纯文本",
-  "d09775b3946ffc98": "Assembly",
+  "d09775b3946ffc98": "汇编",
   "2e90146a23faa738": "想问什么都可以。@ 引用文件，$ 使用技能，/ 输入命令",
   "33d049d4935616a6": "上下文菜单",
   "e692e031f82cd6d3": "编辑器",
@@ -6234,7 +6234,7 @@
   "19c0dd65fb15f5dc": "正在创建",
   "50438f6f8c6a1bfd": "创建",
   "034129c5fe38c1ab": ["创建 (", ["shortcut"], ")"],
-  "b3c32a92bdd14224": [["action"], " (Enter)"],
+  "b3c32a92bdd14224": [["action"], "（Enter）"],
   "3d7f0127e2fee356": "正在保存…",
   "3de978c3bdd21ee5": "正在克隆",
   "a43f59dc4c63b58f": "开关",
@@ -6917,7 +6917,7 @@
   "b288326dbc315f0e": ["位于 ", ["labels"]],
   "e201f553d62bbf4f": ["取消置顶 ", ["name"]],
   "6f912b1f808787d4": ["置顶 ", ["name"]],
-  "6e30afb274560bad": [["action"], " (", ["shortcut"], ")"],
+  "6e30afb274560bad": [["action"], "（", ["shortcut"], "）"],
   "f1dbe77128fab63a": ["无法导入“", ["name"], "”。"],
   "4cd9e3c9e76dcc21": "无法导入操作。",
   "9251ccc5daf015ed": "此项目",
@@ -10333,15 +10333,15 @@
   "552e139c0166cffe": "用量消耗适中",
   "e9a32d3bc6c4b17d": "用量消耗偏慢",
   "96f789cf6ddec654": ["<", ["amount"]],
-  "bb445faed1fea4e5": "At API prices",
-  "6e4fb23ec00e6d0e": "This initiative",
-  "ba2cfce6a395d32a": "Other initiatives",
-  "2cccc78d64e523e8": "Everything else",
+  "bb445faed1fea4e5": "按 API 价格",
+  "6e4fb23ec00e6d0e": "此举措",
+  "ba2cfce6a395d32a": "其他举措",
+  "2cccc78d64e523e8": "其余所有内容",
   "61bff862c615b2ca": ["≈", ["percent"]],
   "6ab423696be33960": "未知环境",
-  "fc99da62bc4ebff7": ["Last reading ", ["time"]],
-  "92c87ae67a181417": "Weekly counts your whole account",
-  "e26e9369f9c0c19a": "Estimated · weekly counts your whole account",
+  "fc99da62bc4ebff7": ["上次读数 ", ["time"]],
+  "92c87ae67a181417": "每周用量按整个账户计算",
+  "e26e9369f9c0c19a": "估算 · 每周用量按整个账户计算",
   "1d75773b5a1e5557": "已隐藏的账户",
   "9f8b1dc3189467cc": [["provider"], " 用量"],
   "a4f7fe786d6bc60d": "用量不可用",
@@ -10408,7 +10408,7 @@
   "a5c773ea160bd33a": "关闭查找",
   "4a4f474fd09e90fd": ["正在移至 ", ["machine"]],
   "735861fe5a3126ac": ["已在 ", ["machine"], " 上继续"],
-  "9bfb06fb47f757bb": ["and ", ["count"], " more"],
+  "9bfb06fb47f757bb": ["还有 ", ["count"], " 项"],
   "54636ba8f7b5d514": "此会话是通过受限关联移到这里的",
   "e12d120334726a46": [
     "在你将其设为普通会话之前，它的智能体只能更改 ",
@@ -10417,8 +10417,8 @@
   ],
   "f98692d4248cd7c5": "无法将其设为普通会话",
   "7f7d9cafe0ef59ce": "设为普通会话",
-  "2a6a3888441dbe6c": ["Moved here from ", ["machine"]],
-  "d81d275f6a0d8cf8": "Moved here from another machine",
+  "2a6a3888441dbe6c": ["已从 ", ["machine"], " 移至此处"],
+  "d81d275f6a0d8cf8": "已从另一台机器移至此处",
   "25acf871e04fd9e1": ["本轮结束后将移至 ", ["machine"]],
   "baf64071cc2e04c5": "发送消息会让它留在这里。",
   "a7035bda0397843c": "无法取消移动",
@@ -10429,44 +10429,43 @@
   "be370e07948a1bd6": ["在 ", ["machine"], " 上打开"],
   "8b89c0dbe806dc05": ["无法移至 ", ["machine"]],
   "a2337d14252fa90c": [
-    "Left out ",
+    "已排除 ",
     {
       "i": 1,
       "v": "v"
     },
-    ", ",
+    "、",
     {
       "i": 2,
       "v": "v"
     },
-    ", ",
+    "、",
     {
       "i": 3,
       "v": "v"
     },
-    ", ",
+    "、",
     {
       "i": 4,
       "v": "v"
     },
-    ": each has its own Git history."
+    "：它们各自有独立的 Git 历史。"
   ],
   "4c952fd84625e62e": [
-    "Left out",
-    " ",
+    "已排除 ",
     {
       "i": 1,
       "v": "v"
     },
-    ": it has its own Git history."
+    "：它有独立的 Git 历史。"
   ],
   "e021cb66a777c78a": [
-    "Left out ",
+    "已排除 ",
     {
       "i": 1,
       "v": "v"
     },
-    ": each has its own Git history."
+    "：它们各自有独立的 Git 历史。"
   ],
   "ad21c43bec138cbf": ["无法将会话移至 ", ["machine"]],
   "eb1ec0903b8ed338": "这台机器没有已关联的机器。",
@@ -11583,7 +11582,7 @@
   "d87189f4efe88d9a": "请稍后重试。",
   "cd54512f1e4f9f95": "等待加入的机器",
   "380bd0a1271d72bf": [
-    "Reported: ",
+    "上报信息：",
     {
       "i": 1,
       "v": "v"
@@ -11593,7 +11592,7 @@
       "i": 2,
       "v": "v"
     },
-    ", RuCode ",
+    "，RuCode ",
     {
       "i": 3,
       "v": "v"
@@ -12450,7 +12449,7 @@
   "f68c98020a1dcb99": "还有更多人员未在此列出。",
   "44f66a3d0b227aa6": "已分配",
   "d46e74ed554cd822": "编辑仓库",
-  "6eb0b319e7038701": "owner/name",
+  "6eb0b319e7038701": "所有者/名称",
   "483ba9a20f8226cc": "无法加载此 issue",
   "49e9fd60a80f16b4": ["issue 状态，", ["state"]],
   "9f25feb90583ab95": "重新打开",
@@ -16435,7 +16434,7 @@
   "05a88654eabf48e5": "解析错误",
   "42198a0954946492": ["部分追踪文件无法读取，诊断信息可能不完整。", ["message"]],
   "d04a21c084ed59ec": "最近的失败",
-  "c4cff8f4d61cd9fd": "Span",
+  "c4cff8f4d61cd9fd": "跨度",
   "b2174f1ce1985736": "原因",
   "3b5b767e7f5cb670": "时长",
   "f8d774cd63910456": "正在加载失败记录…",
@@ -20956,7 +20955,7 @@
       }
     ]
   ],
-  "9fdef80911241ed1": "More",
+  "9fdef80911241ed1": "更多",
   "e5477d441f3585ce": "备注",
   "aba2fe3ecdb4e1ed": [
     [
@@ -21538,16 +21537,16 @@
   "2d7f09fb99b5c4a9": "更新未生效",
   "5fd8d68dc74fdd7e": ["RuCode 仍为 ", ["current"], "。请通过更新按钮重新安装 ", ["version"], "。"],
   "9e415f0ae5ad30e1": "提供方更新已中断",
-  "bb1e647ee84ab0ba": "Reply in thread",
-  "a8a483bb21f3164d": "Write a message",
-  "ea4dc4f2da1be520": ["Message ", ["recipient"]],
-  "274f6636c1672383": "Slack didn't confirm this message",
-  "e7627b61d570abea": "Your message wasn't sent",
-  "04cb7f66ddd20654": ["Your reply to ", ["recipient"], " wasn't sent"],
-  "94ccace0425217b9": "Check the conversation before you retry.",
-  "8da2cb2319c96a81": "Discard",
+  "bb1e647ee84ab0ba": "在会话中回复",
+  "a8a483bb21f3164d": "输入消息",
+  "ea4dc4f2da1be520": ["给 ", ["recipient"], " 发消息"],
+  "274f6636c1672383": "Slack 未确认这条消息",
+  "e7627b61d570abea": "你的消息未发送",
+  "04cb7f66ddd20654": ["你对 ", ["recipient"], " 的回复未发送"],
+  "94ccace0425217b9": "重试前请先查看这段对话。",
+  "8da2cb2319c96a81": "放弃",
   "9a726dafca1759f6": "回复",
-  "3c1b66a2c683daa3": "Send",
+  "3c1b66a2c683daa3": "发送",
   "f741503d1fffa4a3": "Slack 繁忙，请稍后再试。",
   "e671b6460c95ad85": [
     "Slack 繁忙，请在 ",
@@ -21560,31 +21559,31 @@
     ],
     "后重试。"
   ],
-  "c459d6fc2ad2e068": "RuCode is signed out of Slack.",
-  "2aef2a43133aefcd": "RuCode can't find the Slack command on this machine.",
-  "7d12859f48fc3ce6": "Slack hasn't given RuCode access to post here.",
-  "1e36182231bca639": "Slack couldn't find this conversation.",
+  "c459d6fc2ad2e068": "RuCode 已退出 Slack 登录。",
+  "2aef2a43133aefcd": "RuCode 在这台机器上找不到 Slack 命令。",
+  "7d12859f48fc3ce6": "Slack 未授予 RuCode 在此发布消息的权限。",
+  "1e36182231bca639": "Slack 找不到这段对话。",
   "c0362ecef9798e0e": "目前无法连接 Slack。",
-  "589f3fa307c2946b": "This connection can only read Slack.",
+  "589f3fa307c2946b": "此连接只能读取 Slack。",
   "caee6f5ab3c36e74": "连接 Slack",
   "d9f5b161dc8967f2": "实时更新已暂停，正在重新连接…",
   "fe065981f78ff26a": "当前环境暂时无法使用 Slack。",
-  "6bc16c2986fda4d3": "Link copied",
-  "3d7bbc303ccd2dd1": "More actions",
+  "6bc16c2986fda4d3": "已复制链接",
+  "3d7bbc303ccd2dd1": "更多操作",
   "6697777f0efc4822": "标记为未读",
-  "481c4287ed5320ed": "Yesterday",
-  "5498fb071a64ab55": "New messages",
+  "481c4287ed5320ed": "昨天",
+  "5498fb071a64ab55": "新消息",
   "0475363ab0dea4b0": "新动态",
   "d3c7d3d7c457c952": "你",
   "8c49180123dd9205": "无法在此显示",
   "67266207d99f1939": "无法加载此对话",
-  "bd0f4140fd4efecc": "Slack hasn't given RuCode access to read this conversation.",
+  "bd0f4140fd4efecc": "Slack 未授予 RuCode 读取这段对话的权限。",
   "cc694b0d1e54b3ba": "暂无消息",
-  "6a4b72e925189790": "Couldn't load more replies",
-  "0f37091a9fa44d41": "Couldn't load earlier messages",
+  "6a4b72e925189790": "无法加载更多回复",
+  "0f37091a9fa44d41": "无法加载更早的消息",
   "d7c5dbadc4aeee66": "显示更多回复",
   "c690df069fc010ca": "显示更早的消息",
-  "8960aaedd2b6839a": "Couldn't load newer messages",
+  "8960aaedd2b6839a": "无法加载更新的消息",
   "f37b67633999152e": "群组消息",
   "33db9717f03232b4": "未读",
   "e777d2ead82c76d0": [
@@ -21607,11 +21606,11 @@
   "029cbb3a7e500cb9": "也显示你参与的线程中的回复",
   "8ebcb4bfde96e0b7": "Slack 选项",
   "029b9ba1bf45f29f": "Slack 设置",
-  "b72fabac88ade055": "Reactions",
-  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], ", You reacted"],
+  "b72fabac88ade055": "表情回应",
+  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], "，你已回应"],
   "5c1d678f68ebfb29": [["emoji"], " ", ["count"]],
-  "c989e630719cda73": ["Last reply ", ["time"]],
-  "e3ab2e2511c53475": "Sending",
+  "c989e630719cda73": ["最后回复 ", ["time"]],
+  "e3ab2e2511c53475": "正在发送",
   "196258d9ffd472f9": "请在服务器上安装 MCP gateway CLI，或在设置中指定启动命令。",
   "0ec41cb6f644a1f5": "请在服务器上安装 MCP gateway CLI，或指定其启动命令。",
   "030dc17ca5c39c68": ["请在服务器上运行 ", ["command"], "。"],
@@ -22524,19 +22523,19 @@
   "13bd774424c24932": "当聊天开始规划一项举措，或你手动添加举措时，卡片就会出现。",
   "c910681684cbdeeb": "此计划所在的环境未连接",
   "2b12e204890094b2": "环境重新连接后，此计划即可打开。",
-  "66338b6eee4aea65": "driver",
-  "32c29e54de5f55cb": "supervisor",
-  "029f78b017db869a": "executor",
-  "18ce4b02cbb5648f": "reviewer",
-  "d3088ffd31b6a353": "fixer",
-  "ce85e2afea716a8c": "judge",
-  "47793098f3258824": "other",
+  "66338b6eee4aea65": "驱动者",
+  "32c29e54de5f55cb": "监督者",
+  "029f78b017db869a": "执行者",
+  "18ce4b02cbb5648f": "审查者",
+  "d3088ffd31b6a353": "修复者",
+  "ce85e2afea716a8c": "裁定者",
+  "47793098f3258824": "其他",
   "27def4732b056e9f": "举措",
-  "2d17bcf110b54d3c": "Model not recorded",
+  "2d17bcf110b54d3c": "未记录模型",
   "b51c6bd6509e58cb": ["已合并 ", ["count"], " 个"],
-  "7e9597ce9230a6f0": [["count"], " in review"],
-  "756f51dcfcc78d48": [["count"], " in progress"],
-  "f74db8433b1cf6bc": [["count"], " not started"],
+  "7e9597ce9230a6f0": [["count"], " 项审查中"],
+  "756f51dcfcc78d48": [["count"], " 项进行中"],
+  "f74db8433b1cf6bc": [["count"], " 项未开始"],
   "5e9673aced6d0224": "准确值",
   "dd800c01808c482b": "估算值",
   "c81d5cbe0a0c3e00": "不完整：部分运行尚无费用",
@@ -22547,8 +22546,8 @@
   "4cb2157c0816268b": ["第 ", ["current"], "/", ["total"], " 波"],
   "9ed5417cdc5e0496": "无",
   "1054a8a8caac7e71": ["已合并 ", ["merged"], "/", ["total"]],
-  "9c67c83e6e009e33": "Agents",
-  "3bd9d52f46f07044": "Agents working right now",
+  "9c67c83e6e009e33": "智能体",
+  "3bd9d52f46f07044": "正在工作的智能体",
   "fdfb9198e4f60a48": "决策",
   "c4cf1e5273d280d4": "等待答复的决策",
   "24a5b8bf85508afc": "刚刚更新",
@@ -23418,7 +23417,7 @@
   "7aed1c4fd3da8a5f": "请先在此设备上创建 RuCode 线程，再提及此对话",
   "c942c849eb98b7cd": "Slack 导航路径",
   "af8a9f77162ad936": "选择要在此阅读的对话",
-  "7e77b59918a80fcb": "Resize list",
+  "7e77b59918a80fcb": "调整列表大小",
   "3ff606206ff9e93e": "暂无私信",
   "cb473948f027ac57": "你回复过的线程会显示在这里",
   "5edec9eda0576fd4": "暂无近期活跃的频道",
@@ -23526,11 +23525,11 @@
   "e54b3b18bc108cb7": "右侧视野外的列",
   "253b944f9d487916": [["lane"], " ", ["count"]],
   "ca2e4faaf3fa4b5e": [["value"], " / 上限 ", ["ceiling"]],
-  "2d8716a6215e31cc": "started just now",
-  "12ac1439d12ce431": ["started ", ["age"], " ago"],
-  "fd9349092b4d00e5": ["updated ", ["age"], " ago"],
+  "2d8716a6215e31cc": "刚刚开始",
+  "12ac1439d12ce431": [["age"], " 前开始"],
+  "fd9349092b4d00e5": [["age"], " 前更新"],
   "7e0180f10967162b": "更新已暂停：显示的是刚刚的看板状态",
-  "6bae7a7cc280d4fe": "Updates paused: showing the last board",
+  "6bae7a7cc280d4fe": "更新已暂停：正在显示上一次的看板",
   "69a59806ecda211e": ["更新已暂停：显示的是 ", ["age"], "前的看板状态"],
   "e7d279ea20c34fb7": "此计划已关闭。",
   "5f12fd6b095f5676": [
@@ -23601,31 +23600,29 @@
       "count",
       "plural",
       {
-        "one": [["count"], " part"],
-        "other": [["count"], " parts"]
+        "other": [["count"], " 个部分"]
       }
     ],
-    ": ",
+    "：",
     ["states"]
   ],
-  "63fcae4eeba2dd95": "Executor",
-  "638f736034fd91fa": "Reviewer",
-  "d9dafc8917212676": "Fixer",
-  "c854729e8601fdde": "Judge",
-  "4b65ba816516d780": "Driving the initiative",
-  "3f58d4094e6b5250": "Supervising the initiative",
-  "a548384d56f61512": [["role"], " on ", ["part"]],
+  "63fcae4eeba2dd95": "执行者",
+  "638f736034fd91fa": "审查者",
+  "d9dafc8917212676": "修复者",
+  "c854729e8601fdde": "裁定者",
+  "4b65ba816516d780": "正在推进举措",
+  "3f58d4094e6b5250": "正在监督举措",
+  "a548384d56f61512": [["part"], " 的", ["role"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
-  "ecabb85152ba88bb": "Nothing running now",
-  "67d2a63f7e9cb961": "Running now",
-  "68527a6ca93cab76": "Agent runs so far",
+  "ecabb85152ba88bb": "当前没有运行中的内容",
+  "67d2a63f7e9cb961": "正在运行",
+  "68527a6ca93cab76": "迄今的智能体运行",
   "eabbd4ed213a2269": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " run so far"],
-        "other": [["count"], " runs so far"]
+        "other": ["迄今 ", ["count"], " 次运行"]
       }
     ]
   ],
@@ -23634,14 +23631,13 @@
       "count",
       "plural",
       {
-        "one": [["count"], " run seen"],
-        "other": [["count"], " runs seen"]
+        "other": ["已见 ", ["count"], " 次运行"]
       }
     ]
   ],
   "0f49a20550f27076": [["role"], " ", ["count"]],
-  "d8d597409c667cfb": "Counts every executor, reviewer, fixer and judge run, plus the driver and supervisor.",
-  "5054642a1bc44f3f": "Runs from removed worktrees aren't counted.",
+  "d8d597409c667cfb": "统计每一次执行者、审查者、修复者和裁定者的运行，以及驱动者和监督者。",
+  "5054642a1bc44f3f": "已移除工作树中的运行不计入。",
   "2033f8c98ef1ed9b": ["卡片会在 ", ["count"], " 天后从「完成」列移除。"],
   "a050cafbff119261": ["已拾起 ", ["title"], "。"],
   "4c56ad3bb00b1ff7": ["「", ["title"], "」不在任何列上方。"],
@@ -23763,19 +23759,18 @@
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/小时"],
   "cc1fff136688b2d2": [
     ["needsYou"],
-    " waiting on you · ",
+    " 项等你处理 · ",
     [
       "openPairs",
       "plural",
       {
-        "one": [["openPairs"], " open pair"],
-        "other": [["openPairs"], " open pairs"]
+        "other": [["openPairs"], " 个未关闭的配对"]
       }
     ],
     " · ",
     ["running"],
-    " running · ",
+    " 个运行中 · ",
     ["queued"],
-    " queued"
+    " 个排队中"
   ]
 }

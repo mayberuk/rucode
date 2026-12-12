@@ -7008,7 +7008,7 @@
     ["remote"],
     "\" を設定しました。コードを共有するには、コミットしてプッシュしてください。"
   ],
-  "5a73088ccb8d2596": ["vs ", ["ref"]],
+  "5a73088ccb8d2596": [["ref"], " との比較"],
   "9ca614fdc51fd59d": "この接続ではソース管理を変更できません。",
   "dd20b2bcee55a644": "現在この操作は利用できません。",
   "b9fa6a610a905851": "操作に失敗しました",
@@ -8263,7 +8263,7 @@
   "9592253e7bd2bc04": "インストールするには、更新ボタンからアプリを再起動してください。",
   "d79fec3060cebf1f": "再生",
   "4bd6d5c945dae995": "テスト",
-  "e31ab43e664b6759": "Lint",
+  "e31ab43e664b6759": "リント",
   "6fe02f72ebeedc56": "構成",
   "1a1f6c37865a03ce": "ビルド",
   "b4126ac8b7bff51c": "デバッグ",
@@ -10691,15 +10691,15 @@
   "552e139c0166cffe": "ペースどおり",
   "e9a32d3bc6c4b17d": "ペースより遅い",
   "96f789cf6ddec654": ["<", ["amount"]],
-  "bb445faed1fea4e5": "At API prices",
-  "6e4fb23ec00e6d0e": "This initiative",
-  "ba2cfce6a395d32a": "Other initiatives",
-  "2cccc78d64e523e8": "Everything else",
+  "bb445faed1fea4e5": "API 価格で",
+  "6e4fb23ec00e6d0e": "このイニシアチブ",
+  "ba2cfce6a395d32a": "ほかのイニシアチブ",
+  "2cccc78d64e523e8": "その他すべて",
   "61bff862c615b2ca": ["≈", ["percent"]],
   "6ab423696be33960": "不明な環境",
-  "fc99da62bc4ebff7": ["Last reading ", ["time"]],
-  "92c87ae67a181417": "Weekly counts your whole account",
-  "e26e9369f9c0c19a": "Estimated · weekly counts your whole account",
+  "fc99da62bc4ebff7": ["最終測定 ", ["time"]],
+  "92c87ae67a181417": "週間の集計はアカウント全体が対象です",
+  "e26e9369f9c0c19a": "推定 · 週間の集計はアカウント全体が対象です",
   "1d75773b5a1e5557": "非表示のアカウント",
   "9f8b1dc3189467cc": [["provider"], " の使用状況"],
   "a4f7fe786d6bc60d": "使用状況を取得できません",
@@ -10769,7 +10769,7 @@
   "a5c773ea160bd33a": "検索を閉じる",
   "4a4f474fd09e90fd": [["machine"], " に移動中"],
   "735861fe5a3126ac": [["machine"], " で継続中"],
-  "9bfb06fb47f757bb": ["and ", ["count"], " more"],
+  "9bfb06fb47f757bb": ["ほか ", ["count"], " 件"],
   "54636ba8f7b5d514": "このスレッドは制限付きリンク経由でここに移動されました",
   "e12d120334726a46": [
     "通常のスレッドにするまで、エージェントは ",
@@ -10778,8 +10778,8 @@
   ],
   "f98692d4248cd7c5": "通常のスレッドにできませんでした",
   "7f7d9cafe0ef59ce": "通常のスレッドにする",
-  "2a6a3888441dbe6c": ["Moved here from ", ["machine"]],
-  "d81d275f6a0d8cf8": "Moved here from another machine",
+  "2a6a3888441dbe6c": [["machine"], " から移動しました"],
+  "d81d275f6a0d8cf8": "別のマシンから移動しました",
   "25acf871e04fd9e1": ["このターンが終わると ", ["machine"], " に移動します"],
   "baf64071cc2e04c5": "メッセージを送信すると、ここに残ります。",
   "a7035bda0397843c": "移動をキャンセルできませんでした",
@@ -10790,44 +10790,40 @@
   "be370e07948a1bd6": [["machine"], " で開く"],
   "8b89c0dbe806dc05": [["machine"], " に移動できませんでした"],
   "a2337d14252fa90c": [
-    "Left out ",
     {
       "i": 1,
       "v": "v"
     },
-    ", ",
+    "、",
     {
       "i": 2,
       "v": "v"
     },
-    ", ",
+    "、",
     {
       "i": 3,
       "v": "v"
     },
-    ", ",
+    "、",
     {
       "i": 4,
       "v": "v"
     },
-    ": each has its own Git history."
+    " を除外しました。それぞれ独自の Git 履歴を持っています。"
   ],
   "4c952fd84625e62e": [
-    "Left out",
-    " ",
     {
       "i": 1,
       "v": "v"
     },
-    ": it has its own Git history."
+    " を除外しました。独自の Git 履歴を持っています。"
   ],
   "e021cb66a777c78a": [
-    "Left out ",
     {
       "i": 1,
       "v": "v"
     },
-    ": each has its own Git history."
+    " を除外しました。それぞれ独自の Git 履歴を持っています。"
   ],
   "ad21c43bec138cbf": ["スレッドを ", ["machine"], " に移動できませんでした"],
   "eb1ec0903b8ed338": "このマシンにはリンクされたマシンがありません。",
@@ -11983,7 +11979,7 @@
   "d87189f4efe88d9a": "しばらくしてからもう一度お試しください。",
   "cd54512f1e4f9f95": "参加を待っているマシン",
   "380bd0a1271d72bf": [
-    "Reported: ",
+    "報告内容: ",
     {
       "i": 1,
       "v": "v"
@@ -11993,7 +11989,7 @@
       "i": 2,
       "v": "v"
     },
-    ", RuCode ",
+    "、RuCode ",
     {
       "i": 3,
       "v": "v"
@@ -12874,7 +12870,7 @@
   "f68c98020a1dcb99": "ここに表示されている以外にもユーザーがいます。",
   "44f66a3d0b227aa6": "割り当て済み",
   "d46e74ed554cd822": "リポジトリを編集",
-  "6eb0b319e7038701": "owner/name",
+  "6eb0b319e7038701": "オーナー/名前",
   "483ba9a20f8226cc": "この Issue を読み込めませんでした",
   "49e9fd60a80f16b4": ["Issue の状態、", ["state"]],
   "9f25feb90583ab95": "再オープン",
@@ -15731,7 +15727,7 @@
   ],
   "21dd63edce4ce9e5": [["host"], " は SSH 管理のトンネル経由で利用できます。"],
   "1ccb63be368ad475": [["environment"], " に別の接続方法が追加されました。"],
-  "51b74d20061e5f02": "PAIRCODE",
+  "51b74d20061e5f02": "ペアコード",
   "4a3e39e3a6861334": "ルートを追加できませんでした。",
   "151bdbc3fd1566aa": "環境を追加",
   "f4a7346fa861118f": "ホストを検索、または devbox と入力",
@@ -19747,7 +19743,7 @@
   "073ad21690501dcf": "スナップショットを使うにはデスクトップアプリを更新してください。",
   "a66251fe1217fca8": "オフ",
   "bd86ca9c6da8c359": "Whoosh (デフォルト)",
-  "c8708b67ca7185a9": "Click",
+  "c8708b67ca7185a9": "クリック",
   "ab2c396c007c6218": "ショートカットの権限を開けませんでした",
   "7ca9cbe91f1deb2c": "キャプチャのセットアップを完了できませんでした",
   "d0a0164715a12a4f": "キャプチャの設定を保存できませんでした",
@@ -19760,7 +19756,7 @@
   "3f6cbae9912730a2": "Ctrl+Shift+2 などのショートカットを試してください。",
   "2c6b81d2ab02f19e": "キャプチャのアクセス権を確認できませんでした",
   "549d8157b9c49f9e": "キャプチャのセットアップを閉じられませんでした",
-  "d1be1ccc03646cd9": "SnapShots",
+  "d1be1ccc03646cd9": "スナップショット",
   "bfad07eceead735c": "キャプチャの設定を更新しています…",
   "25e426ab34432e18": "スナップショットを有効にする",
   "3f9d4ab9bd078285": "アプリが提供している場合は、テキストとコントロールを含めます。",
@@ -20835,7 +20831,7 @@
   "3a47c1420ef44a91": "すべてのエージェント",
   "e9f4c03a60bb16e0": "取得元",
   "1c5d25b5c3efcf91": "SSE トランスポート",
-  "5c96fcc2245708d6": "Added",
+  "5c96fcc2245708d6": "追加",
   "3b7f35692d960ae2": "非対応",
   "4f80cc90e5c062f2": "追加",
   "885c3f0f158e54e3": "システムの等幅フォント",
@@ -21054,8 +21050,8 @@
   "6c454ad3dfb0f8f3": "思考",
   "3b240ec4e6df5717": "オフ",
   "a520461deea14bce": "最小",
-  "9c53bd6985434b6b": "Build",
-  "6ed51e90d2c55baf": "Plan",
+  "9c53bd6985434b6b": "ビルド",
+  "6ed51e90d2c55baf": "プラン",
   "9e38d44d094d1f21": ["オプション ", ["position"], " には ID が必要です。"],
   "83a7ec0c25191300": [
     "オプション ",
@@ -21075,7 +21071,7 @@
     "\" が 2 回使われています。"
   ],
   "5f56e603cfa1d39e": "この SSH 接続先に一致するホストが複数あります。ホストを編集する環境を選択してください。",
-  "95718a00df63ac3d": "Expo Simulators",
+  "95718a00df63ac3d": "Expo シミュレーター",
   "7d2a93d7aab29b08": [
     "同時に最大 ",
     [
@@ -21491,7 +21487,7 @@
       }
     ]
   ],
-  "9fdef80911241ed1": "More",
+  "9fdef80911241ed1": "その他",
   "e5477d441f3585ce": "メモ",
   "aba2fe3ecdb4e1ed": [
     [
@@ -22099,16 +22095,16 @@
     " をインストールしてください。"
   ],
   "9e415f0ae5ad30e1": "プロバイダーの更新が中断されました",
-  "bb1e647ee84ab0ba": "Reply in thread",
-  "a8a483bb21f3164d": "Write a message",
-  "ea4dc4f2da1be520": ["Message ", ["recipient"]],
-  "274f6636c1672383": "Slack didn't confirm this message",
-  "e7627b61d570abea": "Your message wasn't sent",
-  "04cb7f66ddd20654": ["Your reply to ", ["recipient"], " wasn't sent"],
-  "94ccace0425217b9": "Check the conversation before you retry.",
-  "8da2cb2319c96a81": "Discard",
+  "bb1e647ee84ab0ba": "スレッドで返信",
+  "a8a483bb21f3164d": "メッセージを入力",
+  "ea4dc4f2da1be520": [["recipient"], " へのメッセージ"],
+  "274f6636c1672383": "Slack からこのメッセージの確認がありませんでした",
+  "e7627b61d570abea": "メッセージは送信されませんでした",
+  "04cb7f66ddd20654": [["recipient"], " への返信は送信されませんでした"],
+  "94ccace0425217b9": "再試行する前に会話を確認してください。",
+  "8da2cb2319c96a81": "破棄",
   "9a726dafca1759f6": "返信",
-  "3c1b66a2c683daa3": "Send",
+  "3c1b66a2c683daa3": "送信",
   "f741503d1fffa4a3": "Slack が混み合っています。しばらくしてからもう一度お試しください。",
   "e671b6460c95ad85": [
     "Slack が混み合っています。",
@@ -22121,31 +22117,31 @@
     ],
     "後にもう一度お試しください。"
   ],
-  "c459d6fc2ad2e068": "RuCode is signed out of Slack.",
-  "2aef2a43133aefcd": "RuCode can't find the Slack command on this machine.",
-  "7d12859f48fc3ce6": "Slack hasn't given RuCode access to post here.",
-  "1e36182231bca639": "Slack couldn't find this conversation.",
+  "c459d6fc2ad2e068": "RuCode は Slack からサインアウトされています。",
+  "2aef2a43133aefcd": "RuCode はこのマシンで Slack コマンドを見つけられません。",
+  "7d12859f48fc3ce6": "Slack は RuCode にここへの投稿を許可していません。",
+  "1e36182231bca639": "Slack でこの会話が見つかりませんでした。",
   "c0362ecef9798e0e": "現在 Slack に接続できません。",
-  "589f3fa307c2946b": "This connection can only read Slack.",
+  "589f3fa307c2946b": "この接続では Slack の読み取りのみ可能です。",
   "caee6f5ab3c36e74": "Slack に接続",
   "d9f5b161dc8967f2": "リアルタイム更新を一時停止しました。再接続中…",
   "fe065981f78ff26a": "この環境では現在 Slack を利用できません。",
-  "6bc16c2986fda4d3": "Link copied",
-  "3d7bbc303ccd2dd1": "More actions",
+  "6bc16c2986fda4d3": "リンクをコピーしました",
+  "3d7bbc303ccd2dd1": "その他の操作",
   "6697777f0efc4822": "未読にする",
-  "481c4287ed5320ed": "Yesterday",
-  "5498fb071a64ab55": "New messages",
+  "481c4287ed5320ed": "昨日",
+  "5498fb071a64ab55": "新着メッセージ",
   "0475363ab0dea4b0": "新着",
   "d3c7d3d7c457c952": "あなた",
   "8c49180123dd9205": "ここでは表示できません",
   "67266207d99f1939": "この会話を読み込めませんでした",
-  "bd0f4140fd4efecc": "Slack hasn't given RuCode access to read this conversation.",
+  "bd0f4140fd4efecc": "Slack は RuCode にこの会話の読み取りを許可していません。",
   "cc694b0d1e54b3ba": "メッセージはまだありません",
-  "6a4b72e925189790": "Couldn't load more replies",
-  "0f37091a9fa44d41": "Couldn't load earlier messages",
+  "6a4b72e925189790": "返信をこれ以上読み込めませんでした",
+  "0f37091a9fa44d41": "以前のメッセージを読み込めませんでした",
   "d7c5dbadc4aeee66": "さらに返信を表示",
   "c690df069fc010ca": "以前のメッセージを表示",
-  "8960aaedd2b6839a": "Couldn't load newer messages",
+  "8960aaedd2b6839a": "新しいメッセージを読み込めませんでした",
   "f37b67633999152e": "グループメッセージ",
   "33db9717f03232b4": "未読",
   "e777d2ead82c76d0": [
@@ -22168,11 +22164,11 @@
   "029cbb3a7e500cb9": "参加しているスレッドへの返信も表示",
   "8ebcb4bfde96e0b7": "Slack のオプション",
   "029b9ba1bf45f29f": "Slack の設定",
-  "b72fabac88ade055": "Reactions",
-  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], ", You reacted"],
+  "b72fabac88ade055": "リアクション",
+  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], "、あなたがリアクションしました"],
   "5c1d678f68ebfb29": [["emoji"], " ", ["count"]],
-  "c989e630719cda73": ["Last reply ", ["time"]],
-  "e3ab2e2511c53475": "Sending",
+  "c989e630719cda73": ["最後の返信 ", ["time"]],
+  "e3ab2e2511c53475": "送信中",
   "196258d9ffd472f9": "サーバーに MCP gateway CLI をインストールするか、設定で起動コマンドを指定してください。",
   "0ec41cb6f644a1f5": "サーバーに MCP gateway CLI をインストールするか、起動コマンドを指定してください。",
   "030dc17ca5c39c68": ["サーバー上で ", ["command"], " を実行してください。"],
@@ -23105,19 +23101,19 @@
   "13bd774424c24932": "チャットでイニシアチブの計画を始めるか、自分でイニシアチブを追加すると、カードが表示されます。",
   "c910681684cbdeeb": "このイニシアチブの環境に接続されていません",
   "2b12e204890094b2": "環境に再接続すると開きます。",
-  "66338b6eee4aea65": "driver",
-  "32c29e54de5f55cb": "supervisor",
-  "029f78b017db869a": "executor",
-  "18ce4b02cbb5648f": "reviewer",
-  "d3088ffd31b6a353": "fixer",
-  "ce85e2afea716a8c": "judge",
-  "47793098f3258824": "other",
+  "66338b6eee4aea65": "ドライバー",
+  "32c29e54de5f55cb": "スーパーバイザー",
+  "029f78b017db869a": "実行担当",
+  "18ce4b02cbb5648f": "レビュー担当",
+  "d3088ffd31b6a353": "修正担当",
+  "ce85e2afea716a8c": "判定担当",
+  "47793098f3258824": "その他",
   "27def4732b056e9f": "イニシアチブ",
-  "2d17bcf110b54d3c": "Model not recorded",
+  "2d17bcf110b54d3c": "モデルは記録されていません",
   "b51c6bd6509e58cb": [["count"], " 件マージ済み"],
-  "7e9597ce9230a6f0": [["count"], " in review"],
-  "756f51dcfcc78d48": [["count"], " in progress"],
-  "f74db8433b1cf6bc": [["count"], " not started"],
+  "7e9597ce9230a6f0": [["count"], " 件レビュー中"],
+  "756f51dcfcc78d48": [["count"], " 件進行中"],
+  "f74db8433b1cf6bc": [["count"], " 件未着手"],
   "5e9673aced6d0224": "確定",
   "dd800c01808c482b": "推定",
   "c81d5cbe0a0c3e00": "未完了: コストがまだないランがあります",
@@ -23128,8 +23124,8 @@
   "4cb2157c0816268b": ["ウェーブ ", ["current"], "/", ["total"]],
   "9ed5417cdc5e0496": "なし",
   "1054a8a8caac7e71": [["total"], " 件中 ", ["merged"], " 件をマージ済み"],
-  "9c67c83e6e009e33": "Agents",
-  "3bd9d52f46f07044": "Agents working right now",
+  "9c67c83e6e009e33": "エージェント",
+  "3bd9d52f46f07044": "現在作業中のエージェント",
   "fdfb9198e4f60a48": "判断",
   "c4cf1e5273d280d4": "回答待ちの判断",
   "24a5b8bf85508afc": "たった今更新",
@@ -24049,7 +24045,7 @@
   "7aed1c4fd3da8a5f": "この会話をメンションするには、このマシンで RuCode のスレッドを開始してください",
   "c942c849eb98b7cd": "Slack のパンくずリスト",
   "af8a9f77162ad936": "会話を選ぶとここで読めます",
-  "7e77b59918a80fcb": "Resize list",
+  "7e77b59918a80fcb": "リストのサイズを変更",
   "3ff606206ff9e93e": "まだダイレクトメッセージはありません",
   "cb473948f027ac57": "返信したスレッドがここに表示されます",
   "5edec9eda0576fd4": "最近のチャンネルはありません",
@@ -24160,11 +24156,11 @@
   "e54b3b18bc108cb7": "右側の表示範囲外にある列",
   "253b944f9d487916": [["lane"], " ", ["count"]],
   "ca2e4faaf3fa4b5e": ["上限 ", ["ceiling"], " のうち ", ["value"]],
-  "2d8716a6215e31cc": "started just now",
-  "12ac1439d12ce431": ["started ", ["age"], " ago"],
-  "fd9349092b4d00e5": ["updated ", ["age"], " ago"],
+  "2d8716a6215e31cc": "たった今開始",
+  "12ac1439d12ce431": [["age"], " 前に開始"],
+  "fd9349092b4d00e5": [["age"], " 前に更新"],
   "7e0180f10967162b": "更新を一時停止中：たった今の状態のボードを表示しています",
-  "6bae7a7cc280d4fe": "Updates paused: showing the last board",
+  "6bae7a7cc280d4fe": "更新を一時停止中: 最後のボードを表示しています",
   "69a59806ecda211e": ["更新を一時停止中：", ["age"], "前の状態のボードを表示しています"],
   "e7d279ea20c34fb7": "このイニシアチブは終了しました。",
   "5f12fd6b095f5676": [
@@ -24247,31 +24243,29 @@
       "count",
       "plural",
       {
-        "one": [["count"], " part"],
-        "other": [["count"], " parts"]
+        "other": [["count"], " パート"]
       }
     ],
     ": ",
     ["states"]
   ],
-  "63fcae4eeba2dd95": "Executor",
-  "638f736034fd91fa": "Reviewer",
-  "d9dafc8917212676": "Fixer",
-  "c854729e8601fdde": "Judge",
-  "4b65ba816516d780": "Driving the initiative",
-  "3f58d4094e6b5250": "Supervising the initiative",
-  "a548384d56f61512": [["role"], " on ", ["part"]],
+  "63fcae4eeba2dd95": "実行担当",
+  "638f736034fd91fa": "レビュー担当",
+  "d9dafc8917212676": "修正担当",
+  "c854729e8601fdde": "判定担当",
+  "4b65ba816516d780": "イニシアチブを推進中",
+  "3f58d4094e6b5250": "イニシアチブを監督中",
+  "a548384d56f61512": [["part"], " の ", ["role"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
-  "ecabb85152ba88bb": "Nothing running now",
-  "67d2a63f7e9cb961": "Running now",
-  "68527a6ca93cab76": "Agent runs so far",
+  "ecabb85152ba88bb": "現在実行中のものはありません",
+  "67d2a63f7e9cb961": "現在実行中",
+  "68527a6ca93cab76": "これまでのエージェント実行",
   "eabbd4ed213a2269": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " run so far"],
-        "other": [["count"], " runs so far"]
+        "other": ["これまでに ", ["count"], " 回実行"]
       }
     ]
   ],
@@ -24280,14 +24274,13 @@
       "count",
       "plural",
       {
-        "one": [["count"], " run seen"],
-        "other": [["count"], " runs seen"]
+        "other": ["確認済みの実行 ", ["count"], " 回"]
       }
     ]
   ],
   "0f49a20550f27076": [["role"], " ", ["count"]],
-  "d8d597409c667cfb": "Counts every executor, reviewer, fixer and judge run, plus the driver and supervisor.",
-  "5054642a1bc44f3f": "Runs from removed worktrees aren't counted.",
+  "d8d597409c667cfb": "実行担当、レビュー担当、修正担当、判定担当のすべての実行に加え、ドライバーとスーパーバイザーも数えます。",
+  "5054642a1bc44f3f": "削除されたワークツリーの実行は数えません。",
   "2033f8c98ef1ed9b": ["カードは ", ["count"], " 日後に「完了」から表示されなくなります。"],
   "a050cafbff119261": [["title"], " をつかみました。"],
   "4c56ad3bb00b1ff7": [["title"], " はどの列の上にもありません。"],
@@ -24409,19 +24402,18 @@
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/時"],
   "cc1fff136688b2d2": [
     ["needsYou"],
-    " waiting on you · ",
+    " 件があなたの対応待ち · ",
     [
       "openPairs",
       "plural",
       {
-        "one": [["openPairs"], " open pair"],
-        "other": [["openPairs"], " open pairs"]
+        "other": ["未完了のペア ", ["openPairs"], " 組"]
       }
     ],
     " · ",
     ["running"],
-    " running · ",
+    " 件実行中 · ",
     ["queued"],
-    " queued"
+    " 件待機中"
   ]
 }
