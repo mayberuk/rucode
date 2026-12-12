@@ -29,6 +29,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  hasOpenAwaitedWork,
   restartContinuationBlocked,
   restartContinuationRun,
   restartStopRequested,
@@ -357,6 +358,7 @@ export const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
       const adopted = adoptSurvivors(projection, survivors);
+      const projectionWithoutAdoptedWork = withoutAdoptedWork(projection, adopted);
       const adoptedItemIds = new Set<string>(adopted.flatMap((task) => task.itemIds));
       const adoptedTaskIds = (providerThreadId: ProviderThreadId) =>
         new Set(
@@ -367,6 +369,12 @@ export const make = Effect.gen(function* () {
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
+          if (
+            adopted.length > 0 &&
+            hasOpenAwaitedWork(projection, run.providerThreadId) &&
+            !hasOpenAwaitedWork(projectionWithoutAdoptedWork, run.providerThreadId)
+          )
+            continue;
           const checkpointEffects = yield* outbox
             .listByCommandId(CommandId.make(`command:effect:checkpoint.capture:${run.id}`))
             .pipe(
@@ -1138,7 +1146,7 @@ export const make = Effect.gen(function* () {
         continueAfterRestart && trigger === "startup"
           ? restartContinuationRun(
               {
-                ...withoutAdoptedWork(projection, adopted),
+                ...projectionWithoutAdoptedWork,
                 providerSessions: sessionsLiveAtStart(projection, stoppedThisPass),
               },
               now,

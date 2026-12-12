@@ -145,10 +145,14 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
 );
 
 /** App-owned delegations continue in their own threads and report back. */
-function hasOpenAwaitedWork(
-  projection: Pick<ProjectionRuntimeRecoveryState, "runs" | "turnItems">,
-  providerThread: ProjectionRuntimeRecoveryState["providerThreads"][number],
+export function hasOpenAwaitedWork(
+  projection: Pick<ProjectionRuntimeRecoveryState, "runs" | "turnItems" | "providerThreads">,
+  providerThreadId: OrchestrationV2Run["providerThreadId"],
 ): boolean {
+  const providerThread = projection.providerThreads.find(
+    (thread) => thread.id === providerThreadId,
+  );
+  if (providerThread === undefined) return false;
   const openItem = projection.turnItems.some((item) => {
     if (item.status !== "pending" && item.status !== "running" && item.status !== "waiting")
       return false;
@@ -232,7 +236,7 @@ export function restartContinuationRun(
     (!preparedContinuation && (session.status === "stopped" || session.status === "error"))
   )
     return;
-  if (settled) return hasOpenAwaitedWork(projection, providerThread) ? run : undefined;
+  if (settled) return hasOpenAwaitedWork(projection, providerThread.id) ? run : undefined;
   if (
     liveTurnRequired &&
     !projection.providerTurns.some(
