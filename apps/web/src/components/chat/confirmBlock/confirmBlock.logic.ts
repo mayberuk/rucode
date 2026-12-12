@@ -31,6 +31,23 @@ export interface ConfirmSection {
 /** Question number to picked option indexes. */
 export type ConfirmAnswers = ReadonlyMap<number, ReadonlyArray<number>>;
 
+export interface HeldAnswer {
+  readonly picks: ReadonlyArray<number>;
+  readonly edits: Readonly<Record<number, string>>;
+  readonly text?: string;
+  readonly note?: string;
+}
+
+export type HeldAnswers = Readonly<Record<number, HeldAnswer>>;
+
+export interface SentAnswerLine {
+  readonly number: number;
+  readonly answer: string;
+  readonly edited: boolean;
+  readonly unanswered: boolean;
+  readonly note?: string;
+}
+
 const QUESTION_LINE =
   /^ {0,3}\*\*(Just confirm|Needs your call)\s+[—–-]\s+([1-9]\d{0,8})\.\s+(\S.*?)\*\*[ \t]*$/;
 const ANSWER_LINE = /^ {0,3}- +(\S.*)$/;
@@ -142,25 +159,9 @@ export function toggleConfirmAnswer(
   answers: ConfirmAnswers,
   optionIndex: number,
 ): ConfirmAnswers {
-  if (
-    question.kind === "open" ||
-    !Number.isInteger(optionIndex) ||
-    optionIndex < 0 ||
-    optionIndex >= question.options.length
-  ) {
-    return answers;
-  }
-
   const current = answers.get(question.number) ?? [];
-  const picked = current.includes(optionIndex);
-  let next: ReadonlyArray<number>;
-  if (question.multiple) {
-    next = picked
-      ? current.filter((index) => index !== optionIndex)
-      : [...current, optionIndex].toSorted((a, b) => a - b);
-  } else {
-    next = picked ? [] : [optionIndex];
-  }
+  const next = togglePick(question, current, optionIndex);
+  if (next === current) return answers;
 
   const result = new Map(answers);
   if (next.length === 0) result.delete(question.number);
@@ -186,15 +187,21 @@ export function buildConfirmReply(
 const REPLY_LINE = /^(\d+)\. (.+)$/;
 
 function matchReplies(
-  options: ReadonlyArray<ConfirmOption>,
+  replies: ReadonlyArray<string>,
   from: number,
   text: string,
+  separator: string,
 ): number[] | null {
-  for (let index = from; index < options.length; index += 1) {
-    const reply = options[index]!.reply;
+  for (let index = from; index < replies.length; index += 1) {
+    const reply = replies[index]!;
     if (text === reply) return [index];
-    if (text.startsWith(`${reply}, `)) {
-      const rest = matchReplies(options, index + 1, text.slice(reply.length + 2));
+    if (text.startsWith(reply + separator)) {
+      const rest = matchReplies(
+        replies,
+        index + 1,
+        text.slice(reply.length + separator.length),
+        separator,
+      );
       if (rest) return [index, ...rest];
     }
   }
@@ -221,7 +228,12 @@ export function parseConfirmReply(
     if (number <= previous || !question || question.kind === "open") break;
     const single = question.options.findIndex((option) => option.reply === match[2]);
     const picked = question.multiple
-      ? matchReplies(question.options, 0, match[2]!)
+      ? matchReplies(
+          question.options.map((option) => option.reply),
+          0,
+          match[2]!,
+          ", ",
+        )
       : single >= 0
         ? [single]
         : null;
@@ -245,6 +257,165 @@ export function mergeConfirmReply(
   const rest = remainder.replace(/^\n+/, "");
   if (nextReply === "") return rest;
   return rest === "" ? nextReply : `${nextReply}\n\n${rest}`;
+}
+
+const NO_ANSWER = "(no answer)";
+const SENT_ANSWER_LINE = /^(\d+)\. (.*)$/;
+const SENT_NOTE_LINE = /^   note: (.*)$/;
+const EDITED_OPTION = / \(edited(?:: '| from ')[^\n]*?'\)(?=; |$)/;
+
+function isOptionIndex(question: ConfirmQuestion, index: number): boolean {
+  return (
+    question.kind !== "open" &&
+    Number.isInteger(index) &&
+    index >= 0 &&
+    index < question.options.length
+  );
+}
+
+function togglePick(
+  question: ConfirmQuestion,
+  picks: ReadonlyArray<number>,
+  optionIndex: number,
+): ReadonlyArray<number> {
+  if (!isOptionIndex(question, optionIndex)) return picks;
+  const picked = picks.includes(optionIndex);
+  if (!question.multiple) return picked ? [] : [optionIndex];
+  return picked
+    ? picks.filter((index) => index !== optionIndex)
+    : [...picks, optionIndex].toSorted((a, b) => a - b);
+}
+
+export function toggleHeldPick(
+  question: ConfirmQuestion,
+  held: HeldAnswers,
+  optionIndex: number,
+): HeldAnswers {
+  const current = held[question.number] ?? { picks: [], edits: {} };
+  const picks = togglePick(question, current.picks, optionIndex);
+  if (picks === current.picks) return held;
+
+  if (
+    picks.length === 0 &&
+    Object.keys(current.edits).length === 0 &&
+    !current.text &&
+    !current.note
+  ) {
+    const { [question.number]: _removed, ...remaining } = held;
+    return remaining;
+  }
+  return { ...held, [question.number]: { ...current, picks } };
+}
+
+export function answeredCount(
+  questions: ReadonlyArray<ConfirmQuestion>,
+  held: HeldAnswers,
+): number {
+  return questions.filter((question) => {
+    const answer = held[question.number];
+    return question.kind === "open"
+      ? Boolean(answer?.text?.trim())
+      : answer?.picks.some((index) => isOptionIndex(question, index));
+  }).length;
+}
+
+function singleLine(value: string | undefined): string {
+  return value?.trim().replace(/[\r\n\u2028\u2029]+/g, " ") ?? "";
+}
+
+function optionText(question: ConfirmQuestion, option: ConfirmOption): string {
+  return question.kind === "yes-no" ? option.reply : option.label;
+}
+
+function formatEditedOption(label: string, edit: string): string {
+  if (!edit.startsWith(label)) return `${edit} (edited from '${label}')`;
+  const addition = edit.slice(label.length).replace(/^[\s,;:—-]+/, "");
+  return `${edit} (edited: '${addition}')`;
+}
+
+export function buildAnswersBlock(
+  questions: ReadonlyArray<ConfirmQuestion>,
+  held: HeldAnswers,
+): string {
+  let include = false;
+  const lines: string[] = [];
+
+  for (const question of questions) {
+    const heldAnswer = held[question.number];
+    let answer = NO_ANSWER;
+    if (heldAnswer && question.kind === "open") {
+      const text = singleLine(heldAnswer.text);
+      if (text) answer = `"${text}"`;
+    } else if (heldAnswer) {
+      const picks: string[] = [];
+      for (const [index, option] of question.options.entries()) {
+        const edit = singleLine(heldAnswer.edits[index]);
+        if (edit) include = true;
+        if (heldAnswer.picks.includes(index)) {
+          picks.push(edit ? formatEditedOption(option.label, edit) : optionText(question, option));
+        }
+      }
+      if (picks.length > 0) {
+        include = true;
+        answer = picks.join("; ");
+      }
+    }
+
+    const note = singleLine(heldAnswer?.note);
+    if (answer !== NO_ANSWER || note) include = true;
+    lines.push(`${question.number}. ${answer}`);
+    if (note) lines.push(`   note: ${note}`);
+  }
+
+  return include ? lines.join("\n") : "";
+}
+
+function isUneditedAnswer(question: ConfirmQuestion, answer: string): boolean {
+  if (question.kind === "open") {
+    return answer.length > 2 && answer.startsWith('"') && answer.endsWith('"');
+  }
+
+  const labels = question.options.map((option) => optionText(question, option));
+  const replies = question.options.map((option) => option.reply);
+  return question.multiple
+    ? matchReplies(labels, 0, answer, "; ") !== null ||
+        matchReplies(replies, 0, answer, ", ") !== null
+    : labels.includes(answer) || replies.includes(answer);
+}
+
+export function parseSentAnswers(
+  questions: ReadonlyArray<ConfirmQuestion>,
+  text: string,
+): { readonly lines: ReadonlyArray<SentAnswerLine>; readonly ownText: string } | null {
+  const byNumber = new Map(questions.map((question) => [question.number, question]));
+  const rawLines = text.split("\n");
+  const lines: SentAnswerLine[] = [];
+  let previous = 0;
+  let index = 0;
+  while (index < rawLines.length) {
+    const line = rawLines[index]!.replace(/\r$/, "");
+    if (isBlank(line)) break;
+    const match = SENT_ANSWER_LINE.exec(line);
+    if (!match) return null;
+
+    const number = Number(match[1]);
+    const question = byNumber.get(number);
+    if (!question || number <= previous) return null;
+
+    const answer = match[2]!;
+    const unanswered = answer === NO_ANSWER;
+    const unedited = unanswered || isUneditedAnswer(question, answer);
+    const edited = !unedited && question.kind !== "open" && EDITED_OPTION.test(answer);
+    if (!unedited && !edited) return null;
+
+    index += 1;
+    const note = SENT_NOTE_LINE.exec(rawLines[index]?.replace(/\r$/, "") ?? "");
+    if (note) index += 1;
+    lines.push({ number, answer, edited, unanswered, ...(note ? { note: note[1]! } : {}) });
+    previous = number;
+  }
+
+  return lines.length > 0 ? { lines, ownText: rawLines.slice(index + 1).join("\n") } : null;
 }
 
 export interface InlineSegment {
