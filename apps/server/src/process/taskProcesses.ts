@@ -135,25 +135,30 @@ const readTaskProcess = Effect.fn("taskProcesses.readTaskProcess")(function* (
   return { pid, startTime, sessionId, taskId, outputPath, scopeUnit } satisfies ClaudeTaskProcess;
 });
 
-/** A slice can be a cgroup path or, when ProcessRunner is available, a systemd unit name. */
-export const findClaudeTaskProcesses = Effect.fn("taskProcesses.findClaudeTaskProcesses")(
-  function* (input: {
-    readonly taskRoot: string;
-    readonly slice?: string | undefined;
-  }): Effect.fn.Return<ReadonlyArray<ClaudeTaskProcess>, never, FileSystem.FileSystem | Path.Path> {
-    if ((yield* HostProcess.Platform) !== "linux") return [];
+interface ClaudeTaskProcessSearch {
+  readonly taskRoot: string;
+  readonly slice?: string | undefined;
+}
+
+const emptyScan = { scopeUnits: [], processes: [] } as const;
+
+/** Boot cleanup uses the scope list that supplied the candidate PIDs. */
+export const scanClaudeTaskProcesses = Effect.fn("taskProcesses.scanClaudeTaskProcesses")(
+  function* (input: ClaudeTaskProcessSearch) {
+    if ((yield* HostProcess.Platform) !== "linux") return emptyScan;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     if (
       !path.isAbsolute(input.taskRoot) ||
       !(yield* fs.exists("/proc").pipe(Effect.orElseSucceed(() => false)))
     ) {
-      return [];
+      return emptyScan;
     }
     const taskRoot = yield* fs
       .realPath(input.taskRoot)
       .pipe(Effect.orElseSucceed(() => path.resolve(input.taskRoot)));
     const found = new Map<number, ClaudeTaskProcess>();
+    let scopeUnits: ReadonlyArray<string> = [];
     if (input.slice === undefined) {
       const entries = yield* fs
         .readDirectory("/proc")
@@ -170,9 +175,9 @@ export const findClaudeTaskProcesses = Effect.fn("taskProcesses.findClaudeTaskPr
           !SYSTEMD_UNIT_NAME.test(input.slice) ||
           input.slice.startsWith("-")
         )
-          return [];
+          return emptyScan;
         const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
-        if (Option.isNone(runner)) return [];
+        if (Option.isNone(runner)) return emptyScan;
         controlGroup = yield* readSliceControlGroup("systemctl", input.slice).pipe(
           Effect.provideService(ProcessRunner.ProcessRunner, runner.value),
         );
@@ -182,8 +187,9 @@ export const findClaudeTaskProcesses = Effect.fn("taskProcesses.findClaudeTaskPr
         !path.isAbsolute(controlGroup) ||
         path.normalize(controlGroup) !== controlGroup
       )
-        return [];
-      for (const unit of yield* readAgentScopeUnits(controlGroup)) {
+        return emptyScan;
+      scopeUnits = yield* readAgentScopeUnits(controlGroup);
+      for (const unit of scopeUnits) {
         const procs = path.join("/sys/fs/cgroup", controlGroup, unit, "cgroup.procs");
         const matches: ClaudeTaskProcess[] = [];
         for (const pid of yield* readScopeProcessIds(procs)) {
@@ -198,10 +204,17 @@ export const findClaudeTaskProcesses = Effect.fn("taskProcesses.findClaudeTaskPr
         }
       }
     }
-    return [...found.values()];
+    return { scopeUnits, processes: [...found.values()] };
   },
   Effect.provide(Path.layer),
 );
+
+/** A slice can be a cgroup path or, when ProcessRunner is available, a systemd unit name. */
+export function findClaudeTaskProcesses(
+  input: ClaudeTaskProcessSearch,
+): Effect.Effect<ReadonlyArray<ClaudeTaskProcess>, never, FileSystem.FileSystem> {
+  return scanClaudeTaskProcesses(input).pipe(Effect.map(({ processes }) => processes));
+}
 
 export const stopKeptAgentScope = Effect.fn("taskProcesses.stopKeptAgentScope")(function* (
   unit: string,

@@ -22,11 +22,11 @@ import { claudeTaskOutputRoot } from "../orchestration-v2/Adapters/ClaudeTaskOut
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import {
-  findClaudeTaskProcesses,
   ownedAgentSlice,
   parseSystemdProperties,
   readAgentScopeUnits,
   readSliceControlGroup,
+  scanClaudeTaskProcesses,
 } from "./taskProcesses.ts";
 
 export { ownedAgentSlice };
@@ -168,17 +168,16 @@ export const make = Effect.gen(function* () {
     const events = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     if (parseCgroupCounter(events, "populated") === 0) return;
     const taskRoot = claudeTaskOutputRoot(hostEnvironment, path, cwd, platform);
+    const { scopeUnits, processes } =
+      taskRoot !== undefined && path.isAbsolute(controlGroup)
+        ? yield* scanClaudeTaskProcesses({ taskRoot, slice: controlGroup })
+        : { scopeUnits: [], processes: [] };
     const kept = new Map<string, Set<string>>();
-    if (taskRoot !== undefined && controlGroup) {
-      for (const { scopeUnit, taskId } of yield* findClaudeTaskProcesses({
-        taskRoot,
-        slice: controlGroup,
-      })) {
-        if (scopeUnit === undefined) continue;
-        const tasks = kept.get(scopeUnit) ?? new Set<string>();
-        tasks.add(taskId);
-        kept.set(scopeUnit, tasks);
-      }
+    for (const { scopeUnit, taskId } of processes) {
+      if (scopeUnit === undefined) continue;
+      const tasks = kept.get(scopeUnit) ?? new Set<string>();
+      tasks.add(taskId);
+      kept.set(scopeUnit, tasks);
     }
     if (kept.size === 0) {
       yield* stopLeftoverUnit(systemctl, ownedSlice);
@@ -190,7 +189,7 @@ export const make = Effect.gen(function* () {
         taskIds: [...taskIds],
       });
     }
-    for (const unit of yield* readAgentScopeUnits(controlGroup)) {
+    for (const unit of scopeUnits) {
       if (!kept.has(unit)) yield* stopLeftoverUnit(systemctl, unit);
     }
   });

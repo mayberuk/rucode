@@ -67,7 +67,9 @@ const withFakeSystemd = <A, E>(
     populated = true,
     missingProc = false,
     showFails = false,
+    spawnFails,
     liveOwner = false,
+    scopeAppearingAfterScan,
     noBinSh = false,
     noScopes = false,
     relativePath = false,
@@ -81,7 +83,9 @@ const withFakeSystemd = <A, E>(
     readonly populated?: boolean;
     readonly missingProc?: boolean;
     readonly showFails?: boolean;
+    readonly spawnFails?: "show" | "stop";
     readonly liveOwner?: boolean;
+    readonly scopeAppearingAfterScan?: string;
     readonly noBinSh?: boolean;
     readonly noScopes?: boolean;
     readonly relativePath?: boolean;
@@ -114,7 +118,7 @@ const withFakeSystemd = <A, E>(
     });
     const runner = ProcessRunner.ProcessRunner.of({
       run: ({ command, args }) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           calls.push(args);
           expect(args[0]).toBe("--user");
           const binary = args[1] === "--scope" ? "systemd-run" : "systemctl";
@@ -134,6 +138,13 @@ const withFakeSystemd = <A, E>(
               "--property=Slice",
             ]).toContain(args[3]);
             if (showFails) return output("Slice=" + stateSlice + "\n", 1);
+          }
+          if (spawnFails !== undefined && verb === spawnFails) {
+            return yield* new ProcessRunner.ProcessSpawnError({
+              command,
+              argumentCount: args.length,
+              cause: new Error("systemctl could not start"),
+            });
           }
           if (failingVerbs.has(verb!)) return output("", 1);
           if (stopFails && verb === "stop") {
@@ -158,10 +169,12 @@ const withFakeSystemd = <A, E>(
     const fileSystem = yield* FileSystem.FileSystem;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const stateSlice = ownedAgentSlice(stateDir);
+    let bootControlGroupDirectory: string | undefined;
     if (leftovers !== undefined) {
       const parent = "/user.slice/app-t3code-agents.slice";
       const controlGroup = `${parent}/${stateSlice}`;
       const directory = fixturePath(`/sys/fs/cgroup${controlGroup}`);
+      bootControlGroupDirectory = directory;
       NodeFS.mkdirSync(directory, { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(directory, "cgroup.events"),
@@ -193,6 +206,7 @@ const withFakeSystemd = <A, E>(
         NodeFS.writeFileSync(NodePath.join(directory, unit, "cgroup.procs"), pids.join("\n"));
       }
     }
+    let scopeReads = 0;
     const fakeFs: FileSystem.FileSystem = {
       ...fileSystem,
       exists: (path) => {
@@ -204,7 +218,21 @@ const withFakeSystemd = <A, E>(
         path === "/proc/meminfo"
           ? Effect.sync(() => `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`)
           : fileSystem.readFileString(fixturePath(path), encoding),
-      readDirectory: (path, options) => fileSystem.readDirectory(fixturePath(path), options),
+      readDirectory: (path, options) => {
+        const directory = fixturePath(path);
+        const entries = fileSystem.readDirectory(directory, options);
+        if (scopeAppearingAfterScan !== undefined && directory === bootControlGroupDirectory) {
+          return entries.pipe(
+            Effect.map((units) => {
+              expect(units).toContain(scopeAppearingAfterScan);
+              return ++scopeReads === 1
+                ? units.filter((unit) => unit !== scopeAppearingAfterScan)
+                : units;
+            }),
+          );
+        }
+        return entries;
+      },
       readLink: (path) => {
         const target = fdTargets.get(path);
         expect(target, path).toBeDefined();
@@ -492,16 +520,30 @@ describe("AgentScope service", () => {
               ["--user", "stop", alsoAbandoned],
               ["--user", "stop", abandoned],
             ]);
-            expect(logs).toEqual([
-              { unit: kept, taskIds: ["task-a", "task-b"] },
-              { unit: alsoKept, taskIds: ["task-c"] },
-            ]);
+            expect(logs).toHaveLength(2);
+            expect(logs).toEqual(
+              expect.arrayContaining([
+                { unit: kept, taskIds: ["task-a", "task-b"] },
+                { unit: alsoKept, taskIds: ["task-c"] },
+              ]),
+            );
             yield* scope.wrap({ command: "agent", args: [], name: "claude" });
             expect(stopsOf(calls)).toHaveLength(2);
           }),
         { leftovers: bootScopes },
       ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
     },
+  );
+
+  it.effect("only stops scopes that were present when boot inspected their tasks", () =>
+    withFakeSystemd(
+      ({ calls }) =>
+        Effect.sync(() => expect(stopsOf(calls)).toEqual([["--user", "stop", abandoned]])),
+      {
+        leftovers: bootScopes.slice(0, 3),
+        scopeAppearingAfterScan: alsoKept,
+      },
+    ),
   );
 
   it.effect.each([
@@ -564,32 +606,62 @@ describe("AgentScope service", () => {
   );
 
   it.effect("stops leftover processes only in an active agent scope", () =>
-    withFakeSystemd(({ scope, units, calls, cgroupRoot }) =>
-      Effect.gen(function* () {
-        const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
-        const unit = unitOf(agent);
-        expect(agent.unit).toBe(unit);
+    withFakeSystemd(
+      ({ scope, units, calls, cgroupRoot }) =>
+        Effect.gen(function* () {
+          const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
+          const unit = unitOf(agent);
+          expect(agent.unit).toBe(unit);
 
-        yield* scope.stop("session-2.scope");
-        expect(calls.some((args) => args.includes("session-2.scope"))).toBe(false);
-        yield* scope.stop(unit);
-        exitedAgent(units, cgroupRoot, unit, { populated: false, oomKills: 0 });
-        yield* scope.stop(unit);
-        exitedAgent(units, cgroupRoot, unit, { populated: true, oomKills: 0 });
-        units.get(unit)!.activeState = "deactivating";
-        yield* scope.stop(unit);
-        expect(stopsOf(calls)).toEqual([]);
+          yield* scope.stop("session-2.scope");
+          expect(calls.some((args) => args.includes("session-2.scope"))).toBe(false);
+          yield* scope.stop(unit);
+          exitedAgent(units, cgroupRoot, unit, { populated: false, oomKills: 0 });
+          yield* scope.stop(unit);
+          exitedAgent(units, cgroupRoot, unit, { populated: true, oomKills: 0 });
+          units.get(unit)!.activeState = "deactivating";
+          yield* scope.stop(unit);
+          expect(stopsOf(calls)).toEqual([]);
 
-        units.get(unit)!.activeState = "active";
-        yield* scope.stop(unit);
-        expect(stopsOf(calls)).toEqual([["--user", "stop", "--no-block", unit]]);
-        expect(yield* scope.oomKilled("a")).toBe(false);
-      }),
+          units.get(unit)!.activeState = "active";
+          yield* scope.stop(unit);
+          expect(stopsOf(calls)).toEqual([["--user", "stop", "--no-block", unit]]);
+          expect(yield* scope.oomKilled("a")).toBe(false);
+        }),
+      { leftovers: [{ unit: kept, taskIds: ["task-a"] }] },
     ),
   );
 });
 
 describe("stopKeptAgentScope", () => {
+  it.effect("refuses to run systemctl without a server home", () =>
+    stopKeptAgentScope(kept).pipe(
+      Effect.provideService(
+        ProcessRunner.ProcessRunner,
+        ProcessRunner.ProcessRunner.of({ run: (input) => Effect.die(input) }),
+      ),
+      Effect.provideService(HostProcess.Platform, "linux"),
+    ),
+  );
+
+  it.effect("refuses to run systemctl on a non-Linux host", () =>
+    withFakeSystemd(({ runner, calls, units, stateDir }) =>
+      Effect.gen(function* () {
+        units.set(kept, {
+          activeState: "active",
+          result: "success",
+          slice: ownedAgentSlice(stateDir),
+        });
+        const before = calls.length;
+        yield* stopKeptAgentScope(kept).pipe(
+          Effect.provideService(ProcessRunner.ProcessRunner, runner),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+        );
+        expect(calls.slice(before)).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect.each([
     "",
     "session-2.scope",
@@ -619,6 +691,7 @@ describe("stopKeptAgentScope", () => {
     { name: "a scope with no reported slice", location: "", stop: false },
     { name: "an unknown unit", location: undefined, stop: false },
     { name: "a scope with a failed lookup", location: "owned", showFails: true, stop: false },
+    { name: "a lookup that fails to spawn", location: "owned", spawnFails: "show", stop: false },
     { name: "a scope in this home's slice", location: "owned", stop: true },
     {
       name: "a shutdown command that returns an error",
@@ -626,7 +699,8 @@ describe("stopKeptAgentScope", () => {
       stopFails: true,
       stop: true,
     },
-  ])("only sends an exact nonblocking stop for owned scopes ($name)", (options) =>
+    { name: "a stop that fails to spawn", location: "owned", spawnFails: "stop", stop: true },
+  ] as const)("only sends an exact nonblocking stop for owned scopes ($name)", (options) =>
     withFakeSystemd(
       ({ runner, calls, units, stateDir }) =>
         Effect.gen(function* () {
