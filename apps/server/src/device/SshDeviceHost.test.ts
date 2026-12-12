@@ -2,7 +2,9 @@ import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Net from "@t3tools/shared/Net";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
@@ -16,8 +18,8 @@ import * as ServerConfig from "../config.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 import * as SshDeviceHost from "./SshDeviceHost.ts";
 
-// What the tunnel's remote command prints once ssh holds every forwarded port.
 const FORWARDS_HELD = "t3-device-forwards-held\n";
+const encode = (text: string) => new TextEncoder().encode(text);
 
 it.effect("preserves installed status after probes and cleans failed agent activation", () =>
   Effect.gen(function* () {
@@ -56,7 +58,6 @@ it.effect("preserves installed status after probes and cleans failed agent activ
               forwards--;
             }),
           );
-          output = FORWARDS_HELD;
         } else {
           const stdin = command.options.stdin;
           if (
@@ -93,8 +94,8 @@ it.effect("preserves installed status after probes and cleans failed agent activ
         }
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(123),
-          stdout: Stream.make(new TextEncoder().encode(output)),
-          stderr: Stream.empty,
+          stdout: forwarding ? Stream.empty : Stream.make(encode(output)),
+          stderr: forwarding ? Stream.make(encode(FORWARDS_HELD)) : Stream.empty,
           all: Stream.empty,
           exitCode: forwarding
             ? Effect.never
@@ -190,12 +191,16 @@ it.effect("preserves installed status after probes and cleans failed agent activ
       }
       // The tunnel lives only as long as the server holds the write end of its stdin.
       expect(args).not.toContain("-N");
-      const bindPolicy = args.find((arg) => arg.startsWith("ExitOnForwardFailure="));
-      expect(bindPolicy).toBe("ExitOnForwardFailure=yes");
+      expect(args.filter((arg) => arg.startsWith("ExitOnForwardFailure="))).toEqual([
+        "ExitOnForwardFailure=no",
+      ]);
+      expect(args[args.indexOf("ExitOnForwardFailure=no") - 1]).toBe("-o");
+      expect(args.filter((arg) => arg.startsWith("LogLevel="))).toEqual(["LogLevel=ERROR"]);
+      expect(args[args.indexOf("LogLevel=ERROR") - 1]).toBe("-o");
       expect(args.slice(args.indexOf("test.example") + 1)).toEqual([
         "sh",
         "-c",
-        "'echo t3-device-forwards-held; exec cat >/dev/null'",
+        "'echo t3-device-forwards-held >&2; exec cat >/dev/null'",
       ]);
     }
     expect(tunnelStdins).toEqual(tunnelArgs.map(() => "pipe"));
@@ -208,65 +213,371 @@ it.effect("preserves installed status after probes and cleans failed agent activ
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect("sends nothing to a forwarded port until ssh reports it holds the port", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const home = yield* fs.makeTempDirectoryScoped();
-    // ssh exits without its marker when another account already listens on the local port.
-    const spawner = ChildProcessSpawner.make((command) =>
-      Effect.sync(() => {
-        const forwarding = command._tag === "StandardCommand" && command.args.includes("-L");
-        const output = forwarding
-          ? ""
-          : JSON.stringify({
+type ForwardPorts = { hub: number; daemon: number | undefined };
+
+const makeForwardingHost = Effect.fnUntraced(function* (
+  readStderr: (ports: ForwardPorts) => Stream.Stream<Uint8Array, PlatformError.PlatformError>,
+  forwardStdout: Stream.Stream<Uint8Array> = Stream.empty,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const home = yield* fs.makeTempDirectoryScoped();
+  const forwards: ForwardPorts[] = [];
+  const requests: Array<{ url: string; authorization: string | undefined }> = [];
+  const statuses: string[] = [];
+  const agentEndpoints: DeviceHost.DeviceHostAgentReady["agentDevice"][] = [];
+  let nextPort = 21000;
+  const spawner = ChildProcessSpawner.make((command) =>
+    Effect.gen(function* () {
+      if (command._tag !== "StandardCommand") return yield* Effect.die("Unexpected command");
+      expect(command.args).toContain("test.example");
+      const forwarding = command.args.includes("-L");
+      let stdout: Stream.Stream<Uint8Array> = Stream.empty;
+      let stderr: Stream.Stream<Uint8Array, PlatformError.PlatformError> = Stream.empty;
+      if (forwarding) {
+        const listeners = command.args.flatMap((arg, index, args) => {
+          if (arg !== "-L") return [];
+          const match = /^127\.0\.0\.1:(\d+):127\.0\.0\.1:(1234|1235)$/.exec(
+            String(args[index + 1]),
+          );
+          if (!match) throw new Error("Unexpected forwarded endpoint");
+          return [{ local: Number(match[1]), remote: Number(match[2]) }];
+        });
+        const [hub, daemon] = listeners;
+        expect(listeners.map(({ remote }) => remote)).toEqual(daemon ? [1234, 1235] : [1234]);
+        const ports = { hub: hub!.local, daemon: daemon?.local };
+        forwards.push(ports);
+        stdout = forwardStdout;
+        if (command.options.stderr === "pipe") stderr = readStderr(ports);
+      } else {
+        const stdin = command.options.stdin;
+        if (
+          !stdin ||
+          typeof stdin !== "object" ||
+          !("stream" in stdin) ||
+          !Stream.isStream(stdin.stream)
+        )
+          return yield* Effect.die("Missing bootstrap script");
+        const script = yield* stdin.stream.pipe(Stream.decodeText(), Stream.mkString);
+        const mode = /const mode = "([^"]+)"/.exec(script)?.[1];
+        expect(["probe", "start", "agent-start", "stop-agent", "stop"]).toContain(mode);
+        stdout = Stream.make(
+          encode(
+            JSON.stringify({
               nodePath: "/node",
-              platforms: [{ platform: "ios", available: true }],
+              platforms: [
+                { platform: "ios", available: true },
+                { platform: "android", available: false },
+              ],
               hubPort: 1234,
               hubToken: "hub-token",
               helpers: { serveSimAxSettings: null, serveSimCli: null },
-            });
-        return ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(123),
-          stdout: Stream.make(new TextEncoder().encode(output)),
-          stderr: Stream.make(new TextEncoder().encode("Could not request local forwarding.\n")),
-          all: Stream.empty,
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(forwarding ? 255 : 0)),
-          exitStatus: Effect.succeed({
-            _tag: "Exited",
-            code: ChildProcessSpawner.ExitCode(forwarding ? 255 : 0),
-          }),
-          isRunning: Effect.succeed(false),
-          kill: () => Effect.void,
-          stdin: Sink.drain,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-          unref: Effect.succeed(Effect.void),
-        });
+              ...(mode === "agent-start"
+                ? { daemonPort: 1235, token: "fixture", entryPath: "/agent.mjs" }
+                : {}),
+            }),
+          ),
+        );
+      }
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(123),
+        stdout,
+        stderr,
+        all: Stream.empty,
+        exitCode: forwarding ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: forwarding
+          ? Effect.never
+          : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+        isRunning: Effect.succeed(forwarding),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }),
+  );
+  const host = yield* SshDeviceHost.make(
+    { kind: "ssh", id: "test", label: "Test", target: "test.example" },
+    ({ agentDevice }) =>
+      Effect.sync(() => {
+        agentEndpoints.push(agentDevice);
       }),
-    );
-    const requests: string[] = [];
-    const host = yield* SshDeviceHost.make({
-      kind: "ssh",
-      id: "test",
-      label: "Test",
-      target: "test.example",
-    }).pipe(
-      Effect.provide(Layer.mergeAll(ServerConfig.layerTest(home, home), Net.layer)),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        // The other account's listener answers every request.
-        HttpClient.make((request) =>
-          Effect.sync(() => {
-            requests.push(request.url);
-            return HttpClientResponse.fromWeb(request, new Response("ok"));
-          }),
-        ),
+    (status) =>
+      Effect.sync(() => {
+        statuses.push(status);
+      }),
+  ).pipe(
+    Effect.provide(ServerConfig.layerTest(home, home)),
+    Effect.provideService(Net.NetService, {
+      ...Net.make(),
+      reserveLoopbackPort: (host) =>
+        Effect.sync(() => {
+          expect(host).toBe("127.0.0.1");
+          return nextPort++;
+        }),
+    }),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.sync(() => {
+          requests.push({ url: request.url, authorization: request.headers.authorization });
+          const path = new URL(request.url).pathname;
+          expect(request.method).toBe("GET");
+          expect(["/readyz", "/health", "/api/devices"]).toContain(path);
+          return HttpClientResponse.fromWeb(
+            request,
+            path === "/api/devices"
+              ? Response.json({ simulators: [], emulators: [] })
+              : new Response("ok"),
+          );
+        }),
       ),
+    ),
+  );
+  return { host, forwards, requests, statuses, agentEndpoints };
+});
+
+const closedBeforeMarker = "SSH closed its error output before confirming its forwarded ports";
+const bindFailure = (port: number) => `bind [127.0.0.1]:${port}: Address already in use\n`;
+const remoteHubPortAliasFailure = bindFailure(1234);
+
+it.effect.each([
+  {
+    name: "an alias port fails to bind",
+    stderr: ({ hub }: ForwardPorts) =>
+      Stream.make(
+        encode(bindFailure(hub + 1)),
+        encode(`channel_setup_fwd_listener_tcpip: cannot listen to port: ${hub + 1}\n`),
+        encode("t3-device-"),
+        encode("forwards-held\n"),
+      ),
+  },
+  {
+    name: "an alias listener fails to bind on the remote hub's port number",
+    stderr: () => Stream.make(encode(remoteHubPortAliasFailure + FORWARDS_HELD)),
+  },
+  {
+    name: "exactly 200 lines precede the marker",
+    stderr: () => Stream.make(encode("SSH notice\n".repeat(200) + FORWARDS_HELD)),
+  },
+  {
+    name: "a diagnostic and a repeated marker arrive after the first marker",
+    stderr: ({ hub }: ForwardPorts) =>
+      Stream.make(
+        encode(FORWARDS_HELD + `bind [127.0.0.1]:${hub}: Address already in use\n` + FORWARDS_HELD),
+      ),
+  },
+])("connects when $name", ({ stderr }) =>
+  Effect.gen(function* () {
+    const { host, forwards, requests, statuses } = yield* makeForwardingHost((ports) =>
+      stderr(ports).pipe(Stream.concat(Stream.never)),
     );
-    const result = yield* host.ensureReady(() => Effect.void).pipe(Effect.result);
-    expect(result._tag).toBe("Failure");
+    const connect = host.ensureReady(() => Effect.void);
+    const [ready, shared] = yield* Effect.all([connect, connect], { concurrency: "unbounded" });
+    const origin = `http://127.0.0.1:${forwards[0]!.hub}`;
+    expect(forwards).toHaveLength(1);
+    expect(ready.hub).toEqual({ origin, token: "hub-token" });
+    expect(shared).toBe(ready);
+    expect(yield* host.current).toBe(ready);
+    expect(statuses).toEqual(["starting", "ready"]);
+    yield* ready.devices.list;
+    expect(requests).toEqual([
+      { url: `${origin}/readyz`, authorization: undefined },
+      { url: `${origin}/api/devices`, authorization: "Bearer hub-token" },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect.each([
+  {
+    name: "the hub bind fails on a hub-only launch",
+    port: "hub",
+    withDaemon: false,
+    precedingDiagnostic: "",
+  },
+  {
+    name: "the hub bind fails after an alias bind failure on a two-forward launch",
+    port: "hub",
+    withDaemon: true,
+    precedingDiagnostic: remoteHubPortAliasFailure,
+  },
+  {
+    name: "the daemon bind fails on a two-forward launch",
+    port: "daemon",
+    withDaemon: true,
+    precedingDiagnostic: "",
+  },
+] as const)(
+  "refuses when $name even when ssh prints the marker and stays running",
+  ({ port, withDaemon, precedingDiagnostic }) =>
+    Effect.gen(function* () {
+      const { host, forwards, requests, statuses, agentEndpoints } = yield* makeForwardingHost(
+        (ports) => {
+          if (withDaemon && ports.daemon === undefined) return Stream.make(encode(FORWARDS_HELD));
+          return Stream.make(
+            encode(precedingDiagnostic + bindFailure(ports[port]!) + FORWARDS_HELD),
+          ).pipe(Stream.concat(Stream.never));
+        },
+      );
+      if (withDaemon) {
+        yield* host.ensureReady(() => Effect.void);
+        const origin = `http://127.0.0.1:${forwards[0]!.hub}`;
+        expect(requests.splice(0)).toEqual([{ url: `${origin}/readyz`, authorization: undefined }]);
+        statuses.splice(0);
+      }
+      const connect = withDaemon ? host.ensureAgentReady : host.ensureReady;
+      const failure = yield* Effect.flip(connect(() => Effect.void));
+      const failedForwards = forwards.at(-1)!;
+      if (withDaemon) expect(failedForwards.daemon).toBeDefined();
+      const failedPort = failedForwards[port]!;
+      expect(failure).toMatchObject({
+        _tag: "DeviceHostError",
+        hostId: "test",
+        step: "forwarding ports",
+        cause: new Error(
+          `RuCode's own forward on 127.0.0.1:${failedPort} failed to bind\n` +
+            precedingDiagnostic +
+            bindFailure(failedPort) +
+            FORWARDS_HELD,
+        ),
+      });
+      expect(yield* host.current).toBeNull();
+      expect(statuses).not.toContain("ready");
+      expect(agentEndpoints).toEqual([]);
+      expect(requests).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+const portlessFailure = "Could not request local forwarding.\n" + FORWARDS_HELD;
+const unknownFailure = "forward setup failed somewhere\n" + FORWARDS_HELD;
+const stderrReadFailure = Stream.fail(
+  PlatformError.systemError({ _tag: "Unknown", module: "ChildProcess", method: "stderr" }),
+);
+const markerWithSuffix = "t3-device-forwards-held (unexpected suffix)\n";
+const paddedMarker = " t3-device-forwards-held \n";
+const overflowTail = "x".repeat(1975) + "\n" + FORWARDS_HELD;
+const blankLineOverflow = "\n".repeat(201) + FORWARDS_HELD;
+
+it.effect.each([
+  {
+    name: "a portless forwarding failure precedes the marker",
+    stderr: Stream.make(encode(portlessFailure)),
+    reason: "unrecognised forward diagnostic: Could not request local forwarding.",
+    tail: portlessFailure,
+  },
+  {
+    name: "an unrecognised forwarding diagnostic precedes the marker",
+    stderr: Stream.make(encode(unknownFailure)),
+    reason: "unrecognised forward diagnostic: forward setup failed somewhere",
+    tail: unknownFailure,
+  },
+  {
+    name: "a portless forwarding failure follows an alias bind failure",
+    stderr: Stream.make(encode(remoteHubPortAliasFailure + portlessFailure)),
+    reason: "unrecognised forward diagnostic: Could not request local forwarding.",
+    tail: remoteHubPortAliasFailure + portlessFailure,
+  },
+  {
+    name: "stderr fails before the marker",
+    stderr: stderrReadFailure,
+    reason: closedBeforeMarker,
+  },
+  {
+    name: "stderr fails after a complete notice and before the marker",
+    stderr: Stream.make(encode("SSH notice\n")).pipe(Stream.concat(stderrReadFailure)),
+    reason: closedBeforeMarker,
+    tail: "SSH notice\n",
+  },
+  {
+    name: "stderr is unreadable before the marker",
+    stderr: Stream.die(new Error("unreadable stderr")),
+    reason: closedBeforeMarker,
+  },
+  {
+    name: "stderr ends empty",
+    stderr: Stream.empty,
+    reason: closedBeforeMarker,
+  },
+  {
+    name: "stderr ends and the exact marker appears only on stdout",
+    stderr: Stream.empty,
+    stdout: Stream.make(encode(FORWARDS_HELD)),
+    reason: closedBeforeMarker,
+  },
+  {
+    name: "stderr ends with an incomplete diagnostic and no marker",
+    stderr: Stream.make(encode("SSH notice")),
+    reason: closedBeforeMarker,
+    tail: "SSH notice",
+  },
+  {
+    name: "stderr contains a line that starts with the marker",
+    stderr: Stream.make(encode(markerWithSuffix)),
+    reason: closedBeforeMarker,
+    tail: markerWithSuffix,
+  },
+  {
+    name: "stderr contains only a whitespace-padded marker",
+    stderr: Stream.make(encode(paddedMarker)),
+    reason: closedBeforeMarker,
+    tail: paddedMarker,
+  },
+  {
+    name: "201 lines precede the marker",
+    stderr: Stream.make(encode("SSH notice\n".repeat(200) + overflowTail)),
+    reason: "SSH printed more than 200 lines before confirming its forwarded ports",
+    tail: overflowTail,
+  },
+  {
+    name: "201 blank lines precede the marker",
+    stderr: Stream.make(encode(blankLineOverflow)),
+    reason: "SSH printed more than 200 lines before confirming its forwarded ports",
+    tail: blankLineOverflow,
+  },
+])("refuses without an HTTP request when $name", ({ stderr, stdout, reason, tail }) =>
+  Effect.gen(function* () {
+    const { host, requests, statuses, agentEndpoints } = yield* makeForwardingHost(
+      () => stderr,
+      stdout,
+    );
+    const failure = yield* Effect.flip(host.ensureReady(() => Effect.void));
+    expect(failure).toMatchObject({
+      _tag: "DeviceHostError",
+      hostId: "test",
+      step: "forwarding ports",
+      cause: new Error(tail ? `${reason}\n${tail}` : reason),
+    });
     expect(yield* host.current).toBeNull();
+    expect(statuses).not.toContain("ready");
+    expect(agentEndpoints).toEqual([]);
+    expect(requests).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("sends nothing until the stderr marker arrives and times out a missing marker", () =>
+  Effect.gen(function* () {
+    const reading = yield* Deferred.make<void>();
+    const { host, forwards, requests, statuses } = yield* makeForwardingHost(() =>
+      Stream.fromEffect(Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never))),
+    );
+    const connecting = yield* Effect.forkScoped(Effect.flip(host.ensureReady(() => Effect.void)));
+    yield* Deferred.await(reading);
+    yield* TestClock.adjust("14999 millis");
+    expect(forwards).toHaveLength(1);
+    expect(requests).toEqual([]);
+    expect(yield* host.current).toBeNull();
+    yield* TestClock.adjust("30001 millis");
+    const failure = yield* Fiber.join(connecting);
+    expect(failure).toMatchObject({
+      _tag: "DeviceHostError",
+      hostId: "test",
+      step: "forwarding ports",
+      cause: new Error("SSH did not confirm its forwarded ports."),
+    });
+    expect(forwards).toHaveLength(3);
+    expect(yield* host.current).toBeNull();
+    expect(statuses).not.toContain("ready");
     expect(requests).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
@@ -279,19 +590,17 @@ it.effect("does not go ready on a forward whose ssh exited after confirming it",
     const spawner = ChildProcessSpawner.make((command) =>
       Effect.sync(() => {
         const forwarding = command._tag === "StandardCommand" && command.args.includes("-L");
-        const output = forwarding
-          ? FORWARDS_HELD
-          : JSON.stringify({
-              nodePath: "/node",
-              platforms: [{ platform: "ios", available: true }],
-              hubPort: 1234,
-              hubToken: "hub-token",
-              helpers: { serveSimAxSettings: null, serveSimCli: null },
-            });
+        const output = JSON.stringify({
+          nodePath: "/node",
+          platforms: [{ platform: "ios", available: true }],
+          hubPort: 1234,
+          hubToken: "hub-token",
+          helpers: { serveSimAxSettings: null, serveSimCli: null },
+        });
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(123),
-          stdout: Stream.make(new TextEncoder().encode(output)),
-          stderr: Stream.empty,
+          stdout: forwarding ? Stream.empty : Stream.make(encode(output)),
+          stderr: forwarding ? Stream.make(encode(FORWARDS_HELD)) : Stream.empty,
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(forwarding ? 255 : 0)),
           exitStatus: Effect.succeed({
@@ -343,7 +652,7 @@ it.effect("lists Android devices without probing the host again once it reports 
       Effect.gen(function* () {
         if (command._tag !== "StandardCommand") return yield* Effect.die("Unexpected command");
         const forwarding = command.args.includes("-L");
-        let output = FORWARDS_HELD;
+        let output = "";
         if (!forwarding) {
           const stdin = command.options.stdin;
           const script =
@@ -374,8 +683,8 @@ it.effect("lists Android devices without probing the host again once it reports 
         }
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(123),
-          stdout: Stream.make(new TextEncoder().encode(output)),
-          stderr: Stream.empty,
+          stdout: forwarding ? Stream.empty : Stream.make(encode(output)),
+          stderr: forwarding ? Stream.make(encode(FORWARDS_HELD)) : Stream.empty,
           all: Stream.empty,
           exitCode: forwarding ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
           exitStatus: forwarding
@@ -466,19 +775,17 @@ it.effect(
           const forwarding = command.args.includes("-L");
           // A fresh forward reaches a working hub again.
           if (forwarding && ++forwardSpawns > 1) hubAnswers = true;
-          const output = forwarding
-            ? FORWARDS_HELD
-            : JSON.stringify({
-                nodePath: "/node",
-                platforms: [{ platform: "ios", available: true }],
-                hubPort: 1234,
-                hubToken: "hub-token",
-                helpers: { serveSimAxSettings: null, serveSimCli: null },
-              });
+          const output = JSON.stringify({
+            nodePath: "/node",
+            platforms: [{ platform: "ios", available: true }],
+            hubPort: 1234,
+            hubToken: "hub-token",
+            helpers: { serveSimAxSettings: null, serveSimCli: null },
+          });
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(123),
-            stdout: Stream.make(new TextEncoder().encode(output)),
-            stderr: Stream.empty,
+            stdout: forwarding ? Stream.empty : Stream.make(encode(output)),
+            stderr: forwarding ? Stream.make(encode(FORWARDS_HELD)) : Stream.empty,
             all: Stream.empty,
             exitCode: forwarding ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
             exitStatus: forwarding

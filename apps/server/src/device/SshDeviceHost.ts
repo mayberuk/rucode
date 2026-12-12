@@ -5,11 +5,17 @@ import {
   deviceToolInstallMessage,
   type SshDeviceHostConfig,
 } from "@t3tools/contracts";
-import { runSshCommand, baseSshArgs, resolveSshCommand } from "@t3tools/ssh/command";
+import {
+  baseSshArgs,
+  ownForwardBindFailure,
+  resolveSshCommand,
+  runSshCommand,
+} from "@t3tools/ssh/command";
 import { SshCommandError } from "@t3tools/ssh/errors";
 import * as NetService from "@t3tools/shared/Net";
 import { waitForHttpReady } from "@t3tools/shared/httpReadiness";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,6 +37,7 @@ import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./s
 
 const UNHEALTHY_PROBE_LIMIT = 3;
 const FORWARDS_HELD = "t3-device-forwards-held";
+const MAX_LINES_BEFORE_MARKER = 200;
 
 /** The host bootstrap failed on a host identified as Windows. */
 export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>()(
@@ -389,9 +396,9 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         ChildProcess.make(
           ssh,
           [
-            // SSH uses the first value. The readiness marker requires every requested bind to succeed.
+            // An alias's LogLevel QUIET would hide the bind errors used to verify the forwards.
             "-o",
-            "ExitOnForwardFailure=yes",
+            "LogLevel=ERROR",
             ...baseSshArgs(targetFor(config), { batchMode: "yes", forwardsPorts: true }),
             ...identityArgs(config),
             // A user's config could clear the -L forwards, which ssh would then never bind
@@ -421,7 +428,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             // close, instead of being orphaned.
             "sh",
             "-c",
-            quoteRemoteArg(`echo ${FORWARDS_HELD}; exec cat >/dev/null`),
+            quoteRemoteArg(`echo ${FORWARDS_HELD} >&2; exec cat >/dev/null`),
           ],
           { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
         ),
@@ -433,34 +440,65 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             new DeviceHost.DeviceHostError({ hostId: config.id, step: "forwarding ports", cause }),
         ),
       );
+    const marker = yield* Deferred.make<void, Error>();
+    const beforeMarker: string[] = [];
+    let markerSeen = false;
+    let overflow = false;
     let stderr = "";
+    // The marker shares stderr with the earlier local bind diagnostics. Nothing reaches
+    // the reserved ports until those diagnostics have been checked.
     yield* child.stderr.pipe(
       Stream.decodeText(),
-      Stream.runForEach((chunk) =>
+      Stream.tap((chunk) =>
         Effect.sync(() => {
           stderr = (stderr + chunk).slice(-2000);
         }),
       ),
+      Stream.splitLines,
+      Stream.runForEach((line) =>
+        Effect.suspend(() => {
+          if (markerSeen) return Effect.void;
+          if (line === FORWARDS_HELD) {
+            markerSeen = true;
+            return Deferred.succeed(marker, undefined);
+          }
+          if (beforeMarker.length === MAX_LINES_BEFORE_MARKER) overflow = true;
+          else beforeMarker.push(line);
+          return Effect.void;
+        }),
+      ),
+      Effect.onExit(() =>
+        Deferred.fail(
+          marker,
+          new Error("SSH closed its error output before confirming its forwarded ports"),
+        ),
+      ),
+      Effect.ignoreCause,
       Effect.forkIn(scope),
     );
-    // The reserved ports were free only for a moment, and another OS account may listen on one
-    // now. OpenSSH binds every -L listener before it starts the remote command, and with
-    // ExitOnForwardFailure it exits instead when one cannot bind. So nothing, not even a
-    // readiness probe, reaches the ports until the remote command reports in.
-    const forwardsHeld = yield* child.stdout.pipe(
-      Stream.decodeText(),
-      Stream.splitLines,
-      Stream.filter((line) => line === FORWARDS_HELD),
-      Stream.runHead,
+    let missingMarkerReason = "SSH did not confirm its forwarded ports.";
+    const forwardsHeld = yield* Deferred.await(marker).pipe(
       Effect.timeoutOption("15 seconds"),
-      Effect.map(Option.flatten),
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          missingMarkerReason = error.message;
+        }),
+      ),
       Effect.orElseSucceed(Option.none),
     );
-    if (Option.isNone(forwardsHeld)) {
+    const reason = Option.isNone(forwardsHeld)
+      ? missingMarkerReason
+      : overflow
+        ? `SSH printed more than ${MAX_LINES_BEFORE_MARKER} lines before confirming its forwarded ports`
+        : ownForwardBindFailure(beforeMarker, [
+            hubPort,
+            ...(remote.daemonPort === undefined ? [] : [daemonPort]),
+          ]);
+    if (reason !== null) {
       return yield* new DeviceHost.DeviceHostError({
         hostId: config.id,
         step: "forwarding ports",
-        cause: new Error(stderr || "SSH did not confirm its forwarded ports."),
+        cause: new Error(stderr ? `${reason}\n${stderr}` : reason),
       });
     }
     const forwardLost = () =>
