@@ -90,6 +90,7 @@ const MAX_NEWER_PAGES = 5;
 /** Enough of a thread to find the user's own newest reply, which marks it read up to there. */
 const THREAD_READ_SCAN = 50;
 const CONVERSATION_FRESH_MS = 10 * 60_000;
+const UNREADABLE_RECHECK_MS = 60_000;
 const READER_FRESH_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
 const LOCAL_CURSOR_PREFIX = "local:";
@@ -1241,7 +1242,7 @@ export const make = Effect.gen(function* () {
       yield* storeInfos([info], now);
       return info;
     }
-    if (!stored.readable && now - stored.updatedAt >= CONVERSATION_FRESH_MS) {
+    if (!stored.readable && now - stored.updatedAt >= UNREADABLE_RECHECK_MS) {
       const info = yield* live.conversation(channelId);
       if (!info.degraded) {
         if (!(yield* trustsLocalCopy()) || (yield* Ref.get(state)).epoch !== epoch) {

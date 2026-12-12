@@ -595,11 +595,8 @@ test("stores conversation metadata and clears history when a conversation become
     const replyTs = "1700000002.000001";
     const thread = { channelId: channel.id, threadTs: parentTs };
     const other = { channelId: "C2", threadTs: parentTs };
-    const history = [
-      message({ ...top, ts: parentTs }),
-      message({ ...thread, ts: replyTs }),
-      message({ ...other, ts: replyTs }),
-    ];
+    const reply = message({ ...thread, ts: replyTs });
+    const history = [message({ ...top, ts: parentTs }), reply, message({ ...other, ts: replyTs })];
     const sync = { syncedAt: 5, oldestTs: "0.000000", complete: true, newestSyncedTs: replyTs };
     yield* store.upsertMessages(history);
     for (const ref of [top, thread, other]) yield* store.setHistorySync(ref, sync);
@@ -620,6 +617,12 @@ test("stores conversation metadata and clears history when a conversation become
     yield* store.setHistorySync(thread, sync);
     assert.deepEqual(yield* store.messages({ ...thread, limit: 10 }), []);
     assert.deepEqual(yield* store.historySync(thread), Option.none());
+
+    yield* store.upsertConversations([{ ...channel, readable: true, updatedAt: 15 }]);
+    yield* store.upsertMessages([reply]);
+    yield* store.setHistorySync(thread, sync);
+    assert.deepEqual(tsOf(yield* store.messages({ ...thread, limit: 10 })), [replyTs]);
+    assert.deepEqual(yield* store.historySync(thread), Option.some(sync));
   }));
 
 test("remembers when the directory last loaded", () =>
