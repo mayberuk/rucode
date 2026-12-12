@@ -217,6 +217,7 @@ type ForwardPorts = { hub: number; daemon: number | undefined };
 
 const makeForwardingHost = Effect.fnUntraced(function* (
   readStderr: (ports: ForwardPorts) => Stream.Stream<Uint8Array, PlatformError.PlatformError>,
+  forwardStdout: Stream.Stream<Uint8Array> = Stream.empty,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const home = yield* fs.makeTempDirectoryScoped();
@@ -245,7 +246,8 @@ const makeForwardingHost = Effect.fnUntraced(function* (
         expect(listeners.map(({ remote }) => remote)).toEqual(daemon ? [1234, 1235] : [1234]);
         const ports = { hub: hub!.local, daemon: daemon?.local };
         forwards.push(ports);
-        stderr = readStderr(ports);
+        stdout = forwardStdout;
+        if (command.options.stderr === "pipe") stderr = readStderr(ports);
       } else {
         const stdin = command.options.stdin;
         if (
@@ -337,17 +339,23 @@ const makeForwardingHost = Effect.fnUntraced(function* (
 });
 
 const closedBeforeMarker = "SSH closed its error output before confirming its forwarded ports";
+const bindFailure = (port: number) => `bind [127.0.0.1]:${port}: Address already in use\n`;
+const remoteHubPortAliasFailure = bindFailure(1234);
 
 it.effect.each([
   {
     name: "an alias port fails to bind",
     stderr: ({ hub }: ForwardPorts) =>
       Stream.make(
-        encode(`bind [127.0.0.1]:${hub + 1}: Address already in use\n`),
+        encode(bindFailure(hub + 1)),
         encode(`channel_setup_fwd_listener_tcpip: cannot listen to port: ${hub + 1}\n`),
         encode("t3-device-"),
         encode("forwards-held\n"),
       ),
+  },
+  {
+    name: "an alias listener fails to bind on the remote hub's port number",
+    stderr: () => Stream.make(encode(remoteHubPortAliasFailure + FORWARDS_HELD)),
   },
   {
     name: "exactly 200 lines precede the marker",
@@ -381,34 +389,56 @@ it.effect.each([
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect.each(["hub", "daemon"] as const)(
-  "refuses its own %s port bind failure even when ssh prints the marker and stays running",
-  (port) =>
+it.effect.each([
+  {
+    name: "the hub bind fails on a hub-only launch",
+    port: "hub",
+    withDaemon: false,
+    precedingDiagnostic: "",
+  },
+  {
+    name: "the hub bind fails after an alias bind failure on a two-forward launch",
+    port: "hub",
+    withDaemon: true,
+    precedingDiagnostic: remoteHubPortAliasFailure,
+  },
+  {
+    name: "the daemon bind fails on a two-forward launch",
+    port: "daemon",
+    withDaemon: true,
+    precedingDiagnostic: "",
+  },
+] as const)(
+  "refuses when $name even when ssh prints the marker and stays running",
+  ({ port, withDaemon, precedingDiagnostic }) =>
     Effect.gen(function* () {
       const { host, forwards, requests, statuses, agentEndpoints } = yield* makeForwardingHost(
         (ports) => {
-          if (port === "daemon" && ports.daemon === undefined)
-            return Stream.make(encode(FORWARDS_HELD));
+          if (withDaemon && ports.daemon === undefined) return Stream.make(encode(FORWARDS_HELD));
           return Stream.make(
-            encode(`bind [127.0.0.1]:${ports[port]}: Address already in use\n` + FORWARDS_HELD),
+            encode(precedingDiagnostic + bindFailure(ports[port]!) + FORWARDS_HELD),
           ).pipe(Stream.concat(Stream.never));
         },
       );
-      if (port === "daemon") {
+      if (withDaemon) {
         yield* host.ensureReady(() => Effect.void);
         const origin = `http://127.0.0.1:${forwards[0]!.hub}`;
         expect(requests.splice(0)).toEqual([{ url: `${origin}/readyz`, authorization: undefined }]);
         statuses.splice(0);
       }
-      const connect = port === "daemon" ? host.ensureAgentReady : host.ensureReady;
+      const connect = withDaemon ? host.ensureAgentReady : host.ensureReady;
       const failure = yield* Effect.flip(connect(() => Effect.void));
+      const failedForwards = forwards.at(-1)!;
+      if (withDaemon) expect(failedForwards.daemon).toBeDefined();
+      const failedPort = failedForwards[port]!;
       expect(failure).toMatchObject({
         _tag: "DeviceHostError",
         hostId: "test",
         step: "forwarding ports",
         cause: new Error(
-          `RuCode's own forward on 127.0.0.1:${forwards.at(-1)![port]} failed to bind\n` +
-            `bind [127.0.0.1]:${forwards.at(-1)![port]}: Address already in use\n` +
+          `RuCode's own forward on 127.0.0.1:${failedPort} failed to bind\n` +
+            precedingDiagnostic +
+            bindFailure(failedPort) +
             FORWARDS_HELD,
         ),
       });
@@ -421,8 +451,13 @@ it.effect.each(["hub", "daemon"] as const)(
 
 const portlessFailure = "Could not request local forwarding.\n" + FORWARDS_HELD;
 const unknownFailure = "forward setup failed somewhere\n" + FORWARDS_HELD;
+const stderrReadFailure = Stream.fail(
+  PlatformError.systemError({ _tag: "Unknown", module: "ChildProcess", method: "stderr" }),
+);
 const markerWithSuffix = "t3-device-forwards-held (unexpected suffix)\n";
+const paddedMarker = " t3-device-forwards-held \n";
 const overflowTail = "x".repeat(1975) + "\n" + FORWARDS_HELD;
+const blankLineOverflow = "\n".repeat(201) + FORWARDS_HELD;
 
 it.effect.each([
   {
@@ -438,11 +473,21 @@ it.effect.each([
     tail: unknownFailure,
   },
   {
+    name: "a portless forwarding failure follows an alias bind failure",
+    stderr: Stream.make(encode(remoteHubPortAliasFailure + portlessFailure)),
+    reason: "unrecognised forward diagnostic: Could not request local forwarding.",
+    tail: remoteHubPortAliasFailure + portlessFailure,
+  },
+  {
     name: "stderr fails before the marker",
-    stderr: Stream.fail(
-      PlatformError.systemError({ _tag: "Unknown", module: "ChildProcess", method: "stderr" }),
-    ),
+    stderr: stderrReadFailure,
     reason: closedBeforeMarker,
+  },
+  {
+    name: "stderr fails after a complete notice and before the marker",
+    stderr: Stream.make(encode("SSH notice\n")).pipe(Stream.concat(stderrReadFailure)),
+    reason: closedBeforeMarker,
+    tail: "SSH notice\n",
   },
   {
     name: "stderr is unreadable before the marker",
@@ -452,6 +497,12 @@ it.effect.each([
   {
     name: "stderr ends empty",
     stderr: Stream.empty,
+    reason: closedBeforeMarker,
+  },
+  {
+    name: "stderr ends and the exact marker appears only on stdout",
+    stderr: Stream.empty,
+    stdout: Stream.make(encode(FORWARDS_HELD)),
     reason: closedBeforeMarker,
   },
   {
@@ -467,14 +518,29 @@ it.effect.each([
     tail: markerWithSuffix,
   },
   {
+    name: "stderr contains only a whitespace-padded marker",
+    stderr: Stream.make(encode(paddedMarker)),
+    reason: closedBeforeMarker,
+    tail: paddedMarker,
+  },
+  {
     name: "201 lines precede the marker",
     stderr: Stream.make(encode("SSH notice\n".repeat(200) + overflowTail)),
     reason: "SSH printed more than 200 lines before confirming its forwarded ports",
     tail: overflowTail,
   },
-])("refuses without an HTTP request when $name", ({ stderr, reason, tail }) =>
+  {
+    name: "201 blank lines precede the marker",
+    stderr: Stream.make(encode(blankLineOverflow)),
+    reason: "SSH printed more than 200 lines before confirming its forwarded ports",
+    tail: blankLineOverflow,
+  },
+])("refuses without an HTTP request when $name", ({ stderr, stdout, reason, tail }) =>
   Effect.gen(function* () {
-    const { host, requests, statuses, agentEndpoints } = yield* makeForwardingHost(() => stderr);
+    const { host, requests, statuses, agentEndpoints } = yield* makeForwardingHost(
+      () => stderr,
+      stdout,
+    );
     const failure = yield* Effect.flip(host.ensureReady(() => Effect.void));
     expect(failure).toMatchObject({
       _tag: "DeviceHostError",
