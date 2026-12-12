@@ -380,7 +380,6 @@ const make = Effect.gen(function* () {
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
-  const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -464,6 +463,7 @@ const make = Effect.gen(function* () {
         readonly confirmRepository?: string | undefined;
       },
     ) {
+      const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* identities.resolve(cwd, { refresh: true });
       if (!identity?.origin) return;
 
