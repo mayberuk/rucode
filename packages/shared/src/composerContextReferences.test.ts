@@ -207,7 +207,9 @@ describe("provider projection", () => {
       prefix: "",
       suffix: "",
     });
-    expect(projectComposerContextForProvider({ text: `${citation}\n\nExplain.`, records: [] })).toBe(
+    expect(
+      projectComposerContextForProvider({ text: `${citation}\n\nExplain.`, records: [] }),
+    ).toBe(
       "> Use a mutex here\n> — your reply (thread thread, message message)\n\nWhy not a channel?\n\nExplain.",
     );
     expect(
