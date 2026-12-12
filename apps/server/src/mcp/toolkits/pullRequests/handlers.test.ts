@@ -1767,6 +1767,33 @@ describe("source control tools", () => {
     const args = { title: "Add tools", body: "Adds tools." };
     const cwd = "/workspace/worktree";
     const thread = { ...makeThread([]), worktreePath: cwd };
+    const createRequest = {
+      cwd,
+      projectId: PROJECT_ID,
+      ...args,
+      headBranch: undefined,
+      baseBranch: undefined,
+      draft: undefined,
+      private: undefined,
+      labels: undefined,
+      pushHooks: undefined,
+    };
+    const created = {
+      status: "created" as const,
+      url: "https://github.com/acme/app/pull/43",
+      number: 43,
+      baseBranch: "main",
+      headBranch: "tools",
+      title: "Add tools",
+    };
+    const result = {
+      host: "github.com",
+      repository: "acme/app",
+      number: 43,
+      url: "https://github.com/acme/app/pull/43",
+      headBranch: "tools",
+      created: true,
+    };
     const upstream = {
       canonicalKey: "github.com/acme/app",
       locator: {
@@ -1800,7 +1827,8 @@ describe("source control tools", () => {
       ["a third repository", fork, { confirmRepository: "acme/other" }],
       ["a confirmation with a matching prefix", fork, { confirmRepository: "acme/app-extra" }],
       ["a host-qualified confirmation", fork, { confirmRepository: "github.com/acme/app" }],
-      ["a non-draft with the same host and owner", sameOwner, { draft: false }],
+      ["an unspecified draft with the same host and owner", sameOwner, {}],
+      ["an explicit non-draft with the same host and owner", sameOwner, { draft: false }],
       ["a draft with the same host only", fork, { draft: true }],
       [
         "a draft with the same owner only",
@@ -1830,6 +1858,7 @@ describe("source control tools", () => {
     it.effect.each([
       ["the exact confirmation in different case", fork, { confirmRepository: "aCME/aPP" }],
       ["a padded confirmation", fork, { confirmRepository: "  acme/app  " }],
+      ["a confirmed draft to another owner", fork, { draft: true, confirmRepository: "Acme/App" }],
       ["a draft with the same host and owner", sameOwner, { draft: true }],
       [
         "the same canonical key in different case",
@@ -1840,7 +1869,6 @@ describe("source control tools", () => {
       ["a checkout without an identity", null, {}],
     ] as const)("creates for %s", ([, identity, input]) =>
       Effect.gen(function* () {
-        const url = "https://github.com/acme/app/pull/43";
         const pushes = yield* Ref.make(0);
         const harness = yield* makeHarness({
           thread,
@@ -1849,35 +1877,50 @@ describe("source control tools", () => {
           git: {
             createPullRequest: (request) =>
               Effect.sync(() => {
-                expect(request).toEqual({
-                  cwd,
-                  projectId: PROJECT_ID,
-                  ...args,
+                expect(request).toStrictEqual({
+                  ...createRequest,
                   draft: "draft" in input ? input.draft : undefined,
                 });
-                return {
-                  status: "created" as const,
-                  url,
-                  number: 43,
-                  baseBranch: "main",
-                  headBranch: "tools",
-                  title: "Add tools",
-                };
+                return created;
               }).pipe(Effect.tap(() => Ref.update(pushes, (count) => count + 1))),
           },
         });
-        expect(yield* harness.call("pull_request_create", { ...args, ...input })).toEqual({
-          host: "github.com",
-          repository: "acme/app",
-          number: 43,
-          url,
-          headBranch: "tools",
-          created: true,
-        });
+        expect(yield* harness.call("pull_request_create", { ...args, ...input })).toEqual(result);
         if ("confirmRepository" in input) {
           const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
           expectRefusal(error, "github.com/forks/app");
         }
+        expect(yield* Ref.get(pushes)).toBe(1);
+      }),
+    );
+
+    it.effect("does not share a confirmation with concurrent calls", () =>
+      Effect.gen(function* () {
+        const pushes = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          thread,
+          resolveIdentity: resolveIdentity(fork),
+          git: {
+            createPullRequest: (request) =>
+              Effect.sync(() => expect(request).toStrictEqual(createRequest)).pipe(
+                Effect.andThen(Ref.update(pushes, (count) => count + 1)),
+                Effect.as(created),
+              ),
+          },
+        });
+        const [confirmed, missing, mismatched] = yield* Effect.all(
+          [
+            harness.call("pull_request_create", { ...args, confirmRepository: "Acme/App" }),
+            harness.call("pull_request_create", args).pipe(Effect.flip),
+            harness
+              .call("pull_request_create", { ...args, confirmRepository: "acme/other" })
+              .pipe(Effect.flip),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(confirmed).toEqual(result);
+        expectRefusal(missing, "github.com/forks/app");
+        expectRefusal(mismatched, "github.com/forks/app");
         expect(yield* Ref.get(pushes)).toBe(1);
       }),
     );
@@ -1908,6 +1951,9 @@ describe("source control tools", () => {
       ["asking for push-hooks approval", undefined],
     ] as const)("refuses before %s", ([, inputResponses]) =>
       Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const approval = { message: "Push tools and run the pre-push hook?", state: "push-hooks" };
+        const id = yield* sessions.recordApprovalRequest(THREAD_ID, approval);
         const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
         const harness = yield* makeHarness({
           thread: { ...thread, runtimeMode: "auto-accept-edits" },
@@ -1915,23 +1961,27 @@ describe("source control tools", () => {
           git: { createPullRequest: () => Effect.die("must not push") },
         });
         const error = yield* harness.call("pull_request_create", args).pipe(
-          Effect.provideService(McpClientInput.McpClientInput, { request }),
+          Effect.provideService(McpClientInput.McpClientInput, { request, sessions }),
           Effect.provideService(
             McpSchema.McpRequestContext,
             McpSchema.McpRequestContext.of({
               clientId: 1,
               protocolVersion: "2026-07-28",
               clientCapabilities: new McpSchema.ClientCapabilities({ elicitation: {} }),
-              requestState: "prior-push-hooks-request",
+              requestState: `${approval.state} request=${id}`,
               ...(inputResponses === undefined ? {} : { inputResponses }),
             }),
           ),
           Effect.flip,
         );
         expectRefusal(error, "github.com/forks/app");
+        expect(yield* sessions.findApprovalRequest(THREAD_ID, approval.message)).toMatchObject({
+          ...approval,
+          id,
+        });
         expect(yield* Ref.get(request)).toBeUndefined();
         expect(yield* Ref.get(harness.commands)).toEqual([]);
-      }),
+      }).pipe(Effect.provide(McpProviderSessions.layer)),
     );
   });
 });
