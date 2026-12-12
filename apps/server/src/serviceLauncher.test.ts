@@ -55,6 +55,7 @@ const spawnHook = vi.hoisted(() => ({
 }));
 
 const failRm = vi.hoisted(() => ({ path: undefined as string | undefined }));
+const verificationCopy = vi.hoisted(() => ({ destination: undefined as string | undefined }));
 
 const slowRm = vi.hoisted(() => ({
   path: undefined as string | undefined,
@@ -84,8 +85,41 @@ vi.mock("node:child_process", async (importOriginal) => {
     spawnHook.current?.(child);
     return child;
   };
-  return { ...actual, spawn: spawn as typeof actual.spawn };
+  const execFile = new Proxy(actual.execFile, {
+    apply(target, receiver, args: Parameters<typeof actual.execFile>) {
+      const [file, commandArgs, , callback] = args;
+      if (
+        verificationCopy.destination !== undefined &&
+        file === "cp" &&
+        commandArgs?.at(-1) === verificationCopy.destination
+      ) {
+        queueMicrotask(() => callback?.(new Error("Use the Node copy fallback"), "", ""));
+        return new actual.ChildProcess();
+      }
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  return { ...actual, spawn: spawn as typeof actual.spawn, execFile };
 });
+
+const interceptVerificationCopy = (
+  destination: string,
+  intercept: (copy: () => Promise<void>) => Promise<void>,
+) => {
+  const copyFile = NodeFSP.copyFile;
+  const spy = vi
+    .spyOn(NodeFSP, "copyFile")
+    .mockImplementation((source, target, mode) =>
+      target === destination
+        ? intercept(() => copyFile(source, target, mode))
+        : copyFile(source, target, mode),
+    );
+  verificationCopy.destination = destination;
+  return () => {
+    verificationCopy.destination = undefined;
+    spy.mockRestore();
+  };
+};
 
 const writeSparseFile = (filePath: string, size: number) =>
   Effect.gen(function* () {
@@ -93,6 +127,19 @@ const writeSparseFile = (filePath: string, size: number) =>
     yield* fileSystem.writeFileString(filePath, "");
     yield* fileSystem.truncate(filePath, size);
   });
+
+function seedDatabase(filePath: string): Uint8Array {
+  {
+    using db = new NodeSqlite.DatabaseSync(filePath);
+    db.exec(`
+      PRAGMA journal_mode = DELETE;
+      CREATE TABLE entries (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+      INSERT INTO entries (payload) SELECT 'before the update ' || i FROM n;
+    `);
+  }
+  return Uint8Array.from(NodeFS.readFileSync(filePath));
+}
 
 it("accepts only exact semantic versions", () => {
   for (const version of ["0.0.0", "1.2.3", "1.2.3-alpha.1", "1.2.3-0", "1.2.3+001"]) {
@@ -231,6 +278,7 @@ it.layer(NodeServices.layer)("service state persistence", (it) => {
     "pending update",
     "update handoff",
     "trial exit",
+    "verification copy full",
     "failed trial start",
     "stop",
   ] as const)("waits for disk recovery during %s without losing the update lifecycle", (scenario) =>
@@ -241,6 +289,8 @@ it.layer(NodeServices.layer)("service state persistence", (it) => {
       const statePath = path.join(root, "runtime", "service-state.json");
       const databasePath = path.join(root, "userdata", "statev2.sqlite");
       let backupPath = path.join(root, "runtime", "db-backup", "disk-update");
+      const verificationFull = scenario === "verification copy full";
+      const trialExits = scenario === "trial exit" || verificationFull;
       const pending = {
         id: "disk-update",
         fromVersion: "1.0.0",
@@ -249,16 +299,18 @@ it.layer(NodeServices.layer)("service state persistence", (it) => {
         status: "pending" as const,
       };
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "before trial");
+      const original = seedDatabase(databasePath);
+      const originalPath = path.join(root, "original.sqlite");
+      yield* fs.writeFile(originalPath, original);
       const childSource = `
 const fs = require("node:fs");
 const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
 if (context.update?.status === "pending") {
   if (context.childVersion !== context.update.targetVersion) throw new Error("wrong trial version");
-  if (fs.readFileSync(${JSON.stringify(path.dirname(backupPath))} + "/" + context.update.id + "/database", "utf8") !== "before trial") {
+  if (!fs.readFileSync(${JSON.stringify(path.dirname(backupPath))} + "/" + context.update.id + "/database").equals(fs.readFileSync(${JSON.stringify(originalPath)}))) {
     throw new Error("missing original backup");
   }
-  if (${JSON.stringify(scenario)} === "trial exit") {
+  if (${trialExits}) {
     fs.writeFileSync(context.update.dbPath, "migrated");
     process.on("message", () => process.exit(1));
     process.send("migrated");
@@ -303,6 +355,7 @@ setInterval(() => {}, 1_000);
             : { update: pending }),
         }),
       );
+      const pendingStateBytes = yield* fs.readFile(statePath);
       let low = [
         "startup",
         "log write fails",
@@ -312,12 +365,13 @@ setInterval(() => {}, 1_000);
         "stop",
       ].includes(scenario);
       let recovered = false;
-      const blocked = Promise.withResolvers<void>();
+      const blocked = Promise.withResolvers<string>();
       const ready = Promise.withResolvers<void>();
       const probing = Promise.withResolvers<void>();
       const capacityResult = Promise.withResolvers<void>();
       const actualStatfs = NodeFSP.statfs;
       const stats = yield* Effect.promise(() => actualStatfs(root));
+      let verificationCopies = 0;
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           vi.useFakeTimers({
@@ -340,10 +394,12 @@ setInterval(() => {}, 1_000);
           });
           const log = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
             if (String(chunk).includes("Waiting for free space")) {
-              blocked.resolve();
+              blocked.resolve(String(chunk));
               if (scenario === "log write fails") {
                 throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
               }
+            } else if (verificationFull && String(chunk).includes("Refused to restore")) {
+              blocked.resolve(String(chunk));
             }
             return true;
           });
@@ -351,14 +407,28 @@ setInterval(() => {}, 1_000);
             child.on("message", (message) => {
               if (message === "ready") ready.resolve();
               if (message === "migrated" || message === "exiting") {
-                low = true;
+                if (!verificationFull) low = true;
                 child.send("exit");
               }
             });
-          return { capacity, log };
+          const restoreCopy = verificationFull
+            ? interceptVerificationCopy(
+                path.join(`${backupPath}.verify`, "database"),
+                async (copy) => {
+                  verificationCopies++;
+                  if (!recovered) {
+                    low = true;
+                    throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+                  }
+                  await copy();
+                },
+              )
+            : undefined;
+          return { capacity, log, restoreCopy };
         }),
-        ({ capacity, log }) =>
+        ({ capacity, log, restoreCopy }) =>
           Effect.sync(() => {
+            restoreCopy?.();
             capacity.mockRestore();
             log.mockRestore();
             spawnHook.current = undefined;
@@ -384,21 +454,33 @@ setInterval(() => {}, 1_000);
         assert.equal(vi.getTimerCount(), 0);
         return;
       }
-      yield* Effect.promise(() => Promise.race([blocked.promise, ready.promise, running]));
+      const blockedLine = yield* Effect.promise(() =>
+        Promise.race([blocked.promise, ready.promise, running]),
+      );
       assert.equal(
         spawnedChildren.length - beforeSpawns,
-        ["trial exit", "update handoff"].includes(scenario) ? 1 : 0,
+        trialExits || scenario === "update handoff" ? 1 : 0,
       );
       if (scenario === "update handoff") {
         const state = yield* Effect.promise(() => readServiceState(statePath));
         backupPath = path.join(root, "runtime", "db-backup", state.update!.id);
       }
-      assert.equal(
-        yield* fs.exists(backupPath),
-        scenario === "trial exit" || scenario === "failed trial start",
-      );
-      if (scenario === "trial exit")
-        assert.equal(yield* fs.readFileString(databasePath), "migrated");
+      assert.equal(yield* fs.exists(backupPath), trialExits || scenario === "failed trial start");
+      if (trialExits) assert.equal(yield* fs.readFileString(databasePath), "migrated");
+      if (verificationFull) {
+        assert.include(blockedLine ?? "", "Waiting for free space before retrying");
+        assert.include(blockedLine ?? "", backupPath);
+        assert.equal(verificationCopies, 1);
+        assert.equal(vi.getTimerCount(), 1);
+        assert.deepEqual(yield* fs.readFile(statePath), pendingStateBytes);
+        assert.deepEqual(yield* fs.readDirectory(path.dirname(backupPath)), [pending.id]);
+        assert.deepEqual(yield* fs.readDirectory(backupPath), ["database"]);
+        assert.deepEqual(yield* fs.readFile(path.join(backupPath, "database")), original);
+
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30_000));
+        assert.equal(verificationCopies, 1);
+        assert.equal(spawnedChildren.length - beforeSpawns, 1);
+      }
       if (scenario === "failed trial start") {
         yield* fs.remove(path.join(root, "runtime", "versions", "1.1.0"), { recursive: true });
       }
@@ -423,11 +505,17 @@ setInterval(() => {}, 1_000);
           "pending update": "committed",
           "update handoff": "committed",
           "trial exit": "rolled-back",
+          "verification copy full": "rolled-back",
           "failed trial start": "failed",
         }[scenario],
       );
-      assert.equal(yield* fs.readFileString(databasePath), "before trial");
+      assert.deepEqual(yield* fs.readFile(databasePath), original);
       assert.isFalse(yield* fs.exists(backupPath));
+      if (verificationFull) {
+        assert.equal(verificationCopies, 2);
+        assert.equal(spawnedChildren.length - beforeSpawns, 2);
+        assert.deepEqual(yield* fs.readDirectory(path.dirname(backupPath)), []);
+      }
     }),
   );
 
@@ -1073,7 +1161,7 @@ process.exit(0);
         const databasePath = path.join(root, "userdata", "state.sqlite");
         const startsPath = path.join(root, "starts.log");
         yield* fs.makeDirectory(path.dirname(ownerPath), { recursive: true });
-        yield* fs.writeFileString(databasePath, "before update");
+        seedDatabase(databasePath);
         for (const version of ["1.0.0", "1.1.0"]) {
           yield* writeFakeRuntime(
             fs,
@@ -1142,7 +1230,11 @@ process.exit(0);
         assert.strictEqual(idle.update?.status, "pending");
         assert.isFalse(yield* fs.exists(path.join(root, "runtime", "db-backup", "update-1")));
 
-        yield* fs.writeFileString(databasePath, "written by the other owner");
+        {
+          using db = new NodeSqlite.DatabaseSync(databasePath);
+          db.exec("INSERT INTO entries (payload) VALUES ('written by the other owner')");
+        }
+        const original = yield* fs.readFile(databasePath);
         otherOwner.close();
         yield* Effect.promise(() => active.promise);
         yield* Effect.promise(() => launcher.stop("SIGTERM"));
@@ -1152,7 +1244,7 @@ process.exit(0);
         assert.strictEqual(state.activeVersion, "1.0.0");
         assert.strictEqual(state.update?.status, "rolled-back");
         assert.strictEqual(yield* fs.readFileString(startsPath), "1.1.0\n1.0.0\n");
-        assert.strictEqual(yield* fs.readFileString(databasePath), "written by the other owner");
+        assert.deepEqual(yield* fs.readFile(databasePath), original);
       }),
   );
 
@@ -1511,7 +1603,7 @@ if (context.update?.status === "pending") {
       vi.stubEnv("T3CODE_TEST_SERVICE_TOKEN", "inherited");
       yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "before trial");
+      seedDatabase(databasePath);
       const encodedDatabasePath = JSON.stringify(databasePath);
       const childSource = `
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -1599,7 +1691,6 @@ if (context.update?.status === "pending") {
         const databaseFile =
           kind === "file" ? databasePath : path.join(root, "data", "original.sqlite");
         const linkTarget = kind === "dangling symlink" ? "../original.sqlite" : databaseFile;
-        const original = "database before migration";
         yield* fs.makeDirectory(path.dirname(databaseFile), { recursive: true });
         if (kind === "dangling symlink") {
           yield* fs.makeDirectory(path.join(root, "data", "sub"));
@@ -1607,7 +1698,7 @@ if (context.update?.status === "pending") {
         } else {
           yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
         }
-        yield* fs.writeFileString(databaseFile, original);
+        const original = seedDatabase(databaseFile);
         if (kind !== "file") yield* fs.symlink(linkTarget, databasePath);
         const encodedDatabasePath = JSON.stringify(databasePath);
         const childSource = `
@@ -1655,15 +1746,568 @@ if (context.update?.status === "pending") {
         const state = yield* Effect.promise(() => readServiceState(statePath));
         assert.equal(state.activeVersion, "1.0.0");
         assert.equal(state.update?.status, "rolled-back");
-        assert.equal(yield* fs.readFileString(databaseFile), original);
+        assert.deepEqual(yield* fs.readFile(databaseFile), original);
         if (kind !== "file") assert.equal(yield* fs.readLink(databasePath), linkTarget);
         assert.isFalse(yield* fs.exists(path.join(root, "original.sqlite")));
         assert.isFalse(yield* fs.exists(`${databasePath}-wal`));
         assert.isFalse(yield* fs.exists(`${databasePath}-shm`));
-        const updateId = state.update?.id;
-        assert.isDefined(updateId);
-        assert.isFalse(yield* fs.exists(path.join(root, "runtime", "db-backup", updateId)));
+        assert.deepEqual(yield* fs.readDirectory(path.join(root, "runtime", "db-backup")), []);
       }),
+  );
+
+  it.effect.each([
+    { name: "truncated", reason: /^could not be checked: database disk image is malformed$/ },
+    { name: "not a database", reason: /^could not be checked: file is not a database$/ },
+    { name: "empty", reason: /^database file is empty$/ },
+    { name: "missing", reason: /^could not be checked: ENOENT:.*database'$/ },
+    { name: "empty schema", reason: /^database schema is empty$/ },
+    {
+      name: "one integrity error",
+      reason: /^integrity_check failed: row 1 missing from index entry_index$/,
+    },
+    {
+      name: "multiple integrity errors",
+      reason:
+        /^integrity_check failed: row 1 missing from index entry_index; row 2 missing from index entry_index$/,
+    },
+    { name: "copy failure", reason: /^could not be checked: .*database-wal/ },
+  ] as const)("holds the launcher when the backup has $name", ({ name, reason }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-refused-restore-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      const backupRoot = path.join(root, "runtime", "db-backup");
+      const databasePath = path.join(root, "userdata", "state.sqlite");
+      const damagedPath = path.join(root, "damaged.sqlite");
+      const migratedPath = path.join(root, "migrated.sqlite");
+      const pendingStatePath = path.join(root, "pending-state.json");
+      yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+      const original = seedDatabase(databasePath);
+      const badIndex = name === "one integrity error" || name === "multiple integrity errors";
+      using emptySchema =
+        name === "empty schema" ? new NodeSqlite.DatabaseSync(damagedPath) : undefined;
+      if (name === "truncated") {
+        yield* fs.writeFile(damagedPath, original.subarray(0, original.length / 2 + 17));
+      } else if (name === "not a database") {
+        yield* fs.writeFileString(damagedPath, "not SQLite");
+      } else if (name === "empty") {
+        yield* fs.writeFileString(damagedPath, "");
+      } else if (emptySchema !== undefined) {
+        emptySchema.exec(`
+          PRAGMA journal_mode = WAL;
+          PRAGMA wal_autocheckpoint = 0;
+          CREATE TABLE removed (id INTEGER);
+          DROP TABLE removed;
+        `);
+      } else if (badIndex) {
+        using db = new NodeSqlite.DatabaseSync(damagedPath, { defensive: false });
+        db.exec(`
+          CREATE TABLE entries (before TEXT, after TEXT);
+          INSERT INTO entries VALUES ('old', 'new');
+          ${name === "multiple integrity errors" ? "INSERT INTO entries VALUES ('one', 'two');" : ""}
+          CREATE INDEX entry_index ON entries(before);
+          PRAGMA writable_schema = ON;
+          UPDATE sqlite_schema SET sql = 'CREATE INDEX entry_index ON entries(after)'
+            WHERE name = 'entry_index';
+        `);
+      }
+      if (name === "truncated" || name === "not a database") {
+        assert.throws(
+          () => {
+            using db = new NodeSqlite.DatabaseSync(damagedPath, { readOnly: true });
+            db.prepare("PRAGMA integrity_check").all();
+          },
+          name === "truncated" ? /database disk image is malformed/ : /file is not a database/,
+        );
+      }
+      const expectedBackup =
+        name === "missing"
+          ? undefined
+          : name === "copy failure"
+            ? original
+            : yield* fs.readFile(damagedPath);
+      const expectedWal =
+        emptySchema === undefined ? undefined : yield* fs.readFile(damagedPath + "-wal");
+      const paths = JSON.stringify({
+        statePath,
+        backupRoot,
+        databasePath,
+        damagedPath,
+        migratedPath,
+        pendingStatePath,
+        name,
+      });
+      const childSource = `
+import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+const paths = ${paths};
+const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
+if (context.update?.status === "pending") {
+  assert.equal(context.childVersion, "1.1.0");
+  const backupDir = join(paths.backupRoot, context.update.id);
+  const backup = join(backupDir, "database");
+  assert.deepEqual(readFileSync(backup), readFileSync(paths.databasePath));
+  if (paths.name === "missing") {
+    unlinkSync(backup);
+    mkdirSync(backupDir + ".verify");
+  } else if (paths.name === "copy failure") {
+    mkdirSync(backup + "-wal");
+    writeFileSync(join(backup + "-wal", "sentinel"), "uncopyable WAL");
+  } else {
+    copyFileSync(paths.damagedPath, backup);
+    if (paths.name === "empty schema") copyFileSync(paths.damagedPath + "-wal", backup + "-wal");
+  }
+  const db = new DatabaseSync(paths.databasePath);
+  db.exec("ALTER TABLE entries ADD COLUMN migrated INTEGER NOT NULL DEFAULT 1");
+  db.close();
+  copyFileSync(paths.databasePath, paths.migratedPath);
+  writeFileSync(paths.databasePath + "-wal", "trial wal");
+  writeFileSync(paths.databasePath + "-shm", "trial shm");
+  copyFileSync(paths.statePath, paths.pendingStatePath);
+  process.exit(1);
+} else if (context.update === undefined) {
+  assert.equal(context.childVersion, "1.0.0");
+  process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.databasePath });
+  setInterval(() => {}, 1_000);
+}
+`;
+      for (const version of ["1.0.0", "1.1.0"]) {
+        yield* writeFakeRuntime(
+          fs,
+          path,
+          path.join(root, "runtime", "versions", version),
+          childSource,
+        );
+      }
+      const initial = { protocol: SERVICE_LAUNCHER_PROTOCOL, activeVersion: "1.0.0" };
+      yield* Effect.promise(() => writeServiceState(statePath, initial));
+      const unit = yield* fakeServiceUnit(fs, path, root, "0.9.0");
+      const refused = Promise.withResolvers<string>();
+      const extraChild = Promise.withResolvers<never>();
+      const spawnsBefore = spawnedChildren.length;
+      const { intervals, clearTimer } = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const log = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+            if (String(chunk).includes("Refused to restore")) refused.resolve(String(chunk));
+            return true;
+          });
+          spawnHook.current = () => {
+            if (spawnedChildren.length - spawnsBefore > 2) {
+              extraChild.reject(new Error("The launcher started a server after the trial exited"));
+            }
+          };
+          return {
+            log,
+            intervals: vi.spyOn(globalThis, "setInterval"),
+            clearTimer: vi.spyOn(globalThis, "clearTimeout"),
+          };
+        }),
+        ({ log, intervals, clearTimer }) =>
+          Effect.sync(() => {
+            log.mockRestore();
+            intervals.mockRestore();
+            clearTimer.mockRestore();
+            spawnHook.current = undefined;
+          }),
+      );
+      const canClone = vi.fn<BackupSpaceProbe["canClone"]>().mockResolvedValue(true);
+      const readFreeBytes = vi.fn<BackupSpaceProbe["readFreeBytes"]>().mockResolvedValue(1024 ** 4);
+      const launcher = new Launcher(root, initial, {
+        backupSpaceProbe: { canClone, readFreeBytes },
+        serviceUnit: unit,
+      });
+      const running = launcher.run();
+      let completed = false;
+      const settled = running.then(() => {
+        completed = true;
+        throw new Error("The launcher exited before it was stopped");
+      });
+      const outcome = Promise.race([refused.promise, settled, extraChild.promise]);
+      yield* Effect.addFinalizer(() => Effect.promise(() => launcher.stop("SIGTERM")));
+      const line = yield* Effect.promise(() => outcome);
+      assert.isFalse(completed);
+      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
+      assert.deepEqual(
+        intervals.mock.calls.map(([, delay]) => delay),
+        [60 * 60_000],
+      );
+      const timer = intervals.mock.results[0]!.value;
+      assert.isTrue(timer.hasRef());
+      yield* Effect.promise(() => launcher.stop("SIGTERM"));
+      yield* Effect.promise(() => running);
+      assert.isTrue(clearTimer.mock.calls.some(([cleared]) => cleared === timer));
+      assert.equal(spawnedChildren.length - spawnsBefore, 2);
+      assert.deepEqual(canClone.mock.calls, [[databasePath, backupRoot]]);
+      assert.deepEqual(readFreeBytes.mock.calls, [[backupRoot]]);
+      assert.equal(unit.reloads, 0);
+      assert.equal(
+        yield* fs.readFileString(unit.path),
+        renderBootServiceUnit(unitPlan(root, "0.9.0")),
+      );
+
+      const pendingState = yield* fs.readFile(pendingStatePath);
+      const { activeVersion, update } = yield* Effect.promise(() => readServiceState(statePath));
+      assert.include(update, {
+        status: "pending",
+        fromVersion: "1.0.0",
+        targetVersion: "1.1.0",
+        dbPath: databasePath,
+      });
+      assert.equal(activeVersion, "1.0.0");
+      assert.deepEqual(yield* fs.readFile(statePath), pendingState);
+      assert.deepEqual(yield* fs.readFile(databasePath), yield* fs.readFile(migratedPath));
+      assert.equal(yield* fs.readFileString(databasePath + "-wal"), "trial wal");
+      assert.equal(yield* fs.readFileString(databasePath + "-shm"), "trial shm");
+      assert.isDefined(update);
+      const backupDir = path.join(backupRoot, update.id);
+      const prefix = `[service-launcher] Refused to restore the database backup for update ${update.id}: `;
+      const suffix = `. No server was started and the database was left as the failed update left it. Backup: ${backupDir}.\n`;
+      assert.isTrue(line.startsWith(prefix));
+      assert.isTrue(line.endsWith(suffix));
+      assert.match(line.slice(prefix.length, -suffix.length), reason);
+      assert.deepEqual(yield* fs.readDirectory(backupRoot), [update.id]);
+      const expectedFiles = expectedBackup === undefined ? [] : ["database"];
+      if (name === "copy failure" || expectedWal !== undefined) expectedFiles.push("database-wal");
+      assert.deepEqual((yield* fs.readDirectory(backupDir)).sort(), expectedFiles);
+      if (expectedBackup !== undefined) {
+        assert.deepEqual(yield* fs.readFile(path.join(backupDir, "database")), expectedBackup);
+      }
+      if (name === "copy failure") {
+        const wal = path.join(backupDir, "database-wal");
+        assert.deepEqual(yield* fs.readDirectory(wal), ["sentinel"]);
+        assert.equal(yield* fs.readFileString(path.join(wal, "sentinel")), "uncopyable WAL");
+      } else if (expectedWal !== undefined) {
+        assert.deepEqual(yield* fs.readFile(path.join(backupDir, "database-wal")), expectedWal);
+      }
+    }),
+  );
+
+  const rollbackRecovery = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-recover-restore-" });
+    const statePath = path.join(root, "runtime", "service-state.json");
+    const backupDir = path.join(root, "runtime", "db-backup", "update-1");
+    const databasePath = path.join(root, "userdata", "state.sqlite");
+    const backup = path.join(backupDir, "database");
+    const state = {
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      activeVersion: "1.0.0",
+      update: {
+        id: "update-1",
+        status: "pending" as const,
+        fromVersion: "1.0.0",
+        targetVersion: "1.1.0",
+        dbPath: databasePath,
+      },
+    };
+    yield* fs.makeDirectory(backupDir, { recursive: true });
+    yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+    yield* Effect.promise(() => writeServiceState(statePath, state));
+    return { fs, path, root, statePath, backupDir, backup, databasePath, state };
+  });
+
+  it.effect.each([
+    { name: "main copy denied", reason: "could not be checked: EACCES copying the backup" },
+    {
+      name: "scratch database cannot open",
+      reason: "could not be checked: unable to open database file",
+    },
+    { name: "interrupted rollback", reason: "could not be checked: file is not a database" },
+  ] as const)("holds on startup after a refused restore with $name", ({ name, reason }) =>
+    Effect.gen(function* () {
+      const { fs, path, root, statePath, backupDir, backup, databasePath, state } =
+        yield* rollbackRecovery;
+      const interrupted = name === "interrupted rollback";
+      const marker = path.join(backupDir, ".restore-pending");
+      const scratch = `${backupDir}.verify`;
+      const scratchFile = path.join(scratch, "database");
+      const logFile = interrupted ? path.join(root, "launcher.log") : undefined;
+      if (interrupted) {
+        yield* fs.writeFileString(marker, "existing restore marker");
+        yield* fs.writeFileString(backup, "not SQLite");
+      } else {
+        seedDatabase(backup);
+      }
+      const backupBytes = yield* fs.readFile(backup);
+      const stateBytes = yield* fs.readFile(statePath);
+      seedDatabase(databasePath);
+      {
+        using db = new NodeSqlite.DatabaseSync(databasePath);
+        db.exec("ALTER TABLE entries ADD COLUMN migrated INTEGER NOT NULL DEFAULT 1");
+      }
+      const migrated = yield* fs.readFile(databasePath);
+      yield* fs.writeFileString(databasePath + "-wal", "trial wal");
+      yield* fs.writeFileString(databasePath + "-shm", "trial shm");
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        path.join(root, "runtime", "versions", state.update.fromVersion),
+        `setInterval(() => {}, 1_000);`,
+      );
+      const holdMs = 60 * 60_000;
+      const paused = Promise.withResolvers<number>();
+      const spawnsBefore = spawnedChildren.length;
+      const { open, log } = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          vi.useFakeTimers({
+            toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+          });
+          const setInterval = globalThis.setInterval;
+          const intervals = vi
+            .spyOn(globalThis, "setInterval")
+            .mockImplementation((callback, delay) => {
+              // @effect-diagnostics-next-line globalTimers:off - The launcher keepalive runs outside Effect.
+              const timer = setInterval(callback, delay);
+              if (delay === holdMs || delay === 30_000) paused.resolve(delay);
+              return timer;
+            });
+          const open = vi.spyOn(NodeFSP, "open");
+          const log = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+          spawnHook.current = () => paused.resolve(0);
+          const restoreCopy = interrupted
+            ? undefined
+            : interceptVerificationCopy(scratchFile, async (copy) => {
+                if (name === "main copy denied") {
+                  throw Object.assign(new Error("EACCES copying the backup"), { code: "EACCES" });
+                }
+                await copy();
+                await NodeFSP.unlink(scratchFile);
+                await NodeFSP.mkdir(scratchFile);
+              });
+          return { open, log, intervals, restoreCopy };
+        }),
+        ({ open, log, intervals, restoreCopy }) =>
+          Effect.sync(() => {
+            restoreCopy?.();
+            open.mockRestore();
+            log.mockRestore();
+            intervals.mockRestore();
+            spawnHook.current = undefined;
+            vi.useRealTimers();
+          }),
+      );
+      const previousSignalHandlers = new Set(process.rawListeners("SIGTERM"));
+      const launcher = logFile === undefined ? new Launcher(root, state) : undefined;
+      const running = launcher?.run() ?? main({ baseDir: root, logFile });
+      const stop = async () => {
+        if (launcher !== undefined) await launcher.stop("SIGTERM");
+        else {
+          const onSignal = process
+            .rawListeners("SIGTERM")
+            .find((listener) => !previousSignalHandlers.has(listener));
+          onSignal?.call(process, "SIGTERM");
+        }
+      };
+      yield* Effect.addFinalizer(() => Effect.promise(stop));
+
+      assert.equal(yield* Effect.promise(() => Promise.race([paused.promise, running])), holdMs);
+      const diagnostic =
+        logFile === undefined
+          ? log.mock.calls.map(([chunk]) => String(chunk)).join("")
+          : yield* fs.readFileString(logFile);
+      assert.include(
+        diagnostic,
+        `Refused to restore the database backup for update ${state.update.id}: ${reason}.`,
+      );
+      assert.include(diagnostic, `Backup: ${backupDir}.`);
+      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
+
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(holdMs));
+      yield* Effect.promise(stop);
+      yield* Effect.promise(() => running);
+      assert.equal(vi.getTimerCount(), 0);
+      assert.equal(spawnedChildren.length, spawnsBefore);
+      assert.isFalse(open.mock.calls.some(([file, flags]) => file === marker && flags !== "r"));
+      assert.deepEqual(yield* fs.readFile(statePath), stateBytes);
+      assert.deepEqual(yield* fs.readFile(databasePath), migrated);
+      assert.equal(yield* fs.readFileString(databasePath + "-wal"), "trial wal");
+      assert.equal(yield* fs.readFileString(databasePath + "-shm"), "trial shm");
+      assert.deepEqual(yield* fs.readDirectory(path.dirname(backupDir)), [state.update.id]);
+      assert.deepEqual(
+        (yield* fs.readDirectory(backupDir)).sort(),
+        interrupted ? [".restore-pending", "database"] : ["database"],
+      );
+      assert.deepEqual(yield* fs.readFile(backup), backupBytes);
+      if (interrupted) assert.equal(yield* fs.readFileString(marker), "existing restore marker");
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "multiple schema objects",
+      schema: "CREATE TABLE entries (id INTEGER); CREATE INDEX ids ON entries(id);",
+    },
+    { name: "a view-only schema", schema: "CREATE VIEW entries AS SELECT 1 AS id;" },
+  ])("restores a backup with $name after clearing a stale verification copy", ({ schema }) =>
+    Effect.gen(function* () {
+      const { fs, path, root, statePath, backupDir, backup, databasePath, state } =
+        yield* rollbackRecovery;
+      {
+        using db = new NodeSqlite.DatabaseSync(backup);
+        db.exec(schema);
+      }
+      const original = yield* fs.readFile(backup);
+      yield* fs.writeFileString(databasePath, "migrated");
+      const scratch = `${backupDir}.verify`;
+      yield* fs.makeDirectory(scratch);
+      yield* fs.writeFileString(path.join(scratch, "database"), "abandoned copy");
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        path.join(root, "runtime", "versions", state.update.fromVersion),
+        `process.send("ready"); setInterval(() => {}, 1_000);`,
+      );
+      let scratchMode: number | undefined;
+      const outcome = Promise.withResolvers<string>();
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const restoreCopy = interceptVerificationCopy(
+            path.join(scratch, "database"),
+            async (copy) => {
+              scratchMode = (await NodeFSP.stat(scratch)).mode & 0o777;
+              await copy();
+            },
+          );
+          const log = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+            if (String(chunk).includes("Refused to restore")) outcome.resolve(String(chunk));
+            return true;
+          });
+          spawnHook.current = (child) =>
+            child.on("message", (message) => {
+              if (message === "ready") outcome.resolve(message);
+            });
+          return { restoreCopy, log };
+        }),
+        ({ restoreCopy, log }) =>
+          Effect.sync(() => {
+            restoreCopy();
+            log.mockRestore();
+            spawnHook.current = undefined;
+          }),
+      );
+      const launcher = new Launcher(root, state);
+      const running = launcher.run();
+      yield* Effect.addFinalizer(() => Effect.promise(() => launcher.stop("SIGTERM")));
+      assert.equal(yield* Effect.promise(() => Promise.race([outcome.promise, running])), "ready");
+      yield* Effect.promise(() => launcher.stop("SIGTERM"));
+      yield* Effect.promise(() => running);
+      assert.equal(scratchMode, 0o700);
+      assert.deepEqual(yield* fs.readFile(databasePath), original);
+      assert.include((yield* Effect.promise(() => readServiceState(statePath))).update, {
+        status: "failed",
+        reason: "target-runtime-missing",
+      });
+      assert.deepEqual(yield* fs.readDirectory(path.dirname(backupDir)), []);
+    }),
+  );
+
+  it.effect.each(["live-path resolution", "marker creation", "live WAL removal"] as const)(
+    "propagates the original %s error after verifying the backup",
+    (scenario) =>
+      Effect.gen(function* () {
+        const { fs, path, root, statePath, backupDir, backup, databasePath, state } =
+          yield* rollbackRecovery;
+        const original = seedDatabase(backup);
+        const marker = path.join(backupDir, ".restore-pending");
+        const liveWal = databasePath + "-wal";
+        let error: { code: string; syscall: string; path: string; message: RegExp };
+        if (scenario === "live-path resolution") {
+          yield* fs.symlink(databasePath, databasePath);
+          error = { code: "ELOOP", syscall: "realpath", path: databasePath, message: /ELOOP/ };
+        } else {
+          yield* fs.writeFileString(databasePath, "migrated");
+          if (scenario === "marker creation") {
+            yield* fs.symlink("missing", marker);
+            error = { code: "EEXIST", syscall: "open", path: marker, message: /EEXIST/ };
+          } else {
+            yield* fs.makeDirectory(liveWal);
+            error = {
+              code: "ERR_FS_EISDIR",
+              syscall: "rm",
+              path: liveWal,
+              message: /is a directory/,
+            };
+          }
+        }
+        const spawnsBefore = spawnedChildren.length;
+        const launcher = new Launcher(root, state);
+        const running = launcher.run();
+        yield* Effect.addFinalizer(() => Effect.promise(() => launcher.stop("SIGTERM")));
+        yield* Effect.promise(() => expect(running).rejects.toMatchObject(error));
+        assert.equal(spawnedChildren.length, spawnsBefore);
+        assert.deepEqual(yield* Effect.promise(() => readServiceState(statePath)), state);
+        assert.deepEqual((yield* fs.readDirectory(backupDir)).sort(), [
+          ".restore-pending",
+          "database",
+        ]);
+        assert.deepEqual(yield* fs.readFile(backup), original);
+        assert.deepEqual(yield* fs.readDirectory(path.dirname(backupDir)), [state.update.id]);
+        if (scenario === "live-path resolution")
+          assert.equal(yield* fs.readLink(databasePath), databasePath);
+        if (scenario === "marker creation") {
+          assert.equal(yield* fs.readLink(marker), "missing");
+          assert.equal(yield* fs.readFileString(databasePath), "migrated");
+        }
+      }),
+  );
+
+  it.effect("finishes stopping when a backup check refuses a restore in progress", () =>
+    Effect.gen(function* () {
+      const { fs, path, root, statePath, backupDir, backup, databasePath, state } =
+        yield* rollbackRecovery;
+      const migrated = seedDatabase(databasePath);
+      yield* fs.writeFileString(backup, "not SQLite");
+      const checking = Promise.withResolvers<void>();
+      const resumeCheck = Promise.withResolvers<void>();
+      const { log, intervals } = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          slowRm.path = `${backupDir}.verify`;
+          slowRm.started = () => checking.resolve();
+          slowRm.wait = resumeCheck.promise;
+          return {
+            log: vi.spyOn(process.stderr, "write"),
+            intervals: vi.spyOn(globalThis, "setInterval"),
+          };
+        }),
+        ({ log, intervals }) =>
+          Effect.sync(() => {
+            slowRm.path = undefined;
+            slowRm.started = undefined;
+            slowRm.wait = undefined;
+            log.mockRestore();
+            intervals.mockRestore();
+          }),
+      );
+      const spawnsBefore = spawnedChildren.length;
+      const launcher = new Launcher(root, state);
+      const running = launcher.run();
+      const started = Promise.race([checking.promise, running]);
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(async () => {
+          resumeCheck.resolve();
+          await launcher.stop("SIGTERM");
+        }),
+      );
+      yield* Effect.promise(() => started);
+      const stopping = launcher.stop("SIGTERM");
+      const repeatedStop = launcher.stop("SIGTERM");
+      resumeCheck.resolve();
+      yield* Effect.promise(() => Promise.all([stopping, repeatedStop, running]));
+      assert.isFalse(
+        log.mock.calls.some(([chunk]) => String(chunk).includes("Refused to restore")),
+      );
+      assert.deepEqual(intervals.mock.calls, []);
+      assert.equal(spawnedChildren.length, spawnsBefore);
+      assert.deepEqual(yield* Effect.promise(() => readServiceState(statePath)), state);
+      assert.deepEqual(yield* fs.readFile(databasePath), migrated);
+      assert.deepEqual(yield* fs.readDirectory(path.dirname(backupDir)), [state.update.id]);
+      assert.deepEqual(yield* fs.readDirectory(backupDir), ["database"]);
+      assert.equal(yield* fs.readFileString(backup), "not SQLite");
+    }),
   );
 
   it.effect.each(["wal", "delete", "wal-crash"] as const)(
@@ -1714,7 +2358,9 @@ if (context.update?.status === "pending") {
   const db = new DatabaseSync(paths.databasePath);
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA journal_mode = " + paths.journalMode + ";");
+  db.exec("PRAGMA wal_autocheckpoint = 0;");
   const insert = db.prepare("INSERT INTO events (payload) VALUES (?)");
+  insert.run("written while serving");
   const writer = setInterval(() => insert.run("written while serving"), 1);
   const stop = () => {
     clearInterval(writer);
@@ -1769,6 +2415,7 @@ if (context.update?.status === "pending") {
 
         const state = yield* Effect.promise(() => readServiceState(statePath));
         assert.equal(state.update?.status, "rolled-back");
+        assert.deepEqual(yield* fs.readDirectory(path.join(root, "runtime", "db-backup")), []);
         const observed = JSON.parse(yield* fs.readFileString(observationsPath));
         // A WAL database's main file is copied before the server is asked to stop; others fall back offline.
         assert.deepEqual(
@@ -1789,6 +2436,13 @@ if (context.update?.status === "pending") {
           assert.equal(
             restored.prepare("SELECT count(*) AS n FROM events").get()?.n,
             observed.rows,
+          );
+          assert.deepEqual(
+            restored
+              .prepare("SELECT payload FROM events WHERE id <= 500 ORDER BY id")
+              .all()
+              .map((row) => row.payload),
+            Array.from({ length: 500 }, (_, index) => `before the update ${index + 1}`),
           );
           assert.equal(
             restored
@@ -2533,24 +3187,34 @@ setInterval(() => {}, 1_000);
       const databasePath = path.join(root, "state.sqlite");
       yield* writeSparseFile(databasePath, 10 * 1024 ** 3);
       const backupRoot = path.join(root, "runtime", "db-backup");
-      const orphan = path.join(backupRoot, "earlier-update.staging");
+      const orphans = ["earlier-update.staging", "completed-update.verify"].map((entry) =>
+        path.join(backupRoot, entry),
+      );
       const completed = path.join(backupRoot, "completed-update");
-      yield* fs.makeDirectory(orphan, { recursive: true });
-      yield* fs.writeFileString(path.join(orphan, "database"), "partial copy");
+      for (const orphan of orphans) {
+        yield* fs.makeDirectory(orphan, { recursive: true });
+        yield* fs.writeFileString(path.join(orphan, "database"), "partial copy");
+      }
       yield* fs.makeDirectory(completed);
       yield* fs.writeFileString(path.join(completed, "database"), "complete copy");
 
-      // The orphan is what keeps this disk too full for a full copy.
       const blocker = yield* Effect.promise(() =>
         databaseBackupBlocker(root, databasePath, {
-          readFreeBytes: () => Promise.resolve((NodeFS.existsSync(orphan) ? 8 : 11) * 1024 ** 3),
-          canClone: () => Promise.resolve(false),
+          readFreeBytes: (directory) => {
+            assert.equal(directory, backupRoot);
+            return Promise.resolve((orphans.some(NodeFS.existsSync) ? 8 : 11) * 1024 ** 3);
+          },
+          canClone: (database, directory) => {
+            assert.equal(database, databasePath);
+            assert.equal(directory, backupRoot);
+            return Promise.resolve(false);
+          },
         }),
       );
 
       assert.isUndefined(blocker);
-      assert.isFalse(yield* fs.exists(orphan));
-      assert.isTrue(yield* fs.exists(path.join(completed, "database")));
+      assert.deepEqual(yield* fs.readDirectory(backupRoot), ["completed-update"]);
+      assert.equal(yield* fs.readFileString(path.join(completed, "database")), "complete copy");
     }),
   );
 
