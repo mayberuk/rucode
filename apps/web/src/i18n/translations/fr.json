@@ -6243,7 +6243,7 @@
   "2a76ba4c4696a120": "Musique",
   "84523e4bc89b6c95": "Film",
   "347ed011ccf92113": "Image",
-  "143cfe80090c5c1f": "Shopping",
+  "143cfe80090c5c1f": "Courses",
   "60d9ed20e2651553": "Feu",
   "2b54c039e43778f1": "Idée",
   "bfc39d8ddada60e9": "Puzzle",
@@ -6914,7 +6914,7 @@
   "19c0dd65fb15f5dc": "Création",
   "50438f6f8c6a1bfd": "Créer",
   "034129c5fe38c1ab": ["Créer (", ["shortcut"], ")"],
-  "b3c32a92bdd14224": [["action"], " (Enter)"],
+  "b3c32a92bdd14224": [["action"], " (Entrée)"],
   "3d7f0127e2fee356": "Enregistrement…",
   "3de978c3bdd21ee5": "Clonage",
   "a43f59dc4c63b58f": "Basculer",
@@ -10029,7 +10029,7 @@
   "f7801b67d901b54d": "Fichiers et dossiers",
   "a1959ad320a84f28": "Commandes",
   "3625049ca3119da9": "Skills",
-  "8f8e68974908693e": "App",
+  "8f8e68974908693e": "Application",
   "1d6a28301430f480": "Skill de l’app",
   "5dbdd54325665f31": "Dépôt",
   "03932b8b4db32023": "Skill du dépôt",
@@ -11293,15 +11293,15 @@
   "552e139c0166cffe": "Dans le rythme",
   "e9a32d3bc6c4b17d": "En dessous du rythme",
   "96f789cf6ddec654": ["<", ["amount"]],
-  "bb445faed1fea4e5": "At API prices",
-  "6e4fb23ec00e6d0e": "This initiative",
-  "ba2cfce6a395d32a": "Other initiatives",
-  "2cccc78d64e523e8": "Everything else",
+  "bb445faed1fea4e5": "Aux tarifs de l’API",
+  "6e4fb23ec00e6d0e": "Cette initiative",
+  "ba2cfce6a395d32a": "Autres initiatives",
+  "2cccc78d64e523e8": "Tout le reste",
   "61bff862c615b2ca": ["≈", ["percent"]],
   "6ab423696be33960": "Environnement inconnu",
-  "fc99da62bc4ebff7": ["Last reading ", ["time"]],
-  "92c87ae67a181417": "Weekly counts your whole account",
-  "e26e9369f9c0c19a": "Estimated · weekly counts your whole account",
+  "fc99da62bc4ebff7": ["Dernière mesure ", ["time"]],
+  "92c87ae67a181417": "La limite hebdomadaire s’applique à tout votre compte",
+  "e26e9369f9c0c19a": "Estimation · la limite hebdomadaire s’applique à tout votre compte",
   "1d75773b5a1e5557": "Compte masqué",
   "9f8b1dc3189467cc": ["Utilisation de ", ["provider"]],
   "a4f7fe786d6bc60d": "Utilisation indisponible",
@@ -11374,7 +11374,7 @@
   "a5c773ea160bd33a": "Fermer la recherche",
   "4a4f474fd09e90fd": ["Déplacement vers ", ["machine"]],
   "735861fe5a3126ac": ["Se poursuit sur ", ["machine"]],
-  "9bfb06fb47f757bb": ["and ", ["count"], " more"],
+  "9bfb06fb47f757bb": ["et ", ["count"], " de plus"],
   "54636ba8f7b5d514": "Ce fil a été déplacé ici via un lien limité",
   "e12d120334726a46": [
     "Son agent ne peut modifier que ce que ",
@@ -11383,8 +11383,8 @@
   ],
   "f98692d4248cd7c5": "Impossible d’en faire un fil normal",
   "7f7d9cafe0ef59ce": "En faire un fil normal",
-  "2a6a3888441dbe6c": ["Moved here from ", ["machine"]],
-  "d81d275f6a0d8cf8": "Moved here from another machine",
+  "2a6a3888441dbe6c": ["Déplacé ici depuis ", ["machine"]],
+  "d81d275f6a0d8cf8": "Déplacé ici depuis une autre machine",
   "25acf871e04fd9e1": ["Déplacement vers ", ["machine"], " à la fin de ce tour"],
   "baf64071cc2e04c5": "Envoyer un message le garde ici.",
   "a7035bda0397843c": "Impossible d’annuler le déplacement",
@@ -11395,7 +11395,7 @@
   "be370e07948a1bd6": ["Ouvrir sur ", ["machine"]],
   "8b89c0dbe806dc05": ["Impossible de déplacer vers ", ["machine"]],
   "a2337d14252fa90c": [
-    "Left out ",
+    "Ignorés : ",
     {
       "i": 1,
       "v": "v"
@@ -11415,24 +11415,23 @@
       "i": 4,
       "v": "v"
     },
-    ": each has its own Git history."
+    ". Chacun a son propre historique Git."
   ],
   "4c952fd84625e62e": [
-    "Left out",
-    " ",
+    "Ignoré : ",
     {
       "i": 1,
       "v": "v"
     },
-    ": it has its own Git history."
+    ". Il a son propre historique Git."
   ],
   "e021cb66a777c78a": [
-    "Left out ",
+    "Ignorés : ",
     {
       "i": 1,
       "v": "v"
     },
-    ": each has its own Git history."
+    ". Chacun a son propre historique Git."
   ],
   "ad21c43bec138cbf": ["Impossible de déplacer le fil vers ", ["machine"]],
   "eb1ec0903b8ed338": "Cette machine n’a aucune machine associée.",
@@ -12634,7 +12633,7 @@
   "d87189f4efe88d9a": "Réessayez dans un instant.",
   "cd54512f1e4f9f95": "Machines en attente d'ajout",
   "380bd0a1271d72bf": [
-    "Reported: ",
+    "Signalé : ",
     {
       "i": 1,
       "v": "v"
@@ -12958,7 +12957,7 @@
   "897ab4f1eaf1f32a": "Tokyo",
   "b91973365a9c9ca2": "Fermer les outils",
   "57d944e8e35278d2": "Diagnostics de l’hôte",
-  "d18d5cca3ef8c8a0": "App",
+  "d18d5cca3ef8c8a0": "Application",
   "dafe71617c4db2a2": "Premier plan",
   "df1f1c41bacb6f2f": "https://… ou myapp://",
   "76d8d9d96e5597ac": "Ouvrir",
@@ -13073,7 +13072,7 @@
   "2bee8f4618e777e8": "Retour à l’archive",
   "f22992613247c387": "Dossier parent",
   "ab55ccd558b789f0": "Contenu de l’archive",
-  "1f1e6490165e046e": "Table",
+  "1f1e6490165e046e": "Tableau",
   "34c43b7f8aa5b66c": "Lignes précédentes",
   "3d3c54f5aafdcebf": "0 ligne",
   "5345d290bf65406b": [["start"], "–", ["end"], " sur ", ["total"]],
@@ -13673,7 +13672,7 @@
   "61fbd69813e84da8": "Je ne peux pas joindre cet environnement pour le moment.",
   "ddea65abfbc10171": ["À propos de ", ["title"]],
   "48061a7ad7d384e7": "Retirer le contexte de la carte",
-  "d10b9053652c352a": "App",
+  "d10b9053652c352a": "Application",
   "e97ae06dbdd1bb66": "Accès",
   "11940688ec3a7047": "Connexion",
   "f5ccb1b5c018dcf4": "Connectez-vous d’abord à un environnement.",
@@ -16230,9 +16229,9 @@
     ],
     ", son code peut donc différer. Les commits locaux ou le travail non commité maintiennent une extraction là où elle est."
   ],
-  "c16daa997ef15f38": "Merge",
-  "6cc017d9a8cb9ab3": "Squash and merge",
-  "04d5b11def8ab0fe": "Rebase and merge",
+  "c16daa997ef15f38": "Fusionner",
+  "6cc017d9a8cb9ab3": "Squash et merge",
+  "04d5b11def8ab0fe": "Rebase et merge",
   "861dd46ff249853c": "Fusion fast-forward",
   "cbc1fa5aa9c79e1a": "Corriger dans ce fil",
   "89db2c7440f09a28": "Corriger les remarques dans ce fil",
@@ -16902,7 +16901,7 @@
   "1c5879d287821457": "Définir par défaut",
   "4082cde5252183e6": "Joignable à",
   "61918b75e76d6335": "Équilibré",
-  "60be730d7d5032dc": "Performance",
+  "60be730d7d5032dc": "Performances",
   "1cf82eac83527dee": "Économie de batterie",
   "a41860df090da07d": "Avancé",
   "f5d56981bcdd4e88": "Suspend les sondages pour les clients inactifs, les hôtes verrouillés ou en mode basse consommation.",
@@ -18867,7 +18866,7 @@
       "v": "v"
     }
   ],
-  "1a63f2163cf122a4": "setup",
+  "1a63f2163cf122a4": "configuration",
   "cb07d6a2663a0d1d": "Aucune action configurée.",
   "b6153d9339da71e2": "à la clôture",
   "bb6cd3da051f9de8": "aperçu · bureau uniquement",
@@ -19600,7 +19599,7 @@
   ],
   "cd6365e44b23b972": "Enfant du backend",
   "34ec2921ef755336": "Processus principal Electron",
-  "400a0f9306c4cf67": "Renderer",
+  "400a0f9306c4cf67": "Moteur de rendu",
   "c087e1da0dc9378b": "Utilitaire Electron",
   "3cbac41eddac50a5": "Moniteur",
   "82d18b1120d49c38": "Processus T3",
@@ -20398,7 +20397,7 @@
   "6c79046ad1a11f7d": "Réinitialiser le maintien en éveil pendant que les agents travaillent à la valeur par défaut",
   "a468efeb1dea3419": "Inspectez les processus, l’utilisation des ressources et les journaux de cet environnement.",
   "87cd79254ab0a7e9": "Inspectez les processus, l’utilisation des ressources et les journaux d’un environnement à la fois.",
-  "191fbce0f977ee6b": "App",
+  "191fbce0f977ee6b": "Application",
   "479399190a553894": "Organisation",
   "515276a96c03e6f4": [
     "Cet environnement est géré par ",
@@ -22128,7 +22127,7 @@
     " » est utilisé deux fois."
   ],
   "5f56e603cfa1d39e": "Plusieurs hôtes correspondent à cette destination SSH. Sélectionnez l’environnement pour modifier ses hôtes.",
-  "95718a00df63ac3d": "Expo Simulators",
+  "95718a00df63ac3d": "Simulateurs Expo",
   "7d2a93d7aab29b08": [
     "Jusqu’à ",
     [
@@ -22548,7 +22547,7 @@
       }
     ]
   ],
-  "9fdef80911241ed1": "More",
+  "9fdef80911241ed1": "Plus",
   "e5477d441f3585ce": "Notes",
   "aba2fe3ecdb4e1ed": [
     [
@@ -23193,16 +23192,16 @@
     " depuis le bouton de mise à jour."
   ],
   "9e415f0ae5ad30e1": "Mise à jour du fournisseur interrompue",
-  "bb1e647ee84ab0ba": "Reply in thread",
-  "a8a483bb21f3164d": "Write a message",
-  "ea4dc4f2da1be520": ["Message ", ["recipient"]],
-  "274f6636c1672383": "Slack didn't confirm this message",
-  "e7627b61d570abea": "Your message wasn't sent",
-  "04cb7f66ddd20654": ["Your reply to ", ["recipient"], " wasn't sent"],
-  "94ccace0425217b9": "Check the conversation before you retry.",
-  "8da2cb2319c96a81": "Discard",
+  "bb1e647ee84ab0ba": "Répondre dans le fil",
+  "a8a483bb21f3164d": "Écrire un message",
+  "ea4dc4f2da1be520": ["Message à ", ["recipient"]],
+  "274f6636c1672383": "Slack n’a pas confirmé ce message",
+  "e7627b61d570abea": "Votre message n’a pas été envoyé",
+  "04cb7f66ddd20654": ["Votre réponse à ", ["recipient"], " n’a pas été envoyée"],
+  "94ccace0425217b9": "Vérifiez la conversation avant de réessayer.",
+  "8da2cb2319c96a81": "Abandonner",
   "9a726dafca1759f6": "Répondre",
-  "3c1b66a2c683daa3": "Send",
+  "3c1b66a2c683daa3": "Envoyer",
   "f741503d1fffa4a3": "Slack est très sollicité. Réessayez dans un instant.",
   "e671b6460c95ad85": [
     "Slack est très sollicité. Réessayez dans ",
@@ -23216,31 +23215,31 @@
     ],
     "."
   ],
-  "c459d6fc2ad2e068": "RuCode is signed out of Slack.",
-  "2aef2a43133aefcd": "RuCode can't find the Slack command on this machine.",
-  "7d12859f48fc3ce6": "Slack hasn't given RuCode access to post here.",
-  "1e36182231bca639": "Slack couldn't find this conversation.",
+  "c459d6fc2ad2e068": "RuCode est déconnecté de Slack.",
+  "2aef2a43133aefcd": "RuCode ne trouve pas la commande Slack sur cette machine.",
+  "7d12859f48fc3ce6": "Slack n’a pas autorisé RuCode à publier ici.",
+  "1e36182231bca639": "Slack n’a pas trouvé cette conversation.",
   "c0362ecef9798e0e": "Slack est inaccessible pour le moment.",
-  "589f3fa307c2946b": "This connection can only read Slack.",
+  "589f3fa307c2946b": "Cette connexion ne peut que lire Slack.",
   "caee6f5ab3c36e74": "Connecter Slack",
   "d9f5b161dc8967f2": "Mises à jour en temps réel suspendues. Reconnexion…",
   "fe065981f78ff26a": "Slack n’est pas disponible ici pour le moment.",
-  "6bc16c2986fda4d3": "Link copied",
-  "3d7bbc303ccd2dd1": "More actions",
+  "6bc16c2986fda4d3": "Lien copié",
+  "3d7bbc303ccd2dd1": "Plus d’actions",
   "6697777f0efc4822": "Marquer comme non lu",
-  "481c4287ed5320ed": "Yesterday",
-  "5498fb071a64ab55": "New messages",
+  "481c4287ed5320ed": "Hier",
+  "5498fb071a64ab55": "Nouveaux messages",
   "0475363ab0dea4b0": "Nouveau",
   "d3c7d3d7c457c952": "vous",
   "8c49180123dd9205": "Impossible d’afficher ce contenu ici",
   "67266207d99f1939": "Impossible de charger cette conversation",
-  "bd0f4140fd4efecc": "Slack hasn't given RuCode access to read this conversation.",
+  "bd0f4140fd4efecc": "Slack n’a pas autorisé RuCode à lire cette conversation.",
   "cc694b0d1e54b3ba": "Aucun message pour l’instant",
-  "6a4b72e925189790": "Couldn't load more replies",
-  "0f37091a9fa44d41": "Couldn't load earlier messages",
+  "6a4b72e925189790": "Impossible de charger d’autres réponses",
+  "0f37091a9fa44d41": "Impossible de charger les messages précédents",
   "d7c5dbadc4aeee66": "Afficher plus de réponses",
   "c690df069fc010ca": "Afficher les messages précédents",
-  "8960aaedd2b6839a": "Couldn't load newer messages",
+  "8960aaedd2b6839a": "Impossible de charger les messages plus récents",
   "f37b67633999152e": "Message de groupe",
   "33db9717f03232b4": "Non lu",
   "e777d2ead82c76d0": [
@@ -23264,11 +23263,11 @@
   "029cbb3a7e500cb9": "Aussi les réponses dans les fils auxquels vous participez",
   "8ebcb4bfde96e0b7": "Options de Slack",
   "029b9ba1bf45f29f": "Paramètres de Slack",
-  "b72fabac88ade055": "Reactions",
-  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], ", You reacted"],
+  "b72fabac88ade055": "Réactions",
+  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], ", vous avez réagi"],
   "5c1d678f68ebfb29": [["emoji"], " ", ["count"]],
-  "c989e630719cda73": ["Last reply ", ["time"]],
-  "e3ab2e2511c53475": "Sending",
+  "c989e630719cda73": ["Dernière réponse ", ["time"]],
+  "e3ab2e2511c53475": "Envoi en cours",
   "196258d9ffd472f9": "Installez la MCP gateway CLI sur le serveur ou indiquez sa commande de lancement dans les paramètres.",
   "0ec41cb6f644a1f5": "Installez la MCP gateway CLI sur le serveur ou indiquez sa commande de lancement.",
   "030dc17ca5c39c68": ["Exécutez ", ["command"], " sur la machine du serveur."],
@@ -24271,19 +24270,19 @@
   "13bd774424c24932": "Une carte apparaît quand une conversation commence à planifier une initiative ou quand vous en ajoutez une.",
   "c910681684cbdeeb": "L’environnement de cette initiative est déconnecté",
   "2b12e204890094b2": "L’initiative s’ouvrira quand son environnement sera reconnecté.",
-  "66338b6eee4aea65": "driver",
-  "32c29e54de5f55cb": "supervisor",
-  "029f78b017db869a": "executor",
-  "18ce4b02cbb5648f": "reviewer",
-  "d3088ffd31b6a353": "fixer",
-  "ce85e2afea716a8c": "judge",
-  "47793098f3258824": "other",
+  "66338b6eee4aea65": "pilote",
+  "32c29e54de5f55cb": "superviseur",
+  "029f78b017db869a": "exécuteur",
+  "18ce4b02cbb5648f": "relecteur",
+  "d3088ffd31b6a353": "correcteur",
+  "ce85e2afea716a8c": "juge",
+  "47793098f3258824": "autre",
   "27def4732b056e9f": "Initiative",
-  "2d17bcf110b54d3c": "Model not recorded",
+  "2d17bcf110b54d3c": "Modèle non enregistré",
   "b51c6bd6509e58cb": [["count"], " fusionnées"],
-  "7e9597ce9230a6f0": [["count"], " in review"],
-  "756f51dcfcc78d48": [["count"], " in progress"],
-  "f74db8433b1cf6bc": [["count"], " not started"],
+  "7e9597ce9230a6f0": [["count"], " en revue"],
+  "756f51dcfcc78d48": [["count"], " en cours"],
+  "f74db8433b1cf6bc": [["count"], " non démarrés"],
   "5e9673aced6d0224": "Exact",
   "dd800c01808c482b": "Estimé",
   "c81d5cbe0a0c3e00": "Incomplet : certaines exécutions n’ont pas encore de coût",
@@ -24295,7 +24294,7 @@
   "9ed5417cdc5e0496": "Aucune",
   "1054a8a8caac7e71": [["merged"], " fusionnées sur ", ["total"]],
   "9c67c83e6e009e33": "Agents",
-  "3bd9d52f46f07044": "Agents working right now",
+  "3bd9d52f46f07044": "Agents en cours de travail",
   "fdfb9198e4f60a48": "Décisions",
   "c4cf1e5273d280d4": "Décisions en attente de réponse",
   "24a5b8bf85508afc": "mis à jour à l’instant",
@@ -24395,8 +24394,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " job"],
-        "other": [["count"], " jobs"]
+        "one": [["count"], " tâche"],
+        "other": [["count"], " tâches"]
       }
     ]
   ],
@@ -24670,7 +24669,7 @@
     ]
   ],
   "4932f4cd9cf6edeb": "S’arrête quand ce Mac se met en veille",
-  "4a597557f4e2eb2c": ["CPU ", ["percent"], "%"],
+  "4a597557f4e2eb2c": ["CPU ", ["percent"], " %"],
   "048e3f57190ed76a": [["used"], " sur ", ["total"], " Go"],
   "7b144202c99191ae": ["Non lié à ", ["machine"]],
   "7099cbdbb23aa348": "Machine sur laquelle exécuter le binôme",
@@ -25251,7 +25250,7 @@
   "7aed1c4fd3da8a5f": "Démarrez un fil RuCode sur cette machine pour mentionner cette conversation",
   "c942c849eb98b7cd": "Fil d’Ariane de Slack",
   "af8a9f77162ad936": "Choisissez une conversation pour la lire ici",
-  "7e77b59918a80fcb": "Resize list",
+  "7e77b59918a80fcb": "Redimensionner la liste",
   "3ff606206ff9e93e": "Aucun message direct pour l’instant",
   "cb473948f027ac57": "Les fils dans lesquels vous avez répondu s’affichent ici",
   "5edec9eda0576fd4": "Aucun canal récent",
@@ -25363,11 +25362,11 @@
   "e54b3b18bc108cb7": "Colonnes hors de vue à droite",
   "253b944f9d487916": [["lane"], " ", ["count"]],
   "ca2e4faaf3fa4b5e": [["value"], " sur ", ["ceiling"]],
-  "2d8716a6215e31cc": "started just now",
-  "12ac1439d12ce431": ["started ", ["age"], " ago"],
-  "fd9349092b4d00e5": ["updated ", ["age"], " ago"],
+  "2d8716a6215e31cc": "démarré à l’instant",
+  "12ac1439d12ce431": ["démarré il y a ", ["age"]],
+  "fd9349092b4d00e5": ["mis à jour il y a ", ["age"]],
   "7e0180f10967162b": "Mises à jour en pause : tableau affiché tel qu’il était à l’instant",
-  "6bae7a7cc280d4fe": "Updates paused: showing the last board",
+  "6bae7a7cc280d4fe": "Mises à jour en pause : dernier tableau affiché",
   "69a59806ecda211e": ["Mises à jour en pause : tableau affiché tel qu’il était il y a ", ["age"]],
   "e7d279ea20c34fb7": "Cette initiative est clôturée.",
   "5f12fd6b095f5676": [
@@ -25452,31 +25451,31 @@
       "count",
       "plural",
       {
-        "one": [["count"], " part"],
-        "other": [["count"], " parts"]
+        "one": [["count"], " partie"],
+        "other": [["count"], " parties"]
       }
     ],
     ": ",
     ["states"]
   ],
-  "63fcae4eeba2dd95": "Executor",
-  "638f736034fd91fa": "Reviewer",
-  "d9dafc8917212676": "Fixer",
-  "c854729e8601fdde": "Judge",
-  "4b65ba816516d780": "Driving the initiative",
-  "3f58d4094e6b5250": "Supervising the initiative",
-  "a548384d56f61512": [["role"], " on ", ["part"]],
+  "63fcae4eeba2dd95": "Exécuteur",
+  "638f736034fd91fa": "Relecteur",
+  "d9dafc8917212676": "Correcteur",
+  "c854729e8601fdde": "Juge",
+  "4b65ba816516d780": "Pilote l’initiative",
+  "3f58d4094e6b5250": "Supervise l’initiative",
+  "a548384d56f61512": [["role"], " sur ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
-  "ecabb85152ba88bb": "Nothing running now",
-  "67d2a63f7e9cb961": "Running now",
-  "68527a6ca93cab76": "Agent runs so far",
+  "ecabb85152ba88bb": "Rien en cours",
+  "67d2a63f7e9cb961": "En cours",
+  "68527a6ca93cab76": "Exécutions d’agents à ce jour",
   "eabbd4ed213a2269": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " run so far"],
-        "other": [["count"], " runs so far"]
+        "one": [["count"], " exécution à ce jour"],
+        "other": [["count"], " exécutions à ce jour"]
       }
     ]
   ],
@@ -25485,14 +25484,14 @@
       "count",
       "plural",
       {
-        "one": [["count"], " run seen"],
-        "other": [["count"], " runs seen"]
+        "one": [["count"], " exécution constatée"],
+        "other": [["count"], " exécutions constatées"]
       }
     ]
   ],
   "0f49a20550f27076": [["role"], " ", ["count"]],
-  "d8d597409c667cfb": "Counts every executor, reviewer, fixer and judge run, plus the driver and supervisor.",
-  "5054642a1bc44f3f": "Runs from removed worktrees aren't counted.",
+  "d8d597409c667cfb": "Compte chaque exécution d’exécuteur, de relecteur, de correcteur et de juge, ainsi que celles du pilote et du superviseur.",
+  "5054642a1bc44f3f": "Les exécutions de worktrees supprimés ne sont pas comptées.",
   "2033f8c98ef1ed9b": ["Les cartes quittent « Terminées » au bout de ", ["count"], " jours."],
   "a050cafbff119261": [["title"], " saisie."],
   "4c56ad3bb00b1ff7": [["title"], " ne survole aucune colonne."],
