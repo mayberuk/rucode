@@ -13048,13 +13048,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               (message.subtype === "informational" && message.level !== "info"))
           ) {
             context.assistant.noticeTexts.add(message.content);
-            // A Stop hook's systemMessage arrives as a passive notice after every turn.
-            // Warnings and notices that prevent continuation explain a blocked turn.
             if (
               message.subtype === "informational" &&
-              message.level === "notice" &&
-              message.content.startsWith("Stop says: ") &&
-              message.prevent_continuation !== true
+              message.prevent_continuation !== true &&
+              ((message.level === "notice" && message.content.startsWith("Stop says: ")) ||
+                ((message.level === "notice" || message.level === "warning") &&
+                  /^SessionStart(:[^\s]+)? says: /.test(message.content)))
             ) {
               return;
             }

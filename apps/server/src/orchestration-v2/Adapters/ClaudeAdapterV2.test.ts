@@ -10118,7 +10118,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     );
   });
 
-  it.effect("shows a hook-dropped Claude prompt once and skips info-level lines", () =>
+  it.effect("shows a hook-dropped Claude prompt notice once and skips info-level lines", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
@@ -10193,6 +10193,101 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     ),
+  );
+
+  const compactHookNotice = "SessionStart:compact says: [dispatch] resume from STATUS.md";
+  const plainHookNotice = "SessionStart says: Ready.";
+  const stopHookNotice = "Stop says: Ready.";
+  it.effect.each([
+    ["hides a passive compact hook", compactHookNotice, "notice", undefined, false],
+    ["hides repeated compact hooks", compactHookNotice, "notice", undefined, false, true],
+    ["hides a passive plain hook warning", plainHookNotice, "warning", undefined, false],
+    ["hides a compact hook warning with false", compactHookNotice, "warning", false, false],
+    ["hides a plain hook notice with false", plainHookNotice, "notice", false, false],
+    ["shows a blocking compact hook", compactHookNotice, "notice", true, true],
+    ["shows a blocking plain hook warning", plainHookNotice, "warning", true, true],
+    ["shows a SessionStart suggestion", compactHookNotice, "suggestion", undefined, true],
+    ["hides a one-character matcher with no body", "SessionStart:x says: ", "notice", undefined, false],
+    ["shows a prefix with an empty matcher", "SessionStart: says: Ready.", "notice", undefined, true],
+    ["shows a matcher with whitespace", "SessionStart:a b says: Ready.", "notice", undefined, true],
+    ["shows an embedded prefix", `Log: ${compactHookNotice}`, "notice", undefined, true],
+    ["shows a prefix missing its final space", "SessionStart says:Ready.", "notice", undefined, true],
+    ["shows an empty informational notice", "", "notice", undefined, true],
+    ["hides a passive Stop hook", stopHookNotice, "notice", undefined, false],
+    ["shows a Stop hook warning", stopHookNotice, "warning", undefined, true],
+    ["shows a blocking Stop hook", stopHookNotice, "notice", true, true],
+  ] as const)(
+    "Claude informational notice: %s",
+    ([_name, content, level, preventContinuation, shown, repeat]) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("claude-session-start-notice-attempt"),
+            text: "Continue",
+            attachments: [],
+          }),
+        );
+        const uuid = "00000000-0000-4000-8000-000000000308";
+        const frame = {
+          type: "system",
+          subtype: "informational",
+          content,
+          level,
+          ...(preventContinuation === undefined
+            ? {}
+            : { prevent_continuation: preventContinuation }),
+          session_id: WAKE_NATIVE_SESSION,
+          uuid,
+        };
+        yield* Queue.offerAll(harness.sdkMessages, [
+          claudeSdkFrame(frame),
+          ...(repeat
+            ? [claudeSdkFrame({ ...frame, uuid: "00000000-0000-4000-8000-000000000310" })]
+            : []),
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000309",
+            result: content,
+            numTurns: 0,
+            terminalReason: null,
+          }),
+        ]);
+        yield* Queue.take(harness.terminalReceipts);
+        const notices = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+            ? [
+                {
+                  title: event.turnItem.title,
+                  message: event.turnItem.message,
+                  status: event.turnItem.status,
+                  nativeId: event.turnItem.nativeItemRef?.nativeId,
+                },
+              ]
+            : [],
+        );
+        assert.deepEqual(
+          notices,
+          shown ? [{ title: content, message: content, status: "completed", nativeId: uuid }] : [],
+        );
+        assert.isFalse(
+          harness.events.some(
+            (event) => event.type === "message.updated" && event.message.role === "assistant",
+          ),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect(

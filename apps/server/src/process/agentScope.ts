@@ -18,8 +18,18 @@ import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import { claudeTaskOutputRoot } from "../orchestration-v2/Adapters/ClaudeTaskOutputTail.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
+import {
+  findClaudeTaskProcesses,
+  ownedAgentSlice,
+  parseSystemdProperties,
+  readAgentScopeUnits,
+  readSliceControlGroup,
+} from "./taskProcesses.ts";
+
+export { ownedAgentSlice };
 
 const AGENT_SLICE = "app-t3code-agents.slice";
 // Owns every agent slice and competes with the server's unit or scope under app.slice.
@@ -28,11 +38,6 @@ const AGENTS_PARENT_SLICE = "app-t3code.slice";
 // has those controllers: current systemd delegates cpu, rarely io. TasksMax keeps agents
 // below logind's 33% per-user task limit, leaving forks for the server.
 const AGENTS_PARENT_PROPERTIES = ["CPUWeight=10", "IOWeight=10", "TasksMax=25%"];
-
-export function ownedAgentSlice(stateDir: string): string {
-  const hash = NodeCrypto.createHash("sha256").update(stateDir).digest("hex").slice(0, 12);
-  return `app-t3code-agents-${hash}.slice`;
-}
 
 const GiB = 1024 ** 3;
 
@@ -77,15 +82,6 @@ function classifyScope(state: ScopeState): "oom-killed" | "gone" | "running" | "
   return "running";
 }
 
-function parseKeyValues(text: string): Map<string, string> {
-  const values = new Map<string, string>();
-  for (const line of text.split("\n")) {
-    const index = line.indexOf("=");
-    if (index > 0) values.set(line.slice(0, index), line.slice(index + 1).trim());
-  }
-  return values;
-}
-
 function parseCgroupCounter(text: string, key: string): number | undefined {
   const match = new RegExp(`^${key} (\\d+)$`, "m").exec(text);
   return match === null ? undefined : Number(match[1]);
@@ -108,7 +104,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const hostEnvironment = yield* HostProcess.Environment;
-  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const { cwd, stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
   const ownedSlice = ownedAgentSlice(stateDir);
   const layerScope = yield* Effect.scope;
@@ -139,9 +135,22 @@ export const make = Effect.gen(function* () {
       .readFileString(path.join("/sys/fs/cgroup", controlGroup, file))
       .pipe(Effect.orElseSucceed(() => ""));
 
-  // Old agents keep their scopes when the server is killed, and the restarted
-  // server resumes their sessions. Stop them first, so two copies of one
-  // session never work in the same worktree.
+  const stopLeftoverUnit = Effect.fn("agentScope.stopLeftoverUnit")(function* (
+    systemctl: string,
+    unit: string,
+  ) {
+    yield* Effect.logWarning("Stopping agents left by a previous server", { unit });
+    const stopped = yield* runner
+      .run({ command: systemctl, args: ["--user", "stop", unit], timeout: "30 seconds" })
+      .pipe(Effect.option);
+    if (stopped._tag === "None" || stopped.value.code !== 0) {
+      yield* Effect.logWarning("Could not stop agents left by a previous server", {
+        unit,
+        stderr: stopped._tag === "Some" ? stopped.value.stderr.trim() : undefined,
+      });
+    }
+  });
+
   const stopLeftoverAgents = Effect.fn("agentScope.stopLeftoverAgents")(function* (
     systemctl: string,
   ) {
@@ -152,21 +161,37 @@ export const make = Effect.gen(function* () {
       ownedSlice,
       "--property=ActiveState,ControlGroup",
     ]);
-    if (shown._tag === "None") return;
-    const values = parseKeyValues(shown.value.stdout);
+    if (shown._tag === "None" || shown.value.code !== 0) return;
+    const values = parseSystemdProperties(shown.value.stdout);
     if (values.get("ActiveState") !== "active") return;
     const controlGroup = values.get("ControlGroup") ?? "";
     const events = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     if (parseCgroupCounter(events, "populated") === 0) return;
-    yield* Effect.logWarning("Stopping agents left by a previous server", { slice: ownedSlice });
-    const stopped = yield* runner
-      .run({ command: systemctl, args: ["--user", "stop", ownedSlice], timeout: "30 seconds" })
-      .pipe(Effect.option);
-    if (stopped._tag === "None" || stopped.value.code !== 0) {
-      yield* Effect.logWarning("Could not stop agents left by a previous server", {
-        slice: ownedSlice,
-        stderr: stopped._tag === "Some" ? stopped.value.stderr.trim() : undefined,
+    const taskRoot = claudeTaskOutputRoot(hostEnvironment, path, cwd, platform);
+    const kept = new Map<string, Set<string>>();
+    if (taskRoot !== undefined && controlGroup) {
+      for (const { scopeUnit, taskId } of yield* findClaudeTaskProcesses({
+        taskRoot,
+        slice: controlGroup,
+      })) {
+        if (scopeUnit === undefined) continue;
+        const tasks = kept.get(scopeUnit) ?? new Set<string>();
+        tasks.add(taskId);
+        kept.set(scopeUnit, tasks);
+      }
+    }
+    if (kept.size === 0) {
+      yield* stopLeftoverUnit(systemctl, ownedSlice);
+      return;
+    }
+    for (const [unit, taskIds] of kept) {
+      yield* Effect.logInfo("Keeping an agent scope with surviving Claude tasks", {
+        unit,
+        taskIds: [...taskIds],
       });
+    }
+    for (const unit of yield* readAgentScopeUnits(controlGroup)) {
+      if (!kept.has(unit)) yield* stopLeftoverUnit(systemctl, unit);
     }
   });
 
@@ -183,7 +208,10 @@ export const make = Effect.gen(function* () {
         yield* Effect.logInfo("Agent scopes are off: systemd-run or systemctl not found");
         return undefined;
       }
-      yield* stopLeftoverAgents(systemctl);
+      yield* stopLeftoverAgents(systemctl).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
       const probe = (options: ReadonlyArray<string>) =>
         run(systemdRun, [
           "--user",
@@ -285,7 +313,7 @@ export const make = Effect.gen(function* () {
       "--property=LoadState,ActiveState,Result,OOMPolicy,ControlGroup",
     ]);
     if (shown._tag === "None" || shown.value.code !== 0) return undefined;
-    const values = parseKeyValues(shown.value.stdout);
+    const values = parseSystemdProperties(shown.value.stdout);
     const controlGroup = values.get("ControlGroup") ?? "";
     const memoryEvents = controlGroup ? yield* readCgroupFile(controlGroup, "memory.events") : "";
     const cgroupEvents = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
@@ -420,7 +448,7 @@ export const make = Effect.gen(function* () {
       "--property=ActiveState,ControlGroup",
     ]);
     if (shown._tag === "None" || shown.value.code !== 0) return false;
-    const values = parseKeyValues(shown.value.stdout);
+    const values = parseSystemdProperties(shown.value.stdout);
     if (values.get("ActiveState") !== "active") return false;
     const controlGroup = values.get("ControlGroup") ?? "";
     // cgroup.kill (Linux 5.14+) kills the whole tree at once; systemd's kill is the fallback.
@@ -447,22 +475,18 @@ export const make = Effect.gen(function* () {
     const scope = yield* systemd;
     if (scope === undefined) return undefined;
     if (sliceControlGroup === undefined) {
-      const shown = yield* run(scope.systemctl, [
-        "--user",
-        "show",
-        AGENT_SLICE,
-        "--property=ControlGroup",
-      ]);
-      const controlGroup =
-        shown._tag === "Some" ? parseKeyValues(shown.value.stdout).get("ControlGroup") : undefined;
+      const controlGroup = yield* readSliceControlGroup(scope.systemctl, AGENT_SLICE).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, runner),
+      );
       // Empty until the first agent starts the slice.
       if (controlGroup === undefined || controlGroup.length === 0) return undefined;
       sliceControlGroup = controlGroup;
     }
     const ownedControlGroup = path.join(sliceControlGroup, ownedSlice);
-    const entries = yield* fileSystem
-      .readDirectory(path.join("/sys/fs/cgroup", ownedControlGroup))
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    const entries = yield* readAgentScopeUnits(ownedControlGroup).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
     const threadByUnit = new Map(
       [...scopeByThread].flatMap(([threadId, tracked]) =>
         tracked.shared ? [] : [[tracked.unit, threadId] as const],
