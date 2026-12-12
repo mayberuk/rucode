@@ -493,10 +493,10 @@ const filesystemBackupSpaceProbe: BackupSpaceProbe = {
 };
 
 // A killed launcher skips the backup's cleanup, and retries only clear their own update's copy.
-// Update requests are refused while one is pending, so no staging directory is still in use here.
+// Update requests are refused while one is pending, so these scratch copies are no longer in use.
 async function removeAbandonedBackupCopies(backupRoot: string): Promise<void> {
   for (const entry of await NodeFSP.readdir(backupRoot)) {
-    if (!entry.endsWith(".staging")) continue;
+    if (!entry.endsWith(".staging") && !entry.endsWith(".verify")) continue;
     await NodeFSP.rm(NodePath.join(backupRoot, entry), { recursive: true, force: true }).catch(
       () => undefined,
     );
@@ -686,6 +686,37 @@ async function restoreTarget(path: string): Promise<string> {
   throw new Error(`Too many symbolic links resolving ${path}.`);
 }
 
+class DatabaseBackupRefusedError extends Error {}
+
+async function databaseBackupProblem(backupDir: string): Promise<string | undefined> {
+  const scratchDir = `${backupDir}.verify`;
+  const main = databaseBackupFile(backupDir, "");
+  const copy = databaseBackupFile(scratchDir, "");
+  const clearScratch = () => NodeFSP.rm(scratchDir, { recursive: true, force: true });
+  try {
+    if ((await NodeFSP.stat(main)).size === 0) return "database file is empty";
+    await clearScratch();
+    await NodeFSP.mkdir(scratchDir, { mode: 0o700 });
+    // Even a read-only SQLite connection can create a -shm beside a WAL backup.
+    await copyDatabaseFile(main, copy);
+    const wal = databaseBackupFile(backupDir, "-wal");
+    if (await pathExists(wal)) await copyDatabaseFile(wal, databaseBackupFile(scratchDir, "-wal"));
+
+    const { DatabaseSync } = await import("node:sqlite");
+    using db = new DatabaseSync(copy);
+    const rows = db.prepare("PRAGMA integrity_check").all();
+    if (rows.length !== 1 || rows[0]?.integrity_check !== "ok") {
+      return `integrity_check failed: ${rows.map((row) => row.integrity_check).join("; ") || "no result"}`;
+    }
+    const schema = db.prepare("SELECT count(*) AS n FROM sqlite_schema").get();
+    return Number(schema?.n) > 0 ? undefined : "database schema is empty";
+  } catch (cause) {
+    return `could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+  } finally {
+    await clearScratch().catch(() => undefined);
+  }
+}
+
 async function restoreDatabaseBackup(
   baseDir: string,
   pending: PendingServiceUpdate,
@@ -693,6 +724,8 @@ async function restoreDatabaseBackup(
   const backupDir = databaseBackupDir(baseDir, pending.id);
   if (!(await pathExists(backupDir))) return;
 
+  const problem = await databaseBackupProblem(backupDir);
+  if (problem !== undefined) throw new DatabaseBackupRefusedError(problem);
   await markDatabaseRestorePending(backupDir);
   const directories = new Set([NodePath.dirname(pending.dbPath)]);
   // SQLite keeps -wal and -shm beside the resolved database file, not beside a symlink to it.
@@ -1757,6 +1790,17 @@ export class Launcher {
     else await this.#startChild(this.#state.activeVersion, "active", update);
   }
 
+  #holdRefusedRestore(pending: PendingServiceUpdate, reason: string): void {
+    if (this.#stopRequested) return;
+    this.#clearTimer();
+    this.#releaseServing();
+    const backupDir = databaseBackupDir(this.#baseDir, pending.id);
+    this.#log(
+      `[service-launcher] Refused to restore the database backup for update ${pending.id}: ${reason}. No server was started and the database was left as the failed update left it. Backup: ${backupDir}.\n`,
+    );
+    this.#timer = setInterval(() => undefined, 60 * 60_000);
+  }
+
   async #returnToPrevious(
     pending: PendingServiceUpdate,
     status: "rolled-back" | "failed",
@@ -1769,7 +1813,13 @@ export class Launcher {
     }
     if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
       return;
-    await restoreDatabaseBackup(this.#baseDir, pending);
+    try {
+      await restoreDatabaseBackup(this.#baseDir, pending);
+    } catch (cause) {
+      if (!(cause instanceof DatabaseBackupRefusedError)) throw cause;
+      this.#holdRefusedRestore(pending, cause.message);
+      return;
+    }
     const outcome = terminalUpdate({ pending, status, reason });
     const next: ServiceState = {
       ...this.#state,
