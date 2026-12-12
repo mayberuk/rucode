@@ -1398,14 +1398,24 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
   const codex = findExecutable("codex");
   if (codex === undefined) return { outcome: "failed", evidence: { reason: "codex is not on PATH" } };
   const codexHome = NodeFS.mkdtempSync(NodePath.join(HOME, ".cache", "rs-codex-home-"));
+  NodeFS.chmodSync(codexHome, 0o700);
   const workDir = makeTempDirectory("rs-codex-work-");
   const copiedAuth = NodePath.join(codexHome, "auth.json");
   const liveAuth = NodePath.join(HOME, ".codex", "auth.json");
-  if (NodeFS.existsSync(liveAuth)) {
-    NodeFS.copyFileSync(liveAuth, copiedAuth);
-    NodeFS.chmodSync(copiedAuth, 0o600);
-  }
   const env = childEnv({ CODEX_HOME: codexHome });
+  const stopDaemon = () =>
+    NodeChildProcess.spawnSync(codex, ["app-server", "daemon", "stop"], {
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+  // Removes the home with the copied credentials; the main-level interrupt handler does the exit.
+  const onSignal = () => {
+    stopDaemon();
+    NodeFS.rmSync(codexHome, { recursive: true, force: true });
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
   const sock = NodePath.join(codexHome, "app-server-control", "app-server-control.sock");
   const sockets: NodeNet.Socket[] = [];
   const evidence: Record<string, unknown> = { codexHome, workDir, sock };
@@ -1421,6 +1431,10 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
     return { client };
   };
   try {
+    if (NodeFS.existsSync(liveAuth)) {
+      NodeFS.copyFileSync(liveAuth, copiedAuth);
+      NodeFS.chmodSync(copiedAuth, 0o600);
+    }
     const started = NodeChildProcess.spawnSync(codex, ["app-server", "daemon", "start"], {
       env,
       encoding: "utf8",
@@ -1473,13 +1487,11 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
     return { outcome: "failed", evidence };
   } finally {
     for (const socket of sockets) socket.destroy();
-    const stopped = NodeChildProcess.spawnSync(codex, ["app-server", "daemon", "stop"], {
-      env,
-      encoding: "utf8",
-      timeout: 60_000,
-    });
+    const stopped = stopDaemon();
     evidence.daemonStop = { status: stopped.status, stderr: clip(stopped.stderr ?? "", 300) };
-    if (NodeFS.existsSync(copiedAuth)) NodeFS.unlinkSync(copiedAuth);
+    NodeFS.rmSync(codexHome, { recursive: true, force: true });
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   }
 }
 
