@@ -1830,7 +1830,7 @@ const WsIssueTrackersBindProjectRpc = Rpc.make(WS_METHODS.issueTrackersBindProje
 const SlackRpcError = Schema.Union([SlackError, EnvironmentAuthorizationError]);
 
 const WsSlackSubscribeRpc = Rpc.make(WS_METHODS.slackSubscribe, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ conversationEvents: Schema.optional(Schema.Boolean) }),
   success: SlackStreamEvent,
   error: EnvironmentAuthorizationError,
   stream: true,

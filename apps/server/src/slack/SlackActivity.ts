@@ -94,6 +94,15 @@ export class SlackActivity extends Context.Service<
   }
 >()("t3/slack/SlackActivity") {}
 
+export const eventsForClient = (
+  events: Stream.Stream<SlackStreamEvent>,
+  conversationEvents: boolean | undefined,
+) =>
+  // Older clients cannot decode conversation-changed.
+  conversationEvents === true
+    ? events
+    : events.pipe(Stream.filter((event) => event._tag !== "conversation-changed"));
+
 interface Markers {
   readonly latestTs: SlackTs | undefined;
   readonly slackLastReadTs: SlackTs | undefined;
