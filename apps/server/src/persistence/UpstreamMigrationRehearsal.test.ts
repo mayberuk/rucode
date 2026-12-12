@@ -444,7 +444,7 @@ it.layer(NodeServices.layer)("migrations 121-134 under a held fence", (it) => {
           id: rehearsal.updateId,
           status: "rolled-back",
           reason: "candidate-exited:1",
-        };
+        } as const;
         assert.deepInclude(restarted.context.update, rollback);
         const selection = yield* rehearsal.selection;
         assert.strictEqual(selection.activeVersion, oldVersion);
