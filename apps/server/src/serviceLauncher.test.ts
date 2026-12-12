@@ -1767,7 +1767,8 @@ if (context.update?.status === "pending") {
     },
     {
       name: "multiple integrity errors",
-      reason: /^integrity_check failed: row 1 missing from index entry_index; row 2 missing from index entry_index$/,
+      reason:
+        /^integrity_check failed: row 1 missing from index entry_index; row 2 missing from index entry_index$/,
     },
     { name: "copy failure", reason: /^could not be checked: .*database-wal/ },
   ] as const)("holds the launcher when the backup has $name", ({ name, reason }) =>
@@ -1784,9 +1785,8 @@ if (context.update?.status === "pending") {
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
       const original = seedDatabase(databasePath);
       const badIndex = name === "one integrity error" || name === "multiple integrity errors";
-      using emptySchema = name === "empty schema"
-        ? new NodeSqlite.DatabaseSync(damagedPath)
-        : undefined;
+      using emptySchema =
+        name === "empty schema" ? new NodeSqlite.DatabaseSync(damagedPath) : undefined;
       if (name === "truncated") {
         yield* fs.writeFile(damagedPath, original.subarray(0, original.length / 2 + 17));
       } else if (name === "not a database") {
@@ -1813,10 +1813,13 @@ if (context.update?.status === "pending") {
         `);
       }
       if (name === "truncated" || name === "not a database") {
-        assert.throws(() => {
-          using db = new NodeSqlite.DatabaseSync(damagedPath, { readOnly: true });
-          db.prepare("PRAGMA integrity_check").all();
-        }, name === "truncated" ? /database disk image is malformed/ : /file is not a database/);
+        assert.throws(
+          () => {
+            using db = new NodeSqlite.DatabaseSync(damagedPath, { readOnly: true });
+            db.prepare("PRAGMA integrity_check").all();
+          },
+          name === "truncated" ? /database disk image is malformed/ : /file is not a database/,
+        );
       }
       const expectedBackup =
         name === "missing"
@@ -1824,7 +1827,8 @@ if (context.update?.status === "pending") {
           : name === "copy failure"
             ? original
             : yield* fs.readFile(damagedPath);
-      const expectedWal = emptySchema === undefined ? undefined : yield* fs.readFile(damagedPath + "-wal");
+      const expectedWal =
+        emptySchema === undefined ? undefined : yield* fs.readFile(damagedPath + "-wal");
       const paths = JSON.stringify({
         statePath,
         backupRoot,
@@ -1926,7 +1930,10 @@ if (context.update?.status === "pending") {
       const line = yield* Effect.promise(() => outcome);
       assert.isFalse(completed);
       assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
-      assert.deepEqual(intervals.mock.calls.map(([, delay]) => delay), [60 * 60_000]);
+      assert.deepEqual(
+        intervals.mock.calls.map(([, delay]) => delay),
+        [60 * 60_000],
+      );
       const timer = intervals.mock.results[0]!.value;
       assert.isTrue(timer.hasRef());
       yield* Effect.promise(() => launcher.stop("SIGTERM"));
@@ -1936,7 +1943,10 @@ if (context.update?.status === "pending") {
       assert.deepEqual(canClone.mock.calls, [[databasePath, backupRoot]]);
       assert.deepEqual(readFreeBytes.mock.calls, [[backupRoot]]);
       assert.equal(unit.reloads, 0);
-      assert.equal(yield* fs.readFileString(unit.path), renderBootServiceUnit(unitPlan(root, "0.9.0")));
+      assert.equal(
+        yield* fs.readFileString(unit.path),
+        renderBootServiceUnit(unitPlan(root, "0.9.0")),
+      );
 
       const pendingState = yield* fs.readFile(pendingStatePath);
       const { activeVersion, update } = yield* Effect.promise(() => readServiceState(statePath));
@@ -2287,7 +2297,9 @@ if (context.update?.status === "pending") {
       const repeatedStop = launcher.stop("SIGTERM");
       resumeCheck.resolve();
       yield* Effect.promise(() => Promise.all([stopping, repeatedStop, running]));
-      assert.isFalse(log.mock.calls.some(([chunk]) => String(chunk).includes("Refused to restore")));
+      assert.isFalse(
+        log.mock.calls.some(([chunk]) => String(chunk).includes("Refused to restore")),
+      );
       assert.deepEqual(intervals.mock.calls, []);
       assert.equal(spawnedChildren.length, spawnsBefore);
       assert.deepEqual(yield* Effect.promise(() => readServiceState(statePath)), state);
