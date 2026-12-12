@@ -380,6 +380,7 @@ const make = Effect.gen(function* () {
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
+  const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -455,45 +456,44 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const requirePullRequestRepository = Effect.fn("PullRequestsToolkit.requirePullRequestRepository")(
-    function* (
-      cwd: string,
-      input: {
-        readonly draft?: boolean | undefined;
-        readonly confirmRepository?: string | undefined;
-      },
-    ) {
-      const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const identity = yield* identities.resolve(cwd, { refresh: true });
-      if (!identity?.origin) return;
-
-      const ownKey = identity.origin.canonicalKey.toLowerCase();
-      const targetKey = identity.canonicalKey.toLowerCase();
-      if (targetKey === ownKey) return;
-
-      const [host, owner] = targetKey.split("/", 2);
-      const [ownHost, ownOwner] = ownKey.split("/", 2);
-      if (
-        input.confirmRepository === undefined &&
-        input.draft === true &&
-        owner &&
-        host === ownHost &&
-        owner === ownOwner
-      ) {
-        return;
-      }
-
-      const target =
-        identity.owner && identity.name
-          ? `${identity.owner}/${identity.name}`
-          : (identity.displayName ?? identity.canonicalKey);
-      if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return;
-
-      return yield* new PullRequestForgeError({
-        detail: `This PR would open on ${target}. This thread's own repository is ${identity.origin.canonicalKey}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
-      });
+  const requirePullRequestRepository = Effect.fn(
+    "PullRequestsToolkit.requirePullRequestRepository",
+  )(function* (
+    cwd: string,
+    input: {
+      readonly draft?: boolean | undefined;
+      readonly confirmRepository?: string | undefined;
     },
-  );
+  ) {
+    const identity = yield* identities.resolve(cwd, { refresh: true });
+    if (!identity?.origin) return;
+
+    const ownKey = identity.origin.canonicalKey.toLowerCase();
+    const targetKey = identity.canonicalKey.toLowerCase();
+    if (targetKey === ownKey) return;
+
+    const [host, owner] = targetKey.split("/", 2);
+    const [ownHost, ownOwner] = ownKey.split("/", 2);
+    if (
+      input.confirmRepository === undefined &&
+      input.draft === true &&
+      owner &&
+      host === ownHost &&
+      owner === ownOwner
+    ) {
+      return;
+    }
+
+    const target =
+      identity.owner && identity.name
+        ? `${identity.owner}/${identity.name}`
+        : (identity.displayName ?? identity.canonicalKey);
+    if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return;
+
+    return yield* new PullRequestForgeError({
+      detail: `This PR would open on ${target}. This thread's own repository is ${identity.origin.canonicalKey}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
+    });
+  });
 
   const dispatchFailure =
     (Failure: typeof PullRequestLinkFailedError | typeof PullRequestUnlinkFailedError) =>
