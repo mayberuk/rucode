@@ -27,6 +27,10 @@ const statusError = (status: number) =>
           message: `The Slack event stream answered HTTP ${status}.`,
         });
 
+// A healthy stream answers its headers at once; an unroutable host would otherwise hold the first
+// connect for the OS TCP timeout (about 75 s on macOS) before Slack falls back to the ticket.
+const OPEN_TIMEOUT = "15 seconds";
+
 const unavailable = (cause: unknown) =>
   new SlackError({ reason: "unavailable", message: "The Slack event stream failed.", cause });
 
@@ -56,6 +60,7 @@ export const make = Effect.gen(function* () {
             .pipe(
               // Client spans record request headers, and these carry the ticket.
               Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+              Effect.timeout(OPEN_TIMEOUT),
               Effect.mapError(unavailable),
             );
           if (response.status < 200 || response.status > 299) {
