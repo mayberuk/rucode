@@ -8902,6 +8902,7 @@
   "53f81ff92ff07943": "Thread-ID",
   "875235e18aff9e7e": "Thread archivieren",
   "22cdd22bba830acc": "Löschen",
+  "5eac8f66eafa51f5": "Anweisung senden…",
   "6ac6617c5cc58099": "Titelerzeugung fehlgeschlagen.",
   "9c3335ce1b33fac4": "Thread-Titel konnte nicht neu erzeugt werden",
   "c08c99c7d9ab54c8": [
@@ -24707,6 +24708,7 @@
   "939056593188e5a6": ["Referee: ", ["mode"]],
   "11bd89684c731d11": ["Paar-Aktionen für ", ["slug"]],
   "9a23f2a460ddbcca": "Supervisor benachrichtigen",
+  "15568c3ba24dea43": "Anweisung an den Driver senden",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Rolle",
   "ac02a42dd7e5f83d": "Rolle wechseln",

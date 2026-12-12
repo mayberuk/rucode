@@ -8890,6 +8890,7 @@
   "53f81ff92ff07943": "ID du fil",
   "875235e18aff9e7e": "Archiver le fil",
   "22cdd22bba830acc": "Supprimer",
+  "5eac8f66eafa51f5": "Envoyer une instruction…",
   "6ac6617c5cc58099": "Échec de la génération du titre.",
   "9c3335ce1b33fac4": "Échec de la régénération du titre du fil",
   "c08c99c7d9ab54c8": [
@@ -24749,6 +24750,7 @@
   "939056593188e5a6": ["Arbitre : ", ["mode"]],
   "11bd89684c731d11": ["Actions du binôme ", ["slug"]],
   "9a23f2a460ddbcca": "Écrire au superviseur",
+  "15568c3ba24dea43": "Envoyer une instruction au pilote",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Rôle",
   "ac02a42dd7e5f83d": "Changer de rôle",

@@ -8852,6 +8852,7 @@
   "53f81ff92ff07943": "ID del hilo",
   "875235e18aff9e7e": "Archivar hilo",
   "22cdd22bba830acc": "Eliminar",
+  "5eac8f66eafa51f5": "Enviar instrucción…",
   "6ac6617c5cc58099": "Falló la generación del título.",
   "9c3335ce1b33fac4": "No se pudo regenerar el título del hilo",
   "c08c99c7d9ab54c8": [
@@ -24625,6 +24626,7 @@
   "939056593188e5a6": ["Árbitro: ", ["mode"]],
   "11bd89684c731d11": ["Acciones de la pareja ", ["slug"]],
   "9a23f2a460ddbcca": "Enviar mensaje al supervisor",
+  "15568c3ba24dea43": "Enviar instrucción al coordinador",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Rol",
   "ac02a42dd7e5f83d": "Cambiar de rol",

@@ -8872,6 +8872,7 @@
   "53f81ff92ff07943": "ID da thread",
   "875235e18aff9e7e": "Arquivar thread",
   "22cdd22bba830acc": "Excluir",
+  "5eac8f66eafa51f5": "Enviar instrução…",
   "6ac6617c5cc58099": "Falha ao gerar o título.",
   "9c3335ce1b33fac4": "Falha ao gerar novamente o título da thread",
   "c08c99c7d9ab54c8": [
@@ -24644,6 +24645,7 @@
   "939056593188e5a6": ["Árbitro: ", ["mode"]],
   "11bd89684c731d11": ["Ações da dupla ", ["slug"]],
   "9a23f2a460ddbcca": "Enviar mensagem ao supervisor",
+  "15568c3ba24dea43": "Enviar instrução ao condutor",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Função",
   "ac02a42dd7e5f83d": "Trocar de função",

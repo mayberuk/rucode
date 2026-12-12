@@ -125,6 +125,43 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
+describe("send instruction in the thread menu", () => {
+  const ids = (state: Partial<ThreadActionMenuState>) =>
+    buildThreadActionMenuItems({ ...baseState, ...state }).map((item) => item.id);
+
+  it("offers an enabled Send instruction… to a person who can operate, whatever the thread", () => {
+    const items = buildThreadActionMenuItems(baseState);
+    expect(items[0]).toMatchObject({ id: "send-instruction", label: "Send instruction…" });
+    expect(items[0]?.disabled).toBeFalsy();
+    expect(items.filter((item) => item.id === "send-instruction")).toHaveLength(1);
+  });
+
+  it("comes right after the pair items, once", () => {
+    const actions: ReadonlyArray<PairActionItem> = [
+      { id: "check-in", disabledReason: null },
+      { id: "stop", disabledReason: null },
+    ];
+    const order = ids({ pair: { slug: "checkout", actions } });
+    expect(order.slice(0, 3)).toEqual(["pair-check-in", "pair-stop", "send-instruction"]);
+    expect(order.filter((id) => id === "send-instruction")).toHaveLength(1);
+  });
+
+  it("is not offered, not even disabled, without operate permission", () => {
+    expect(ids({ canOperate: false })).not.toContain("send-instruction");
+    expect(
+      ids({
+        canOperate: false,
+        canTriage: true,
+        pair: { slug: "checkout", actions: [{ id: "stop", disabledReason: null }] },
+      }),
+    ).not.toContain("send-instruction");
+  });
+
+  it("needs operate to run", () => {
+    expect(threadActionRequiresOperate("send-instruction")).toBe(true);
+  });
+});
+
 describe("pair items in the thread menu", () => {
   const running: ReadonlyArray<PairActionItem> = [
     { id: "pause-supervision", disabledReason: null },
@@ -137,6 +174,7 @@ describe("pair items in the thread menu", () => {
     state: Partial<ThreadActionMenuState> = {},
   ) => buildThreadActionMenuItems({ ...baseState, ...state, pair: { slug: "checkout", actions } });
   const without = buildThreadActionMenuItems(baseState);
+  const ownMenu = without.slice(1);
 
   it("lists a running pair's actions first, in order, Settle disabled with its reason", () => {
     const items = withPair(running);
@@ -153,9 +191,10 @@ describe("pair items in the thread menu", () => {
 
   it("separates the pair items from the existing menu and leaves that menu otherwise as before", () => {
     const items = withPair(running);
-    const [firstOwn, ...restOwn] = items.slice(4);
-    expect(firstOwn).toEqual({ ...without[0], separatorBefore: true });
-    expect(restOwn).toEqual(without.slice(1));
+    const [instruction, firstOwn, ...restOwn] = items.slice(4);
+    expect(instruction?.id).toBe("send-instruction");
+    expect(firstOwn).toEqual({ ...ownMenu[0], separatorBefore: true });
+    expect(restOwn).toEqual(ownMenu.slice(1));
     expect(items.slice(0, 4).some((item) => item.separatorBefore === true)).toBe(false);
   });
 
@@ -201,7 +240,8 @@ describe("pair items in the thread menu", () => {
     );
   });
 
-  it("starts the existing menu with its separator only when pair items precede it", () => {
+  it("separates the existing menu from the operator items whether or not a pair leads it", () => {
+    expect(ownMenu[0]?.separatorBefore).toBe(true);
     expect(without[0]?.separatorBefore).toBeUndefined();
   });
 

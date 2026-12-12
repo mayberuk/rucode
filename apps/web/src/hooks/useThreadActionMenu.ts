@@ -24,6 +24,7 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
+import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
 import { usePairForThread } from "../components/chat/pair/pairState";
 import { pairActions } from "../components/chat/pair/pairView.logic";
 import { usePairActions } from "../components/chat/pair/usePairActions";
@@ -345,6 +346,14 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-in-terminal":
           await continueInTerminal(threadRef);
+          return;
+        case "send-instruction":
+          openInstructionDialog({
+            environmentId: threadRef.environmentId,
+            threadId: threadRef.threadId,
+            threadTitle: thread.title,
+            ...(pairEntry === null ? {} : { slug: pairEntry.pair.initiative }),
+          });
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);

@@ -8790,6 +8790,7 @@
   "53f81ff92ff07943": "Tråd-ID",
   "875235e18aff9e7e": "Arkivera tråd",
   "22cdd22bba830acc": "Ta bort",
+  "5eac8f66eafa51f5": "Skicka instruktion…",
   "6ac6617c5cc58099": "Titelgenereringen misslyckades.",
   "9c3335ce1b33fac4": "Det gick inte att generera om trådens titel",
   "c08c99c7d9ab54c8": [
@@ -24473,6 +24474,7 @@
   "939056593188e5a6": ["Domare: ", ["mode"]],
   "11bd89684c731d11": ["Åtgärder för paret ", ["slug"]],
   "9a23f2a460ddbcca": "Skriv till övervakaren",
+  "15568c3ba24dea43": "Skicka instruktion till drivaren",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Roll",
   "ac02a42dd7e5f83d": "Byt roll",

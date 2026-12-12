@@ -9761,6 +9761,7 @@
   "53f81ff92ff07943": "Identyfikator wątku",
   "875235e18aff9e7e": "Zarchiwizuj wątek",
   "22cdd22bba830acc": "Usuń",
+  "5eac8f66eafa51f5": "Wyślij instrukcję…",
   "6ac6617c5cc58099": "Generowanie tytułu nie powiodło się.",
   "9c3335ce1b33fac4": "Nie udało się wygenerować ponownie tytułu wątku",
   "c08c99c7d9ab54c8": [
@@ -26375,6 +26376,7 @@
   "939056593188e5a6": ["Arbiter: ", ["mode"]],
   "11bd89684c731d11": ["Akcje pary ", ["slug"]],
   "9a23f2a460ddbcca": "Napisz do nadzorcy",
+  "15568c3ba24dea43": "Wyślij instrukcję kierowcy",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Rola",
   "ac02a42dd7e5f83d": "Przełącz rolę",

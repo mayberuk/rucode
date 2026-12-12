@@ -8695,6 +8695,7 @@
   "53f81ff92ff07943": "Thread ID",
   "875235e18aff9e7e": "Archive thread",
   "22cdd22bba830acc": "Delete",
+  "5eac8f66eafa51f5": "Send instruction…",
   "6ac6617c5cc58099": "Title generation failed.",
   "9c3335ce1b33fac4": "Failed to regenerate thread title",
   "c08c99c7d9ab54c8": [
@@ -24322,6 +24323,7 @@
   "939056593188e5a6": ["Referee: ", ["mode"]],
   "11bd89684c731d11": [["slug"], " pair actions"],
   "9a23f2a460ddbcca": "Message supervisor",
+  "15568c3ba24dea43": "Send instruction to driver",
   "d753f596cce45abc": [["seat"], " · ", ["status"]],
   "d40f9ba0c08f4c51": "Seat",
   "ac02a42dd7e5f83d": "Switch seat",
