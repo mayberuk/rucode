@@ -11,6 +11,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -410,6 +411,9 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
     updateId,
     referenceRows,
     trial,
+    launcher,
+    running,
+    children,
     nextChild,
     selection,
     applied,
@@ -417,22 +421,6 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
     assertLaunchRefused,
     assertFenceUnchanged,
   };
-});
-
-type Rehearsal = Effect.Success<ReturnType<typeof migrateUnderHeldFence>>;
-
-// The launcher restores whatever backup it took, unchecked, so the rehearsal verifies a copy first.
-const restoreFromVerifiedBackup = Effect.fnUntraced(function* (rehearsal: Rehearsal) {
-  const { fs, path, backupDir } = rehearsal;
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "t3-backup-verify-" });
-  const copy = path.join(scratch, "state.sqlite");
-  yield* fs.copyFile(path.join(backupDir, "database"), copy);
-  if (yield* fs.exists(path.join(backupDir, "database-wal"))) {
-    yield* fs.copyFile(path.join(backupDir, "database-wal"), `${copy}-wal`);
-  }
-  const backup = { integrity: integrityOf(copy), head: headOf(copy), rows: oldThreadRows(copy) };
-  rehearsal.trial.exit(1);
-  return { ...backup, restarted: yield* rehearsal.nextChild };
 });
 
 it.layer(NodeServices.layer)("migrations 121-134 under a held fence", (it) => {
@@ -449,23 +437,18 @@ it.layer(NodeServices.layer)("migrations 121-134 under a held fence", (it) => {
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.messages, expectedMessages);
         yield* rehearsal.assertLaunchRefused;
 
-        const restore = yield* restoreFromVerifiedBackup(rehearsal);
-        assert.strictEqual(restore.integrity, "ok");
-        assert.deepStrictEqual(restore.head, idsThrough(120));
-        assert.deepStrictEqual(restore.rows, rehearsal.referenceRows);
-        const restarted = restore.restarted;
-        assert.isDefined(restarted);
+        rehearsal.trial.exit(1);
+        const restarted = yield* rehearsal.nextChild;
         assert.strictEqual(restarted.context.childVersion, oldVersion);
-        assert.deepInclude(restarted.context.update, {
+        const rollback = {
           id: rehearsal.updateId,
           status: "rolled-back",
           reason: "candidate-exited:1",
-        });
-        assert.deepInclude(yield* rehearsal.selection, { activeVersion: oldVersion });
-        assert.deepInclude((yield* rehearsal.selection).update, {
-          id: rehearsal.updateId,
-          status: "rolled-back",
-        });
+        };
+        assert.deepInclude(restarted.context.update, rollback);
+        const selection = yield* rehearsal.selection;
+        assert.strictEqual(selection.activeVersion, oldVersion);
+        assert.deepInclude(selection.update, rollback);
         yield* rehearsal.assertLaunchRefused;
 
         assert.strictEqual(integrityOf(rehearsal.dbPath), "ok");
@@ -474,5 +457,46 @@ it.layer(NodeServices.layer)("migrations 121-134 under a held fence", (it) => {
         yield* rehearsal.assertLaunchRefused;
         yield* rehearsal.assertFenceUnchanged;
       }),
+  );
+
+  it.effect("refuses a truncated backup and leaves the migrated database untouched", () =>
+    Effect.gen(function* () {
+      const rehearsal = yield* migrateUnderHeldFence();
+      const { fs, path, dbPath, backupDir, launcher, running, children } = rehearsal;
+      const fileSha256 = (filePath: string) =>
+        fs.readFile(filePath).pipe(
+          Effect.flatMap((bytes) => Effect.promise(() => crypto.subtle.digest("SHA-256", bytes))),
+          Effect.map((digest) => Hex.encode(new Uint8Array(digest))),
+        );
+      const walPath = `${dbPath}-wal`;
+      const walSha256 = Effect.gen(function* () {
+        return (yield* fs.exists(walPath)) ? yield* fileSha256(walPath) : undefined;
+      });
+      const backupPath = path.join(backupDir, "database");
+      const databaseBeforeExit = yield* fileSha256(dbPath);
+      const walBeforeExit = yield* walSha256;
+      const pendingSelection = yield* rehearsal.selection;
+      assert.strictEqual(pendingSelection.update?.status, "pending");
+      const backupBeforeTruncation = yield* fileSha256(backupPath);
+      const { size } = yield* fs.stat(backupPath);
+      yield* fs.truncate(backupPath, Math.floor(Number(size) / 2) + 17);
+      const truncatedBackup = yield* fileSha256(backupPath);
+      assert.notStrictEqual(truncatedBackup, backupBeforeTruncation);
+
+      rehearsal.trial.exit(1);
+      yield* Effect.promise(() => launcher.stop("SIGTERM"));
+      yield* Effect.promise(() => running);
+
+      assert.strictEqual(yield* Queue.size(children), 0);
+      assert.strictEqual(yield* fileSha256(dbPath), databaseBeforeExit);
+      assert.strictEqual(yield* walSha256, walBeforeExit);
+      assert.deepStrictEqual(headOf(dbPath), idsThrough(134));
+      assert.strictEqual(integrityOf(dbPath), "ok");
+      assert.strictEqual(yield* fileSha256(backupPath), truncatedBackup);
+      assert.isFalse(yield* fs.exists(path.join(backupDir, ".restore-pending")));
+      assert.deepStrictEqual(yield* rehearsal.selection, pendingSelection);
+      yield* rehearsal.assertLaunchRefused;
+      yield* rehearsal.assertFenceUnchanged;
+    }),
   );
 });
