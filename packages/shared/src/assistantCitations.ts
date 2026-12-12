@@ -173,7 +173,10 @@ export function expandAssistantCitationsForProvider(prompt: string): string {
       .split("\n")
       .map((line) => (line === "" ? ">" : `> ${line}`))
       .join("\n");
-    parts.push(`${quote}\n> — your reply (thread ${citation.threadId}, message ${citation.messageId})`);
+    parts.push(
+      // oxlint-disable-next-line t3code/no-em-dash-copy -- Matches the agent reference line format the spec requires.
+      `${quote}\n> — your reply (thread ${citation.threadId}, message ${citation.messageId})`,
+    );
 
     if (citation.comment !== undefined) {
       const lines = escapeCitationControls(citation.comment).split("\n");
