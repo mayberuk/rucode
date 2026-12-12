@@ -34,8 +34,10 @@ import {
   cancelledBeforeStart,
   isRestartNoteSource,
   neverStarted,
+  restartAdoptedBackgroundWorkNote,
   restartCancelledBackgroundWorkNote,
   restartContinuationNote,
+  rosterTaskWork,
 } from "./RestartBackgroundNote.ts";
 
 const CONTINUE_PROMPT =
@@ -258,7 +260,15 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const messageId = MessageId.make(`message:restart-continuation:${input.sourceRunId}`);
     const projection = yield* threads.getThreadRecords(
       input.threadId,
-      ["messages", "runs", "providerTurns", "attempts", "runtimeRequests", "turnItems"],
+      [
+        "messages",
+        "runs",
+        "providerTurns",
+        "attempts",
+        "runtimeRequests",
+        "turnItems",
+        "providerThreads",
+      ],
       { messageIds: [messageId], turnItemTypes: ["secret_request"] },
     );
     if (
@@ -339,12 +349,25 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
-    const text =
+    // Startup recovery leaves only the work whose process survived on the roster; a provider
+    // exit under a live server leaves nothing watching the roster, so it promises no wake.
+    const adopted =
+      input.cause === "provider_exit"
+        ? []
+        : (
+            projection.providerThreads.find((thread) => thread.id === source.providerThreadId)
+              ?.pendingBackgroundTasks ?? []
+          ).filter((task) => task.kind === "command" || task.kind === "monitor");
+    const continuationText =
       noteText === undefined
         ? CONTINUE_PROMPT
         : note.settled
           ? noteText
           : `${noteText}\n\n${CONTINUE_PROMPT}`;
+    const text =
+      adopted.length === 0
+        ? continuationText
+        : `${restartAdoptedBackgroundWorkNote(adopted.map(rosterTaskWork))}\n\n${continuationText}`;
     yield* threads
       .dispatch({
         type: "message.dispatch",

@@ -150,19 +150,41 @@ it("continues a live turn whose session the adapter never marked running", () =>
     assert.isUndefined(restartContinuationRun(withSessionStatus(status), now), status);
 });
 
-it.effect.each(["completed"] as const)(
-  "wakes a %s run whose awaited monitor the restart cancelled, with the note as its prompt",
-  (status) =>
+it.effect.each([
+  ["completed", false],
+  ["completed", true],
+] as const)(
+  "wakes a %s run whose awaited monitor the restart cancelled, with the note as its prompt (adopted: %s)",
+  ([status, adopted]) =>
     Effect.gen(function* () {
       const base = makeProjection();
-      const work = [
-        { kind: "monitor" as const, label: "Watch CI run 42", awaited: true as const },
-        { kind: "shell" as const, label: "vp run dev" },
-      ];
+      const monitor = {
+        kind: "monitor" as const,
+        label: "Watch CI run 42",
+        awaited: true as const,
+      };
+      const shell = { kind: "shell" as const, label: "vp run dev" };
+      // An adopted monitor is still running, so recovery neither cancels nor notes it.
+      const work = adopted ? [shell] : [monitor, shell];
       const projection = {
         ...base,
         runs: [{ ...base.runs[0]!, status, restartCancelledBackgroundWork: work }],
         providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
+        providerThreads: [
+          {
+            ...base.providerThreads[0]!,
+            pendingBackgroundTasks: adopted
+              ? [
+                  {
+                    taskId: "bg-ci",
+                    kind: "monitor",
+                    description: "Watch CI run 42",
+                    awaited: true,
+                  },
+                ]
+              : [],
+          },
+        ],
       } as unknown as OrchestrationV2ThreadProjection;
       const commands: Parameters<
         ThreadManagementService.ThreadManagementService["Service"]["dispatch"]
@@ -182,6 +204,10 @@ it.effect.each(["completed"] as const)(
           ),
         ),
       );
+      if (adopted) {
+        assert.deepEqual(commands, []);
+        return;
+      }
       assert.lengthOf(commands, 1);
       const command = commands[0]!;
       assert.equal(command.type, "message.dispatch");
@@ -1126,5 +1152,78 @@ it.effect("prepares independent continuations together and waits for durable wri
     assert.isUndefined(fiber.pollUnsafe());
     yield* Deferred.succeed(committed, undefined);
     yield* Fiber.join(fiber);
+  }),
+);
+
+const CONTINUE_TEXT =
+  "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
+const withAdoptedRoster = (projection: OrchestrationV2ThreadProjection) =>
+  ({
+    ...projection,
+    providerThreads: [
+      {
+        ...projection.providerThreads[0]!,
+        pendingBackgroundTasks: [
+          { taskId: "bg-shell", kind: "command", description: "npm test", awaited: true },
+          { taskId: "bg-deploy", kind: "monitor", description: "Watch deploy" },
+          { taskId: "agent-1", kind: "subagent", description: "Explore" },
+        ],
+      },
+    ],
+  }) as unknown as OrchestrationV2ThreadProjection;
+
+it.effect(
+  "tells a cut running run which background work is still running before it continues",
+  () =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* continuationTexts(withAdoptedRoster(cutMidTurn())), [
+        [
+          "Note: the RuCode server restarted. This background work is still running; RuCode will wake you when it finishes, so do not restart it:",
+          "- shell: npm test (id bg-shell)",
+          "- monitor: Watch deploy (id bg-deploy)",
+          "",
+          CONTINUE_TEXT,
+        ].join("\n"),
+      ]);
+      const lost = [{ kind: "subagent" as const, label: "Explore (id agent-1)" }];
+      const [withLostWork] = yield* continuationTexts(
+        withAdoptedRoster(cutMidTurn({ restartCancelledBackgroundWork: lost })),
+      );
+      assert.isTrue(
+        withLostWork?.startsWith(
+          "Note: the RuCode server restarted. This background work is still running;",
+        ),
+      );
+      assert.include(
+        withLostWork,
+        "\n\nNote: the RuCode server restarted, and this background work was cancelled",
+      );
+      assert.include(withLostWork, "- subagent: Explore (id agent-1)");
+    }),
+);
+
+it.effect("promises no wake for work left behind when the agent runtime exited", () =>
+  Effect.gen(function* () {
+    const dispatches: Array<Extract<OrchestrationV2Command, { type: "message.dispatch" }>> = [];
+    yield* continueRestartedRun({ threadId, sourceRunId: runId, cause: "provider_exit" }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(withAdoptedRoster(cutMidTurn())),
+            recoverDelegatedTask: () => Effect.void,
+            dispatch: (command) => {
+              if (command.type === "message.dispatch") dispatches.push(command);
+              return Effect.succeed({} as never);
+            },
+          }),
+          ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+        ),
+      ),
+    );
+    assert.deepEqual(
+      dispatches.map((command) => command.text),
+      [CONTINUE_TEXT],
+    );
   }),
 );

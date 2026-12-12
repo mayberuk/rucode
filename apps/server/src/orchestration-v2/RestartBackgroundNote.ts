@@ -120,6 +120,11 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
       id: task.parentTaskId,
     };
   }
+  return rosterTaskWork(task);
+}
+
+/** The task itself, even when a subagent started it. */
+export function rosterTaskWork(task: OrchestrationV2PendingBackgroundTask): Work {
   const kind = restartWorkKind(task);
   const description = compactLabel(task.description);
   return {
@@ -149,6 +154,35 @@ export function restartCancelledBackgroundWorkNote(
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
+}
+
+/** Background work whose process outlived the restart; bounded like the cancelled-work note. */
+export function restartAdoptedBackgroundWorkNote(work: ReadonlyArray<Work>): string {
+  const omitted = work.length - MAX_NOTE_ENTRIES;
+  return [
+    "Note: the RuCode server restarted. This background work is still running; RuCode will wake you when it finishes, so do not restart it:",
+    ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
+    ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+  ].join("\n");
+}
+
+/** A cut t3_thread_wait, named so the continuation waits on the same thread again. */
+export function threadWaitWork(
+  item: Pick<OrchestrationV2TurnItem, "id">,
+  waitedThreadId: string,
+  waitedThreadTitle: string | undefined,
+): Work {
+  return {
+    kind: "task",
+    label: labelWithId(
+      compactLabel(waitedThreadTitle) === undefined
+        ? undefined
+        : `thread wait on ${waitedThreadTitle}`,
+      "thread wait on another thread",
+      ` (${waitedThreadId})`,
+    ),
+    id: item.id,
+  };
 }
 
 /** The run's delegated tasks may include ones a Stop interrupted. */
