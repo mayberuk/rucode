@@ -16,6 +16,25 @@ interface HeldCommentsState {
   clear(threadKey: string): void;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// localStorage is user-editable and survives schema drift; a malformed entry must not crash the next store action.
+function sanitizePersistedByThread(persisted: unknown): HeldCommentsState["byThread"] {
+  if (!isRecord(persisted) || !isRecord(persisted.byThread)) return {};
+  const byThread: Record<string, ReadonlyArray<HeldComment>> = {};
+  for (const [threadKey, entries] of Object.entries(persisted.byThread)) {
+    if (!Array.isArray(entries)) continue;
+    const valid = entries.filter(
+      (entry): entry is HeldComment =>
+        isRecord(entry) && typeof entry.id === "string" && isRecord(entry.citation),
+    );
+    if (valid.length > 0) byThread[threadKey] = valid;
+  }
+  return byThread;
+}
+
 export const useHeldCommentsStore = create<HeldCommentsState>()(
   persist(
     (set) => {
@@ -85,6 +104,10 @@ export const useHeldCommentsStore = create<HeldCommentsState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({ byThread: state.byThread }),
+      merge: (persisted, current) => ({
+        ...current,
+        byThread: sanitizePersistedByThread(persisted),
+      }),
     },
   ),
 );
