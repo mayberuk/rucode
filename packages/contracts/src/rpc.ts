@@ -553,6 +553,12 @@ import {
   PluginThreadCards,
 } from "./pluginCards.ts";
 import {
+  DispatchInstructionGiveInput,
+  DispatchInstructionGiveResult,
+  DispatchInstructionList,
+  DispatchInstructionPreview,
+  DispatchInstructionPreviewInput,
+  DispatchInstructionSubscribeInput,
   DispatchPairActionResult,
   DispatchPairAnswerDecisionInput,
   DispatchPairDeclineInput,
@@ -837,6 +843,9 @@ export const WS_METHODS = {
   dispatchPairPackInitiative: "dispatchPair.packInitiative",
   dispatchPairUnpackInitiative: "dispatchPair.unpackInitiative",
   dispatchPairReleaseInitiative: "dispatchPair.releaseInitiative",
+  dispatchPairPreviewInstruction: "dispatchPair.previewInstruction",
+  dispatchPairGiveInstruction: "dispatchPair.giveInstruction",
+  dispatchPairSubscribeInstructions: "dispatchPair.subscribeInstructions",
   iter8SubscribeReview: "iter8.subscribeReview",
   iter8CreateNote: "iter8.createNote",
   iter8UpdateNote: "iter8.updateNote",
@@ -3147,6 +3156,28 @@ const WsDispatchPairReleaseInitiativeRpc = Rpc.make(WS_METHODS.dispatchPairRelea
   error: DispatchPairRpcError,
 });
 
+const WsDispatchPairPreviewInstructionRpc = Rpc.make(WS_METHODS.dispatchPairPreviewInstruction, {
+  payload: DispatchInstructionPreviewInput,
+  success: DispatchInstructionPreview,
+  error: DispatchPairRpcError,
+});
+
+const WsDispatchPairGiveInstructionRpc = Rpc.make(WS_METHODS.dispatchPairGiveInstruction, {
+  payload: DispatchInstructionGiveInput,
+  success: DispatchInstructionGiveResult,
+  error: DispatchPairRpcError,
+});
+
+const WsDispatchPairSubscribeInstructionsRpc = Rpc.make(
+  WS_METHODS.dispatchPairSubscribeInstructions,
+  {
+    payload: DispatchInstructionSubscribeInput,
+    success: DispatchInstructionList,
+    error: DispatchPairRpcError,
+    stream: true,
+  },
+);
+
 const Iter8ReviewRpcError = Schema.Union([Iter8ReviewError, EnvironmentAuthorizationError]);
 
 const WsIter8SubscribeReviewRpc = Rpc.make(WS_METHODS.iter8SubscribeReview, {
@@ -3410,6 +3441,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsDispatchPairPackInitiativeRpc,
   WsDispatchPairUnpackInitiativeRpc,
   WsDispatchPairReleaseInitiativeRpc,
+  WsDispatchPairPreviewInstructionRpc,
+  WsDispatchPairGiveInstructionRpc,
+  WsDispatchPairSubscribeInstructionsRpc,
   WsIter8SubscribeReviewRpc,
   WsIter8CreateNoteRpc,
   WsIter8UpdateNoteRpc,

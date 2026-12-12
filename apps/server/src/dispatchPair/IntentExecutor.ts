@@ -23,7 +23,12 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { cancelledBeforeStart } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { dispatchPairIds, type DpPairIntent } from "./dpPairCli.ts";
+import {
+  dispatchInstructionIds,
+  dispatchPairIds,
+  type DpPairIntent,
+  instructionMessage,
+} from "./dpPairCli.ts";
 
 export type ExecutorStage = "queued" | "steering" | "accepted" | "failed";
 
@@ -88,16 +93,6 @@ type Intent<K extends DpPairIntent["kind"]> = Extract<DpPairIntent, { readonly k
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const BRIDGE_MESSAGE_PREFIX = "message:dp-pair:";
-
-const instructionMessage = (run: string, id: string, kind: RecordedInstruction["kind"]) =>
-  `Operator instruction ${id} for run ${run}: ${kind}.
-Check it before acting: dp instruction check ${run} ${id}
-Then record your answer: dp instruction ack ${run} ${id} --outcome=accepted|declined [--note=<text>]`;
-
-const dispatchInstructionIds = (id: string) => ({
-  commandId: CommandId.make(`command:dp-instruction:${id}`),
-  messageId: MessageId.make(`message:dp-instruction:${id}`),
-});
 
 const RUNTIME_MODE_BY_PERMISSION = new Map<string, RuntimeMode>([
   ["bypassPermissions", "full-access"],
