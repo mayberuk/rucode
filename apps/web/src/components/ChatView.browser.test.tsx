@@ -1,10 +1,19 @@
 import appCss from "~/index.css?inline";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import {
+  NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   WS_METHODS,
+  type OrchestrationV2Command,
   PluginCardError,
   type PluginLiveState,
   type PluginRun,
@@ -44,6 +53,8 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import { type ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import { useHeldCommentsStore } from "~/components/chat/comments/heldCommentsStore";
+import { useHeldAnswersStore } from "~/components/chat/confirmBlock/heldAnswersStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { pluginLiveStateAtomFamily } from "~/rpc/pluginCards";
@@ -128,6 +139,113 @@ function acceptAttachmentUploads(): Disposable {
 
 // One input event, where typing a key at a time takes seconds on a loaded CI runner.
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
+
+function seedHeldComposerItems(
+  thread: ReturnType<typeof threadWithHistory>,
+  {
+    commentCount = 2,
+    answer = "Keep the newer option",
+  }: { commentCount?: number; answer?: string | null } = {},
+) {
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const key = scopedThreadKey(ref);
+  const reply = thread.items.find((item) => item.type === "assistant_message")!;
+  const commentsStore = useHeldCommentsStore.getState();
+  const answersStore = useHeldAnswersStore.getState();
+  commentsStore.clear(key);
+  answersStore.clear(key);
+  const links = [
+    {
+      text: "Answer 0",
+      end: 8,
+      suffix: " for",
+      comment: "Please expand",
+      query: "text=Answer+0&start=0&end=8&prefix=&suffix=+for&comment=Please+expand",
+    },
+    {
+      text: "Answer",
+      end: 6,
+      suffix: " 0",
+      comment: "Check this too",
+      query: "text=Answer&start=0&end=6&prefix=&suffix=+0&comment=Check+this+too",
+    },
+  ]
+    .slice(0, commentCount)
+    .map(({ text, end, suffix, comment, query }) => {
+      commentsStore.add(key, {
+        version: 1,
+        ...ref,
+        messageId: reply.messageId,
+        text,
+        start: 0,
+        end,
+        prefix: "",
+        suffix,
+        comment,
+      });
+      return `[Assistant quote](t3-citation://v1/${ENVIRONMENT_ID}/${thread.id}/${reply.messageId}?${query})`;
+    });
+  if (answer !== null) {
+    answersStore.update(
+      key,
+      reply.messageId,
+      [
+        {
+          number: 1,
+          group: "needs-your-call",
+          groupLabel: "Needs your call",
+          text: "What should change?",
+          kind: "open",
+          multiple: false,
+          options: [],
+        },
+      ],
+      () => ({ 1: { picks: [], edits: {}, text: answer } }),
+    );
+  }
+  const read = () => ({
+    comments: useHeldCommentsStore.getState().byThread[key],
+    answers: useHeldAnswersStore.getState().byThread[key],
+  });
+  return {
+    key,
+    links: links.join("\n"),
+    read,
+    initial: read(),
+    [Symbol.dispose]: () => {
+      commentsStore.clear(key);
+      answersStore.clear(key);
+    },
+  };
+}
+
+function messageDispatches() {
+  return dispatchedCommands().filter((command) => command.type === "message.dispatch");
+}
+
+async function mountComposerThread(thread: ReturnType<typeof threadWithHistory>) {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    followUpBehavior: "queue",
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using stack = new AsyncDisposableStack();
+  const app = stack.use(
+    await render(<AppRoot router={router} />, {
+      // AppRoot supplies the thread route.
+      router: false,
+    }),
+  );
+  const editor = app.getByTestId("composer-editor");
+  await expect.element(app.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(editor);
+  const stackMoved = stack.move();
+  return { app, editor, [Symbol.asyncDispose]: () => stackMoved.disposeAsync() };
+}
 
 /** Holds every call to `method` until `release`, then ends it with `end`, until disposed. */
 class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
@@ -299,6 +417,10 @@ it.each(["new", "existing"] as const)(
   async (kind) => {
     const thread = threadWithHistory(`upload-wait-${kind}`, 1);
     const other = threadWithHistory(`upload-wait-other-${kind}`, 1);
+    using held = seedHeldComposerItems(thread, {
+      commentCount: kind === "existing" ? 2 : 0,
+      answer: kind === "existing" ? "Keep the newer option" : null,
+    });
     using _environment = installFakeEnvironment(kind === "existing" ? [thread, other] : [other], {
       acceptCommands: true,
     });
@@ -348,17 +470,22 @@ it.each(["new", "existing"] as const)(
     const waitingButton = page.getByRole("button", { name: "Sending when ready", exact: true });
     await expect.element(waitingButton).toBeDisabled();
     await expect.element(waitingButton).toHaveAttribute("aria-busy", "true");
+    expect(messageDispatches()).toEqual([]);
+    expect(held.read()).toEqual(held.initial);
 
     // Typing disarms the queued send and keeps the edit.
     await userEvent.keyboard(" now");
     await expect.element(page.getByText("Sending once image is ready")).not.toBeInTheDocument();
     await expect.element(editor).toHaveTextContent("check image now");
+    expect(held.read()).toEqual(held.initial);
 
     // Enter arms again; Esc cancels cleanly.
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByText("Sending once image is ready")).not.toBeInTheDocument();
+    expect(messageDispatches()).toEqual([]);
+    expect(held.read()).toEqual(held.initial);
 
     // Enter arms again; leaving the thread still sends once the image is ready.
     await userEvent.keyboard("{Enter}");
@@ -375,9 +502,11 @@ it.each(["new", "existing"] as const)(
           expect.objectContaining({
             type: "message.dispatch",
             threadId: thread.id,
+            text: `${held.links}\n\n1. "Keep the newer option"\n\ncheck image now`,
             attachments: [expect.objectContaining({ type: "image", id: "upload-1" })],
           }),
         );
+        expect(held.read()).toEqual({ comments: undefined, answers: undefined });
       }
     });
     launch.release();
@@ -455,6 +584,336 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await expect.element(chip).toBeVisible();
 });
 
+it.each([
+  ["comments, answers and text", 2, "Keep the newer option", "  Follow up"],
+  ["only one comment", 1, null, ""],
+  ["only answers", 0, "Keep the newer option", ""],
+  ["comments and answers in an empty editor", 2, "Keep the newer option", ""],
+] as const)(
+  "sends %s as one message and clears only that thread's held items",
+  async (name, commentCount, answer, typed) => {
+    const thread = threadWithHistory(`held-${commentCount}-${answer !== null}-${typed.length}`, 1);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using held = seedHeldComposerItems(thread, { commentCount, answer });
+    using other = seedHeldComposerItems(threadWithHistory("held-other-thread", 1));
+    await using _view = await mountComposerThread(thread);
+
+    if (typed) await insertText(typed);
+    await userEvent.keyboard("{Enter}");
+
+    const expected =
+      name === "comments, answers and text"
+        ? `${held.links}\n\n1. "Keep the newer option"\n\n  Follow up`
+        : name === "only one comment"
+          ? held.links
+          : name === "only answers"
+            ? '1. "Keep the newer option"'
+            : `${held.links}\n\n1. "Keep the newer option"`;
+    await vi.waitFor(() => {
+      expect(messageDispatches().map(({ threadId, text }) => ({ threadId, text }))).toEqual([
+        { threadId: thread.id, text: expected },
+      ]);
+      expect(held.read()).toEqual({ comments: undefined, answers: undefined });
+    });
+    expect(other.read()).toEqual(other.initial);
+  },
+);
+
+it("does not dispatch an empty editor with no sendable held items", async () => {
+  const thread = threadWithHistory("empty-held-send", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using held = seedHeldComposerItems(thread, { commentCount: 0, answer: " " });
+  await using view = await mountComposerThread(thread);
+  const { editor } = view;
+
+  await userEvent.keyboard("{Enter}");
+
+  expect(messageDispatches()).toEqual([]);
+  expect(editor.element().textContent).toBe("");
+  expect(held.read()).toEqual(held.initial);
+});
+
+it("queues the composed message while a turn is running", async () => {
+  const history = threadWithHistory("queue-held-items", 1);
+  const thread = {
+    ...history,
+    runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using held = seedHeldComposerItems(thread);
+  await using _view = await mountComposerThread(thread);
+
+  await insertText("After this turn");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() => {
+    expect(
+      messageDispatches().map(({ threadId, text, dispatchMode }) => ({
+        threadId,
+        text,
+        dispatchMode,
+      })),
+    ).toEqual([
+      {
+        threadId: thread.id,
+        text: `${held.links}\n\n1. "Keep the newer option"\n\nAfter this turn`,
+        dispatchMode: { type: "queue_after_active" },
+      },
+    ]);
+    expect(held.read()).toEqual({ comments: undefined, answers: undefined });
+  });
+});
+
+it.each([-1, 0, 1])(
+  "validates the composed text at the character limit plus %i",
+  async (offset) => {
+    const thread = threadWithHistory(`held-text-limit-${offset}`, 1);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using held = seedHeldComposerItems(thread);
+    const emptyAnswerPrompt = `${held.links}\n\n1. ""\n\nTyped`;
+    const answer = "x".repeat(
+      PROVIDER_SEND_TURN_MAX_INPUT_CHARS - emptyAnswerPrompt.length + offset,
+    );
+    const { messageId, questions } = held.initial.answers!;
+    useHeldAnswersStore.getState().update(held.key, messageId, questions, () => ({
+      1: { picks: [], edits: {}, text: answer },
+    }));
+    const beforeSend = held.read();
+    await using view = await mountComposerThread(thread);
+    const { app, editor } = view;
+
+    await insertText("Typed");
+    await userEvent.keyboard("{Enter}");
+
+    if (offset === 1) {
+      await expect
+        .element(
+          app.getByText(
+            "Prompt is 1 character over the 120,000-character limit. Shorten or split it before sending.",
+          ),
+        )
+        .toBeVisible();
+      expect(messageDispatches()).toEqual([]);
+      expect(editor.element().textContent).toBe("Typed");
+      expect(held.read()).toEqual(beforeSend);
+    } else {
+      await vi.waitFor(() => {
+        expect(messageDispatches().map(({ text }) => text)).toEqual([
+          `${held.links}\n\n1. "${answer}"\n\nTyped`,
+        ]);
+        expect(held.read()).toEqual({ comments: undefined, answers: undefined });
+      });
+    }
+  },
+);
+
+it.each(["Retry this", ""])(
+  "keeps both held stores on a rejected send with draft %j",
+  async (typed) => {
+    const thread = threadWithHistory(`held-send-refused-${typed.length}`, 1);
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      holdCommand: (command) => command.type === "message.dispatch",
+    });
+    using held = seedHeldComposerItems(thread);
+    await using view = await mountComposerThread(thread);
+    const { app, editor } = view;
+
+    if (typed) await insertText(typed);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(messageDispatches().map(({ text }) => text)).toEqual([
+        typed
+          ? `${held.links}\n\n1. "Keep the newer option"\n\nRetry this`
+          : `${held.links}\n\n1. "Keep the newer option"`,
+      ]),
+    );
+    await vi.waitFor(() => expect(editor.element().textContent).toBe(""));
+    expect(held.read()).toEqual(held.initial);
+    await userEvent.keyboard("{Enter}");
+    expect(messageDispatches()).toHaveLength(1);
+
+    await rejectPendingCommand("Rejected by the provider");
+    await expect.element(app.getByText("Rejected by the provider")).toBeVisible();
+    expect(messageDispatches()).toHaveLength(1);
+    expect(editor.element().textContent).toBe(typed);
+    expect(held.read()).toEqual(held.initial);
+  },
+);
+
+it("keeps held items and restores typed text when attachment preparation fails", async () => {
+  const thread = threadWithHistory("held-attachment-failure", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using held = seedHeldComposerItems(thread);
+  await using view = await mountComposerThread(thread);
+  const { app, editor } = view;
+  using _uploads = acceptAttachmentUploads();
+  using _verify = answerRpc(WS_METHODS.assetsCreateUrl, (input: { attachmentId: string }) => {
+    expect(input.attachmentId).toBe("upload-1");
+    return Effect.fail(new LaunchRefused());
+  });
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(app.getByRole("img", { name: "shot.png" })).toBeVisible();
+
+  await insertText("Retry with the image");
+  await userEvent.keyboard("{Enter}");
+
+  await expect
+    .element(app.getByText("Attachment 'shot.png' failed to upload.", { exact: true }).first())
+    .toBeVisible();
+  expect(messageDispatches()).toEqual([]);
+  expect(editor.element().textContent).toBe("Retry with the image");
+  expect(held.read()).toEqual(held.initial);
+});
+
+it("keeps held items added or edited while a composed send awaits acceptance", async () => {
+  const thread = threadWithHistory("held-send-in-flight", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using held = seedHeldComposerItems(thread);
+  const pending = Promise.withResolvers<void>();
+  const received = vi.fn();
+  using _release = { [Symbol.dispose]: pending.resolve };
+  using _dispatch = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+    (command: OrchestrationV2Command) => {
+      expect(command).toMatchObject({
+        type: "message.dispatch",
+        threadId: thread.id,
+        text: `${held.links}\n\n1. "Keep the newer option"\n\nFirst draft`,
+        dispatchMode: { type: "start_immediately" },
+      });
+      received();
+      return Effect.promise(() => pending.promise).pipe(Effect.as({ sequence: 2 }));
+    },
+  );
+  await using view = await mountComposerThread(thread);
+  const { editor } = view;
+
+  await insertText("First draft");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(received).toHaveBeenCalledTimes(1));
+  const second = held.initial.comments![1]!;
+  const heldAnswer = held.initial.answers!;
+  const newAnswer = { 1: { picks: [], edits: {}, text: "An updated answer" } };
+  const addedCitation = { ...second.citation, comment: "A new comment" };
+  const addedId = await act(() => {
+    useHeldCommentsStore.getState().update(held.key, second.id, "Updated comment");
+    useHeldAnswersStore
+      .getState()
+      .update(held.key, heldAnswer.messageId, heldAnswer.questions, () => newAnswer);
+    return useHeldCommentsStore.getState().add(held.key, addedCitation);
+  });
+  await insertText("Second draft");
+  pending.resolve();
+
+  await vi.waitFor(() =>
+    expect(held.read()).toEqual({
+      comments: [
+        { id: second.id, citation: { ...second.citation, comment: "Updated comment" } },
+        { id: addedId, citation: addedCitation },
+      ],
+      answers: { ...heldAnswer, answers: newAnswer },
+    }),
+  );
+  expect(editor.element().textContent).toBe("Second draft");
+});
+
+it("answers a pending agent question without attaching held comments or answers", async () => {
+  const history = threadWithHistory("held-during-question", 1);
+  const requestId = RuntimeRequestId.make("held-test-question");
+  const nodeId = NodeId.make("held-test-question-node");
+  const reply = history.items[1]!;
+  const thread = {
+    ...history,
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input" as const,
+        status: "pending" as const,
+        responseCapability: { type: "message" as const },
+        createdAt: reply.updatedAt,
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...history.items,
+      {
+        id: TurnItemId.make("held-test-question-card"),
+        threadId: history.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "running" as const,
+        title: null,
+        startedAt: reply.updatedAt,
+        completedAt: null,
+        updatedAt: reply.updatedAt,
+        type: "user_input_request" as const,
+        requestId,
+        questions: [{ id: "scope", header: "Scope", question: "Which scope?", options: [] }],
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using held = seedHeldComposerItems(thread);
+  await using view = await mountComposerThread(thread);
+  const { app, editor } = view;
+  await expect.element(app.getByText("Which scope?", { exact: true }).first()).toBeVisible();
+  await userEvent.click(editor);
+
+  await insertText("Keep this scope");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands()
+        .filter((command) => command.type !== "thread.visit")
+        .map(({ commandId: _commandId, ...command }) => command),
+    ).toEqual([
+      {
+        type: "runtime-request.respond",
+        threadId: thread.id,
+        requestId,
+        answers: { scope: "Keep this scope" },
+      },
+    ]),
+  );
+  expect(held.read()).toEqual(held.initial);
+});
+
+it("/handoff sends its handoff prompt and leaves held items in the original thread", async () => {
+  const thread = threadWithHistory("held-during-handoff", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using held = seedHeldComposerItems(thread);
+  await using _view = await mountComposerThread(thread);
+
+  await insertText("/handoff Preserve the draft");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() =>
+    expect(messageDispatches().map(({ text }) => text)).toEqual([
+      expect.stringMatching(
+        /^Hand this work off to a fresh thread that has none of this conversation\.[\s\S]*\n\nNote from the user: Preserve the draft$/,
+      ),
+    ]),
+  );
+  const message = messageDispatches()[0]!;
+  expect(message.text).not.toContain("t3-citation://");
+  expect(message.text).not.toContain("Keep the newer option");
+  expect(held.read()).toEqual(held.initial);
+});
+
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
   const thread = threadWithHistory("rejected-send", 1);
   using _environment = installFakeEnvironment([thread], {
@@ -523,6 +982,7 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("side-attachments", 1);
+  using held = seedHeldComposerItems(thread);
   let holdFork = false;
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -582,6 +1042,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     },
     1,
   );
+  expect(held.read()).toEqual(held.initial);
 
   // A reply alone is enough to send.
   await page.getByRole("button", { name: "Reply to this response" }).first().click();
@@ -614,6 +1075,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
       "/side what is this?",
     ]),
   );
+  expect(held.read()).toEqual(held.initial);
 });
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {

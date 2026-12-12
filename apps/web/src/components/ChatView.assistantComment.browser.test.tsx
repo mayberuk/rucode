@@ -5,15 +5,14 @@ import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { AppRoot } from "~/AppRoot";
+import type { ComposerHandleRef } from "~/composerHandleContext";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import {
-  ASSISTANT_CITATION_DRAFT_HIGHLIGHT,
-  ASSISTANT_CITATION_HOT_HIGHLIGHT,
-} from "~/lib/assistantCitationHighlights";
+import { ASSISTANT_CITATION_DRAFT_HIGHLIGHT } from "~/lib/assistantCitationHighlights";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -23,21 +22,67 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
+import { useHeldCommentsStore } from "./chat/comments/heldCommentsStore";
 
-// The socket is the only fake layer; see test/appScenarios.renders.tsx.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
     import("../../test/fakeEnvironment"),
     import("effect/Layer"),
   ]);
-  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  return {
+    ...actual,
+    layer: Layer.succeed(actual.ConnectionDriver, {
+      ...fakeDriver,
+      connect(entry: Parameters<FakeDriver["connect"]>[0]) {
+        expect(entry.target).toMatchObject({ environmentId: ENVIRONMENT_ID });
+        return fakeDriver.connect(entry);
+      },
+    }),
+  };
+});
+
+// A linked worktree can resolve the installed package outside the tree that Vite mocks above.
+vi.mock(import("@t3tools/client-runtime/connection"), async (original) => {
+  const actual = await original();
+  const [loadConnection] = Object.values(
+    import.meta.glob<typeof actual.Connection>(
+      "../../../../packages/client-runtime/src/connection/layer.ts",
+    ),
+  );
+  return { ...actual, Connection: await loadConnection!() };
 });
 
 vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
 }));
+
+const composerAvailability = vi.hoisted(() => ({ unavailable: false }));
+vi.mock(import("~/composerHandleContext"), async (original) => {
+  const actual = await original();
+  const wrappers = new WeakMap<ComposerHandleRef, ComposerHandleRef>();
+  return {
+    ...actual,
+    useComposerHandleContext: () => {
+      const ref = actual.useComposerHandleContext();
+      if (!ref) return null;
+      let wrapper = wrappers.get(ref);
+      if (!wrapper) {
+        wrapper = {
+          get current() {
+            return composerAvailability.unavailable ? null : ref.current;
+          },
+          set current(handle) {
+            ref.current = handle;
+          },
+        };
+        wrappers.set(ref, wrapper);
+      }
+      return wrapper;
+    },
+  };
+});
 
 const ANSWER = "Answer 0 for thread-quote.";
 const COMMENT = "Check this line.";
@@ -53,8 +98,23 @@ async function selectInAnswer(text: string) {
 }
 
 // Its own file, and one test: the app's shell subscription and the composer draft outlive a test.
-it("keeps every quoted passage highlighted while its chip is in the composer", async () => {
-  const thread = threadWithHistory("thread-quote", 1);
+it("holds comments on their thread, highlights the passage, and leaves side chat insertion intact", async () => {
+  await page.viewport(1400, 900);
+  const history = threadWithHistory("thread-quote", 1);
+  const thread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message" ? { ...item, text: ANSWER } : item,
+    ),
+  };
+  const threadKey = `${ENVIRONMENT_ID}:${thread.id}`;
+  useHeldCommentsStore.getState().clear(threadKey);
+  using _held = { [Symbol.dispose]: () => useHeldCommentsStore.getState().clear(threadKey) };
+  using _composer = {
+    [Symbol.dispose]: () => {
+      composerAvailability.unavailable = false;
+    },
+  };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -67,97 +127,71 @@ it("keeps every quoted passage highlighted while its chip is in the composer", a
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
+    locale: false,
   });
   await expect.element(page.getByText(ANSWER)).toBeVisible();
   expect(CSS.highlights.has(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toBe(false);
 
   const editor = page.getByTestId("composer-editor");
-  const commentChip = page.getByRole("link", { name: `View cited assistant text: ${COMMENT}` });
+  const commentButton = page.getByRole("button", { name: "Comment on selection (C)" });
+  const commentInput = page.getByRole("textbox", { name: "Comment on selected text" });
+  const quote = {
+    version: 1,
+    environmentId: ENVIRONMENT_ID,
+    threadId: thread.id,
+    messageId: "thread-quote-assistant-0",
+    start: 0,
+    end: 26,
+    text: ANSWER,
+    prefix: "",
+    suffix: "",
+  };
 
   await selectInAnswer(ANSWER);
-  await userEvent.click(page.getByRole("button", { name: "Comment on selection" }));
-  const commentInput = page.getByRole("textbox", { name: "Comment on selected text" });
+  const selectedPassage = window.getSelection()!.toString();
+  expect(selectedPassage.trim()).toBe(ANSWER);
+  composerAvailability.unavailable = true;
+  await userEvent.keyboard("c");
+  await expect.element(page.getByText("The composer is not ready", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "Try commenting on the selection after the connection or pending input is resolved.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(commentButton).toBeEnabled();
+  expect(window.getSelection()?.toString()).toBe(selectedPassage);
+  expect(commentInput.query()).toBeNull();
+  expect(useHeldCommentsStore.getState().byThread[threadKey]).toBeUndefined();
+
+  composerAvailability.unavailable = false;
+  await userEvent.click(commentButton);
   await expect.element(commentInput).toHaveFocus();
   await userEvent.keyboard(COMMENT);
-  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  await userEvent.click(page.getByRole("button", { name: "Add", exact: true }));
   await expect.element(commentInput).not.toBeInTheDocument();
-  await expect.element(commentChip).toBeVisible();
-  await vi.waitFor(() => expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toHaveLength(1));
-  expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)[0]).toContain(ANSWER);
-  expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toEqual([]);
-
-  await userEvent.hover(commentChip);
-  await vi.waitFor(() =>
-    expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toEqual(
-      highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT),
-    ),
-  );
-  expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toHaveLength(1);
-  await userEvent.unhover(commentChip);
-  await vi.waitFor(() => expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toEqual([]));
-
-  await expect.element(editor).toHaveFocus();
-  await userEvent.keyboard("{Backspace}");
-  await expect.element(commentChip).not.toBeInTheDocument();
-  expect(CSS.highlights.has(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toBe(false);
-  expect(CSS.highlights.has(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toBe(false);
-
-  await userEvent.keyboard("{Control>}z{/Control}");
-  await expect.element(commentChip).toBeVisible();
-  await vi.waitFor(() => expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toHaveLength(1));
-  expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)[0]).toContain(ANSWER);
-
-  commentChip.element().focus();
-  await vi.waitFor(() =>
-    expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toEqual(
-      highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT),
-    ),
-  );
-  (editor.element() as HTMLElement).focus();
-  await vi.waitFor(() => expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toEqual([]));
-
-  await userEvent.click(page.getByRole("button", { name: "Edit citation comment" }));
-  await expect.element(commentInput).toHaveFocus();
-  await userEvent.keyboard(" Again.");
-  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
-  const editedChip = page.getByRole("link", {
-    name: `View cited assistant text: ${COMMENT} Again.`,
-  });
-  await expect.element(editedChip).toBeVisible();
-  expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toHaveLength(1);
-  expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)[0]).toContain(ANSWER);
-
-  await selectInAnswer("ran the tests");
-  await userEvent.click(page.getByRole("button", { name: "Cite selection in composer" }));
-  await expect
-    .element(page.getByRole("link", { name: "View cited assistant text: ran the tests" }))
-    .toBeVisible();
-  expect(page.getByRole("textbox", { name: "Comment on selected text" }).query()).toBeNull();
-  await vi.waitFor(() => expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toHaveLength(2));
-  expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toContainEqual(
-    expect.stringContaining("ran the tests"),
-  );
-
-  (editor.element() as HTMLElement).focus();
-  await userEvent.keyboard("{Enter}");
-  const sentTexts = () =>
-    dispatchedCommands().flatMap((command) =>
-      command.type === "message.dispatch" ? [command.text] : [],
-    );
-  await vi.waitFor(() => expect(sentTexts()).toHaveLength(1));
-  const sentCitations = collectAssistantCitations(sentTexts()[0]!).map(({ citation }) => ({
-    text: citation.text,
-    comment: citation.comment,
-  }));
-  expect(sentCitations).toHaveLength(2);
-  expect(sentCitations).toEqual(
-    expect.arrayContaining([
-      { text: expect.stringContaining(ANSWER), comment: `${COMMENT} Again.` },
-      { text: expect.stringContaining("ran the tests"), comment: undefined },
-    ]),
-  );
-  await expect.element(editedChip).not.toBeInTheDocument();
+  expect(useHeldCommentsStore.getState().byThread[threadKey]).toEqual([
+    { id: expect.any(String), citation: { ...quote, comment: COMMENT } },
+  ]);
   await expect.element(editor).toHaveTextContent("");
-  expect(CSS.highlights.has(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toBe(false);
-  expect(CSS.highlights.has(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toBe(false);
+  expect(document.querySelector("[data-assistant-citation-chip]")).toBeNull();
+  await vi.waitFor(() => {
+    expect(highlighted(ASSISTANT_CITATION_DRAFT_HIGHLIGHT)).toEqual([ANSWER]);
+  });
+
+  await selectInAnswer(ANSWER);
+  await userEvent.click(page.getByRole("button", { name: "Ask in side chat", exact: true }));
+  const panel = page.getByRole("link", { name: `View cited assistant text: ${ANSWER}` });
+  await expect.element(panel).toBeVisible();
+  expect(panel.element().closest("[data-side-chat-pane]")).not.toBeNull();
+  const sideCitation = collectAssistantCitations(
+    panel.element().getAttribute("data-markdown-copy") ?? "",
+  );
+  expect(sideCitation.map(({ citation }) => citation)).toEqual([quote]);
+  await expect.element(editor.first()).toHaveTextContent("");
+  expect(useHeldCommentsStore.getState().byThread[threadKey]).toEqual([
+    { id: expect.any(String), citation: { ...quote, comment: COMMENT } },
+  ]);
+  expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toEqual([]);
 });

@@ -38,6 +38,8 @@ import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { CommentBox } from "./comments/CommentBox";
+import { useHeldCommentsStore } from "./comments/heldCommentsStore";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
@@ -1092,17 +1094,10 @@ const CITATION_REQUEST = {
 } satisfies NonNullable<TimelineProps["citationRequest"]>;
 
 describe("MessagesTimeline citations", () => {
-  it("offers Cite for text an agent sent with send_to_user", async () => {
-    const text = "The draft the next question refers to";
-    await using screen = await renderTimeline([sentEntry(text)], {
-      onCiteAssistantText: () => true,
-    });
-    await expect.element(screen.getByText(text)).toHaveStyle({ pointerEvents: "auto" });
-    await userEvent.tripleClick(screen.getByText(text));
-    await expect
-      .element(page.getByRole("button", { name: "Cite selection in composer" }))
-      .toBeVisible();
-  });
+  const routeThreadKey = "environment-local:thread-quote";
+  const commentButton = () => page.getByRole("button", { name: "Comment on selection (C)" });
+  const toolbar = () => page.getByRole("group", { name: "Selected text" });
+  const commentInput = () => page.getByRole("textbox", { name: "Comment on selected text" });
 
   const sentEntry = (text: string): Entry => ({
     id: "sent",
@@ -1112,76 +1107,440 @@ describe("MessagesTimeline citations", () => {
     text,
   });
 
-  it.each([
-    { button: "Comment on selection", intent: "comment" },
-    { button: "Cite selection in composer", intent: "cite" },
-  ] as const)("reports the $intent intent for the selected text", async ({ button, intent }) => {
-    const text = "Answer 0 for thread-quote.";
-    const onCite = vi.fn<NonNullable<TimelineProps["onCiteAssistantText"]>>(() => true);
-    await using screen = await renderTimeline([sentEntry(text)], { onCiteAssistantText: onCite });
-    await expect.element(screen.getByText(text)).toHaveStyle({ pointerEvents: "auto" });
-    await userEvent.tripleClick(screen.getByText(text));
-    await expect.element(page.getByRole("group", { name: "Selected text" })).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Cite selection in composer" }))
-      .toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: button }));
-
-    expect(onCite).toHaveBeenCalledTimes(1);
-    expect(onCite.mock.calls[0]?.[0].text).toBe(text);
-    expect(onCite.mock.calls[0]?.[2]).toBe(intent);
-    await expect
-      .element(page.getByRole("group", { name: "Selected text" }))
-      .not.toBeInTheDocument();
-  });
-
-  it("keeps the toolbar and the selection when the composer refuses the citation", async () => {
-    const text = "Answer 1 for thread-quote.";
-    const onCite = vi.fn<NonNullable<TimelineProps["onCiteAssistantText"]>>(() => false);
-    await using screen = await renderTimeline([sentEntry(text)], { onCiteAssistantText: onCite });
-    await expect.element(screen.getByText(text)).toHaveStyle({ pointerEvents: "auto" });
-    await userEvent.tripleClick(screen.getByText(text));
-    await userEvent.click(page.getByRole("button", { name: "Comment on selection" }));
-
-    expect(onCite).toHaveBeenCalledTimes(1);
-    await expect.element(page.getByRole("group", { name: "Selected text" })).toBeVisible();
-    expect(window.getSelection()?.toString().trim()).toBe(text);
-  });
-
-  it("disables both buttons for a selection over the citation limit", async () => {
-    const text = "Answer 2 for thread-quote. ".repeat(400).trim();
-    expect(text.length).toBeGreaterThan(ASSISTANT_CITATION_MAX_TEXT_LENGTH);
-    const onCite = vi.fn<NonNullable<TimelineProps["onCiteAssistantText"]>>(() => true);
-    await using screen = await renderTimeline([sentEntry(text)], { onCiteAssistantText: onCite });
-    await expect.element(screen.getByText(text)).toHaveStyle({ pointerEvents: "auto" });
-    await userEvent.tripleClick(screen.getByText(text));
-
-    const cite = page.getByRole("button", { name: "Selection is too long to cite" });
-    await expect.element(cite).toBeDisabled();
-    await expect.element(cite).toHaveTextContent("Shorten selection");
-    await expect.element(page.getByRole("button", { name: "Comment on selection" })).toBeDisabled();
-    expect(onCite).not.toHaveBeenCalled();
-  });
-
-  it("moves between the two buttons with Tab and dismisses with Escape", async () => {
-    const text = "Answer 4 for thread-quote.";
-    await using screen = await renderTimeline([sentEntry(text)], {
-      onCiteAssistantText: () => true,
+  async function selectText(text: string, from = 0, to = text.length) {
+    const target = page.getByText(text, { exact: true });
+    await expect.element(target).toHaveStyle({ pointerEvents: "auto" });
+    const element = target.element();
+    const node = element.firstChild!;
+    await act(() => {
+      element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
+      window.getSelection()!.setBaseAndExtent(node, from, node, to);
+      element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
-    await expect.element(screen.getByText(text)).toHaveStyle({ pointerEvents: "auto" });
-    await userEvent.tripleClick(screen.getByText(text));
-    await expect.element(page.getByRole("group", { name: "Selected text" })).toBeVisible();
+  }
 
-    await userEvent.tab();
+  type CommentSelection = Parameters<NonNullable<TimelineProps["onCommentAssistantText"]>>[0];
+
+  function CommentTimeline({
+    entries,
+    onSend,
+    heldId,
+  }: {
+    entries: Entry[];
+    onSend?: () => void;
+    heldId?: string;
+  }) {
+    const [selection, setSelection] = useState<CommentSelection | null>(null);
+    const [props] = useState(baseProps);
+    return (
+      <>
+        <MessagesTimeline
+          {...props}
+          routeThreadKey={routeThreadKey}
+          timelineEntries={entries}
+          onCommentAssistantText={(next) => {
+            setSelection(next);
+            return true;
+          }}
+        />
+        {selection && (
+          <CommentBox
+            threadKey={routeThreadKey}
+            citation={selection.citation}
+            sourceAnchor={selection.sourceAnchor}
+            heldId={heldId}
+            onClose={() => setSelection(null)}
+            onSend={onSend}
+          />
+        )}
+      </>
+    );
+  }
+
+  function quote(text: string) {
+    return {
+      version: 1,
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make("thread-quote"),
+      messageId: MessageId.make("reply"),
+      text,
+      start: 0,
+      end: text.length,
+      prefix: "",
+      suffix: "",
+    } as const;
+  }
+
+  function resetHeldComments() {
+    useHeldCommentsStore.getState().clear(routeThreadKey);
+    onTestFinished(() => useHeldCommentsStore.getState().clear(routeThreadKey));
+  }
+
+  it("offers Comment with a C hint and no Cite for text sent with send_to_user", async () => {
+    const text = "The draft the next question refers to";
+    await using _screen = await renderTimeline([sentEntry(text)], {
+      onCommentAssistantText: () => {
+        throw Error("selection must not open the box");
+      },
+    });
+    await selectText(text);
+    await expect.element(commentButton()).toBeEnabled();
+    expect(commentButton().element().querySelector("kbd")?.textContent).toBe("C");
+    expect(toolbar().element().querySelectorAll("button")).toHaveLength(1);
+    expect(page.getByRole("button", { name: /cite/i }).query()).toBeNull();
+  });
+
+  it("opens the comment box with C and adds the full passage and multiline comment once", async () => {
+    resetHeldComments();
+    const text = "Answer 0 for thread-quote.";
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} />,
+    );
+    await selectText(text);
+    await expect.element(commentButton()).toBeEnabled();
+    expect(toolbar().element().querySelectorAll("button")).toHaveLength(1);
+    expect(page.getByRole("button", { name: /cite/i }).query()).toBeNull();
+    const passage = page.getByText(text, { exact: true }).element().getBoundingClientRect();
+    await userEvent.keyboard("c");
+    await expect.element(commentInput()).toHaveFocus();
+    const dialog = page.getByRole("dialog", { name: "New comment" });
+    await expect.element(dialog).toHaveStyle({ width: "360px" });
+    expect(dialog.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(passage.bottom);
+    await expect.element(page.getByPlaceholder("Comment on this passage")).toHaveFocus();
+    const hint = page.getByText("Enter add · Shift Enter new line · Esc cancel", { exact: true });
+    await expect.element(hint).toBeVisible();
+    expect(Array.from(hint.element().querySelectorAll("kbd"), (key) => key.textContent)).toEqual([
+      "Enter",
+      "Shift",
+      "Enter",
+      "Esc",
+    ]);
+    expect(useHeldCommentsStore.getState().byThread).toEqual({});
+    await userEvent.keyboard("Check this line.{Shift>}{Enter}{/Shift}Then rerun.{Enter}{Enter}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({
+      [routeThreadKey]: [
+        {
+          id: expect.any(String),
+          citation: { ...quote(text), comment: "Check this line.\nThen rerun." },
+        },
+      ],
+    });
+  });
+
+  it("opens a partial passage on unmodified C with Caps Lock on", async () => {
+    resetHeldComments();
+    const text = "First answer. Second example.";
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} />,
+    );
+    await selectText(text, 6, 12);
+    await expect.element(commentButton()).toBeEnabled();
+    await act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "C",
+          modifierCapsLock: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await expect.element(commentInput()).toHaveFocus();
+    await userEvent.keyboard("Keep this.{Enter}");
+    await expect.element(commentInput()).not.toBeInTheDocument();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({
+      [routeThreadKey]: [
+        {
+          id: expect.any(String),
+          citation: {
+            ...quote("answer"),
+            start: 6,
+            end: 12,
+            prefix: "First ",
+            suffix: ". Second example.",
+            comment: "Keep this.",
+          },
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["Agree", "Agree. "],
+    ["Disagree", "Disagree: "],
+    ["Why?", "Why? "],
+    ["Change this", "Change this: "],
+  ])("inserts the %s starter and hides the starter group", async (label, value) => {
+    resetHeldComments();
+    const text = "Answer for starters.";
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} />,
+    );
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await expect.element(page.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(commentInput()).toHaveFocus();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({});
+    await userEvent.click(page.getByRole("button", { name: label, exact: true }));
+    await expect.element(commentInput()).toHaveValue(value);
+    await expect.element(commentInput()).toHaveFocus();
+    expect(page.getByRole("group", { name: "Quick starters" }).query()).toBeNull();
+  });
+
+  it.each(["Control", "Meta"])("adds before calling send on %s+Enter", async (modifier) => {
+    resetHeldComments();
+    const text = "Answer for send.";
+    const onSend = vi.fn(() => {
+      expect(useHeldCommentsStore.getState().byThread).toEqual({
+        [routeThreadKey]: [
+          { id: expect.any(String), citation: { ...quote(text), comment: "Send this." } },
+        ],
+      });
+    });
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} onSend={onSend} />,
+    );
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await expect.element(commentInput()).toHaveFocus();
+    await userEvent.keyboard(`Send this.{${modifier}>}{Enter}{/${modifier}}`);
+    await expect.element(commentInput()).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("rejects blank and overlength comments and accepts the exact comment limit", async () => {
+    resetHeldComments();
+    const text = "Answer for limits.";
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} />,
+    );
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await expect.element(commentInput()).toHaveFocus();
+    await commentInput().fill("   ");
+    await userEvent.keyboard("{Enter}");
+    expect(useHeldCommentsStore.getState().byThread).toEqual({});
+    await commentInput().fill("x".repeat(8_001));
+    await userEvent.keyboard("{Enter}");
     await expect
-      .element(page.getByRole("button", { name: "Cite selection in composer" }))
-      .toHaveFocus();
-    await userEvent.tab();
-    await expect.element(page.getByRole("button", { name: "Comment on selection" })).toHaveFocus();
+      .element(page.getByText("Comments can contain up to 8,000 characters.", { exact: true }))
+      .toBeVisible();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({});
+    await commentInput().fill("x".repeat(8_000));
+    await userEvent.keyboard("{Enter}");
+    await expect.element(commentInput()).not.toBeInTheDocument();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({
+      [routeThreadKey]: [
+        { id: expect.any(String), citation: { ...quote(text), comment: "x".repeat(8_000) } },
+      ],
+    });
+  });
+
+  it("arms Escape, resets after typing, and discards only after the next consecutive Escape", async () => {
+    resetHeldComments();
+    const text = "Answer for discard.";
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} />,
+    );
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await expect.element(commentInput()).toHaveFocus();
     await userEvent.keyboard("{Escape}");
+    await expect.element(commentInput()).not.toBeInTheDocument();
+
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await expect.element(commentInput()).toHaveFocus();
+    const hint = page.getByRole("status").getByText("Esc again to discard this comment");
+    await userEvent.keyboard("draft{Escape}");
+    await expect.element(hint).toBeVisible();
+    await expect.element(commentInput()).toHaveValue("draft");
+    await expect.element(commentInput()).toHaveFocus();
+    await act(() => {
+      commentInput()
+        .element()
+        .dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            repeat: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    });
+    await expect.element(hint).toBeVisible();
+    await expect.element(commentInput()).toHaveValue("draft");
+    await userEvent.keyboard("!");
+    await expect.element(hint).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(hint).toBeVisible();
+    await expect.element(commentInput()).toHaveValue("draft!");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(commentInput()).not.toBeInTheDocument();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({});
+  });
+
+  it("updates and removes a held comment without appending a second item", async () => {
+    resetHeldComments();
+    const text = "Answer to edit.";
+    const id = useHeldCommentsStore
+      .getState()
+      .add(routeThreadKey, { ...quote(text), comment: "Old" });
+    await using _screen = await renderElement(
+      <CommentTimeline entries={[message(text, { role: "assistant" }, "reply")]} heldId={id} />,
+    );
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await expect.element(commentInput()).toHaveValue("Old");
+    const field = commentInput().element() as HTMLTextAreaElement;
+    expect([field.selectionStart, field.selectionEnd]).toEqual([3, 3]);
     await expect
-      .element(page.getByRole("group", { name: "Selected text" }))
-      .not.toBeInTheDocument();
+      .element(page.getByText("Enter save · Shift Enter new line · Esc cancel"))
+      .toBeVisible();
+    await commentInput().fill("New");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(commentInput()).not.toBeInTheDocument();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({
+      [routeThreadKey]: [{ id, citation: { ...quote(text), comment: "New" } }],
+    });
+    await selectText(text);
+    await userEvent.click(commentButton());
+    await userEvent.click(page.getByRole("button", { name: "Remove", exact: true }));
+    await expect.element(commentInput()).not.toBeInTheDocument();
+    expect(useHeldCommentsStore.getState().byThread).toEqual({});
+  });
+
+  it("preserves the selection when the comment handler refuses it", async () => {
+    const text = "Answer 1 for thread-quote.";
+    const onComment = vi.fn((selection: CommentSelection) => {
+      expect(selection.citation).toEqual(quote(text));
+      expect(selection.sourceAnchor.range.toString()).toBe(text);
+      expect(selection.sourceAnchor.source.dataset.assistantCitationSource).toBe("reply");
+      return false;
+    });
+    await using _screen = await renderTimeline([message(text, { role: "assistant" }, "reply")], {
+      routeThreadKey,
+      onCommentAssistantText: onComment,
+    });
+    await selectText(text);
+    await userEvent.click(commentButton());
+    expect(onComment).toHaveBeenCalledTimes(1);
+    await expect.element(toolbar()).toBeVisible();
+    expect(window.getSelection()?.toString()).toBe(text);
+  });
+
+  it("keeps Comment enabled at the cap and explains the first character over it", async () => {
+    const text = "x".repeat(8_001);
+    expect(ASSISTANT_CITATION_MAX_TEXT_LENGTH).toBe(8_000);
+    await using _screen = await renderTimeline([message(text, { role: "assistant" }, "reply")], {
+      onCommentAssistantText: () => {
+        throw Error("overlength selections must be refused");
+      },
+    });
+    await selectText(text, 0, 8_000);
+    await expect.element(commentButton()).toBeEnabled();
+    await selectText(text);
+    await expect.element(commentButton()).toBeDisabled();
+    await userEvent.tab();
+    await expect.element(page.getByRole("tooltip")).toBeVisible();
+    await expect
+      .element(page.getByRole("tooltip"))
+      .toHaveTextContent("Select up to 8,000 characters to comment.");
+    await userEvent.keyboard("c");
+    await expect.element(toolbar()).toBeVisible();
+    expect(window.getSelection()?.toString()).toBe(text);
+  });
+
+  it("explains a selection across two replies and refuses the shortcut", async () => {
+    const first = "First quoted reply.";
+    const last = "Second quoted reply.";
+    await using screen = await renderTimeline(
+      [
+        message(first, { role: "assistant" }, "first"),
+        message(last, { role: "assistant" }, "last"),
+      ],
+      {
+        onCommentAssistantText: () => {
+          throw Error("cross-reply selections must be refused");
+        },
+      },
+    );
+    await expect.element(screen.getByText(last)).toHaveStyle({ pointerEvents: "auto" });
+    const start = screen.getByText(first).element().firstChild!;
+    const end = screen.getByText(last).element().firstChild!;
+    await act(() => window.getSelection()!.setBaseAndExtent(end, last.length, start, 0));
+    await expect.element(toolbar()).toHaveTextContent("Select within one reply to comment");
+    expect(toolbar().element().querySelectorAll("button:enabled")).toHaveLength(0);
+    await userEvent.keyboard("c");
+    await expect.element(toolbar()).toHaveTextContent("Select within one reply to comment");
+  });
+
+  it("hides for a collapsed selection and only takes plain C outside editing targets", async () => {
+    const text = "Answer for keys.";
+    await using _screen = await renderTimeline([message(text, { role: "assistant" }, "reply")], {
+      onCommentAssistantText: () => {
+        throw Error("shortcut must ignore this event");
+      },
+    });
+    await selectText(text);
+    await expect.element(commentButton()).toBeEnabled();
+    for (const options of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+      { isComposing: true },
+      { repeat: true },
+    ]) {
+      const event = new KeyboardEvent("keydown", {
+        key: "c",
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    for (const tag of ["input", "textarea", "div"]) {
+      const field = document.createElement(tag);
+      if (tag === "div") field.contentEditable = "true";
+      document.body.append(field);
+      const event = new KeyboardEvent("keydown", { key: "c", bubbles: true, cancelable: true });
+      field.dispatchEvent(event);
+      field.remove();
+      expect(event.defaultPrevented).toBe(false);
+    }
+    await selectText(text, 0, 0);
+    await expect.element(toolbar()).not.toBeInTheDocument();
+  });
+
+  it("tabs to Comment first, then Ask in side chat, and dismisses on Escape", async () => {
+    const text = "Answer 4 for thread-quote.";
+    const ask = vi.fn<NonNullable<TimelineProps["onAskAssistantTextInSideChat"]>>((citation) => {
+      expect(citation).toEqual(quote(text));
+      return true;
+    });
+    await using _screen = await renderTimeline([message(text, { role: "assistant" }, "reply")], {
+      routeThreadKey,
+      onCommentAssistantText: () => {
+        throw Error("Tab must not open the box");
+      },
+      onAskAssistantTextInSideChat: ask,
+    });
+    await selectText(text);
+    await expect.element(toolbar()).toBeVisible();
+    await userEvent.tab();
+    await expect.element(commentButton()).toHaveFocus();
+    const sideChat = page.getByRole("button", { name: "Ask in side chat" });
+    await userEvent.tab();
+    await expect.element(sideChat).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(toolbar()).not.toBeInTheDocument();
+    await selectText(text);
+    await userEvent.click(sideChat);
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("moves focus to the cited response so screen readers follow it", async () => {

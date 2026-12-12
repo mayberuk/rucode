@@ -191,7 +191,6 @@ import {
   selectAssistantCitationKey,
   useSideChatCitationReveal,
 } from "../lib/assistantCitationNavigation";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
@@ -374,6 +373,8 @@ import {
   RevertConfirmHost,
 } from "./chat/ChatOverlayHosts";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
+import type { AssistantCommentSelection } from "./chat/AssistantSelectionToolbar";
+import { CommentBox, HeldCommentHighlights } from "./chat/comments/CommentBox";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
@@ -837,25 +838,13 @@ export default function ChatView(props: ChatViewProps) {
   const composerFilesRef = useRef<ComposerFileAttachment[]>([]);
   const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
-  const citeAssistantText = (
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-    intent: "cite" | "comment",
-  ) => {
-    const inserted =
-      composerRef.current?.citeAssistantText(citation, sourceAnchor, {
-        comment: intent === "comment",
-      }) ?? false;
-    if (!inserted) {
-      toastManager.add({
-        type: "warning",
-        title: gt`The composer is not ready`,
-        description: gt`Try citing the selection after the connection or pending input is resolved.`,
-      });
-    }
-    return inserted;
-  };
-  const citeAssistantTextStable = useStableCallback(citeAssistantText);
+  const [commentSelection, setCommentSelection] = useState<{
+    threadKey: string;
+    selection: AssistantCommentSelection;
+  } | null>(null);
+  if (commentSelection && commentSelection.threadKey !== routeThreadKey) {
+    setCommentSelection(null);
+  }
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
     if (!accepted) {
@@ -3582,6 +3571,27 @@ export default function ChatView(props: ChatViewProps) {
     linkCheckoutPullRequest,
   });
 
+  const commentAssistantTextStable = useStableCallback((selection: AssistantCommentSelection) => {
+    if (commentSelection) return false;
+    if (
+      !composerRef.current ||
+      !canOperateThread ||
+      activeEnvironmentUnavailable ||
+      pendingUserInputs.length > 0 ||
+      (isLocalDraftThread && activeProject === null)
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The composer is not ready`,
+        description: gt`Try commenting on the selection after the connection or pending input is resolved.`,
+      });
+      return false;
+    }
+    setCommentSelection({ threadKey: routeThreadKey, selection });
+    return true;
+  });
+  const closeCommentBoxStable = useStableCallback(() => setCommentSelection(null));
+
   const onWorktreeSetupWorkLocally = () => {
     if (!worktreeSetup || worktreeSetup.phase !== "running" || !draftId) {
       return;
@@ -4017,6 +4027,16 @@ export default function ChatView(props: ChatViewProps) {
   const renderChatBody = (runView: RunViewBinding | null) => (
     <>
       {runView?.header}
+      <HeldCommentHighlights threadKey={routeThreadKey} />
+      {commentSelection?.threadKey === routeThreadKey ? (
+        <CommentBox
+          threadKey={routeThreadKey}
+          citation={commentSelection.selection.citation}
+          sourceAnchor={commentSelection.selection.sourceAnchor}
+          onClose={closeCommentBoxStable}
+          onSend={runView?.onSend ?? onComposerSendStable}
+        />
+      ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <ThreadFindCanvas
           findOptions={{
@@ -4079,7 +4099,7 @@ export default function ChatView(props: ChatViewProps) {
                 detailLoading={threadDetailLoading}
                 citationRequest={citationRequest}
                 citationHistory={citationHistory}
-                onCiteAssistantText={citeAssistantTextStable}
+                onCommentAssistantText={commentAssistantTextStable}
                 {...(sideChat.available && sideChatDisabledReason === null
                   ? { onAskAssistantTextInSideChat: askInSideChatStable }
                   : {})}

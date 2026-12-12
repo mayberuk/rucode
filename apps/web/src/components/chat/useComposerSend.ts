@@ -161,6 +161,11 @@ import {
   watchComposerSendEdits,
 } from "./preparingComposerImages";
 import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
+import { composeOutgoingPrompt, type HeldComment } from "./comments/heldComments.logic";
+import { useHeldCommentsStore } from "./comments/heldCommentsStore";
+import { getComposerPromptLengthValidationMessage } from "./composerSubmission";
+import { buildAnswersBlock } from "./confirmBlock/confirmBlock.logic";
+import { useHeldAnswersStore } from "./confirmBlock/heldAnswersStore";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
@@ -232,6 +237,19 @@ function withReplyReference(prompt: string, replyTo: ResponseContextRecord | nul
 function draftHasNonPromptContent(target: ComposerThreadTarget) {
   const draft = useComposerDraftStore.getState().getComposerDraft(target);
   return draft ? composerDraftHasUserContent({ ...draft, prompt: "" }) : false;
+}
+
+function clearSentHeldComments(threadKey: string, sent: ReadonlyArray<HeldComment>) {
+  const store = useHeldCommentsStore.getState();
+  const current = store.byThread[threadKey];
+  if (current === sent) {
+    store.clear(threadKey);
+  } else {
+    // Comments edited or added while dispatch was pending belong to the next draft.
+    for (const comment of current ?? []) {
+      if (sent.includes(comment)) store.remove(threadKey, comment.id);
+    }
+  }
 }
 
 function draftNotesIn(target: ComposerThreadTarget, prompt: string) {
@@ -1123,7 +1141,20 @@ export function useComposerSend(input: ComposerSendInput) {
       freshSessionAvailable && handoffCommand === null
         ? readFreshSessionArm(routeThreadKey)
         : undefined;
-    if (!hasSendableContent) {
+    const includesHeldItems =
+      handoffCommand === null &&
+      approvalFeedbackTarget === undefined &&
+      multipleModelSelections === null;
+    const heldComments = includesHeldItems
+      ? useHeldCommentsStore.getState().byThread[routeThreadKey]
+      : undefined;
+    const heldAnswers = includesHeldItems
+      ? useHeldAnswersStore.getState().byThread[routeThreadKey]
+      : undefined;
+    const answersBlock = heldAnswers
+      ? buildAnswersBlock(heldAnswers.questions, heldAnswers.answers)
+      : "";
+    if (!hasSendableContent && !heldComments?.length && answersBlock === "") {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
@@ -1151,21 +1182,32 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendNotes = draftNotesIn(composerDraftTarget, promptForSend);
+    const snapshotInput = {
+      prompt:
+        handoffCommand === null ? promptForSend : freshHandoffRequestPrompt(handoffCommand.note),
+      images: composerImages,
+      files: composerFiles,
+      terminalContexts: composerTerminalContexts,
+      sendableTerminalContexts: sendableComposerTerminalContexts,
+      previewAnnotations: composerPreviewAnnotations,
+      reviewComments: composerReviewComments,
+      threadContexts: composerThreadContexts,
+      environmentContexts: composerEnvironmentContexts,
+      slackContexts: composerSlackContexts,
+      replyTo,
+    };
+    const composedPrompt = composeOutgoingPrompt({
+      comments: heldComments ?? [],
+      answersBlock,
+      typed: snapshotInput.prompt,
+    });
+    const typedSnapshot = snapshotComposerSend(snapshotInput);
     const sendSnapshot = {
-      ...snapshotComposerSend({
-        prompt:
-          handoffCommand === null ? promptForSend : freshHandoffRequestPrompt(handoffCommand.note),
-        images: composerImages,
-        files: composerFiles,
-        terminalContexts: composerTerminalContexts,
-        sendableTerminalContexts: sendableComposerTerminalContexts,
-        previewAnnotations: composerPreviewAnnotations,
-        reviewComments: composerReviewComments,
-        threadContexts: composerThreadContexts,
-        environmentContexts: composerEnvironmentContexts,
-        slackContexts: composerSlackContexts,
-        replyTo,
-      }),
+      ...typedSnapshot,
+      messageText:
+        composedPrompt === snapshotInput.prompt
+          ? typedSnapshot.messageText
+          : snapshotComposerSend({ ...snapshotInput, prompt: composedPrompt }).messageText,
       noteContexts: sendNotes,
     };
     const {
@@ -1380,12 +1422,15 @@ export function useComposerSend(input: ComposerSendInput) {
       effort: ctxSelectedPromptEffort,
       text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
-    if (
-      isCurrentRouteThread() &&
-      composerRef.current?.validateProviderInput(outgoingMessageText) === false
-    ) {
-      return;
-    }
+    const validateProviderInput = (text: string) => {
+      const composer = isCurrentRouteThread() ? composerRef.current : null;
+      if (composer) return composer.validateProviderInput(text);
+      const error = getComposerPromptLengthValidationMessage(text);
+      if (error === null) return true;
+      setThreadError(threadIdForSend, error);
+      return false;
+    };
+    if (!validateProviderInput(outgoingMessageText)) return;
 
     const readLiveAttachmentCapabilities = () =>
       liveAttachmentCapabilities(environmentId, composerFilesSnapshot);
@@ -1400,11 +1445,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setThreadError(threadIdForSend, resolved.error);
         return;
       }
-      if (
-        isCurrentRouteThread() &&
-        composerRef.current?.validateProviderInput(resolved.text) === false
-      )
-        return;
+      if (!validateProviderInput(resolved.text)) return;
       multipleTargets.push(resolved);
     }
 
@@ -1915,6 +1956,12 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (heldComments) clearSentHeldComments(routeThreadKey, heldComments);
+        if (heldAnswers) {
+          const answerStore = useHeldAnswersStore.getState();
+          if (answerStore.byThread[routeThreadKey] === heldAnswers)
+            answerStore.clear(routeThreadKey);
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
