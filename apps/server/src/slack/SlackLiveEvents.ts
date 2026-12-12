@@ -30,6 +30,12 @@ export type SlackLiveSignal =
       readonly userId: SlackUserId;
       readonly teamId: SlackTeamId | undefined;
     }
+  /** The ticket's account, sent when the stream cannot open, so Slack works without live events. */
+  | {
+      readonly _tag: "Identified";
+      readonly userId: SlackUserId;
+      readonly teamId: SlackTeamId | undefined;
+    }
   | { readonly _tag: "Trigger"; readonly trigger: SlackTrigger }
   | { readonly _tag: "CatchUp"; /** Epoch milliseconds. */ readonly since: number }
   | {
@@ -61,6 +67,7 @@ const STOP_REASONS: Partial<Record<SlackErrorReason, SlackNotConnectedReason>> =
 };
 
 const decodeSnapshot = Schema.decodeUnknownOption(Schema.fromJsonString(SlackStreamSnapshot));
+const decodeTicketIdentity = Schema.decodeUnknownOption(SlackStreamSnapshot);
 const decodeTrigger = Schema.decodeUnknownOption(Schema.fromJsonString(SlackTrigger));
 
 type Attempt =
@@ -69,6 +76,7 @@ type Attempt =
   | {
       readonly _tag: "Open";
       readonly frames: Stream.Stream<SlackSseFrame, SlackError>;
+      readonly identity: SlackStreamSnapshot | undefined;
     };
 
 const unexpected = (cause: unknown) =>
@@ -90,16 +98,18 @@ export const run = (
       let failures = 0;
       let lastCursorAt: number | undefined;
       let pendingCatchUpSince: number | undefined;
+      // A catch-up run without the stream; it stands in for a frame so a down stream host does not
+      // repeat the search on every reconnect.
+      let caughtUpAt = 0;
       let catchUpOnConnect = options.catchUpOnFirstConnect === true;
       let lastWarned: string | undefined;
       const seenEventIds = new Set<string>();
 
       const connect = Effect.fn("SlackLiveEvents.connect")(function* () {
         const now = yield* Clock.currentTimeMillis;
+        const upToDateAt = Math.max(cursor?.lastFrameAt ?? 0, caughtUpAt);
         const catchUp =
-          catchUpOnConnect ||
-          cursor === undefined ||
-          now - cursor.lastFrameAt > SLACK_CATCH_UP_GAP_MS;
+          catchUpOnConnect || upToDateAt === 0 || now - upToDateAt > SLACK_CATCH_UP_GAP_MS;
         const response = yield* gateway.call("slack_stream_ticket", {}).pipe(
           Effect.result,
           Effect.catchDefect((defect) => Effect.succeed(Result.fail(unexpected(defect)))),
@@ -121,10 +131,7 @@ export const run = (
         catchUpOnConnect = false;
         if (catchUp && cursor !== undefined) cursor = { ...cursor, lastEventId: undefined };
         if (catchUp && pendingCatchUpSince === undefined) {
-          pendingCatchUpSince = Math.max(
-            cursor?.lastFrameAt ?? 0,
-            now - SLACK_CATCH_UP_MAX_WINDOW_MS,
-          );
+          pendingCatchUpSince = Math.max(upToDateAt, now - SLACK_CATCH_UP_MAX_WINDOW_MS);
         }
         const attempt: Attempt = {
           _tag: "Open",
@@ -133,6 +140,12 @@ export const run = (
             ticket,
             lastEventId: cursor?.lastEventId,
           }),
+          identity: Option.getOrUndefined(
+            decodeTicketIdentity({
+              user_id: response.success.user_id,
+              team_id: response.success.team_id,
+            }),
+          ),
         };
         return attempt;
       });
@@ -250,10 +263,31 @@ export const run = (
                   return Stream.empty;
                 }),
                 Stream.concat(
-                  Stream.suspend(() => {
-                    failures = connection.reachedSnapshot ? 0 : failures + 1;
-                    return reconnect(ended, 0, connection.reachedSnapshot ? "stream" : "connect");
-                  }),
+                  Stream.unwrap(
+                    Effect.gen(function* () {
+                      failures = connection.reachedSnapshot ? 0 : failures + 1;
+                      const retry = reconnect(
+                        ended,
+                        0,
+                        connection.reachedSnapshot ? "stream" : "connect",
+                      );
+                      if (connection.reachedSnapshot || attempt.identity === undefined) {
+                        return retry;
+                      }
+                      const fallback: Array<SlackLiveSignal> = [];
+                      if (pendingCatchUpSince !== undefined) {
+                        fallback.push({ _tag: "CatchUp", since: pendingCatchUpSince });
+                        pendingCatchUpSince = undefined;
+                        caughtUpAt = yield* Clock.currentTimeMillis;
+                      }
+                      fallback.push({
+                        _tag: "Identified",
+                        userId: attempt.identity.user_id,
+                        teamId: attempt.identity.team_id,
+                      });
+                      return Stream.concat(Stream.fromIterable(fallback), retry);
+                    }),
+                  ),
                 ),
               );
             }

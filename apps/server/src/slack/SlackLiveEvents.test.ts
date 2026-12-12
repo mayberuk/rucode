@@ -261,7 +261,11 @@ describe("SlackLiveEvents.run", () => {
       expect(connection.input.lastEventId).toBe("41");
       yield* loop.play(connection, [keepalive]);
       const signals = yield* loop.takeUntilSettled();
-      expect(signals.map((signal) => signal._tag)).toEqual(["Cursor", "Reconnecting"]);
+      expect(signals.map((signal) => signal._tag)).toEqual([
+        "Cursor",
+        "Identified",
+        "Reconnecting",
+      ]);
     }),
   );
 
@@ -326,22 +330,26 @@ describe("SlackLiveEvents.run", () => {
     }),
   );
 
-  it.effect("catches up once, with the first frame of the first connection that delivers one", () =>
-    Effect.gen(function* () {
-      const since = NOW - 2 * HOUR;
-      const loop = yield* start({ cursor: { lastEventId: "41", lastFrameAt: since } });
-      yield* loop.play(yield* loop.nextConnection, []);
-      const failed = yield* loop.takeUntilSettled();
-      expect(failed.map((signal) => signal._tag)).toEqual(["Reconnecting"]);
+  it.effect(
+    "falls back to the ticket's account and a single catch-up when the stream cannot open",
+    () =>
+      Effect.gen(function* () {
+        const since = NOW - 2 * HOUR;
+        const loop = yield* start({ cursor: { lastEventId: "41", lastFrameAt: since } });
+        yield* loop.play(yield* loop.nextConnection, [], unavailable);
+        expect(yield* loop.takeUntilSettled()).toEqual([
+          { _tag: "CatchUp", since },
+          { _tag: "Identified", userId: "U0000000001", teamId: undefined },
+          expect.objectContaining({ _tag: "Reconnecting", error: unavailable }),
+        ]);
 
-      yield* TestClock.adjust(2_000);
-      const second = yield* loop.nextConnection;
-      expect(second.input.lastEventId).toBeUndefined();
-      yield* loop.play(second, [keepalive]);
-      const signals = yield* loop.takeUntilSettled();
-      expect(signals.map((signal) => signal._tag)).toEqual(["CatchUp", "Cursor", "Reconnecting"]);
-      expect(signals[0]).toEqual({ _tag: "CatchUp", since });
-    }),
+        yield* TestClock.adjust(2_000);
+        yield* loop.play(yield* loop.nextConnection, [], unavailable);
+        expect((yield* loop.takeUntilSettled()).map((signal) => signal._tag)).toEqual([
+          "Identified",
+          "Reconnecting",
+        ]);
+      }),
   );
 
   it.effect("catches up again when a wait between attempts exceeds the hour", () =>

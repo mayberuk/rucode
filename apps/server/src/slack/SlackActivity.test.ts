@@ -242,11 +242,12 @@ const start = Effect.fnUntraced(function* (options: {
     play: (
       connection: FakeConnection,
       frames: ReadonlyArray<SlackSseFrame>,
-      ending: "open" | "end" = "open",
+      ending: SlackError | "open" | "end" = "open",
     ) =>
       Effect.gen(function* () {
         yield* Queue.offerAll(connection.frames, frames);
         if (ending === "end") yield* Queue.end(connection.frames);
+        else if (ending !== "open") yield* Queue.fail(connection.frames, ending);
       }),
   };
 });
@@ -1160,6 +1161,30 @@ describe("SlackActivity catch-up", () => {
     content: `<@${ME}> look`,
     author_user_id: ADA,
   });
+
+  it.effect("shows the ticket's account and catches up when the event stream cannot open", () =>
+    Effect.gen(function* () {
+      const slack = yield* start({
+        cursor: { lastEventId: "e1", lastFrameAt: NOW - 2 * HOUR },
+        handlers: {
+          slack_search: () =>
+            Effect.succeed({ results: { messages: [searchMessage(INCIDENTS, TS_C)] } }),
+        },
+      });
+      const subscription = yield* slack.subscribe();
+      yield* slack.play(
+        yield* slack.nextConnection,
+        [],
+        new SlackError({ reason: "unavailable", message: "connect timed out" }),
+      );
+      const state = yield* subscription.until(
+        (current) => current.status._tag === "reconnecting" && current.rows.length === 1,
+      );
+
+      expect(state.status).toMatchObject({ _tag: "reconnecting", userId: ME });
+      expect(slack.callsTo("slack_search")).toHaveLength(1);
+    }),
+  );
 
   it.effect("runs one search from the stored cursor time and adds mentions and DMs", () =>
     Effect.gen(function* () {

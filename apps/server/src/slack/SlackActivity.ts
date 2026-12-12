@@ -1038,6 +1038,29 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
       yield* startRead(trigger, { reason, reasons, mode: "upsert" });
     });
 
+    const identify = Effect.fnUntraced(function* (who: SlackIdentity) {
+      // A copy that cannot be tied to this account must not be served, so a failure stops here.
+      yield* localCopy.claimOwner(who).pipe(Effect.orDie);
+      const previous = confirmed;
+      confirmed = who;
+      if (
+        previous !== undefined &&
+        (previous.userId !== who.userId || previous.teamId !== who.teamId)
+      ) {
+        fence.reset();
+        yield* clearRows();
+        yield* invalidateLists(ALL_TABS);
+      }
+      yield* setIdentity(who);
+    });
+
+    const runPendingCatchUp = Effect.fnUntraced(function* (who: SlackIdentity) {
+      if (pendingCatchUp === undefined) return;
+      const since = pendingCatchUp;
+      pendingCatchUp = undefined;
+      yield* startCatchUp(since, who);
+    });
+
     const apply = (signal: SlackLiveEvents.SlackLiveSignal): Effect.Effect<void> => {
       switch (signal._tag) {
         case "Trigger":
@@ -1057,29 +1080,19 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
         case "Connected":
           return Effect.gen(function* () {
             const who = { userId: signal.userId, teamId: signal.teamId };
-            // A copy that cannot be tied to this account must not be served, so a failure stops here.
-            yield* localCopy.claimOwner(who).pipe(Effect.orDie);
-            const previous = confirmed;
-            confirmed = who;
-            if (
-              previous !== undefined &&
-              (previous.userId !== who.userId || previous.teamId !== who.teamId)
-            ) {
-              fence.reset();
-              yield* clearRows();
-              yield* invalidateLists(ALL_TABS);
-            }
-            yield* setIdentity(who);
+            yield* identify(who);
             yield* setStatus({
               _tag: "connected",
               userId: signal.userId,
               ...(signal.teamId === undefined ? {} : { teamId: signal.teamId }),
             });
-            if (pendingCatchUp !== undefined) {
-              const since = pendingCatchUp;
-              pendingCatchUp = undefined;
-              yield* startCatchUp(since, who);
-            }
+            yield* runPendingCatchUp(who);
+          });
+        case "Identified":
+          return Effect.gen(function* () {
+            const who = { userId: signal.userId, teamId: signal.teamId };
+            yield* identify(who);
+            yield* runPendingCatchUp(who);
           });
         case "Reconnecting":
           return Effect.gen(function* () {
