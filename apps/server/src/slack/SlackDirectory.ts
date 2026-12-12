@@ -49,6 +49,16 @@ export class SlackDirectory extends Context.Service<
       channelId: SlackChannelId,
     ) => Effect.Effect<SlackConversationInfo, SlackError>;
     readonly invalidateConversation: (channelId: SlackChannelId) => Effect.Effect<void>;
+    /** The same lookups answered by Slack alone: the local copy is neither read nor written. */
+    readonly unstored: {
+      readonly person: (userId: SlackUserId) => Effect.Effect<SlackPerson>;
+      readonly people: (
+        userIds: ReadonlyArray<SlackUserId>,
+      ) => Effect.Effect<ReadonlyMap<SlackUserId, SlackPerson>>;
+      readonly conversation: (
+        channelId: SlackChannelId,
+      ) => Effect.Effect<SlackConversationInfo, SlackError>;
+    };
   }
 >()("t3/slack/SlackDirectory") {}
 
@@ -100,7 +110,9 @@ export const make = Effect.gen(function* () {
   const storedPeople = (userIds: ReadonlyArray<string>) =>
     store.people(userIds).pipe(Effect.orElseSucceed(() => new Map<string, SlackStoredPerson>()));
 
-  const fetchProfile = Effect.fn("SlackDirectory.fetchProfile")(function* (userId: SlackUserId) {
+  const profileFromSlack = Effect.fn("SlackDirectory.profileFromSlack")(function* (
+    userId: SlackUserId,
+  ) {
     const { profile } = yield* gateway.call("slack_get_user_profile", { user_id: userId });
     const displayName = clean(profile?.display_name);
     const realName = clean(profile?.real_name);
@@ -114,6 +126,10 @@ export const make = Effect.gen(function* () {
       deleted: false,
       updatedAt: yield* Clock.currentTimeMillis,
     };
+    return stored;
+  });
+  const fetchProfile = Effect.fn("SlackDirectory.fetchProfile")(function* (userId: SlackUserId) {
+    const stored = yield* profileFromSlack(userId);
     yield* store.upsertPeople([stored]).pipe(Effect.ignoreCause({ log: true }));
     return personFromStored(userId, stored);
   });
@@ -159,6 +175,16 @@ export const make = Effect.gen(function* () {
     );
     return result;
   });
+
+  const personUnstored = (userId: SlackUserId) =>
+    profileFromSlack(userId).pipe(
+      Effect.map((stored) => personFromStored(userId, stored)),
+      Effect.orElseSucceed((): SlackPerson => ({ id: userId, name: null, isBot: false })),
+    );
+  const peopleUnstored = (userIds: ReadonlyArray<SlackUserId>) =>
+    Effect.forEach(userIds, (userId) => personUnstored(userId), { concurrency: 4 }).pipe(
+      Effect.map((found) => new Map(userIds.map((userId, index) => [userId, found[index]!]))),
+    );
 
   const loadDirectory = Effect.fn("SlackDirectory.loadDirectory")(function* () {
     const cursors = new Set<string>();
@@ -224,10 +250,10 @@ export const make = Effect.gen(function* () {
   // answer over the newer one.
   const generations = new Map<SlackChannelId, number>();
 
-  const fetchConversation = Effect.fn("SlackDirectory.fetchConversation")(function* (
+  const conversationFromSlack = Effect.fn("SlackDirectory.conversationFromSlack")(function* (
     channelId: SlackChannelId,
+    nameOf: (userId: SlackUserId) => Effect.Effect<string | null>,
   ) {
-    const generation = generations.get(channelId) ?? 0;
     const found = yield* gateway.call("slack_get_channel_info", { channel_id: channelId }).pipe(
       Effect.map(({ channel }) => ({ channel, readable: true })),
       Effect.catchTags({
@@ -248,24 +274,33 @@ export const make = Effect.gen(function* () {
       kind === "dm"
         ? Option.isNone(dmUser)
           ? null
-          : (yield* person(dmUser.value)).name
+          : yield* nameOf(dmUser.value)
         : channel?.name || null;
-    const existing = (yield* store
-      .conversations([channelId])
-      .pipe(Effect.mapError(localCopyFailed))).get(channelId);
-    const stored: SlackStoredConversation = {
+    return {
       id: channelId,
       kind,
       name,
       topic: description ? slackPreviewText(description) : null,
-      teamId: existing?.teamId ?? null,
       dmUserId: Option.getOrNull(dmUser),
       lastReadTs: Option.getOrNull(decodeTs(channel?.last_read)),
       unreadCount: channel?.unread_count_display ?? null,
       latestTs: Option.getOrNull(decodeTs(channel?.latest?.ts)),
       readable: found.readable,
       updatedAt: yield* Clock.currentTimeMillis,
-    };
+    } satisfies Omit<SlackStoredConversation, "teamId">;
+  });
+
+  const fetchConversation = Effect.fn("SlackDirectory.fetchConversation")(function* (
+    channelId: SlackChannelId,
+  ) {
+    const generation = generations.get(channelId) ?? 0;
+    const found = yield* conversationFromSlack(channelId, (userId) =>
+      person(userId).pipe(Effect.map(({ name }) => name)),
+    );
+    const existing = (yield* store
+      .conversations([channelId])
+      .pipe(Effect.mapError(localCopyFailed))).get(channelId);
+    const stored: SlackStoredConversation = { ...found, teamId: existing?.teamId ?? null };
     if ((generations.get(channelId) ?? 0) === generation) {
       yield* store.upsertConversations([stored]).pipe(Effect.mapError(localCopyFailed));
     }
@@ -276,6 +311,21 @@ export const make = Effect.gen(function* () {
     timeToLive: (exit) =>
       Exit.isFailure(exit) && refusalReason(exit.cause) === "missing-scope" ? "60 seconds" : 0,
   });
+
+  const infoFrom = (
+    channelId: SlackChannelId,
+    stored: Omit<SlackStoredConversation, "teamId">,
+    name: string | null,
+  ) =>
+    ({
+      summary: { id: channelId, kind: stored.kind, name },
+      ...(stored.topic === null || stored.topic === "" ? {} : { topic: stored.topic }),
+      slackLastReadTs: Option.getOrUndefined(decodeTs(stored.lastReadTs)),
+      latestTs: Option.getOrUndefined(decodeTs(stored.latestTs)),
+      unreadCountDisplay: stored.unreadCount ?? undefined,
+      readable: stored.readable,
+      degraded: false,
+    }) satisfies SlackConversationInfo;
 
   const infoFromStored = Effect.fn("SlackDirectory.infoFromStored")(function* (
     channelId: SlackChannelId,
@@ -288,55 +338,59 @@ export const make = Effect.gen(function* () {
             stored.dmUserId,
           )
         : undefined;
-    return {
-      summary: { id: channelId, kind: stored.kind, name: dmPerson?.name ?? stored.name },
-      ...(stored.topic === null || stored.topic === "" ? {} : { topic: stored.topic }),
-      slackLastReadTs: Option.getOrUndefined(decodeTs(stored.lastReadTs)),
-      latestTs: Option.getOrUndefined(decodeTs(stored.latestTs)),
-      unreadCountDisplay: stored.unreadCount ?? undefined,
-      readable: stored.readable,
-      degraded: false,
-    } satisfies SlackConversationInfo;
+    return infoFrom(channelId, stored, dmPerson?.name ?? stored.name);
   });
 
-  const conversation = Effect.fn("SlackDirectory.conversation")(
-    function* (channelId: SlackChannelId): Effect.fn.Return<SlackConversationInfo, SlackError> {
-      const stored = (yield* store
-        .conversations([channelId])
-        .pipe(Effect.mapError(localCopyFailed))).get(channelId);
-      if (stored === undefined)
-        return yield* infoFromStored(channelId, yield* Cache.get(lookups, channelId));
+  const degradedWhenScopeMissing = <A, R>(
+    effect: Effect.Effect<A, SlackError, R>,
+    channelId: SlackChannelId,
+  ) =>
+    effect.pipe(
+      Effect.catchTags({
+        SlackError: (error) =>
+          error.reason === "missing-scope"
+            ? Effect.succeed({
+                summary: {
+                  id: channelId,
+                  kind: conversationKindFromId(channelId),
+                  name: null,
+                },
+                slackLastReadTs: undefined,
+                latestTs: undefined,
+                unreadCountDisplay: undefined,
+                readable: true,
+                degraded: true,
+              } satisfies SlackConversationInfo)
+            : Effect.fail(error),
+      }),
+    );
 
-      const now = yield* Clock.currentTimeMillis;
-      if (now - stored.updatedAt > CONVERSATION_MAX_AGE_MS) {
-        yield* Cache.get(lookups, channelId).pipe(
-          Effect.ignoreCause({ log: true }),
-          Effect.forkIn(scope, { startImmediately: true }),
-        );
-      }
-      return yield* infoFromStored(channelId, stored);
-    },
-    (effect, channelId) =>
-      effect.pipe(
-        Effect.catchTags({
-          SlackError: (error) =>
-            error.reason === "missing-scope"
-              ? Effect.succeed({
-                  summary: {
-                    id: channelId,
-                    kind: conversationKindFromId(channelId),
-                    name: null,
-                  },
-                  slackLastReadTs: undefined,
-                  latestTs: undefined,
-                  unreadCountDisplay: undefined,
-                  readable: true,
-                  degraded: true,
-                })
-              : Effect.fail(error),
-        }),
-      ),
-  );
+  const conversation = Effect.fn("SlackDirectory.conversation")(function* (
+    channelId: SlackChannelId,
+  ): Effect.fn.Return<SlackConversationInfo, SlackError> {
+    const stored = (yield* store
+      .conversations([channelId])
+      .pipe(Effect.mapError(localCopyFailed))).get(channelId);
+    if (stored === undefined)
+      return yield* infoFromStored(channelId, yield* Cache.get(lookups, channelId));
+
+    const now = yield* Clock.currentTimeMillis;
+    if (now - stored.updatedAt > CONVERSATION_MAX_AGE_MS) {
+      yield* Cache.get(lookups, channelId).pipe(
+        Effect.ignoreCause({ log: true }),
+        Effect.forkIn(scope, { startImmediately: true }),
+      );
+    }
+    return yield* infoFromStored(channelId, stored);
+  }, degradedWhenScopeMissing);
+
+  const conversationUnstored = (channelId: SlackChannelId) =>
+    degradedWhenScopeMissing(
+      conversationFromSlack(channelId, (userId) =>
+        personUnstored(userId).pipe(Effect.map(({ name }) => name)),
+      ).pipe(Effect.map((found) => infoFrom(channelId, found, found.name))),
+      channelId,
+    );
 
   const invalidateConversation = Effect.fn("SlackDirectory.invalidateConversation")(function* (
     channelId: SlackChannelId,
@@ -349,7 +403,17 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.ignoreCause({ log: true }));
   });
 
-  return SlackDirectory.of({ person, people, conversation, invalidateConversation });
+  return SlackDirectory.of({
+    person,
+    people,
+    conversation,
+    invalidateConversation,
+    unstored: {
+      person: personUnstored,
+      people: peopleUnstored,
+      conversation: conversationUnstored,
+    },
+  });
 });
 
 /** A long message must not fan out into hundreds of profile lookups before its preview is cut. */
@@ -357,7 +421,7 @@ const MAX_MENTION_LOOKUPS = 8;
 
 /** Names for the first few unlabelled mentions in `mrkdwn`; an id Slack cannot name is left out. */
 export const mentionNames = Effect.fn("SlackDirectory.mentionNames")(function* (
-  directory: SlackDirectory["Service"],
+  directory: Pick<SlackDirectory["Service"], "people">,
   mrkdwn: string,
 ) {
   const names = new Map<string, string>();

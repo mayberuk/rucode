@@ -18,6 +18,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -93,7 +94,9 @@ const storedPerson = (
 });
 
 // Builds reads over the test's shared database, so a second call stands in for a restarted server.
-const setup = (handlers: Handlers) =>
+// The reads start signed in as the test user with the team unknown, owning the database;
+// `signedIn: false` leaves them unclaimed.
+const setup = (handlers: Handlers, options: { readonly signedIn?: boolean } = {}) =>
   Effect.gen(function* () {
     const store = yield* SlackStore.SlackStore;
     // A recent directory load keeps the directory's own loader from calling Slack.
@@ -127,7 +130,15 @@ const setup = (handlers: Handlers) =>
     );
     const argsOf = (tool: SlackReadTool) =>
       calls.filter((call) => call.tool === tool).map((call) => call.args);
-    return { reads, gateway, budget, localState, store, calls, argsOf };
+    // The store claims the copy before the reads learn the identity, as the activity stream does.
+    const signIn = (
+      identity: { userId: SlackUserId; teamId: SlackTeamId | undefined } | undefined,
+    ) =>
+      identity === undefined
+        ? reads.setIdentity(undefined)
+        : store.claimOwner(identity).pipe(Effect.andThen(reads.setIdentity(identity)));
+    if (options.signedIn !== false) yield* signIn({ userId: me, teamId: undefined });
+    return { reads, gateway, budget, localState, store, calls, argsOf, signIn };
   });
 
 const watchChanges = Effect.gen(function* () {
@@ -289,18 +300,19 @@ describe("SlackReads.listConversations from the local copy", () => {
   test("lists from Slack, not the stored rows, until the account is claimed, and stores nothing", () =>
     Effect.gen(function* () {
       const store = yield* SlackStore.SlackStore;
-      yield* store.claimOwner(ident);
       const first = yield* setup({
         ...directoryHandlers,
         slack_search: () => Effect.succeed({ results: { messages: [adaMorning] } }),
       });
-      yield* first.reads.setIdentity(ident);
       yield* first.reads.listConversations({ tab: "dms" });
 
-      const restarted = yield* setup({
-        ...directoryHandlers,
-        slack_search: () => Effect.succeed({ results: { messages: [adaLunch] } }),
-      });
+      const restarted = yield* setup(
+        {
+          ...directoryHandlers,
+          slack_search: () => Effect.succeed({ results: { messages: [adaLunch] } }),
+        },
+        { signedIn: false },
+      );
       expect(yield* restarted.reads.listConversations({ tab: "dms" })).toStrictEqual({
         tab: "dms",
         rows: [{ ...adaRow, author: { id: "UADA", name: "Ada Park", isBot: false } }],
@@ -313,7 +325,7 @@ describe("SlackReads.listConversations from the local copy", () => {
         "10.000000",
       ]);
 
-      yield* restarted.reads.setIdentity(ident);
+      yield* restarted.signIn(ident);
       const served = yield* restarted.reads.listConversations({ tab: "dms" });
       expect(served.rows.map((row) => row.key)).toStrictEqual(["DADA@10.000000"]);
     }));
@@ -518,16 +530,16 @@ describe("SlackReads.listConversations from the local copy", () => {
   ] as const)("waits for Slack again after $name: $cleared", ({ steps, cleared }) =>
     Effect.gen(function* () {
       let online = true;
-      const { reads, argsOf } = yield* setup({
+      const { reads, argsOf, signIn } = yield* setup({
         ...directoryHandlers,
         slack_search: () =>
           online ? Effect.succeed({ results: { messages: [adaLunch] } }) : Effect.fail(unavailable),
       });
-      yield* reads.setIdentity(ident);
+      yield* signIn(ident);
       expect((yield* reads.listConversations({ tab: "dms" })).rows).toStrictEqual([
         { ...adaRow, conversation: { ...adaRow.conversation, teamId: team } },
       ]);
-      yield* Effect.forEach(steps, (step) => reads.setIdentity(step));
+      yield* Effect.forEach(steps, (step) => signIn(step));
       online = false;
       const result = yield* Effect.result(reads.listConversations({ tab: "dms" }));
       if (cleared) {
@@ -547,7 +559,7 @@ describe("SlackReads.listConversations from the local copy", () => {
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       let switched = false;
-      const { reads, store, argsOf } = yield* setup({
+      const { reads, store, argsOf, signIn } = yield* setup({
         ...directoryHandlers,
         slack_search: () =>
           switched
@@ -557,12 +569,12 @@ describe("SlackReads.listConversations from the local copy", () => {
                 Effect.as({ results: { messages: [adaLunch] } }),
               ),
       });
-      yield* reads.setIdentity(ident);
+      yield* signIn(ident);
       const pending = yield* reads
         .listConversations({ tab: "dms" })
         .pipe(Effect.result, Effect.forkChild({ startImmediately: true }));
       yield* Deferred.await(started);
-      yield* reads.setIdentity({ userId: otherUser, teamId: otherTeam });
+      yield* signIn({ userId: otherUser, teamId: otherTeam });
       switched = true;
       const queued = yield* reads.listConversations({ tab: "dms" });
       expect(queued.rows).toMatchObject([
@@ -1380,11 +1392,10 @@ describe("SlackReads.readConversation from the local copy", () => {
 
       const threadTs = SlackTs.make(parent);
       const reopened = yield* reads.readConversation({ channelId: deploys, threadTs });
-      const seen = new Set(tsList(reopened));
+      expect(tsList(reopened)).toStrictEqual([parent, recentReply]);
       const pages: Array<ReadonlyArray<string>> = [];
       let cursor = reopened.nextCursor;
       while (cursor !== undefined && pages.length < 10) {
-        expect(cursor).not.toBe(`local:${parent}`);
         const page = yield* reads.readConversation({
           channelId: deploys,
           threadTs,
@@ -1392,24 +1403,27 @@ describe("SlackReads.readConversation from the local copy", () => {
           limit: 50,
         });
         pages.push(tsList(page));
-        for (const ts of tsList(page)) seen.add(ts);
         cursor = page.nextCursor;
       }
-      expect(pages.map((page) => page.length)).toStrictEqual([50, 50, 50, 50, 50, 1]);
-      expect(pages[0]?.at(-1)).toBe(oldReplies.at(-1));
-      expect(pages.at(-1)).toStrictEqual([parent]);
-      expect([...seen].sort((a, b) => Number.parseFloat(a) - Number.parseFloat(b))).toStrictEqual(
-        everything,
-      );
+      expect(pages).toStrictEqual([
+        oldReplies.slice(200),
+        oldReplies.slice(150, 200),
+        oldReplies.slice(100, 150),
+        oldReplies.slice(50, 100),
+        oldReplies.slice(0, 50),
+      ]);
     }));
 
   test("reads through to Slack, never the stored copy, until the account is claimed", () =>
     Effect.gen(function* () {
-      const { reads, store, argsOf } = yield* setup({
-        ...directoryHandlers,
-        slack_get_channel_history: () =>
-          Effect.succeed({ messages: [{ ts: "61.000000", user: "UBEN", text: "live" }] }),
-      });
+      const { reads, store, argsOf, signIn } = yield* setup(
+        {
+          ...directoryHandlers,
+          slack_get_channel_history: () =>
+            Effect.succeed({ messages: [{ ts: "61.000000", user: "UBEN", text: "live" }] }),
+        },
+        { signedIn: false },
+      );
       const now = yield* Clock.currentTimeMillis;
       yield* store.claimOwner({ userId: "UME", teamId: "TTEAM" });
       yield* store.upsertConversations([deploysConversation(now)]);
@@ -1436,7 +1450,7 @@ describe("SlackReads.readConversation from the local copy", () => {
         Option.some(sync),
       );
 
-      yield* reads.setIdentity(ident);
+      yield* signIn(ident);
       expect(tsList(yield* reads.readConversation({ channelId: deploys }))).toStrictEqual([
         "10.000000",
       ]);
@@ -1714,6 +1728,298 @@ describe("SlackReads.readConversation first read", () => {
       expect(caughtUp.slackLastReadTs).toBe("101.000000");
       expect(caughtUp.unread).toBe(true);
       expect(argsOf("slack_get_thread_replies")).toHaveLength(1);
+    }));
+});
+
+const snapshotSlackTables = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'slack%' ORDER BY name
+  `;
+  return yield* Effect.forEach(tables, ({ name }) =>
+    sql`SELECT * FROM ${sql(name)}`.pipe(Effect.map((rows) => [name, rows] as const)),
+  );
+});
+
+const syncedDeploys = (store: SlackStore.SlackStore["Service"], now: number) =>
+  Effect.gen(function* () {
+    yield* store.upsertConversations([deploysConversation(now)]);
+    yield* store.upsertMessages([storedMessage("10.000000")]);
+    yield* store.setHistorySync(
+      { channelId: "CDEPLOYS", threadTs: null },
+      { syncedAt: now, oldestTs: "0.000000", complete: true, newestSyncedTs: "10.000000" },
+    );
+  });
+
+describe("SlackReads local copy gate", () => {
+  it.effect("serves the stored copy only while the signed-in account is the one that owns it", () =>
+    Effect.gen(function* () {
+      let answer = adaMorning;
+      const { reads, store, argsOf, signIn } = yield* setup({
+        ...directoryHandlers,
+        slack_search: () => Effect.succeed({ results: { messages: [answer] } }),
+        slack_get_channel_history: () =>
+          Effect.succeed({ messages: [{ ts: "61.000000", user: "UBEN", text: "live" }] }),
+      });
+      yield* syncedDeploys(store, yield* Clock.currentTimeMillis);
+      const keys = (rows: ReadonlyArray<{ readonly key: string }>) => rows.map((row) => row.key);
+
+      expect(keys((yield* reads.listConversations({ tab: "dms" })).rows)).toStrictEqual([
+        "DADA@10.000000",
+      ]);
+      expect(tsList(yield* reads.readConversation({ channelId: deploys }))).toStrictEqual([
+        "10.000000",
+      ]);
+      expect(argsOf("slack_search")).toHaveLength(1);
+      expect(argsOf("slack_get_channel_history")).toHaveLength(0);
+
+      // The stream stopped: nobody is signed in, so the earlier claim must not keep the copy open.
+      yield* signIn(undefined);
+      answer = adaLunch;
+      expect(keys((yield* reads.listConversations({ tab: "dms" })).rows)).toStrictEqual([
+        "DADA@20.000000",
+      ]);
+      expect(tsList(yield* reads.readConversation({ channelId: deploys }))).toStrictEqual([
+        "61.000000",
+      ]);
+
+      // Another account signs in before the store has been claimed for it.
+      yield* reads.setIdentity({ userId: otherUser, teamId: otherTeam });
+      expect(keys((yield* reads.listConversations({ tab: "dms" })).rows)).toStrictEqual([
+        "DADA@20.000000",
+      ]);
+      expect(tsList(yield* reads.readConversation({ channelId: deploys }))).toStrictEqual([
+        "61.000000",
+      ]);
+      expect(argsOf("slack_search")).toHaveLength(3);
+      expect(argsOf("slack_get_channel_history")).toHaveLength(2);
+      expect((yield* store.listEntries("dms")).entries.map((entry) => entry.sortTs)).toStrictEqual([
+        "10.000000",
+      ]);
+
+      // Once the store is claimed for the new account the old copy is gone, not served.
+      yield* signIn({ userId: otherUser, teamId: otherTeam });
+      expect((yield* store.listEntries("dms")).entries).toStrictEqual([]);
+      expect(keys((yield* reads.listConversations({ tab: "dms" })).rows)).toStrictEqual([
+        "DADA@20.000000",
+      ]);
+      expect(argsOf("slack_search")).toHaveLength(4);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("neither serves nor writes a database that has no owner", () =>
+    Effect.gen(function* () {
+      const { reads, store, argsOf } = yield* setup(
+        {
+          ...directoryHandlers,
+          slack_search: () => Effect.succeed({ results: { messages: [adaLunch] } }),
+          slack_get_channel_history: () =>
+            Effect.succeed({ messages: [{ ts: "61.000000", user: "UBEN", text: "live" }] }),
+        },
+        { signedIn: false },
+      );
+      yield* reads.setIdentity(ident);
+      yield* syncedDeploys(store, yield* Clock.currentTimeMillis);
+      const before = yield* snapshotSlackTables;
+
+      expect((yield* reads.listConversations({ tab: "dms" })).rows.map((row) => row.key)).toEqual([
+        "DADA@20.000000",
+      ]);
+      expect(tsList(yield* reads.readConversation({ channelId: deploys }))).toStrictEqual([
+        "61.000000",
+      ]);
+      expect(argsOf("slack_search")).toHaveLength(1);
+      expect(argsOf("slack_get_channel_history")).toHaveLength(1);
+      expect(yield* snapshotSlackTables).toStrictEqual(before);
+    }).pipe(Effect.provide(database)),
+  );
+
+  it.effect("answers an unclaimed read from Slack alone and leaves the database untouched", () =>
+    Effect.gen(function* () {
+      const { reads, store, argsOf, signIn } = yield* setup(
+        {
+          ...directoryHandlers,
+          slack_get_channel_info: () =>
+            Effect.succeed({
+              channel: {
+                id: "CDEPLOYS",
+                name: "their-deploys",
+                topic: { value: "their topic" },
+                last_read: "50.000000",
+              },
+            }),
+          slack_get_channel_history: () =>
+            Effect.succeed({
+              messages: [{ ts: "61.000000", user: "UBEN", text: "live" }],
+            }),
+          slack_get_user_profile: () => Effect.succeed({ profile: { display_name: "Their Ben" } }),
+          slack_search: () => Effect.succeed({ results: { messages: [adaLunch] } }),
+        },
+        { signedIn: false },
+      );
+      const now = yield* Clock.currentTimeMillis;
+      yield* store.claimOwner({ userId: otherUser, teamId: otherTeam });
+      yield* store.upsertConversations([
+        {
+          ...deploysConversation(now),
+          name: "cached-deploys",
+          topic: "cached topic",
+          lastReadTs: "20.000000",
+          unreadCount: 7,
+        },
+      ]);
+      yield* store.upsertPeople([storedPerson("UBEN", "Cached Ben")]);
+      yield* reads.setIdentity(ident);
+      const before = yield* snapshotSlackTables;
+
+      const page = yield* reads.readConversation({ channelId: deploys });
+      expect(page.conversation).toMatchObject({ name: "their-deploys", topic: "their topic" });
+      expect(page.slackLastReadTs).toBe("50.000000");
+      expect(page.messages.map((message) => message.author?.name)).toStrictEqual(["Their Ben"]);
+      expect(argsOf("slack_get_user_profile")).toHaveLength(1);
+      expect(yield* snapshotSlackTables).toStrictEqual(before);
+
+      yield* signIn(undefined);
+      yield* reads.search({ query: "deploy" });
+      expect(yield* snapshotSlackTables).toStrictEqual(before);
+    }).pipe(Effect.provide(database)),
+  );
+});
+
+describe("SlackReads thread and cursor paging", () => {
+  const parent = "10.000000";
+  const threadTs = SlackTs.make(parent);
+  const threadRange = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => secondsTs(from + index));
+  const everyReply = threadRange(10, 130);
+
+  const repliesHandler: Handlers = {
+    slack_get_thread_replies: ({ latest, cursor, limit }) => {
+      const below = everyReply.filter(
+        (ts) => latest === undefined || Number.parseFloat(ts) < Number.parseFloat(latest),
+      );
+      // The reader's first page leaves the cursor 50 behind; the backfill that follows it fails.
+      if (cursor === "50") return Effect.fail(unavailable);
+      const offset = cursor === undefined ? 0 : Number(cursor);
+      const size = limit ?? 100;
+      return Effect.succeed({
+        messages: below
+          .slice(offset, offset + size)
+          .map((ts) => ({ ts, user: "UADA", text: `r${ts}` })),
+        has_more: offset + size < below.length,
+        response_metadata: { next_cursor: String(offset + size) },
+      });
+    },
+  };
+
+  test("never serves a thread whose backfill is pending as one contiguous range", () =>
+    Effect.gen(function* () {
+      const { reads, store, argsOf } = yield* setup({ ...directoryHandlers, ...repliesHandler });
+      const now = yield* Clock.currentTimeMillis;
+      yield* store.upsertConversations([deploysConversation(now)]);
+      yield* store.upsertMessages(
+        [parent, secondsTs(130)].map((ts) => storedMessage(ts, { threadTs: parent })),
+      );
+      const open = (cursor?: string) =>
+        reads.readConversation({
+          channelId: deploys,
+          threadTs,
+          limit: 50,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+      const firstFetches = () =>
+        argsOf("slack_get_thread_replies").filter(
+          (args) => (args as { cursor?: string }).cursor === undefined,
+        );
+
+      expect(tsList(yield* open())).toStrictEqual(threadRange(10, 59));
+      const reopened = yield* open();
+      expect(tsList(reopened)).toStrictEqual(threadRange(10, 59));
+      expect(reopened.nextCursor).toBeUndefined();
+      expect(firstFetches()).toHaveLength(2);
+
+      const older = yield* open(`local:${secondsTs(130)}`);
+      expect(tsList(older)).toStrictEqual(threadRange(80, 129));
+      expect(older.nextCursor).toBe(`local:${secondsTs(80)}`);
+
+      // What the backfill would have stored once it finished.
+      yield* store.upsertMessages(everyReply.map((ts) => storedMessage(ts, { threadTs: parent })));
+      yield* store.setHistorySync(
+        { channelId: "CDEPLOYS", threadTs: parent },
+        { syncedAt: now, oldestTs: "0.000000", complete: true, newestSyncedTs: secondsTs(130) },
+      );
+      const newest = yield* open();
+      expect(tsList(newest)).toStrictEqual(threadRange(81, 130));
+      const pages: Array<ReadonlyArray<string>> = [];
+      let cursor = newest.nextCursor;
+      while (cursor !== undefined && pages.length < 5) {
+        const page = yield* open(cursor);
+        pages.push(tsList(page));
+        cursor = page.nextCursor;
+      }
+      expect(pages).toStrictEqual([threadRange(31, 80), threadRange(10, 30)]);
+    }));
+
+  test("fails a thread page loudly when Slack reports more replies without saying where", () =>
+    Effect.gen(function* () {
+      const { reads, store } = yield* setup({
+        ...directoryHandlers,
+        slack_get_thread_replies: () =>
+          Effect.succeed({
+            messages: threadRange(10, 109).map((ts) => ({ ts, user: "UADA", text: ts })),
+            has_more: true,
+          }),
+      });
+      const now = yield* Clock.currentTimeMillis;
+      yield* store.upsertConversations([deploysConversation(now)]);
+      yield* store.setHistorySync(
+        { channelId: "CDEPLOYS", threadTs: parent },
+        { syncedAt: now, oldestTs: "5.000000", complete: true, newestSyncedTs: "110.000000" },
+      );
+      expect(
+        yield* failure(
+          reads.readConversation({
+            channelId: deploys,
+            threadTs,
+            cursor: "local:200.000000",
+            limit: 2,
+          }),
+        ),
+      ).toMatchObject({ reason: "failed" });
+    }));
+
+  test("pages an unclaimed channel read from the oldest message it returned", () =>
+    Effect.gen(function* () {
+      const history = Array.from({ length: 99 }, (_, index) => secondsTs(99 - index));
+      const { reads } = yield* setup(
+        {
+          ...directoryHandlers,
+          slack_get_channel_history: ({ latest, limit }) => {
+            const below = history.filter(
+              (ts) => latest === undefined || Number.parseFloat(ts) < Number.parseFloat(latest),
+            );
+            return Effect.succeed({
+              messages: below.slice(0, limit).map((ts) => ({ ts, user: "UADA", text: ts })),
+              has_more: true,
+            });
+          },
+        },
+        { signedIn: false },
+      );
+      const first = yield* reads.readConversation({
+        channelId: deploys,
+        cursor: "local:100.000000",
+        limit: 2,
+      });
+      expect(tsList(first)).toStrictEqual(["98.000000", "99.000000"]);
+      expect(first.nextCursor).toBe("local:98.000000");
+      const second = yield* reads.readConversation({
+        channelId: deploys,
+        cursor: first.nextCursor,
+        limit: 2,
+      });
+      expect(tsList(second)).toStrictEqual(["96.000000", "97.000000"]);
+      expect(second.nextCursor).toBe("local:96.000000");
     }));
 });
 
