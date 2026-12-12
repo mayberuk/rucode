@@ -98,8 +98,11 @@ export interface SlackStoreShape {
   ) => Effect.Effect<ReadonlyMap<string, SlackStoredPerson>, SlackStoreError>;
   readonly directoryLoadedAt: Effect.Effect<Option.Option<number>, SlackStoreError>;
   readonly setDirectoryLoadedAt: (at: number) => Effect.Effect<void, SlackStoreError>;
-  /** Whether `claimOwner` has ever run on this database. */
-  readonly hasOwner: Effect.Effect<boolean, SlackStoreError>;
+  /** The account `claimOwner` last recorded; none until it has run on this database. */
+  readonly owner: Effect.Effect<
+    Option.Option<{ readonly userId: string; readonly teamId: string | undefined }>,
+    SlackStoreError
+  >;
   readonly upsertConversations: (
     conversations: ReadonlyArray<SlackStoredConversation>,
   ) => Effect.Effect<void, SlackStoreError>;
@@ -534,8 +537,13 @@ const make = Effect.gen(function* () {
       Effect.mapError(sqlOrDecodeError("readSlackDirectoryLoadedAt")),
     ),
 
-    hasOwner: ownerRow(undefined).pipe(
-      Effect.map(Option.isSome),
+    owner: ownerRow(undefined).pipe(
+      Effect.map(
+        Option.map((row) => {
+          const [teamId = "", userId = ""] = row.value.split(":");
+          return { userId, teamId: teamId === "" ? undefined : teamId };
+        }),
+      ),
       Effect.mapError(sqlOrDecodeError("readSlackOwner")),
     ),
 

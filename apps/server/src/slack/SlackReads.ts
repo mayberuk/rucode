@@ -188,6 +188,14 @@ function isWithin(cutoff: string) {
 
 const reachedStart = (sync: SlackHistorySync) => sync.complete && sync.oldestTs === HISTORY_START;
 
+// A list refresh stores a thread's parent and newest reply before any sync, and a thread's
+// backfill walks forward from its parent, so its rows are contiguous only once the sync completes.
+const contiguousSync = (ref: ConversationRef, sync: Option.Option<SlackHistorySync>) =>
+  Option.filter(
+    sync,
+    (value) => ref.threadTs === undefined || (value.complete && value.oldestTs !== null),
+  );
+
 function newestOwnTs(
   messages: ReadonlyArray<SlackStoredMessage>,
   me: SlackUserId | undefined,
@@ -326,7 +334,6 @@ export const make = Effect.gen(function* () {
     tabs: { dms: idleTab, threads: idleTab, channels: idleTab },
   });
   const conversationSyncs = yield* Ref.make<ReadonlySet<string>>(new Set());
-  const claimed = yield* Deferred.make<void>();
 
   const local = <A>(effect: Effect.Effect<A, SlackStoreError>) =>
     effect.pipe(
@@ -336,10 +343,20 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // The identity reaches `setIdentity` only after the store has claimed the copy for it. Until then
-  // a copy left by another account must not be served, so reads go to Slack and leave the store alone.
+  // The copy is served or written only while the signed-in account is the one the store recorded.
+  // Evaluated on every call: a stream that stopped, an account switch the store has not caught up
+  // with, and a database nobody owns all read as unclaimed.
   const trustsLocalCopy = Effect.fnUntraced(function* () {
-    return (yield* Deferred.isDone(claimed)) || !(yield* local(store.hasOwner));
+    const { current } = yield* Ref.get(state);
+    if (current === undefined) return false;
+    const owner = yield* local(store.owner);
+    return (
+      Option.isSome(owner) &&
+      owner.value.userId === current.userId &&
+      (current.teamId === undefined ||
+        owner.value.teamId === undefined ||
+        owner.value.teamId === current.teamId)
+    );
   });
 
   const teamId = Ref.get(state).pipe(Effect.map(({ current }) => current?.teamId));
@@ -350,11 +367,16 @@ export const make = Effect.gen(function* () {
   const runSearch = (args: Omit<SlackToolArgs["slack_search"], "sort">) =>
     searchWithBudget({ gateway, budget }, args);
 
-  const conversationInfo = (channelId: SlackChannelId) =>
-    directory.conversation(channelId).pipe(
-      Effect.map((info): SlackConversationInfo | undefined => info),
-      Effect.orElseSucceed(() => undefined),
-    );
+  const infoVia =
+    (lookups: Pick<SlackDirectory["Service"], "conversation">) => (channelId: SlackChannelId) =>
+      lookups.conversation(channelId).pipe(
+        Effect.map((info): SlackConversationInfo | undefined => info),
+        Effect.orElseSucceed(() => undefined),
+      );
+  const conversationInfo = infoVia(directory);
+  // Everything on the read-through path asks Slack alone: the store may hold another account's copy.
+  const live = directory.unstored;
+  const liveInfo = infoVia(live);
 
   const identityChanged = Effect.fail(
     new SlackError({ reason: "unavailable", message: "Slack account changed during list request" }),
@@ -756,12 +778,12 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const historyAuthor = (message: HistoryMessage): Effect.Effect<SlackPerson | null> => {
+  const liveAuthor = (message: HistoryMessage): Effect.Effect<SlackPerson | null> => {
     const id = Option.getOrUndefined(decodeUserId(message.user));
     const name = message.author_name?.trim();
     const isBot = message.bot_id !== undefined || id === SLACKBOT_ID;
     if (name) return Effect.succeed({ ...(id === undefined ? {} : { id }), name, isBot });
-    if (id !== undefined) return directory.person(id);
+    if (id !== undefined) return live.person(id);
     return Effect.succeed(isBot ? { name: null, isBot } : null);
   };
 
@@ -849,7 +871,7 @@ export const make = Effect.gen(function* () {
       (entry) =>
         entry.channelId.startsWith("C")
           ? Effect.succeed(true)
-          : conversationInfo(entry.channelId).pipe(
+          : liveInfo(entry.channelId).pipe(
               Effect.map((info) => info?.summary.kind === "private-channel"),
             ),
       { concurrency: INFO_CONCURRENCY },
@@ -865,7 +887,7 @@ export const make = Effect.gen(function* () {
     entry: ThroughEntry,
     team: SlackTeamId | undefined,
   ) {
-    const info = yield* conversationInfo(entry.channelId);
+    const info = yield* liveInfo(entry.channelId);
     const infoDegraded = info === undefined || info.degraded;
     if (tab !== "threads") {
       const ref = { channelId: entry.channelId };
@@ -876,7 +898,7 @@ export const make = Effect.gen(function* () {
         author: searchAuthor(entry.hit),
         seenTs: yield* localState.seenTs(slackConversationKey(ref)),
         withUnreadCount: tab === "dms",
-        userNames: yield* mentionNames(directory, searchMessageText(entry.hit)),
+        userNames: yield* mentionNames(live, searchMessageText(entry.hit)),
       });
       return { row: { ...row, ref }, degraded: infoDegraded };
     }
@@ -897,9 +919,9 @@ export const make = Effect.gen(function* () {
         latestTs: optionalTs(parent?.latest_reply),
         unreadCountDisplay: undefined,
       } satisfies SlackConversationInfo,
-      author: lastReply === undefined ? searchAuthor(entry.hit) : yield* historyAuthor(lastReply),
+      author: lastReply === undefined ? searchAuthor(entry.hit) : yield* liveAuthor(lastReply),
       userNames: yield* mentionNames(
-        directory,
+        live,
         lastReply === undefined ? searchMessageText(entry.hit) : historyMessageText(lastReply),
       ),
       seenTs: yield* localState.seenTs(
@@ -978,6 +1000,7 @@ export const make = Effect.gen(function* () {
       ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
     });
     const team = yield* teamId;
+    const lookups = (yield* trustsLocalCopy()) ? directory : live;
     const hits = yield* Effect.forEach(
       searchHits(response),
       (entry) =>
@@ -985,7 +1008,7 @@ export const make = Effect.gen(function* () {
           const row = rowFromSearchMessage({
             message: entry.hit,
             teamId: team,
-            info: yield* conversationInfo(entry.channelId),
+            info: yield* infoVia(lookups)(entry.channelId),
             author: searchAuthor(entry.hit),
             seenTs: yield* localState.seenTs(
               slackConversationKey({
@@ -993,7 +1016,7 @@ export const make = Effect.gen(function* () {
                 ...(entry.threadTs === undefined ? {} : { threadTs: entry.threadTs }),
               }),
             ),
-            userNames: yield* mentionNames(directory, searchMessageText(entry.hit)),
+            userNames: yield* mentionNames(lookups, searchMessageText(entry.hit)),
           });
           return options?.fullText ? { row, text: entry.hit.content ?? "" } : { row };
         }),
@@ -1239,6 +1262,7 @@ export const make = Effect.gen(function* () {
     ref: ConversationRef,
     beforeTs: string | undefined,
     limit: number,
+    skipTs: string | undefined,
   ) {
     const window: Array<{ readonly ts: SlackTs; readonly message: HistoryMessage }> = [];
     let hasMore = false;
@@ -1252,7 +1276,7 @@ export const make = Effect.gen(function* () {
       let reached = false;
       for (const message of response.messages ?? []) {
         const ts = optionalTs(message.ts);
-        if (ts === undefined) continue;
+        if (ts === undefined || ts === skipTs) continue;
         if (beforeTs !== undefined && compareSlackTs(ts, SlackTs.make(beforeTs)) >= 0) {
           reached = true;
         } else {
@@ -1264,10 +1288,12 @@ export const make = Effect.gen(function* () {
         window.splice(0, window.length - limit);
         hasMore = true;
       }
-      cursor = response.has_more ? response.response_metadata?.next_cursor || undefined : undefined;
-      if (reached || cursor === undefined) {
+      if (reached || response.has_more !== true) {
         return { messages: window.map(({ message }) => message), hasMore };
       }
+      // Slack said more is coming without saying where; a partial range would skip replies.
+      cursor = response.response_metadata?.next_cursor || undefined;
+      if (cursor === undefined) break;
     }
     return yield* new SlackError({
       reason: "failed",
@@ -1279,20 +1305,38 @@ export const make = Effect.gen(function* () {
     ref: ConversationRef,
     beforeTs: string | undefined,
     limit: number,
+    skipTs?: string,
   ): Effect.fn.Return<
     { readonly messages: ReadonlyArray<HistoryMessage>; readonly hasMore: boolean },
     SlackError
   > {
-    if (ref.threadTs !== undefined) return yield* fetchOlderThread(ref, beforeTs, limit);
+    if (ref.threadTs !== undefined) return yield* fetchOlderThread(ref, beforeTs, limit, skipTs);
     const response = yield* fetchHistory(ref, { limit, latest: beforeTs });
-    const messages = (response.messages ?? []).filter((message) => {
-      const ts = optionalTs(message.ts);
-      return (
-        ts !== undefined &&
-        (beforeTs === undefined || compareSlackTs(ts, SlackTs.make(beforeTs)) < 0)
-      );
-    });
+    // Channel history arrives newest first; callers get the page oldest first like a thread's.
+    const messages = (response.messages ?? [])
+      .flatMap((message) => {
+        const ts = optionalTs(message.ts);
+        return ts !== undefined &&
+          (beforeTs === undefined || compareSlackTs(ts, SlackTs.make(beforeTs)) < 0)
+          ? [{ ts, message }]
+          : [];
+      })
+      .sort((a, b) => compareSlackTs(a.ts, b.ts))
+      .map(({ message }) => message);
     return { messages, hasMore: response.has_more === true };
+  });
+
+  // A thread's parent can outlive the prune below the floor. The opening page shows it, so Slack's
+  // earlier pages must not return it again.
+  const keptParent = Effect.fnUntraced(function* (ref: ConversationRef, floor: string | null) {
+    if (ref.threadTs === undefined || floor === null) return undefined;
+    const [parent] = yield* local(
+      store.messages({ ...storeRefOf(ref), beforeTs: tsAfter(ref.threadTs), limit: 1 }),
+    );
+    return parent?.ts === ref.threadTs &&
+      compareSlackTs(SlackTs.make(parent.ts), SlackTs.make(floor)) < 0
+      ? parent
+      : undefined;
   });
 
   const olderPage = Effect.fnUntraced(function* (
@@ -1301,7 +1345,7 @@ export const make = Effect.gen(function* () {
     limit: number,
     now: number,
   ) {
-    const sync = yield* local(store.historySync(storeRefOf(ref)));
+    const sync = contiguousSync(ref, yield* local(store.historySync(storeRefOf(ref))));
     // Stored rows below the sync's oldest mark may have gaps above them, so only the range at or
     // above it is served without asking Slack.
     const floor = Option.isSome(sync) ? sync.value.oldestTs : undefined;
@@ -1318,7 +1362,8 @@ export const make = Effect.gen(function* () {
       return { messages: stored, nextCursor: undefined };
     }
     const from = oldestStored ?? beforeTs;
-    const older = yield* fetchOlder(ref, from, limit - stored.length);
+    const parent = yield* keptParent(ref, floor ?? null);
+    const older = yield* fetchOlder(ref, from, limit - stored.length, parent?.ts);
     const fetched = decodeMessages(ref.channelId, older.messages, now);
     yield* local(store.upsertMessages(fetched.filter(isWithin(historyCutoffTs(now)))));
     const messages = [...fetched, ...stored];
@@ -1361,26 +1406,31 @@ export const make = Effect.gen(function* () {
       }
       return yield* olderPage(ref, beforeTs, limit, now);
     }
-    const sync = yield* local(store.historySync(storeRefOf(ref)));
+    const sync = contiguousSync(ref, yield* local(store.historySync(storeRefOf(ref))));
     if (Option.isNone(sync)) return yield* firstPage(ref, limit, now);
 
-    const messages = yield* local(store.messages({ ...storeRefOf(ref), limit }));
+    const stored = yield* local(store.messages({ ...storeRefOf(ref), limit }));
     if (now - sync.value.syncedAt >= READER_FRESH_MS) {
       yield* startConversationSync(ref, syncNewer(ref, sync.value.newestSyncedTs));
     }
-    if (messages.length === 0) {
+    if (stored.length === 0) {
       return reachedStart(sync.value)
-        ? { messages, nextCursor: undefined }
+        ? { messages: stored, nextCursor: undefined }
         : yield* olderPage(ref, undefined, limit, now);
     }
     // A kept thread parent can sit below the floor; paging from it would skip the replies between.
     const floor = sync.value.oldestTs;
-    const inRange = floor === null ? messages : messages.filter(isWithin(floor));
+    const inRange = floor === null ? stored : stored.filter(isWithin(floor));
     const cursorTs = inRange[0]?.ts ?? floor;
+    const parent = yield* keptParent(ref, floor);
+    const messages =
+      parent === undefined || stored.some((message) => message.ts === parent.ts)
+        ? stored
+        : [parent, ...stored];
     return {
       messages,
       nextCursor:
-        cursorTs !== null && (messages.length === limit || !reachedStart(sync.value))
+        cursorTs !== null && (stored.length === limit || !reachedStart(sync.value))
           ? localCursor(cursorTs)
           : undefined,
     };
@@ -1417,7 +1467,7 @@ export const make = Effect.gen(function* () {
   // cursor from an earlier page still resolves, against Slack's history instead of the copy.
   const readThrough = Effect.fnUntraced(function* (input: SlackReadInput) {
     const { channelId, threadTs, after, cursor } = input;
-    const info = yield* directory.conversation(channelId);
+    const info = yield* live.conversation(channelId);
     if (!info.readable) {
       return yield* new SlackError({
         reason: "not-found",
@@ -1462,9 +1512,7 @@ export const make = Effect.gen(function* () {
     const messages = yield* Effect.forEach(
       ordered,
       ({ message }) =>
-        historyAuthor(message).pipe(
-          Effect.map((author) => messageFromHistory({ message, author })),
-        ),
+        liveAuthor(message).pipe(Effect.map((author) => messageFromHistory({ message, author }))),
       { concurrency: INFO_CONCURRENCY },
     );
     const parent = page.messages.find((message) => message.ts === threadTs);
@@ -1539,7 +1587,6 @@ export const make = Effect.gen(function* () {
   });
 
   const setIdentity = Effect.fn("SlackReads.setIdentity")(function* (next: Identity | undefined) {
-    if (next !== undefined) yield* Deferred.succeed(claimed, undefined);
     yield* Ref.update(state, ({ confirmed, tabs, epoch }) => {
       const changed =
         next !== undefined && confirmed !== undefined && !sameAccount(confirmed, next);
