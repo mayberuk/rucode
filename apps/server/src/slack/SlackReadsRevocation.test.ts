@@ -3,6 +3,7 @@ import { SlackChannelId, SlackError, SlackUserId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -32,8 +33,14 @@ type Handlers = {
 const database = SlackStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const channelId = SlackChannelId.make("CDEPLOYS");
 const cachedMessage = { ts: "3400000.000000", text: "Deploy finished" };
+const channelInfo = { channel: { id: channelId, name: "deploys" } };
+const historyPage = { messages: [cachedMessage, { ts: "500000.000000", text: "Old deploy" }] };
 const channelNotFound = new SlackError({ reason: "not-found", message: "channel_not_found" });
 const rateLimited = new SlackError({ reason: "rate-limited", message: "ratelimited" });
+const ownerChanges = [
+  { change: "the store owner changes first", updateReadsIdentity: false },
+  { change: "the store owner and read identity both change", updateReadsIdentity: true },
+];
 
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect).pipe(Effect.orDie);
 
@@ -45,11 +52,14 @@ const setup = Effect.gen(function* () {
     Effect.Effect<SlackToolResponse<"slack_get_channel_history">, SlackError>
   >(
     // History before the retention window leaves a cursor for paging outside the local copy.
-    Effect.succeed({ messages: [cachedMessage, { ts: "500000.000000", text: "Old deploy" }] }),
+    Effect.succeed(historyPage),
   );
+  const info = yield* Ref.make<
+    Effect.Effect<SlackToolResponse<"slack_get_channel_info">, SlackError>
+  >(Effect.succeed(channelInfo));
   const historyCalls: Array<SlackToolArgs["slack_get_channel_history"]> = [];
   const handlers: Handlers = {
-    slack_get_channel_info: () => Effect.succeed({ channel: { id: channelId, name: "deploys" } }),
+    slack_get_channel_info: () => Ref.get(info).pipe(Effect.flatten),
     slack_get_channel_history: (args) => {
       historyCalls.push(args);
       return Ref.get(history).pipe(Effect.flatten);
@@ -82,9 +92,8 @@ const setup = Effect.gen(function* () {
 
   const readLatest = reads.readConversation({ channelId });
   const storedMessages = store.messages({ channelId, threadTs: null, limit: 10 });
-  const readable = store
-    .conversations([channelId])
-    .pipe(Effect.map((conversations) => conversations.get(channelId)?.readable));
+  const conversations = store.conversations([channelId]);
+  const readable = conversations.pipe(Effect.map((rows) => rows.get(channelId)?.readable));
 
   yield* readLatest;
   const cached = yield* readLatest;
@@ -93,12 +102,34 @@ const setup = Effect.gen(function* () {
   expect(historyCalls).toHaveLength(1);
   expect(yield* readable).toBe(true);
 
+  const channels = [...(yield* conversations).values()];
+  const messages = yield* storedMessages;
+  const switchOwner = Effect.fnUntraced(function* (updateReadsIdentity: boolean) {
+    const other = { userId: SlackUserId.make("UOTHER"), teamId: undefined };
+    yield* store.claimOwner(other);
+    if (updateReadsIdentity) yield* reads.setIdentity(other);
+    yield* store.upsertConversations(channels.map((channel) => ({ ...channel, name: "releases" })));
+    yield* store.upsertMessages(
+      messages.map((message) => ({ ...message, text: "Release finished" })),
+    );
+  });
+
   const readOlder = reads.readConversation({ channelId, cursor: cached.nextCursor });
-  return { history, historyCalls, readLatest, readOlder, storedMessages, readable };
+  return {
+    history,
+    historyCalls,
+    info,
+    readLatest,
+    readOlder,
+    storedMessages,
+    conversations,
+    readable,
+    switchOwner,
+  };
 });
 
 describe("SlackReads.readConversation access revocation", () => {
-  it.effect("forgets stored history when a foreground history request is refused", () =>
+  it.effect("forgets refused history and reloads it after access returns", () =>
     Effect.gen(function* () {
       const { history, historyCalls, readLatest, readOlder, storedMessages, readable } =
         yield* setup;
@@ -114,7 +145,79 @@ describe("SlackReads.readConversation access revocation", () => {
       expect(historyCalls).toHaveLength(2);
       expect(yield* readable).toBe(false);
       expect(yield* storedMessages).toStrictEqual([]);
+
+      yield* Ref.set(history, Effect.succeed({ messages: [cachedMessage] }));
+      yield* TestClock.adjust("59 seconds");
+      expect(yield* failure(readLatest)).toMatchObject({ reason: "not-found" });
+      expect(historyCalls).toHaveLength(2);
+
+      yield* TestClock.adjust("2 seconds");
+      expect((yield* readLatest).messages).toMatchObject([cachedMessage]);
+      expect(historyCalls).toHaveLength(3);
+      expect(yield* readable).toBe(true);
+      expect(yield* storedMessages).toMatchObject([cachedMessage]);
     }).pipe(Effect.provide(database)),
+  );
+
+  it.effect.each(ownerChanges)(
+    "preserves the new owner's history when $change during a history request",
+    ({ updateReadsIdentity }) =>
+      Effect.gen(function* () {
+        const { history, readOlder, storedMessages, readable, switchOwner } = yield* setup;
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        yield* Ref.set(
+          history,
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(Effect.fail(channelNotFound)),
+          ),
+        );
+
+        const pending = yield* failure(readOlder).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* switchOwner(updateReadsIdentity);
+        const stored = yield* storedMessages;
+        expect(stored).toMatchObject([{ ts: cachedMessage.ts, text: "Release finished" }]);
+
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(pending)).toMatchObject({ reason: "not-found" });
+        expect(yield* readable).toBe(true);
+        expect(yield* storedMessages).toStrictEqual(stored);
+      }).pipe(Effect.provide(database)),
+  );
+
+  it.effect.each(ownerChanges)(
+    "preserves the new owner's conversation when $change during an access re-check",
+    ({ updateReadsIdentity }) =>
+      Effect.gen(function* () {
+        const { history, info, readOlder, readLatest, conversations, switchOwner } = yield* setup;
+        yield* Ref.set(history, Effect.fail(channelNotFound));
+        expect(yield* failure(readOlder)).toMatchObject({ reason: "not-found" });
+        yield* Ref.set(history, Effect.succeed(historyPage));
+        yield* TestClock.adjust("10 minutes");
+
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        yield* Ref.set(
+          info,
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(channelInfo),
+          ),
+        );
+
+        const pending = yield* Effect.result(readLatest).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* switchOwner(updateReadsIdentity);
+        const stored = yield* conversations;
+        expect(stored.get(channelId)).toMatchObject({ name: "releases", readable: true });
+
+        yield* Deferred.succeed(release, undefined);
+        const result = yield* Fiber.join(pending);
+        expect(yield* conversations).toStrictEqual(stored);
+        expect(result).toMatchObject({ _tag: "Failure", failure: { reason: "unavailable" } });
+      }).pipe(Effect.provide(database)),
   );
 
   it.effect("forgets stored history when a background sync is refused", () =>
