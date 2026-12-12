@@ -44,9 +44,16 @@ const outboxes = Atom.family((_key: string) =>
   Atom.make<Items>([]).pipe(Atom.keepAlive, Atom.withLabel("environment-data:slack:outbox")),
 );
 
-/** This client's unsent and just-sent messages; they outlive the reader but not a reload. */
-export function slackOutbox(environmentId: EnvironmentId, conversation: SlackConversationRef) {
-  return outboxes(`${environmentId}|${slackConversationKey(conversation)}`);
+/**
+ * This client's unsent and just-sent messages; they outlive the reader but not a reload.
+ * Keyed by the Slack user so a message that failed for one account is never retried as another.
+ */
+export function slackOutbox(
+  environmentId: EnvironmentId,
+  viewerId: SlackUserId | undefined,
+  conversation: SlackConversationRef,
+) {
+  return outboxes(`${environmentId}|${viewerId ?? ""}|${slackConversationKey(conversation)}`);
 }
 
 export function slackOutboxSend(

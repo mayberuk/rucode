@@ -1,5 +1,7 @@
 import {
   EnvironmentAuthorizationError,
+  EnvironmentId,
+  SlackChannelId,
   SlackError,
   SlackSendUnconfirmed,
   SlackTs,
@@ -14,6 +16,7 @@ import {
   reconcileSlackOutbox,
   slackOutboxDiscard,
   slackOutboxFail,
+  slackOutbox,
   slackOutboxNextExpiry,
   slackOutboxRetry,
   slackOutboxSend,
@@ -46,6 +49,26 @@ const item = (overrides: Partial<SlackOutboxItem> = {}): SlackOutboxItem => ({
   state: "sending",
   reason: null,
   ...overrides,
+});
+
+describe("slackOutbox", () => {
+  const environmentId = EnvironmentId.make("primary");
+  const conversation = { channelId: SlackChannelId.make("C0000000001") };
+
+  it("gives one signed-in user the same outbox for a conversation", () => {
+    expect(slackOutbox(environmentId, viewerId, conversation)).toBe(
+      slackOutbox(environmentId, viewerId, conversation),
+    );
+  });
+
+  it("keeps a failed message of one Slack account out of another account's outbox", () => {
+    expect(slackOutbox(environmentId, viewerId, conversation)).not.toBe(
+      slackOutbox(environmentId, otherId, conversation),
+    );
+    expect(slackOutbox(environmentId, undefined, conversation)).not.toBe(
+      slackOutbox(environmentId, viewerId, conversation),
+    );
+  });
 });
 
 describe("slackOutboxSend", () => {

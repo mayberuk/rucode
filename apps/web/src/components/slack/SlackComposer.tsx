@@ -50,7 +50,7 @@ export function useSlackOutbox({
   readonly viewerId: SlackUserId | undefined;
 }) {
   const registry = useContext(RegistryContext);
-  const atom = slackOutbox(environmentId, conversation);
+  const atom = slackOutbox(environmentId, viewerId, conversation);
   const stored = useAtomValue(atom);
   const canSend = useAtomValue(sendSlackMessage.permissionAtom(environmentId));
   const post = useAtomCommand(sendSlackMessage, { reportFailure: false });
