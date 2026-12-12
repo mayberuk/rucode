@@ -14,6 +14,7 @@ import {
   type PullRequestDetail,
   type PullRequestRef,
   type PullRequestReviewGuideResult,
+  type RepositoryIdentity,
   type ThreadPullRequestLink,
   type RuntimeMode,
   SourceControlProviderKind,
@@ -38,6 +39,7 @@ import {
   v2PullRequestThread,
 } from "../../../orchestration-v2/testkit/pullRequestFixtures.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
@@ -161,6 +163,7 @@ interface HarnessOptions {
   >;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
+  readonly resolveIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
 
@@ -190,6 +193,10 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeed(Option.fromNullishOr(project)),
       listShells: () => Effect.succeed(options.projects ?? (project ? [project] : [])),
+    }),
+    Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+      resolve:
+        options.resolveIdentity ?? (() => Effect.succeed(project?.repositoryIdentity ?? null)),
     }),
     Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({
       get: () => Effect.succeed(NO_GUIDE),
@@ -1755,4 +1762,176 @@ describe("source control tools", () => {
       expect(unknown.message).toContain("No reviewer named nobody");
     }),
   );
+
+  describe("pull_request_create on another repository", () => {
+    const args = { title: "Add tools", body: "Adds tools." };
+    const cwd = "/workspace/worktree";
+    const thread = { ...makeThread([]), worktreePath: cwd };
+    const upstream = {
+      canonicalKey: "github.com/acme/app",
+      locator: {
+        source: "git-remote",
+        remoteName: "upstream",
+        remoteUrl: "git@github.com:Acme/App.git",
+      },
+      owner: "Acme",
+      name: "App",
+    } satisfies RepositoryIdentity;
+    const fork = { ...upstream, origin: { canonicalKey: "github.com/forks/app" } };
+    const sameOwner = { ...upstream, origin: { canonicalKey: "GITHUB.COM/ACME/app-fork" } };
+    const resolveIdentity =
+      (identity: RepositoryIdentity | null): NonNullable<HarnessOptions["resolveIdentity"]> =>
+      (path, options) =>
+        Effect.sync(() => {
+          expect([path, options]).toEqual([cwd, { refresh: true }]);
+          return identity;
+        });
+    const expectRefusal = (error: unknown, own: string) => {
+      expect(error).toMatchObject({
+        _tag: "PullRequestForgeError",
+        detail: `This PR would open on Acme/App. This thread's own repository is ${own}. Pass confirmRepository: "Acme/App" only if the user asked for a PR on that repository.`,
+      });
+    };
+
+    it.effect.each([
+      ["an upstream without confirmation", fork, {}],
+      ["an upstream with null confirmation", fork, { confirmRepository: null }],
+      ["the origin named in place of the target", fork, { confirmRepository: "forks/app" }],
+      ["a third repository", fork, { confirmRepository: "acme/other" }],
+      ["a confirmation with a matching prefix", fork, { confirmRepository: "acme/app-extra" }],
+      ["a host-qualified confirmation", fork, { confirmRepository: "github.com/acme/app" }],
+      ["a non-draft with the same host and owner", sameOwner, { draft: false }],
+      ["a draft with the same host only", fork, { draft: true }],
+      [
+        "a draft with the same owner only",
+        { ...upstream, origin: { canonicalKey: "git.example.org/acme/app" } },
+        { draft: true },
+      ],
+      [
+        "a same-owner draft with the wrong confirmation",
+        sameOwner,
+        { draft: true, confirmRepository: "acme/other" },
+      ],
+    ] as const)("refuses %s before pushing", ([, identity, input]) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread,
+          resolveIdentity: resolveIdentity(identity),
+          git: { createPullRequest: () => Effect.die("must not push") },
+        });
+        const error = yield* harness
+          .call("pull_request_create", { ...args, ...input })
+          .pipe(Effect.flip);
+        expectRefusal(error, identity.origin.canonicalKey);
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
+    );
+
+    it.effect.each([
+      ["the exact confirmation in different case", fork, { confirmRepository: "aCME/aPP" }],
+      ["a padded confirmation", fork, { confirmRepository: "  acme/app  " }],
+      ["a draft with the same host and owner", sameOwner, { draft: true }],
+      [
+        "the same canonical key in different case",
+        { ...upstream, origin: { canonicalKey: "GITHUB.COM/ACME/APP" } },
+        {},
+      ],
+      ["an identity without a separate origin", upstream, {}],
+      ["a checkout without an identity", null, {}],
+    ] as const)("creates for %s", ([, identity, input]) =>
+      Effect.gen(function* () {
+        const url = "https://github.com/acme/app/pull/43";
+        const pushes = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          thread,
+          project: makeProject(fork),
+          resolveIdentity: resolveIdentity(identity),
+          git: {
+            createPullRequest: (request) =>
+              Effect.sync(() => {
+                expect(request).toEqual({
+                  cwd,
+                  projectId: PROJECT_ID,
+                  ...args,
+                  draft: "draft" in input ? input.draft : undefined,
+                });
+                return {
+                  status: "created" as const,
+                  url,
+                  number: 43,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title: "Add tools",
+                };
+              }).pipe(Effect.tap(() => Ref.update(pushes, (count) => count + 1))),
+          },
+        });
+        expect(yield* harness.call("pull_request_create", { ...args, ...input })).toEqual({
+          host: "github.com",
+          repository: "acme/app",
+          number: 43,
+          url,
+          headBranch: "tools",
+          created: true,
+        });
+        if ("confirmRepository" in input) {
+          const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
+          expectRefusal(error, "github.com/forks/app");
+        }
+        expect(yield* Ref.get(pushes)).toBe(1);
+      }),
+    );
+
+    it.effect.each([
+      ["empty", ""],
+      ["whitespace-only", " \t "],
+      ["numeric", 42],
+    ] as const)("rejects %s confirmation at the tool boundary", ([, confirmRepository]) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread,
+          resolveIdentity: () => Effect.die("must not resolve invalid arguments"),
+          git: { createPullRequest: () => Effect.die("must not push") },
+        });
+        const error = yield* harness
+          .call("pull_request_create", { ...args, confirmRepository })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({
+          reason: { _tag: "ToolParameterValidationError", toolName: "pull_request_create" },
+        });
+        expect(error.message).toContain('["confirmRepository"]');
+      }),
+    );
+
+    it.effect.each([
+      ["reading an existing push-hooks reply", { "push-hooks": { action: "decline" } }],
+      ["asking for push-hooks approval", undefined],
+    ] as const)("refuses before %s", ([, inputResponses]) =>
+      Effect.gen(function* () {
+        const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
+        const harness = yield* makeHarness({
+          thread: { ...thread, runtimeMode: "auto-accept-edits" },
+          resolveIdentity: resolveIdentity(fork),
+          git: { createPullRequest: () => Effect.die("must not push") },
+        });
+        const error = yield* harness.call("pull_request_create", args).pipe(
+          Effect.provideService(McpClientInput.McpClientInput, { request }),
+          Effect.provideService(
+            McpSchema.McpRequestContext,
+            McpSchema.McpRequestContext.of({
+              clientId: 1,
+              protocolVersion: "2026-07-28",
+              clientCapabilities: new McpSchema.ClientCapabilities({ elicitation: {} }),
+              requestState: "prior-push-hooks-request",
+              ...(inputResponses === undefined ? {} : { inputResponses }),
+            }),
+          ),
+          Effect.flip,
+        );
+        expectRefusal(error, "github.com/forks/app");
+        expect(yield* Ref.get(request)).toBeUndefined();
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
+    );
+  });
 });
