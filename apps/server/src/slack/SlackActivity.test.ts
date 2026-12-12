@@ -179,9 +179,16 @@ const start = Effect.fnUntraced(function* (options: {
     Effect.provideService(SlackStore.SlackStore, localCopy),
   );
 
-  const subscribe = Effect.fnUntraced(function* () {
+  const subscribe = Effect.fnUntraced(function* (
+    input: { conversationEvents?: boolean } = {
+      conversationEvents: true,
+    },
+  ) {
     const queue = yield* Queue.unbounded<SlackStreamEvent, Cause.Done>();
-    yield* activity.events.pipe(Stream.runIntoQueue(queue), Effect.forkScoped);
+    yield* SlackActivity.eventsForClient(activity.events, input.conversationEvents).pipe(
+      Stream.runIntoQueue(queue),
+      Effect.forkScoped,
+    );
     const received: Array<SlackStreamEvent> = [];
     let state: SlackActivityState | undefined;
     const next = Effect.gen(function* () {
@@ -2200,6 +2207,8 @@ describe("SlackActivity local copy", () => {
             ),
         },
       });
+      const legacySubscription = yield* slack.subscribe({});
+      yield* legacySubscription.until((current) => current.status._tag === "connected");
       yield* slack.play(connection, [
         trigger("Ev1", { channel: DM_ADA, ts: TS_B, reasons: ["dm"] }),
       ]);
@@ -2216,6 +2225,10 @@ describe("SlackActivity local copy", () => {
         { ref: { channelId: DM_ADA, threadTs: TS_B }, latestTs: TS_B },
       ]);
       expect(listInvalidations(subscription.received)).toEqual([["dms"]]);
+      yield* legacySubscription.quiet;
+      expect(legacySubscription.received).toEqual(
+        subscription.received.filter((event) => event._tag !== "conversation-changed"),
+      );
       expect(
         yield* slack.localCopy.messages({ channelId: DM_ADA, threadTs: null, limit: 10 }),
       ).toEqual([

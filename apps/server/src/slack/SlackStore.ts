@@ -103,6 +103,7 @@ export interface SlackStoreShape {
     Option.Option<{ readonly userId: string; readonly teamId: string | undefined }>,
     SlackStoreError
   >;
+  /** An unreadable conversation loses its stored messages and sync state, including threads. */
   readonly upsertConversations: (
     conversations: ReadonlyArray<SlackStoredConversation>,
   ) => Effect.Effect<void, SlackStoreError>;
@@ -458,18 +459,24 @@ const make = Effect.gen(function* () {
       limit,
     });
 
+  // A fetch already in flight can finish after another one revokes access.
+  const canStoreHistory = (channelId: string) => sql`NOT EXISTS (
+    SELECT 1 FROM slack_conversations WHERE channel_id = ${channelId} AND readable = 0
+  )`;
+
   const writeMessage = (message: SlackStoredMessage) => sql`
     INSERT INTO slack_messages (
       channel_id, ts, ts_key, thread_ts, user_id, author_name, text, subtype, files_json,
       reactions_json, reply_count, reply_user_ids_json, latest_reply_ts, edited_ts, permalink,
       fetched_at
-    ) VALUES (
+    )
+    SELECT
       ${message.channelId}, ${message.ts}, ${tsKey(message.ts)}, ${message.threadTs},
       ${message.userId}, ${message.authorName}, ${message.text}, ${message.subtype},
       ${JSON.stringify(message.files)}, ${JSON.stringify(message.reactions)},
       ${message.replyCount}, ${JSON.stringify(message.replyUserIds)}, ${message.latestReplyTs},
       ${message.editedTs}, ${message.permalink}, ${message.fetchedAt}
-    )
+    WHERE ${canStoreHistory(message.channelId)}
     ON CONFLICT (channel_id, ts) DO UPDATE SET
       thread_ts = excluded.thread_ts, user_id = excluded.user_id,
       author_name = excluded.author_name, text = excluded.text, subtype = excluded.subtype,
@@ -477,6 +484,7 @@ const make = Effect.gen(function* () {
       reply_count = excluded.reply_count, reply_user_ids_json = excluded.reply_user_ids_json,
       latest_reply_ts = excluded.latest_reply_ts, edited_ts = excluded.edited_ts,
       permalink = excluded.permalink, fetched_at = excluded.fetched_at
+    RETURNING ts
   `;
 
   const writeListEntry = (entry: SlackStoredListEntry) => sql`
@@ -561,27 +569,31 @@ const make = Effect.gen(function* () {
       function* (conversations) {
         if (conversations.length === 0) return;
         yield* sql.withTransaction(
-          Effect.forEach(
-            conversations,
-            (conversation) => sql`
-              INSERT INTO slack_conversations (
-                channel_id, kind, name, topic, team_id, dm_user_id, last_read_ts, unread_count,
-                latest_ts, readable, updated_at
-              ) VALUES (
-                ${conversation.id}, ${conversation.kind}, ${conversation.name}, ${conversation.topic},
-                ${conversation.teamId}, ${conversation.dmUserId}, ${conversation.lastReadTs},
-                ${conversation.unreadCount}, ${conversation.latestTs},
-                ${conversation.readable ? 1 : 0}, ${conversation.updatedAt}
-              )
-              ON CONFLICT (channel_id) DO UPDATE SET
-                kind = excluded.kind, name = excluded.name, topic = excluded.topic,
-                team_id = excluded.team_id, dm_user_id = excluded.dm_user_id,
-                last_read_ts = excluded.last_read_ts, unread_count = excluded.unread_count,
-                latest_ts = excluded.latest_ts, readable = excluded.readable,
-                updated_at = excluded.updated_at
-            `,
-            { discard: true },
-          ),
+          Effect.gen(function* () {
+            for (const conversation of conversations) {
+              yield* sql`
+                INSERT INTO slack_conversations (
+                  channel_id, kind, name, topic, team_id, dm_user_id, last_read_ts, unread_count,
+                  latest_ts, readable, updated_at
+                ) VALUES (
+                  ${conversation.id}, ${conversation.kind}, ${conversation.name}, ${conversation.topic},
+                  ${conversation.teamId}, ${conversation.dmUserId}, ${conversation.lastReadTs},
+                  ${conversation.unreadCount}, ${conversation.latestTs},
+                  ${conversation.readable ? 1 : 0}, ${conversation.updatedAt}
+                )
+                ON CONFLICT (channel_id) DO UPDATE SET
+                  kind = excluded.kind, name = excluded.name, topic = excluded.topic,
+                  team_id = excluded.team_id, dm_user_id = excluded.dm_user_id,
+                  last_read_ts = excluded.last_read_ts, unread_count = excluded.unread_count,
+                  latest_ts = excluded.latest_ts, readable = excluded.readable,
+                  updated_at = excluded.updated_at
+              `;
+              if (!conversation.readable) {
+                yield* sql`DELETE FROM slack_messages WHERE channel_id = ${conversation.id}`;
+                yield* sql`DELETE FROM slack_history_sync WHERE channel_id = ${conversation.id}`;
+              }
+            }
+          }),
         );
       },
       Effect.mapError(sqlOrDecodeError("upsertSlackConversations")),
@@ -602,8 +614,8 @@ const make = Effect.gen(function* () {
           Effect.forEach(messages, (message) =>
             Effect.gen(function* () {
               const unchanged = yield* hasSameStoredContent(message);
-              yield* writeMessage(message);
-              return unchanged ? Option.none() : Option.some(message);
+              const written = yield* writeMessage(message);
+              return unchanged || written.length === 0 ? Option.none() : Option.some(message);
             }),
           ),
         );
@@ -680,10 +692,10 @@ const make = Effect.gen(function* () {
           INSERT INTO slack_history_sync (
             channel_id, thread_ts, synced_at, oldest_ts, complete, newest_synced_ts
           )
-          VALUES (
+          SELECT
             ${ref.channelId}, ${ref.threadTs ?? ""}, ${sync.syncedAt}, ${sync.oldestTs},
             ${sync.complete ? 1 : 0}, ${sync.newestSyncedTs}
-          )
+          WHERE ${canStoreHistory(ref.channelId)}
           ON CONFLICT (channel_id, thread_ts) DO UPDATE SET
             synced_at = excluded.synced_at, oldest_ts = excluded.oldest_ts,
             complete = excluded.complete, newest_synced_ts = excluded.newest_synced_ts

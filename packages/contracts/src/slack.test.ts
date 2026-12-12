@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 import {
   applySlackStreamEvent,
   compareSlackTs,
@@ -31,6 +32,17 @@ const decodeTs = Schema.decodeSync(SlackTs);
 const decodeMessage = Schema.decodeUnknownSync(SlackMessage);
 const decodeSendResult = Schema.decodeUnknownSync(SlackSendMessageResult);
 const decodeReaction = Schema.decodeUnknownSync(SlackReaction);
+
+it("accepts Slack subscription payloads with or without a boolean opt-in", () => {
+  const rpc = WsRpcGroup.requests.get(WS_METHODS.slackSubscribe);
+  if (rpc === undefined) throw new Error("slack.subscribe is not registered");
+  const decodePayload = Schema.decodeUnknownSync(rpc.payloadSchema);
+
+  expect(decodePayload({})).toStrictEqual({});
+  expect(decodePayload({ conversationEvents: true })).toStrictEqual({ conversationEvents: true });
+  expect(decodePayload({ conversationEvents: false })).toStrictEqual({ conversationEvents: false });
+  expect(() => decodePayload({ conversationEvents: "true" })).toThrow(/conversationEvents/);
+});
 
 describe("Slack timestamp helpers", () => {
   it("compares seconds before microseconds, even across digit widths", () => {

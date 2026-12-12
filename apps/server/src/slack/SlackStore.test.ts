@@ -548,7 +548,7 @@ test("stores people with their flags, publishes a change and answers only the id
     });
   }));
 
-test("stores conversations with their nulls and flags", () =>
+test("stores conversation metadata and clears history when a conversation becomes unreadable", () =>
   Effect.gen(function* () {
     const store = yield* SlackStore;
     const channel: SlackStoredConversation = {
@@ -589,6 +589,37 @@ test("stores conversations with their nulls and flags", () =>
     yield* store.upsertConversations([{ ...channel, unreadCount: 0 }]);
     assert.strictEqual((yield* store.conversations(["C1"])).get("C1")?.unreadCount, 0);
     assert.deepEqual(yield* store.conversations([]), new Map());
+
+    const top = { channelId: channel.id, threadTs: null };
+    const parentTs = "1700000001.000001";
+    const replyTs = "1700000002.000001";
+    const thread = { channelId: channel.id, threadTs: parentTs };
+    const other = { channelId: "C2", threadTs: parentTs };
+    const history = [
+      message({ ...top, ts: parentTs }),
+      message({ ...thread, ts: replyTs }),
+      message({ ...other, ts: replyTs }),
+    ];
+    const sync = { syncedAt: 5, oldestTs: "0.000000", complete: true, newestSyncedTs: replyTs };
+    yield* store.upsertMessages(history);
+    for (const ref of [top, thread, other]) yield* store.setHistorySync(ref, sync);
+
+    yield* store.upsertConversations([{ ...channel, readable: false, updatedAt: 10 }]);
+    assert.deepEqual((yield* store.conversations([channel.id])).get(channel.id), {
+      ...channel,
+      readable: false,
+      updatedAt: 10,
+    });
+    assert.deepEqual(yield* store.messages({ ...thread, limit: 10 }), []);
+    assert.deepEqual(yield* store.historySync(top), Option.none());
+    assert.deepEqual(yield* store.historySync(thread), Option.none());
+    assert.deepEqual(tsOf(yield* store.messages({ ...other, limit: 10 })), [replyTs]);
+    assert.deepEqual(yield* store.historySync(other), Option.some(sync));
+
+    yield* store.upsertMessages(history);
+    yield* store.setHistorySync(thread, sync);
+    assert.deepEqual(yield* store.messages({ ...thread, limit: 10 }), []);
+    assert.deepEqual(yield* store.historySync(thread), Option.none());
   }));
 
 test("remembers when the directory last loaded", () =>

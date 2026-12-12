@@ -315,6 +315,7 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import * as SlackActivity from "./slack/SlackActivity.ts";
 import * as SlackService from "./slack/SlackService.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -2741,7 +2742,8 @@ export const layerWsRpc = (
         [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
         [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
         [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
-        [WS_METHODS.slackSubscribe]: () => slack.subscribe,
+        [WS_METHODS.slackSubscribe]: (input) =>
+          SlackActivity.eventsForClient(slack.subscribe, input.conversationEvents),
         [WS_METHODS.slackRefreshStatus]: () => slack.refreshStatus,
         [WS_METHODS.slackListConversations]: (input) => slack.listConversations(input),
         [WS_METHODS.slackSearch]: (input) => slack.search(input),
