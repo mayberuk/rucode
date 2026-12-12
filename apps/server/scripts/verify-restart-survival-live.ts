@@ -37,6 +37,7 @@ type RestartMode = "graceful" | "crash";
 
 const root = NodePath.resolve(import.meta.dirname, "../../..");
 const HOME = NodeOS.homedir();
+const decodeWebSocketTicket = Schema.decodeUnknownSync(Schema.Struct({ ticket: Schema.String }));
 const AGENT_SLICE = "app-t3code-agents.slice";
 const OWNED_SLICE_PATTERN = /^app-t3code-agents-[0-9a-f]{12}\.slice$/;
 const SHELL_MARKER = "RS-SHELL-DONE";
@@ -85,9 +86,12 @@ function parseOptions(argv: ReadonlyArray<string>): Options {
       : values.restart === "graceful" || values.restart === "crash"
         ? [values.restart]
         : (() => {
-            throw new UsageError(`--restart must be graceful, crash or both, got ${values.restart}`);
+            throw new UsageError(
+              `--restart must be graceful, crash or both, got ${values.restart}`,
+            );
           })();
-  const probe = values.probe === undefined ? undefined : PROBE_IDS.find((id) => id === values.probe);
+  const probe =
+    values.probe === undefined ? undefined : PROBE_IDS.find((id) => id === values.probe);
   if (values.probe !== undefined && probe === undefined) {
     throw new UsageError(`--probe must be one of ${PROBE_IDS.join(", ")}, got ${values.probe}`);
   }
@@ -125,7 +129,8 @@ async function until<T>(
   for (;;) {
     const value = await check();
     if (value !== undefined) return value;
-    if (Date.now() >= deadline) throw new Error(`Timed out after ${timeoutMs} ms waiting for ${what}`);
+    if (Date.now() >= deadline)
+      throw new Error(`Timed out after ${timeoutMs} ms waiting for ${what}`);
     await sleep(intervalMs);
   }
 }
@@ -166,8 +171,7 @@ function childEnv(extra: Readonly<Record<string, string>> = {}): NodeJS.ProcessE
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
   }
-  env.XDG_RUNTIME_DIR =
-    process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`;
+  env.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 1000}`;
   return { ...env, ...extra };
 }
 
@@ -286,7 +290,10 @@ function signalAllowed(input: {
 
 function assertScratchSlice(slice: string) {
   const facts = liveFacts();
-  if (!OWNED_SLICE_PATTERN.test(slice) || facts.liveStateDirs.some((d) => ownedAgentSlice(d) === slice)) {
+  if (
+    !OWNED_SLICE_PATTERN.test(slice) ||
+    facts.liveStateDirs.some((d) => ownedAgentSlice(d) === slice)
+  ) {
     throw new GuardError("owned-slice-equals-live-slice", `${slice} is not a scratch agent slice`);
   }
 }
@@ -445,7 +452,8 @@ function snapshotSlice(input: {
   readonly tracked: Map<string, TrackedProcess>;
 }): SliceSnapshot {
   const controlGroup = sliceControlGroup(input.slice);
-  const directory = controlGroup === undefined ? undefined : NodePath.join("/sys/fs/cgroup", controlGroup);
+  const directory =
+    controlGroup === undefined ? undefined : NodePath.join("/sys/fs/cgroup", controlGroup);
   const units =
     directory === undefined
       ? []
@@ -594,7 +602,10 @@ function signalServer(sc: Scratch, signal: NodeJS.Signals) {
     baseDir: sc.baseDir,
   });
   if (!allowed) {
-    throw new GuardError("signal-target", `pid ${pid} is not a server this harness spawned or recorded`);
+    throw new GuardError(
+      "signal-target",
+      `pid ${pid} is not a server this harness spawned or recorded`,
+    );
   }
   process.kill(pid, signal);
 }
@@ -635,9 +646,15 @@ async function bootScratch(label: string, options: Options): Promise<Scratch> {
     "-qm",
     "initial",
   ]);
-  note(`scratch ${label}: home ${baseDir}, project ${projectDir}, evidence ${evidenceDir}, port ${port}`);
+  note(
+    `scratch ${label}: home ${baseDir}, project ${projectDir}, evidence ${evidenceDir}, port ${port}`,
+  );
   const slice = ownedAgentSlice(NodePath.join(baseDir, "userdata"));
-  const server = startServer({ baseDir, port, logPath: NodePath.join(evidenceDir, "server-1.log") });
+  const server = startServer({
+    baseDir,
+    port,
+    logPath: NodePath.join(evidenceDir, "server-1.log"),
+  });
   const sc: Scratch = {
     label,
     baseDir,
@@ -702,7 +719,9 @@ function issueToken(sc: Scratch): string {
   );
   const token = (issued.stdout ?? "").trim().split("\n").at(-1)?.trim();
   if (issued.status !== 0 || !token) {
-    throw new Error(`Could not issue a session token (exit ${issued.status}): ${clip(issued.stderr ?? "", 300)}`);
+    throw new Error(
+      `Could not issue a session token (exit ${issued.status}): ${clip(issued.stderr ?? "", 300)}`,
+    );
   }
   return token;
 }
@@ -713,7 +732,10 @@ const authHeaders = (token: string) => ({
   [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
 });
 
-async function readThread(sc: Scratch, threadId: string): Promise<{ status: number; body: unknown }> {
+async function readThread(
+  sc: Scratch,
+  threadId: string,
+): Promise<{ status: number; body: unknown }> {
   if (sc.token === undefined) throw new Error("No session token yet");
   const response = await fetch(`${sc.origin}/api/orchestration/threads/${threadId}`, {
     headers: authHeaders(sc.token),
@@ -747,7 +769,9 @@ function summarizeThread(body: unknown, secret: string) {
   const projection = rec(rec(body).projection);
   const runs = arr(projection.runs).map(rec);
   const messages = arr(projection.messages).map(rec);
-  const messageText = new Map(messages.map((message) => [str(message.id) ?? "", str(message.text) ?? ""]));
+  const messageText = new Map(
+    messages.map((message) => [str(message.id) ?? "", str(message.text) ?? ""]),
+  );
   return {
     runs: runs.map((run) => ({
       id: str(run.id),
@@ -779,7 +803,12 @@ function summarizeThread(body: unknown, secret: string) {
     continuationTexts: runs.flatMap((run) =>
       run.restartContinuationOfRunId == null
         ? []
-        : [{ runId: str(run.id), text: clip(messageText.get(str(run.userMessageId) ?? "") ?? "", 1500) }],
+        : [
+            {
+              runId: str(run.id),
+              text: clip(messageText.get(str(run.userMessageId) ?? "") ?? "", 1500),
+            },
+          ],
     ),
     userMessages: messages
       .filter((message) => message.role === "user")
@@ -800,7 +829,11 @@ type ThreadSummary = ReturnType<typeof summarizeThread>;
 interface Snapshot {
   readonly slice: SliceSnapshot;
   readonly thread: ThreadSummary | { readonly unavailable: string };
-  readonly childThreads: ReadonlyArray<{ id: string; status: number | string; runStatuses: ReadonlyArray<string | undefined> }>;
+  readonly childThreads: ReadonlyArray<{
+    id: string;
+    status: number | string;
+    runStatuses: ReadonlyArray<string | undefined>;
+  }>;
 }
 
 async function takeSnapshot(sc: Scratch, name: string, serverUp: boolean): Promise<Snapshot> {
@@ -823,16 +856,18 @@ async function takeSnapshot(sc: Scratch, name: string, serverUp: boolean): Promi
   }
   const thread = summarizeThread(read.body, sc.secret);
   const childThreads = await Promise.all(
-    thread.subagents.flatMap((subagent) =>
-      typeof subagent.childThreadId === "string" ? [subagent.childThreadId] : [],
-    ).map(async (id) => {
-      const child = await readThread(sc, id).catch(() => ({ status: 0, body: null }));
-      return {
-        id,
-        status: child.status,
-        runStatuses: arr(rec(rec(child.body).projection).runs).map((run) => str(rec(run).status)),
-      };
-    }),
+    thread.subagents
+      .flatMap((subagent) =>
+        typeof subagent.childThreadId === "string" ? [subagent.childThreadId] : [],
+      )
+      .map(async (id) => {
+        const child = await readThread(sc, id).catch(() => ({ status: 0, body: null }));
+        return {
+          id,
+          status: child.status,
+          runStatuses: arr(rec(rec(child.body).projection).runs).map((run) => str(rec(run).status)),
+        };
+      }),
   );
   return { slice, thread, childThreads };
 }
@@ -861,15 +896,15 @@ async function launchThread(sc: Scratch, options: Options): Promise<void> {
       workspaceRoot: sc.projectDir,
     }),
   });
-  if (!created.ok) throw new Error(`Project creation failed: ${created.status} ${await created.text()}`);
+  if (!created.ok)
+    throw new Error(`Project creation failed: ${created.status} ${await created.text()}`);
   const ticketResponse = await fetch(`${sc.origin}/api/auth/websocket-ticket`, {
     method: "POST",
     headers,
   });
-  if (!ticketResponse.ok) throw new Error(`WebSocket authentication failed: ${ticketResponse.status}`);
-  const ticket = Schema.decodeUnknownSync(Schema.Struct({ ticket: Schema.String }))(
-    await ticketResponse.json(),
-  );
+  if (!ticketResponse.ok)
+    throw new Error(`WebSocket authentication failed: ${ticketResponse.status}`);
+  const ticket = decodeWebSocketTicket(await ticketResponse.json());
   const layerSocket = Socket.layerWebSocket(
     `${sc.origin.replace("http:", "ws:")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket.ticket)}`,
   ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
@@ -895,7 +930,10 @@ async function launchThread(sc: Scratch, options: Options): Promise<void> {
       threadId,
       projectId,
       title: "Restart survival harness",
-      modelSelection: { instanceId: ProviderInstanceId.make(options.provider), model: options.model },
+      modelSelection: {
+        instanceId: ProviderInstanceId.make(options.provider),
+        model: options.model,
+      },
       runtimeMode: "full-access",
       interactionMode: "default",
       workspaceStrategy: { type: "root" },
@@ -929,9 +967,17 @@ async function launchThread(sc: Scratch, options: Options): Promise<void> {
 const BOOT_LOG_PATTERN =
   /Stopping agents left|Could not stop|agent scope|AgentScope|providerProcesses|leftover|orphan|recover|continuation|cancelled background/i;
 const interestingLog = (lines: ReadonlyArray<string>) =>
-  lines.filter((line) => BOOT_LOG_PATTERN.test(line) && !/token/i.test(line)).slice(0, 40).map((line) => clip(line, 300));
+  lines
+    .filter((line) => BOOT_LOG_PATTERN.test(line) && !/token/i.test(line))
+    .slice(0, 40)
+    .map((line) => clip(line, 300));
 
-function describeFates(sc: Scratch, restart: RestartMode, snapshots: Readonly<Record<string, Snapshot | undefined>>, bootStopped: boolean) {
+function describeFates(
+  sc: Scratch,
+  restart: RestartMode,
+  snapshots: Readonly<Record<string, Snapshot | undefined>>,
+  bootStopped: boolean,
+) {
   const aliveAt = (name: string, key: string) => snapshots[name]?.slice.trackedAlive[key] ?? null;
   const entries = [...sc.tracked].filter(([, entry]) => entry.firstSeen === "beforeStop");
   return entries.map(([key, entry]) => {
@@ -1003,7 +1049,9 @@ async function runRestartScenario(restart: RestartMode, options: Options) {
     const shellStartedAt = Date.now();
     snapshots.beforeStop = await takeSnapshot(sc, "beforeStop", true);
     const logIndex = sc.server.lines.length;
-    note(`${restart}: stopping the scratch server with ${restart === "graceful" ? "SIGTERM" : "SIGKILL"}`);
+    note(
+      `${restart}: stopping the scratch server with ${restart === "graceful" ? "SIGTERM" : "SIGKILL"}`,
+    );
     signalServer(sc, restart === "graceful" ? "SIGTERM" : "SIGKILL");
     result.serverExit = await within("the scratch server to exit", 90_000, sc.server.exited);
     snapshots.afterStop = await takeSnapshot(sc, "afterStop", false);
@@ -1026,16 +1074,25 @@ async function runRestartScenario(restart: RestartMode, options: Options) {
       await sleep(1_000);
     }
     snapshots.afterBoot = await takeSnapshot(sc, "afterBoot", true);
-    const bootStopped = sc.server.lines.some((line) => line.includes("Stopping agents left by a previous server"));
+    const bootStopped = sc.server.lines.some((line) =>
+      line.includes("Stopping agents left by a previous server"),
+    );
     result.bootLog = interestingLog(sc.server.lines);
 
-    await until("every run to settle", 150_000, async () => {
-      const read = await readThread(sc, sc.threadId ?? "");
-      const runs = arr(rec(rec(read.body).projection).runs).map((run) => str(rec(run).status));
-      return runs.every((status) => ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(status ?? ""))
-        ? true
-        : undefined;
-    }, 2_000).catch(() => note(`${restart}: runs did not settle in time`));
+    await until(
+      "every run to settle",
+      150_000,
+      async () => {
+        const read = await readThread(sc, sc.threadId ?? "");
+        const runs = arr(rec(rec(read.body).projection).runs).map((run) => str(rec(run).status));
+        return runs.every((status) =>
+          ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(status ?? ""),
+        )
+          ? true
+          : undefined;
+      },
+      2_000,
+    ).catch(() => note(`${restart}: runs did not settle in time`));
     const shellDeadline = shellStartedAt + 100_000;
     if (Date.now() < shellDeadline) await sleep(shellDeadline - Date.now());
     snapshots.final = await takeSnapshot(sc, "final", true);
@@ -1045,7 +1102,12 @@ async function runRestartScenario(restart: RestartMode, options: Options) {
     result.taskOutputGrowth = outputGrowth(snapshots);
     result.bornAfterBeforeStop = [...sc.tracked.values()]
       .filter((entry) => entry.firstSeen !== "beforeStop")
-      .map((entry) => ({ pid: entry.pid, firstSeen: entry.firstSeen, cmdline: entry.cmdline, sid: entry.sid }));
+      .map((entry) => ({
+        pid: entry.pid,
+        firstSeen: entry.firstSeen,
+        cmdline: entry.cmdline,
+        sid: entry.sid,
+      }));
   } catch (error) {
     if (error instanceof GuardError) throw error;
     result.error = String(error);
@@ -1069,32 +1131,69 @@ async function probeScopeOutlivesCli(options: Options): Promise<ProbeOutcome> {
     note("scope-outlives-cli: killing the scratch server");
     signalServer(sc, "SIGKILL");
     await within("the scratch server to exit", 30_000, sc.server.exited);
-    const isCli = (entry: ProcessRecord) => /--input-format\s+stream-json|\/claude(\s|$)/.test(entry.cmdline);
-    const gone = await until("the CLI to leave its scope", 180_000, () => {
-      const snapshot = snapshotSlice({ name: "poll", slice: sc.slice, sinceMs: sc.startedAtMs, projectName: NodePath.basename(sc.projectDir), tracked: sc.tracked });
-      const all = snapshot.scopes.flatMap((scope) => scope.processes);
-      return all.some(isCli) ? undefined : snapshot;
-    }, 2_000).catch(() => undefined);
+    const isCli = (entry: ProcessRecord) =>
+      /--input-format\s+stream-json|\/claude(\s|$)/.test(entry.cmdline);
+    const gone = await until(
+      "the CLI to leave its scope",
+      180_000,
+      () => {
+        const snapshot = snapshotSlice({
+          name: "poll",
+          slice: sc.slice,
+          sinceMs: sc.startedAtMs,
+          projectName: NodePath.basename(sc.projectDir),
+          tracked: sc.tracked,
+        });
+        const all = snapshot.scopes.flatMap((scope) => scope.processes);
+        return all.some(isCli) ? undefined : snapshot;
+      },
+      2_000,
+    ).catch(() => undefined);
     if (gone === undefined) {
-      return { outcome: "failed", evidence: { reason: "the CLI never exited after the server was killed" } };
+      return {
+        outcome: "failed",
+        evidence: { reason: "the CLI never exited after the server was killed" },
+      };
     }
     await sleep(SETTLE_MS);
-    const later = snapshotSlice({ name: "evaluate", slice: sc.slice, sinceMs: sc.startedAtMs, projectName: NodePath.basename(sc.projectDir), tracked: sc.tracked });
+    const later = snapshotSlice({
+      name: "evaluate",
+      slice: sc.slice,
+      sinceMs: sc.startedAtMs,
+      projectName: NodePath.basename(sc.projectDir),
+      tracked: sc.tracked,
+    });
     const remaining = later.scopes.flatMap((scope) =>
-      scope.processes.map((entry) => ({ scope: scope.unit, activeState: scope.activeState, ...entry })),
+      scope.processes.map((entry) => ({
+        scope: scope.unit,
+        activeState: scope.activeState,
+        ...entry,
+      })),
     );
-    const leaders = new Set(remaining.filter((entry) => entry.sid === entry.pid).map((entry) => entry.pid));
+    const leaders = new Set(
+      remaining.filter((entry) => entry.sid === entry.pid).map((entry) => entry.pid),
+    );
     const nonSetsid = remaining.filter((entry) => !leaders.has(entry.sid));
-    const activeWithJobs = later.scopes.filter((scope) => scope.activeState === "active" && scope.processes.length > 0);
+    const activeWithJobs = later.scopes.filter(
+      (scope) => scope.activeState === "active" && scope.processes.length > 0,
+    );
     return {
       outcome: activeWithJobs.length > 0 && nonSetsid.length === 0 ? "passed" : "failed",
       evidence: {
         scopes: later.scopes.map((scope) => ({
           unit: scope.unit,
           activeState: scope.activeState,
-          processes: scope.processes.map((entry) => ({ pid: entry.pid, sid: entry.sid, cmdline: entry.cmdline })),
+          processes: scope.processes.map((entry) => ({
+            pid: entry.pid,
+            sid: entry.sid,
+            cmdline: entry.cmdline,
+          })),
         })),
-        nonSetsid: nonSetsid.map((entry) => ({ pid: entry.pid, sid: entry.sid, cmdline: entry.cmdline })),
+        nonSetsid: nonSetsid.map((entry) => ({
+          pid: entry.pid,
+          sid: entry.sid,
+          cmdline: entry.cmdline,
+        })),
         scratch: { baseDir: sc.baseDir, evidenceDir: sc.evidenceDir, slice: sc.slice },
       },
     };
@@ -1184,16 +1283,25 @@ async function probeCliKeepsJobs(options: Options): Promise<ProbeOutcome> {
         run.send(
           `Use the Bash tool with run_in_background=true to run exactly this command: sh -c 'echo $$ > ${pidFile}; exec sleep 90'. Then reply with the single word STARTED.`,
         );
-        const jobPid = await until("the job pid file", 120_000, () => {
-          const text = readText(pidFile).trim();
-          return /^\d+$/.test(text) ? Number(text) : undefined;
-        }, 1_000);
+        const jobPid = await until(
+          "the job pid file",
+          120_000,
+          () => {
+            const text = readText(pidFile).trim();
+            return /^\d+$/.test(text) ? Number(text) : undefined;
+          },
+          1_000,
+        );
         const job = readProcess(jobPid);
         const cliSession = readProcess(run.child.pid ?? 0)?.sid;
-        if (job === undefined) return { variant, directory, error: "the job exited before it was inspected" };
-        await until("the turn to end", 60_000, () => (hasResult(run) ? true : undefined), 1_000).catch(
-          () => undefined,
-        );
+        if (job === undefined)
+          return { variant, directory, error: "the job exited before it was inspected" };
+        await until(
+          "the turn to end",
+          60_000,
+          () => (hasResult(run) ? true : undefined),
+          1_000,
+        ).catch(() => undefined);
         let neededSigterm = false;
         if (variant === "stdin-close") {
           run.child.stdin?.end();
@@ -1227,21 +1335,29 @@ async function probeCliKeepsJobs(options: Options): Promise<ProbeOutcome> {
   return { outcome: survived ? "passed" : "failed", evidence: { variants: outcomes } };
 }
 
-const eventsText = (events: ReadonlyArray<unknown>) => events.map((event) => JSON.stringify(event)).join("\n");
+const eventsText = (events: ReadonlyArray<unknown>) =>
+  events.map((event) => JSON.stringify(event)).join("\n");
 
 async function probeSubagentResume(options: Options): Promise<ProbeOutcome> {
   const directory = makeTempDirectory("rs-probe-resume-");
   const sessionId = NodeCrypto.randomUUID();
   const token = `RS-TOKEN-${NodeCrypto.randomBytes(4).toString("hex")}`;
-  const first = spawnClaude({ cwd: directory, model: options.model, args: ["--session-id", sessionId] });
+  const first = spawnClaude({
+    cwd: directory,
+    model: options.model,
+    args: ["--session-id", sessionId],
+  });
   let agentId: string | undefined;
   try {
     first.send(
       `Start exactly one subagent with your Task tool, in the background. Its prompt must be exactly: "Remember the token ${token}. Run sleep 60 with Bash, then reply with only that token." After it has started, reply with the single word STARTED and end your turn. Do not wait for it.`,
     );
-    agentId = await until("the subagent's agentId", 120_000, () =>
-      /agentId: ([\w-]+)/.exec(eventsText(first.events))?.[1]
-    , 1_000);
+    agentId = await until(
+      "the subagent's agentId",
+      120_000,
+      () => /agentId: ([\w-]+)/.exec(eventsText(first.events))?.[1],
+      1_000,
+    );
     await sleep(3_000);
     first.child.kill("SIGKILL");
     await within("the first CLI to die", 15_000, first.exited);
@@ -1249,15 +1365,29 @@ async function probeSubagentResume(options: Options): Promise<ProbeOutcome> {
     if (alive(first)) first.child.kill("SIGKILL");
     return {
       outcome: "failed",
-      evidence: { reason: String(error), directory, stderr: clip(first.stderr(), 500), tail: clip(eventsText(first.events.slice(-3)), 1500) },
+      evidence: {
+        reason: String(error),
+        directory,
+        stderr: clip(first.stderr(), 500),
+        tail: clip(eventsText(first.events.slice(-3)), 1500),
+      },
     };
   }
-  const second = spawnClaude({ cwd: directory, model: options.model, args: ["--resume", sessionId] });
+  const second = spawnClaude({
+    cwd: directory,
+    model: options.model,
+    args: ["--resume", sessionId],
+  });
   try {
     second.send(
       `Use the SendMessage tool with to: '${agentId}' and the message "Reply with only the token you were told earlier." as soon as you can. Then report exactly what that agent replied.`,
     );
-    await until("the resumed turn to end", 150_000, () => (hasResult(second) ? true : undefined), 2_000);
+    await until(
+      "the resumed turn to end",
+      150_000,
+      () => (hasResult(second) ? true : undefined),
+      2_000,
+    );
   } catch (error) {
     note(`subagent-resume: ${String(error)}`);
   } finally {
@@ -1265,7 +1395,9 @@ async function probeSubagentResume(options: Options): Promise<ProbeOutcome> {
     if (alive(second)) setTimeout(() => second.child.kill("SIGTERM"), 5_000).unref();
   }
   const text = eventsText(second.events);
-  const toolNames = [...text.matchAll(/"type":"tool_use"[^}]*?"name":"([A-Za-z_]+)"/g)].map((match) => match[1]);
+  const toolNames = [...text.matchAll(/"type":"tool_use"[^}]*?"name":"([A-Za-z_]+)"/g)].map(
+    (match) => match[1],
+  );
   return {
     outcome: text.includes(token) ? "passed" : "failed",
     evidence: {
@@ -1275,12 +1407,22 @@ async function probeSubagentResume(options: Options): Promise<ProbeOutcome> {
       tokenInResumedTranscript: text.includes(token),
       toolsUsedAfterResume: [...new Set(toolNames)],
       resultText: clip(str(rec(second.events.findLast(isTurnResult)).result) ?? "", 600),
-      taskNotifications: second.events.filter((event) => rec(event).subtype === "task_notification").map((event) => clip(JSON.stringify(event), 400)),
+      taskNotifications: second.events
+        .filter((event) => rec(event).subtype === "task_notification")
+        .map((event) => clip(JSON.stringify(event), 400)),
       eventCount: second.events.length,
       eventKinds: Object.fromEntries(
-        [...new Set(second.events.map((event) => `${str(rec(event).type)}/${str(rec(event).subtype) ?? ""}`))].map((kind) => [
+        [
+          ...new Set(
+            second.events.map(
+              (event) => `${str(rec(event).type)}/${str(rec(event).subtype) ?? ""}`,
+            ),
+          ),
+        ].map((kind) => [
           kind,
-          second.events.filter((event) => `${str(rec(event).type)}/${str(rec(event).subtype) ?? ""}` === kind).length,
+          second.events.filter(
+            (event) => `${str(rec(event).type)}/${str(rec(event).subtype) ?? ""}` === kind,
+          ).length,
         ]),
       ),
       lastEvents: clip(eventsText(second.events.slice(-3)), 1500),
@@ -1305,7 +1447,8 @@ function encodeClientFrame(opcode: number, payload: Buffer): Buffer {
             return big;
           })();
   const masked = Buffer.from(payload);
-  for (let index = 0; index < masked.length; index += 1) masked[index] = (masked[index] ?? 0) ^ (mask[index % 4] ?? 0);
+  for (let index = 0; index < masked.length; index += 1)
+    masked[index] = (masked[index] ?? 0) ^ (mask[index % 4] ?? 0);
   return Buffer.concat([header, mask, masked]);
 }
 
@@ -1352,7 +1495,8 @@ async function openCodexSocket(sock: string) {
         continue;
       }
       const record = rec(frame);
-      const settle = typeof record.id === "number" && !("method" in record) ? pending.get(record.id) : undefined;
+      const settle =
+        typeof record.id === "number" && !("method" in record) ? pending.get(record.id) : undefined;
       if (settle === undefined) frames.push(frame);
       else settle(record);
     }
@@ -1363,7 +1507,9 @@ async function openCodexSocket(sock: string) {
       const end = buffer.indexOf("\r\n\r\n");
       if (end < 0) return;
       if (!buffer.subarray(0, end).toString("latin1").startsWith("HTTP/1.1 101")) {
-        upgrade.reject(new Error(`WebSocket upgrade refused: ${buffer.subarray(0, 80).toString("latin1")}`));
+        upgrade.reject(
+          new Error(`WebSocket upgrade refused: ${buffer.subarray(0, 80).toString("latin1")}`),
+        );
         return;
       }
       upgraded = true;
@@ -1376,7 +1522,8 @@ async function openCodexSocket(sock: string) {
     `GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${NodeCrypto.randomBytes(16).toString("base64")}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
   );
   await within("the WebSocket upgrade", 15_000, upgrade.promise);
-  const write = (value: unknown) => socket.write(encodeClientFrame(1, Buffer.from(JSON.stringify(value))));
+  const write = (value: unknown) =>
+    socket.write(encodeClientFrame(1, Buffer.from(JSON.stringify(value))));
   return {
     socket,
     frames,
@@ -1396,7 +1543,8 @@ async function openCodexSocket(sock: string) {
 
 async function probeCodexDaemon(): Promise<ProbeOutcome> {
   const codex = findExecutable("codex");
-  if (codex === undefined) return { outcome: "failed", evidence: { reason: "codex is not on PATH" } };
+  if (codex === undefined)
+    return { outcome: "failed", evidence: { reason: "codex is not on PATH" } };
   const codexHome = NodeFS.mkdtempSync(NodePath.join(HOME, ".cache", "rs-codex-home-"));
   NodeFS.chmodSync(codexHome, 0o700);
   const workDir = makeTempDirectory("rs-codex-work-");
@@ -1426,7 +1574,8 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
       clientInfo: { name: "restart-survival-probe", title: null, version: "0.0.0" },
       capabilities: { experimentalApi: true },
     });
-    if ("error" in initialized) throw new Error(`initialize failed: ${JSON.stringify(initialized.error)}`);
+    if ("error" in initialized)
+      throw new Error(`initialize failed: ${JSON.stringify(initialized.error)}`);
     client.notify("initialized");
     return { client };
   };
@@ -1440,8 +1589,17 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
       encoding: "utf8",
       timeout: 60_000,
     });
-    evidence.daemonStart = { status: started.status, stderr: clip(started.stderr ?? "", 400), stdout: clip(started.stdout ?? "", 400) };
-    await until("the daemon socket", 30_000, () => (NodeFS.existsSync(sock) ? true : undefined), 500);
+    evidence.daemonStart = {
+      status: started.status,
+      stderr: clip(started.stderr ?? "", 400),
+      stdout: clip(started.stdout ?? "", 400),
+    };
+    await until(
+      "the daemon socket",
+      30_000,
+      () => (NodeFS.existsSync(sock) ? true : undefined),
+      500,
+    );
 
     const first = await openClient();
     const threadStarted = await first.client.request("thread/start", {
@@ -1450,7 +1608,8 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
       sandbox: "danger-full-access",
     });
     const nativeThreadId = str(rec(rec(threadStarted.result).thread).id);
-    if (nativeThreadId === undefined) throw new Error(`thread/start failed: ${clip(JSON.stringify(threadStarted), 400)}`);
+    if (nativeThreadId === undefined)
+      throw new Error(`thread/start failed: ${clip(JSON.stringify(threadStarted), 400)}`);
     await first.client.request("turn/start", {
       threadId: nativeThreadId,
       input: [
@@ -1461,10 +1620,18 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
         },
       ],
     });
-    await until("the first turn to complete", 150_000, () =>
-      first.client.frames.some((frame) => rec(frame).method === "turn/completed") ? true : undefined
-    , 1_000);
-    const listedBefore = await first.client.request("thread/backgroundTerminals/list", { threadId: nativeThreadId });
+    await until(
+      "the first turn to complete",
+      150_000,
+      () =>
+        first.client.frames.some((frame) => rec(frame).method === "turn/completed")
+          ? true
+          : undefined,
+      1_000,
+    );
+    const listedBefore = await first.client.request("thread/backgroundTerminals/list", {
+      threadId: nativeThreadId,
+    });
     evidence.terminalsBeforeKill = listedBefore;
     first.client.socket.destroy();
     await sleep(1_000);
@@ -1472,15 +1639,25 @@ async function probeCodexDaemon(): Promise<ProbeOutcome> {
     const second = await openClient();
     const resumed = await second.client.request("thread/resume", { threadId: nativeThreadId });
     evidence.resumeError = "error" in resumed ? resumed.error : null;
-    const listedAfter = await second.client.request("thread/backgroundTerminals/list", { threadId: nativeThreadId });
+    const listedAfter = await second.client.request("thread/backgroundTerminals/list", {
+      threadId: nativeThreadId,
+    });
     evidence.terminalsAfterReconnect = listedAfter;
     const stillRunning = arr(rec(listedAfter.result).data).length > 0;
-    const outputReached = await until("the command's output on the new client", 100_000, () =>
-      second.client.frames.some((frame) => JSON.stringify(frame).includes("RS-CODEX-DONE")) ? true : undefined
-    , 1_000).catch(() => undefined);
+    const outputReached = await until(
+      "the command's output on the new client",
+      100_000,
+      () =>
+        second.client.frames.some((frame) => JSON.stringify(frame).includes("RS-CODEX-DONE"))
+          ? true
+          : undefined,
+      1_000,
+    ).catch(() => undefined);
     evidence.stillRunningAfterReconnect = stillRunning;
     evidence.outputReachedNewClient = outputReached === true;
-    evidence.newClientFrameMethods = [...new Set(second.client.frames.map((frame) => str(rec(frame).method)))];
+    evidence.newClientFrameMethods = [
+      ...new Set(second.client.frames.map((frame) => str(rec(frame).method))),
+    ];
     return { outcome: stillRunning && outputReached === true ? "passed" : "failed", evidence };
   } catch (error) {
     evidence.error = String(error);
@@ -1523,10 +1700,14 @@ function selfCheck(options: Options) {
     liveStateDirs: [NodePath.join(liveHome, "userdata")],
     livePorts: [3773],
   };
-  expect("a clean scratch home and port pass", guardTripped({ baseDir: scratch, port: 4001, ...live }) === undefined);
+  expect(
+    "a clean scratch home and port pass",
+    guardTripped({ baseDir: scratch, port: 4001, ...live }) === undefined,
+  );
   expect(
     "a home under the live home is refused",
-    guardTripped({ baseDir: NodePath.join(liveHome, "nested"), port: 4001, ...live })?.guard === "base-dir-under-live-home",
+    guardTripped({ baseDir: NodePath.join(liveHome, "nested"), port: 4001, ...live })?.guard ===
+      "base-dir-under-live-home",
   );
   expect(
     "the live home itself is refused",
@@ -1548,25 +1729,83 @@ function selfCheck(options: Options) {
   );
   expect(
     "the real ~/.t3 is refused",
-    guardTripped({ baseDir: NodePath.join(HOME, ".t3", "scratch"), port: 4001, ...liveFacts() })?.guard === "base-dir-under-live-home",
+    guardTripped({ baseDir: NodePath.join(HOME, ".t3", "scratch"), port: 4001, ...liveFacts() })
+      ?.guard === "base-dir-under-live-home",
   );
   expect(
     "a scratch slice name is accepted and the live one is not",
     OWNED_SLICE_PATTERN.test(ownedAgentSlice(NodePath.join(scratch, "userdata"))) &&
-      ownedAgentSlice(live.liveStateDirs[0] ?? "") !== ownedAgentSlice(NodePath.join(scratch, "userdata")),
+      ownedAgentSlice(live.liveStateDirs[0] ?? "") !==
+        ownedAgentSlice(NodePath.join(scratch, "userdata")),
   );
   const named = { baseDir: scratch, cmdline: `node bin.ts serve --base-dir ${scratch}` };
-  expect("a spawned pid may be signalled", signalAllowed({ pid: 10, spawnedAlive: new Set([10]), recordedPid: undefined, cmdline: undefined, baseDir: scratch }));
-  expect("an unknown pid may not", !signalAllowed({ pid: 11, spawnedAlive: new Set([10]), recordedPid: undefined, cmdline: named.cmdline, baseDir: scratch }));
-  expect("a recorded pid whose cmdline names the home may", signalAllowed({ pid: 11, spawnedAlive: new Set(), recordedPid: 11, ...named }));
-  expect("a recorded pid whose cmdline names another home may not", !signalAllowed({ pid: 11, spawnedAlive: new Set(), recordedPid: 11, cmdline: "node bin.ts serve --base-dir /elsewhere", baseDir: scratch }));
-  expect("a recorded pid with no readable cmdline may not", !signalAllowed({ pid: 11, spawnedAlive: new Set(), recordedPid: 11, cmdline: undefined, baseDir: scratch }));
-  expect("a different recorded pid may not", !signalAllowed({ pid: 12, spawnedAlive: new Set(), recordedPid: 11, ...named }));
+  expect(
+    "a spawned pid may be signalled",
+    signalAllowed({
+      pid: 10,
+      spawnedAlive: new Set([10]),
+      recordedPid: undefined,
+      cmdline: undefined,
+      baseDir: scratch,
+    }),
+  );
+  expect(
+    "an unknown pid may not",
+    !signalAllowed({
+      pid: 11,
+      spawnedAlive: new Set([10]),
+      recordedPid: undefined,
+      cmdline: named.cmdline,
+      baseDir: scratch,
+    }),
+  );
+  expect(
+    "a recorded pid whose cmdline names the home may",
+    signalAllowed({ pid: 11, spawnedAlive: new Set(), recordedPid: 11, ...named }),
+  );
+  expect(
+    "a recorded pid whose cmdline names another home may not",
+    !signalAllowed({
+      pid: 11,
+      spawnedAlive: new Set(),
+      recordedPid: 11,
+      cmdline: "node bin.ts serve --base-dir /elsewhere",
+      baseDir: scratch,
+    }),
+  );
+  expect(
+    "a recorded pid with no readable cmdline may not",
+    !signalAllowed({
+      pid: 11,
+      spawnedAlive: new Set(),
+      recordedPid: 11,
+      cmdline: undefined,
+      baseDir: scratch,
+    }),
+  );
+  expect(
+    "a different recorded pid may not",
+    !signalAllowed({ pid: 12, spawnedAlive: new Set(), recordedPid: 11, ...named }),
+  );
   const tools = Object.fromEntries(
-    ["claude", "codex", "systemctl", "systemd-run", "git"].map((tool) => [tool, findExecutable(tool) ?? null]),
+    ["claude", "codex", "systemctl", "systemd-run", "git"].map((tool) => [
+      tool,
+      findExecutable(tool) ?? null,
+    ]),
   );
   console.log(
-    JSON.stringify({ selfCheck: checks.every((check) => check.ok) ? "ok" : "failed", mode: options.mode, restart: options.restart, probe: options.probe ?? null, checks, tools }, null, 2),
+    JSON.stringify(
+      {
+        selfCheck: checks.every((check) => check.ok) ? "ok" : "failed",
+        mode: options.mode,
+        restart: options.restart,
+        probe: options.probe ?? null,
+        checks,
+        tools,
+      },
+      null,
+      2,
+    ),
   );
   return checks.every((check) => check.ok);
 }
@@ -1578,7 +1817,9 @@ async function main() {
     return;
   }
   const interrupt = () => {
-    void Promise.allSettled([...cleanups].map((cleanup) => cleanup())).then(() => process.exit(130));
+    void Promise.allSettled([...cleanups].map((cleanup) => cleanup())).then(() =>
+      process.exit(130),
+    );
   };
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", interrupt);
@@ -1593,8 +1834,21 @@ async function main() {
   }
   const startedAt = new Date().toISOString();
   const results: Record<string, unknown> = {};
-  for (const restart of options.restart) results[restart] = await runRestartScenario(restart, options);
-  console.log(JSON.stringify({ harness: "verify-restart-survival-live", mode: "baseline", startedAt, model: options.model, results }, null, 2));
+  for (const restart of options.restart)
+    results[restart] = await runRestartScenario(restart, options);
+  console.log(
+    JSON.stringify(
+      {
+        harness: "verify-restart-survival-live",
+        mode: "baseline",
+        startedAt,
+        model: options.model,
+        results,
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 try {
