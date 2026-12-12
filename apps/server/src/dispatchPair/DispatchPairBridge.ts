@@ -1,4 +1,7 @@
 import {
+  type DispatchInstruction,
+  type DispatchInstructionGiveInput,
+  type DispatchInstructionList,
   type DispatchPairActionResult,
   DispatchPairError,
   type DispatchPairNote,
@@ -47,10 +50,20 @@ export class DispatchPairBridge extends Context.Service<
     readonly inFlight: Effect.Effect<number>;
     /** DispatchPairState's snapshots, reading "operator-unbound" while dp refuses the bridge's receipts. */
     readonly changes: Stream.Stream<DispatchPairSnapshot, DispatchPairError>;
+    /** Sends dp's pointer message for a recorded instruction; a failure is a value, never an error. */
+    readonly deliverInstruction: (
+      instruction: DispatchInstruction,
+    ) => ReturnType<IntentExecutor["Service"]["deliverInstruction"]>;
+    /** A failed read emits nothing, so the last good list stays on screen. */
+    readonly instructionLists: (
+      slug: string,
+      threadId: ThreadId | null,
+    ) => Stream.Stream<DispatchInstructionList>;
   }
 >()("t3/dispatchPair/DispatchPairBridge") {}
 
 const SIGNAL_FILE = ".native-signal";
+const INSTRUCTION_SIGNAL_FILE = ".signal";
 const SIGNAL_DEBOUNCE = Duration.millis(250);
 const RECONCILE_INTERVAL = Duration.seconds(60);
 const IN_FLIGHT_INTERVAL = Duration.seconds(5);
@@ -118,7 +131,9 @@ const make = Effect.gen(function* () {
   const dpContext = yield* Effect.context<
     ProcessRunner.ProcessRunner | FileSystem.FileSystem | Path.Path
   >();
-  const pairsDir = path.join(yield* dispatchInitiativesRoot, ".pairs");
+  const initiativesRoot = yield* dispatchInitiativesRoot;
+  const pairsDir = path.join(initiativesRoot, ".pairs");
+  const instructionsDir = path.join(initiativesRoot, ".instructions");
 
   const tracked = new Map<string, Tracked>();
   const finished = new Set<string>();
@@ -494,6 +509,30 @@ const make = Effect.gen(function* () {
     accept: (_dir, fileName) => fileName === SIGNAL_FILE,
   });
 
+  const instructionWatcher = yield* makeDirectoryWatcher({
+    debounce: SIGNAL_DEBOUNCE,
+    accept: (_dir, fileName) => fileName === INSTRUCTION_SIGNAL_FILE,
+  });
+
+  const instructionLists = (slug: string, threadId: ThreadId | null) =>
+    Stream.merge(Stream.tick(RECONCILE_INTERVAL), instructionWatcher.changes).pipe(
+      Stream.mapEffect(() =>
+        instructionWatcher.watch(instructionsDir).pipe(
+          Effect.andThen(actions.listInstructions(slug, threadId)),
+          Effect.map((entries): ReadonlyArray<DispatchInstructionList> => [{ slug, entries }]),
+          Effect.catch((error) =>
+            Effect.logWarning("Could not read dp's instruction list", {
+              slug,
+              reason: error.reason,
+              message: error.message,
+            }).pipe(Effect.as([])),
+          ),
+        ),
+      ),
+      Stream.flattenIterable,
+      Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+    );
+
   yield* Effect.gen(function* () {
     while (true) {
       yield* Queue.take(triggers);
@@ -534,6 +573,11 @@ const make = Effect.gen(function* () {
           ? snapshot
           : { ...snapshot, status: "operator-unbound", detail: refusal },
     ).pipe(Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right))),
+    deliverInstruction: Effect.fn("DispatchPairBridge.deliverInstruction")(
+      ({ id, run, threadId, kind }) =>
+        executor.deliverInstruction(environmentId, { id, run, threadId, kind }),
+    ),
+    instructionLists,
   });
 });
 
@@ -618,5 +662,24 @@ export const rpcHandlers = (services: {
     [WS_METHODS.dispatchPairReleaseInitiative]: (
       input: Parameters<Actions["releaseInitiative"]>[0],
     ) => forSlug(input.slug, ({ actions }) => actions.releaseInitiative(input)),
+    [WS_METHODS.dispatchPairPreviewInstruction]: (
+      input: Parameters<Actions["previewInstruction"]>[0],
+    ) => forSlug(input.slug, ({ actions }) => actions.previewInstruction(input)),
+    [WS_METHODS.dispatchPairGiveInstruction]: (input: DispatchInstructionGiveInput) =>
+      forSlug(input.slug, ({ actions, bridge }) =>
+        Effect.gen(function* () {
+          const { instruction, duplicate } = yield* actions.giveInstruction(input);
+          const { delivery, message } = yield* bridge.deliverInstruction(instruction);
+          return { instruction, duplicate, delivery, deliveryMessage: message };
+        }),
+      ),
+    [WS_METHODS.dispatchPairSubscribeInstructions]: (input: {
+      readonly slug: string;
+      readonly threadId: ThreadId | null;
+    }) =>
+      Option.match(services.bridge, {
+        onNone: () => Stream.fail(unavailableError),
+        onSome: (bridge) => bridge.instructionLists(input.slug, input.threadId),
+      }),
   } as const;
 };

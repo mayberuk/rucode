@@ -4,6 +4,11 @@ import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
   DISPATCH_PAIR_THREAD_ID_PREFIX,
+  DispatchInstructionAck,
+  type DispatchInstruction,
+  DispatchInstructionEntry,
+  DispatchInstructionKind,
+  DispatchInstructionPreview,
   DispatchPairError,
   type DispatchPairErrorReason,
   DispatchPairLifecycle,
@@ -56,6 +61,25 @@ export function dispatchPairIds(
     messageId: MessageId.make(`message:dp-pair:${clientRequestId}`),
     threadId: ThreadId.make(`${DISPATCH_PAIR_THREAD_ID_PREFIX}${clientRequestId}`),
   };
+}
+
+export function dispatchInstructionIds(id: string) {
+  return {
+    commandId: CommandId.make(`command:dp-instruction:${id}`),
+    messageId: MessageId.make(`message:dp-instruction:${id}`),
+  };
+}
+
+export function instructionMessage(
+  slug: string,
+  id: string,
+  kind: DispatchInstructionKind,
+): string {
+  return [
+    `Operator instruction ${id} for run ${slug}: ${kind}.`,
+    `Check it before acting: dp instruction check ${slug} ${id}`,
+    `Then record your answer: dp instruction ack ${slug} ${id} --outcome=accepted|declined [--note=<text>]`,
+  ].join("\n");
 }
 
 const arrayOrEmpty = <S extends Schema.Constraint>(element: S) =>
@@ -282,6 +306,124 @@ export const DpPairErrorEnvelope = Schema.Struct({
   msg: Schema.String,
 });
 
+const DpInstructionErrorEnvelope = Schema.Struct({
+  ...DpPairErrorEnvelope.fields,
+  type: Schema.Literal("instruction-error"),
+});
+
+const DpInstructionRow = Schema.Struct({
+  v: Schema.Literal(1),
+  type: Schema.String,
+  id: Schema.String,
+  run: Schema.String,
+  thread: ThreadId,
+  kind: DispatchInstructionKind,
+  text: Schema.String,
+  digest: Schema.String,
+  account: Schema.String,
+  machine: Schema.String,
+  request_id: Schema.String,
+  operator: Schema.String,
+  actor: Schema.String,
+  confirm: Schema.String,
+  pair: DispatchInstructionPreview.fields.pair,
+  given_at: Schema.String,
+});
+
+const DpInstructionAckRow = Schema.Struct({
+  v: Schema.Literal(1),
+  type: Schema.String,
+  id: Schema.String,
+  run: Schema.String,
+  outcome: DispatchInstructionAck.fields.outcome,
+  note: Schema.String,
+  thread: ThreadId,
+  session: Schema.String,
+  actor: Schema.String,
+  account: Schema.String,
+  acked_at: Schema.String,
+});
+
+export const DpInstructionPreview = Schema.Struct({
+  v: Schema.Literal(1),
+  type: Schema.Literal("instruction-preview"),
+  ok: Schema.Literal(true),
+  ...DispatchInstructionPreview.fields,
+});
+
+export const DpInstructionGive = Schema.Struct({
+  v: Schema.Literal(1),
+  type: Schema.Literal("instruction-give"),
+  ok: Schema.Literal(true),
+  duplicate: Schema.Boolean,
+  instruction: DpInstructionRow,
+});
+
+export const DpInstructionList = Schema.Struct({
+  v: Schema.Literal(1),
+  type: Schema.Literal("instruction-list"),
+  instructions: Schema.Array(
+    Schema.Struct({
+      instruction: DpInstructionRow,
+      state: DispatchInstructionEntry.fields.state,
+      ack: Schema.NullOr(DpInstructionAckRow),
+      verified: Schema.Boolean,
+      problem: Schema.String,
+    }),
+  ),
+});
+
+export function toDispatchInstruction(row: typeof DpInstructionRow.Type): DispatchInstruction {
+  return {
+    id: row.id,
+    run: row.run,
+    threadId: row.thread,
+    kind: row.kind,
+    text: row.text,
+    digest: row.digest,
+    account: row.account,
+    machine: row.machine,
+    requestId: row.request_id,
+    operator: row.operator,
+    confirm: row.confirm,
+    pair: row.pair,
+    givenAt: row.given_at,
+  };
+}
+
+export function toDispatchInstructionPreview({
+  confirm,
+  digest,
+  account,
+  pair,
+}: typeof DpInstructionPreview.Type): DispatchInstructionPreview {
+  return { confirm, digest, account, pair };
+}
+
+function toDispatchInstructionAck(row: typeof DpInstructionAckRow.Type): DispatchInstructionAck {
+  return {
+    id: row.id,
+    outcome: row.outcome,
+    note: row.note,
+    threadId: row.thread,
+    session: row.session,
+    account: row.account,
+    ackedAt: row.acked_at,
+  };
+}
+
+export function toDispatchInstructionEntry(
+  entry: (typeof DpInstructionList.Type.instructions)[number],
+): DispatchInstructionEntry {
+  return {
+    instruction: toDispatchInstruction(entry.instruction),
+    state: entry.state,
+    ack: entry.ack === null ? null : toDispatchInstructionAck(entry.ack),
+    verified: entry.verified,
+    problem: entry.problem,
+  };
+}
+
 export const DpPairPackResult = Schema.Struct({
   v: Schema.Literal(1),
   type: Schema.Literal("initiative-pack"),
@@ -330,13 +472,22 @@ export function dispatchPairErrorFromExit(
   exitCode: number | null,
   stdout: string,
   stderr: string,
+  errorForm?: "instruction",
 ): DispatchPairError {
-  const decoded = decodeVersionedDpJson(stdout, "pair-error", DpPairErrorEnvelope);
-  const reason = (exitCode === null ? undefined : reasonsByExitCode[exitCode]) ?? "failed";
+  const decoded =
+    errorForm === "instruction"
+      ? decodeVersionedDpJson(stdout, "instruction-error", DpInstructionErrorEnvelope)
+      : decodeVersionedDpJson(stdout, "pair-error", DpPairErrorEnvelope);
+  const dpCode = decoded.kind === "ok" ? decoded.value.code : (dpErrorCode(stderr) ?? "");
+  let reason = (exitCode === null ? undefined : reasonsByExitCode[exitCode]) ?? "failed";
+  if (errorForm === "instruction") {
+    if (dpCode === "unknown_command") reason = "dp-incompatible";
+    else if (exitCode === 7 || exitCode === 29) reason = "refused";
+  }
   if (decoded.kind === "ok") {
     return new DispatchPairError({
       reason,
-      dpCode: decoded.value.code,
+      dpCode,
       dpReason: decoded.value.reason,
       message: decoded.value.msg,
     });
@@ -350,7 +501,7 @@ export function dispatchPairErrorFromExit(
   const detail = lines.findLast((line) => line.startsWith("dp:")) ?? lines[0];
   return new DispatchPairError({
     reason,
-    dpCode: dpErrorCode(stderr) ?? "",
+    dpCode,
     dpReason: "",
     message:
       detail?.replace(/^dp:\s*/, "") ??
@@ -363,14 +514,17 @@ const runFailure = (reason: DispatchPairErrorReason, message: string): DpPairRun
   error: new DispatchPairError({ reason, dpCode: "", dpReason: "", message }),
 });
 
-export const runDpPair = Effect.fn("DispatchPair.runDpPair")(function* <A>(input: {
-  readonly args: ReadonlyArray<string>;
-  readonly type: string;
-  readonly schema: Schema.Decoder<A>;
-  readonly stdin?: string;
-  readonly timeout?: Duration.Input;
-  readonly cwd?: string;
-}): Effect.fn.Return<
+export const runDpPair = Effect.fn("DispatchPair.runDpPair")(function* <A>(
+  input: {
+    readonly args: ReadonlyArray<string>;
+    readonly type: string;
+    readonly schema: Schema.Decoder<A>;
+    readonly stdin?: string;
+    readonly timeout?: Duration.Input;
+    readonly cwd?: string;
+  },
+  errorForm?: "instruction",
+): Effect.fn.Return<
   DpPairRunResult<A>,
   never,
   ProcessRunner.ProcessRunner | FileSystem.FileSystem | Path.Path
@@ -384,6 +538,7 @@ export const runDpPair = Effect.fn("DispatchPair.runDpPair")(function* <A>(input
   // dp requires an operator environment even when an agent launched RuCode.
   delete env.CLAUDECODE;
   delete env.FP_AGENT_ID;
+  if (errorForm === "instruction") delete env.T3CODE_THREAD_ID;
   const output = yield* runner
     .run({
       command: path.resolve(dp),
@@ -401,7 +556,9 @@ export const runDpPair = Effect.fn("DispatchPair.runDpPair")(function* <A>(input
   }
 
   const { code, stdout, stderr } = output.success;
-  if (code !== 0) return { _tag: "error", error: dispatchPairErrorFromExit(code, stdout, stderr) };
+  if (code !== 0) {
+    return { _tag: "error", error: dispatchPairErrorFromExit(code, stdout, stderr, errorForm) };
+  }
 
   const decoded = decodeVersionedDpJson(stdout, input.type, input.schema);
   return decoded.kind === "ok"

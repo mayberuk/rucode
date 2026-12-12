@@ -100,6 +100,23 @@ export function createDispatchPairEnvironmentAtoms<R, ER>(
       tag: WS_METHODS.dispatchPairReleaseInitiative,
       concurrency: perSlug,
     }),
+    previewInstruction: createEnvironmentRpcCommand(runtime, {
+      label: "dispatch-pair:previewInstruction",
+      tag: WS_METHODS.dispatchPairPreviewInstruction,
+    }),
+    // A retry of one confirmation shares its call; a slug can have several instructions in flight.
+    giveInstruction: createEnvironmentRpcCommand(runtime, {
+      label: "dispatch-pair:giveInstruction",
+      tag: WS_METHODS.dispatchPairGiveInstruction,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.requestId}`,
+      },
+    }),
+    instructions: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:dispatch-pair:instructions",
+      tag: WS_METHODS.dispatchPairSubscribeInstructions,
+    }),
   } as const;
 }
 

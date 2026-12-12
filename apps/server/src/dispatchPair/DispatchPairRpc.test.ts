@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { type DispatchPairAnswerDecisionInput, WS_METHODS } from "@t3tools/contracts";
+import { type DispatchPairAnswerDecisionInput, ThreadId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -26,6 +26,9 @@ describe("dispatchPair RPC scopes", () => {
     ["dispatchPair.packInitiative", "orchestration:operate"],
     ["dispatchPair.unpackInitiative", "orchestration:operate"],
     ["dispatchPair.releaseInitiative", "orchestration:operate"],
+    ["dispatchPair.previewInstruction", "orchestration:operate"],
+    ["dispatchPair.giveInstruction", "orchestration:operate"],
+    ["dispatchPair.subscribeInstructions", "orchestration:read"],
   ] as const)("%s requires %s", (method, scope) => {
     expect(requiredScopeForRpcMethod(method)).toBe(scope);
   });
@@ -57,6 +60,8 @@ const setup = Effect.fnUntraced(function* () {
     }),
     inFlight: Effect.succeed(0),
     changes: Stream.empty,
+    deliverInstruction: () => Effect.die(new Error("Unexpected instruction delivery")),
+    instructionLists: () => Stream.empty,
   });
   const handlers = DispatchPairBridge.rpcHandlers({
     bridge: Option.some(bridge),
@@ -97,6 +102,13 @@ it.effect("setNotNow records the choice for the pair's generation, then kicks th
   }),
 );
 
+const previewInput = {
+  slug: "alpha",
+  threadId: ThreadId.make("thread-driver"),
+  kind: "stop",
+  text: "",
+} as const;
+
 it.effect("every action fails as unavailable on a server built without the bridge", () =>
   Effect.gen(function* () {
     const handlers = DispatchPairBridge.rpcHandlers({
@@ -124,6 +136,16 @@ it.effect("every action fails as unavailable on a server built without the bridg
         Effect.flip,
       ),
       handlers[WS_METHODS.dispatchPairSubscribe]().pipe(Stream.runCollect, Effect.flip),
+      handlers[WS_METHODS.dispatchPairSubscribeInstructions]({
+        slug: "alpha",
+        threadId: null,
+      }).pipe(Stream.runCollect, Effect.flip),
+      handlers[WS_METHODS.dispatchPairPreviewInstruction](previewInput).pipe(Effect.flip),
+      handlers[WS_METHODS.dispatchPairGiveInstruction]({
+        ...previewInput,
+        requestId: "rq-1",
+        confirm: "x",
+      }).pipe(Effect.flip),
     ]);
 
     for (const failure of failures) expect(failure).toMatchObject(unavailable);

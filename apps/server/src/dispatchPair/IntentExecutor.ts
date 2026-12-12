@@ -23,7 +23,12 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { cancelledBeforeStart } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { dispatchPairIds, type DpPairIntent } from "./dpPairCli.ts";
+import {
+  dispatchInstructionIds,
+  dispatchPairIds,
+  type DpPairIntent,
+  instructionMessage,
+} from "./dpPairCli.ts";
 
 export type ExecutorStage = "queued" | "steering" | "accepted" | "failed";
 
@@ -50,7 +55,18 @@ export interface ExecutorPair {
   >;
 }
 
-/** Carries out one dp pair intent on this server's threads and reports how far it got. */
+type RecordedInstruction = {
+  readonly id: string;
+  readonly run: string;
+  readonly threadId: ThreadId;
+  readonly kind: "stop" | "hold" | "resume" | "note";
+};
+
+type InstructionDelivery = {
+  readonly delivery: ThreadManagement.ThreadManagementSendResult["delivery"] | "failed";
+  readonly message: string | null;
+};
+
 export class IntentExecutor extends Context.Service<
   IntentExecutor,
   {
@@ -66,6 +82,10 @@ export class IntentExecutor extends Context.Service<
       intent: DpPairIntent,
       previous: ExecutorOutcome,
     ) => Effect.Effect<ExecutorOutcome>;
+    readonly deliverInstruction: (
+      environmentId: EnvironmentId,
+      instruction: RecordedInstruction,
+    ) => Effect.Effect<InstructionDelivery>;
   }
 >()("t3/dispatchPair/IntentExecutor") {}
 
@@ -430,6 +450,26 @@ const make = Effect.gen(function* () {
   });
 
   return IntentExecutor.of({
+    deliverInstruction: Effect.fn("IntentExecutor.deliverInstruction")(
+      function* (_environmentId, { id, run, threadId, kind }) {
+        const shell = yield* liveShell(threadId);
+        if (shell === null) return { delivery: "failed" as const, message: "thread_missing" };
+        const { delivery } = yield* threads.sendToThread({
+          ...dispatchInstructionIds(id),
+          projectId: shell.projectId,
+          threadId,
+          text: instructionMessage(run, id, kind),
+          attachments: [],
+          mode: "auto",
+          createdBy: "user",
+          creationSource: "server",
+        });
+        return { delivery, message: null };
+      },
+      Effect.catch((error) =>
+        Effect.succeed({ delivery: "failed" as const, message: error.message }),
+      ),
+    ),
     execute: Effect.fn("IntentExecutor.execute")(function* (environmentId, pair, intent) {
       // dp voids intents of an older generation itself; acting on one could launch or archive a seat
       // the current pair does not own.

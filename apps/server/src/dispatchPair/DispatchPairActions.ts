@@ -1,4 +1,9 @@
 import {
+  type DispatchInstruction,
+  type DispatchInstructionEntry,
+  type DispatchInstructionGiveInput,
+  type DispatchInstructionPreview,
+  type DispatchInstructionPreviewInput,
   type DispatchPairActionResult,
   type DispatchPairAnswerDecisionInput,
   type DispatchPairDeclineInput,
@@ -15,6 +20,7 @@ import {
   type DispatchPairStopInput,
   type DispatchPairUnpackInput,
   type DispatchPairUnpackResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -32,6 +38,9 @@ import { locateDp } from "../pluginCards/runs/dpCommand.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   dispatchPairErrorFromExit,
+  DpInstructionGive,
+  DpInstructionList,
+  DpInstructionPreview,
   DpPairPackResult,
   DpPairReceipt,
   DpPairReceiptResult,
@@ -40,6 +49,9 @@ import {
   DpPairUnpackResult,
   operatorArgs,
   runDpPair,
+  toDispatchInstruction,
+  toDispatchInstructionEntry,
+  toDispatchInstructionPreview,
 } from "./dpPairCli.ts";
 
 /** An archive travels base64 inside a single RPC payload. */
@@ -80,6 +92,19 @@ export class DispatchPairActions extends Context.Service<
       slug: string,
       receipt: DpPairReceipt,
     ) => Effect.Effect<{ readonly duplicate: boolean }, DispatchPairError>;
+    readonly previewInstruction: (
+      input: DispatchInstructionPreviewInput,
+    ) => Effect.Effect<DispatchInstructionPreview, DispatchPairError>;
+    readonly giveInstruction: (
+      input: DispatchInstructionGiveInput,
+    ) => Effect.Effect<
+      { readonly instruction: DispatchInstruction; readonly duplicate: boolean },
+      DispatchPairError
+    >;
+    readonly listInstructions: (
+      slug: string,
+      threadId: ThreadId | null,
+    ) => Effect.Effect<ReadonlyArray<DispatchInstructionEntry>, DispatchPairError>;
   }
 >()("t3/dispatchPair/DispatchPairActions") {}
 
@@ -92,8 +117,8 @@ const tooLarge = failure("archive-too-large", "The initiative archive is larger 
 
 const fileFailure = (cause: { readonly message: string }) => failure("failed", cause.message);
 
-const call = <A>(input: Parameters<typeof runDpPair<A>>[0]) =>
-  runDpPair(input).pipe(
+const call = <A>(...args: Parameters<typeof runDpPair<A>>) =>
+  runDpPair(...args).pipe(
     Effect.flatMap((result) =>
       result._tag === "ok" ? Effect.succeed(result.value) : Effect.fail(result.error),
     ),
@@ -131,6 +156,27 @@ const operate = (input: {
 
 const optionalFlag = (name: string, value: string | undefined) =>
   value === undefined || value === "" ? [] : [`${name}=${value}`];
+
+const instructionAccount = HostProcess.Username.pipe(
+  Effect.filterOrFail(
+    (username): username is string => username !== null,
+    () => failure("failed", "Could not determine this machine's login."),
+  ),
+);
+
+const instructionArgs = (
+  verb: "preview" | "give",
+  { slug, threadId, kind }: DispatchInstructionPreviewInput,
+  account: string,
+) => [
+  "instruction",
+  verb,
+  slug,
+  `--thread=${threadId}`,
+  `--kind=${kind}`,
+  "--text-file=-",
+  `--account=${account}`,
+];
 
 // `dp decision answer` prints the decision record without the `{v,type}` envelope
 // `runDpPair` requires, so a recorded answer would read there as a failure.
@@ -196,6 +242,7 @@ const make = Effect.gen(function* () {
       HostProcess.Environment,
       HostProcess.HomeDirectory,
       HostProcess.Platform,
+      HostProcess.Username,
     ),
   );
   const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -362,6 +409,60 @@ const make = Effect.gen(function* () {
         stdin,
       });
       return { duplicate };
+    }, provide),
+    previewInstruction: Effect.fn("DispatchPairActions.previewInstruction")(function* (input) {
+      const account = yield* instructionAccount;
+      const preview = yield* call(
+        {
+          args: [...instructionArgs("preview", input, account), "--json"],
+          type: "instruction-preview",
+          schema: DpInstructionPreview,
+          stdin: input.text,
+        },
+        "instruction",
+      );
+      return toDispatchInstructionPreview(preview);
+    }, provide),
+    giveInstruction: Effect.fn("DispatchPairActions.giveInstruction")(function* (input) {
+      const account = yield* instructionAccount;
+      const give = call(
+        {
+          args: [
+            ...instructionArgs("give", input, account),
+            `--request-id=${input.requestId}`,
+            ...operatorArgs(input.confirm),
+            "--json",
+          ],
+          type: "instruction-give",
+          schema: DpInstructionGive,
+          stdin: input.text,
+        },
+        "instruction",
+      );
+      const { instruction, duplicate } = yield* give.pipe(
+        Effect.catchIf(
+          (error) => error.reason === "locked",
+          () => Effect.delay(give, Duration.millis(250)),
+        ),
+      );
+      return { instruction: toDispatchInstruction(instruction), duplicate };
+    }, provide),
+    listInstructions: Effect.fn("DispatchPairActions.listInstructions")(function* (slug, threadId) {
+      const list = yield* call(
+        {
+          args: [
+            "instruction",
+            "list",
+            slug,
+            ...(threadId === null ? [] : [`--thread=${threadId}`]),
+            "--json",
+          ],
+          type: "instruction-list",
+          schema: DpInstructionList,
+        },
+        "instruction",
+      );
+      return list.instructions.map(toDispatchInstructionEntry);
     }, provide),
   });
 });

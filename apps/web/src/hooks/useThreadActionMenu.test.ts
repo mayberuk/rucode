@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   pairDenied: new Set<string>(),
   pairRuns: [] as string[],
   pairLookups: [] as Array<readonly [string | null, string | null]>,
+  instructionDialogs: [] as unknown[],
   pairControlsFor: [] as Array<{ environmentId: string | null; initiative: string | null }>,
   primary: "primary" as string | null,
   show: vi.fn<
@@ -67,6 +68,12 @@ vi.mock("../components/chat/pair/usePairActions", () => ({
         recordEffect(`pair:${action}`);
       },
     };
+  },
+}));
+vi.mock("../components/chat/instruction/InstructionDialogHost", () => ({
+  openInstructionDialog: (target: unknown) => {
+    state.instructionDialogs.push(target);
+    recordEffect("send-instruction");
   },
 }));
 vi.mock("./useContinueInTerminal", () => ({ useContinueInTerminal: () => vi.fn() }));
@@ -227,6 +234,7 @@ beforeEach(() => {
   state.pairDenied = new Set();
   state.pairRuns = [];
   state.pairLookups = [];
+  state.instructionDialogs = [];
   state.pairControlsFor = [];
   state.primary = "primary";
   state.completed = deferred<void>();
@@ -340,5 +348,61 @@ describe("thread menu pair controls", () => {
     choice.resolve("pair-stop");
     await state.completed.promise;
     expect(state.pairRuns).toEqual([]);
+  });
+});
+
+describe("thread menu Send instruction", () => {
+  const ids = () => state.show.mock.calls[0]![0].map((item) => item.id);
+
+  it("is offered with operate permission and left out without it", () => {
+    state.granted.add("secondary");
+    createMenu().openMenu(position);
+    expect(ids()).toContain("send-instruction");
+
+    state.show.mockClear();
+    state.granted.delete("secondary");
+    createMenu().openMenu(position);
+    expect(ids()).not.toContain("send-instruction");
+  });
+
+  it("opens the dialog for the thread, with no run when the thread is in no pair", async () => {
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("send-instruction");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.instructionDialogs).toStrictEqual([
+      { environmentId: "secondary", threadId: "thread", threadTitle: "Thread" },
+    ]);
+    expect(state.effects).toEqual(["send-instruction"]);
+  });
+
+  it("fills in the run of the pair the thread belongs to", async () => {
+    state.granted.add("secondary");
+    state.pair = { lifecycle: "running", paused: false };
+    state.show.mockResolvedValue("send-instruction");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.instructionDialogs).toStrictEqual([
+      { environmentId: "secondary", threadId: "thread", threadTitle: "Thread", slug: "checkout" },
+    ]);
+  });
+
+  it("opens nothing when operate was revoked while the menu was open", async () => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve("send-instruction");
+    await state.completed.promise;
+    expect(state.instructionDialogs).toEqual([]);
+  });
+
+  it("runs from the palette's menu reader the same way", async () => {
+    state.granted.add("secondary");
+    const menu = createMenu().readMenu();
+    expect(menu?.items.map((item) => item.id)).toContain("send-instruction");
+    await menu?.run("send-instruction");
+    expect(state.instructionDialogs).toHaveLength(1);
   });
 });

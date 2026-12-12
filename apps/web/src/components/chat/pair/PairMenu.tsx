@@ -1,9 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { DispatchPair, EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 
+import { useThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { Button } from "../../ui/button";
@@ -15,7 +17,9 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../../ui/menu";
+import { openInstructionDialog } from "../instruction/InstructionDialogHost";
 import { useAfterItStopsText } from "./pairCopy";
+import { dispatchPairAtoms } from "./pairState";
 import { pairActions } from "./pairView.logic";
 import { usePairActionLabel, usePairActions } from "./usePairActions";
 
@@ -38,6 +42,12 @@ export function PairMenu(props: {
   const items = pairActions(pair);
   const supervisorThreadId =
     pair.seats.find((seat) => seat.role === "supervisor")?.threadId ?? null;
+  const driverThreadId = pair.seats.find((seat) => seat.role === "driver")?.threadId ?? null;
+  const driverShell = useThreadShell(
+    driverThreadId === null ? null : scopeThreadRef(environmentId, driverThreadId),
+  );
+  const canInstruct =
+    useAtomValue(dispatchPairAtoms.giveInstruction.permissionAtom(environmentId)) === true;
 
   return (
     // Revealed on hover or focus where a pointer can hover; touch has no hover, so it stays shown.
@@ -81,6 +91,22 @@ export function PairMenu(props: {
           >
             {gt`Message supervisor`}
           </MenuItem>
+          {canInstruct ? (
+            <MenuItem
+              disabled={driverThreadId === null}
+              onClick={() => {
+                if (driverThreadId === null) return;
+                openInstructionDialog({
+                  environmentId,
+                  threadId: driverThreadId,
+                  threadTitle: driverShell?.title ?? pair.title,
+                  slug: pair.initiative,
+                });
+              }}
+            >
+              {gt`Send instruction to driver`}
+            </MenuItem>
+          ) : null}
         </MenuPopup>
       </Menu>
     </span>

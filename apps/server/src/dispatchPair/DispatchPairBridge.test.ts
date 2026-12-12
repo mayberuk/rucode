@@ -371,6 +371,7 @@ const setup = Effect.fnUntraced(function* (initial: Partial<Script>) {
     Effect.provide(DispatchPairStore.layerMemory),
   );
   const executor = IntentExecutor.of({
+    deliverInstruction: () => Effect.die(new Error("Unexpected instruction delivery")),
     execute: (environmentId, executorPair, intent) =>
       Effect.gen(function* () {
         executed.push({ environmentId, pair: executorPair });

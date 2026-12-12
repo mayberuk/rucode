@@ -39,6 +39,7 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete"
+  | "send-instruction"
   | PairMenuId;
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
@@ -506,10 +507,21 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const operatorItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = state.canOperate
+    ? [
+        ...pairItems,
+        {
+          id: "send-instruction",
+          label: resolve(
+            msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
+          ),
+        },
+      ]
+    : [];
   const [first, ...rest] = ownItems;
   const items =
-    pairItems.length > 0 && first !== undefined
-      ? [...pairItems, { ...first, separatorBefore: true }, ...rest]
+    operatorItems.length > 0 && first !== undefined
+      ? [...operatorItems, { ...first, separatorBefore: true }, ...rest]
       : ownItems;
   return state.canOperate
     ? items

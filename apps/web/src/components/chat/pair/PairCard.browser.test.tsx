@@ -33,10 +33,17 @@ const state = vi.hoisted(() => ({
   resourcesAtom: Symbol("resourcesAtom"),
   refereeAtom: Symbol("refereeAtom"),
   permissionAtoms: Object.fromEntries(
-    ["setSupervision", "checkIn", "stop", "settle", "raiseCeiling", "answerDecision"].map(
-      (label) => [label, Symbol(label)],
-    ),
+    [
+      "setSupervision",
+      "checkIn",
+      "stop",
+      "settle",
+      "raiseCeiling",
+      "answerDecision",
+      "giveInstruction",
+    ].map((label) => [label, Symbol(label)]),
   ) as Record<string, symbol>,
+  instructionDialogs: [] as unknown[],
   denied: new Set<string>(),
   machine: "devbox",
   phase: "connected",
@@ -67,9 +74,13 @@ vi.mock("./pairState", () => {
       settle: command("settle"),
       raiseCeiling: command("raiseCeiling"),
       answerDecision: command("answerDecision"),
+      giveInstruction: command("giveInstruction"),
     },
   };
 });
+vi.mock("../instruction/InstructionDialogHost", () => ({
+  openInstructionDialog: (target: unknown) => state.instructionDialogs.push(target),
+}));
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand:
     (command: { label: string }) =>
@@ -307,6 +318,7 @@ function resetState() {
     [supervisorThread, idleShell],
   ]);
   calls = [];
+  state.instructionDialogs = [];
   state.commands = Object.fromEntries(
     ["setSupervision", "checkIn", "stop", "settle", "raiseCeiling", "answerDecision"].map(
       (label) => [
@@ -569,6 +581,7 @@ describe("PairMenu", () => {
       "Stop pair",
       "Settle pairAfter it stops",
       "Message supervisor",
+      "Send instruction to driver",
     ]);
     expect(items.elements()[3]?.getAttribute("aria-disabled")).toBe("true");
     expect(items.elements()[2]?.getAttribute("aria-disabled")).toBeNull();
@@ -614,6 +627,7 @@ describe("PairMenu", () => {
     expect(items.elements().map((item) => item.textContent)).toEqual([
       "Settle pair",
       "Message supervisor",
+      "Send instruction to driver",
     ]);
     await page.getByRole("menuitem", { name: "Settle pair" }).click();
     await vi.waitFor(() =>
@@ -678,6 +692,65 @@ describe("PairMenu", () => {
       to: "/$environmentId/$threadId",
       params: { environmentId, threadId: supervisorThread },
     });
+  });
+});
+
+describe("PairMenu Send instruction to driver", () => {
+  const sendItem = () => page.getByRole("menuitem", { name: "Send instruction to driver" });
+
+  it("opens the instruction dialog for the driver seat with the pair's run filled in", async () => {
+    resetState();
+    state.shells.set(driverThread, {
+      ...(state.shells.get(driverThread) as object),
+      title: "Notes driver",
+    });
+    await using _screen = await renderCard(pair());
+    await openMenu();
+    await page.getByRole("menuitem", { name: "Send instruction to driver" }).click();
+    expect(state.instructionDialogs).toStrictEqual([
+      {
+        environmentId,
+        threadId: driverThread,
+        threadTitle: "Notes driver",
+        slug: "notes-ux",
+      },
+    ]);
+  });
+
+  it("names the pair when the driver's thread has no title yet", async () => {
+    resetState();
+    await using _screen = await renderCard(pair());
+    await openMenu();
+    await sendItem().click();
+    expect(state.instructionDialogs).toMatchObject([
+      { threadId: driverThread, threadTitle: "Notes UX" },
+    ]);
+  });
+
+  it("is disabled, and opens nothing, while the driver seat has no thread", async () => {
+    resetState();
+    await using _screen = await renderCard(
+      pair({ seats: [seat("driver", { threadId: null }), seat("supervisor")] }),
+    );
+    await openMenu();
+    const item = sendItem().element() as HTMLElement;
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    await act(() => item.click());
+    expect(state.instructionDialogs).toEqual([]);
+  });
+
+  it("is not offered without operate permission", async () => {
+    resetState();
+    state.denied.add("giveInstruction");
+    await using _screen = await renderCard(pair());
+    const items = await openMenu();
+    expect(items.elements().map((item) => item.textContent)).toEqual([
+      "Pause supervision",
+      "Check in now",
+      "Stop pair",
+      "Settle pairAfter it stops",
+      "Message supervisor",
+    ]);
   });
 });
 
