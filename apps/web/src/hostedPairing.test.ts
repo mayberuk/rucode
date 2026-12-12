@@ -165,28 +165,28 @@ describe("copied link origin", () => {
     { configured: "  https://preview.t3.codes  ", origin: "https://preview.t3.codes" },
     { configured: undefined, origin: "https://app.t3.codes" },
     { configured: "  ", origin: "https://app.t3.codes" },
-  ])("keeps pairing, channel selection and hosted-static detection on $origin", ({
-    configured,
-    origin,
-  }) => {
-    vi.stubGlobal("window", { location: new URL("https://devbox.example.ts.net") });
-    vi.stubEnv("VITE_HOSTED_APP_URL", configured);
-    vi.stubEnv("VITE_HOSTED_APP_CHANNEL", undefined);
-    vi.stubEnv("VITE_HTTP_URL", undefined);
-    vi.stubEnv("VITE_WS_URL", undefined);
+  ])(
+    "keeps pairing, channel selection and hosted-static detection on $origin",
+    ({ configured, origin }) => {
+      vi.stubGlobal("window", { location: new URL("https://devbox.example.ts.net") });
+      vi.stubEnv("VITE_HOSTED_APP_URL", configured);
+      vi.stubEnv("VITE_HOSTED_APP_CHANNEL", undefined);
+      vi.stubEnv("VITE_HTTP_URL", undefined);
+      vi.stubEnv("VITE_WS_URL", undefined);
 
-    expect(buildHostedPairingUrl({ host: "backend.example.com", token: "code" })).toBe(
-      `${origin}/pair?host=backend.example.com#token=code`,
-    );
-    expect(buildHostedChannelSelectionUrl({ channel: "latest" })).toBe(
-      `${origin}/__t3code/channel?channel=latest`,
-    );
-    expect(buildHostedChannelSelectionUrl({ channel: "nightly" })).toBe(
-      `${origin}/__t3code/channel?channel=nightly`,
-    );
-    expect(isHostedStaticApp()).toBe(false);
-    expect(isHostedStaticApp(new URL(`${origin}/pair`))).toBe(true);
-  });
+      expect(buildHostedPairingUrl({ host: "backend.example.com", token: "code" })).toBe(
+        `${origin}/pair?host=backend.example.com#token=code`,
+      );
+      expect(buildHostedChannelSelectionUrl({ channel: "latest" })).toBe(
+        `${origin}/__t3code/channel?channel=latest`,
+      );
+      expect(buildHostedChannelSelectionUrl({ channel: "nightly" })).toBe(
+        `${origin}/__t3code/channel?channel=nightly`,
+      );
+      expect(isHostedStaticApp()).toBe(false);
+      expect(isHostedStaticApp(new URL(`${origin}/pair`))).toBe(true);
+    },
+  );
 
   it("rejects a malformed hosted URL when building a pairing link", () => {
     vi.stubGlobal("window", { location: new URL("https://devbox.example.ts.net") });
