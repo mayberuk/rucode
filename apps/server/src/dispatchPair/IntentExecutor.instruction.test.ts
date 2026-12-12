@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  MessageId,
   type OrchestrationV2ThreadShell,
   ProjectId,
   ThreadId,
@@ -19,6 +20,7 @@ import * as IntentExecutor from "./IntentExecutor.ts";
 
 const ENVIRONMENT = EnvironmentId.make("env-instruction-host");
 const PROJECT = ProjectId.make("project-instruction-target");
+const DRIVER_PROJECT = ProjectId.make("project-pair-driver");
 const STANDALONE = ThreadId.make(
   "mcp:launch:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 );
@@ -57,8 +59,13 @@ Check it before acting: dp instruction check notes-ux ins-fedcba987654
 Then record your answer: dp instruction ack notes-ux ins-fedcba987654 --outcome=accepted|declined [--note=<text>]`,
 };
 
-const makeShell = (threadId: ThreadId, deletedAt: OrchestrationV2ThreadShell["deletedAt"] = null) =>
-  ({ id: threadId, projectId: PROJECT, deletedAt }) as OrchestrationV2ThreadShell;
+const makeShell = (
+  threadId: ThreadId,
+  {
+    projectId = PROJECT,
+    deletedAt = null,
+  }: Partial<Pick<OrchestrationV2ThreadShell, "projectId" | "deletedAt">> = {},
+) => ({ id: threadId, projectId, deletedAt }) as OrchestrationV2ThreadShell;
 
 type Delivery = ThreadManagement.ThreadManagementSendResult["delivery"];
 type SendEffect = ReturnType<ThreadManagement.ThreadManagementServiceShape["sendToThread"]>;
@@ -129,14 +136,17 @@ describe("IntentExecutor.deliverInstruction", () => {
     {
       name: "sends stop to the standalone launch thread and reports a started turn",
       instruction: stop,
+      shell: makeShell(STANDALONE),
       input: sendStop,
       delivery: "started",
     },
     {
-      name: "sends hold to the pair driver verbatim and reports a steer",
+      name: "sends hold to the pair driver in its project and reports a steer",
       instruction: { ...stop, threadId: DRIVER, kind: "hold" },
+      shell: makeShell(DRIVER, { projectId: DRIVER_PROJECT }),
       input: {
         ...sendStop,
+        projectId: DRIVER_PROJECT,
         threadId: DRIVER,
         text: `Operator instruction ins-0123456789ab for run notes-ux: hold.
 Check it before acting: dp instruction check notes-ux ins-0123456789ab
@@ -147,6 +157,7 @@ Then record your answer: dp instruction ack notes-ux ins-0123456789ab --outcome=
     {
       name: "sends resume with the shortest run and longest thread id and reports a queue",
       instruction: { ...stop, run: "r", threadId: LONG_THREAD, kind: "resume" },
+      shell: makeShell(LONG_THREAD),
       input: {
         ...sendStop,
         threadId: LONG_THREAD,
@@ -163,6 +174,7 @@ Then record your answer: dp instruction ack r ins-0123456789ab --outcome=accepte
         run: "notes-ux-0123456789abcdef0123456789abcdef0123456789abcdef0123456",
         threadId: SHORT_THREAD,
       },
+      shell: makeShell(SHORT_THREAD),
       input: {
         ...sendNote,
         threadId: SHORT_THREAD,
@@ -174,12 +186,12 @@ Then record your answer: dp instruction ack notes-ux-0123456789abcdef0123456789a
     },
   ] as const;
 
-  it.effect.each(hostedCases)("$name", ({ instruction, input, delivery }) =>
+  it.effect.each(hostedCases)("$name", ({ instruction, shell, input, delivery }) =>
     Effect.gen(function* () {
       const result = yield* run(
         {
           threadId: instruction.threadId,
-          lookup: Effect.succeed(makeShell(instruction.threadId)),
+          lookup: Effect.succeed(shell),
           reads: 1,
           sends: [{ input, result: sent(delivery) }],
         },
@@ -257,7 +269,10 @@ Then record your answer: dp instruction ack notes-ux-0123456789abcdef0123456789a
 
   it.effect.each([
     { state: "missing", shell: null },
-    { state: "deleted", shell: makeShell(STANDALONE, DateTime.makeUnsafe("2026-12-01T00:00:00Z")) },
+    {
+      state: "deleted",
+      shell: makeShell(STANDALONE, { deletedAt: DateTime.makeUnsafe("2026-12-01T00:00:00Z") }),
+    },
   ])("skips sending to a $state thread and reports thread_missing", ({ shell }) =>
     Effect.gen(function* () {
       const result = yield* run(
@@ -312,6 +327,64 @@ Then record your answer: dp instruction ack notes-ux-0123456789abcdef0123456789a
         delivery: "failed",
         message:
           "Thread thread:dp-pair:dpi-0123456789abcdef0123456789abcdef01234567 is archived and cannot receive messages.",
+      });
+    }),
+  );
+
+  it.effect("returns the send error when the target disappears after lookup", () =>
+    Effect.gen(function* () {
+      const result = yield* run(
+        {
+          threadId: DRIVER,
+          lookup: Effect.succeed(makeShell(DRIVER, { projectId: DRIVER_PROJECT })),
+          reads: 1,
+          sends: [
+            {
+              input: { ...sendStop, projectId: DRIVER_PROJECT, threadId: DRIVER },
+              result: Effect.fail(
+                new ThreadManagement.ThreadManagementThreadNotFoundError({
+                  projectId: DRIVER_PROJECT,
+                  threadId: DRIVER,
+                }),
+              ),
+            },
+          ],
+        },
+        (executor) => executor.deliverInstruction(ENVIRONMENT, { ...stop, threadId: DRIVER }),
+      );
+      expect(result).toStrictEqual({
+        delivery: "failed",
+        message:
+          "Thread thread:dp-pair:dpi-0123456789abcdef0123456789abcdef01234567 was not found in project project-pair-driver.",
+      });
+    }),
+  );
+
+  it.effect("reports failure when the accepted message has no durable run projection", () =>
+    Effect.gen(function* () {
+      const result = yield* run(
+        {
+          threadId: STANDALONE,
+          lookup: Effect.succeed(makeShell(STANDALONE)),
+          reads: 1,
+          sends: [
+            {
+              input: sendStop,
+              result: Effect.fail(
+                new ThreadManagement.ThreadManagementDurableRunProjectionError({
+                  threadId: STANDALONE,
+                  messageId: MessageId.make("message:dp-instruction:ins-0123456789ab"),
+                }),
+              ),
+            },
+          ],
+        },
+        (executor) => executor.deliverInstruction(ENVIRONMENT, stop),
+      );
+      expect(result).toStrictEqual({
+        delivery: "failed",
+        message:
+          "Message message:dp-instruction:ins-0123456789ab was accepted on thread mcp:launch:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef without a durable run projection.",
       });
     }),
   );
