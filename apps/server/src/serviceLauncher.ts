@@ -7,7 +7,6 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import * as NodeWorkerThreads from "node:worker_threads";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
@@ -691,49 +690,6 @@ type DatabaseBackupProblem =
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "disk-space"; readonly reason: string };
 
-const databaseBackupIntegrityWorkerSource = `
-const { parentPort, workerData } = require("node:worker_threads");
-const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync(workerData);
-try {
-  const rows = db.prepare("PRAGMA integrity_check").all();
-  if (rows.length !== 1 || rows[0]?.integrity_check !== "ok") {
-    parentPort.postMessage("integrity_check failed: " +
-      (rows.map((row) => row.integrity_check).join("; ") || "no result"));
-  } else {
-    const schema = db.prepare("SELECT count(*) AS n FROM sqlite_schema").get();
-    parentPort.postMessage(Number(schema?.n) > 0 ? null : "database schema is empty");
-  }
-} finally {
-  db.close();
-}
-`;
-
-function checkDatabaseBackup(copy: string): Promise<string | undefined> {
-  return new Promise((resolve, reject) => {
-    const worker = new NodeWorkerThreads.Worker(databaseBackupIntegrityWorkerSource, {
-      eval: true,
-      execArgv: [],
-      workerData: copy,
-    });
-    let result: string | null | undefined;
-    let failure: Error | undefined;
-    worker.once("message", (problem: string | null) => {
-      result = problem;
-    });
-    worker.once("error", (error) => {
-      failure = error;
-    });
-    worker.once("exit", (code) => {
-      if (failure !== undefined || code !== 0 || result === undefined) {
-        reject(failure ?? new Error(`Database integrity check did not complete (exit ${code}).`));
-      } else {
-        resolve(result ?? undefined);
-      }
-    });
-  });
-}
-
 async function databaseBackupProblem(
   backupDir: string,
 ): Promise<DatabaseBackupProblem | undefined> {
@@ -760,8 +716,20 @@ async function databaseBackupProblem(
         reason: `Not enough free disk space to verify the database backup at ${backupDir}.`,
       };
     }
-    const problem = await checkDatabaseBackup(copy);
-    return problem === undefined ? undefined : { kind: "refused", reason: problem };
+
+    const { DatabaseSync } = await import("node:sqlite");
+    using db = new DatabaseSync(copy);
+    const rows = db.prepare("PRAGMA integrity_check").all();
+    if (rows.length !== 1 || rows[0]?.integrity_check !== "ok") {
+      return {
+        kind: "refused",
+        reason: `integrity_check failed: ${rows.map((row) => row.integrity_check).join("; ") || "no result"}`,
+      };
+    }
+    const schema = db.prepare("SELECT count(*) AS n FROM sqlite_schema").get();
+    return Number(schema?.n) > 0
+      ? undefined
+      : { kind: "refused", reason: "database schema is empty" };
   } catch (cause) {
     return {
       kind: "refused",
