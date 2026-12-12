@@ -7,6 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as NodeWorkerThreads from "node:worker_threads";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
@@ -686,32 +687,86 @@ async function restoreTarget(path: string): Promise<string> {
   throw new Error(`Too many symbolic links resolving ${path}.`);
 }
 
-class DatabaseBackupRefusedError extends Error {}
+type DatabaseBackupProblem =
+  | { readonly kind: "refused"; readonly reason: string }
+  | { readonly kind: "disk-space"; readonly reason: string };
 
-async function databaseBackupProblem(backupDir: string): Promise<string | undefined> {
+const databaseBackupIntegrityWorkerSource = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(workerData);
+try {
+  const rows = db.prepare("PRAGMA integrity_check").all();
+  if (rows.length !== 1 || rows[0]?.integrity_check !== "ok") {
+    parentPort.postMessage("integrity_check failed: " +
+      (rows.map((row) => row.integrity_check).join("; ") || "no result"));
+  } else {
+    const schema = db.prepare("SELECT count(*) AS n FROM sqlite_schema").get();
+    parentPort.postMessage(Number(schema?.n) > 0 ? null : "database schema is empty");
+  }
+} finally {
+  db.close();
+}
+`;
+
+function checkDatabaseBackup(copy: string): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    const worker = new NodeWorkerThreads.Worker(databaseBackupIntegrityWorkerSource, {
+      eval: true,
+      execArgv: [],
+      workerData: copy,
+    });
+    let result: string | null | undefined;
+    let failure: Error | undefined;
+    worker.once("message", (problem: string | null) => {
+      result = problem;
+    });
+    worker.once("error", (error) => {
+      failure = error;
+    });
+    worker.once("exit", (code) => {
+      if (failure !== undefined || code !== 0 || result === undefined) {
+        reject(failure ?? new Error(`Database integrity check did not complete (exit ${code}).`));
+      } else {
+        resolve(result ?? undefined);
+      }
+    });
+  });
+}
+
+async function databaseBackupProblem(
+  backupDir: string,
+): Promise<DatabaseBackupProblem | undefined> {
   const scratchDir = `${backupDir}.verify`;
   const main = databaseBackupFile(backupDir, "");
   const copy = databaseBackupFile(scratchDir, "");
   const clearScratch = () => NodeFSP.rm(scratchDir, { recursive: true, force: true });
   try {
-    if ((await NodeFSP.stat(main)).size === 0) return "database file is empty";
-    await clearScratch();
-    await NodeFSP.mkdir(scratchDir, { mode: 0o700 });
-    // Even a read-only SQLite connection can create a -shm beside a WAL backup.
-    await copyDatabaseFile(main, copy);
-    const wal = databaseBackupFile(backupDir, "-wal");
-    if (await pathExists(wal)) await copyDatabaseFile(wal, databaseBackupFile(scratchDir, "-wal"));
-
-    const { DatabaseSync } = await import("node:sqlite");
-    using db = new DatabaseSync(copy);
-    const rows = db.prepare("PRAGMA integrity_check").all();
-    if (rows.length !== 1 || rows[0]?.integrity_check !== "ok") {
-      return `integrity_check failed: ${rows.map((row) => row.integrity_check).join("; ") || "no result"}`;
+    if ((await NodeFSP.stat(main)).size === 0) {
+      return { kind: "refused", reason: "database file is empty" };
     }
-    const schema = db.prepare("SELECT count(*) AS n FROM sqlite_schema").get();
-    return Number(schema?.n) > 0 ? undefined : "database schema is empty";
+    await clearScratch();
+    try {
+      await NodeFSP.mkdir(scratchDir, { mode: 0o700 });
+      // Even a read-only SQLite connection can create a -shm beside a WAL backup.
+      await copyDatabaseFile(main, copy);
+      const wal = databaseBackupFile(backupDir, "-wal");
+      if (await pathExists(wal))
+        await copyDatabaseFile(wal, databaseBackupFile(scratchDir, "-wal"));
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "ENOSPC") throw cause;
+      return {
+        kind: "disk-space",
+        reason: `Not enough free disk space to verify the database backup at ${backupDir}.`,
+      };
+    }
+    const problem = await checkDatabaseBackup(copy);
+    return problem === undefined ? undefined : { kind: "refused", reason: problem };
   } catch (cause) {
-    return `could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+    return {
+      kind: "refused",
+      reason: `could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`,
+    };
   } finally {
     await clearScratch().catch(() => undefined);
   }
@@ -720,12 +775,12 @@ async function databaseBackupProblem(backupDir: string): Promise<string | undefi
 async function restoreDatabaseBackup(
   baseDir: string,
   pending: PendingServiceUpdate,
-): Promise<void> {
+): Promise<DatabaseBackupProblem | undefined> {
   const backupDir = databaseBackupDir(baseDir, pending.id);
   if (!(await pathExists(backupDir))) return;
 
   const problem = await databaseBackupProblem(backupDir);
-  if (problem !== undefined) throw new DatabaseBackupRefusedError(problem);
+  if (problem !== undefined) return problem;
   await markDatabaseRestorePending(backupDir);
   const directories = new Set([NodePath.dirname(pending.dbPath)]);
   // SQLite keeps -wal and -shm beside the resolved database file, not beside a symlink to it.
@@ -1276,8 +1331,8 @@ export class Launcher {
       : undefined;
   }
 
-  async #deferForDiskSpace(retry: () => Promise<void>): Promise<boolean> {
-    const reason = await this.#serviceStartDiskSpaceBlocker();
+  async #deferForDiskSpace(retry: () => Promise<void>, diskSpaceError?: string): Promise<boolean> {
+    const reason = diskSpaceError ?? (await this.#serviceStartDiskSpaceBlocker());
     if (reason === undefined) return false;
     // A stop during the probe must not arm a retry that outlives it.
     if (this.#stopRequested) return true;
@@ -1811,13 +1866,15 @@ export class Launcher {
       this.#child = null;
       await this.#terminate(child.process);
     }
-    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
+    const retry = () => this.#returnToPrevious(pending, status, reason);
+    if (await this.#deferForDiskSpace(retry)) return;
+    const problem = await restoreDatabaseBackup(this.#baseDir, pending);
+    if (problem?.kind === "disk-space") {
+      await this.#deferForDiskSpace(retry, problem.reason);
       return;
-    try {
-      await restoreDatabaseBackup(this.#baseDir, pending);
-    } catch (cause) {
-      if (!(cause instanceof DatabaseBackupRefusedError)) throw cause;
-      this.#holdRefusedRestore(pending, cause.message);
+    }
+    if (problem?.kind === "refused") {
+      this.#holdRefusedRestore(pending, problem.reason);
       return;
     }
     const outcome = terminalUpdate({ pending, status, reason });
