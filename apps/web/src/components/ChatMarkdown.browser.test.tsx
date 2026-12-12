@@ -25,6 +25,9 @@ import {
 import { environmentThreadDetails } from "../state/threads";
 import { useConfirmBlockMode } from "./chat/confirmBlock/useConfirmBlockMode";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { buildAnswersBlock, type HeldAnswers } from "./chat/confirmBlock/confirmBlock.logic";
+import { useHeldAnswersStore } from "./chat/confirmBlock/heldAnswersStore";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -1245,6 +1248,9 @@ describe("confirm block", () => {
     environmentId: EnvironmentId.make("confirm-environment"),
     threadId: ThreadId.make("confirm-thread"),
   };
+  const KEY = scopedThreadKey(confirmThread);
+  const MESSAGE_ID = "confirm-message";
+  const TYPED = "Also check the docs";
   const BODY = "Here is the plan for the release.";
   const MESSAGE = [
     BODY,
@@ -1257,18 +1263,33 @@ describe("confirm block", () => {
     "- Typecheck",
     "- Unit tests",
     "- Lint",
+    "**Needs your call — 4. What reconnect problem did you hit?**",
   ].join("\n");
-  const OPEN_ONLY = [BODY, "", "**Needs your call — 1. Anything else I should know?**"].join("\n");
 
   function setupConfirm() {
     setup();
     useComposerDraftStore.setState({ draftsByThreadKey: {} });
+    useComposerDraftStore.getState().setPrompt(confirmThread, TYPED);
+    useHeldAnswersStore.setState({ byThread: {} });
   }
 
   const draftPrompt = () =>
     useComposerDraftStore.getState().getComposerDraft(confirmThread)?.prompt ?? "";
+  const heldEntry = () => useHeldAnswersStore.getState().byThread[KEY];
+  const heldAnswers = () => heldEntry()?.answers ?? {};
+  const holdAnswers = (messageId: string, answers: HeldAnswers) =>
+    act(() => useHeldAnswersStore.getState().update(KEY, messageId, [], () => answers));
   const rowOf = (screen: { container: HTMLElement }, number: number) =>
     screen.container.querySelector<HTMLElement>(`[data-confirm-row="${number}"]`)!;
+  const optionsIn = (screen: { container: HTMLElement }, number: number) => [
+    ...rowOf(screen, number).querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
+  ];
+  const pressedIn = (screen: { container: HTMLElement }, number: number) =>
+    optionsIn(screen, number).map((button) => button.getAttribute("aria-pressed") === "true");
+  const stateOf = (screen: { container: HTMLElement }, number: number) =>
+    rowOf(screen, number).dataset.confirmState;
+  const composer = () => document.querySelector<HTMLElement>('[data-testid="composer-editor"]');
+  const focusOn = (element: HTMLElement) => act(async () => element.focus());
   const pressKeyOn = (element: Element, init: KeyboardEventInit) =>
     act(async () => {
       element.dispatchEvent(
@@ -1277,18 +1298,21 @@ describe("confirm block", () => {
     });
   const renderConfirm = (text: string, props: Partial<Parameters<typeof ChatMarkdown>[0]> = {}) =>
     render(
-      <ChatMarkdown
-        cwd={undefined}
-        text={text}
-        threadRef={confirmThread}
-        confirmBlock="answerable"
-        {...props}
-      />,
+      <>
+        <ChatMarkdown
+          cwd={undefined}
+          text={text}
+          threadRef={confirmThread}
+          streamingId={MESSAGE_ID}
+          confirmBlock="answerable"
+          {...props}
+        />
+        <div data-testid="composer-editor" tabIndex={0} />
+      </>,
     );
 
-  it("sets the questions apart from the message and fills the composer from number keys", async () => {
+  it("holds a pick, an edited option, a note and an open answer without touching the composer text", async () => {
     setupConfirm();
-    useComposerDraftStore.getState().setPrompt(confirmThread, "Also check the docs");
     await using screen = await renderConfirm(MESSAGE);
 
     const block = screen.getByRole("group", { name: "Questions from the agent" });
@@ -1299,100 +1323,297 @@ describe("confirm block", () => {
     ).toBeTruthy();
     expect(screen.container.querySelector("strong")).toBeNull();
     expect(getComputedStyle(block.element()).borderTopWidth).toBe("1px");
-    expect(getComputedStyle(block.element()).borderLeftWidth).toBe("0px");
-    await expect.element(screen.getByText("0 of 3 answered")).toBeVisible();
+    await expect.element(screen.getByText("Just confirm", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Needs your call", { exact: true })).toBeVisible();
 
-    await act(async () => rowOf(screen, 1).focus());
+    await focusOn(optionsIn(screen, 1)[0]!);
     await userEvent.keyboard("1");
-    await expect
-      .element(screen.getByRole("button", { name: "Yes" }))
-      .toHaveAttribute("aria-pressed", "true");
-    expect(draftPrompt()).toBe("1. yes\n\nAlso check the docs");
-    await expect.element(rowOf(screen, 2)).toHaveFocus();
-    await expect.element(screen.getByText("1 of 3 answered")).toBeVisible();
-
-    await userEvent.keyboard("3");
-    expect(draftPrompt()).toBe("1. yes\n\nAlso check the docs");
-    await userEvent.keyboard("2");
-    expect(draftPrompt()).toBe("1. yes\n2. Production\n\nAlso check the docs");
-    await expect.element(rowOf(screen, 3)).toHaveFocus();
-
-    await userEvent.keyboard("1");
-    await userEvent.keyboard("2");
-    expect(draftPrompt()).toBe(
-      "1. yes\n2. Production\n3. Typecheck, Unit tests\n\nAlso check the docs",
-    );
-    await expect.element(rowOf(screen, 3)).toHaveFocus();
-
-    await userEvent.keyboard("{Control>}3{/Control}");
-    await userEvent.keyboard("{Meta>}3{/Meta}");
-    await userEvent.keyboard("{Alt>}3{/Alt}");
-    expect(draftPrompt()).toBe(
-      "1. yes\n2. Production\n3. Typecheck, Unit tests\n\nAlso check the docs",
-    );
+    expect(pressedIn(screen, 1)).toEqual([true, false]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(optionsIn(screen, 2)[0]));
+    expect(stateOf(screen, 1)).toBe("answered");
+    expect(rowOf(screen, 1).textContent).toBe("1Push the branch and open a draft PR?Yes");
 
     await userEvent.keyboard("{ArrowDown}");
-    await expect.element(rowOf(screen, 3)).toHaveFocus();
-    await userEvent.keyboard("{ArrowUp}");
-    await expect.element(rowOf(screen, 2)).toHaveFocus();
-    await userEvent.keyboard("{ArrowUp}");
-    await expect.element(rowOf(screen, 1)).toHaveFocus();
-    await userEvent.keyboard("{ArrowUp}");
-    await expect.element(rowOf(screen, 1)).toHaveFocus();
-
-    await userEvent.keyboard("1");
-    await expect
-      .element(screen.getByRole("button", { name: "Yes" }))
-      .toHaveAttribute("aria-pressed", "false");
-    expect(draftPrompt()).toBe("2. Production\n3. Typecheck, Unit tests\n\nAlso check the docs");
-    await expect.element(rowOf(screen, 1)).toHaveFocus();
-
-    await userEvent.keyboard("2");
-    expect(draftPrompt()).toBe(
-      "1. no\n2. Production\n3. Typecheck, Unit tests\n\nAlso check the docs",
+    expect(document.activeElement).toBe(optionsIn(screen, 2)[1]);
+    await userEvent.keyboard("e");
+    const edit = screen.getByRole("textbox", { name: "Edit option 2" });
+    await expect.element(edit).toHaveFocus();
+    await expect.element(edit).toHaveValue("Production");
+    await userEvent.keyboard("{End}, after the canary{Enter}");
+    expect(pressedIn(screen, 2)).toEqual([false, true]);
+    expect(document.activeElement).toBe(optionsIn(screen, 2)[1]);
+    expect(optionsIn(screen, 2)[1]!.textContent).toBe(
+      "Production, after the canarymy pick · edited2",
     );
-    await expect.element(rowOf(screen, 1)).toHaveFocus();
 
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
-    await userEvent.keyboard("1");
-    await userEvent.keyboard("2");
-    expect(draftPrompt()).toBe("1. no\n2. Production\n\nAlso check the docs");
+    await userEvent.keyboard("n");
+    const note = screen.getByRole("textbox", { name: "Note on question 2" });
+    await expect.element(note).toHaveFocus();
+    await expect
+      .element(note)
+      .toHaveAttribute("placeholder", "A note for the agent on this answer");
+    await expect.element(screen.getByText("Enter keeps the note · Esc closes")).toBeVisible();
+    await userEvent.keyboard("Only on weekdays{Enter}");
+    await expect.element(screen.getByText("Only on weekdays")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+    expect(document.activeElement).toBe(optionsIn(screen, 2)[1]);
+
+    const open = screen.getByRole("textbox", { name: "Answer to question 4" });
+    await expect.element(open).toHaveAttribute("placeholder", "Type your answer");
+    await userEvent.click(open);
+    await userEvent.keyboard("it was more of an idea");
+
+    expect(heldEntry()?.messageId).toBe(MESSAGE_ID);
+    expect(heldEntry()?.questions.map(({ number, kind }) => [number, kind])).toEqual([
+      [1, "yes-no"],
+      [2, "choice"],
+      [3, "choice"],
+      [4, "open"],
+    ]);
+    expect(heldAnswers()).toEqual({
+      1: { picks: [0], edits: {} },
+      2: { picks: [1], edits: { 1: "Production, after the canary" }, note: "Only on weekdays" },
+      4: { picks: [], edits: {}, text: "it was more of an idea" },
+    });
+    expect(buildAnswersBlock(heldEntry()!.questions, heldAnswers())).toBe(
+      [
+        "1. yes",
+        "2. Production, after the canary (edited: 'after the canary')",
+        "   note: Only on weekdays",
+        "3. (no answer)",
+        '4. "it was more of an idea"',
+      ].join("\n"),
+    );
+    expect(draftPrompt()).toBe(TYPED);
   });
 
-  it("clears the whole reply and keeps only what the user typed", async () => {
+  it("undoes an edit, and holds no edit after Escape, an empty edit or an unchanged edit", async () => {
     setupConfirm();
     await using screen = await renderConfirm(MESSAGE);
-    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
-    expect(draftPrompt()).toBe("1. yes");
-    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
-    expect(draftPrompt()).toBe("");
-    await userEvent.click(screen.getByRole("button", { name: "Staging" }));
-    await userEvent.click(screen.getByRole("button", { name: "Production my pick" }));
-    expect(draftPrompt()).toBe("2. Production");
-    await userEvent.click(screen.getByRole("button", { name: "Lint" }));
-    await userEvent.click(screen.getByRole("button", { name: "Unit tests" }));
-    expect(draftPrompt()).toBe("2. Production\n3. Unit tests, Lint");
+    const staging = () => optionsIn(screen, 2)[0]!;
+    const editBox = () => screen.getByRole("textbox", { name: "Edit option 1" });
+
+    await focusOn(staging());
+    await userEvent.keyboard("e");
+    await userEvent.keyboard("{End} first{Escape}");
+    await expect.element(editBox()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(staging());
+    expect(heldAnswers()).toEqual({});
+
+    await userEvent.keyboard("e");
+    await userEvent.keyboard("{Backspace}{Enter}");
+    expect(heldAnswers()).toEqual({});
+    await userEvent.keyboard("e");
+    await userEvent.keyboard("{Enter}");
+    expect(heldAnswers()).toEqual({});
+    expect(pressedIn(screen, 2)).toEqual([false, false]);
+
+    await userEvent.keyboard("e");
+    await userEvent.keyboard("{End} first{Enter}");
+    expect(heldAnswers()).toEqual({ 2: { picks: [0], edits: { 0: "Staging first" } } });
+    expect(staging().textContent).toBe("Staging firstedited1");
+    expect(pressedIn(screen, 2)).toEqual([true, false]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Undo edit" }));
+    expect(heldAnswers()).toEqual({ 2: { picks: [0], edits: {} } });
+    expect(staging().textContent).toBe("Staging1");
+    await expect.element(screen.getByRole("button", { name: "Undo edit" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit option" }).nth(3));
+    await expect
+      .element(screen.getByRole("textbox", { name: "Edit option 2" }))
+      .toHaveValue("Production");
+    expect(draftPrompt()).toBe(TYPED);
   });
 
-  it("keeps answers across a remount without writing a second reply", async () => {
+  it("collapses an answered question to its number, question and answer, and expands it on click", async () => {
     setupConfirm();
     await using screen = await renderConfirm(MESSAGE);
-    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
-    await screen.rerender(
-      <ChatMarkdown
-        key="remounted"
-        cwd={undefined}
-        text={MESSAGE}
-        threadRef={confirmThread}
-        confirmBlock="answerable"
-      />,
-    );
+    await focusOn(optionsIn(screen, 3)[0]!);
+    await userEvent.keyboard("13");
+    expect(stateOf(screen, 3)).toBe("open");
+    await userEvent.keyboard("{Tab}");
     await expect
-      .element(screen.getByRole("button", { name: "Yes" }))
-      .toHaveAttribute("aria-pressed", "true");
-    await expect.element(screen.getByText("1 of 3 answered")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Staging" }));
-    expect(draftPrompt()).toBe("1. yes\n2. Staging");
+      .element(screen.getByRole("textbox", { name: "Answer to question 4" }))
+      .toHaveFocus();
+    expect(stateOf(screen, 3)).toBe("answered");
+    expect(rowOf(screen, 3).textContent).toBe("3Which checks should run?Typecheck+1");
+
+    await userEvent.keyboard("Flaky wifi{Shift>}{Tab}{/Shift}");
+    expect(stateOf(screen, 4)).toBe("answered");
+    expect(rowOf(screen, 4).textContent).toBe("4What reconnect problem did you hit?Flaky wifi");
+    expect(stateOf(screen, 3)).toBe("open");
+    expect(document.activeElement).toBe(optionsIn(screen, 3)[0]);
+
+    await userEvent.click(rowOf(screen, 4).querySelector("button")!);
+    const open = screen.getByRole("textbox", { name: "Answer to question 4" });
+    await expect.element(open).toHaveFocus();
+    await expect.element(open).toHaveValue("Flaky wifi");
+    expect(stateOf(screen, 3)).toBe("answered");
+  });
+
+  it("applies a held digit key once", async () => {
+    setupConfirm();
+    await using screen = await renderConfirm(MESSAGE);
+    const typecheck = optionsIn(screen, 3)[0]!;
+    await focusOn(typecheck);
+    await pressKeyOn(typecheck, { key: "1" });
+    await pressKeyOn(typecheck, { key: "1", repeat: true });
+    await pressKeyOn(typecheck, { key: "1", repeat: true });
+    await pressKeyOn(typecheck, { key: "2", repeat: true });
+    expect(heldAnswers()).toEqual({ 3: { picks: [0], edits: {} } });
+    await pressKeyOn(typecheck, { key: "1" });
+    expect(heldAnswers()).toEqual({});
+
+    const staging = optionsIn(screen, 2)[0]!;
+    await focusOn(staging);
+    await pressKeyOn(staging, { key: "2" });
+    await pressKeyOn(staging, { key: "2", repeat: true });
+    await pressKeyOn(staging, { key: "1", repeat: true });
+    expect(heldAnswers()).toEqual({ 2: { picks: [1], edits: {} } });
+  });
+
+  it("moves with arrows and Tab across options and questions, and Tab leaves from the last", async () => {
+    setupConfirm();
+    await using screen = await renderConfirm(MESSAGE);
+    const focused = () => document.activeElement;
+    await focusOn(optionsIn(screen, 1)[0]!);
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(focused()).toBe(optionsIn(screen, 1)[1]);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(focused()).toBe(optionsIn(screen, 1)[1]);
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(focused()).toBe(optionsIn(screen, 1)[0]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(focused()).toBe(optionsIn(screen, 2)[0]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(focused()).toBe(optionsIn(screen, 2)[1]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(focused()).toBe(optionsIn(screen, 3)[0]);
+    await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(focused()).toBe(optionsIn(screen, 1)[1]);
+
+    await userEvent.keyboard("{Tab}");
+    expect(focused()).toBe(optionsIn(screen, 2)[0]);
+    await userEvent.keyboard("{Tab}");
+    expect(focused()).toBe(optionsIn(screen, 3)[0]);
+    await userEvent.keyboard("{Tab}");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Answer to question 4" }))
+      .toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(focused()).toBe(optionsIn(screen, 3)[2]);
+    await userEvent.keyboard("{ArrowDown}{Tab}");
+    expect(focused()).toBe(composer());
+    expect(heldAnswers()).toEqual({});
+  });
+
+  it("sends with Enter through the thread's registered send, and focuses the composer without one", async () => {
+    setupConfirm();
+    await using screen = await renderConfirm(MESSAGE);
+    const send = vi.fn(() => true);
+    const otherSend = vi.fn(() => true);
+    const store = useHeldAnswersStore.getState();
+    const unregisterOther = store.registerSend(
+      scopedThreadKey({ ...confirmThread, threadId: ThreadId.make("other-thread") }),
+      otherSend,
+    );
+    try {
+      const unregister = store.registerSend(KEY, send);
+      try {
+        await focusOn(optionsIn(screen, 1)[0]!);
+        await userEvent.keyboard("{Enter}");
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(pressedIn(screen, 1)).toEqual([false, false]);
+        expect(document.activeElement).toBe(optionsIn(screen, 1)[0]);
+        await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+        expect(send).toHaveBeenCalledTimes(1);
+
+        await userEvent.click(screen.getByRole("textbox", { name: "Answer to question 4" }));
+        await userEvent.keyboard("x{Enter}");
+        expect(send).toHaveBeenCalledTimes(2);
+      } finally {
+        unregister();
+      }
+
+      await focusOn(optionsIn(screen, 2)[0]!);
+      await userEvent.keyboard("{Enter}");
+      expect(document.activeElement).toBe(composer());
+      expect(otherSend).not.toHaveBeenCalled();
+      expect(heldAnswers()).toEqual({ 4: { picks: [], edits: {}, text: "x" } });
+      expect(draftPrompt()).toBe(TYPED);
+    } finally {
+      unregisterOther();
+    }
+  });
+
+  it("shows and holds answers for every question past the ninth", async () => {
+    setupConfirm();
+    const twelve = [
+      BODY,
+      "",
+      ...Array.from(
+        { length: 12 },
+        (_, index) => `**Needs your call — ${index + 1}. Which one for ${index + 1}?**\n- A\n- B`,
+      ),
+    ].join("\n");
+    await using screen = await renderConfirm(twelve);
+    for (let number = 1; number <= 11; number += 1) {
+      expect(rowOf(screen, number).textContent).toContain(`Which one for ${number}?`);
+      await userEvent.click(optionsIn(screen, number)[1]!);
+    }
+    await focusOn(optionsIn(screen, 12)[0]!);
+    await userEvent.keyboard("1");
+    expect(heldAnswers()).toEqual(
+      Object.fromEntries(
+        Array.from({ length: 12 }, (_, index) => [
+          index + 1,
+          { picks: [index === 11 ? 0 : 1], edits: {} },
+        ]),
+      ),
+    );
+    expect(rowOf(screen, 10).textContent).toBe("10Which one for 10?B");
+    expect(rowOf(screen, 11).textContent).toBe("11Which one for 11?B");
+  });
+
+  it("reaches options past the ninth by arrows and click", async () => {
+    setupConfirm();
+    const eleven = [
+      BODY,
+      "",
+      "**Needs your call — 1. Which option?**",
+      ...Array.from({ length: 11 }, (_, index) => `- Option ${index + 1}`),
+    ].join("\n");
+    await using screen = await renderConfirm(eleven);
+    await focusOn(optionsIn(screen, 1)[0]!);
+    expect(
+      optionsIn(screen, 1).map((button) => button.querySelector("kbd")?.textContent ?? null),
+    ).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", null, null]);
+    await userEvent.keyboard("{ArrowDown}".repeat(9));
+    expect(document.activeElement).toBe(optionsIn(screen, 1)[9]);
+    await userEvent.keyboard(" ");
+    expect(heldAnswers()).toEqual({ 1: { picks: [9], edits: {} } });
+    await userEvent.click(optionsIn(screen, 1)[10]!);
+    expect(heldAnswers()).toEqual({ 1: { picks: [10], edits: {} } });
+  });
+
+  it("shows held answers until the send clears them, and none held for an older block", async () => {
+    setupConfirm();
+    await holdAnswers("older-message", { 1: { picks: [1], edits: {} } });
+    await using screen = await renderConfirm(MESSAGE);
+    expect(pressedIn(screen, 1)).toEqual([false, false]);
+    expect(stateOf(screen, 1)).toBe("open");
+
+    await userEvent.click(optionsIn(screen, 1)[0]!);
+    expect(heldEntry()?.messageId).toBe(MESSAGE_ID);
+    expect(heldAnswers()).toEqual({ 1: { picks: [0], edits: {} } });
+
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    expect(rowOf(screen, 1).textContent).toBe("1Push the branch and open a draft PR?Yes");
+    await act(() => useHeldAnswersStore.getState().clear(KEY));
+    expect(stateOf(screen, 1)).toBe("open");
+    expect(pressedIn(screen, 1)).toEqual([false, false]);
   });
 
   it("lets only the latest finished message with a confirm section be answered", async () => {
@@ -1415,7 +1636,13 @@ describe("confirm block", () => {
       const mode = useConfirmBlockMode(thread, id, true);
       return (
         <div data-message={id}>
-          <ChatMarkdown cwd={undefined} text={MESSAGE} threadRef={thread} confirmBlock={mode} />
+          <ChatMarkdown
+            cwd={undefined}
+            text={MESSAGE}
+            threadRef={thread}
+            streamingId={id}
+            confirmBlock={mode}
+          />
         </div>
       );
     }
@@ -1425,108 +1652,78 @@ describe("confirm block", () => {
         <Message id="latest" />
       </div>
     );
-    const buttonIn = (screen: { container: HTMLElement }, id: string, name: string) =>
-      [
-        ...screen.container.querySelectorAll<HTMLButtonElement>(`[data-message="${id}"] button`),
-      ].find((button) => button.textContent?.includes(name))!;
+    const controlsIn = (screen: { container: HTMLElement }, id: string) =>
+      screen.container.querySelectorAll(`[data-message="${id}"] :is(button, input, textarea)`);
     await using screen = await render(messages());
 
-    expect(buttonIn(screen, "old", "Yes").disabled).toBe(true);
-    expect(buttonIn(screen, "latest", "Yes").disabled).toBe(false);
-    await userEvent.click(buttonIn(screen, "latest", "Yes"));
-    expect(useComposerDraftStore.getState().getComposerDraft(thread)?.prompt).toBe("1. yes");
-    expect(buttonIn(screen, "latest", "Yes").getAttribute("aria-pressed")).toBe("true");
-    expect(buttonIn(screen, "old", "Yes").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.container.querySelector('[data-message="old"]')?.textContent).not.toContain(
-      "answered",
-    );
+    expect(controlsIn(screen, "old")).toHaveLength(0);
+    const yes = () =>
+      screen.container.querySelector<HTMLButtonElement>(
+        '[data-message="latest"] [data-confirm-row="1"] button[aria-pressed]',
+      )!;
+    await userEvent.click(yes());
+    expect(useHeldAnswersStore.getState().byThread[scopedThreadKey(thread)]).toMatchObject({
+      messageId: "latest",
+      answers: { 1: { picks: [0], edits: {} } },
+    });
 
     await screen.rerender(messages("remounted"));
-    expect(buttonIn(screen, "latest", "Yes").getAttribute("aria-pressed")).toBe("true");
-    expect(buttonIn(screen, "old", "Yes").getAttribute("aria-pressed")).toBe("false");
-    expect(buttonIn(screen, "old", "Yes").disabled).toBe(true);
+    expect(
+      screen.container.querySelector('[data-message="latest"] [data-confirm-row="1"]')?.textContent,
+    ).toBe("1Push the branch and open a draft PR?Yes");
+    expect(
+      screen.container.querySelector('[data-message="old"] [data-confirm-row="1"]')?.textContent,
+    ).toBe("1Push the branch and open a draft PR?");
+    expect(controlsIn(screen, "old")).toHaveLength(0);
   });
 
-  it("stacks options whose labels would overflow a narrow column", async () => {
+  it.each([
+    { name: "read-only mode", props: { confirmBlock: "readonly" as const } },
+    { name: "no thread", props: { threadRef: undefined } },
+    { name: "no message id", props: { streamingId: undefined } },
+  ])("shows the questions with no controls for $name", async ({ props }) => {
     setupConfirm();
-    const LONG = "Widen the rollout to the whole staging fleet in the first ten minutes";
-    await using screen = await render(
-      <div style={{ width: 280 }}>
-        <ChatMarkdown
-          cwd={undefined}
-          text={[
-            BODY,
-            "",
-            "**Needs your call — 1. Pick any: How should it roll out?**",
-            `- ${LONG} (my pick)`,
-            "- Run `pnpm build` first and then every other step by hand",
-            "- Wait",
-          ].join("\n")}
-          threadRef={confirmThread}
-          confirmBlock="answerable"
-        />
-      </div>,
-    );
+    await holdAnswers(MESSAGE_ID, { 1: { picks: [0], edits: {} } });
+    const before = useHeldAnswersStore.getState().byThread;
+    await using screen = await renderConfirm(MESSAGE, props);
     const block = screen.getByRole("group", { name: "Questions from the agent" }).element();
-    const buttons = [...block.querySelectorAll("button")];
-    expect(buttons).toHaveLength(3);
-    const limit = block.getBoundingClientRect().right;
-    for (const button of buttons) {
-      expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(limit);
-      expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
-    }
-    await userEvent.click(screen.getByRole("button", { name: /Widen the rollout/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Run pnpm build first/ }));
-    expect(draftPrompt()).toBe(
-      `1. ${LONG}, Run \`pnpm build\` first and then every other step by hand`,
-    );
+    expect(block.querySelectorAll("button, input, textarea, kbd, [tabindex]")).toHaveLength(0);
+    expect([1, 2, 3, 4].map((number) => rowOf(screen, number).textContent)).toEqual([
+      "1Push the branch and open a draft PR?",
+      "2Which target should get the build?",
+      "3Which checks should run?",
+      "4What reconnect problem did you hit?",
+    ]);
+    await pressKeyOn(rowOf(screen, 1), { key: "1" });
+    await pressKeyOn(rowOf(screen, 1), { key: "Enter" });
+    expect(useHeldAnswersStore.getState().byThread).toBe(before);
+    expect(draftPrompt()).toBe(TYPED);
   });
 
-  it("shows the number-key hints only while the block has focus", async () => {
+  it("shows the key hints only while the block has focus", async () => {
     setupConfirm();
     await using screen = await renderConfirm(MESSAGE);
-    const hints = screen.getByText("Question", { exact: true }).element().parentElement!;
+    const hints = screen.container.querySelector<HTMLElement>("[data-confirm-hints]")!;
+    const keys = () => [...hints.querySelectorAll("kbd")].map((key) => key.textContent);
     expect(getComputedStyle(hints).opacity).toBe("0");
     expect(getComputedStyle(hints).transitionDuration).toBe("0.15s");
+    expect(rowOf(screen, 1).querySelectorAll("kbd")).toHaveLength(0);
 
-    await act(async () => rowOf(screen, 1).focus());
+    await focusOn(optionsIn(screen, 1)[0]!);
     await vi.waitFor(() => expect(getComputedStyle(hints).opacity).toBe("1"));
-    const keys = () => [...hints.querySelectorAll("kbd")].map((key) => key.textContent);
-    expect(keys()).toEqual(["1", "2", "↑", "↓"]);
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
-    await vi.waitFor(() => expect(keys()).toEqual(["1", "2", "3", "↑", "↓"]));
+    expect(keys()).toEqual(["1", "2", "↑", "↓", "Tab", "E", "N", "Enter"]);
+    expect(hints.textContent).toBe("1–2pick↑↓moveTabnextEeditNnoteEntersend all");
+    expect([...rowOf(screen, 1).querySelectorAll("kbd")].map((key) => key.textContent)).toEqual([
+      "1",
+      "2",
+    ]);
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(keys()).toEqual(["1", "3", "↑", "↓", "Tab", "E", "N", "Enter"]);
+    await userEvent.keyboard("{Tab}");
+    expect(keys()).toEqual(["Tab", "Enter"]);
 
-    await act(async () => rowOf(screen, 3).blur());
+    await act(async () => (document.activeElement as HTMLElement).blur());
     await vi.waitFor(() => expect(getComputedStyle(hints).opacity).toBe("0"));
-  });
-
-  it("shows disabled answers and leaves the draft alone when the viewer cannot answer", async () => {
-    setupConfirm();
-    useComposerDraftStore.getState().setPrompt(confirmThread, "Mine");
-    await using screen = await renderConfirm(MESSAGE, { confirmBlock: "readonly" });
-    await expect
-      .element(screen.getByRole("group", { name: "Questions from the agent" }))
-      .toBeVisible();
-    for (const name of ["Yes", "No", "Staging", "Typecheck"]) {
-      await expect.element(screen.getByRole("button", { name, exact: true })).toBeDisabled();
-    }
-    const row = rowOf(screen, 1);
-    expect(row.hasAttribute("tabindex")).toBe(false);
-    await pressKeyOn(row, { key: "1" });
-    await pressKeyOn(row, { key: "ArrowDown" });
-    expect(draftPrompt()).toBe("Mine");
-    await expect
-      .element(screen.getByRole("button", { name: "Yes" }))
-      .toHaveAttribute("aria-pressed", "false");
-    expect(screen.container.textContent).not.toContain("answered");
-  });
-
-  it("settles on the read-only block when there is no thread to write the reply to", async () => {
-    setupConfirm();
-    await using screen = await renderConfirm(MESSAGE, { threadRef: undefined });
-    await expect.element(screen.getByRole("button", { name: "Yes" })).toBeDisabled();
-    expect(rowOf(screen, 1).hasAttribute("tabindex")).toBe(false);
-    expect(screen.container.textContent).not.toContain("answered");
   });
 
   it("renders the whole text as ordinary markdown while streaming and the block once it ends", async () => {
@@ -1541,6 +1738,7 @@ describe("confirm block", () => {
         cwd={undefined}
         text={MESSAGE}
         threadRef={confirmThread}
+        streamingId={MESSAGE_ID}
         confirmBlock="answerable"
         isStreaming={false}
       />,
@@ -1548,6 +1746,7 @@ describe("confirm block", () => {
     await expect
       .element(screen.getByRole("group", { name: "Questions from the agent" }))
       .toBeVisible();
+    expect(optionsIn(screen, 1)).toHaveLength(2);
     expect(screen.container.querySelector("strong")).toBeNull();
   });
 
@@ -1567,18 +1766,14 @@ describe("confirm block", () => {
     );
   });
 
-  it("shows open-only questions without answers, count or hints and never writes the draft", async () => {
+  it("renders no block and holds no answers for a message without a question block", async () => {
     setupConfirm();
-    useComposerDraftStore.getState().setPrompt(confirmThread, "Mine");
-    await using screen = await renderConfirm(OPEN_ONLY);
-    await expect.element(screen.getByText("Anything else I should know?")).toBeVisible();
+    await using screen = await renderConfirm(`${BODY}\n\n1. yes\n2. Staging`);
+    await expect.element(screen.getByText(BODY)).toBeVisible();
+    expect(screen.container.querySelector("[data-confirm-row]")).toBeNull();
     expect(screen.container.querySelectorAll("button")).toHaveLength(0);
-    expect(screen.container.querySelectorAll("kbd")).toHaveLength(0);
-    expect(screen.container.textContent).not.toContain("answered");
-    const row = rowOf(screen, 1);
-    expect(row.hasAttribute("tabindex")).toBe(false);
-    await pressKeyOn(row, { key: "1" });
-    expect(draftPrompt()).toBe("Mine");
+    await pressKeyOn(screen.getByText(BODY).element(), { key: "1" });
+    expect(useHeldAnswersStore.getState().byThread).toEqual({});
   });
 
   it("renders a sent reply as an ordered list that keeps the written numbers", async () => {

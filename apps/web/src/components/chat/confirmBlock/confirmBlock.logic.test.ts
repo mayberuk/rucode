@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   answeredCount,
   buildAnswersBlock,
-  buildConfirmReply,
+  editHeldOption,
   latestConfirmMessageId,
-  mergeConfirmReply,
-  parseConfirmReply,
+  nextUnansweredQuestion,
   parseConfirmSection,
   parseSentAnswers,
+  setHeldNote,
+  setHeldText,
   splitInlineCode,
   toggleConfirmAnswer,
   toggleHeldPick,
@@ -333,6 +334,159 @@ describe("answeredCount", () => {
 
   it("counts all twelve answered questions", () => {
     expect(answeredCount(manyQuestions, manyAnswers)).toBe(12);
+  });
+});
+
+describe("editHeldOption", () => {
+  it("selects an edited single-choice option in place of the earlier pick", () => {
+    const before = { 2: { picks: [1], edits: {} }, 4: { picks: [], edits: {}, text: "Soon" } };
+    expect(editHeldOption(environment, before, 0, "  Staging, then canary  ")).toEqual({
+      2: { picks: [0], edits: { 0: "Staging, then canary" } },
+      4: { picks: [], edits: {}, text: "Soon" },
+    });
+    expect(before[2]).toEqual({ picks: [1], edits: {} });
+  });
+
+  it("adds an edited multiple-choice option to the picks in option order", () => {
+    expect(editHeldOption(checks, { 3: { picks: [2], edits: {} } }, 0, "Typecheck twice")).toEqual({
+      3: { picks: [0, 2], edits: { 0: "Typecheck twice" } },
+    });
+  });
+
+  it("replaces an earlier edit of an option that is already picked", () => {
+    const before = { 2: { picks: [1], edits: { 1: "Production now" } } };
+    expect(editHeldOption(environment, before, 1, "Production at noon")).toEqual({
+      2: { picks: [1], edits: { 1: "Production at noon" } },
+    });
+  });
+
+  it.each(["", "   ", "Production", "  Production "])(
+    "drops the edit and keeps the pick and note for %j",
+    (value) => {
+      const before = { 2: { picks: [1], edits: { 1: "Production now" }, note: "Watch it" } };
+      expect(editHeldOption(environment, before, 1, value)).toEqual({
+        2: { picks: [1], edits: {}, note: "Watch it" },
+      });
+    },
+  );
+
+  it("removes the answer when dropping the edit leaves nothing held", () => {
+    const before = { 2: { picks: [], edits: { 0: "Canary" } }, 3: { picks: [0], edits: {} } };
+    expect(editHeldOption(environment, before, 0, "")).toEqual({ 3: { picks: [0], edits: {} } });
+  });
+
+  it("returns the input when an unchanged edit has nothing to drop", () => {
+    const before = { 2: { picks: [1], edits: {} } };
+    expect(editHeldOption(environment, before, 0, "Staging")).toBe(before);
+    expect(editHeldOption(environment, before, 0, "")).toBe(before);
+  });
+
+  it.each([-1, 2, 0.5, Number.NaN])("refuses option index %s", (index) => {
+    const before = { 2: { picks: [1], edits: {} } };
+    expect(editHeldOption(environment, before, index, "Canary")).toBe(before);
+  });
+
+  it("refuses an edit on an open question", () => {
+    const before = {};
+    expect(editHeldOption(open, before, 0, "Canary")).toBe(before);
+  });
+});
+
+describe("setHeldText", () => {
+  it("holds the typed text as written and keeps the note", () => {
+    expect(setHeldText(open, { 4: { picks: [], edits: {}, note: "Ask Sam" } }, " Friday ")).toEqual(
+      { 4: { picks: [], edits: {}, note: "Ask Sam", text: " Friday " } },
+    );
+  });
+
+  it("drops cleared text, and the answer when nothing else is held", () => {
+    expect(
+      setHeldText(open, { 4: { picks: [], edits: {}, text: "F", note: "Ask Sam" } }, ""),
+    ).toEqual({ 4: { picks: [], edits: {}, note: "Ask Sam" } });
+    expect(setHeldText(open, { 4: { picks: [], edits: {}, text: "F" } }, "")).toEqual({});
+  });
+
+  it("refuses text for a question with options", () => {
+    const before = { 2: { picks: [0], edits: {} } };
+    expect(setHeldText(environment, before, "Friday")).toBe(before);
+  });
+});
+
+describe("setHeldNote", () => {
+  it("holds a trimmed note beside the picks", () => {
+    expect(
+      setHeldNote(environment, { 2: { picks: [0], edits: {} } }, "  Only at night \n"),
+    ).toEqual({
+      2: { picks: [0], edits: {}, note: "Only at night" },
+    });
+  });
+
+  it("holds a note on a question with no answer", () => {
+    expect(setHeldNote(confirm, {}, "Ask first")).toEqual({
+      1: { picks: [], edits: {}, note: "Ask first" },
+    });
+  });
+
+  it.each(["", "  \t"])(
+    "removes the note for %j and the answer if nothing else is held",
+    (note) => {
+      expect(setHeldNote(environment, { 2: { picks: [0], edits: {}, note: "Old" } }, note)).toEqual(
+        {
+          2: { picks: [0], edits: {} },
+        },
+      );
+      expect(setHeldNote(confirm, { 1: { picks: [], edits: {}, note: "Old" } }, note)).toEqual({});
+    },
+  );
+});
+
+describe("nextUnansweredQuestion", () => {
+  const four = [confirm, environment, checks, open];
+
+  it("finds the next unanswered question after the current one", () => {
+    expect(nextUnansweredQuestion(four, { 2: { picks: [0], edits: {} } }, 1)).toBe(3);
+    expect(
+      nextUnansweredQuestion(
+        four,
+        { 2: { picks: [0], edits: {} }, 3: { picks: [1], edits: {} } },
+        1,
+      ),
+    ).toBe(4);
+  });
+
+  it("wraps to the first unanswered question before the current one", () => {
+    expect(nextUnansweredQuestion(four, { 4: { picks: [], edits: {}, text: "Soon" } }, 3)).toBe(1);
+  });
+
+  it("treats blank text, a note alone and an invalid pick as unanswered", () => {
+    expect(
+      nextUnansweredQuestion(
+        four,
+        {
+          1: { picks: [], edits: {}, note: "Later" },
+          2: { picks: [5], edits: {} },
+          4: { picks: [], edits: {}, text: "  " },
+        },
+        3,
+      ),
+    ).toBe(4);
+  });
+
+  it("is null when every other question is answered", () => {
+    const held = {
+      1: { picks: [0], edits: {} },
+      2: { picks: [1], edits: {} },
+      4: { picks: [], edits: {}, text: "Soon" },
+    };
+    expect(nextUnansweredQuestion(four, held, 3)).toBeNull();
+    expect(nextUnansweredQuestion(four, { ...held, 3: { picks: [0], edits: {} } }, 3)).toBeNull();
+  });
+
+  it("moves past the ninth question", () => {
+    const held = Object.fromEntries(
+      manyQuestions.slice(0, 10).map(({ number }) => [number, { picks: [0], edits: {} }]),
+    );
+    expect(nextUnansweredQuestion(manyQuestions, held, 9)).toBe(11);
   });
 });
 
@@ -877,227 +1031,6 @@ describe("toggleConfirmAnswer", () => {
     const open = question({ number: 1, kind: "open", options: [] });
     const before = answers([]);
     expect(toggleConfirmAnswer(open, before, 0)).toBe(before);
-  });
-});
-
-describe("buildConfirmReply", () => {
-  it("is empty when nothing is answered", () => {
-    expect(buildConfirmReply([question({ number: 1 })], answers([]))).toBe("");
-    expect(buildConfirmReply([], answers([]))).toBe("");
-  });
-
-  it("uses the option reply, not the label", () => {
-    const yesNo = question({ number: 1, kind: "yes-no", options: YES_NO });
-    expect(buildConfirmReply([yesNo], answers([[1, [0]]]))).toBe("1. yes");
-    expect(buildConfirmReply([yesNo], answers([[1, [1]]]))).toBe("1. no");
-  });
-
-  it("joins multiple answers with a comma and space in option order", () => {
-    const checks = question({
-      number: 2,
-      multiple: true,
-      options: [option("Unit tests"), option("Typecheck"), option("Lint")],
-    });
-    expect(buildConfirmReply([checks], answers([[2, [2, 0]]]))).toBe("2. Unit tests, Lint");
-
-    const picked = toggleConfirmAnswer(checks, toggleConfirmAnswer(checks, answers([]), 2), 1);
-    expect(buildConfirmReply([checks], picked)).toBe("2. Typecheck, Lint");
-  });
-
-  it("skips unanswered and open questions, keeps the gaps, one line each in number order", () => {
-    const questions = [
-      question({ number: 3, options: [option("Retry"), option("Typecheck")] }),
-      question({ number: 1, kind: "yes-no", options: YES_NO }),
-      question({ number: 2, kind: "open", options: [] }),
-      question({ number: 4 }),
-    ];
-    expect(
-      buildConfirmReply(
-        questions,
-        answers([
-          [3, [1]],
-          [1, [0]],
-          [2, [0]],
-        ]),
-      ),
-    ).toBe("1. yes\n3. Typecheck");
-  });
-
-  it("ignores answers whose option index does not exist", () => {
-    expect(buildConfirmReply([question({ number: 1 })], answers([[1, [5]]]))).toBe("");
-    expect(
-      buildConfirmReply([question({ number: 1, multiple: true })], answers([[1, [1, 7]]])),
-    ).toBe("1. B");
-  });
-});
-
-describe("parseConfirmReply", () => {
-  const questions = [
-    question({ number: 1, kind: "yes-no", options: YES_NO }),
-    question({ number: 2, options: [option("Staging"), option("Production")] }),
-    question({
-      number: 3,
-      multiple: true,
-      options: [option("Lint"), option("Tests, unit"), option("Types")],
-    }),
-    question({ number: 4, kind: "open", options: [] }),
-  ];
-
-  it.each([
-    {
-      name: "reads back what buildConfirmReply wrote",
-      prompt: "1. yes\n2. Production\n3. Lint, Types\n\nMine",
-      answers: [
-        [1, [0]],
-        [2, [1]],
-        [3, [0, 2]],
-      ],
-      reply: "1. yes\n2. Production\n3. Lint, Types",
-    },
-    {
-      name: "keeps a label that contains the separator",
-      prompt: "3. Tests, unit, Types",
-      answers: [[3, [1, 2]]],
-      reply: "3. Tests, unit, Types",
-    },
-    {
-      name: "is empty for a draft with no reply",
-      prompt: "Also check the docs",
-      answers: [],
-      reply: "",
-    },
-    { name: "is empty for an empty draft", prompt: "", answers: [], reply: "" },
-    {
-      name: "stops at an answer that is not an option",
-      prompt: "1. no\n2. Preview\n3. Lint",
-      answers: [[1, [1]]],
-      reply: "1. no",
-    },
-    {
-      name: "stops at an out-of-order line",
-      prompt: "2. Staging\n1. yes",
-      answers: [[2, [0]]],
-      reply: "2. Staging",
-    },
-    {
-      name: "ignores open questions and unknown numbers",
-      prompt: "4. maybe\n9. yes",
-      answers: [],
-      reply: "",
-    },
-    {
-      name: "reads multiple answers only in option order",
-      prompt: "3. Types, Lint",
-      answers: [],
-      reply: "",
-    },
-  ])("$name", ({ prompt, answers: expected, reply }) => {
-    const result = parseConfirmReply(questions, prompt);
-    expect([...result.answers.entries()]).toEqual(expected);
-    expect(result.reply).toBe(reply);
-  });
-
-  it("round-trips through buildConfirmReply and mergeConfirmReply", () => {
-    const picked = answers([
-      [2, [0]],
-      [3, [1]],
-    ]);
-    const reply = buildConfirmReply(questions, picked);
-    const prompt = mergeConfirmReply("Mine", "", reply);
-    expect(parseConfirmReply(questions, prompt)).toEqual({ answers: picked, reply });
-  });
-});
-
-describe("mergeConfirmReply", () => {
-  const merges: ReadonlyArray<{
-    name: string;
-    prompt: string;
-    previous: string;
-    next: string;
-    expected: string;
-  }> = [
-    { name: "onto an empty prompt", prompt: "", previous: "", next: "1. yes", expected: "1. yes" },
-    {
-      name: "in front of the user's text, after a blank line",
-      prompt: "please also run lint",
-      previous: "",
-      next: "1. yes",
-      expected: "1. yes\n\nplease also run lint",
-    },
-    {
-      name: "replacing the previous reply and keeping the user's text",
-      prompt: "1. yes\n\nplease also run lint",
-      previous: "1. yes",
-      next: "1. no",
-      expected: "1. no\n\nplease also run lint",
-    },
-    {
-      name: "replacing the previous reply when it is the whole draft",
-      prompt: "1. yes",
-      previous: "1. yes",
-      next: "1. yes\n2. no",
-      expected: "1. yes\n2. no",
-    },
-    {
-      name: "clearing leaves only the user's text",
-      prompt: "1. yes\n\nnote",
-      previous: "1. yes",
-      next: "",
-      expected: "note",
-    },
-    {
-      name: "clearing the only text leaves an empty draft",
-      prompt: "1. yes",
-      previous: "1. yes",
-      next: "",
-      expected: "",
-    },
-    {
-      name: "a draft the user rewrote so it no longer starts with the previous reply",
-      prompt: "I changed my mind",
-      previous: "1. yes",
-      next: "1. no",
-      expected: "1. no\n\nI changed my mind",
-    },
-    {
-      name: "a previous reply that appears later in the draft is not removed",
-      prompt: "note 1. yes",
-      previous: "1. yes",
-      next: "1. no",
-      expected: "1. no\n\nnote 1. yes",
-    },
-    {
-      name: "a draft that is only a prefix of the previous reply is kept whole",
-      prompt: "1.",
-      previous: "1. yes",
-      next: "1. no",
-      expected: "1. no\n\n1.",
-    },
-    {
-      name: "leading newlines are dropped, trailing whitespace is kept",
-      prompt: "\n\ntext\n",
-      previous: "",
-      next: "1. yes",
-      expected: "1. yes\n\ntext\n",
-    },
-    {
-      name: "a single newline after the previous reply is also dropped",
-      prompt: "1. yes\nnote\n",
-      previous: "1. yes",
-      next: "1. no",
-      expected: "1. no\n\nnote\n",
-    },
-    {
-      name: "nothing to write and only newlines left",
-      prompt: "\n\n",
-      previous: "",
-      next: "",
-      expected: "",
-    },
-  ];
-
-  it.each(merges)("$name", ({ prompt, previous, next, expected }) => {
-    expect(mergeConfirmReply(prompt, previous, next)).toBe(expected);
   });
 });
 

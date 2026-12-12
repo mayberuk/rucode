@@ -270,7 +270,10 @@ interface ChatMarkdownProps {
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
-  /** Identifies a streaming reply across remounts, so text already shown does not fade in again. */
+  /**
+   * The message id: identifies a streaming reply across remounts, so text already shown does not
+   * fade in again, and names the message a question block's held answers belong to.
+   */
   streamingId?: string | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
   className?: string;
@@ -290,7 +293,10 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
-  /** Renders a closing "Just confirm / Needs your call" section as answerable questions. */
+  /**
+   * Renders a closing "Just confirm / Needs your call" section as answerable questions; answering
+   * also needs `streamingId`.
+   */
   confirmBlock?: "answerable" | "readonly" | undefined;
 }
 
@@ -2390,6 +2396,7 @@ function ChatMarkdown({
           section={confirmSection}
           mode={props.threadRef ? confirmBlock : "readonly"}
           threadRef={props.threadRef}
+          messageId={streamingId}
         />
       ) : null}
       {localMediaPreview ? (
