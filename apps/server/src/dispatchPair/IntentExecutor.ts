@@ -50,7 +50,18 @@ export interface ExecutorPair {
   >;
 }
 
-/** Carries out one dp pair intent on this server's threads and reports how far it got. */
+type RecordedInstruction = {
+  readonly id: string;
+  readonly run: string;
+  readonly threadId: ThreadId;
+  readonly kind: "stop" | "hold" | "resume" | "note";
+};
+
+type InstructionDelivery = {
+  readonly delivery: ThreadManagement.ThreadManagementSendResult["delivery"] | "failed";
+  readonly message: string | null;
+};
+
 export class IntentExecutor extends Context.Service<
   IntentExecutor,
   {
@@ -66,6 +77,10 @@ export class IntentExecutor extends Context.Service<
       intent: DpPairIntent,
       previous: ExecutorOutcome,
     ) => Effect.Effect<ExecutorOutcome>;
+    readonly deliverInstruction: (
+      environmentId: EnvironmentId,
+      instruction: RecordedInstruction,
+    ) => Effect.Effect<InstructionDelivery>;
   }
 >()("t3/dispatchPair/IntentExecutor") {}
 
@@ -73,6 +88,16 @@ type Intent<K extends DpPairIntent["kind"]> = Extract<DpPairIntent, { readonly k
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const BRIDGE_MESSAGE_PREFIX = "message:dp-pair:";
+
+const instructionMessage = (run: string, id: string, kind: RecordedInstruction["kind"]) =>
+  `Operator instruction ${id} for run ${run}: ${kind}.
+Check it before acting: dp instruction check ${run} ${id}
+Then record your answer: dp instruction ack ${run} ${id} --outcome=accepted|declined [--note=<text>]`;
+
+const dispatchInstructionIds = (id: string) => ({
+  commandId: CommandId.make(`command:dp-instruction:${id}`),
+  messageId: MessageId.make(`message:dp-instruction:${id}`),
+});
 
 const RUNTIME_MODE_BY_PERMISSION = new Map<string, RuntimeMode>([
   ["bypassPermissions", "full-access"],
@@ -430,6 +455,26 @@ const make = Effect.gen(function* () {
   });
 
   return IntentExecutor.of({
+    deliverInstruction: Effect.fn("IntentExecutor.deliverInstruction")(
+      function* (_environmentId, { id, run, threadId, kind }) {
+        const shell = yield* liveShell(threadId);
+        if (shell === null) return { delivery: "failed" as const, message: "thread_missing" };
+        const { delivery } = yield* threads.sendToThread({
+          ...dispatchInstructionIds(id),
+          projectId: shell.projectId,
+          threadId,
+          text: instructionMessage(run, id, kind),
+          attachments: [],
+          mode: "auto",
+          createdBy: "user",
+          creationSource: "server",
+        });
+        return { delivery, message: null };
+      },
+      Effect.catch((error) =>
+        Effect.succeed({ delivery: "failed" as const, message: error.message }),
+      ),
+    ),
     execute: Effect.fn("IntentExecutor.execute")(function* (environmentId, pair, intent) {
       // dp voids intents of an older generation itself; acting on one could launch or archive a seat
       // the current pair does not own.
