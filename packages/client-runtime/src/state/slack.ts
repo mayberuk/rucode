@@ -21,7 +21,7 @@ import {
 export function createSlackEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
-  const activity = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+  const activitySubscription = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:slack:activity",
     tag: WS_METHODS.slackSubscribe,
     transform: (events) =>
@@ -30,10 +30,10 @@ export function createSlackEnvironmentAtoms<R, E>(
         Stream.filter((state) => state !== undefined),
       ),
   });
+  const activity = (environmentId: EnvironmentId) =>
+    activitySubscription({ environmentId, input: { conversationEvents: true } });
   const activityValue = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
-      Option.getOrUndefined(AsyncResult.value(get(activity({ environmentId, input: {} })))),
-    ),
+    Atom.make((get) => Option.getOrUndefined(AsyncResult.value(get(activity(environmentId))))),
   );
   const scheduler = createAtomCommandScheduler();
   const concurrency = {

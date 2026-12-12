@@ -211,6 +211,7 @@ const make = Effect.gen(function* () {
       return {
         worktreePath,
         branch: applied.branch,
+        ...(input.bundle.leftOut === undefined ? {} : { leftOut: input.bundle.leftOut }),
         undo: applied.undo,
       } satisfies ThreadImportService.ImportedWorkspace;
     }).pipe(

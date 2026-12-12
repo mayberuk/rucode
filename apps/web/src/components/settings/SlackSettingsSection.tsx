@@ -21,7 +21,7 @@ type StatusView =
 
 export function SlackSettingsSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const query = useEnvironmentQuery(slackEnvironment.activity({ environmentId, input: {} }));
+  const query = useEnvironmentQuery(slackEnvironment.activity(environmentId));
   const refreshStatus = useAtomCommand(slackEnvironment.refreshStatus);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<{

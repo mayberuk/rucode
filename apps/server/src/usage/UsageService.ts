@@ -40,6 +40,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
@@ -87,6 +88,17 @@ import {
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
+import {
+  attributeSessionsToInitiatives,
+  type TranscriptCwdCache,
+  sessionIdFromTranscriptPath,
+} from "./usageInitiativeAttribution.ts";
+import { readUsageLimitSamples } from "./UsageLimitHistory.ts";
+import {
+  estimateLimitWindows,
+  LIMIT_ESTIMATE_SLOT_MS,
+  type PricedSlot,
+} from "./usageLimitEstimate.ts";
 
 const LITELLM_RATES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -110,6 +122,9 @@ const SUMMARY_CACHE_CAPACITY = 16;
 const PERSISTED_SUMMARY_LIMIT = 6;
 const SUMMARY_DISK_CACHE_FILE_NAME = "usage-summary-cache-v1.json";
 const FILE_ROLLUP_CONTEXT_LIMIT = 2;
+
+// The weekly window plus a day, matching how long usage limit readings are kept.
+const LIMIT_SAMPLE_LOOKBACK_MS = 8 * 24 * 60 * 60 * 1000;
 
 const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
@@ -138,6 +153,7 @@ transcriptFormats.set("grok", grokUsageFormat);
 
 interface TranscriptSource {
   readonly provider: UsageProviderKind;
+  readonly instanceId: ProviderInstanceId;
   readonly format: TranscriptUsageFormat<unknown>;
   readonly dir: string;
   readonly volumeId: string;
@@ -309,6 +325,11 @@ const decodeCachedSources = Schema.decodeUnknownOption(
     coveredSince: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   }),
 );
+
+interface PricedOrigin {
+  readonly instanceId: ProviderInstanceId;
+  readonly sessionId: string;
+}
 
 interface TokenPricingInput {
   readonly model: string;
@@ -777,7 +798,14 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const directories = yield* Effect.forEach(
           yield* usageInstances(driver, settings),
-          (instance) => reader.directories(instance, { awaitRefresh }),
+          (instance) =>
+            reader
+              .directories(instance, { awaitRefresh })
+              .pipe(
+                Effect.map((entries) =>
+                  entries.map((entry) => ({ ...entry, instanceId: instance.instanceId })),
+                ),
+              ),
         );
         return {
           provider: reader.provider,
@@ -788,13 +816,13 @@ export const make = Effect.gen(function* () {
     );
     // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
     const grokDirectories = yield* Effect.forEach(
-      Object.values(settings.providerInstances).filter(
-        (instance) =>
+      Object.entries(settings.providerInstances).filter(
+        ([, instance]) =>
           instance.driver === "grok" &&
           instance.usageAccess === "allowed" &&
           grokInstanceEnabled(instance),
       ),
-      (instance) =>
+      ([id, instance]) =>
         Effect.gen(function* () {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
@@ -807,12 +835,13 @@ export const make = Effect.gen(function* () {
               "sessions",
             ),
             fileName: "updates.jsonl",
+            instanceId: ProviderInstanceId.make(id),
           };
         }),
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing } of directories) {
+      for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
         if (refreshing) {
           const key = `${provider}\0${directory}`;
           if (seen.has(key)) continue;
@@ -857,6 +886,7 @@ export const make = Effect.gen(function* () {
         const sourceId = yield* physicalSourceId(dir);
         dirs.push({
           provider,
+          instanceId,
           format,
           dir,
           volumeId,
@@ -1009,6 +1039,7 @@ export const make = Effect.gen(function* () {
       input.untilDay,
       input.resolution ?? "day",
       input.modelFilter ?? null,
+      input.limitEstimate === true,
       persistedSummarySettings(settings),
     ]);
 
@@ -1376,6 +1407,7 @@ export const make = Effect.gen(function* () {
 
   interface ScannedDir {
     readonly provider: UsageProviderKind;
+    readonly instanceId?: ProviderInstanceId;
     readonly dir: string;
     readonly volumeId: string;
     readonly physicalSourceId?: string;
@@ -1393,9 +1425,10 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
+    const { provider, instanceId, format, dir, volumeId, physicalSourceId, fileName } = source;
     const identity = {
       provider,
+      instanceId,
       dir,
       volumeId,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
@@ -1588,6 +1621,44 @@ export const make = Effect.gen(function* () {
     return { scanned, effectiveScannedAtMs: oldestReusedScanAtMs };
   });
 
+  const transcriptCwds: TranscriptCwdCache = new Map();
+
+  const estimateLimitUsage = Effect.fn("UsageService.estimateLimitUsage")(
+    function* (slots: ReadonlyArray<PricedSlot>, transcripts: ReadonlyMap<string, string>) {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const samples = yield* readUsageLimitSamples(
+        config.stateDir,
+        DateTime.toDateUtc(DateTime.makeUnsafe(nowMs - LIMIT_SAMPLE_LOOKBACK_MS)),
+      );
+      if (samples.length === 0) return undefined;
+      const sessions = [...new Set(slots.map((slot) => slot.sessionId))].flatMap((sessionId) => {
+        const transcriptPath = transcripts.get(sessionId);
+        return transcriptPath === undefined ? [] : [{ sessionId, transcriptPath }];
+      });
+      const attributions = yield* attributeSessionsToInitiatives(
+        yield* dispatchInitiativesRoot,
+        sessions,
+        transcriptCwds,
+      );
+      return estimateLimitWindows({
+        nowMs,
+        samples,
+        slots,
+        initiativeBySession: new Map(
+          [...attributions].map(([sessionId, attribution]) => [sessionId, attribution.slug]),
+        ),
+      });
+    },
+    Effect.provideContext(readerContext),
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not estimate usage limit split", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+
   const summaryCache = new Map<
     string,
     { readonly summary: UsageSummary; readonly scannedAtMs: number }
@@ -1607,6 +1678,7 @@ export const make = Effect.gen(function* () {
       input.sinceTime ?? null,
       input.untilTime ?? null,
       input.modelFilter ?? null,
+      input.limitEstimate === true,
       settings,
       ratesVer,
       cacheVer,
@@ -1958,7 +2030,10 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
-    const aggregator = new UsageAggregator({
+    const estimateLimits = input.limitEstimate === true;
+    const pricedSlots = new Map<string, PricedSlot>();
+    const sessionTranscripts = new Map<string, string>();
+    const aggregator = new UsageAggregator<PricedOrigin>({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
@@ -1969,6 +2044,18 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: rateModelResolver,
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      ...(estimateLimits
+        ? {
+            onPriced: (record: UsageRecord, costUsd: number, origin: PricedOrigin | undefined) => {
+              if (origin === undefined || !(costUsd > 0)) return;
+              const slotStartMs =
+                Math.floor(record.timestampMs / LIMIT_ESTIMATE_SLOT_MS) * LIMIT_ESTIMATE_SLOT_MS;
+              const key = `${origin.instanceId}\0${origin.sessionId}\0${slotStartMs}`;
+              const usd = (pricedSlots.get(key)?.usd ?? 0) + costUsd;
+              pricedSlots.set(key, { ...origin, slotStartMs, usd });
+            },
+          }
+        : {}),
     });
 
     let resolvedAny = false;
@@ -2103,6 +2190,7 @@ export const make = Effect.gen(function* () {
       index,
       {
         provider,
+        instanceId,
         dir,
         volumeId,
         physicalSourceId,
@@ -2120,10 +2208,13 @@ export const make = Effect.gen(function* () {
       // session spans days and models, so clients total this figure instead.
       const sessionIds = new Set<string>();
       let counted = false;
+      const estimateInstance = estimateLimits && provider === "claude" ? instanceId : undefined;
 
       for (const file of filesByDir[index] ?? []) {
         const cached = activeCachedFiles.get(file);
+        // A rollup skips the per-record pricing the limit estimate attributes to sessions.
         const canUseRollup =
+          estimateInstance === undefined &&
           isDaily &&
           cached !== undefined &&
           isIsolatedCachedFile(cached) &&
@@ -2179,6 +2270,15 @@ export const make = Effect.gen(function* () {
           continue;
         }
         scannedFiles += 1;
+        const transcriptSession =
+          estimateInstance === undefined ? undefined : sessionIdFromTranscriptPath(file.path);
+        const origin =
+          estimateInstance === undefined || transcriptSession === undefined
+            ? undefined
+            : { instanceId: estimateInstance, sessionId: transcriptSession };
+        if (origin !== undefined && !sessionTranscripts.has(origin.sessionId)) {
+          sessionTranscripts.set(origin.sessionId, file.path);
+        }
         const eventOccurrences = new Map<string, number>();
         for (const rawRecord of records) {
           const record = correctedRecord(rawRecord);
@@ -2199,7 +2299,7 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, dir, origin)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
@@ -2280,6 +2380,9 @@ export const make = Effect.gen(function* () {
       );
 
     const aggregated = aggregator.finish();
+    const limitEstimate = estimateLimits
+      ? yield* estimateLimitUsage([...pricedSlots.values()], sessionTranscripts)
+      : undefined;
     // Reused scans keep their scan time: clients let the newest read win when two servers share a directory.
     const readAt =
       effectiveScannedAtMs < startedAtMs
@@ -2304,6 +2407,7 @@ export const make = Effect.gen(function* () {
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
       accessRequests: pendingAccessRequests,
       revision,
+      ...(limitEstimate === undefined ? {} : { limitEstimate }),
     } satisfies UsageSummary;
 
     const isSettledSummary =
@@ -2364,6 +2468,7 @@ export const make = Effect.gen(function* () {
       input.awaitRefresh === true,
       provisional,
       input.modelFilter ?? null,
+      input.limitEstimate === true,
       !provisional ? (input.maxStaleMs ?? 0) : 0,
     ]);
 

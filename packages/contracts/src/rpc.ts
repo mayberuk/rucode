@@ -263,6 +263,9 @@ import {
   SlackReadInput,
   SlackSearchInput,
   SlackSearchResult,
+  SlackSendMessageInput,
+  SlackSendMessageResult,
+  SlackSendUnconfirmed,
   SlackStreamEvent,
 } from "./slack.ts";
 import {
@@ -915,6 +918,7 @@ export const WS_METHODS = {
   slackMarkUnseen: "slack.markUnseen",
   slackDismiss: "slack.dismiss",
   slackUndismiss: "slack.undismiss",
+  slackSendMessage: "slack.sendMessage",
 
   reviewAskSuggest: "reviewAsk.suggest",
   reviewAskSearchPeople: "reviewAsk.searchPeople",
@@ -1866,7 +1870,7 @@ const WsIssueTrackersBindProjectRpc = Rpc.make(WS_METHODS.issueTrackersBindProje
 const SlackRpcError = Schema.Union([SlackError, EnvironmentAuthorizationError]);
 
 const WsSlackSubscribeRpc = Rpc.make(WS_METHODS.slackSubscribe, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ conversationEvents: Schema.optional(Schema.Boolean) }),
   success: SlackStreamEvent,
   error: EnvironmentAuthorizationError,
   stream: true,
@@ -1918,6 +1922,12 @@ const WsSlackUndismissRpc = Rpc.make(WS_METHODS.slackUndismiss, {
   payload: SlackActivityKeyInput,
   success: Schema.Void,
   error: SlackRpcError,
+});
+
+const WsSlackSendMessageRpc = Rpc.make(WS_METHODS.slackSendMessage, {
+  payload: SlackSendMessageInput,
+  success: SlackSendMessageResult,
+  error: Schema.Union([SlackError, SlackSendUnconfirmed, EnvironmentAuthorizationError]),
 });
 
 const ReviewAskRpcError = Schema.Union([ReviewAskError, EnvironmentAuthorizationError]);
@@ -3268,6 +3278,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSlackMarkUnseenRpc,
   WsSlackDismissRpc,
   WsSlackUndismissRpc,
+  WsSlackSendMessageRpc,
   WsReviewAskSuggestRpc,
   WsReviewAskSearchPeopleRpc,
   WsReviewAskSendRpc,

@@ -11056,7 +11056,16 @@
   "b00acc791a8e0a29": "Ahead of pace",
   "552e139c0166cffe": "On pace",
   "e9a32d3bc6c4b17d": "Under pace",
+  "96f789cf6ddec654": ["<", ["amount"]],
+  "bb445faed1fea4e5": "At API prices",
+  "6e4fb23ec00e6d0e": "This initiative",
+  "ba2cfce6a395d32a": "Other initiatives",
+  "2cccc78d64e523e8": "Everything else",
+  "61bff862c615b2ca": ["≈", ["percent"]],
   "6ab423696be33960": "Unknown environment",
+  "fc99da62bc4ebff7": ["Last reading ", ["time"]],
+  "92c87ae67a181417": "Weekly counts your whole account",
+  "e26e9369f9c0c19a": "Estimated · weekly counts your whole account",
   "1d75773b5a1e5557": "Hidden account",
   "9f8b1dc3189467cc": [["provider"], " usage"],
   "a4f7fe786d6bc60d": "Usage unavailable",
@@ -11125,6 +11134,7 @@
   "a5c773ea160bd33a": "Close find",
   "4a4f474fd09e90fd": ["Moving to ", ["machine"]],
   "735861fe5a3126ac": ["Continues on ", ["machine"]],
+  "9bfb06fb47f757bb": ["and ", ["count"], " more"],
   "54636ba8f7b5d514": "This thread was moved here over a limited link",
   "e12d120334726a46": [
     "Its agent can change only what ",
@@ -11133,6 +11143,8 @@
   ],
   "f98692d4248cd7c5": "Could not make it a normal thread",
   "7f7d9cafe0ef59ce": "Make it a normal thread",
+  "2a6a3888441dbe6c": ["Moved here from ", ["machine"]],
+  "d81d275f6a0d8cf8": "Moved here from another machine",
   "25acf871e04fd9e1": ["Moving to ", ["machine"], " when this turn ends"],
   "baf64071cc2e04c5": "Sending a message keeps it here instead.",
   "a7035bda0397843c": "Could not cancel the move",
@@ -11142,6 +11154,46 @@
   "99203222db28dd1c": "This copy is read-only.",
   "be370e07948a1bd6": ["Open on ", ["machine"]],
   "8b89c0dbe806dc05": ["Could not move to ", ["machine"]],
+  "a2337d14252fa90c": [
+    "Left out ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ": each has its own Git history."
+  ],
+  "4c952fd84625e62e": [
+    "Left out",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": it has its own Git history."
+  ],
+  "e021cb66a777c78a": [
+    "Left out ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": each has its own Git history."
+  ],
   "ad21c43bec138cbf": ["Could not move the thread to ", ["machine"]],
   "eb1ec0903b8ed338": "This machine has no linked machines.",
   "36b67972144524cb": "Link one in Settings",
@@ -22103,6 +22155,7 @@
       }
     ]
   ],
+  "9fdef80911241ed1": "More",
   "e5477d441f3585ce": "Notes",
   "aba2fe3ecdb4e1ed": [
     [
@@ -22739,33 +22792,16 @@
     " again from the update button."
   ],
   "9e415f0ae5ad30e1": "Provider update interrupted",
-  "caee6f5ab3c36e74": "Connect Slack",
-  "d9f5b161dc8967f2": "Live updates paused. Reconnecting…",
-  "fe065981f78ff26a": "Slack isn't available here right now.",
-  "c6986c4f6c5bccfb": "Unknown person",
-  "5184e6d4ef8a5468": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " new reply"],
-        "other": [["count"], " new replies"]
-      }
-    ]
-  ],
-  "e777d2ead82c76d0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " new message"],
-        "other": [["count"], " new messages"]
-      }
-    ]
-  ],
-  "d3c7d3d7c457c952": "you",
-  "6697777f0efc4822": "Mark as unread",
-  "8c49180123dd9205": "Can't show this here",
+  "bb1e647ee84ab0ba": "Reply in thread",
+  "a8a483bb21f3164d": "Write a message",
+  "ea4dc4f2da1be520": ["Message ", ["recipient"]],
+  "274f6636c1672383": "Slack didn't confirm this message",
+  "e7627b61d570abea": "Your message wasn't sent",
+  "04cb7f66ddd20654": ["Your reply to ", ["recipient"], " wasn't sent"],
+  "94ccace0425217b9": "Check the conversation before you retry.",
+  "8da2cb2319c96a81": "Discard",
+  "9a726dafca1759f6": "Reply",
+  "3c1b66a2c683daa3": "Send",
   "f741503d1fffa4a3": "Slack is busy. Try again in a moment.",
   "e671b6460c95ad85": [
     "Slack is busy. Try again in ",
@@ -22779,15 +22815,44 @@
     ],
     "."
   ],
+  "c459d6fc2ad2e068": "RuCode is signed out of Slack.",
+  "2aef2a43133aefcd": "RuCode can't find the Slack command on this machine.",
+  "7d12859f48fc3ce6": "Slack hasn't given RuCode access to post here.",
+  "1e36182231bca639": "Slack couldn't find this conversation.",
+  "c0362ecef9798e0e": "Slack can't be reached right now.",
+  "589f3fa307c2946b": "This connection can only read Slack.",
+  "caee6f5ab3c36e74": "Connect Slack",
+  "d9f5b161dc8967f2": "Live updates paused. Reconnecting…",
+  "fe065981f78ff26a": "Slack isn't available here right now.",
+  "6bc16c2986fda4d3": "Link copied",
+  "3d7bbc303ccd2dd1": "More actions",
+  "6697777f0efc4822": "Mark as unread",
+  "481c4287ed5320ed": "Yesterday",
+  "5498fb071a64ab55": "New messages",
+  "0475363ab0dea4b0": "New",
+  "d3c7d3d7c457c952": "you",
+  "8c49180123dd9205": "Can't show this here",
   "67266207d99f1939": "Couldn't load this conversation",
+  "bd0f4140fd4efecc": "Slack hasn't given RuCode access to read this conversation.",
   "cc694b0d1e54b3ba": "No messages yet",
+  "6a4b72e925189790": "Couldn't load more replies",
+  "0f37091a9fa44d41": "Couldn't load earlier messages",
   "d7c5dbadc4aeee66": "Show more replies",
   "c690df069fc010ca": "Show earlier messages",
+  "8960aaedd2b6839a": "Couldn't load newer messages",
   "f37b67633999152e": "Group message",
-  "b9b6a36e551e90ef": "Channel",
   "33db9717f03232b4": "Unread",
-  "13079b77a5167cec": "Mentioned you",
-  "1c0cdbf5d0407231": "Replied in your thread",
+  "e777d2ead82c76d0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " new message"],
+        "other": [["count"], " new messages"]
+      }
+    ]
+  ],
+  "c6986c4f6c5bccfb": "Unknown person",
   "4e4e43e162b49612": "Nothing here",
   "3fd64d96d03e35ca": "Mentions and direct messages show up here",
   "5003257c6e2f7e8a": "Mentions, direct messages and replies in your threads show up here",
@@ -22798,12 +22863,15 @@
   "029cbb3a7e500cb9": "Also replies in threads you're in",
   "8ebcb4bfde96e0b7": "Slack options",
   "029b9ba1bf45f29f": "Slack settings",
+  "b72fabac88ade055": "Reactions",
+  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], ", You reacted"],
+  "5c1d678f68ebfb29": [["emoji"], " ", ["count"]],
+  "c989e630719cda73": ["Last reply ", ["time"]],
+  "e3ab2e2511c53475": "Sending",
   "196258d9ffd472f9": "Install the MCP gateway CLI on the server's machine, or set its command in Settings.",
   "0ec41cb6f644a1f5": "Install the MCP gateway CLI on the server's machine, or set its command.",
   "030dc17ca5c39c68": ["Run ", ["command"], " on the server's machine."],
   "99045174d4bc5b78": "The gateway account has no Slack access.",
-  "c0362ecef9798e0e": "Slack can't be reached right now.",
-  "0475363ab0dea4b0": "New",
   "6df1ea6bc820ea5f": "Earlier",
   "58d2f89f470f1f63": "Dismissed",
   "aed147971ae54e39": "Failed to copy",
@@ -23781,32 +23849,31 @@
   "13bd774424c24932": "A card appears when a chat starts planning an initiative, or when you add one.",
   "c910681684cbdeeb": "This initiative's environment isn't connected",
   "2b12e204890094b2": "It opens when that environment reconnects.",
+  "66338b6eee4aea65": "driver",
+  "32c29e54de5f55cb": "supervisor",
+  "029f78b017db869a": "executor",
+  "18ce4b02cbb5648f": "reviewer",
+  "d3088ffd31b6a353": "fixer",
+  "ce85e2afea716a8c": "judge",
+  "47793098f3258824": "other",
   "27def4732b056e9f": "Initiative",
+  "2d17bcf110b54d3c": "Model not recorded",
+  "b51c6bd6509e58cb": [["count"], " merged"],
+  "7e9597ce9230a6f0": [["count"], " in review"],
+  "756f51dcfcc78d48": [["count"], " in progress"],
+  "f74db8433b1cf6bc": [["count"], " not started"],
   "5e9673aced6d0224": "Exact",
   "dd800c01808c482b": "Estimated",
   "c81d5cbe0a0c3e00": "Incomplete: some runs have no cost yet",
   "675f7a7f9f2a5973": "Unknown",
-  "88331679d036b1aa": "Spend",
   "fa9b766119f55654": "Unknown",
+  "a111f7f0c1a778fb": [["spent"], " of ", ["ceiling"]],
+  "88331679d036b1aa": "Spend",
   "4cb2157c0816268b": ["Wave ", ["current"], " of ", ["total"]],
   "9ed5417cdc5e0496": "None",
-  "233ffcdde41fea1e": [
-    ["settled"],
-    " of ",
-    [
-      "total",
-      "plural",
-      {
-        "one": [["total"], " part"],
-        "other": [["total"], " parts"]
-      }
-    ]
-  ],
-  "d5b9230cf4ba5b29": ["Parts settled in wave ", ["current"], " of ", ["total"]],
-  "8a5e7f12dae0b0b0": "Runs settled",
-  "135da465e56d2ce3": [["count"], " of ", ["total"]],
-  "56589c922095b184": "Runs settled out of all runs started",
-  "b8a96cad987b5e9d": "Runs working right now",
+  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
+  "9c67c83e6e009e33": "Agents",
+  "3bd9d52f46f07044": "Agents working right now",
   "fdfb9198e4f60a48": "Decisions",
   "c4cf1e5273d280d4": "Decisions waiting for an answer",
   "24a5b8bf85508afc": "updated just now",
@@ -23954,7 +24021,6 @@
     ]
   ],
   "0981b1a1190c62ca": [["count"], " of ", ["total"], " approvals"],
-  "b51c6bd6509e58cb": [["count"], " merged"],
   "194ed3cc46cae679": [["count"], " of ", ["total"], " merged"],
   "dbdffed780a0b652": ["Wave ", ["count"]],
   "1556f5165de6c1f5": ["Wave ", ["count"], " of ", ["total"]],
@@ -24002,7 +24068,6 @@
   "98caead75add9c64": "Raw output",
   "79b0864aa8274031": "Run",
   "e20c080e1e45a3f1": "Spend",
-  "a111f7f0c1a778fb": [["spent"], " of ", ["ceiling"]],
   "ac759a4ab9608ecd": "Spend against ceiling",
   "d82cb1b58145d2b6": "Flags",
   "523870e1ab8d7b54": "Last check-in",
@@ -24397,7 +24462,6 @@
   "0524f004f4186e26": "it could not be sent",
   "c17fb1875c633ba3": "Pair status",
   "7820c2e4a7925fb8": ["Supervisor asks · ", ["time"]],
-  "9a726dafca1759f6": "Reply",
   "f7c2865012251176": ["Last check-in ", ["ago"], ": ", ["text"]],
   "35915e4726ad0325": [
     "Claude's usage window on ",
@@ -24745,6 +24809,7 @@
   "7aed1c4fd3da8a5f": "Start a thread on this machine to mention this conversation",
   "c942c849eb98b7cd": "Slack breadcrumb",
   "af8a9f77162ad936": "Pick a conversation to read it here",
+  "7e77b59918a80fcb": "Resize list",
   "3ff606206ff9e93e": "No direct messages yet",
   "cb473948f027ac57": "Threads you've replied in show up here",
   "5edec9eda0576fd4": "No recent channels",
@@ -24833,7 +24898,6 @@
   "0f7fde8243f92dba": "Reopen…",
   "6929e010f62d0286": [["machine"], " is offline. Moving and closing return when it reconnects."],
   "9488f34ffcea4a58": "No parts yet",
-  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
   "a5627bb85b22532f": ["→ Moved itself from ", ["lane"]],
   "ffcfc3d5389fdadb": "Open chat",
   "b7e516bfb83821e4": "Move to",
@@ -24853,63 +24917,13 @@
   "e645072020f674c1": "Columns out of view on the left",
   "e54b3b18bc108cb7": "Columns out of view on the right",
   "253b944f9d487916": [["lane"], " ", ["count"]],
-  "34950dd190698d5a": [["settled"], " of ", ["total"]],
   "ca2e4faaf3fa4b5e": [["value"], " of ", ["ceiling"]],
-  "e969dfa74af38774": "Exact",
-  "9b67559901c633b8": "Estimated",
-  "3d08eca2d7d43f67": "Incomplete",
-  "e54e96fe09f3a402": "Nothing",
-  "6066b49833c6fc60": [
-    ["title"],
-    " and ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " more part"],
-        "other": [["count"], " more parts"]
-      }
-    ]
-  ],
-  "72b3db472e5983a9": [
-    [
-      "parts",
-      "plural",
-      {
-        "one": [["parts"], " part"],
-        "other": [["parts"], " parts"]
-      }
-    ],
-    " in ",
-    [
-      "waves",
-      "plural",
-      {
-        "one": [["waves"], " wave"],
-        "other": [["waves"], " waves"]
-      }
-    ]
-  ],
-  "0924dc2d9dd668f2": " · started just now",
-  "6bc48007dbd2e706": [" · started ", ["age"], " ago"],
-  "2b2fd2a7caf0ff03": " · updated just now",
-  "85f295497359bbaa": [" · updated ", ["age"], " ago"],
+  "2d8716a6215e31cc": "started just now",
+  "12ac1439d12ce431": ["started ", ["age"], " ago"],
+  "fd9349092b4d00e5": ["updated ", ["age"], " ago"],
   "7e0180f10967162b": "Updates paused: showing the board as of just now",
+  "6bae7a7cc280d4fe": "Updates paused: showing the last board",
   "69a59806ecda211e": ["Updates paused: showing the board as of ", ["age"], " ago"],
-  "6e540c18723fd32a": "Parts settled",
-  "fb260d8aa63cff45": [
-    ["settled"],
-    " of ",
-    [
-      "total",
-      "plural",
-      {
-        "one": [["total"], " part"],
-        "other": [["total"], " parts"]
-      }
-    ],
-    " settled"
-  ],
   "e7d279ea20c34fb7": "This initiative is closed.",
   "5f12fd6b095f5676": [
     [
@@ -24974,6 +24988,52 @@
   "bf0261edfdd4d676": "The board refreshes when the server reconnects.",
   "42ed18a3253c14b6": "The server didn't return this initiative's board.",
   "6ea2085f126c9e85": "All initiatives",
+  "3b41f1538b4f5da6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " part"],
+        "other": [["count"], " parts"]
+      }
+    ],
+    ": ",
+    ["states"]
+  ],
+  "63fcae4eeba2dd95": "Executor",
+  "638f736034fd91fa": "Reviewer",
+  "d9dafc8917212676": "Fixer",
+  "c854729e8601fdde": "Judge",
+  "4b65ba816516d780": "Driving the initiative",
+  "3f58d4094e6b5250": "Supervising the initiative",
+  "a548384d56f61512": [["role"], " on ", ["part"]],
+  "9b9672d6ded3e4fd": ["×", ["count"]],
+  "ecabb85152ba88bb": "Nothing running now",
+  "67d2a63f7e9cb961": "Running now",
+  "68527a6ca93cab76": "Agent runs so far",
+  "eabbd4ed213a2269": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " run so far"],
+        "other": [["count"], " runs so far"]
+      }
+    ]
+  ],
+  "835e7cd89eb6b1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " run seen"],
+        "other": [["count"], " runs seen"]
+      }
+    ]
+  ],
+  "0f49a20550f27076": [["role"], " ", ["count"]],
+  "d8d597409c667cfb": "Counts every executor, reviewer, fixer and judge run, plus the driver and supervisor.",
+  "5054642a1bc44f3f": "Runs from removed worktrees aren't counted.",
   "2033f8c98ef1ed9b": ["Cards leave Done after ", ["count"], " days."],
   "a050cafbff119261": ["Picked up ", ["title"], "."],
   "4c56ad3bb00b1ff7": [["title"], " is not over a column."],

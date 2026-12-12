@@ -789,6 +789,9 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       branch: Schema.NullOr(GitRefName),
       tip: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
       snapshot: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+      leftOut: Schema.optional(
+        Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(10_000)),
+      ),
     }),
   ),
   // Older receivers reject unknown top-level arguments, but silently discard nested fields.

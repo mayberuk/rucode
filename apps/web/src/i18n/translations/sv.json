@@ -2985,7 +2985,7 @@
   ],
   "70f7294f29d588ee": [["host"], " kom inte tillbaka med en kompatibel version av RuCode."],
   "967e098b5f1cd486": "Tillgänglig",
-  "7ca97056e5a14fad": "Offline",
+  "7ca97056e5a14fad": "Frånkopplad",
   "e5178e2feb17b236": "Ansluter...",
   "fc6c336587b4276a": "Väntar på godkännande på värden",
   "ad23f0f364e5ddc1": ["Det gick inte att ansluta. Återansluter... Orsak: ", ["error"]],
@@ -7971,7 +7971,7 @@
   "058666c8064ee0d4": "Gästbegäran",
   "81637e5d81ca080e": "Ansluter",
   "290697130e4e1406": "Återansluter",
-  "63017a5a1c6eb4e8": "Offline",
+  "63017a5a1c6eb4e8": "Frånkopplad",
   "6268469827bc3657": "Planen är klar",
   "1afc6188772d29dd": "Kunde inte snooza tråden",
   "feb74aaaa671c005": "Den snooze-tiden har passerat. Välj en annan tid.",
@@ -8704,7 +8704,7 @@
   "ac6056a72d92d747": "Kommando krävs.",
   "5a1e279044183e5f": "Det gick inte att spara åtgärden.",
   "62f028f671eb6131": "Välj ikon",
-  "beb87ea1e0d728a0": "Test",
+  "beb87ea1e0d728a0": "Testa",
   "c1ba0779be6482c2": "Tryck på kortkommando",
   "c0018424e1f46ddb": [
     "Ta bort åtgärden ”",
@@ -11178,7 +11178,16 @@
   "b00acc791a8e0a29": "Före takten",
   "552e139c0166cffe": "I takt",
   "e9a32d3bc6c4b17d": "Under takten",
+  "96f789cf6ddec654": ["<", ["amount"]],
+  "bb445faed1fea4e5": "Till API-priser",
+  "6e4fb23ec00e6d0e": "Det här initiativet",
+  "ba2cfce6a395d32a": "Andra initiativ",
+  "2cccc78d64e523e8": "Allt annat",
+  "61bff862c615b2ca": ["≈", ["percent"]],
   "6ab423696be33960": "Okänd miljö",
+  "fc99da62bc4ebff7": ["Senaste avläsning ", ["time"]],
+  "92c87ae67a181417": "Veckoanvändningen räknar hela ditt konto",
+  "e26e9369f9c0c19a": "Uppskattat · veckoanvändningen räknar hela ditt konto",
   "1d75773b5a1e5557": "Dolt konto",
   "9f8b1dc3189467cc": [["provider"], "-användning"],
   "a4f7fe786d6bc60d": "Användning otillgänglig",
@@ -11247,6 +11256,7 @@
   "a5c773ea160bd33a": "Stäng sökningen",
   "4a4f474fd09e90fd": ["Flyttas till ", ["machine"]],
   "735861fe5a3126ac": ["Fortsätter på ", ["machine"]],
+  "9bfb06fb47f757bb": ["och ", ["count"], " till"],
   "54636ba8f7b5d514": "Den här tråden flyttades hit via en begränsad länk",
   "e12d120334726a46": [
     "Agenten kan bara ändra det som ",
@@ -11255,6 +11265,8 @@
   ],
   "f98692d4248cd7c5": "Det gick inte att göra den till en vanlig tråd",
   "7f7d9cafe0ef59ce": "Gör till vanlig tråd",
+  "2a6a3888441dbe6c": ["Flyttad hit från ", ["machine"]],
+  "d81d275f6a0d8cf8": "Flyttad hit från en annan dator",
   "25acf871e04fd9e1": ["Flyttas till ", ["machine"], " när den här omgången är klar"],
   "baf64071cc2e04c5": "Om du skickar ett meddelande stannar den här i stället.",
   "a7035bda0397843c": "Det gick inte att avbryta flytten",
@@ -11264,6 +11276,45 @@
   "99203222db28dd1c": "Den här kopian är skrivskyddad.",
   "be370e07948a1bd6": ["Öppna på ", ["machine"]],
   "8b89c0dbe806dc05": ["Det gick inte att flytta till ", ["machine"]],
+  "a2337d14252fa90c": [
+    "Utelämnade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ": var och en har sin egen Git-historik."
+  ],
+  "4c952fd84625e62e": [
+    "Utelämnade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", som har sin egen Git-historik."
+  ],
+  "e021cb66a777c78a": [
+    "Utelämnade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": var och en har sin egen Git-historik."
+  ],
   "ad21c43bec138cbf": ["Det gick inte att flytta tråden till ", ["machine"]],
   "eb1ec0903b8ed338": "Den här datorn har inga länkade datorer.",
   "36b67972144524cb": "Länka en i Inställningar",
@@ -12444,7 +12495,7 @@
   "d87189f4efe88d9a": "Försök igen om en stund.",
   "cd54512f1e4f9f95": "Datorer som väntar på att ansluta",
   "380bd0a1271d72bf": [
-    "Reported: ",
+    "Rapporterat: ",
     {
       "i": 1,
       "v": "v"
@@ -12597,7 +12648,7 @@
   "6e22cbe17bed242f": "Tältställ",
   "c509b6002233722d": "Stängd",
   "e76f188dfd2b698f": "Bok",
-  "cc19ede7fb92f4ed": "Laptop",
+  "cc19ede7fb92f4ed": "Bärbar dator",
   "02580e4a29a07979": "Öppen",
   "baee9cb9a8a0b76c": "Ställ för iPhone Duo",
   "42da23aaecb3b0db": "Vikform",
@@ -15711,7 +15762,7 @@
       }
     ]
   ],
-  "9ba436dab2b1d109": "Filter",
+  "9ba436dab2b1d109": "Filtrera",
   "2807ec63d88fcb0e": "Visa äldsta kommentarerna först",
   "1d1fb81999dc9b6b": "Visa nyaste kommentarerna först",
   "7f15a7f06acb9bb7": [
@@ -16561,7 +16612,7 @@
   "83e9890e28774019": "Versionsetikett",
   "fa19d6dfe885a810": "Bekväm",
   "82489df317cb56f7": "Bred",
-  "238e97d628be7d44": "Full",
+  "238e97d628be7d44": "Full bredd",
   "3030dbd27556b44d": "Samma som chatten",
   "6e884c1f8bd20472": "Ord",
   "355a2fee28a2a337": "Staplar",
@@ -21830,7 +21881,7 @@
   "6c454ad3dfb0f8f3": "Tänkande",
   "3b240ec4e6df5717": "Av",
   "a520461deea14bce": "Minimal",
-  "9c53bd6985434b6b": "Build",
+  "9c53bd6985434b6b": "Bygg",
   "6ed51e90d2c55baf": "Plan",
   "9e38d44d094d1f21": ["Alternativ ", ["position"], " behöver ett id."],
   "83a7ec0c25191300": ["Alternativ ", ["position"], ": id:t ”", ["id"], "” används två gånger."],
@@ -21953,7 +22004,7 @@
   "e3c934558953f8ae": "Delning och åtkomst",
   "cb42df13dee0dc91": "Hemligheter",
   "bc8eac5a8919c85d": "Underhåll",
-  "65be55ab7a5695a0": "Labs",
+  "65be55ab7a5695a0": "Labb",
   "b9048fe222bb7936": "Om",
   "c9fdb65e43b1029c": "Röst",
   "b9bb3d505fb6423f": "Versioner och ärenden",
@@ -22263,6 +22314,7 @@
       }
     ]
   ],
+  "9fdef80911241ed1": "Mer",
   "e5477d441f3585ce": "Anteckningar",
   "aba2fe3ecdb4e1ed": [
     [
@@ -22650,7 +22702,7 @@
   "7ec0981306bb10d9": "ingen behörighet",
   "2554fd24078d8752": "uppdateras redan",
   "936b24e87270b744": "Nightly",
-  "e0b83984bb26f730": "Stable",
+  "e0b83984bb26f730": "Stabil",
   "7cb1ccf72da24094": [
     "dess server är äldre än databaskontrollerna; uppdatera den på ",
     ["from"],
@@ -22900,33 +22952,16 @@
     " igen med uppdateringsknappen."
   ],
   "9e415f0ae5ad30e1": "Leverantörsuppdateringen avbröts",
-  "caee6f5ab3c36e74": "Anslut Slack",
-  "d9f5b161dc8967f2": "Liveuppdateringar pausade. Återansluter …",
-  "fe065981f78ff26a": "Slack är inte tillgängligt här just nu.",
-  "c6986c4f6c5bccfb": "Okänd person",
-  "5184e6d4ef8a5468": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " nytt svar"],
-        "other": [["count"], " nya svar"]
-      }
-    ]
-  ],
-  "e777d2ead82c76d0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " nytt meddelande"],
-        "other": [["count"], " nya meddelanden"]
-      }
-    ]
-  ],
-  "d3c7d3d7c457c952": "du",
-  "6697777f0efc4822": "Markera som oläst",
-  "8c49180123dd9205": "Det här kan inte visas här",
+  "bb1e647ee84ab0ba": "Svara i tråden",
+  "a8a483bb21f3164d": "Skriv ett meddelande",
+  "ea4dc4f2da1be520": ["Meddelande till ", ["recipient"]],
+  "274f6636c1672383": "Slack bekräftade inte det här meddelandet",
+  "e7627b61d570abea": "Ditt meddelande skickades inte",
+  "04cb7f66ddd20654": ["Ditt svar till ", ["recipient"], " skickades inte"],
+  "94ccace0425217b9": "Kontrollera konversationen innan du försöker igen.",
+  "8da2cb2319c96a81": "Förkasta",
+  "9a726dafca1759f6": "Svara",
+  "3c1b66a2c683daa3": "Skicka",
   "f741503d1fffa4a3": "Slack är upptaget. Försök igen om en stund.",
   "e671b6460c95ad85": [
     "Slack är upptaget. Försök igen om ",
@@ -22940,15 +22975,44 @@
     ],
     "."
   ],
+  "c459d6fc2ad2e068": "RuCode är utloggat från Slack.",
+  "2aef2a43133aefcd": "RuCode hittar inte Slack-kommandot på den här datorn.",
+  "7d12859f48fc3ce6": "Slack har inte gett RuCode åtkomst att skriva här.",
+  "1e36182231bca639": "Slack hittade inte den här konversationen.",
+  "c0362ecef9798e0e": "Slack kan inte nås just nu.",
+  "589f3fa307c2946b": "Den här anslutningen kan bara läsa Slack.",
+  "caee6f5ab3c36e74": "Anslut Slack",
+  "d9f5b161dc8967f2": "Liveuppdateringar pausade. Återansluter …",
+  "fe065981f78ff26a": "Slack är inte tillgängligt här just nu.",
+  "6bc16c2986fda4d3": "Länk kopierad",
+  "3d7bbc303ccd2dd1": "Fler åtgärder",
+  "6697777f0efc4822": "Markera som oläst",
+  "481c4287ed5320ed": "I går",
+  "5498fb071a64ab55": "Nya meddelanden",
+  "0475363ab0dea4b0": "Nya",
+  "d3c7d3d7c457c952": "du",
+  "8c49180123dd9205": "Det här kan inte visas här",
   "67266207d99f1939": "Det gick inte att läsa in konversationen",
+  "bd0f4140fd4efecc": "Slack har inte gett RuCode åtkomst att läsa den här konversationen.",
   "cc694b0d1e54b3ba": "Inga meddelanden än",
+  "6a4b72e925189790": "Det gick inte att läsa in fler svar",
+  "0f37091a9fa44d41": "Det gick inte att läsa in tidigare meddelanden",
   "d7c5dbadc4aeee66": "Visa fler svar",
   "c690df069fc010ca": "Visa tidigare meddelanden",
+  "8960aaedd2b6839a": "Det gick inte att läsa in nyare meddelanden",
   "f37b67633999152e": "Gruppmeddelande",
-  "b9b6a36e551e90ef": "Kanal",
   "33db9717f03232b4": "Olästa",
-  "13079b77a5167cec": "Omnämnde dig",
-  "1c0cdbf5d0407231": "Svarade i din tråd",
+  "e777d2ead82c76d0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nytt meddelande"],
+        "other": [["count"], " nya meddelanden"]
+      }
+    ]
+  ],
+  "c6986c4f6c5bccfb": "Okänd person",
   "4e4e43e162b49612": "Inget här",
   "3fd64d96d03e35ca": "Omnämnanden och direktmeddelanden visas här",
   "5003257c6e2f7e8a": "Omnämnanden, direktmeddelanden och svar i dina trådar visas här",
@@ -22959,12 +23023,15 @@
   "029cbb3a7e500cb9": "Även svar i trådar du är med i",
   "8ebcb4bfde96e0b7": "Slack-alternativ",
   "029b9ba1bf45f29f": "Slack-inställningar",
+  "b72fabac88ade055": "Reaktioner",
+  "a5f44a02eb0f35de": [["emoji"], " ", ["count"], ", du reagerade"],
+  "5c1d678f68ebfb29": [["emoji"], " ", ["count"]],
+  "c989e630719cda73": ["Senaste svar ", ["time"]],
+  "e3ab2e2511c53475": "Skickar",
   "196258d9ffd472f9": "Installera MCP-gateway-CLI:t på serverns maskin, eller ange dess kommando i Inställningar.",
   "0ec41cb6f644a1f5": "Installera MCP-gateway-CLI:t på serverns maskin, eller ange dess kommando.",
   "030dc17ca5c39c68": ["Kör ", ["command"], " på serverns maskin."],
   "99045174d4bc5b78": "Gateway-kontot har ingen Slack-åtkomst.",
-  "c0362ecef9798e0e": "Slack kan inte nås just nu.",
-  "0475363ab0dea4b0": "Nya",
   "6df1ea6bc820ea5f": "Tidigare",
   "58d2f89f470f1f63": "Avfärdade",
   "aed147971ae54e39": "Kunde inte kopiera",
@@ -23889,7 +23956,7 @@
   "4036830a4c2625f1": ["Standardvalet ", ["option"], " tillämpades"],
   "4698ef8a6737cdc7": ["Ersatt av ", ["chooser"]],
   "a14cd05459c6a7aa": "Tavlans sökväg",
-  "c3c2e6387e4fb5e5": [["merged"], " of ", ["total"], " parts merged"],
+  "c3c2e6387e4fb5e5": [["merged"], " av ", ["total"], " delar mergade"],
   "5d38ce8040af2a3e": [
     "Dispatch är inte installerat på ",
     ["environment"],
@@ -23933,32 +24000,31 @@
   "13bd774424c24932": "Ett kort visas när en chatt börjar planera ett initiativ eller när du lägger till ett.",
   "c910681684cbdeeb": "Det här initiativets miljö är inte ansluten",
   "2b12e204890094b2": "Det öppnas när miljön ansluter igen.",
+  "66338b6eee4aea65": "drivare",
+  "32c29e54de5f55cb": "övervakare",
+  "029f78b017db869a": "utförare",
+  "18ce4b02cbb5648f": "granskare",
+  "d3088ffd31b6a353": "fixare",
+  "ce85e2afea716a8c": "domare",
+  "47793098f3258824": "annat",
   "27def4732b056e9f": "Initiativ",
+  "2d17bcf110b54d3c": "Modell inte registrerad",
+  "b51c6bd6509e58cb": [["count"], " sammanslagna"],
+  "7e9597ce9230a6f0": [["count"], " i granskning"],
+  "756f51dcfcc78d48": [["count"], " pågår"],
+  "f74db8433b1cf6bc": [["count"], " ej påbörjade"],
   "5e9673aced6d0224": "Exakt",
   "dd800c01808c482b": "Uppskattad",
   "c81d5cbe0a0c3e00": "Ofullständigt: vissa körningar har ingen kostnad än",
   "675f7a7f9f2a5973": "Okänd",
-  "88331679d036b1aa": "Utgifter",
   "fa9b766119f55654": "Okänd",
+  "a111f7f0c1a778fb": [["spent"], " av ", ["ceiling"]],
+  "88331679d036b1aa": "Utgifter",
   "4cb2157c0816268b": ["Våg ", ["current"], " av ", ["total"]],
   "9ed5417cdc5e0496": "Ingen",
-  "233ffcdde41fea1e": [
-    ["settled"],
-    " av ",
-    [
-      "total",
-      "plural",
-      {
-        "one": [["total"], " del"],
-        "other": [["total"], " delar"]
-      }
-    ]
-  ],
-  "d5b9230cf4ba5b29": ["Delar som avslutats i våg ", ["current"], " av ", ["total"]],
-  "8a5e7f12dae0b0b0": "Avslutade körningar",
-  "135da465e56d2ce3": [["count"], " av ", ["total"]],
-  "56589c922095b184": "Avslutade körningar av alla startade körningar",
-  "b8a96cad987b5e9d": "Körningar som arbetar just nu",
+  "1054a8a8caac7e71": [["merged"], " av ", ["total"], " sammanslagna"],
+  "9c67c83e6e009e33": "Agenter",
+  "3bd9d52f46f07044": "Agenter som arbetar just nu",
   "fdfb9198e4f60a48": "Beslut",
   "c4cf1e5273d280d4": "Beslut som väntar på svar",
   "24a5b8bf85508afc": "uppdaterades nyss",
@@ -24106,7 +24172,6 @@
     ]
   ],
   "0981b1a1190c62ca": [["count"], " av ", ["total"], " godkännanden"],
-  "b51c6bd6509e58cb": [["count"], " sammanslagna"],
   "194ed3cc46cae679": [["count"], " av ", ["total"], " sammanslagna"],
   "dbdffed780a0b652": ["Våg ", ["count"]],
   "1556f5165de6c1f5": ["Våg ", ["count"], " av ", ["total"]],
@@ -24154,7 +24219,6 @@
   "98caead75add9c64": "Rå utdata",
   "79b0864aa8274031": "Körning",
   "e20c080e1e45a3f1": "Utgifter",
-  "a111f7f0c1a778fb": [["spent"], " av ", ["ceiling"]],
   "ac759a4ab9608ecd": "Utgifter mot taket",
   "d82cb1b58145d2b6": "Flaggor",
   "523870e1ab8d7b54": "Senaste incheckning",
@@ -24433,7 +24497,7 @@
   "fbada718084c8a33": "Driver läser en styrning mellan stegen, efter att ett pågående kommando är klart.",
   "4cb39f79cd4f9508": "Driver läser detta när den aktuella omgången tar slut.",
   "39e64217e95ce3db": "Plan",
-  "cb5739a550247067": "Driver",
+  "cb5739a550247067": "Drivare",
   "d15c21ac98408010": "Övervakare",
   "65308d0b2cf3f8cd": "Startar",
   "7a1368ee9f51deb9": "Arbetar",
@@ -24549,7 +24613,6 @@
   "0524f004f4186e26": "det gick inte att skicka",
   "c17fb1875c633ba3": "Parets status",
   "7820c2e4a7925fb8": ["Övervakaren frågar · ", ["time"]],
-  "9a726dafca1759f6": "Svara",
   "f7c2865012251176": ["Senaste incheckning ", ["ago"], ": ", ["text"]],
   "35915e4726ad0325": [
     "Claudes användningsfönster på ",
@@ -24572,7 +24635,7 @@
   "26ea1bc60a71e117": "Väntar på dig",
   "8432fc3da9afe707": "Hastighetsbegränsad",
   "8ee33b0652c3d927": ["Hastighetsbegränsad · återupptas ", ["time"]],
-  "1ad0dc957b02e2fa": [["environment"], " offline"],
+  "1ad0dc957b02e2fa": [["environment"], " frånkopplad"],
   "9d68b025d2e7765a": [["environment"], " offline · sågs senast ", ["ago"]],
   "983b2b056cdc3088": "Försämrad",
   "9856785f5486f7c7": "Övervakaren avslutar nära budgeten; det är inget hårt stopp.",
@@ -24901,6 +24964,7 @@
   "7aed1c4fd3da8a5f": "Starta en tråd på den här maskinen för att nämna den här konversationen",
   "c942c849eb98b7cd": "Slacks sökväg",
   "af8a9f77162ad936": "Välj en konversation för att läsa den här",
+  "7e77b59918a80fcb": "Ändra listans storlek",
   "3ff606206ff9e93e": "Inga direktmeddelanden än",
   "cb473948f027ac57": "Trådar du har svarat i visas här",
   "5edec9eda0576fd4": "Inga senaste kanaler",
@@ -24992,7 +25056,6 @@
     " är offline. Du kan flytta och stänga igen när den återansluter."
   ],
   "9488f34ffcea4a58": "Inga delar än",
-  "1054a8a8caac7e71": [["merged"], " av ", ["total"], " sammanslagna"],
   "a5627bb85b22532f": ["→ Flyttades automatiskt från ”", ["lane"], "”"],
   "ffcfc3d5389fdadb": "Öppna chatt",
   "b7e516bfb83821e4": "Flytta till",
@@ -25012,63 +25075,13 @@
   "e645072020f674c1": "Kolumner utanför vyn till vänster",
   "e54b3b18bc108cb7": "Kolumner utanför vyn till höger",
   "253b944f9d487916": [["lane"], " ", ["count"]],
-  "34950dd190698d5a": [["settled"], " av ", ["total"]],
   "ca2e4faaf3fa4b5e": [["value"], " av ", ["ceiling"]],
-  "e969dfa74af38774": "Exakt",
-  "9b67559901c633b8": "Uppskattad",
-  "3d08eca2d7d43f67": "Ofullständig",
-  "e54e96fe09f3a402": "Inget",
-  "6066b49833c6fc60": [
-    ["title"],
-    " och ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " del till"],
-        "other": [["count"], " delar till"]
-      }
-    ]
-  ],
-  "72b3db472e5983a9": [
-    [
-      "parts",
-      "plural",
-      {
-        "one": [["parts"], " del"],
-        "other": [["parts"], " delar"]
-      }
-    ],
-    " i ",
-    [
-      "waves",
-      "plural",
-      {
-        "one": [["waves"], " våg"],
-        "other": [["waves"], " vågor"]
-      }
-    ]
-  ],
-  "0924dc2d9dd668f2": " · startade nyss",
-  "6bc48007dbd2e706": [" · startade för ", ["age"], " sedan"],
-  "2b2fd2a7caf0ff03": " · uppdaterades nyss",
-  "85f295497359bbaa": [" · uppdaterades för ", ["age"], " sedan"],
+  "2d8716a6215e31cc": "startade just nu",
+  "12ac1439d12ce431": ["startade för ", ["age"], " sedan"],
+  "fd9349092b4d00e5": ["uppdaterades för ", ["age"], " sedan"],
   "7e0180f10967162b": "Uppdateringar pausade: visar tavlan som den var nyss",
+  "6bae7a7cc280d4fe": "Uppdateringar pausade: visar den senaste tavlan",
   "69a59806ecda211e": ["Uppdateringar pausade: visar tavlan som den var för ", ["age"], " sedan"],
-  "6e540c18723fd32a": "Delar avslutade",
-  "fb260d8aa63cff45": [
-    ["settled"],
-    " av ",
-    [
-      "total",
-      "plural",
-      {
-        "one": [["total"], " del"],
-        "other": [["total"], " delar"]
-      }
-    ],
-    " avslutade"
-  ],
   "e7d279ea20c34fb7": "Det här initiativet är stängt.",
   "5f12fd6b095f5676": [
     [
@@ -25133,6 +25146,52 @@
   "bf0261edfdd4d676": "Tavlan uppdateras när servern ansluter igen.",
   "42ed18a3253c14b6": "Servern returnerade inte det här initiativets tavla.",
   "6ea2085f126c9e85": "Alla initiativ",
+  "3b41f1538b4f5da6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " del"],
+        "other": [["count"], " delar"]
+      }
+    ],
+    ": ",
+    ["states"]
+  ],
+  "63fcae4eeba2dd95": "Utförare",
+  "638f736034fd91fa": "Granskare",
+  "d9dafc8917212676": "Fixare",
+  "c854729e8601fdde": "Domare",
+  "4b65ba816516d780": "Driver initiativet",
+  "3f58d4094e6b5250": "Övervakar initiativet",
+  "a548384d56f61512": [["role"], " på ", ["part"]],
+  "9b9672d6ded3e4fd": ["×", ["count"]],
+  "ecabb85152ba88bb": "Inget körs just nu",
+  "67d2a63f7e9cb961": "Körs just nu",
+  "68527a6ca93cab76": "Agentkörningar hittills",
+  "eabbd4ed213a2269": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körning hittills"],
+        "other": [["count"], " körningar hittills"]
+      }
+    ]
+  ],
+  "835e7cd89eb6b1d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sedd körning"],
+        "other": [["count"], " sedda körningar"]
+      }
+    ]
+  ],
+  "0f49a20550f27076": [["role"], " ", ["count"]],
+  "d8d597409c667cfb": "Räknar varje körning av utförare, granskare, fixare och domare, samt drivare och övervakare.",
+  "5054642a1bc44f3f": "Körningar från borttagna worktrees räknas inte.",
   "2033f8c98ef1ed9b": ["Kort försvinner från ”Klara” efter ", ["count"], " dagar."],
   "a050cafbff119261": ["Tog upp ", ["title"], "."],
   "4c56ad3bb00b1ff7": [["title"], " är inte över någon kolumn."],

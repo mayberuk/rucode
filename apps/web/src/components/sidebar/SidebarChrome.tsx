@@ -4,6 +4,7 @@ import {
   ArrowRightIcon,
   BotIcon,
   ChartNoAxesColumnIcon,
+  EllipsisIcon,
   LayoutDashboardIcon,
   NotebookTextIcon,
   SettingsIcon,
@@ -42,6 +43,7 @@ import {
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -362,6 +364,60 @@ const SidebarJarvisItem = memo(function SidebarJarvisItem({
   );
 });
 
+const SidebarMoreMenu = memo(function SidebarMoreMenu({
+  pullRequestsVisible,
+  issuesVisible,
+  usageVisible,
+  onPullRequests,
+  onIssues,
+  onUsage,
+}: {
+  pullRequestsVisible: boolean;
+  issuesVisible: boolean;
+  usageVisible: boolean;
+  onPullRequests: () => void;
+  onIssues: () => void;
+  onUsage: () => void;
+}) {
+  const gt = useGT();
+  if (!pullRequestsVisible && !issuesVisible && !usageVisible) return null;
+  const moreLabel = gt({
+    context: "sidebar footer button that opens a menu of more pages",
+  })`More`;
+  return (
+    <SidebarMenuItem className="-me-0.5 shrink-0">
+      <Menu>
+        <SharedTooltipTrigger
+          label={moreLabel}
+          render={<MenuTrigger render={<SidebarMenuButton size="icon" aria-label={moreLabel} />} />}
+        >
+          <EllipsisIcon />
+        </SharedTooltipTrigger>
+        <MenuPopup side="top" align="end">
+          {pullRequestsVisible ? (
+            <MenuItem onClick={onPullRequests}>
+              <PullRequestGlyph.pullRequest />
+              {gt`Pull requests`}
+            </MenuItem>
+          ) : null}
+          {issuesVisible ? (
+            <MenuItem onClick={onIssues}>
+              <IssueGlyph.issue />
+              {gt({ context: "sidebar link to the list of issues" })`Issues`}
+            </MenuItem>
+          ) : null}
+          {usageVisible ? (
+            <MenuItem onClick={onUsage}>
+              <ChartNoAxesColumnIcon />
+              {gt`Usage`}
+            </MenuItem>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+    </SidebarMenuItem>
+  );
+});
+
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   hiddenDecisionCount,
 }: {
@@ -403,9 +459,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   };
 
   const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
+    closeMobileSidebar();
     void navigate({ to: "/usage" });
   };
 
@@ -432,20 +486,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             label={gt`Settings`}
             onClick={handleSettingsClick}
           />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
           {issuesSupported ? (
             <SidebarUtilityItem
               icon={<NotebookTextIcon />}
@@ -459,13 +499,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             closeMobileSidebar={closeMobileSidebar}
             hiddenDecisionCount={hiddenDecisionCount}
           />
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
+          <SidebarMoreMenu
+            pullRequestsVisible={pullRequestsSupported && !hiddenEntries.includes("pullRequests")}
+            issuesVisible={issuesSupported && !hiddenEntries.includes("issues")}
+            usageVisible={!hiddenEntries.includes("usage")}
+            onPullRequests={handlePullRequestsClick}
+            onIssues={handleIssuesClick}
+            onUsage={handleUsageClick}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />

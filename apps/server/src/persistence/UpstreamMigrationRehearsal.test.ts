@@ -150,6 +150,7 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [131, "WorkflowRunResultPreviews"],
   [132, "DropCommandReceiptSequenceIndex"],
   [133, "StripStoredToolOutputImageBytes"],
+  [134, "SlackLocalCopy"],
 ];
 
 const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => index + 1);
@@ -434,7 +435,7 @@ const restoreFromVerifiedBackup = Effect.fnUntraced(function* (rehearsal: Rehear
   return { ...backup, restarted: yield* rehearsal.nextChild };
 });
 
-it.layer(NodeServices.layer)("upstream migrations 121-133 under a held fence", (it) => {
+it.layer(NodeServices.layer)("migrations 121-134 under a held fence", (it) => {
   it.effect(
     "migrates an old thread, reads it back, then restores the old runtime and verified backup",
     () =>
@@ -442,7 +443,7 @@ it.layer(NodeServices.layer)("upstream migrations 121-133 under a held fence", (
         const rehearsal = yield* migrateUnderHeldFence();
 
         assert.deepStrictEqual(rehearsal.applied, migrationsAfter120);
-        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(133));
+        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(134));
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.thread, expectedThread);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.runs, [expectedRun]);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.messages, expectedMessages);

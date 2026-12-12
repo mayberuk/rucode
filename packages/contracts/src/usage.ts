@@ -153,6 +153,8 @@ export const UsageSummaryInput = Schema.Struct({
   /** Reuse a completed scan covering this window when it finished within this many milliseconds. */
   maxStaleMs: Schema.optional(NonNegativeInt),
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Also estimate each usage window's split by initiative. */
+  limitEstimate: Schema.optional(Schema.Boolean),
   /** Revision from a previous summary; when matched, the server omits `buckets` and sets `notModified`. */
   ifRevision: Schema.optional(TrimmedNonEmptyString),
 });
@@ -168,6 +170,41 @@ export const UsageAccessRequest = Schema.Struct({
 });
 export type UsageAccessRequest = typeof UsageAccessRequest.Type;
 
+export const UsageLimitEstimateBucket = Schema.Struct({
+  /** Initiative slug; null is spend outside every initiative. */
+  initiative: Schema.NullOr(TrimmedNonEmptyString),
+  /** API-equivalent priced spend in the window. */
+  usd: Schema.Number,
+  /** Estimated share of the window's change, in percentage points. */
+  percent: Schema.Number,
+});
+export type UsageLimitEstimateBucket = typeof UsageLimitEstimateBucket.Type;
+
+export const UsageLimitEstimateWindow = Schema.Struct({
+  /** Usage window id the provider limits use, such as `five_hour` or `seven_day`. */
+  windowId: TrimmedNonEmptyString,
+  since: Schema.String,
+  until: Schema.String,
+  /** Change of the window's used percentage, in percentage points. */
+  changePercent: Schema.Number,
+  /** All priced spend for the account in the window. */
+  pricedUsd: Schema.Number,
+  buckets: ForwardCompatibleArray(UsageLimitEstimateBucket),
+});
+export type UsageLimitEstimateWindow = typeof UsageLimitEstimateWindow.Type;
+
+export const UsageLimitEstimateAccount = Schema.Struct({
+  instanceIds: Schema.Array(ProviderInstanceId),
+  lastSampleAt: Schema.String,
+  windows: ForwardCompatibleArray(UsageLimitEstimateWindow),
+});
+export type UsageLimitEstimateAccount = typeof UsageLimitEstimateAccount.Type;
+
+export const UsageLimitEstimate = Schema.Struct({
+  accounts: ForwardCompatibleArray(UsageLimitEstimateAccount),
+});
+export type UsageLimitEstimate = typeof UsageLimitEstimate.Type;
+
 export const UsageSummary = Schema.Struct({
   contractVersion: Schema.Number,
   readAt: Schema.String,
@@ -182,6 +219,8 @@ export const UsageSummary = Schema.Struct({
   modelFilter: Schema.optional(UsageModelFilter),
   /** Absent from servers that read every provider without asking. */
   accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
+  /** Present only when the input asked and readings exist. */
+  limitEstimate: Schema.optional(UsageLimitEstimate),
   /** Content digest of this summary's bucket payload for conditional `ifRevision` re-reads. */
   revision: Schema.optional(TrimmedNonEmptyString),
   /** True when `ifRevision` matched `revision`; `buckets` is empty and the caller reuses cached buckets. */

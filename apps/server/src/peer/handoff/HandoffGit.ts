@@ -57,6 +57,8 @@ export interface HandoffPackage {
   readonly snapshot: string;
   /** The remote commit the bundle builds on, for a peer to fetch when it lacks it. */
   readonly baseRemoteUrl: string | null;
+  /** Nested repositories left out of the snapshot: repo-root relative, sorted, no trailing slash. */
+  readonly leftOut: ReadonlyArray<string>;
   /** Whether the work holds Git LFS pointers; the files they stand for come from the remote. */
   readonly lfs: boolean;
   /** The other checkouts asked for, in order: what the bundle holds of each. */
@@ -272,6 +274,26 @@ export const CARRIED_DOCUMENT_PATHS: ReadonlyArray<string> = [
 // Anchored, so a tracked `.claude/skills/` on the other side does not lose its new files.
 const excludeLine = (carried: string) =>
   CARRIED_DIRECTORIES.includes(carried) ? `/${carried}/` : `/${carried}`;
+
+const SLASH = "/".charCodeAt(0);
+
+interface NestedRepositories {
+  /** The ones `add --all` meets. */
+  readonly visible: ReadonlyArray<string>;
+  readonly carried: ReadonlyArray<string>;
+  /** Every one found, repo-root relative, sorted, no trailing slash. */
+  readonly leftOut: ReadonlyArray<string>;
+}
+
+// `literal`, so a name holding `*`, `?` or `[` excludes only itself. `add --all` exits 1 on an
+// exclusion that names an ignored path, so it excludes only the visible ones.
+const excludeNested = (
+  nested: NestedRepositories,
+  options: { readonly inCarried?: boolean } = {},
+) =>
+  (options.inCarried ? nested.leftOut : nested.visible).map(
+    (repository) => `:(top,literal,exclude)${repository}`,
+  );
 
 const digest = (id: string) => NodeCrypto.createHash("sha256").update(id).digest("hex");
 
@@ -1159,27 +1181,91 @@ const make = Effect.gen(function* () {
   const addCarriedDocuments = Effect.fn("HandoffGit.addCarriedDocuments")(function* (
     topLevel: string,
     env: NodeJS.ProcessEnv,
+    nested: NestedRepositories,
   ) {
+    if (nested.carried.length > 0) {
+      yield* git(
+        topLevel,
+        [
+          ...NO_HOOKS_ARGS,
+          "add",
+          "--force",
+          "--",
+          ...nested.carried,
+          ...excludeNested(nested, { inCarried: true }),
+        ],
+        { env },
+      );
+    }
+  });
+
+  /**
+   * Untracked files under a pathspec, from the user's real index. Git lists a nested repository,
+   * and only one, as a path ending in `/`. Streamed, because a large untracked tree overflows the
+   * output cap and would silently drop the repositories at the end of the list.
+   */
+  const listUntracked = Effect.fn("HandoffGit.listUntracked")(function* (
+    cwd: string,
+    options: { readonly ignored: boolean; readonly pathspec: string },
+  ) {
+    const nested: Array<string> = [];
+    let listed = false;
+    let partial = Buffer.alloc(0);
+    yield* git(
+      cwd,
+      [
+        "ls-files",
+        "-z",
+        "--others",
+        ...(options.ignored ? ["--ignored"] : []),
+        "--exclude-standard",
+        "--full-name",
+        "--",
+        options.pathspec,
+      ],
+      {
+        onStdoutChunk: (chunk) => {
+          if (chunk.length > 0) listed = true;
+          const pending = Buffer.concat([partial, chunk]);
+          let start = 0;
+          for (let end = pending.indexOf(0, start); end !== -1; end = pending.indexOf(0, start)) {
+            if (pending[end - 1] === SLASH) nested.push(pending.toString("utf8", start, end - 1));
+            start = end + 1;
+          }
+          partial = pending.subarray(start);
+        },
+      },
+    );
+    return { listed, nested };
+  });
+
+  /**
+   * Untracked nested repositories, which stay behind, and the carried documents to force-add.
+   * Read from the user's real index, so a gitlink they staged still reaches the submodule checks.
+   */
+  const findNestedRepositories = Effect.fn("HandoffGit.findNestedRepositories")(function* (
+    topLevel: string,
+  ) {
+    const visible = (yield* listUntracked(topLevel, { ignored: false, pathspec: ":/" })).nested;
+    const inCarried: Array<string> = [];
     const carried: Array<string> = [];
     for (const document of CARRIED_DOCUMENT_PATHS) {
       // Not `check-ignore`: it calls a directory that holds a tracked file not ignored.
-      const ignored = yield* out(topLevel, [
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--",
-        `:/${document}`,
-      ]);
-      if (ignored !== "") carried.push(`:/${document}`);
+      const ignored = yield* listUntracked(topLevel, { ignored: true, pathspec: `:/${document}` });
+      if (ignored.listed) carried.push(`:/${document}`);
+      inCarried.push(...ignored.nested);
     }
-    if (carried.length > 0)
-      yield* git(topLevel, [...NO_HOOKS_ARGS, "add", "--force", "--", ...carried], { env });
+    return {
+      visible,
+      carried,
+      leftOut: [...new Set([...visible, ...inCarried])].toSorted(),
+    } satisfies NestedRepositories;
   });
 
   /**
    * The working tree as a tree object, built in a private index so the user's staging is
-   * untouched. Ignored files stay behind, except the carried documents.
+   * untouched. Ignored files stay behind, except the carried documents. Nested repositories
+   * are left out and named in `leftOut`.
    */
   const workingTree = Effect.fn("HandoffGit.workingTree")(function* (
     cwd: string,
@@ -1190,10 +1276,13 @@ const make = Effect.gen(function* () {
     const noHooksEnv = yield* noHooksEnvFor(cwd);
     return yield* Effect.gen(function* () {
       const env = { ...noHooksEnv, GIT_INDEX_FILE: indexPath, ...IDENTITY };
+      const nested = yield* findNestedRepositories(cwd);
       yield* git(cwd, [...NO_HOOKS_ARGS, "read-tree", "HEAD"], { env });
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
-      yield* git(cwd, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"], { env });
-      yield* addCarriedDocuments(cwd, env);
+      yield* git(cwd, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/", ...excludeNested(nested)], {
+        env,
+      });
+      yield* addCarriedDocuments(cwd, env, nested);
       return (yield* git(cwd, [...NO_HOOKS_ARGS, "write-tree"], { env })).stdout.trim();
     }).pipe(
       Effect.ensuring(
@@ -1284,8 +1373,15 @@ const make = Effect.gen(function* () {
       } else {
         yield* git(topLevel, [...NO_HOOKS_ARGS, "read-tree", tip], { env });
       }
+      // A subagent's checkout keeps upstream's refusal of a nested repository; only the thread's
+      // own checkout leaves them out, since only it can show what stayed behind.
+      const nested = input.extra ? null : yield* findNestedRepositories(topLevel);
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
-      yield* git(topLevel, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"], { env });
+      yield* git(
+        topLevel,
+        [...NO_HOOKS_ARGS, "add", "--all", "--", ":/", ...(nested ? excludeNested(nested) : [])],
+        { env },
+      );
       // `add --all` skips ignored paths that HEAD lacks, even when the user force-added them.
       // A directory now at a force-added path would pull in every ignored file beneath it.
       const onDisk = yield* Effect.filter(forceAdded, (entry) =>
@@ -1310,7 +1406,7 @@ const make = Effect.gen(function* () {
           { env: { ...env, GIT_LITERAL_PATHSPECS: "1" } },
         );
       }
-      if (!input.extra) yield* addCarriedDocuments(topLevel, env);
+      if (nested) yield* addCarriedDocuments(topLevel, env, nested);
       const tree = (yield* git(topLevel, [...NO_HOOKS_ARGS, "write-tree"], { env })).stdout.trim();
       const snapshotGitlinks = yield* listTreeGitlinks(topLevel, tree);
       const tipGitlinks =
@@ -1367,7 +1463,15 @@ const make = Effect.gen(function* () {
         input.extra && !uncommitted
           ? tip
           : yield* commitTree(tree, input.extra ? (staged ?? tip) : tip, input.message);
-      return { snapshot, staged, uncommitted, tipTree, indexTree, tree };
+      return {
+        snapshot,
+        staged,
+        uncommitted,
+        tipTree,
+        indexTree,
+        tree,
+        leftOut: nested?.leftOut ?? [],
+      };
     }).pipe(
       Effect.ensuring(
         Effect.forEach([indexPath, `${indexPath}.lock`, forceAddedPathsFile], (file) =>
@@ -1475,13 +1579,16 @@ const make = Effect.gen(function* () {
     const gitDir = yield* outPath(topLevel, ["rev-parse", "--path-format=absolute", "--git-dir"]);
     const packNoHooksEnv = yield* noHooksEnvFor(topLevel);
     const indexPath = path.join(gitDir, `t3-handoff-index-${digest(input.handoffId)}`);
-    const { snapshot, staged, indexTree, tree, tipTree } = yield* snapshotWorkingTree({
+    const { snapshot, staged, indexTree, tree, tipTree, leftOut } = yield* snapshotWorkingTree({
       topLevel,
       tip,
       indexPath,
       message: `RuCode handoff ${input.handoffId}`,
       env: packNoHooksEnv,
     });
+    if (leftOut.length > 0) {
+      yield* Effect.logInfo("handoff-git.left-out", { count: leftOut.length });
+    }
     // `origin` first: the peer most likely has it. The branch's own remote covers a clone without one.
     const baseRemote = yield* readFirstRemote(topLevel, [
       "origin",
@@ -1629,6 +1736,7 @@ const make = Effect.gen(function* () {
       baseRemoteUrl: baseRemote?.url ?? null,
       lfs,
       extras,
+      leftOut,
     };
   });
 
