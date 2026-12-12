@@ -333,7 +333,7 @@ export function AssistantSelectionToolbar({
             >
               {commentButton}
             </TooltipTrigger>
-            <TooltipPopup role="tooltip" className="motion-reduce:transition-none">
+            <TooltipPopup role="tooltip">
               {gt`Select up to ${{ limit: ASSISTANT_CITATION_MAX_TEXT_LENGTH.toLocaleString(locale) }} characters to comment.`}
             </TooltipPopup>
           </Tooltip>

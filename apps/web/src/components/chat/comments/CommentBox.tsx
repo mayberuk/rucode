@@ -86,12 +86,11 @@ export function CommentBox({
     }
     return true;
   };
-  const remove =
-    held &&
-    (() => {
-      useHeldCommentsStore.getState().remove(threadKey, held.id);
-      close();
-    });
+  const remove = () => {
+    if (!held) return;
+    useHeldCommentsStore.getState().remove(threadKey, held.id);
+    close();
+  };
   const anchor =
     source && !sourceUnavailable
       ? {
@@ -140,14 +139,14 @@ export function CommentBox({
         }}
         aria-label={heldId === undefined ? gt`New comment` : gt`Edit comment`}
         padding="compact"
-        className="w-90 max-w-[calc(100vw-2rem)] duration-150 motion-reduce:transition-none"
+        className="w-90 max-w-[calc(100vw-2rem)]"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <AssistantCitationCommentEditor
           citation={initialCitation}
           inputRef={inputRef}
           editorRef={editorRef}
-          heldComment={remove ? { onRemove: remove } : {}}
+          heldComment={held ? { onRemove: remove } : {}}
           onDraftChange={(comment) => {
             draft.current = comment;
           }}
