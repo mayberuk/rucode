@@ -381,6 +381,9 @@ export const make = Effect.gen(function* () {
   const identityChanged = Effect.fail(
     new SlackError({ reason: "unavailable", message: "Slack account changed during list request" }),
   );
+  const conversationNotFound = Effect.fail(
+    new SlackError({ reason: "not-found", message: "Slack cannot show this conversation." }),
+  );
 
   // The directory stores what it looks up, with details the info cannot carry, so a record is
   // written here only when the directory left none. A refused lookup stays unstored: a missing
@@ -1078,6 +1081,35 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  const recordConversationRefusal = Effect.fn("SlackReads.recordConversationRefusal")(function* (
+    channelId: SlackChannelId,
+    epoch: number,
+    error: SlackError,
+  ) {
+    if (error.reason !== "not-found") return;
+    const updatedAt = yield* Clock.currentTimeMillis;
+    const stored = (yield* local(store.conversations([channelId]))).get(channelId);
+    if (!(yield* trustsLocalCopy()) || (yield* Ref.get(state)).epoch !== epoch) return;
+    yield* local(
+      store.upsertConversations([
+        {
+          id: channelId,
+          kind: conversationKindFromId(channelId),
+          name: null,
+          topic: null,
+          teamId: null,
+          dmUserId: null,
+          lastReadTs: null,
+          unreadCount: null,
+          latestTs: null,
+          ...stored,
+          readable: false,
+          updatedAt,
+        },
+      ]),
+    );
+  });
+
   // Channel history pages run newest first, so the backfill walks back from the oldest stored message.
   const backfillChannel = Effect.fnUntraced(function* (ref: ConversationRef, fromTs: string) {
     let latest = fromTs;
@@ -1170,6 +1202,7 @@ export const make = Effect.gen(function* () {
   const startConversationSync = Effect.fnUntraced(function* (
     ref: ConversationRef,
     work: Effect.Effect<void, SlackError>,
+    epoch: number,
   ) {
     const key = slackConversationKey(
       ref.threadTs === undefined
@@ -1181,6 +1214,7 @@ export const make = Effect.gen(function* () {
     );
     if (!claimed) return;
     yield* work.pipe(
+      Effect.tapError((error) => recordConversationRefusal(ref.channelId, epoch, error)),
       Effect.catch((error) =>
         Effect.logWarning("Slack conversation sync failed", { key, reason: error.reason }),
       ),
@@ -1196,21 +1230,48 @@ export const make = Effect.gen(function* () {
   });
 
   // Unreadable records are looked up again once stale, so a conversation can become readable.
-  const readerInfo = Effect.fnUntraced(function* (channelId: SlackChannelId, now: number) {
+  const readerInfo = Effect.fnUntraced(function* (
+    channelId: SlackChannelId,
+    now: number,
+    epoch: number,
+  ) {
     const stored = (yield* local(store.conversations([channelId]))).get(channelId);
-    if (
-      stored !== undefined &&
-      (stored.readable || now - stored.updatedAt < CONVERSATION_FRESH_MS)
-    ) {
-      const people = yield* local(store.people(stored.dmUserId === null ? [] : [stored.dmUserId]));
-      return conversationInfoFromStored(channelId, stored, people);
+    if (stored === undefined) {
+      const info = yield* directory.conversation(channelId);
+      yield* storeInfos([info], now);
+      return info;
     }
-    const info = yield* directory.conversation(channelId);
-    if (stored === undefined) yield* storeInfos([info], now);
-    return info;
+    if (!stored.readable && now - stored.updatedAt >= CONVERSATION_FRESH_MS) {
+      const info = yield* live.conversation(channelId);
+      if (!info.degraded) {
+        if (!(yield* trustsLocalCopy()) || (yield* Ref.get(state)).epoch !== epoch) {
+          return yield* new SlackError({
+            reason: "unavailable",
+            message: "Slack account changed during conversation request.",
+          });
+        }
+        yield* local(
+          store.upsertConversations([
+            {
+              ...storedConversationFromInfo(info, yield* Clock.currentTimeMillis),
+              dmUserId: stored.dmUserId,
+              teamId: stored.teamId,
+            },
+          ]),
+        );
+        return info;
+      }
+    }
+    const people = yield* local(store.people(stored.dmUserId === null ? [] : [stored.dmUserId]));
+    return conversationInfoFromStored(channelId, stored, people);
   });
 
-  const firstPage = Effect.fnUntraced(function* (ref: ConversationRef, limit: number, now: number) {
+  const firstPage = Effect.fnUntraced(function* (
+    ref: ConversationRef,
+    limit: number,
+    now: number,
+    epoch: number,
+  ) {
     const response = yield* fetchHistory(ref, { limit });
     if (ref.threadTs !== undefined) {
       yield* storeParentLastRead(ref.channelId, ref.threadTs, response);
@@ -1245,6 +1306,7 @@ export const make = Effect.gen(function* () {
         isThread && nextSlackCursor !== undefined
           ? backfillThread(ref, nextSlackCursor)
           : backfillChannel(ref, oldestFetched ?? HISTORY_START),
+        epoch,
       );
     }
     return {
@@ -1393,6 +1455,7 @@ export const make = Effect.gen(function* () {
     ref: ConversationRef,
     input: SlackReadInput,
     now: number,
+    epoch: number,
   ): Effect.fn.Return<ReaderPage, SlackError> {
     const limit = input.limit ?? DEFAULT_READ_LIMIT;
     const { cursor } = input;
@@ -1407,11 +1470,11 @@ export const make = Effect.gen(function* () {
       return yield* olderPage(ref, beforeTs, limit, now);
     }
     const sync = contiguousSync(ref, yield* local(store.historySync(storeRefOf(ref))));
-    if (Option.isNone(sync)) return yield* firstPage(ref, limit, now);
+    if (Option.isNone(sync)) return yield* firstPage(ref, limit, now, epoch);
 
     const stored = yield* local(store.messages({ ...storeRefOf(ref), limit }));
     if (now - sync.value.syncedAt >= READER_FRESH_MS) {
-      yield* startConversationSync(ref, syncNewer(ref, sync.value.newestSyncedTs));
+      yield* startConversationSync(ref, syncNewer(ref, sync.value.newestSyncedTs), epoch);
     }
     if (stored.length === 0) {
       return reachedStart(sync.value)
@@ -1468,12 +1531,7 @@ export const make = Effect.gen(function* () {
   const readThrough = Effect.fnUntraced(function* (input: SlackReadInput) {
     const { channelId, threadTs, after, cursor } = input;
     const info = yield* live.conversation(channelId);
-    if (!info.readable) {
-      return yield* new SlackError({
-        reason: "not-found",
-        message: "Slack cannot show this conversation.",
-      });
-    }
+    if (!info.readable) return yield* conversationNotFound;
     const limit = input.limit ?? DEFAULT_READ_LIMIT;
     const ref = { channelId, threadTs };
     const localBefore = cursor?.startsWith(LOCAL_CURSOR_PREFIX)
@@ -1535,17 +1593,14 @@ export const make = Effect.gen(function* () {
     input: SlackReadInput,
   ) {
     const { channelId, threadTs, after } = input;
+    const { epoch } = yield* Ref.get(state);
     if (!(yield* trustsLocalCopy())) return yield* readThrough(input);
     const now = yield* Clock.currentTimeMillis;
-    const info = yield* readerInfo(channelId, now);
-    if (!info.readable) {
-      return yield* new SlackError({
-        reason: "not-found",
-        message: "Slack cannot show this conversation.",
-      });
-    }
+    const onError = (error: SlackError) => recordConversationRefusal(channelId, epoch, error);
+    const info = yield* Effect.tapError(readerInfo(channelId, now, epoch), onError);
+    if (!info.readable) return yield* conversationNotFound;
     const conversationRef = { channelId, threadTs };
-    const page = yield* readPage(conversationRef, input, now);
+    const page = yield* Effect.tapError(readPage(conversationRef, input, now, epoch), onError);
 
     const me = yield* myUserId;
     const personIds = new Set(page.messages.flatMap(storedMessagePeopleIds));
@@ -1565,7 +1620,7 @@ export const make = Effect.gen(function* () {
         : (yield* local(store.threadLastReads([{ channelId, threadTs }]))).get(
             storeKey({ channelId, threadTs }),
           );
-    return yield* conversationResult({
+    const result = yield* conversationResult({
       ref,
       info,
       messages,
@@ -1580,6 +1635,9 @@ export const make = Effect.gen(function* () {
         after,
       ),
     });
+    const stored = (yield* local(store.conversations([channelId]))).get(channelId);
+    if (stored?.readable === false) return yield* conversationNotFound;
+    return result;
   });
 
   const readThread = Effect.fn("SlackReads.readThread")(function* (input: SlackReadThreadInput) {
