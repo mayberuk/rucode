@@ -1789,6 +1789,25 @@ it.effect.each([
   }),
 );
 
+it.effect(
+  "keeps a run waiting when all awaited work survives and no checkpoint can be replayed",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* recoverWithSurvivors({
+        projection: adoptionProjection({
+          runStatus: "waiting",
+          roster: [shellTask],
+          turnItems: [shellItem()],
+        }),
+        survivors: [survivor(shellTask.taskId)],
+        replayableCheckpoint: false,
+      });
+
+      assert.deepEqual(result.runUpdates, []);
+      assert.deepEqual(result.effects, []);
+    }),
+);
+
 it.effect.each(["completed", "waiting"] as const)(
   "keeps a %s run whose only awaited work survived waiting, with no continuation",
   (runStatus) =>
