@@ -374,8 +374,10 @@ import {
 } from "./chat/ChatOverlayHosts";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import type { AssistantCommentSelection } from "./chat/AssistantSelectionToolbar";
+import type { HeldComment } from "./chat/comments/heldComments.logic";
 import { CommentBox, HeldCommentHighlights } from "./chat/comments/CommentBox";
 import { useCitedHistory } from "./chat/citationProcedure";
+import type { MessagesTimelineRow } from "./chat/MessagesTimeline.logic";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
@@ -840,7 +842,9 @@ export default function ChatView(props: ChatViewProps) {
   const branchToolbarRef = useRef<BranchToolbarHandle>(null);
   const [commentSelection, setCommentSelection] = useState<{
     threadKey: string;
-    selection: AssistantCommentSelection;
+    citation: AssistantCitation;
+    sourceAnchor?: AssistantCommentSelection["sourceAnchor"];
+    heldId?: string;
   } | null>(null);
   if (commentSelection && commentSelection.threadKey !== routeThreadKey) {
     setCommentSelection(null);
@@ -3244,6 +3248,7 @@ export default function ChatView(props: ChatViewProps) {
         !queuedRunEdit.isEditing &&
         pendingUserInputs.length === 0 &&
         !composerHasNonPromptContent &&
+        !composerRef.current?.hasHeldItems() &&
         countPreparingComposerImages(composerDraftTargetKey) === 0 &&
         !pendingDraftWork.has(composerDraftTargetKey) &&
         !(composerRef.current?.isVoiceInputActive() ?? false) &&
@@ -3587,8 +3592,32 @@ export default function ChatView(props: ChatViewProps) {
       });
       return false;
     }
-    setCommentSelection({ threadKey: routeThreadKey, selection });
+    setCommentSelection({ threadKey: routeThreadKey, ...selection });
     return true;
+  });
+  const revealAssistantMessage = async (messageId: string) => {
+    const list = legendListRef.current;
+    if (!list) return null;
+    const source = () =>
+      list
+        .getScrollableNode()
+        ?.querySelector<HTMLElement>(
+          `[data-assistant-citation-source="${CSS.escape(messageId)}"]`,
+        ) ?? null;
+    const mounted = source();
+    if (mounted) return mounted;
+    const rows = list.getState().data as ReadonlyArray<MessagesTimelineRow>;
+    const index = rows.findIndex((row) => row.kind === "message" && row.message.id === messageId);
+    if (index < 0) return null;
+    await list.scrollToIndex({ index, animated: false });
+    return currentRouteThreadKeyRef.current === routeThreadKey ? source() : null;
+  };
+  const revealAssistantMessageStable = useStableCallback(revealAssistantMessage);
+  const editCommentStable = useStableCallback(async ({ id, citation }: HeldComment) => {
+    if (commentSelection || !canOperateThread) return;
+    await revealAssistantMessage(citation.messageId);
+    if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
+    setCommentSelection({ threadKey: routeThreadKey, citation, heldId: id });
   });
   const closeCommentBoxStable = useStableCallback(() => setCommentSelection(null));
 
@@ -4031,8 +4060,9 @@ export default function ChatView(props: ChatViewProps) {
       {commentSelection?.threadKey === routeThreadKey ? (
         <CommentBox
           threadKey={routeThreadKey}
-          citation={commentSelection.selection.citation}
-          sourceAnchor={commentSelection.selection.sourceAnchor}
+          citation={commentSelection.citation}
+          sourceAnchor={commentSelection.sourceAnchor}
+          heldId={commentSelection.heldId}
           onClose={closeCommentBoxStable}
           onSend={runView?.onSend ?? onComposerSendStable}
         />
@@ -4300,6 +4330,8 @@ export default function ChatView(props: ChatViewProps) {
                           ) : null}
                           {!composerMounted ? null : (
                             <ChatComposer
+                              onEditComment={editCommentStable}
+                              revealAssistantMessage={revealAssistantMessageStable}
                               canOperateThread={canOperateThread}
                               reportedModelSelection={reportedModelSelection}
                               multipleModelSelections={multipleModelSelections}

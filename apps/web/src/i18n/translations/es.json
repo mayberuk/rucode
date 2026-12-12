@@ -9813,9 +9813,11 @@
   "ed9c6eb7c5321dcf": "Vuelve a adjuntar el archivo interrumpido o quítalo",
   "9c1fd8d1616cfe23": "Vuelve a adjuntar los archivos interrumpidos o quítalos",
   "2221248c726b52db": "Selecciona al menos un modelo.",
+  "5e976e79278a8a45": "Añade un mensaje para enviarlo con tus respuestas",
   "971b21465081ce11": "Se enviará cuando esté listo",
   "80391d61ed9e0839": "Reanudar hilo",
   "c15fea239e040477": "Abrir el cuadro de mensaje para compactar y enviar",
+  "2cd82053d0966416": "Enviar respuestas y mensaje",
   "6ed1f6ebea9e3f63": "Enviar mensaje",
   "ec537f9a128255ed": "La instantánea ya no está disponible.",
   "ea6854b703167275": "La instantánea no está lista para copiarla.",
@@ -24471,6 +24473,53 @@
     ]
   ],
   "c6647b252e11c842": "Nuevo comentario",
+  "e2111a7aeb619604": ["Editar comentario ", ["number"]],
+  "c70cd3cb00284936": ["Eliminar comentario ", ["number"]],
+  "52d50ecea10e2f4d": "Comentarios para enviar",
+  "a06e1d20ecc89a96": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "comentario",
+              "other": "comentarios"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "en ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "respuesta",
+          "other": "respuestas"
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "05f2b33b4e320748": "Lo que recibe el agente",
+  "eac33c886791b137": ["Respuestas, ", ["count"], " de ", ["total"]],
   "fc844b58ce08f2f7": "Preguntas del agente",
   "dae43f6e05bd09a8": "Elige varias",
   "ae16b3195b531f4a": ["Respuestas a la pregunta ", ["number"]],
@@ -25258,6 +25307,9 @@
   "5b7a10450b9b39b8": "Sin resultados",
   "ba37b7db2601fb7f": "No se pudo ejecutar la acción.",
   "c9f6fab93f8e9c38": "Respuestas",
+  "135da465e56d2ce3": [["count"], " de ", ["total"]],
+  "0a4951e284462d7f": ["Ir a la pregunta ", ["number"]],
+  "a6ffae8c78dcbbe1": "Borrar respuestas",
   "b4be82e1eecc674d": "Otra cosa…",
   "e57403cf31560e7d": "Tu respuesta",
   "a6fda38751532229": "Qué se ejecutará",

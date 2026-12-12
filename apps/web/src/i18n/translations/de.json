@@ -9902,9 +9902,11 @@
   "ed9c6eb7c5321dcf": "Hänge die unterbrochene Datei erneut an oder entferne sie",
   "9c1fd8d1616cfe23": "Hänge die unterbrochenen Dateien erneut an oder entferne sie",
   "2221248c726b52db": "Wähle mindestens ein Modell.",
+  "5e976e79278a8a45": "Füge eine Nachricht zu deinen Antworten hinzu",
   "971b21465081ce11": "Wird gesendet, sobald bereit",
   "80391d61ed9e0839": "Thread fortsetzen",
   "c15fea239e040477": "Eingabefeld öffnen, um zu komprimieren und zu senden",
+  "2cd82053d0966416": "Antworten und Nachricht senden",
   "6ed1f6ebea9e3f63": "Nachricht senden",
   "ec537f9a128255ed": "Der Snapshot ist nicht mehr verfügbar.",
   "ea6854b703167275": "Der Snapshot ist noch nicht bereit zum Kopieren.",
@@ -24558,6 +24560,53 @@
     ]
   ],
   "c6647b252e11c842": "Neuer Kommentar",
+  "e2111a7aeb619604": ["Kommentar ", ["number"], " bearbeiten"],
+  "c70cd3cb00284936": ["Kommentar ", ["number"], " entfernen"],
+  "52d50ecea10e2f4d": "Zu sendende Kommentare",
+  "a06e1d20ecc89a96": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "Kommentar",
+              "other": "Kommentare"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "zu ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "Antwort",
+          "other": "Antworten"
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "05f2b33b4e320748": "Was der Agent erhält",
+  "eac33c886791b137": ["Antworten, ", ["count"], " von ", ["total"]],
   "fc844b58ce08f2f7": "Fragen des Agenten",
   "dae43f6e05bd09a8": "Mehrfachauswahl",
   "ae16b3195b531f4a": ["Antworten auf Frage ", ["number"]],
@@ -25346,6 +25395,9 @@
   "5b7a10450b9b39b8": "Keine Ergebnisse",
   "ba37b7db2601fb7f": "Die Aktion konnte nicht ausgeführt werden.",
   "c9f6fab93f8e9c38": "Antworten",
+  "135da465e56d2ce3": [["count"], " von ", ["total"]],
+  "0a4951e284462d7f": ["Zu Frage ", ["number"], " springen"],
+  "a6ffae8c78dcbbe1": "Antworten löschen",
   "b4be82e1eecc674d": "Etwas anderes…",
   "e57403cf31560e7d": "Deine Antwort",
   "a6fda38751532229": "Das wird ausgeführt",

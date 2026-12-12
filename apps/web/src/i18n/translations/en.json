@@ -9665,9 +9665,11 @@
   "ed9c6eb7c5321dcf": "Attach the interrupted file again or remove it",
   "9c1fd8d1616cfe23": "Attach the interrupted files again or remove them",
   "2221248c726b52db": "Select at least one model.",
+  "5e976e79278a8a45": "Add a message to send with your answers",
   "971b21465081ce11": "Sending when ready",
   "80391d61ed9e0839": "Resume thread",
   "c15fea239e040477": "Open composer to compact and send",
+  "2cd82053d0966416": "Send answers and message",
   "6ed1f6ebea9e3f63": "Send message",
   "ec537f9a128255ed": "Snapshot is no longer available.",
   "ea6854b703167275": "The snapshot is not ready to copy.",
@@ -24168,6 +24170,53 @@
     ]
   ],
   "c6647b252e11c842": "New comment",
+  "e2111a7aeb619604": ["Edit comment ", ["number"]],
+  "c70cd3cb00284936": ["Remove comment ", ["number"]],
+  "52d50ecea10e2f4d": "Comments to send",
+  "a06e1d20ecc89a96": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "comment",
+              "other": "comments"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "on ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "reply",
+          "other": "replies"
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "05f2b33b4e320748": "What the agent receives",
+  "eac33c886791b137": ["Answers, ", ["count"], " of ", ["total"]],
   "fc844b58ce08f2f7": "Questions from the agent",
   "dae43f6e05bd09a8": "Pick any",
   "ae16b3195b531f4a": ["Answers to question ", ["number"]],
@@ -24933,6 +24982,9 @@
   "5b7a10450b9b39b8": "No results",
   "ba37b7db2601fb7f": "The action couldn't be run.",
   "c9f6fab93f8e9c38": "Answers",
+  "135da465e56d2ce3": [["count"], " of ", ["total"]],
+  "0a4951e284462d7f": ["Go to question ", ["number"]],
+  "a6ffae8c78dcbbe1": "Clear answers",
   "b4be82e1eecc674d": "Something else…",
   "e57403cf31560e7d": "Your reply",
   "a6fda38751532229": "What runs",

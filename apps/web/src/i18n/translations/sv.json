@@ -9762,9 +9762,11 @@
   "ed9c6eb7c5321dcf": "Bifoga den avbrutna filen igen eller ta bort den",
   "9c1fd8d1616cfe23": "Bifoga de avbrutna filerna igen eller ta bort dem",
   "2221248c726b52db": "Välj minst en modell.",
+  "5e976e79278a8a45": "Lägg till ett meddelande att skicka med dina svar",
   "971b21465081ce11": "Skickar när det är klart",
   "80391d61ed9e0839": "Återuppta tråd",
   "c15fea239e040477": "Öppna inmatningsfältet för att komprimera och skicka",
+  "2cd82053d0966416": "Skicka svar och meddelande",
   "6ed1f6ebea9e3f63": "Skicka meddelande",
   "ec537f9a128255ed": "Ögonblicksbilden är inte längre tillgänglig.",
   "ea6854b703167275": "Ögonblicksbilden är inte redo att kopieras.",
@@ -24319,6 +24321,53 @@
     ]
   ],
   "c6647b252e11c842": "Ny kommentar",
+  "e2111a7aeb619604": ["Redigera kommentar ", ["number"]],
+  "c70cd3cb00284936": ["Ta bort kommentar ", ["number"]],
+  "52d50ecea10e2f4d": "Kommentarer att skicka",
+  "a06e1d20ecc89a96": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "kommentar",
+              "other": "kommentarer"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "på ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "svar",
+          "other": "svar"
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "05f2b33b4e320748": "Det här får agenten",
+  "eac33c886791b137": ["Svar, ", ["count"], " av ", ["total"]],
   "fc844b58ce08f2f7": "Frågor från agenten",
   "dae43f6e05bd09a8": "Välj valfria",
   "ae16b3195b531f4a": ["Svar på fråga ", ["number"]],
@@ -25088,6 +25137,9 @@
   "5b7a10450b9b39b8": "Inga resultat",
   "ba37b7db2601fb7f": "Det gick inte att köra åtgärden.",
   "c9f6fab93f8e9c38": "Svar",
+  "135da465e56d2ce3": [["count"], " av ", ["total"]],
+  "0a4951e284462d7f": ["Gå till fråga ", ["number"]],
+  "a6ffae8c78dcbbe1": "Rensa svar",
   "b4be82e1eecc674d": "Något annat…",
   "e57403cf31560e7d": "Ditt svar",
   "a6fda38751532229": "Det här körs",
