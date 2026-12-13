@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { PencilIcon, Undo2Icon } from "lucide-react";
@@ -36,6 +38,7 @@ import {
   type HeldAnswers,
 } from "./confirmBlock.logic";
 import { useHeldAnswersStore } from "./heldAnswersStore";
+import { answerableConfirmMessageIdAtom } from "./useSentAnswers";
 
 const MAX_DIGIT_OPTIONS = 9;
 // The same pause ComposerPendingUserInputPanel takes, so a single pick shows before focus moves on.
@@ -101,7 +104,11 @@ export function ConfirmBlock({
   threadRef: ScopedThreadRef | undefined;
   messageId: string | undefined;
 }) {
-  if (mode === "answerable" && threadRef !== undefined && messageId !== undefined) {
+  const canAnswer = mode === "answerable" && threadRef !== undefined && messageId !== undefined;
+  const owner = useAtomValue(
+    answerableConfirmMessageIdAtom(canAnswer ? threadKey(threadRef) : null),
+  );
+  if (canAnswer && (owner === undefined || owner === messageId)) {
     return (
       <AnswerableConfirmBlock
         questions={section.questions}
