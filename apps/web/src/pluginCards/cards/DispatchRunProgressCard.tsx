@@ -3,8 +3,8 @@ import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models
 import type { DispatchRunChild, EnvironmentId } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useMessages } from "gt-react";
-import { CheckIcon, CopyIcon } from "lucide-react";
-import { Fragment, useId } from "react";
+import { CheckIcon, CircleAlertIcon, CopyIcon, XIcon } from "lucide-react";
+import { Fragment } from "react";
 
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { Button } from "~/components/ui/button";
@@ -88,7 +88,7 @@ function ChildRow({
   environmentId: EnvironmentId;
 }) {
   const messages = useMessages();
-  const tooltipId = useId();
+  const detailId = `${child.id}-detail`;
   const catalog = useAgentModelCatalog(environmentId);
   const driverKind = engineDriverKind(child.engine);
   const model =
@@ -98,10 +98,15 @@ function ChildRow({
   const stateLabel = childStateLabel(child.state, messages);
   const activity = child.activity?.trim() ?? "";
   const hasDetail = activity !== "" || child.turns !== null;
+  const glyph =
+    child.state === "failed" ? (
+      <XIcon className="size-2.5" strokeWidth={3} />
+    ) : child.state === "stale" ? (
+      <CircleAlertIcon className="size-2.5" strokeWidth={3} />
+    ) : null;
   const rowProps = {
     "data-run-child": child.id,
-    "data-child-state": child.state,
-    tabIndex: 0,
+    tabIndex: hasDetail ? 0 : undefined,
     className:
       "group/child ms-7 flex min-h-6 min-w-0 items-center gap-1.5 rounded-sm text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
   };
@@ -110,8 +115,14 @@ function ChildRow({
       <span
         role="img"
         aria-label={stateLabel}
-        className={cn("size-2 shrink-0 rounded-full", childDotClassName(childDotTone(child.state)))}
-      />
+        className={cn(
+          "grid shrink-0 place-items-center rounded-full text-white",
+          glyph === null ? "size-2" : "size-3.5",
+          childDotClassName(childDotTone(child.state)),
+        )}
+      >
+        {glyph}
+      </span>
       {driverKind === null ? null : (
         <ProviderInstanceIcon
           driverKind={driverKind}
@@ -134,22 +145,26 @@ function ChildRow({
     </>
   );
   if (!hasDetail) return <div {...rowProps}>{content}</div>;
+  const turnsLabel = child.turns === null ? null : childTurnsLabel(child.turns, messages);
   return (
-    <Tooltip>
-      <TooltipTrigger aria-describedby={tooltipId} render={<div {...rowProps} />}>
-        {content}
-      </TooltipTrigger>
-      <TooltipPopup id={tooltipId} role="tooltip" side="bottom">
-        <div className="flex max-w-80 flex-col gap-0.5">
-          {activity === "" ? null : <span className="wrap-anywhere">{activity}</span>}
-          {child.turns === null ? null : (
-            <span className="text-muted-foreground tabular-nums">
-              {childTurnsLabel(child.turns, messages)}
-            </span>
-          )}
-        </div>
-      </TooltipPopup>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger aria-describedby={detailId} render={<div {...rowProps} />}>
+          {content}
+        </TooltipTrigger>
+        <TooltipPopup role="tooltip" side="bottom">
+          <div className="flex max-w-80 flex-col gap-0.5">
+            {activity === "" ? null : <span className="wrap-anywhere">{activity}</span>}
+            {turnsLabel === null ? null : (
+              <span className="text-muted-foreground tabular-nums">{turnsLabel}</span>
+            )}
+          </div>
+        </TooltipPopup>
+      </Tooltip>
+      <span id={detailId} className="sr-only">
+        {[activity, turnsLabel].filter((part) => part !== null && part !== "").join(". ")}
+      </span>
+    </>
   );
 }
 
