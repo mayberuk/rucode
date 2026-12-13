@@ -2,6 +2,7 @@ import { assert, it, vi } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -15,9 +16,13 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ProviderProcesses from "../process/providerProcesses.ts";
+import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
+import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -1495,3 +1500,501 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
     assert.deepEqual(noted, [`subagent ${nativeSubagentId}`]);
   }).pipe(Effect.provide(layer));
 });
+
+const adoptionThreadId = ThreadId.make("thread_adoption");
+const adoptionRunId = RunId.make("run_adoption");
+const adoptionAttemptId = RunAttemptId.make("attempt_adoption");
+const adoptionProviderThreadId = ProviderThreadId.make("provider_thread_adoption");
+const adoptionSessionId = ProviderSessionId.make("provider_session_adoption");
+const adoptionDriver = ProviderDriverKind.make("claudeAgent");
+const adoptionInstanceId = ProviderInstanceId.make("claudeAgent");
+const adoptionNativeSession = "claude-session-adoption";
+const adoptionNow = DateTime.makeUnsafe("2026-12-12T12:00:00.000Z");
+const keptScope = "t3code-claude-aaaa1111.scope";
+
+const survivor = (taskId: string, extra: Partial<ClaudeTaskProcess> = {}): ClaudeTaskProcess => ({
+  pid: 4100,
+  startTime: "777",
+  sessionId: adoptionNativeSession,
+  taskId,
+  outputPath: `/tmp/claude-1000/project/${adoptionNativeSession}/tasks/${taskId}.output`,
+  scopeUnit: keptScope,
+  ...extra,
+});
+
+const shellTask = {
+  taskId: "bg-shell",
+  kind: "command" as const,
+  description: "npm test",
+  command: "npm test",
+  nativeItemId: "toolu_shell",
+  awaited: true as const,
+};
+const shellItemId = TurnItemId.make("turn_item_adoption_shell");
+
+function shellItem(extra: Record<string, unknown> = {}) {
+  return {
+    id: shellItemId,
+    threadId: adoptionThreadId,
+    runId: adoptionRunId,
+    nodeId: null,
+    providerThreadId: adoptionProviderThreadId,
+    nativeItemRef: { driver: adoptionDriver, nativeId: "toolu_shell" },
+    type: "command_execution",
+    status: "running",
+    input: "npm test",
+    title: null,
+    ordinal: 1,
+    ...extra,
+  };
+}
+
+function adoptionProjection(input: {
+  readonly runStatus: "running" | "waiting" | "completed";
+  readonly roster: ReadonlyArray<Record<string, unknown>>;
+  readonly turnItems: ReadonlyArray<Record<string, unknown>>;
+  readonly thread?: Record<string, unknown>;
+}) {
+  return {
+    thread: {
+      id: adoptionThreadId,
+      projectId: ProjectId.make("adoption-project"),
+      providerInstanceId: adoptionInstanceId,
+      archivedAt: null,
+      deletedAt: null,
+      settledAt: null,
+      settledOverride: null,
+      lineage: { parentThreadId: null, relationshipToParent: null },
+      forkedFrom: null,
+      ...input.thread,
+    },
+    runs: [
+      {
+        id: adoptionRunId,
+        ordinal: 1,
+        providerInstanceId: adoptionInstanceId,
+        modelSelection: { instanceId: adoptionInstanceId, model: "claude-haiku-5-5" },
+        providerThreadId: adoptionProviderThreadId,
+        activeAttemptId: adoptionAttemptId,
+        rootNodeId: null,
+        status: input.runStatus,
+        requestedAt: adoptionNow,
+        completedAt: input.runStatus === "running" ? null : adoptionNow,
+      },
+    ],
+    providerThreads: [
+      {
+        id: adoptionProviderThreadId,
+        appThreadId: adoptionThreadId,
+        ownerNodeId: null,
+        driver: adoptionDriver,
+        providerInstanceId: adoptionInstanceId,
+        providerSessionId: adoptionSessionId,
+        nativeThreadRef: {
+          driver: adoptionDriver,
+          nativeId: adoptionNativeSession,
+          strength: "strong",
+        },
+        status: input.runStatus === "running" ? "active" : "idle",
+        createdAt: adoptionNow,
+        pendingBackgroundTasks: input.roster,
+      },
+    ],
+    providerSessions: [
+      {
+        id: adoptionSessionId,
+        driver: adoptionDriver,
+        providerInstanceId: adoptionInstanceId,
+        status: "ready",
+      },
+    ],
+    providerTurns: [
+      {
+        id: ProviderTurnId.make("provider_turn_adoption"),
+        providerThreadId: adoptionProviderThreadId,
+        runAttemptId: adoptionAttemptId,
+        status: input.runStatus === "running" ? "running" : "completed",
+      },
+    ],
+    runtimeRequests: [],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+    messages: [],
+    turnItems: input.turnItems,
+  } as unknown as OrchestrationV2ThreadProjection;
+}
+
+const recoverWithSurvivors = (input: {
+  readonly projection: OrchestrationV2ThreadProjection;
+  readonly survivors: ReadonlyArray<ClaudeTaskProcess>;
+  readonly trigger?: "startup" | "shutdown";
+  readonly replayableCheckpoint?: boolean;
+  readonly completedOutput?: AdoptedBackgroundWork.TaskProcessFinderShape["completedOutput"];
+  readonly hasOtherLiveOwner?: boolean;
+  readonly waitForSettlement?: boolean;
+  readonly alive?: (pid: number) => boolean;
+}) =>
+  Effect.gen(function* () {
+    let committed: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | undefined;
+    const stoppedScopes: string[] = [];
+    const settlement =
+      yield* Deferred.make<Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0]>();
+    let scans = 0;
+    const checkedPids: number[] = [];
+    const recovery = yield* ProviderRuntimeRecovery.make.pipe(
+      Effect.provideService(ProviderProcesses.ProviderProcesses, {
+        hasOtherLiveOwner: input.hasOtherLiveOwner ?? false,
+      }),
+      Effect.provideService(AdoptedBackgroundWork.TaskProcessFinder, {
+        find: Effect.sync(() => {
+          scans++;
+          return input.survivors;
+        }),
+        ...(input.completedOutput === undefined ? {} : { completedOutput: input.completedOutput }),
+        isAlive: ({ pid }) =>
+          Effect.sync(() => {
+            checkedPids.push(pid);
+            return input.alive?.(pid) ?? true;
+          }),
+        stopScope: (unit) => Effect.sync(() => void stoppedScopes.push(unit)),
+        readOutputTail: () => Effect.succeed(""),
+      }),
+      Effect.provide(
+        Layer.mergeAll(
+          ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getRecoveryThreadIds: () => Effect.succeed([adoptionThreadId]),
+            getRuntimeRecoveryProjection: () => Effect.succeed(input.projection),
+            getTurnItem: ({ itemId }) =>
+              Effect.succeed(input.projection.turnItems.find((item) => item.id === itemId) ?? null),
+            getThreadRecords: () =>
+              Effect.succeed({
+                ...input.projection,
+                providerSessions: input.projection.providerSessions.map((session) => ({
+                  ...session,
+                  status: "stopped",
+                })),
+              } as never),
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            withProviderBatch: (effect) => effect,
+            commitCommand: (commit) =>
+              (commit.commandType === "provider-runtime.reconcile"
+                ? Effect.sync(() => {
+                    committed = commit;
+                  })
+                : Deferred.succeed(settlement, commit)
+              ).pipe(Effect.as({ committed: true, cancelledEffectCount: 0 } as never)),
+          }),
+          IdAllocator.layer,
+          Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
+          Layer.mock(EffectOutbox.EffectOutboxV2)({
+            get: () => Effect.succeedNone,
+            listByCommandId: (commandId) =>
+              Effect.succeed(
+                input.replayableCheckpoint === true &&
+                  commandId === `command:effect:checkpoint.capture:${adoptionRunId}`
+                  ? ([
+                      {
+                        status: "pending",
+                        request: { type: "checkpoint.capture", runId: adoptionRunId },
+                      },
+                    ] as never)
+                  : [],
+              ),
+            cancelUnsettled: () => Effect.succeed([]),
+            reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
+          }),
+        ),
+      ),
+    );
+    yield* recovery.reconcile(input.trigger ?? "startup");
+    const completion =
+      input.waitForSettlement === true ? yield* Deferred.await(settlement) : undefined;
+    const events = committed?.events ?? [];
+    return {
+      events,
+      completion,
+      scans,
+      checkedPids,
+      effects: committed?.effects ?? [],
+      stoppedScopes,
+      roster: events.flatMap((event) =>
+        event.type === "provider-thread.updated" ? [event.payload.pendingBackgroundTasks] : [],
+      ),
+      cancelledItemIds: events.flatMap((event) =>
+        event.type === "turn-item.updated" && event.payload.status === "cancelled"
+          ? [event.payload.id]
+          : [],
+      ),
+      cancelledWork: events.flatMap((event) =>
+        event.type === "run.background-work-cancelled"
+          ? event.payload.restartCancelledBackgroundWork
+          : [],
+      ),
+      runUpdates: events.flatMap((event) =>
+        event.type === "run.updated" ? [event.payload.status] : [],
+      ),
+    };
+  });
+
+it.effect(
+  "keeps a surviving roster shell pending and running, and cancels and notes work that did not survive",
+  () =>
+    Effect.gen(function* () {
+      const monitorTask = {
+        taskId: "bg-monitor",
+        kind: "monitor" as const,
+        description: "Watch deploy",
+        nativeItemId: "toolu_monitor",
+      };
+      const monitorItemId = TurnItemId.make("turn_item_adoption_monitor");
+      const projection = adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask, monitorTask],
+        turnItems: [
+          shellItem(),
+          shellItem({
+            id: monitorItemId,
+            nativeItemRef: { driver: adoptionDriver, nativeId: "toolu_monitor" },
+            input: "tail -f deploy.log",
+            monitor: true,
+            ordinal: 2,
+          }),
+        ],
+      });
+      const result = yield* recoverWithSurvivors({
+        projection,
+        survivors: [
+          survivor("bg-shell"),
+          // Same task id, another Claude session: not this thread's monitor.
+          survivor("bg-monitor", {
+            pid: 4200,
+            sessionId: "claude-session-other",
+            scopeUnit: "t3code-claude-bbbb2222.scope",
+          }),
+        ],
+      });
+      assert.deepEqual(result.roster, [[shellTask]]);
+      assert.deepEqual(result.cancelledItemIds, [monitorItemId]);
+      assert.deepEqual(
+        result.cancelledWork.map((work) => work.id),
+        [monitorItemId],
+      );
+      assert.deepEqual(result.runUpdates, []);
+      assert.deepEqual(result.stoppedScopes, ["t3code-claude-bbbb2222.scope"]);
+    }),
+);
+
+it.effect.each([
+  ["a subagent", { taskId: "bg-shell", kind: "subagent" as const, description: "Explore" }],
+  ["a background task", { taskId: "bg-shell", kind: "background_task" as const }],
+] as const)("does not adopt %s, whose work dies with the CLI", ([_name, task]) =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({ runStatus: "completed", roster: [task], turnItems: [] }),
+      survivors: [survivor("bg-shell")],
+    });
+    assert.deepEqual(result.roster, [[]]);
+    assert.deepEqual(
+      result.cancelledWork.map((work) => work.id),
+      ["bg-shell"],
+    );
+    assert.deepEqual(result.stoppedScopes, [keptScope]);
+  }),
+);
+
+it.effect.each([
+  ["archived", { archivedAt: adoptionNow }],
+  ["deleted", { deletedAt: adoptionNow }],
+] as const)("adopts nothing on a %s thread and stops its survivor's scope", ([_name, thread]) =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+        thread,
+      }),
+      survivors: [survivor("bg-shell")],
+    });
+    assert.deepEqual(result.roster, [[]]);
+    assert.deepEqual(result.cancelledItemIds, [shellItemId]);
+    assert.deepEqual(result.stoppedScopes, [keptScope]);
+  }),
+);
+
+it.effect.each(["completed", "waiting"] as const)(
+  "keeps a %s run whose only awaited work survived waiting, with no continuation",
+  (runStatus) =>
+    Effect.gen(function* () {
+      const projection = adoptionProjection({
+        runStatus,
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      });
+      const adopted = yield* recoverWithSurvivors({
+        projection,
+        survivors: [survivor("bg-shell")],
+        replayableCheckpoint: true,
+      });
+      assert.deepEqual(adopted.runUpdates, []);
+      assert.deepEqual(adopted.effects, []);
+      assert.deepEqual(adopted.cancelledItemIds, []);
+      assert.deepEqual(adopted.cancelledWork, []);
+
+      // The same thread with nothing surviving is woken to restart the cancelled wait.
+      const lost = yield* recoverWithSurvivors({
+        projection,
+        survivors: [],
+        replayableCheckpoint: true,
+      });
+      assert.deepEqual(
+        lost.effects.map((effect) => effect.request),
+        [{ type: "provider-runtime.continue", sourceRunId: adoptionRunId, processLossCount: 1 }],
+      );
+
+      // Awaited work that did not survive still needs the continuation.
+      const deadTask = { ...shellTask, taskId: "bg-dead", nativeItemId: "toolu_dead" };
+      const partial = yield* recoverWithSurvivors({
+        projection: adoptionProjection({
+          runStatus,
+          roster: [shellTask, deadTask],
+          turnItems: [shellItem()],
+        }),
+        survivors: [survivor("bg-shell")],
+        replayableCheckpoint: true,
+      });
+      assert.deepEqual(
+        partial.effects.map((effect) => effect.request),
+        [{ type: "provider-runtime.continue", sourceRunId: adoptionRunId, processLossCount: 1 }],
+      );
+      assert.deepEqual(partial.roster, [[shellTask]]);
+    }),
+);
+
+it.effect("terminalizes an adopted wait without a replayable checkpoint", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "waiting",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [survivor(shellTask.taskId)],
+    });
+    assert.deepEqual(result.runUpdates, ["cancelled"]);
+    assert.isEmpty(result.cancelledItemIds);
+    assert.isEmpty(result.cancelledWork);
+    assert.isEmpty(result.effects);
+  }),
+);
+
+it.effect("keeps a finished shell recoverable through graceful shutdown", () =>
+  Effect.gen(function* () {
+    const path = survivor(shellTask.taskId).outputPath;
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [],
+      completedOutput: () => Effect.succeed(path),
+      trigger: "shutdown",
+    });
+    assert.isEmpty(result.roster);
+    assert.isEmpty(result.cancelledItemIds);
+    assert.isEmpty(result.cancelledWork);
+    assert.isEmpty(result.effects);
+  }),
+);
+
+it.effect("leaves surviving work for startup to decide when the server shuts down", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [survivor("bg-shell")],
+      trigger: "shutdown",
+    });
+    assert.deepEqual(result.roster, []);
+    assert.deepEqual(result.cancelledItemIds, []);
+    assert.deepEqual(result.cancelledWork, []);
+    assert.deepEqual(result.stoppedScopes, []);
+  }),
+);
+
+it.effect(
+  "completes a task whose final output remains after all its processes exited during downtime",
+  () =>
+    Effect.gen(function* () {
+      const path = survivor(shellTask.taskId).outputPath;
+      const result = yield* recoverWithSurvivors({
+        projection: adoptionProjection({
+          runStatus: "completed",
+          roster: [shellTask],
+          turnItems: [shellItem()],
+        }),
+        survivors: [],
+        completedOutput: (sessionId, taskId) =>
+          Effect.sync(() => {
+            assert.equal(sessionId, adoptionNativeSession);
+            assert.equal(taskId, shellTask.taskId);
+            return path;
+          }),
+        waitForSettlement: true,
+      });
+      assert.isEmpty(result.cancelledItemIds);
+      assert.isEmpty(result.cancelledWork);
+      assert.deepEqual(
+        result.completion?.events.flatMap((event) =>
+          event.type === "turn-item.updated" ? [[event.payload.id, event.payload.status]] : [],
+        ),
+        [[shellItemId, "completed"]],
+      );
+      assert.deepEqual(
+        result.completion?.events.flatMap((event) =>
+          event.type === "provider-thread.updated" ? [event.payload.pendingBackgroundTasks] : [],
+        ),
+        [[]],
+      );
+    }),
+);
+
+it.effect("does not scan or stop another live server's agent scopes", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({ runStatus: "completed", roster: [], turnItems: [] }),
+      survivors: [survivor("with-no-roster")],
+      completedOutput: () => Effect.die("cannot inspect another server's output"),
+      hasOtherLiveOwner: true,
+    });
+    assert.equal(result.scans, 0);
+    assert.isEmpty(result.stoppedScopes);
+    assert.isEmpty(result.events);
+  }),
+);
+
+it.effect("starts recovery with all process identities found for a task", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [
+        survivor(shellTask.taskId, { pid: 4100 }),
+        survivor(shellTask.taskId, { pid: 4101 }),
+      ],
+      alive: (pid) => pid === 4101,
+    });
+    assert.deepEqual(result.checkedPids, [4100, 4101]);
+    assert.isEmpty(result.stoppedScopes);
+  }),
+);

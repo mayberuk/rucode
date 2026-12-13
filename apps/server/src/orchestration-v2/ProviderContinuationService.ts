@@ -4,6 +4,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -13,6 +14,8 @@ import * as Stream from "effect/Stream";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { forkParked } from "../serverActivation.ts";
+import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
 import type * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
@@ -293,6 +296,54 @@ export const layer = Layer.effectDiscard(
       },
     );
 
+    const wakes = yield* AdoptedBackgroundWork.WakeQueue;
+    if (wakes !== undefined) {
+      yield* wakes.queue
+        .take(
+          Effect.fn("ProviderContinuationService.deliverAdoptedWake")(function* (wake) {
+            const records = yield* threads.getThreadRecords(
+              wake.threadId,
+              ["providerThreads", "turnItems"],
+              {
+                providerThreadIds: [wake.providerThreadId],
+                turnItemTypes: ["run_interrupt_request"],
+              },
+            );
+            const providerThread = records.providerThreads.find(
+              (candidate) => candidate.id === wake.providerThreadId,
+            );
+            const stoppedAt = wakes.stoppedAt.get(wake.threadId);
+            if (
+              providerThread === undefined ||
+              (stoppedAt !== undefined &&
+                DateTime.toEpochMillis(stoppedAt) >= DateTime.toEpochMillis(wake.watchedSince)) ||
+              !AdoptedBackgroundWork.threadAcceptsWake(
+                records.thread,
+                records.turnItems,
+                wake.watchedSince,
+              )
+            )
+              return;
+            yield* dispatchContinuation({
+              threadId: wake.threadId,
+              providerThreadId: wake.providerThreadId,
+              driver: providerThread.driver,
+              messageId: wake.messageId,
+              delivery: "message_text",
+              detail: wake.notification.detail ?? CONTINUATION_MESSAGE_TEXT,
+              notification: wake.notification,
+            });
+          }),
+        )
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not dispatch adopted background completion", { cause }),
+          ),
+          Effect.forever,
+          forkParked,
+        );
+    }
+
     yield* requests.take.pipe(
       Effect.flatMap((request) =>
         dispatchContinuation(request).pipe(
@@ -347,4 +398,4 @@ export const layer = Layer.effectDiscard(
       Effect.forkScoped,
     );
   }),
-);
+).pipe(Layer.provide(AdoptedBackgroundWork.layerWakeQueue));

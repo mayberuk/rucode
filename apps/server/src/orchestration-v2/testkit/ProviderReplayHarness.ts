@@ -258,6 +258,7 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
     readonly runEffectWorker?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
+    /** Startup recovery's view of the task processes that outlived the previous server. */
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly replayGate?: ProviderReplayGate;

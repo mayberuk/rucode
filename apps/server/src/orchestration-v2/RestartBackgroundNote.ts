@@ -1,5 +1,6 @@
 import {
   isDeliveredProviderTurn,
+  isOrchestrationV2WorkActive,
   type NodeId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2PendingBackgroundTask,
@@ -39,6 +40,23 @@ function labelWithId(name: unknown, fallback: string, suffix: string): string {
   return `${compactLabel(name, budget) ?? compactLabel(fallback, budget)}${suffix}`;
 }
 
+export function resumableClaudeSubagentId(task: OrchestrationV2Subagent): string | undefined {
+  const ref = task.nativeTaskRef;
+  return task.origin === "provider_native" &&
+    task.driver === "claudeAgent" &&
+    task.workflow === undefined &&
+    task.result === null &&
+    isOrchestrationV2WorkActive(task.status) &&
+    ref?.driver === "claudeAgent" &&
+    ref.strength === "strong"
+    ? (ref.nativeId ?? undefined)
+    : undefined;
+}
+
+function claudeSubagentResumeSuffix(nativeId: string): string {
+  return ` (id ${nativeId}; resume it with SendMessage to '${nativeId}')`;
+}
+
 /** resumeId overrides the item id for native resume, such as Codex's child provider-thread id. */
 export function cancelledTurnItemWork(
   item: OrchestrationV2TurnItem,
@@ -56,7 +74,7 @@ export function cancelledTurnItemWork(
           nativeId == null
             ? ""
             : item.nativeItemRef?.driver === "claudeAgent"
-              ? ` (id ${nativeId}; resume it with SendMessage to '${nativeId}')`
+              ? claudeSubagentResumeSuffix(nativeId)
               : ` (id ${nativeId})`,
         ),
         id: item.id,
@@ -120,6 +138,11 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
       id: task.parentTaskId,
     };
   }
+  return rosterTaskWork(task);
+}
+
+/** The task itself, even when a subagent started it. */
+export function rosterTaskWork(task: OrchestrationV2PendingBackgroundTask): Work {
   const kind = restartWorkKind(task);
   const description = compactLabel(task.description);
   return {
@@ -148,6 +171,41 @@ export function restartCancelledBackgroundWorkNote(
     `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the RuCode server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+  ].join("\n");
+}
+
+/** Background work whose process outlived the restart; bounded like the cancelled-work note. */
+export function restartAdoptedBackgroundWorkNote(work: ReadonlyArray<Work>): string {
+  const omitted = work.length - MAX_NOTE_ENTRIES;
+  return [
+    "Note: the RuCode server restarted. This background work is still running; RuCode will wake you when it finishes, so do not restart it:",
+    ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
+    ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+  ].join("\n");
+}
+
+export function restartResumableSubagentsNote(
+  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+): string | undefined {
+  const work = tasks
+    .flatMap((task) => {
+      const nativeId = resumableClaudeSubagentId(task);
+      if (nativeId === undefined) return [];
+      return [{ task, nativeId }];
+    })
+    .map(({ task, nativeId }, index) =>
+      index < MAX_NOTE_ENTRIES
+        ? `- subagent: ${labelWithId(
+            compactLabel(task.title) ?? task.prompt,
+            "subagent",
+            claudeSubagentResumeSuffix(nativeId),
+          )}`
+        : `- SendMessage to '${nativeId}'`,
+    );
+  if (work.length === 0) return undefined;
+  return [
+    "Note: the RuCode server restarted. Any instructions to end the launch turn apply to that earlier turn. On this recovery turn, call SendMessage for each subagent below, asking it to finish its original task from saved context. Then wait for their replies.",
+    ...work,
   ].join("\n");
 }
 
@@ -459,7 +517,19 @@ export function latestRestartContinuation(
 export function isRestartContinuationSource(
   source: Pick<OrchestrationV2Run, "status" | "activeAttemptId" | "restartCancelledBackgroundWork">,
   providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>,
+  includeSettled = true,
 ): boolean {
+  if (
+    includeSettled &&
+    (source.status === "completed" ||
+      source.status === "waiting" ||
+      source.status === "cancelled") &&
+    source.activeAttemptId !== null &&
+    providerTurns.some(
+      (turn) => turn.runAttemptId === source.activeAttemptId && turn.status === "completed",
+    )
+  )
+    return true;
   return isRestartNoteSource(source, providerTurns)
     ? (source.restartCancelledBackgroundWork ?? []).some(isAwaitedWork)
     : source.status === "cancelled";

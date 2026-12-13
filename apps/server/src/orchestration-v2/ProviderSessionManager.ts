@@ -73,6 +73,7 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
 import * as EventSink from "./EventSink.ts";
 import {
   awaitingProviderThreadId,
@@ -167,6 +168,12 @@ export const ProviderSessionReleaseReason = Schema.Literals([
   "external_writer",
 ]);
 export type ProviderSessionReleaseReason = typeof ProviderSessionReleaseReason.Type;
+
+export class ProviderSessionReleaseReasonRef extends Context.Reference<
+  Ref.Ref<ProviderSessionReleaseReason | undefined> | undefined
+>("t3/orchestration-v2/ProviderSessionManager/ProviderSessionReleaseReasonRef", {
+  defaultValue: () => undefined,
+}) {}
 
 // Tool calls that only a live provider process can end.
 const releasedToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
@@ -366,6 +373,7 @@ interface LiveSessionEntry {
   >;
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
+  readonly releaseReason: Ref.Ref<ProviderSessionReleaseReason | undefined>;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
   readonly idleGeneration: number;
@@ -501,6 +509,8 @@ export const layerWithOptions = (
     ProviderSessionManagerV2,
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const adoption = yield* Effect.serviceOption(AdoptedBackgroundWork.Adoption);
+      const adoptedTasks = Option.getOrUndefined(adoption);
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -1716,7 +1726,7 @@ export const layerWithOptions = (
         scope: Scope.Closeable,
         annotations: { readonly providerSessionId?: ProviderSessionId; readonly reason: string },
       ) {
-        const closeFiber = yield* Scope.close(scope, Exit.void).pipe(
+        const closeFiber = yield* Scope.close(scope, Exit.succeed(annotations.reason)).pipe(
           Effect.exit,
           Effect.forkDetach({ startImmediately: true }),
         );
@@ -1765,6 +1775,7 @@ export const layerWithOptions = (
               onNone: () => Effect.void,
               onSome: (entry) =>
                 Effect.gen(function* () {
+                  yield* Ref.set(entry.releaseReason, input.reason);
                   const detachedThread =
                     input.detachedThreadId === undefined
                       ? {}
@@ -3774,6 +3785,9 @@ export const layerWithOptions = (
                 }
               });
               const sessionScope = yield* Scope.fork(sessionScopes);
+              const releaseReason = yield* Ref.make<ProviderSessionReleaseReason | undefined>(
+                undefined,
+              );
               // Keep port discovery scanning while any provider session is open, including ACP/Muse.
               if (Option.isSome(portDiscovery)) {
                 const releaseAgent = portDiscovery.value.trackAgent();
@@ -3808,6 +3822,8 @@ export const layerWithOptions = (
                 )
                 .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
+                  Effect.provideService(ProviderSessionReleaseReasonRef, releaseReason),
+                  Effect.provideService(AdoptedBackgroundWork.TaskLifecycle, adoptedTasks),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>
                     dropReservation.pipe(
@@ -3858,6 +3874,7 @@ export const layerWithOptions = (
                 eventSubscribers,
                 requestEventPermit: yield* Semaphore.make(1),
                 scope: sessionScope,
+                releaseReason,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 idleGeneration: 0,
                 busyTurns: new Set(),
@@ -4262,4 +4279,4 @@ export const layerWithOptions = (
     }),
   );
 
-export const layer = layerWithOptions();
+export const layer = layerWithOptions().pipe(Layer.provide(AdoptedBackgroundWork.layer));

@@ -520,6 +520,7 @@ const workerLayer = (fence: LaunchFence.LaunchFenceValue, calls: Array<string>) 
     },
     runs: [source],
     messages: [],
+    providerThreads: [],
     providerTurns: [],
     runtimeRequests: [],
     turnItems: [],

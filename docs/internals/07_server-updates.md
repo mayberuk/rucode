@@ -46,9 +46,34 @@ backend.
 
 ## Recovering interrupted threads
 
+A provider CLI is the transport; the background task processes it started are the work. The CLI
+ends with the server and is resumed from the provider's session store, but a shell or monitor runs
+in its own session and keeps going, so cancelling it at restart throws away work that was fine.
+
+- A shutdown leaves the Claude agent scope running and kills the CLI itself, because closing the
+  CLI's stdin makes it kill its jobs
+  ([`ClaudeAdapterV2.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts)). Boot
+  keeps the scopes that still hold a task process and stops the rest of the owned slice
+  ([`agentScope.ts`](../../apps/server/src/process/agentScope.ts)).
+- Boot adopts a process only when its stdout is a Claude task output file whose session and task id
+  match a roster entry on a cut run ([`taskProcesses.ts`](../../apps/server/src/process/taskProcesses.ts)).
+  No pid is persisted, so a crash needs no extra bookkeeping; `/proc` is the record.
+  [`AdoptedBackgroundWork.ts`](../../apps/server/src/orchestration-v2/AdoptedBackgroundWork.ts)
+  wakes the thread once when the process exits.
+- A waiting run whose awaited work is all adopted stays waiting. A running run is still cut and
+  continued, and its note lists adopted work separately from cancelled work
+  ([`RestartBackgroundNote.ts`](../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts)).
+- Native subagents run inside the CLI, so they are resumed from the session store, not adopted.
+- macOS and Windows find no task processes, so they keep cancel-and-note.
+
+Around that:
+
 - On startup, retire effects tied to the lost process before admitting new work.
 - Persist restart-continuation intent in the durable outbox and wait for activation before running
   it so slow providers never delay readiness or the launcher's commit boundary.
 - Cap consecutive crash recoveries per unfinished turn so a crashing turn cannot loop forever.
 - Never auto-continue a turn that is archived, settled, snoozed, user-stopped, or waiting on a
   blocking user action (approval, question, or secret).
+
+`apps/server/scripts/verify-restart-survival-live.ts --mode survival` proves this against a real
+Claude thread on a scratch server, for a SIGTERM restart and a SIGKILL one.

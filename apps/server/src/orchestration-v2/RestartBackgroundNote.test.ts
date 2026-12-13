@@ -14,7 +14,10 @@ import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
   pendingStoppedDelegatedTasks,
+  restartAdoptedBackgroundWorkNote,
+  restartCancelledBackgroundWorkNote,
   restartContinuationNote,
+  restartResumableSubagentsNote,
   stoppedDelegatedTasksNote,
 } from "./RestartBackgroundNote.ts";
 
@@ -187,4 +190,60 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
   );
   // Rolling back the stopped turn itself must not inject a stale note.
   assert.deepEqual(pending([{ ...spawning, status: "rolled_back" }]), []);
+});
+
+it("lists still-running work in its own note, bounded like the cancelled-work note", () => {
+  assert.equal(
+    restartAdoptedBackgroundWorkNote([
+      { kind: "shell", label: "npm test (id bg-1)" },
+      { kind: "monitor", label: "tail -f deploy.log (id bg-2)" },
+    ]),
+    [
+      "Note: the RuCode server restarted. This background work is still running; RuCode will wake you when it finishes, so do not restart it:",
+      "- shell: npm test (id bg-1)",
+      "- monitor: tail -f deploy.log (id bg-2)",
+    ].join("\n"),
+  );
+  const many = Array.from({ length: 12 }, (_, index) => ({
+    kind: "shell" as const,
+    label: `job ${index + 1}`,
+  }));
+  const lines = restartAdoptedBackgroundWorkNote(many).split("\n");
+  assert.lengthOf(lines, 12);
+  assert.equal(lines[10], "- shell: job 10");
+  assert.equal(lines[11], "- and 2 more");
+  assert.lengthOf(restartAdoptedBackgroundWorkNote(many.slice(0, 10)).split("\n"), 11);
+});
+
+it("keeps the cancelled-work note's text", () => {
+  const work = [
+    { kind: "shell" as const, label: "vp run dev" },
+    { kind: "subagent" as const, label: "Explore (id agent-1)" },
+  ];
+  assert.equal(
+    restartCancelledBackgroundWorkNote(work),
+    "Note: the RuCode server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- shell: vp run dev\n- subagent: Explore (id agent-1)",
+  );
+  assert.equal(
+    restartCancelledBackgroundWorkNote(work, "provider_exit"),
+    "Note: the agent runtime process exited, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n- shell: vp run dev\n- subagent: Explore (id agent-1)",
+  );
+});
+
+it("includes a SendMessage target for every resumable subagent", () => {
+  const tasks = Array.from({ length: 12 }, (_, index) => ({
+    id: NodeId.make(`agent:${index}`),
+    title: "Long description ".repeat(30),
+    origin: "provider_native",
+    driver: "claudeAgent",
+    status: "waiting",
+    result: null,
+    nativeTaskRef: { driver: "claudeAgent", strength: "strong", nativeId: `agent:${index}` },
+  })) as unknown as OrchestrationV2Subagent[];
+  const note = restartResumableSubagentsNote(tasks);
+  assert.isDefined(note);
+  for (const task of tasks) {
+    assert.include(note, `SendMessage to '${task.nativeTaskRef?.nativeId}'`);
+  }
+  assert.notInclude(note, tasks[0]!.title!);
 });
