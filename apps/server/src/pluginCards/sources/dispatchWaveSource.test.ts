@@ -159,6 +159,164 @@ describe("run progress mapping", () => {
     expect(toRunProgressData(snapshot([part()]), "ui", 2, "/w")?.costUsd).toBeNull();
   });
 
+  describe("children", () => {
+    const childrenOf = (children: ReadonlyArray<Child>, phases = PHASES) =>
+      toRunProgressData(snapshot([part({ children, phases })]), "ui", 2, "/w")?.children;
+
+    it("maps every field of a running child with its stream, and leaves sessionId out", () => {
+      const rows = childrenOf([
+        child({
+          id: "2",
+          phase: "2",
+          attempt: 2,
+          state: "running",
+          alive: true,
+          engine: "claude",
+          model: "sonnet",
+          sessionId: "sess-1",
+          started: "2026-11-21T10:05:00.5Z",
+          costUsd: 0.25,
+          activity: "Editing parser.ts",
+          turns: 7,
+          livePath: "/w/.claude/work/children/2.out",
+        }),
+      ]);
+      expect(rows).toEqual([
+        {
+          id: "2",
+          phase: "2",
+          attempt: 2,
+          role: "executor",
+          engine: "claude",
+          model: "sonnet",
+          state: "running",
+          startedAt: "2026-11-21T10:05:00.500Z",
+          settledAt: null,
+          costUsd: 0.25,
+          activity: "Editing parser.ts",
+          turns: 7,
+          transcriptPath: "/w/.claude/work/children/2.out",
+        },
+      ]);
+    });
+
+    it.each([
+      ["running and alive", { state: "running", alive: true }, "running"],
+      ["running with no liveness report", { state: "running" }, "running"],
+      ["running but not alive", { state: "running", alive: false }, "stale"],
+      ["running but stale", { state: "running", stale: true }, "stale"],
+      ["running, not alive and stale", { state: "running", alive: false, stale: true }, "stale"],
+      ["settled", { state: "settled", disposition: "settled" }, "done"],
+      ["adopted", { state: "settled", disposition: "adopted" }, "done"],
+      ["settled with another disposition", { state: "settled", disposition: "deadline" }, "failed"],
+      ["settled with no disposition", { state: "settled" }, "failed"],
+      ["not started", { state: "pending" }, "pending"],
+    ] as const)("gives a child that is %s the state %s", (_label, overrides, state) => {
+      expect(childrenOf([child({ id: "2", phase: "2", ...overrides })])?.[0]?.state).toBe(state);
+    });
+
+    it("orders by phase, then start time, then attempt, with unstarted children last in a phase", () => {
+      const rows = childrenOf([
+        child({ id: "3b", phase: "3", started: "2026-11-21T10:00:00Z" }),
+        child({ id: "2late", phase: "2", started: "2026-11-21T10:09:00Z" }),
+        child({ id: "2none", phase: "2", started: null }),
+        child({ id: "2a2", phase: "2", attempt: 2, started: "2026-11-21T10:01:00Z" }),
+        child({ id: "2a1", phase: "2", attempt: 1, started: "2026-11-21T10:01:00Z" }),
+        child({ id: "3a", phase: "3", started: "2026-11-21T09:00:00Z" }),
+      ]);
+      expect(rows?.map((row) => row.id)).toEqual(["2a1", "2a2", "2late", "2none", "3a", "3b"]);
+    });
+
+    it("leaves out children of phases outside the wave", () => {
+      const rows = childrenOf([
+        child({ id: "1", phase: "1" }),
+        child({ id: "2", phase: "2" }),
+        child({ id: "9", phase: "9" }),
+      ]);
+      expect(rows?.map((row) => row.id)).toEqual(["2"]);
+    });
+
+    it("sends an empty list for a wave whose children have not been recorded", () => {
+      expect(childrenOf([])).toEqual([]);
+    });
+
+    it("keeps the first line of a long activity, cut to 240 characters ending in an ellipsis", () => {
+      const long = `${"a".repeat(260)}\n${"b".repeat(40)}`;
+      const [row] = childrenOf([child({ id: "2", phase: "2", activity: long })])!;
+      expect(row?.activity).toBe(`${"a".repeat(239)}…`);
+      expect(row?.activity).toHaveLength(240);
+    });
+
+    it("keeps a first line of exactly 240 characters whole, and drops later lines", () => {
+      const exact = "c".repeat(240);
+      const [row] = childrenOf([child({ id: "2", phase: "2", activity: `${exact}\nmore` })])!;
+      expect(row?.activity).toBe(exact);
+    });
+
+    it("trims the activity and skips leading blank lines", () => {
+      const [row] = childrenOf([
+        child({ id: "2", phase: "2", activity: "\n  Running tests  \r\nnext" }),
+      ])!;
+      expect(row?.activity).toBe("Running tests");
+    });
+
+    it("sends null for omitted or empty optional fields and still sends the child", () => {
+      const rows = childrenOf([
+        child({
+          id: "2",
+          phase: "2",
+          engine: "",
+          model: "",
+          activity: "  ",
+          livePath: "",
+          started: "",
+          settled: "",
+        }),
+        child({ id: "3", phase: "3" }),
+      ]);
+      const bare = {
+        engine: null,
+        model: null,
+        startedAt: null,
+        settledAt: null,
+        activity: null,
+        turns: null,
+        transcriptPath: null,
+      };
+      expect(rows).toMatchObject([bare, bare]);
+      expect(rows).toHaveLength(2);
+    });
+
+    it("sends null for an unparsable time or Go's unset time, and a settled child's settle time", () => {
+      const rows = childrenOf([
+        child({ id: "2", phase: "2", started: "not a time", settled: "0001-01-01T00:00:00Z" }),
+        child({
+          id: "3",
+          phase: "3",
+          state: "settled",
+          disposition: "settled",
+          started: "0001-01-01T00:00:00Z",
+          settled: "2026-11-21T10:30:00Z",
+        }),
+      ]);
+      expect(rows?.map((row) => [row.startedAt, row.settledAt])).toEqual([
+        [null, null],
+        [null, "2026-11-21T10:30:00.000Z"],
+      ]);
+    });
+
+    it("sends zero turns as zero and maps kinds to roles", () => {
+      const rows = childrenOf([
+        child({ id: "2", phase: "2", kind: "review-thread", turns: 0 }),
+        child({ id: "2f", phase: "2", kind: "fixer", started: "2026-11-21T10:00:00Z" }),
+      ]);
+      expect(rows?.map((row) => [row.role, row.turns])).toEqual([
+        ["fixer", null],
+        ["reviewer", 0],
+      ]);
+    });
+  });
+
   it.each([
     ["running", "running", null],
     ["passed", "passed", null],

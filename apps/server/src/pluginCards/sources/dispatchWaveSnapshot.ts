@@ -1,10 +1,15 @@
 import type {
+  DispatchRunChild,
   DispatchRunProgressCardData,
   DispatchVerifyCardData,
   PluginCheckState,
   PluginStepState,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { agentRole } from "../live/initiativeAgents.ts";
 
 const LiveChild = Schema.Struct({
   id: Schema.String,
@@ -20,6 +25,10 @@ const LiveChild = Schema.Struct({
   sessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   started: Schema.optionalKey(Schema.NullOr(Schema.String)),
   alive: Schema.optionalKey(Schema.Boolean),
+  activity: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  livePath: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  turns: Schema.optionalKey(Schema.Number),
+  settled: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const LiveGate = Schema.Struct({
@@ -146,6 +155,60 @@ export function findPart(
   return found;
 }
 
+const orNull = (value: string | null | undefined) =>
+  value === undefined || value === null || value === "" ? null : value;
+
+/** Go marshals an unset time as year 1; that is "never", not a timestamp. */
+const isoOrNull = (value: string | null | undefined): string | null => {
+  const parsed = DateTime.make(value ?? "");
+  return Option.isNone(parsed) || DateTime.toEpochMillis(parsed.value) <= 0
+    ? null
+    : DateTime.formatIso(parsed.value);
+};
+
+const oneLine = (text: string | null | undefined) => {
+  const line = (text ?? "").trim().split(/\r?\n/, 1)[0]!.trim();
+  return line === "" ? null : summaryOf(line);
+};
+
+const childState = (child: DispatchLiveChild): PluginStepState => {
+  if (child.disposition !== "" || child.state === "settled") {
+    return PASSED_DISPOSITIONS.has(child.disposition) ? "done" : "failed";
+  }
+  if (child.state !== "running") return "pending";
+  return child.alive === false || child.stale ? "stale" : "running";
+};
+
+const toRunChildren = (
+  entry: DispatchLivePart,
+  phaseIds: ReadonlyArray<string>,
+): ReadonlyArray<DispatchRunChild> =>
+  entry.children
+    .filter((child) => phaseIds.includes(child.phase))
+    .map((child) => ({ child, startedAt: isoOrNull(child.started) }))
+    .toSorted(
+      (left, right) =>
+        phaseIds.indexOf(left.child.phase) - phaseIds.indexOf(right.child.phase) ||
+        (left.startedAt === null ? Infinity : Date.parse(left.startedAt)) -
+          (right.startedAt === null ? Infinity : Date.parse(right.startedAt)) ||
+        left.child.attempt - right.child.attempt,
+    )
+    .map(({ child, startedAt }) => ({
+      id: child.id,
+      phase: child.phase,
+      attempt: child.attempt,
+      role: agentRole(child.kind),
+      engine: orNull(child.engine),
+      model: orNull(child.model),
+      state: childState(child),
+      startedAt,
+      settledAt: isoOrNull(child.settled),
+      costUsd: child.costUsd,
+      activity: oneLine(child.activity),
+      turns: child.turns ?? null,
+      transcriptPath: orNull(child.livePath),
+    }));
+
 export function toRunProgressData(
   snapshot: DispatchLiveSnapshot,
   part: string,
@@ -191,6 +254,10 @@ export function toRunProgressData(
     startedAt: entry.runStartedAt,
     settledAt: run?.endedAt ?? null,
     costUsd: costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
+    children: toRunChildren(
+      entry,
+      phases.map((phase) => phase.id),
+    ),
   };
 }
 

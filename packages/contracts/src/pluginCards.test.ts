@@ -278,6 +278,61 @@ describe("PluginCard", () => {
     },
   );
 
+  describe("run progress children", () => {
+    const runProgress = cardOfEachKind.find((card) => card.kind === "dispatch.runProgress")!;
+    const runChild = {
+      id: "2",
+      phase: "2",
+      attempt: 1,
+      role: "executor",
+      engine: "claude",
+      model: "sonnet",
+      state: "running",
+      startedAt: "2026-11-21T09:00:00Z",
+      settledAt: null,
+      costUsd: 0.5,
+      activity: "Editing parser.ts",
+      turns: 7,
+      transcriptPath: "/repo/.claude/work/children/2.out",
+    } as const;
+
+    it("round-trips a card with child rows, keeping every field", () => {
+      const card = { ...runProgress, data: { ...runProgress.data, children: [runChild] } };
+      const decoded = decode(wire(encode(card)));
+      expect(decoded).toEqual(card);
+      expect(decoded.kind === "dispatch.runProgress" && decoded.data.children).toEqual([runChild]);
+    });
+
+    it("round-trips a child whose optional fields are all null", () => {
+      const bare = {
+        ...runChild,
+        engine: null,
+        model: null,
+        startedAt: null,
+        costUsd: null,
+        activity: null,
+        turns: null,
+        transcriptPath: null,
+      };
+      const card = { ...runProgress, data: { ...runProgress.data, children: [bare] } };
+      expect(decode(wire(encode(card)))).toEqual(card);
+    });
+
+    it("decodes a card without the children key as a card with no child rows", () => {
+      const decoded = decode(wire(runProgress));
+      expect(decoded.kind === "dispatch.runProgress" && "children" in decoded.data).toBe(false);
+    });
+
+    it.each([
+      ["an unknown role", { ...runChild, role: "janitor" }],
+      ["an unknown state", { ...runChild, state: "paused" }],
+      ["a missing transcript path", { ...runChild, transcriptPath: undefined }],
+    ])("refuses a child with %s", (_label, bad) => {
+      const card = { ...runProgress, data: { ...runProgress.data, children: [bad] } };
+      expect(Exit.isFailure(decodeExit(wire(card)))).toBe(true);
+    });
+  });
+
   it.each([
     ["empty", { ...reviewdeskQueue.data, rows: [], total: 0 }],
     ["failed", { ...reviewdeskQueue.data, status: "failed", rows: [], total: 0 }],
