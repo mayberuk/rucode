@@ -14,7 +14,7 @@ import { HostResources } from "../../resourceTelemetry/HostResources.ts";
 export type Measured<A> = Fact<A> & { readonly sources: ReadonlyArray<SourceHealth> };
 
 /** A referee job; `unit` locates its cgroup and `cwd` lets the caller find its thread. */
-type RefereeJob =HostJob & { readonly unit: string | null; readonly cwd: string | null };
+type RefereeJob = HostJob & { readonly unit: string | null; readonly cwd: string | null };
 
 const REFEREE_TIMEOUT = "15 seconds";
 const HOST_BUDGET_SECONDS = 30;

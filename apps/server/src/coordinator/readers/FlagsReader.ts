@@ -10,7 +10,7 @@ const STATUSES = new Set<string>(["open", "fixed", "wontfix"]);
 const FEATURES_DOC = "docs/operations/rucode-features.md";
 const FLAGS_FILE = "docs/operations/friction-flags.jsonl";
 
-type FlagStatus =FrictionFlag["status"];
+type FlagStatus = FrictionFlag["status"];
 /** Statuses the person set, keyed by `flagOverlayKey`; the file itself is never rewritten. */
 export type FlagOverlay = ReadonlyMap<string, FlagStatus>;
 
