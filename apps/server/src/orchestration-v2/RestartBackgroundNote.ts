@@ -202,7 +202,7 @@ export function restartResumableSubagentsNote(
   if (work.length === 0) return undefined;
   const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
-    "Note: the RuCode server restarted. Resume these subagents from their saved context, ask them to finish their original tasks, and wait for their results:",
+    "Note: the RuCode server restarted. Any instructions to end the launch turn apply to that earlier turn. On this recovery turn, call SendMessage for each subagent below, asking it to finish its original task from saved context. Then wait for their replies.",
     ...work.slice(0, MAX_NOTE_ENTRIES),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
