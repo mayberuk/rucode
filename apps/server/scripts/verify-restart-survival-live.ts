@@ -996,16 +996,16 @@ const adoptedWakeId = (providerThreadId: string, taskId: string) =>
 function wakeAssertion(messages: ReadonlyArray<ThreadMessage>, expected: string): Assertion {
   const id = "adopted-wake-delivered-once";
   const wakes = messages.filter((message) => message.id.startsWith(WAKE_ID_PREFIX));
-  if (wakes.length !== 1) {
-    return {
-      id,
-      ok: false,
-      detail: `expected exactly one ${expected}, found ${wakes.length}: ${JSON.stringify(wakes.map((wake) => wake.id))}`,
-    };
+  const seen = new Set<string>();
+  for (const wake of wakes) {
+    if (seen.has(wake.id)) {
+      return { id, ok: false, detail: `duplicate wake: ${wake.id}` };
+    }
+    seen.add(wake.id);
   }
-  const [wake] = wakes;
-  if (wake?.id !== expected) {
-    return { id, ok: false, detail: `the one wake is ${wake?.id}, expected ${expected}` };
+  const wake = wakes.find((message) => message.id === expected);
+  if (wake === undefined) {
+    return { id, ok: false, detail: `missing expected wake: ${expected}` };
   }
   return wakeCarriesOutput(wake.text)
     ? { id, ok: true, detail: `${expected} carries ${SHELL_MARKER} from the task output` }
@@ -1476,22 +1476,26 @@ function selfCheck(options: Options) {
   const wake = (id: string, text: string): ThreadMessage => ({ id, role: "user", text });
   const wakeId = adoptedWakeId("provider-thread-1", "bx1");
   const productionId = "message:adopted-background-finished:provider-thread-1:bx1";
+  const expectedWake = wake(productionId, wakeText);
+  const unrelatedWake = wake(adoptedWakeId("provider-thread-1", "bx2"), "Other task output");
   expect(
     "one production wake for the task with the marker in its output passes",
-    wakeAssertion([wake(productionId, wakeText)], wakeId).ok,
+    wakeAssertion([expectedWake], wakeId).ok,
   );
   expect("no wake fails", !wakeAssertion([], wakeId).ok);
   expect(
-    "two wakes fail",
-    !wakeAssertion(
-      [wake(productionId, wakeText), wake(adoptedWakeId("provider-thread-1", "bx2"), wakeText)],
-      wakeId,
-    ).ok,
+    "an unrelated task's wake alongside the expected wake passes",
+    wakeAssertion([unrelatedWake, expectedWake], wakeId).ok,
   );
   expect(
-    "a wake for another task fails",
-    !wakeAssertion([wake(adoptedWakeId("provider-thread-1", "bx2"), wakeText)], wakeId).ok,
+    "the expected wake delivered twice fails",
+    !wakeAssertion([expectedWake, expectedWake], wakeId).ok,
   );
+  expect(
+    "an unrelated task's wake delivered twice fails",
+    !wakeAssertion([unrelatedWake, expectedWake, unrelatedWake], wakeId).ok,
+  );
+  expect("a wake for another task alone fails", !wakeAssertion([unrelatedWake], wakeId).ok);
   expect(
     "a wake for the same task with a different provider thread fails",
     !wakeAssertion([wake(adoptedWakeId("provider-thread-2", "bx1"), wakeText)], wakeId).ok,
