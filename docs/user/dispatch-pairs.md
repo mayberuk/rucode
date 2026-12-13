@@ -47,7 +47,7 @@ The card sits at the bottom of the planner's chat, where live status already app
 
 On a narrow window the card stacks its parts instead of putting them side by side.
 
-**Machine load** opens by default while a pair runs, because that is what you are most likely to be watching. Turning it off in the thread details stays off.
+**Machine load** shows by default in every thread. If you turn it off in thread details, it stays off.
 
 ### Seat statuses
 

@@ -24,8 +24,8 @@ export interface ThreadReferenceCopyTarget {
 }
 
 /**
- * A link that opens the thread from anywhere, through `hostedAppUrl`, this build's hosted app. It
- * pastes back as a chip into any composer whose agent reads that thread's machine.
+ * `hostedAppUrl` is the origin the thread link opens on, the RuCode server for web. The link pastes
+ * back as a chip into a composer whose agent can read the thread's machine.
  */
 export function threadChipCopyTarget(
   threadRef: ScopedThreadRef,

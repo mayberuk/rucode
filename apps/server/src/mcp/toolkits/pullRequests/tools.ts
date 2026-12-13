@@ -34,6 +34,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import {
   PullRequestUrlInvalidError,
@@ -713,6 +714,12 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),
     draft: Schema.optional(Schema.Boolean),
+    confirmRepository: Schema.optional(TrimmedNonEmptyString).pipe(
+      Schema.annotateEncoded({
+        description:
+          "Full destination repository path (e.g. group/subgroup/repo). After a destination refusal, set this only if the user explicitly names the repository. Otherwise, report the refusal and ask.",
+      }),
+    ),
     private: Schema.optional(Schema.Boolean).annotate({
       description:
         "Visible to writers only; the branch never reaches origin. Fails on a host without private PRs.",
@@ -721,7 +728,11 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
   }),
   success: CreatePullRequestResult,
   failure: PullRequestToolError,
-  dependencies: [...forgeDependencies, GitManager.GitManager],
+  dependencies: [
+    ...forgeDependencies,
+    GitManager.GitManager,
+    RepositoryIdentityResolver.RepositoryIdentityResolver,
+  ],
 })
   .annotate(Tool.Title, "Create pull request")
   .annotate(Tool.Readonly, false)

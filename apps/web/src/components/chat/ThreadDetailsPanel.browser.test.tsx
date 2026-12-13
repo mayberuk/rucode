@@ -59,10 +59,9 @@ vi.mock(import("~/hooks/useNowMinute"), async () => {
 });
 
 vi.mock(import("./pair/pairState"), async (importOriginal) => {
-  const { useSyncExternalStore } = await import("react");
   return {
     ...(await importOriginal()),
-    usePairForThread: (() => useSyncExternalStore(state.subscribe, () => state.pair)) as never,
+    usePairForThread: (() => state.pair) as never,
   };
 });
 
@@ -499,11 +498,15 @@ function usageReading(usageLimits?: ServerProviderUsageLimits): ThreadDetailsUsa
   };
 }
 
-function setupUsage() {
+function setupUsage(settings: Partial<typeof DEFAULT_CLIENT_SETTINGS> = {}) {
   state.usageNow = liveReading.checkedAt.slice(0, 16);
   state.connectionPhase = "connected";
   state.refresh.mockClear();
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat: "24-hour" });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    timestampFormat: "24-hour",
+    ...settings,
+  });
   const fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
   const stylesheet = document.createElement("style");
   stylesheet.textContent = appCss;
@@ -602,7 +605,7 @@ it.each([
 ] as const)(
   "keeps the usage meter visible in %i px of panel space",
   async (panelHeight, density) => {
-    using fixture = setupUsage();
+    using fixture = setupUsage({ threadDetailsItems: { machineLoad: false } });
     await using _screen = await render(
       <Panel fixture={fixture} usage={usageReading(liveReading)} panelHeight={panelHeight} />,
     );
@@ -953,9 +956,14 @@ function setupInitiative(
   stylesheet.textContent = appCss;
   document.head.append(stylesheet);
   return {
-    panel: (usage?: ThreadDetailsUsageInput) => (
+    panel: (usage?: ThreadDetailsUsageInput, environmentId = threadRef.environmentId) => (
       <RegistryContext.Provider value={registry}>
-        <Panel fixture={fixture} usage={usage ?? emptyUsage} panelHeight={700} />
+        <Panel
+          fixture={fixture}
+          usage={usage ?? emptyUsage}
+          environmentId={environmentId}
+          panelHeight={700}
+        />
       </RegistryContext.Provider>
     ),
     deliver: (result: InitiativeResult) => act(() => registry.set(initiativeSource, result)),
@@ -968,52 +976,40 @@ function setupInitiative(
   };
 }
 
-const pairOf = (lifecycle: string, role = "planner") => ({
+const pairOf = (lifecycle: string) => ({
   pair: { lifecycle, seats: [] as [] },
-  role,
+  role: "planner",
 });
 const machineLoadShown = () => shownBlockIds().includes("machineLoad");
 
-it.each(["starting", "running", "reconciling", "degraded", "paused"])(
-  "shows Machine load by default while the thread's pair is %s",
-  async (lifecycle) => {
+const machineLoadThreads = [
+  ["an unpaired thread", null, threadRef.environmentId],
+  ["a thread with a running pair", pairOf("running"), threadRef.environmentId],
+  ["an unpaired thread in another environment", null, EnvironmentId.make("other")],
+] as const;
+
+it.each(machineLoadThreads)(
+  "shows Machine load by default on %s",
+  async (_name, pair, environmentId) => {
     using fixture = setupInitiative();
-    state.pair = pairOf(lifecycle);
-    await using _screen = await render(fixture.panel());
+    state.pair = pair;
+    await using _screen = await render(fixture.panel(undefined, environmentId));
     await expect.element(page.getByText("Machine load gauges")).toBeVisible();
     expect(machineLoadShown()).toBe(true);
   },
 );
 
-it("shows Machine load on a seat thread of a running pair", async () => {
-  using fixture = setupInitiative();
-  state.pair = pairOf("running", "driver");
-  await using _screen = await render(fixture.panel());
-  await expect.element(page.getByText("Machine load gauges")).toBeVisible();
-});
-
-it.each([
-  ["no pair", null],
-  ["a stopped pair", pairOf("stopped")],
-  ["a settled pair", pairOf("settled")],
-  ["a declined pair", pairOf("declined")],
-  ["a proposed pair", pairOf("proposed")],
-])("keeps Machine load hidden with %s", async (_name, pair) => {
-  using fixture = setupInitiative();
-  state.pair = pair;
-  await using _screen = await render(fixture.panel());
-  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
-  expect(machineLoadShown()).toBe(false);
-  await expect.element(page.getByText("Machine load gauges")).not.toBeInTheDocument();
-});
-
-it("keeps Machine load off while a pair runs when the person turned it off", async () => {
-  using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: false } });
-  state.pair = pairOf("running");
-  await using _screen = await render(fixture.panel());
-  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
-  expect(machineLoadShown()).toBe(false);
-});
+it.each(machineLoadThreads)(
+  "keeps Machine load hidden on %s when the saved choice is off",
+  async (_name, pair, environmentId) => {
+    using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: false } });
+    state.pair = pair;
+    await using _screen = await render(fixture.panel(undefined, environmentId));
+    await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+    expect(machineLoadShown()).toBe(false);
+    await expect.element(page.getByText("Machine load gauges")).not.toBeInTheDocument();
+  },
+);
 
 it("keeps Machine load on after the pair stops when the person turned it on", async () => {
   using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
@@ -1022,30 +1018,32 @@ it("keeps Machine load on after the pair stops when the person turned it on", as
   await expect.element(page.getByText("Machine load gauges")).toBeVisible();
 });
 
-it("stores turning Machine load off while a pair runs", async () => {
+it("stores turning Machine load off and clears the saved choice when restored from Settings", async () => {
   using fixture = setupInitiative();
   state.pair = pairOf("running");
-  await using _screen = await render(fixture.panel());
-  await expect.element(page.getByText("Machine load gauges")).toBeVisible();
-  await userEvent.click(page.getByText("Machine load gauges"), { button: "right" });
+  await using screen = await render(
+    <>
+      {fixture.panel()}
+      <ThreadDetailsItemsRow />
+    </>,
+  );
+  const gauges = page.getByText("Machine load gauges");
+  await expect.element(gauges).toBeVisible();
+  await userEvent.click(gauges, { button: "right" });
   const item = page.getByRole("menuitemcheckbox", { name: "Machine load" });
   await expect.element(item).toBeChecked();
   await item.click();
-  await expect.element(page.getByText("Machine load gauges")).not.toBeInTheDocument();
+  await expect.element(gauges).not.toBeInTheDocument();
   expect(getClientSettings().threadDetailsItems.machineLoad).toBe(false);
-});
+  await userEvent.keyboard("{Escape}");
 
-it("follows the pair's new state when the snapshot changes", async () => {
-  using fixture = setupInitiative();
-  state.pair = pairOf("running");
-  await using _screen = await render(fixture.panel());
-  await expect.element(page.getByText("Machine load gauges")).toBeVisible();
-  state.pair = pairOf("settled");
-  await act(() => state.publish());
-  await expect.element(page.getByText("Machine load gauges")).not.toBeInTheDocument();
-  state.pair = pairOf("degraded");
-  await act(() => state.publish());
-  await expect.element(page.getByText("Machine load gauges")).toBeVisible();
+  const settings = screen.getByRole("button", { name: /^Thread details: / });
+  (settings.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(item).not.toBeChecked();
+  await item.click();
+  await expect.element(gauges).toBeVisible();
+  expect(getClientSettings().threadDetailsItems).not.toHaveProperty("machineLoad");
 });
 
 const initiativeRegion = () => page.getByRole("region", { name: "Initiative" });

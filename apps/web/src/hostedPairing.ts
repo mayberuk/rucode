@@ -1,6 +1,6 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
-
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { registerThreadLinkOrigin } from "@t3tools/shared/threadLinks";
 
 export interface HostedPairingRequest {
   readonly host: string;
@@ -10,8 +10,20 @@ export interface HostedPairingRequest {
 
 export type HostedAppChannel = "latest" | "nightly";
 
-export function configuredHostedAppUrl(): string {
+function hostedAppUrl(): string {
   return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
+}
+
+/** The origin copied thread and prompt links use. */
+export function configuredHostedAppUrl(): string {
+  const location = typeof window === "undefined" ? undefined : window.location;
+  return location?.protocol === "http:" || location?.protocol === "https:"
+    ? location.origin
+    : hostedAppUrl();
+}
+
+if (typeof window !== "undefined") {
+  registerThreadLinkOrigin(configuredHostedAppUrl());
 }
 
 function configuredBackendUrl(): string {
@@ -44,7 +56,7 @@ export function isHostedStaticApp(url?: URL): boolean {
     return false;
   }
 
-  const hostedOrigin = originFromUrl(configuredHostedAppUrl());
+  const hostedOrigin = originFromUrl(hostedAppUrl());
   return hostedOrigin !== null && (url ?? new URL(window.location.href)).origin === hostedOrigin;
 }
 
@@ -73,7 +85,7 @@ export function buildHostedPairingUrl(input: {
   readonly token: string;
   readonly label?: string | null;
 }): string {
-  const url = new URL("/pair", configuredHostedAppUrl());
+  const url = new URL("/pair", hostedAppUrl());
   url.searchParams.set("host", input.host);
 
   const label = input.label?.trim();
@@ -87,7 +99,7 @@ export function buildHostedPairingUrl(input: {
 export function buildHostedChannelSelectionUrl(input: {
   readonly channel: HostedAppChannel;
 }): string {
-  const url = new URL("/__t3code/channel", configuredHostedAppUrl());
+  const url = new URL("/__t3code/channel", hostedAppUrl());
   url.searchParams.set("channel", input.channel);
   return url.toString();
 }

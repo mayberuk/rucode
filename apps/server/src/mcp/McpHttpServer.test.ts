@@ -34,6 +34,7 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
@@ -1605,6 +1606,7 @@ it.effect(
             Layer.mergeAll(
               McpToolAccessTestkit.liveThreadsLayer,
               Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
               Layer.mock(PullRequestService.PullRequestService)({
                 servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
@@ -1720,6 +1722,7 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
           Layer.mergeAll(
             McpToolAccessTestkit.liveThreadsLayer,
             Layer.mock(ProjectService.ProjectService)({}),
+            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
             Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
             // A `gh auth token` stuck on the secret service never hands back an answer in time.
             Layer.mock(PullRequestService.PullRequestService)({

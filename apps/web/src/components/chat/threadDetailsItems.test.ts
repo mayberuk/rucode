@@ -114,57 +114,74 @@ describe("thread details items", () => {
     expect(isDefaultThreadDetailsVisibility(reset)).toBe(true);
   });
 
-  describe("while a pair runs", () => {
-    it("shows Machine load when the person never chose", () => {
-      expect(resolveThreadDetailsVisibility(noChoices, { pairRunning: true }).machineLoad).toBe(
-        true,
-      );
+  describe("Machine load", () => {
+    const defaultVisibility = {
+      environment: true,
+      openIn: true,
+      scripts: true,
+      branch: true,
+      gitActions: true,
+      repositories: true,
+      changes: true,
+      servers: true,
+      automations: true,
+      lineage: true,
+      sideChats: true,
+      initiative: true,
+      tasks: false,
+      usage: false,
+      usageMeter: true,
+      context: false,
+      machineLoad: true,
+    };
+    const off = { ...noChoices, threadDetailsItems: { machineLoad: false } };
+
+    it("shows Machine load by default and keeps the other defaults", () => {
+      expect(resolveThreadDetailsVisibility(noChoices)).toEqual(defaultVisibility);
     });
 
-    it.each([
-      ["no context", undefined],
-      ["an empty context", {}],
-      ["no pair running", { pairRunning: false }],
-    ])("keeps Machine load hidden with %s", (_name, context) => {
-      expect(resolveThreadDetailsVisibility(noChoices, context).machineLoad).toBe(false);
+    it("keeps Machine load hidden when the saved choice is off", () => {
+      expect(resolveThreadDetailsVisibility(off).machineLoad).toBe(false);
     });
 
-    it("lets a saved choice win in both directions", () => {
-      const off = { ...noChoices, threadDetailsItems: { machineLoad: false } };
+    it("shows Machine load when the saved choice is on", () => {
       const on = { ...noChoices, threadDetailsItems: { machineLoad: true } };
-      expect(resolveThreadDetailsVisibility(off, { pairRunning: true }).machineLoad).toBe(false);
-      expect(resolveThreadDetailsVisibility(on, { pairRunning: false }).machineLoad).toBe(true);
-      expect(resolveThreadDetailsVisibility(on, { pairRunning: true }).machineLoad).toBe(true);
+      expect(resolveThreadDetailsVisibility(on).machineLoad).toBe(true);
     });
 
-    it("changes no other item's default", () => {
-      const quiet = resolveThreadDetailsVisibility(noChoices);
-      const running = resolveThreadDetailsVisibility(noChoices, { pairRunning: true });
-      expect({ ...running, machineLoad: false }).toEqual(quiet);
-    });
-
-    it("stores a choice only when it differs from the default in force", () => {
-      const running = { pairRunning: true };
-      expect(setThreadDetailsItem(noChoices, machineLoad, true, running)).toEqual({});
-      expect(setThreadDetailsItem(noChoices, machineLoad, false, running)).toEqual({
+    it("stores false when Machine load is turned off", () => {
+      expect(setThreadDetailsItem(noChoices, machineLoad, false)).toEqual({
         machineLoad: false,
       });
-      expect(setThreadDetailsItem(noChoices, machineLoad, true)).toEqual({ machineLoad: true });
-      expect(setThreadDetailsItem(noChoices, machineLoad, false)).toEqual({});
-      const off = { ...noChoices, threadDetailsItems: { machineLoad: false } };
-      expect(setThreadDetailsItem(off, machineLoad, true, running)).toEqual({});
+    });
+
+    it("clears the saved choice when Machine load is turned back on", () => {
+      expect(setThreadDetailsItem(off, machineLoad, true)).toEqual({});
+    });
+
+    it("counts the reset state with Machine load on as default", () => {
+      expect(resolveThreadDetailsVisibility(RESET_THREAD_DETAILS_ITEMS)).toEqual(defaultVisibility);
+      expect(isDefaultThreadDetailsVisibility(defaultVisibility)).toBe(true);
+    });
+
+    it("counts Machine load off as a change from the default", () => {
+      expect(isDefaultThreadDetailsVisibility({ ...defaultVisibility, machineLoad: false })).toBe(
+        false,
+      );
     });
   });
 
-  it("counts the default in force as the reset state", () => {
-    const running = resolveThreadDetailsVisibility(noChoices, { pairRunning: true });
-    expect(isDefaultThreadDetailsVisibility(running, { pairRunning: true })).toBe(true);
-    expect(isDefaultThreadDetailsVisibility(running)).toBe(false);
-    const off = resolveThreadDetailsVisibility(
-      { ...noChoices, threadDetailsItems: { machineLoad: false } },
-      { pairRunning: true },
-    );
-    expect(isDefaultThreadDetailsVisibility(off, { pairRunning: true })).toBe(false);
+  it("keeps unrelated choices when turning Machine load off again", () => {
+    const settings = { ...noChoices, threadDetailsItems: { machineLoad: false, servers: false } };
+    expect(setThreadDetailsItem(settings, machineLoad, false)).toEqual({
+      machineLoad: false,
+      servers: false,
+    });
+  });
+
+  it("keeps unrelated choices when turning Machine load on again", () => {
+    const settings = { ...noChoices, threadDetailsItems: { servers: false } };
+    expect(setThreadDetailsItem(settings, machineLoad, true)).toEqual({ servers: false });
   });
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {

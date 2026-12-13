@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { mFallback } from "gt-i18n";
 import type { Nodes } from "mdast";
@@ -9,8 +9,10 @@ import type { M } from "gt-i18n";
 import {
   formatThreadLink,
   guessThreadLinkRef,
+  hasThreadLinks,
   hostedThreadLink,
   parseThreadLinkHref,
+  registerThreadLinkOrigin,
   replaceThreadLinks,
   threadLinkCandidates,
   threadLinkLabelText,
@@ -34,6 +36,9 @@ const japanese: M = (encodedMsg, options) => {
     english === "Thread no longer available" ? "スレッドは利用できなくなりました" : english
   ) as typeof english;
 };
+const DEVBOX = "https://devbox.example.ts.net";
+
+afterEach(() => registerThreadLinkOrigin("https://app.t3.codes"));
 
 describe("thread link destinations", () => {
   it("names a v1 link's thread in the message's environment, as written and then decoded", () => {
@@ -257,7 +262,14 @@ describe("thread links", () => {
   });
 });
 
-describe("hosted thread links", () => {
+describe.each([
+  ["with no other origin registered", null],
+  ["beside a registered origin", DEVBOX],
+])("hosted thread links %s", (_state, registered) => {
+  beforeEach(() => {
+    if (registered !== null) registerThreadLinkOrigin(registered);
+  });
+
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
     const link = hostedThreadLink(thread);
@@ -342,5 +354,166 @@ describe("hosted thread links", () => {
     expect(threadLinkRefs("https://app.t3.codes/threads/local/task.foo?prompt=go", local)).toEqual(
       [],
     );
+  });
+});
+
+describe("a registered thread link origin", () => {
+  const there = { ...ref("there", "t1"), hosted: true };
+
+  it("reads a link copied on that origin, and only once it is registered", () => {
+    const thread = ref("env.1", "thread:delegated/mcp%3A1.");
+    const link = hostedThreadLink(thread, DEVBOX);
+    expect(link).toBe(
+      "https://devbox.example.ts.net/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E",
+    );
+    expect(parseThreadLinkHref(link)).toBeNull();
+    expect(hasThreadLinks(`See ${link}`)).toBe(false);
+
+    registerThreadLinkOrigin(DEVBOX);
+    expect(parseThreadLinkHref(link)).toEqual({ ...thread, hosted: true });
+    expect(hasThreadLinks(`See ${link}`)).toBe(true);
+  });
+
+  it("reads bare, autolinked and labeled links on that origin", () => {
+    registerThreadLinkOrigin(DEVBOX);
+    const url = `${DEVBOX}/threads/there/t1`;
+    const forms = [`See ${url}.`, `<${url}>`, `[old](${url})`, `[old](<${url}>)`];
+    for (const form of forms) expect(hasThreadLinks(form)).toBe(true);
+
+    const seen: Array<[unknown, string | undefined]> = [];
+    expect(
+      replaceThreadLinks(forms.join("\n"), (link, label) => void seen.push([link, label])),
+    ).toBe(forms.join("\n"));
+    expect(seen).toEqual([
+      [there, undefined],
+      [there, undefined],
+      [there, "old"],
+      [there, "old"],
+    ]);
+
+    expect(relabelThreadLinks(forms.join("\n"), local, titlesIn({ there: { t1: "There" } }))).toBe(
+      [
+        "See [There](t3-thread://v2/there/t1).",
+        "[There](t3-thread://v2/there/t1)",
+        "[There](t3-thread://v2/there/t1)",
+        "[There](t3-thread://v2/there/t1)",
+      ].join("\n"),
+    );
+    expect(relabelThreadLinks(`See ${url}`, local, () => undefined)).toBe(
+      "See Thread on another machine",
+    );
+    expect(threadLinkRefs(`[a](${url}) and <${DEVBOX}/threads/local/t%3A2>`, local)).toEqual([
+      ref("there", "t1"),
+      ref("local", "t:2"),
+    ]);
+  });
+
+  it("reads a link on that origin whose label holds brackets, and skips one inside an HTML tag", () => {
+    registerThreadLinkOrigin(DEVBOX);
+    expect(
+      relabelThreadLinks(
+        `[a [b] c](${DEVBOX}/threads/there/t1)`,
+        local,
+        titlesIn({ there: { t1: "There" } }),
+      ),
+    ).toBe("[There](t3-thread://v2/there/t1)");
+    expect(
+      threadLinkRefs(
+        `<a href="${DEVBOX}/threads/code/t0">x</a> see ${DEVBOX}/threads/there/t1`,
+        local,
+      ),
+    ).toEqual([ref("there", "t1")]);
+  });
+
+  it("keeps the thread path exact on that origin", () => {
+    registerThreadLinkOrigin(DEVBOX);
+    for (const href of [
+      `${DEVBOX}/threads/there/t1?prompt=go`,
+      `${DEVBOX}/threads/there/t1/extra`,
+      `${DEVBOX}/threads/there`,
+      `${DEVBOX}/there/t1`,
+    ]) {
+      expect(parseThreadLinkHref(href)).toBeNull();
+      expect(threadLinkRefs(href, local)).toEqual([]);
+    }
+    expect(parseThreadLinkHref(`${DEVBOX}/threads/local/task.`)).toBeNull();
+    expect(threadLinkRefs(`See ${DEVBOX}/threads/local/task.`, local)).toEqual([
+      ref("local", "task"),
+    ]);
+  });
+
+  it("registers a local http origin with its port", () => {
+    registerThreadLinkOrigin("http://localhost:3773");
+    const link = hostedThreadLink(ref("local", "t1"), "http://localhost:3773");
+    expect(link).toBe("http://localhost:3773/threads/local/t1");
+    expect(parseThreadLinkHref(link)).toEqual({ ...ref("local", "t1"), hosted: true });
+    expect(threadLinkRefs(`Open ${link}`, local)).toEqual([ref("local", "t1")]);
+    expect(parseThreadLinkHref("http://localhost:37730/threads/local/t1")).toBeNull();
+    expect(threadLinkRefs("Open http://localhost:37730/threads/local/t1", local)).toEqual([]);
+    expect(parseThreadLinkHref("http://localhost/threads/local/t1")).toBeNull();
+  });
+
+  it("keeps only the origin of a registered URL", () => {
+    registerThreadLinkOrigin(`${DEVBOX}/some/page?tab=1#top`);
+    expect(parseThreadLinkHref(`${DEVBOX}/threads/there/t1`)).toEqual(there);
+    expect(parseThreadLinkHref(`${DEVBOX}/some/page/threads/there/t1`)).toBeNull();
+  });
+
+  it("leaves a /threads/ link on any other origin a plain link", () => {
+    registerThreadLinkOrigin(DEVBOX);
+    const forum = "https://forum.example/threads/a/b";
+    const markdown = `See ${forum}, <${forum}> and [post](${forum})`;
+    expect(parseThreadLinkHref(forum)).toBeNull();
+    expect(hasThreadLinks(markdown)).toBe(false);
+    expect(threadLinkRefs(markdown, local)).toEqual([]);
+    expect(relabelThreadLinks(markdown, local, () => "Title")).toBe(markdown);
+    for (const nearMiss of [
+      "http://devbox.example.ts.net/threads/there/t1",
+      "https://devbox.example.ts.net:8443/threads/there/t1",
+      "https://devbox.example.ts.net.evil.test/threads/there/t1",
+      "https://sub.devbox.example.ts.net/threads/there/t1",
+    ]) {
+      expect(parseThreadLinkHref(nearMiss)).toBeNull();
+      expect(threadLinkRefs(`See ${nearMiss}`, local)).toEqual([]);
+    }
+  });
+
+  it("replaces the previous origin when another is registered", () => {
+    registerThreadLinkOrigin(DEVBOX);
+    registerThreadLinkOrigin("https://laptop.example.ts.net");
+    expect(parseThreadLinkHref(`${DEVBOX}/threads/there/t1`)).toBeNull();
+    expect(threadLinkRefs(`See ${DEVBOX}/threads/there/t1`, local)).toEqual([]);
+    expect(parseThreadLinkHref("https://laptop.example.ts.net/threads/there/t1")).toEqual(there);
+    expect(parseThreadLinkHref("https://app.t3.codes/threads/there/t1")).toEqual(there);
+  });
+
+  it("drops the registered origin when the legacy hosted app is registered", () => {
+    registerThreadLinkOrigin(DEVBOX);
+    registerThreadLinkOrigin("https://app.t3.codes/");
+    expect(parseThreadLinkHref(`${DEVBOX}/threads/there/t1`)).toBeNull();
+    expect(parseThreadLinkHref("https://app.t3.codes/threads/there/t1")).toEqual(there);
+  });
+
+  it("ignores an invalid or non-http(s) origin and keeps the accepted ones", () => {
+    registerThreadLinkOrigin("t3code://app");
+    expect(parseThreadLinkHref("t3code://app/threads/there/t1")).toBeNull();
+    expect(parseThreadLinkHref("https://app.t3.codes/threads/there/t1")).toEqual(there);
+
+    registerThreadLinkOrigin(DEVBOX);
+    for (const ignored of [
+      "t3code://app",
+      "",
+      "not a url",
+      "devbox.example.ts.net",
+      "ftp://files.example",
+      "file:///tmp/notes",
+      "javascript:alert(1)",
+    ]) {
+      registerThreadLinkOrigin(ignored);
+      expect(parseThreadLinkHref(`${DEVBOX}/threads/there/t1`)).toEqual(there);
+      expect(threadLinkRefs(`See ${DEVBOX}/threads/there/t1`, local)).toEqual([ref("there", "t1")]);
+      expect(parseThreadLinkHref("https://app.t3.codes/threads/there/t1")).toEqual(there);
+    }
+    expect(parseThreadLinkHref("ftp://files.example/threads/there/t1")).toBeNull();
   });
 });
