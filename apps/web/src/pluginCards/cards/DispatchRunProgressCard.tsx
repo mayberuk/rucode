@@ -4,7 +4,7 @@ import type { DispatchRunChild, EnvironmentId } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, CopyIcon, XIcon } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { Button } from "~/components/ui/button";
@@ -88,7 +88,7 @@ function ChildRow({
   environmentId: EnvironmentId;
 }) {
   const messages = useMessages();
-  const detailId = `${child.id}-detail`;
+  const detailId = useId();
   const catalog = useAgentModelCatalog(environmentId);
   const driverKind = engineDriverKind(child.engine);
   const model =
