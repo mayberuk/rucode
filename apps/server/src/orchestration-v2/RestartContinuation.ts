@@ -37,6 +37,7 @@ import {
   restartAdoptedBackgroundWorkNote,
   restartCancelledBackgroundWorkNote,
   restartContinuationNote,
+  restartResumableSubagentsNote,
   rosterTaskWork,
 } from "./RestartBackgroundNote.ts";
 
@@ -272,8 +273,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         "runtimeRequests",
         "turnItems",
         "providerThreads",
+        "subagents",
       ],
-      { messageIds: [messageId], turnItemTypes: ["secret_request"] },
+      { messageIds: [messageId], turnItemTypes: ["secret_request"], omitSettledSubagents: true },
     );
     if (
       !resolveProjectSettings(enabled, projection.thread.projectId).settings
@@ -282,17 +284,51 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       return;
     if (projection.messages.some((message) => message.id === messageId)) return;
     const source = projection.runs.find((run) => run.id === input.sourceRunId);
+    if (!source) return;
+    const providerThread = projection.providerThreads.find(
+      (thread) => thread.id === source.providerThreadId,
+    );
+    const resumableNote =
+      input.cause !== "provider_exit" &&
+      providerThread?.driver === "claudeAgent" &&
+      providerThread.ownerNodeId === null &&
+      providerThread.providerInstanceId === source.providerInstanceId &&
+      providerThread.nativeThreadRef?.driver === providerThread.driver &&
+      providerThread.nativeThreadRef?.strength === "strong" &&
+      providerThread.nativeThreadRef.nativeId !== null &&
+      providerThread.status !== "closed" &&
+      providerThread.status !== "archived"
+        ? restartResumableSubagentsNote(
+            (projection.subagents ?? []).filter(
+              (task) =>
+                task.status === "waiting" &&
+                task.providerInstanceId === source.providerInstanceId &&
+                projection.runs.some(
+                  (run) => run.id === task.runId && run.providerThreadId === providerThread.id,
+                ),
+            ),
+          )
+        : undefined;
+    const settledWithResumableWork =
+      resumableNote !== undefined &&
+      (source.status === "completed" ||
+        source.status === "waiting" ||
+        (source.status === "cancelled" &&
+          projection.providerTurns.some(
+            (turn) => turn.runAttemptId === source.activeAttemptId && turn.status === "completed",
+          )));
+    const restartSource = isRestartContinuationSource(source, projection.providerTurns);
     if (
-      !source ||
       !(
-        isRestartContinuationSource(source, projection.providerTurns) ||
-        continuationFailedBeforePrompt(source, projection.providerTurns)
+        restartSource ||
+        continuationFailedBeforePrompt(source, projection.providerTurns) ||
+        settledWithResumableWork
       ) ||
       restartContinuationBlocked(
         projection,
         source,
         yield* DateTime.now,
-        isRestartNoteSource(source, projection.providerTurns),
+        settledWithResumableWork || isRestartNoteSource(source, projection.providerTurns),
       )
     )
       return;
@@ -349,8 +385,10 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       projection.providerTurns,
       projection.attempts,
     );
+    const promptedResume =
+      resumableNote !== undefined && (!restartSource || note.work.length === 0);
     const noteText =
-      note.work.length === 0
+      note.work.length === 0 || promptedResume
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
     // Startup recovery leaves only the work whose process survived on the roster; a provider
@@ -358,20 +396,19 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const adopted =
       input.cause === "provider_exit"
         ? []
-        : (
-            projection.providerThreads.find((thread) => thread.id === source.providerThreadId)
-              ?.pendingBackgroundTasks ?? []
-          ).filter((task) => task.kind === "command" || task.kind === "monitor");
-    const continuationText =
-      noteText === undefined
-        ? CONTINUE_PROMPT
-        : note.settled
-          ? noteText
-          : `${noteText}\n\n${CONTINUE_PROMPT}`;
-    const text =
+        : (providerThread?.pendingBackgroundTasks ?? []).filter(
+            (task) => task.kind === "command" || task.kind === "monitor",
+          );
+    const text = [
       adopted.length === 0
-        ? continuationText
-        : `${restartAdoptedBackgroundWorkNote(adopted.map(rosterTaskWork))}\n\n${continuationText}`;
+        ? undefined
+        : restartAdoptedBackgroundWorkNote(adopted.map(rosterTaskWork)),
+      resumableNote,
+      noteText,
+      note.settled || settledWithResumableWork ? undefined : CONTINUE_PROMPT,
+    ]
+      .filter((part) => part !== undefined)
+      .join("\n\n");
     yield* threads
       .dispatch({
         type: "message.dispatch",
@@ -385,9 +422,11 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
           summary:
             input.cause === "provider_exit"
               ? "The agent runtime exited and stopped background work"
-              : note.settled
-                ? "RuCode restarted and stopped background work"
-                : "RuCode restarted and resumed this turn",
+              : settledWithResumableWork
+                ? "RuCode restarted and requested subagent resumption"
+                : note.settled
+                  ? "RuCode restarted and stopped background work"
+                  : "RuCode restarted and resumed this turn",
           detail: text,
         },
         attachments: [],
@@ -395,7 +434,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         dispatchMode: { type: "start_immediately" },
         createdBy: "agent",
         creationSource: "server",
-        restartContinuationOfRunId: input.sourceRunId,
+        // A subagent needs a new prompt in the saved session so its parent can send the message.
+        ...(promptedResume ? {} : { restartContinuationOfRunId: input.sourceRunId }),
       })
       .pipe(
         // Disabled instances, and threads above a policy ceiling, cannot resume; still run success

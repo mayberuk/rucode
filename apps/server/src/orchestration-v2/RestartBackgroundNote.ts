@@ -1,5 +1,6 @@
 import {
   isDeliveredProviderTurn,
+  isOrchestrationV2WorkActive,
   type NodeId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2PendingBackgroundTask,
@@ -39,6 +40,23 @@ function labelWithId(name: unknown, fallback: string, suffix: string): string {
   return `${compactLabel(name, budget) ?? compactLabel(fallback, budget)}${suffix}`;
 }
 
+export function resumableClaudeSubagentId(task: OrchestrationV2Subagent): string | undefined {
+  const ref = task.nativeTaskRef;
+  return task.origin === "provider_native" &&
+    task.driver === "claudeAgent" &&
+    task.workflow === undefined &&
+    task.result === null &&
+    isOrchestrationV2WorkActive(task.status) &&
+    ref?.driver === "claudeAgent" &&
+    ref.strength === "strong"
+    ? (ref.nativeId ?? undefined)
+    : undefined;
+}
+
+function claudeSubagentResumeSuffix(nativeId: string): string {
+  return ` (id ${nativeId}; resume it with SendMessage to '${nativeId}')`;
+}
+
 /** resumeId overrides the item id for native resume, such as Codex's child provider-thread id. */
 export function cancelledTurnItemWork(
   item: OrchestrationV2TurnItem,
@@ -56,7 +74,7 @@ export function cancelledTurnItemWork(
           nativeId == null
             ? ""
             : item.nativeItemRef?.driver === "claudeAgent"
-              ? ` (id ${nativeId}; resume it with SendMessage to '${nativeId}')`
+              ? claudeSubagentResumeSuffix(nativeId)
               : ` (id ${nativeId})`,
         ),
         id: item.id,
@@ -162,6 +180,30 @@ export function restartAdoptedBackgroundWorkNote(work: ReadonlyArray<Work>): str
   return [
     "Note: the RuCode server restarted. This background work is still running; RuCode will wake you when it finishes, so do not restart it:",
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
+    ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+  ].join("\n");
+}
+
+export function restartResumableSubagentsNote(
+  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+): string | undefined {
+  const work = tasks.flatMap((task) => {
+    const nativeId = resumableClaudeSubagentId(task);
+    return nativeId === undefined
+      ? []
+      : [
+          `- subagent: ${labelWithId(
+            compactLabel(task.title) ?? task.prompt,
+            "subagent",
+            claudeSubagentResumeSuffix(nativeId),
+          )}`,
+        ];
+  });
+  if (work.length === 0) return undefined;
+  const omitted = work.length - MAX_NOTE_ENTRIES;
+  return [
+    "Note: the RuCode server restarted. Resume these subagents from their saved context, ask them to finish their original tasks, and wait for their results:",
+    ...work.slice(0, MAX_NOTE_ENTRIES),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
 }

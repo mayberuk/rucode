@@ -2,6 +2,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   isProviderNativeSubagentThread,
+  type NodeId,
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type RunAttemptId,
@@ -47,6 +48,8 @@ import {
   mergeRestartCancelledBackgroundWork,
   latestStartedRun,
   neverStarted,
+  resumableClaudeSubagentId,
+  rosterTaskWork,
   threadWaitWork,
 } from "./RestartBackgroundNote.ts";
 
@@ -359,6 +362,49 @@ export const make = Effect.gen(function* () {
       const projection = yield* rewindUnacceptedRuns(stored);
       const adopted = adoptSurvivors(projection, survivors);
       const projectionWithoutAdoptedWork = withoutAdoptedWork(projection, adopted);
+      const providerSessions = sessionsLiveAtStart(projection, stoppedThisPass);
+      const resumableSubagents = new Map<
+        NodeId,
+        { taskId: string; providerThreadId: ProviderThreadId }
+      >();
+      if (projection.thread.archivedAt === null && projection.thread.deletedAt === null) {
+        for (const task of projection.subagents ?? []) {
+          const taskId = resumableClaudeSubagentId(task);
+          if (taskId === undefined || task.runId === null) continue;
+          const run = projection.runs.find((candidate) => candidate.id === task.runId);
+          const owner = projection.providerThreads.find(
+            (candidate) => candidate.id === run?.providerThreadId,
+          );
+          if (
+            owner?.ownerNodeId !== null ||
+            owner.driver !== "claudeAgent" ||
+            owner.providerInstanceId !== task.providerInstanceId ||
+            owner.nativeThreadRef?.strength !== "strong" ||
+            owner.nativeThreadRef.driver !== owner.driver ||
+            owner.nativeThreadRef.nativeId == null ||
+            owner.status === "closed" ||
+            owner.status === "archived"
+          )
+            continue;
+          // Graceful shutdown closes sessions before reconciliation. A waiting task has already
+          // been preserved by recovery, so stopped sessions on subsequent boots are expected.
+          if (
+            trigger === "startup" &&
+            task.status !== "waiting" &&
+            !providerSessions.some(
+              (session) =>
+                session.id === owner.providerSessionId &&
+                session.status !== "stopped" &&
+                session.status !== "error",
+            )
+          )
+            continue;
+          resumableSubagents.set(task.id, { taskId, providerThreadId: owner.id });
+        }
+      }
+      const isResumableSubagentItem = (
+        item: OrchestrationV2ThreadProjection["turnItems"][number],
+      ) => item.type === "subagent" && resumableSubagents.has(item.subagentId);
       const adoptedItemIds = new Set<string>(adopted.flatMap((task) => task.itemIds));
       const adoptedTaskIds = (providerThreadId: ProviderThreadId) =>
         new Set(
@@ -833,6 +879,7 @@ export const make = Effect.gen(function* () {
             candidate.runId === run.id &&
             !messageRequestNodeIds.has(candidate.id) &&
             !delegatedTaskNodeIds.has(candidate.id) &&
+            !resumableSubagents.has(candidate.id) &&
             (candidate.status === "pending" ||
               candidate.status === "running" ||
               candidate.status === "waiting"),
@@ -905,6 +952,7 @@ export const make = Effect.gen(function* () {
             !unsentResumePromptIds.has(candidate.id) &&
             (candidate.nodeId === null || !messageRequestNodeIds.has(candidate.nodeId)) &&
             !isAppOwnedDelegationItem(candidate) &&
+            !isResumableSubagentItem(candidate) &&
             // A link card waits on the user, not the run, and answers by message.
             candidate.type !== "link_request" &&
             // So does a feedback card, answered from what it recorded.
@@ -921,7 +969,6 @@ export const make = Effect.gen(function* () {
               candidate.status === "running" ||
               candidate.status === "waiting"),
         )) {
-          // Cut native subagents do not resume; record them for the continuation to restart.
           if (run.status === "waiting") recordCancelledBackgroundItem(item);
           else if (item.type === "subagent" && item.origin === "provider_native")
             recordCancelledBackgroundItem(item);
@@ -1002,6 +1049,7 @@ export const make = Effect.gen(function* () {
         if (
           !isNonterminalTurnItemStatus(item.status) ||
           isAppOwnedDelegationItem(item) ||
+          isResumableSubagentItem(item) ||
           adoptedItemIds.has(item.id)
         ) {
           continue;
@@ -1038,8 +1086,52 @@ export const make = Effect.gen(function* () {
           }
         }
       }
-      // No provider process survives the server; open native subagents can never report completion.
       for (const subagent of projection.subagents ?? []) {
+        if (resumableSubagents.has(subagent.id)) {
+          const scope = {
+            threadId: projection.thread.id,
+            ...(subagent.runId === null ? {} : { runId: subagent.runId }),
+            nodeId: subagent.id,
+            providerInstanceId: subagent.providerInstanceId,
+            occurredAt: now,
+          };
+          if (subagent.status !== "waiting")
+            events.push({
+              ...scope,
+              id: yield* allocateEventId(),
+              type: "subagent.updated",
+              driver: subagent.driver,
+              payload: { ...subagent, status: "waiting", updatedAt: now },
+            });
+          const node = projection.nodes.find((candidate) => candidate.id === subagent.id);
+          if (
+            node !== undefined &&
+            node.status !== "waiting" &&
+            isOrchestrationV2WorkActive(node.status)
+          )
+            events.push({
+              ...scope,
+              id: yield* allocateEventId(),
+              type: "node.updated",
+              payload: { ...node, status: "waiting" },
+            });
+          for (const item of projection.turnItems) {
+            if (
+              item.type !== "subagent" ||
+              item.subagentId !== subagent.id ||
+              item.status === "waiting" ||
+              !isNonterminalTurnItemStatus(item.status)
+            )
+              continue;
+            events.push({
+              ...scope,
+              id: yield* allocateEventId(),
+              type: "turn-item.updated",
+              payload: { ...item, status: "waiting", updatedAt: now },
+            });
+          }
+          continue;
+        }
         events.push(
           ...(yield* endOrphanedNativeSubagent({
             projection,
@@ -1067,6 +1159,11 @@ export const make = Effect.gen(function* () {
         const needsIdle = providerThread.status === "active";
         const roster = providerThread.pendingBackgroundTasks ?? [];
         const keptTaskIds = adoptedTaskIds(providerThread.id);
+        const resumableTaskIds = new Set(
+          [...resumableSubagents.values()].flatMap((task) =>
+            task.providerThreadId === providerThread.id ? [task.taskId] : [],
+          ),
+        );
         const keptRoster = roster.filter((task) => keptTaskIds.has(task.taskId));
         const needsRosterClear = keptRoster.length < roster.length;
         if (!needsIdle && !needsRosterClear) {
@@ -1077,13 +1174,19 @@ export const make = Effect.gen(function* () {
             // A subagent already recorded covers the shells it started.
             if (
               keptTaskIds.has(task.taskId) ||
+              (task.kind === "subagent" && resumableTaskIds.has(task.taskId)) ||
               cancelledBackgroundNativeIds.has(task.taskId) ||
               (task.parentTaskId !== undefined &&
                 cancelledBackgroundNativeIds.has(task.parentTaskId))
             )
               continue;
             cancelledBackgroundNativeIds.add(task.taskId);
-            recordCancelledBackgroundWork(providerThread.id, cancelledRosterTaskWork(task));
+            recordCancelledBackgroundWork(
+              providerThread.id,
+              task.parentTaskId !== undefined && resumableTaskIds.has(task.parentTaskId)
+                ? rosterTaskWork(task)
+                : cancelledRosterTaskWork(task),
+            );
           }
         }
         events.push({
@@ -1147,7 +1250,7 @@ export const make = Effect.gen(function* () {
           ? restartContinuationRun(
               {
                 ...projectionWithoutAdoptedWork,
-                providerSessions: sessionsLiveAtStart(projection, stoppedThisPass),
+                providerSessions,
               },
               now,
             )
