@@ -8923,6 +8923,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* Ref.update(sessionSubagentTaskIdsByToolUseId, (current) =>
             new Map(current).set(launchToolUseId, resume.taskId),
           );
+          return launchToolUseId;
         });
 
         const withWorkflowMemberThreadIds = (
@@ -13420,7 +13421,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   new Set(current).add(message.task_id),
                 );
               }
-              yield* recoverResumedClaudeSubagent({
+              const recoveredLaunchToolUseId = yield* recoverResumedClaudeSubagent({
                 context,
                 nativeThreadId: liveQuery.nativeThreadId,
                 taskId: message.task_id,
@@ -13489,6 +13490,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   : new Map(current).set(liveQuery.nativeThreadId, { ...entry, messages });
               });
               yield* followSubagentTranscriptEffort(context, message.task_id);
+              return recoveredLaunchToolUseId;
             }
           }
 
@@ -14131,6 +14133,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
         });
 
+        const takeBufferedSubagentFrames = (toolUseId: string) =>
+          Ref.modify(pendingSubagentFramesByToolUseId, (current) => {
+            const frames = current.get(toolUseId);
+            if (frames === undefined) {
+              return [[] as ReadonlyArray<SDKMessage>, current] as const;
+            }
+            const next = new Map(current);
+            next.delete(toolUseId);
+            return [frames, next] as const;
+          });
+
         const takeReleasableSubagentFrames = Effect.fnUntraced(function* (message: SDKMessage) {
           if (
             message.type !== "system" ||
@@ -14147,15 +14160,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           yield* Ref.update(sessionSubagentTaskIdsByToolUseId, (current) =>
             current.get(toolUseId) === taskId ? current : new Map(current).set(toolUseId, taskId),
           );
-          return yield* Ref.modify(pendingSubagentFramesByToolUseId, (current) => {
-            const frames = current.get(toolUseId);
-            if (frames === undefined) {
-              return [[] as ReadonlyArray<SDKMessage>, current] as const;
-            }
-            const next = new Map(current);
-            next.delete(toolUseId);
-            return [frames, next] as const;
-          });
+          return yield* takeBufferedSubagentFrames(toolUseId);
         });
 
         const routeSdkMessage = Effect.fnUntraced(function* (input: {
@@ -14167,7 +14172,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               yield* handleSdkMessageFrame({ query: input.query, message, replayed: true });
             }
           }
-          yield* handleSdkMessageFrame(input);
+          const recoveredLaunchToolUseId = yield* handleSdkMessageFrame(input);
+          if (recoveredLaunchToolUseId !== undefined) {
+            for (const message of yield* takeBufferedSubagentFrames(recoveredLaunchToolUseId)) {
+              yield* handleSdkMessageFrame({ query: input.query, message, replayed: true });
+            }
+          }
           for (const message of yield* takeReleasableSubagentFrames(input.message)) {
             yield* handleSdkMessageFrame({ query: input.query, message, replayed: true });
           }
