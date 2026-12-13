@@ -157,8 +157,10 @@ const taskOf = (specPath: string, fallback: string) => {
   return name === "" ? fallback : name;
 };
 
-const openedKey = (row: RunOpenedRow) => `${row.dir}#${row.part}#${row.wave}`;
-const runIdKey = (row: RunOpenedRow) => `${openedKey(row)}#${row.run}`;
+type RunIdentity = Pick<RunOpenedRow, "dir" | "part" | "wave" | "run">;
+
+const openedKey = (row: RunIdentity) => `${row.dir}#${row.part}#${row.wave}`;
+const runIdKey = (row: RunIdentity) => `${openedKey(row)}#${row.run}`;
 
 export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* () {
   const path = yield* Path.Path;
@@ -345,6 +347,8 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
   const openedRuns = new Map<string, RunOpenedRow>();
   /** The launching process's environment goes when it exits, so a thread found through it is kept. */
   const rememberedThreads = new Map<string, ThreadId>();
+  const settledRuns = new Set<string>();
+  const unmappedRuns = new Set<string>();
 
   /** One reader at a time: each read moves the cursor the next one starts from. */
   const readOpenedRuns = feedReader.withPermits(1)(
@@ -352,16 +356,28 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
       const feed = yield* readRunFeed(feedPath, feedCursor);
       feedCursor = feed.cursor;
       for (const row of feed.rows) {
+        if (row.event === "run-settled") {
+          settledRuns.add(runIdKey(row));
+          continue;
+        }
         if (row.event !== "run-opened") continue;
         const previous = openedRuns.get(openedKey(row));
         if (previous !== undefined && previous.run !== row.run) {
           rememberedThreads.delete(runIdKey(previous));
+          unmappedRuns.delete(runIdKey(previous));
+          settledRuns.delete(runIdKey(previous));
         }
         openedRuns.set(openedKey(row), row);
       }
       return [...openedRuns.values()];
     }),
   );
+
+  const isFinished = Effect.fnUntraced(function* (row: RunOpenedRow) {
+    const snapshot = yield* Cache.get(snapshots, row.dir);
+    const entry = snapshot === null ? null : findPart(snapshot, row.part, row.wave);
+    return entry !== null && (entry.runId !== row.run || !entry.alive);
+  });
 
   const threadOfRun = Effect.fnUntraced(function* (
     row: RunOpenedRow,
@@ -370,10 +386,14 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
   ) {
     const known = rememberedThreads.get(runIdKey(row));
     if (known !== undefined) return known;
-    const mapped = yield* mapRunToThread(row, index);
-    if (mapped !== null) {
-      rememberedThreads.set(runIdKey(row), mapped);
-      return mapped;
+    const key = runIdKey(row);
+    if (!unmappedRuns.has(key) && !settledRuns.has(key)) {
+      const mapped = (yield* isFinished(row)) ? null : yield* mapRunToThread(row, index);
+      if (mapped !== null) {
+        rememberedThreads.set(key, mapped);
+        return mapped;
+      }
+      unmappedRuns.add(key);
     }
     // Two threads sharing a checkout prove nothing, and a lone thread may not be the only one later.
     let threads = dirThreads.get(row.dir);
