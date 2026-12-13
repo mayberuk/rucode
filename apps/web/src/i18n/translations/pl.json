@@ -26267,6 +26267,7 @@
   "cc039c9798926610": "Kliknij, aby edytować lub usunąć",
   "4750324f136243c4": "Oczekuje na dostarczenie",
   "ebd38d5cf336a2b3": ["Przejdź do komentarza ", ["number"]],
+  "7f326a22220dfe40": ["Edytuj komentarz ", ["number"], " w transkrypcji"],
   "05f2b33b4e320748": "Co otrzyma agent",
   "eac33c886791b137": ["Odpowiedzi, ", ["count"], " z ", ["total"]],
   "fc844b58ce08f2f7": "Pytania od agenta",

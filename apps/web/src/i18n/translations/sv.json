@@ -24371,6 +24371,7 @@
   "cc039c9798926610": "Klicka för att redigera eller ta bort",
   "4750324f136243c4": "Väntar på leverans",
   "ebd38d5cf336a2b3": ["Gå till kommentar ", ["number"]],
+  "7f326a22220dfe40": ["Redigera kommentar ", ["number"], " i transkriptet"],
   "05f2b33b4e320748": "Det här får agenten",
   "eac33c886791b137": ["Svar, ", ["count"], " av ", ["total"]],
   "fc844b58ce08f2f7": "Frågor från agenten",

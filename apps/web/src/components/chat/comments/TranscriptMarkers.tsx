@@ -250,10 +250,11 @@ export function TranscriptMarkers({
   actions: TranscriptMarkerActions;
 }) {
   const gt = useGT();
-  const [{ layout, clearance }, setLayout] = useState<{
+  const [{ layout, clearance, inConversationArea }, setLayout] = useState<{
     layout: ReadonlyArray<MarkerLayout>;
     clearance: number;
-  }>({ layout: [], clearance: 0 });
+    inConversationArea: boolean;
+  }>({ layout: [], clearance: 0, inConversationArea: false });
   const [popup, setPopup] = useState<{
     key: string;
     anchor: HTMLButtonElement;
@@ -359,7 +360,11 @@ export function TranscriptMarkers({
           },
         ];
       });
-      setLayout({ layout: next, clearance: nextClearance });
+      setLayout({
+        layout: next,
+        clearance: nextClearance,
+        inConversationArea: source.closest('[data-workspace-area="conversation"]') !== null,
+      });
     };
     const schedule = () => {
       frame ??= view.requestAnimationFrame(update);
@@ -451,13 +456,18 @@ export function TranscriptMarkers({
           if (!marker) return null;
           const { citation, heldId, number, state } = marker;
           const edit = heldId !== undefined ? actions.edit : undefined;
+          const label = !edit
+            ? gt`Go to comment ${{ number }}`
+            : inConversationArea
+              ? gt`Edit transcript comment ${{ number }}`
+              : gt`Edit comment ${{ number }}`;
           return (
             <button
               key={key}
               type="button"
               data-marker-index={index}
               data-transcript-comment-marker={state}
-              aria-label={edit ? gt`Edit comment ${{ number }}` : gt`Go to comment ${{ number }}`}
+              aria-label={label}
               className={cn(
                 "pointer-events-auto absolute z-10 inline-flex h-4 min-w-4 select-none items-center justify-center gap-0.5 rounded-sm px-1 text-3xs/3.5 font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-ring",
                 markerStyles[state],

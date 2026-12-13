@@ -24540,6 +24540,7 @@
   "cc039c9798926610": "Clique para editar ou remover",
   "4750324f136243c4": "Aguardando entrega",
   "ebd38d5cf336a2b3": ["Ir para o comentário ", ["number"]],
+  "7f326a22220dfe40": ["Editar comentário ", ["number"], " na transcrição"],
   "05f2b33b4e320748": "O que o agente recebe",
   "eac33c886791b137": ["Respostas, ", ["count"], " de ", ["total"]],
   "fc844b58ce08f2f7": "Perguntas do agente",
