@@ -48,10 +48,6 @@ type ThreadDetailsItemSettings = Pick<
   "threadDetailsItems" | "threadDetailsUsageEnabled"
 >;
 
-interface ThreadDetailsContext {
-  readonly pairRunning?: boolean;
-}
-
 // People who turned on the retired Labs toggle keep Usage and Context until they change them here.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
   if (item.id === "usage" || item.id === "context") return settings.threadDetailsUsageEnabled;
@@ -61,7 +57,6 @@ function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSett
 
 export function resolveThreadDetailsVisibility(
   settings: ThreadDetailsItemSettings,
-  _context?: ThreadDetailsContext,
 ): ThreadDetailsVisibility {
   return Object.fromEntries(
     THREAD_DETAILS_ITEMS.map((item) => [
@@ -76,7 +71,6 @@ export function setThreadDetailsItem(
   settings: ThreadDetailsItemSettings,
   item: ThreadDetailsItem,
   visible: boolean,
-  _context?: ThreadDetailsContext,
 ): ClientSettings["threadDetailsItems"] {
   const { [item.id]: _previous, ...rest } = settings.threadDetailsItems;
   const next = visible === defaultVisible(item, settings) ? rest : { ...rest, [item.id]: visible };
@@ -85,10 +79,7 @@ export function setThreadDetailsItem(
     : next;
 }
 
-export function isDefaultThreadDetailsVisibility(
-  visibility: ThreadDetailsVisibility,
-  _context?: ThreadDetailsContext,
-) {
+export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibility) {
   return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
 }
 
