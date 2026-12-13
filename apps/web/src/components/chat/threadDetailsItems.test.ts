@@ -114,12 +114,7 @@ describe("thread details items", () => {
     expect(isDefaultThreadDetailsVisibility(reset)).toBe(true);
   });
 
-  describe.each([
-    ["no context", undefined],
-    ["an empty context", {}],
-    ["no pair running", { pairRunning: false }],
-    ["a running pair", { pairRunning: true }],
-  ] as const)("Machine load with %s", (_name, context) => {
+  describe("Machine load", () => {
     const defaultVisibility = {
       environment: true,
       openIn: true,
@@ -142,39 +137,37 @@ describe("thread details items", () => {
     const off = { ...noChoices, threadDetailsItems: { machineLoad: false } };
 
     it("shows Machine load by default and keeps the other defaults", () => {
-      expect(resolveThreadDetailsVisibility(noChoices, context)).toEqual(defaultVisibility);
+      expect(resolveThreadDetailsVisibility(noChoices)).toEqual(defaultVisibility);
     });
 
     it("keeps Machine load hidden when the saved choice is off", () => {
-      expect(resolveThreadDetailsVisibility(off, context).machineLoad).toBe(false);
+      expect(resolveThreadDetailsVisibility(off).machineLoad).toBe(false);
     });
 
     it("shows Machine load when the saved choice is on", () => {
       const on = { ...noChoices, threadDetailsItems: { machineLoad: true } };
-      expect(resolveThreadDetailsVisibility(on, context).machineLoad).toBe(true);
+      expect(resolveThreadDetailsVisibility(on).machineLoad).toBe(true);
     });
 
     it("stores false when Machine load is turned off", () => {
-      expect(setThreadDetailsItem(noChoices, machineLoad, false, context)).toEqual({
+      expect(setThreadDetailsItem(noChoices, machineLoad, false)).toEqual({
         machineLoad: false,
       });
     });
 
     it("clears the saved choice when Machine load is turned back on", () => {
-      expect(setThreadDetailsItem(off, machineLoad, true, context)).toEqual({});
+      expect(setThreadDetailsItem(off, machineLoad, true)).toEqual({});
     });
 
     it("counts the reset state with Machine load on as default", () => {
-      expect(resolveThreadDetailsVisibility(RESET_THREAD_DETAILS_ITEMS, context)).toEqual(
-        defaultVisibility,
-      );
-      expect(isDefaultThreadDetailsVisibility(defaultVisibility, context)).toBe(true);
+      expect(resolveThreadDetailsVisibility(RESET_THREAD_DETAILS_ITEMS)).toEqual(defaultVisibility);
+      expect(isDefaultThreadDetailsVisibility(defaultVisibility)).toBe(true);
     });
 
     it("counts Machine load off as a change from the default", () => {
-      expect(
-        isDefaultThreadDetailsVisibility({ ...defaultVisibility, machineLoad: false }, context),
-      ).toBe(false);
+      expect(isDefaultThreadDetailsVisibility({ ...defaultVisibility, machineLoad: false })).toBe(
+        false,
+      );
     });
   });
 
