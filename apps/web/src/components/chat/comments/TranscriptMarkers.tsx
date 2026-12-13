@@ -367,7 +367,7 @@ export function TranscriptMarkers({
       });
     };
     const schedule = () => {
-      frame ??= view.requestAnimationFrame(update);
+      if (frame === null) frame = view.requestAnimationFrame(update);
     };
     const stopMutations = observeAssistantCitationSourceMutations(source, schedule);
     const stopResize = observeResize(source, schedule);
@@ -521,7 +521,7 @@ export function TranscriptMarkers({
             sideOffset={6}
             initialFocus={false}
             finalFocus={false}
-            className="pointer-events-auto motion-reduce:transition-none"
+            className="pointer-events-auto"
             onPointerEnter={cancelHide}
             onPointerLeave={hideSoon}
           >
