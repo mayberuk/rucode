@@ -1,0 +1,605 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import * as RpcSchema from "effect/rpc/RpcSchema";
+
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  BoardRow,
+  CallDraft,
+  COORDINATOR_RPC_SCOPES,
+  COORDINATOR_WS_METHODS,
+  CoordinatorCall,
+  CoordinatorError,
+  CoordinatorRpcs,
+  CoordinatorSetSettingsInput,
+  CoordinatorSnapshot,
+  CoordinatorStage,
+  CoordinatorThreadRecord,
+  Creation,
+  Fact,
+  GrantRequest,
+  RaiseCallParameters,
+  RuleId,
+  StageValue,
+  TurnContext,
+} from "../index.ts";
+
+const T0 = "2026-12-13T09:00:00.000Z";
+const T1 = "2026-12-13T09:05:00.000Z";
+
+const roundTrip = <S extends Schema.Top>(schema: S, value: S["Type"]) => {
+  const encoded = Schema.encodeUnknownSync(schema as never)(value);
+  return Schema.decodeUnknownSync(schema as never)(encoded);
+};
+const entriesOf = (record: Record<string, string>): Array<[string, string]> =>
+  Object.entries(record);
+const refuses = (schema: Schema.Top, input: unknown) =>
+  Exit.isFailure(Schema.decodeUnknownExit(schema as never)(input));
+
+const fact = <V>(
+  value: V,
+  source: Fact<V>["source"] = "rucode-events",
+  budgetSeconds: number | null = null,
+) => ({ value, source, observedAt: T0, budgetSeconds }) as const;
+
+const evidence = {
+  kind: "repo",
+  ref: "docs/internals/01_architecture.md",
+  label: "Architecture doc",
+} as const;
+
+const callFixture = {
+  id: "call_1",
+  createdAt: T0,
+  threadId: "thread-1",
+  class: "direction",
+  status: "to-review",
+  question: "Which migration number should the coordinator tables take?",
+  options: [
+    { key: "next", label: "Next free number" },
+    { key: "gap", label: "Leave a gap" },
+  ],
+  recommended: "next",
+  chosen: "next",
+  why: [
+    { text: "Numbers are contiguous today.", source: evidence },
+    { text: "A gap needs a rename later.", source: evidence },
+  ],
+  rejected: [{ option: "gap", text: "Gaps make replay order unclear." }],
+  reverse: {
+    reversible: true,
+    how: "Rename the migration file.",
+    cost: "One commit",
+    undoEstimate: "5 min",
+  },
+  evidence: [{ label: "Migration list", tone: "info", source: evidence }],
+  evidenceNote: "none",
+  grantEntryId: "grant_1",
+  outsideGrant: false,
+  comparison: [{ label: "Codex share", value: 0.5, unit: "fraction" }],
+  actedAt: T0,
+  reviewedAt: null,
+  previousStatus: null,
+  askWhy: [{ at: T1, question: "Why not a gap?", answer: "See the replay note.", answeredAt: T1 }],
+  dispatchDecision: { dir: "/tmp/run", id: "d-1" },
+  helperThreadId: "thread-helper",
+} satisfies typeof CoordinatorCall.Encoded;
+
+const runFixture = {
+  run: "r-7",
+  part: "coord-core",
+  initiative: "coord",
+  wave: 1,
+  dir: "/tmp/run",
+  role: "wave-run",
+  state: "open",
+  phases: { total: 3, passed: 1, failed: 0 },
+  lastRowAt: T0,
+  everySeconds: 60,
+  outcome: null,
+  gate: { outcome: "passed", revision: "abc1234", failed: [], reused: false },
+  openDecisions: [{ id: "d-1", kind: "scope", personOnly: "secret", needsPerson: true }],
+  resolvedDecisions: [
+    {
+      id: "d-0",
+      kind: "naming",
+      state: "answered",
+      chosenBy: "coordinator",
+      chosenVia: null,
+      at: T0,
+    },
+  ],
+  silenceConfirmed: "alive",
+} satisfies typeof CoordinatorThreadRecord.Encoded.run.value;
+
+const threadFixture = {
+  threadId: "thread-1",
+  projectId: "project-1",
+  title: "Coordinator core",
+  link: {
+    threadId: "thread-1",
+    overseerThreadId: "thread-0",
+    reason: "dispatch-driver",
+    createdAt: T0,
+    createdBy: "auto",
+    releasedAt: null,
+  },
+  provider: fact({ providerKind: "claudeAgent", model: "claude-sonnet-5-5" }),
+  helpers: fact({ claude: 1, codex: 2 }),
+  status: fact(
+    { threadStatus: "running", update: "Writing contracts", needs: "nothing" },
+    "status-tool",
+    2700,
+  ),
+  stage: fact(
+    { stage: "building", step: "wave 1 · 1 of 3 phases", stageSource: "dispatch" },
+    "dispatch-feed",
+    180,
+  ),
+  health: "ok",
+  group: "on-track",
+  waitingOn: fact(
+    {
+      kind: "dispatch-gate",
+      label: "Gate on wave 1",
+      since: T0,
+      threadId: "thread-2",
+      resetAt: T1,
+    },
+    "dispatch-feed",
+    180,
+  ),
+  nextExpected: fact(
+    { label: "Phase settles", dueAt: T1, basis: "measured", samples: 12 },
+    "dispatch-feed",
+    180,
+  ),
+  spend: fact(
+    {
+      usd: 1.5,
+      ceilingUsd: 5,
+      ceilingSource: "status-tool",
+      driverUsd: 1,
+      helpersUsd: 0.5,
+      unpricedTurns: 2,
+    },
+    "usage-pricing",
+    600,
+  ),
+  run: fact(runFixture, "dispatch-feed", 180),
+  progress: fact([{ kind: "phases", done: 1, total: 3 }], "dispatch-feed", 180),
+  pullRequests: fact([
+    {
+      number: 12,
+      title: "Contracts",
+      repository: "github.com/mayberuk/rucode",
+      state: "open",
+      checks: "pending",
+      url: "https://github.com/mayberuk/rucode/pull/12",
+    },
+  ]),
+  stageClaim: { stage: "done", by: "status-tool", at: T0, missing: "done-needs-evidence" },
+  hold: { until: T1, reason: "Waiting for the usage limit to reset", setBy: "person" },
+  lastHeardAt: T0,
+} satisfies typeof CoordinatorThreadRecord.Encoded;
+
+const grantEntry = {
+  id: "grant_1",
+  section: "without-asking",
+  action: "merge",
+  label: "Merge dispatch and RuCode work",
+  words: "make it such that they are merged in without me",
+  saidOn: "2026-12-11",
+  limits: {
+    repositories: ["github.com/mayberuk/*"],
+    maxRaiseFraction: 0.25,
+    requireIdle: "no-run-mid-step",
+  },
+  enabled: true,
+  updatedAt: T0,
+  retiredAt: null,
+  usedToday: 2,
+} satisfies (typeof CoordinatorSnapshot.Encoded.grant)[number];
+
+const standingOrder = {
+  id: "order_1",
+  text: "Measure before scaling.",
+  scope: { kind: "threads", threadIds: ["thread-1"] },
+  createdAt: T0,
+  createdBy: "person",
+  retiredAt: null,
+} satisfies (typeof CoordinatorSnapshot.Encoded.standingOrders)[number];
+
+const wake = {
+  id: "wake_1",
+  createdAt: T1,
+  since: T0,
+  reason: "cache-window",
+  items: [
+    {
+      ruleId: "deadline-passed",
+      threadId: "thread-1",
+      threadTitle: "Coordinator core",
+      fact: { kind: "deadline", text: "Phase is overdue" },
+      source: "dispatch-feed",
+      observedAt: T0,
+      count: 2,
+    },
+  ],
+  text: "RuCode coordinator wake: 1 items since 09:00Z (cache-window)",
+  messageId: "message-1",
+} satisfies NonNullable<typeof CoordinatorSnapshot.Encoded.lastWake>;
+
+const snapshotFixture = {
+  generatedAt: T1,
+  coordinatorThreadId: "thread-0",
+  sources: [
+    {
+      source: "dispatch-feed",
+      state: "silent",
+      lastHeardAt: T0,
+      budgetSeconds: 60,
+      detail: "no rows for 5 min",
+    },
+  ],
+  threads: [threadFixture],
+  calls: {
+    open: [callFixture],
+    reviewedToday: [
+      { id: "call_1", question: "Which number?", status: "kept", at: T1, threadId: null },
+    ],
+    implementationToday: [
+      { id: "call_2", question: "Name the table", status: "logged", at: T1, threadId: "thread-1" },
+    ],
+    counts: { waitsForYou: 0, toReview: 1 },
+  },
+  rules: [
+    {
+      id: "watch-due",
+      effect: "batch",
+      defaultEffect: "batch",
+      snoozedUntil: T1,
+      firesToday: [{ at: T0, threadId: null, summary: "Watch fired" }],
+      lastFiredAt: T0,
+    },
+  ],
+  cacheWindow: fact(
+    { windowSeconds: 3600, lastModelCallAt: T0, lapsesAt: T1 },
+    "session-file",
+    21600,
+  ),
+  nextBatchAt: T1,
+  pendingBatch: 3,
+  watches: [
+    {
+      id: "watch_1",
+      label: "CI",
+      condition: "pull request 12 is green",
+      dueAt: T1,
+      threadId: "thread-1",
+      createdAt: T0,
+      removedAt: null,
+      firedAt: null,
+    },
+  ],
+  grant: [grantEntry],
+  standingOrders: [standingOrder],
+  host: fact(
+    {
+      host: "devbox",
+      platform: "linux",
+      cores: { total: 4, busy: 1.5, perCore: [0, 0.5, 1, 0] },
+      memory: { totalBytes: 1000, usedBytes: 400, agentsBytes: null },
+      disk: { usedFraction: 0.4 },
+      load1: 0.8,
+      jobs: [
+        {
+          id: "job-1",
+          label: "gate",
+          kind: "test",
+          threadId: "thread-1",
+          requestedByCoordinator: true,
+          startedAt: T0,
+          share: { cpus: 2, memoryBytes: 500, workers: 4 },
+          use: { cpus: 1, memoryBytes: 250 },
+          shareUsed: 0.5,
+        },
+      ],
+      groups: { kind: "account", rows: [{ label: "Sezzle", threads: 3, memoryBytes: null }] },
+    },
+    "host",
+    30,
+  ),
+  spend: fact(
+    { day: "2026-12-13", usd: 3.2, dailyBudgetUsd: 50, calls: 7, unpricedTurns: 0 },
+    "usage-pricing",
+    600,
+  ),
+  modelMix: fact(
+    {
+      window: "24h",
+      claude: 10,
+      codex: 8,
+      other: 0,
+      codexShare: 0.44,
+      target: { codexShare: 0.5, tolerance: 0.15 },
+    },
+    "rucode-events",
+  ),
+  flags: {
+    open: 1,
+    latest: [
+      {
+        at: T0,
+        by: "smith",
+        area: "web",
+        summary: "Slow list",
+        detail: "Scrolling lags",
+        status: "open",
+        statusSource: "overlay",
+      },
+    ],
+  },
+  lastWake: wake,
+  delegate: fact(
+    { state: "registered", threadId: "thread-0", reason: "Coordinator answers decisions" },
+    "dispatch-cli",
+    600,
+  ),
+} satisfies typeof CoordinatorSnapshot.Encoded;
+
+describe("coordinator contracts", () => {
+  it("round-trips a snapshot holding one of every entity", () => {
+    assert.deepStrictEqual(
+      roundTrip(CoordinatorSnapshot, snapshotFixture as never),
+      snapshotFixture,
+    );
+  });
+
+  it("round-trips the entities a snapshot does not carry", () => {
+    const creation = {
+      id: "made_1",
+      kind: "worktree",
+      path: "/tmp/wt",
+      threadId: null,
+      createdAt: T0,
+      deletedAt: null,
+    };
+    const turnContext = {
+      key: "rucode_coordinator",
+      text: "You are overseen by Coordinator.",
+      overseer: { threadId: "thread-0", title: "Coordinator" },
+      standingOrders: [standingOrder],
+    };
+    const row = {
+      threadId: "thread-1",
+      projectId: "project-1",
+      title: "Coordinator core",
+      group: "watching",
+      segments: [{ kind: "stage", stage: "building", from: T0, to: null }],
+      due: { at: T1, label: "Phase settles" },
+      spend: threadFixture.spend,
+    };
+    assert.deepStrictEqual(roundTrip(Creation, creation as never), creation);
+    assert.deepStrictEqual(roundTrip(TurnContext, turnContext as never), turnContext);
+    assert.deepStrictEqual(roundTrip(BoardRow, row as never), row);
+  });
+
+  it("round-trips every grant request shape", () => {
+    const requests = [
+      { action: "merge", repository: "github.com/mayberuk/rucode", pullRequest: 4 },
+      { action: "publish", target: "dispatch" },
+      { action: "answer-dispatch-decision", dir: "/d", decisionId: "d-1", personOnly: null },
+      { action: "restart-rucode" },
+      { action: "start-driver", briefPath: "/b.md", briefApproved: true },
+      { action: "stop-process", pid: 42, kind: "runaway" },
+      { action: "raise-spend-ceiling", currentUsd: 4, newUsd: 5 },
+      { action: "open-pull-request", repository: "github.com/mayberuk/x", draft: true },
+      { action: "delete", target: { kind: "branch", path: "feature" } },
+      { action: "make-public", target: "repo" },
+      { action: "edit-files", path: "/wt/a.ts" },
+    ];
+    for (const request of requests) {
+      assert.deepStrictEqual(roundTrip(GrantRequest, request as never), request);
+    }
+  });
+
+  describe("refusals", () => {
+    it("refuses a call question of 281 characters and keeps 280", () => {
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, question: "q".repeat(281) }));
+      assert.isFalse(refuses(CoordinatorCall, { ...callFixture, question: "q".repeat(280) }));
+    });
+
+    it("refuses a stage outside the eleven-stage list and keeps all eleven", () => {
+      assert.isTrue(refuses(CoordinatorStage, "launching"));
+      assert.isTrue(
+        refuses(StageValue, { stage: "launching", step: null, stageSource: "dispatch" }),
+      );
+      assert.deepStrictEqual(CoordinatorStage.literals.length, 11);
+      assert.isTrue(
+        refuses(CoordinatorThreadRecord, {
+          ...threadFixture,
+          stage: fact({ stage: "launching", step: null, stageSource: "dispatch" }),
+        }),
+      );
+    });
+
+    it("refuses a grant request with an unknown action", () => {
+      assert.isTrue(refuses(GrantRequest, { action: "format-disk" }));
+      assert.isTrue(refuses(GrantRequest, { action: "merge" }));
+    });
+
+    it("refuses a fact without observedAt and accepts a null value", () => {
+      const noObservedAt = { value: null, source: "host", budgetSeconds: null };
+      assert.isTrue(refuses(Fact(Schema.String), noObservedAt));
+      assert.isTrue(
+        refuses(CoordinatorThreadRecord, {
+          ...threadFixture,
+          helpers: { value: { claude: 0, codex: 0 }, source: "rucode-events", budgetSeconds: null },
+        }),
+      );
+      const decoded = Schema.decodeUnknownSync(Fact(Schema.String))({
+        ...noObservedAt,
+        observedAt: T0,
+      });
+      assert.deepStrictEqual(decoded.value, null);
+    });
+
+    it("refuses a call card whose lists are outside their counts", () => {
+      const [one, two] = callFixture.options;
+      const [why] = callFixture.why;
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, options: [one] }));
+      assert.isTrue(
+        refuses(CoordinatorCall, { ...callFixture, options: [one, two, one, two, one] }),
+      );
+      assert.isFalse(refuses(CoordinatorCall, { ...callFixture, options: [one, two, one, two] }));
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, why: [why] }));
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, why: [why, why, why, why] }));
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, rejected: [] }));
+    });
+
+    it("refuses an option key that is not lowercase letters, digits and hyphens up to 32", () => {
+      const keyed = (key: string) => ({
+        ...callFixture,
+        options: [{ key, label: "a" }, callFixture.options[1]],
+      });
+      assert.isTrue(refuses(CoordinatorCall, keyed("Next")));
+      assert.isTrue(refuses(CoordinatorCall, keyed("a".repeat(33))));
+      assert.isTrue(refuses(CoordinatorCall, keyed("")));
+      assert.isFalse(refuses(CoordinatorCall, keyed("a".repeat(32))));
+    });
+
+    it("refuses an id without its prefix", () => {
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, id: "order_1" }));
+      assert.isTrue(refuses(CoordinatorCall, { ...callFixture, id: "call_" }));
+    });
+
+    it("refuses an unknown call error reason", () => {
+      assert.isTrue(
+        refuses(CoordinatorError, { _tag: "CoordinatorError", reason: "nope", detail: "x" }),
+      );
+      assert.deepStrictEqual(
+        new CoordinatorError({ reason: "not_found", detail: "no such call" })._tag,
+        "CoordinatorError",
+      );
+    });
+
+    it("refuses an unknown rule id and a draft with a bad grant request", () => {
+      assert.isTrue(refuses(RuleId, "thread-exploded"));
+      const {
+        id: _id,
+        createdAt: _c,
+        status: _s,
+        chosen: _ch,
+        actedAt: _a,
+        reviewedAt: _r,
+        previousStatus: _p,
+        askWhy: _w,
+        helperThreadId: _h,
+        outsideGrant: _o,
+        grantEntryId: _g,
+        ...draft
+      } = callFixture;
+      assert.isFalse(refuses(CallDraft, { ...draft, grantRequest: null }));
+      assert.isTrue(
+        refuses(RaiseCallParameters, { ...draft, grantRequest: { action: "format-disk" } }),
+      );
+    });
+
+    it("refuses a routing share above 1 and a hold reason over 200 characters", () => {
+      assert.isTrue(
+        refuses(CoordinatorSetSettingsInput, {
+          routingTarget: { codexShare: 1.01, tolerance: 0.15 },
+        }),
+      );
+      assert.isTrue(
+        refuses(CoordinatorThreadRecord, {
+          ...threadFixture,
+          hold: { until: T1, reason: "r".repeat(201), setBy: "person" },
+        }),
+      );
+    });
+  });
+
+  describe("rpc", () => {
+    const expected = [
+      ["coordinatorSubscribe", "coordinator.subscribe", AuthOrchestrationReadScope],
+      ["coordinatorGetBoard", "coordinator.getBoard", AuthOrchestrationReadScope],
+      ["coordinatorListCalls", "coordinator.listCalls", AuthOrchestrationReadScope],
+      ["coordinatorListWakes", "coordinator.listWakes", AuthOrchestrationReadScope],
+      [
+        "coordinatorSetCoordinatorThread",
+        "coordinator.setCoordinatorThread",
+        AuthOrchestrationOperateScope,
+      ],
+      ["coordinatorOversee", "coordinator.oversee", AuthOrchestrationOperateScope],
+      ["coordinatorRelease", "coordinator.release", AuthOrchestrationOperateScope],
+      ["coordinatorDecideCall", "coordinator.decideCall", AuthOrchestrationOperateScope],
+      ["coordinatorAskWhy", "coordinator.askWhy", AuthOrchestrationOperateScope],
+      ["coordinatorSetRuleEffect", "coordinator.setRuleEffect", AuthOrchestrationOperateScope],
+      ["coordinatorSnoozeRule", "coordinator.snoozeRule", AuthOrchestrationOperateScope],
+      [
+        "coordinatorUpsertGrantEntry",
+        "coordinator.upsertGrantEntry",
+        AuthOrchestrationOperateScope,
+      ],
+      [
+        "coordinatorRetireGrantEntry",
+        "coordinator.retireGrantEntry",
+        AuthOrchestrationOperateScope,
+      ],
+      [
+        "coordinatorUpsertStandingOrder",
+        "coordinator.upsertStandingOrder",
+        AuthOrchestrationOperateScope,
+      ],
+      [
+        "coordinatorRetireStandingOrder",
+        "coordinator.retireStandingOrder",
+        AuthOrchestrationOperateScope,
+      ],
+      ["coordinatorRemoveWatch", "coordinator.removeWatch", AuthOrchestrationOperateScope],
+      ["coordinatorSetHold", "coordinator.setHold", AuthOrchestrationOperateScope],
+      ["coordinatorSetSettings", "coordinator.setSettings", AuthOrchestrationOperateScope],
+      ["coordinatorSetFlagStatus", "coordinator.setFlagStatus", AuthOrchestrationOperateScope],
+    ] as const;
+
+    it("names the 19 methods", () => {
+      assert.deepStrictEqual(
+        entriesOf(COORDINATOR_WS_METHODS),
+        expected.map(([key, method]): [string, string] => [key, method]),
+      );
+    });
+
+    it("defines the 19 rpcs in table order, and only the subscription streams", () => {
+      assert.deepStrictEqual(
+        CoordinatorRpcs.map((rpc) => rpc._tag),
+        expected.map(([, method]) => method),
+      );
+      assert.deepStrictEqual(
+        CoordinatorRpcs.filter((rpc) => RpcSchema.isStreamSchema(rpc.successSchema)).map(
+          (rpc) => rpc._tag,
+        ),
+        ["coordinator.subscribe"],
+      );
+    });
+
+    it("scopes the four reads to read and every other method to operate", () => {
+      assert.deepStrictEqual(
+        entriesOf(COORDINATOR_RPC_SCOPES),
+        expected.map(([, method, scope]): [string, string] => [method, scope]),
+      );
+    });
+
+    it("refuses a list limit above its cap", () => {
+      const [, getBoard, listCalls, listWakes] = CoordinatorRpcs;
+      assert.isFalse(refuses(listCalls.payloadSchema, { limit: 100 }));
+      assert.isTrue(refuses(listCalls.payloadSchema, { limit: 101 }));
+      assert.isFalse(refuses(listWakes.payloadSchema, { limit: 50 }));
+      assert.isTrue(refuses(listWakes.payloadSchema, { limit: 51 }));
+      assert.isTrue(refuses(getBoard.payloadSchema, {}));
+    });
+  });
+});
