@@ -60,7 +60,7 @@ export function SentAnswersCard({
             )}
             {line.note !== undefined ? (
               <div
-                className="col-start-2 mt-0.5 text-[13px]/[19px] wrap-anywhere text-message-foreground/72"
+                className="col-start-2 mt-0.5 text-xs/4.75 wrap-anywhere text-message-foreground/72"
                 dir="auto"
               >
                 {gt`Note: ${{ note: line.note }}`}

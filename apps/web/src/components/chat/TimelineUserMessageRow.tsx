@@ -1314,10 +1314,14 @@ function SentMessageDetails({ text, actions }: { text: string; actions: ReactNod
     <Collapsible
       open={open}
       onOpenChange={setOpen}
-      className="flex min-w-0 w-full flex-col items-end gap-1 pe-1"
+      className="me-1 flex min-w-0 flex-col items-end self-stretch"
     >
       {actions}
-      <CollapsiblePanel animate={false} className="min-w-0 max-w-[80%]" data-thread-find-ignore>
+      <CollapsiblePanel
+        animate={false}
+        className="mt-1 min-w-0 max-w-[80%]"
+        data-thread-find-ignore
+      >
         {open ? (
           <pre
             className="max-h-72 overflow-auto rounded-lg border border-border bg-(--code-background) px-3.5 py-3 font-mono text-xs/4.5 wrap-anywhere whitespace-pre-wrap text-(--code-foreground)"

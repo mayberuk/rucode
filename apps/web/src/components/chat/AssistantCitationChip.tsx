@@ -219,7 +219,7 @@ function SentCitationPair({
       {citation.comment ? (
         <span
           id={`${id}-comment`}
-          className="mt-0.5 block ps-[22px] whitespace-pre-wrap"
+          className="mt-0.5 block ps-5.5 whitespace-pre-wrap"
           dir={textDirection(citation.comment)}
         >
           {citation.comment}
