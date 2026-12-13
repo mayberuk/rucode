@@ -25,7 +25,8 @@ const settled = (phase: string, seq?: number, extra: object = {}) => ({
   ...extra,
 });
 
-const lines = (rows: ReadonlyArray<object>) => rows.map((row) => `${JSON.stringify(row)}\n`).join("");
+const lines = (rows: ReadonlyArray<object>) =>
+  rows.map((row) => `${JSON.stringify(row)}\n`).join("");
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 const seqs = (...numbers: ReadonlyArray<number>) => numbers.map((seq) => settled(`p${seq}`, seq));
 const phases = (read: RunFeedRead) =>
@@ -67,16 +68,57 @@ it.layer(NodeServices.layer)("readRunFeedSince", (it) => {
       const launch = { run: "r-1", dir: "/repo/wt", part: "core", wave: 2, pid: 4242 };
       const decision = { id: "d-1", dir: "/repo/wt", kind: "guard-failure", part: "core", wave: 2 };
       const all = [
-        { event: "run-opened", ...launch, spec: "/repo/wt/spec.md", phases: 3, previous_pid: 4100, previous_end: "crashed" },
-        { event: "phase-settled", ...launch, phase: "p1", passed: false, disposition: "deadline", failed: "tests,lint" },
+        {
+          event: "run-opened",
+          ...launch,
+          spec: "/repo/wt/spec.md",
+          phases: 3,
+          previous_pid: 4100,
+          previous_end: "crashed",
+        },
+        {
+          event: "phase-settled",
+          ...launch,
+          phase: "p1",
+          passed: false,
+          disposition: "deadline",
+          failed: "tests,lint",
+        },
         { event: "run-settled", ...launch, outcome: "awaiting-gate", reason: "all phases passed" },
         { event: "gate-opened", ...launch, initiative: "coord" },
-        { event: "gate-settled", ...launch, outcome: "passed", record: "/repo/wt/wave-run-2.json", revision: "abc1234", reused: true, ledger: true },
+        {
+          event: "gate-settled",
+          ...launch,
+          outcome: "passed",
+          record: "/repo/wt/wave-run-2.json",
+          revision: "abc1234",
+          reused: true,
+          ledger: true,
+        },
         { event: "heartbeat", ...launch, role: "gate", every_s: 60 },
-        { event: "decision-raised", ...decision, needs_person: true, person_only: "secret", file: "/repo/wt/d-1.json" },
-        { event: "decision-resolved", ...decision, state: "answered", chosen_by: "delegate", chosen_via: "delegate:t-1", choice: "a" },
+        {
+          event: "decision-raised",
+          ...decision,
+          needs_person: true,
+          person_only: "secret",
+          file: "/repo/wt/d-1.json",
+        },
+        {
+          event: "decision-resolved",
+          ...decision,
+          state: "answered",
+          chosen_by: "delegate",
+          chosen_via: "delegate:t-1",
+          choice: "a",
+        },
         { event: "decision-applied", ...decision, choice: "a", reason: "ran the command" },
-        { event: "part-merged", initiative: "coord", part: "core", commit: "def5678", note: "merged" },
+        {
+          event: "part-merged",
+          initiative: "coord",
+          part: "core",
+          commit: "def5678",
+          note: "merged",
+        },
       ].map((row, index) => ({ ts: TS, seq: index + 1, ...row, schema: "dp-run/1" }));
       yield* write(feed, lines(all));
 
@@ -85,8 +127,16 @@ it.layer(NodeServices.layer)("readRunFeedSince", (it) => {
       assert.deepStrictEqual(
         read.rows.map((row) => row.event),
         [
-          "run-opened", "phase-settled", "run-settled", "gate-opened", "gate-settled",
-          "heartbeat", "decision-raised", "decision-resolved", "decision-applied", "part-merged",
+          "run-opened",
+          "phase-settled",
+          "run-settled",
+          "gate-opened",
+          "gate-settled",
+          "heartbeat",
+          "decision-raised",
+          "decision-resolved",
+          "decision-applied",
+          "part-merged",
         ],
       );
       assert.strictEqual(read.skipped, 0);
@@ -158,7 +208,10 @@ it.layer(NodeServices.layer)("readRunFeedSince", (it) => {
   it.effect("leaves a half-written trailing line unread and reads it whole next time", () =>
     Effect.gen(function* () {
       const { feed, write, append } = yield* feedDir;
-      const complete = lines([settled("a", 1, { dir: "/répo/é" }), settled("b", 2, { dir: "/répo/é" })]);
+      const complete = lines([
+        settled("a", 1, { dir: "/répo/é" }),
+        settled("b", 2, { dir: "/répo/é" }),
+      ]);
       const third = JSON.stringify(settled("c", 3, { dir: "/répo/é" }));
       const cut = third.length - 20;
       yield* write(feed, complete + third.slice(0, cut));
@@ -179,47 +232,51 @@ it.layer(NodeServices.layer)("readRunFeedSince", (it) => {
     }),
   );
 
-  it.effect("reads from byte 0 and reports a truncated gap when the file is shorter than the offset", () =>
-    Effect.gen(function* () {
-      const { feed, write, inoOf } = yield* feedDir;
-      yield* write(feed, lines(seqs(1, 2, 3)));
-      const first = yield* readRunFeedSince(feed, null);
-      const rewritten = lines(seqs(4));
-      assert.ok(bytes(rewritten) < (first.bookmark?.offset ?? 0));
-      yield* write(feed, rewritten);
+  it.effect(
+    "reads from byte 0 and reports a truncated gap when the file is shorter than the offset",
+    () =>
+      Effect.gen(function* () {
+        const { feed, write, inoOf } = yield* feedDir;
+        yield* write(feed, lines(seqs(1, 2, 3)));
+        const first = yield* readRunFeedSince(feed, null);
+        const rewritten = lines(seqs(4));
+        assert.ok(bytes(rewritten) < (first.bookmark?.offset ?? 0));
+        yield* write(feed, rewritten);
 
-      const read = yield* readRunFeedSince(feed, first.bookmark);
+        const read = yield* readRunFeedSince(feed, first.bookmark);
 
-      assert.deepStrictEqual(phases(read), ["p4"]);
-      assert.deepStrictEqual(read.gap, { rows: null, reason: "truncated" });
-      assert.deepStrictEqual(read.bookmark, {
-        ino: yield* inoOf(feed),
-        offset: bytes(rewritten),
-        seq: 4,
-      });
-    }),
+        assert.deepStrictEqual(phases(read), ["p4"]);
+        assert.deepStrictEqual(read.gap, { rows: null, reason: "truncated" });
+        assert.deepStrictEqual(read.bookmark, {
+          ino: yield* inoOf(feed),
+          offset: bytes(rewritten),
+          seq: 4,
+        });
+      }),
   );
 
-  it.effect("finishes runs.jsonl.1 from the offset, then reads the new file from 0, after one rotation", () =>
-    Effect.gen(function* () {
-      const { fs, feed, backup, write, append, inoOf } = yield* feedDir;
-      yield* write(feed, lines(seqs(1, 2)));
-      const first = yield* readRunFeedSince(feed, null);
-      yield* append(feed, lines(seqs(3, 4)));
-      yield* fs.rename(feed, backup);
-      const fresh = lines(seqs(5, 6));
-      yield* write(feed, fresh);
+  it.effect(
+    "finishes runs.jsonl.1 from the offset, then reads the new file from 0, after one rotation",
+    () =>
+      Effect.gen(function* () {
+        const { fs, feed, backup, write, append, inoOf } = yield* feedDir;
+        yield* write(feed, lines(seqs(1, 2)));
+        const first = yield* readRunFeedSince(feed, null);
+        yield* append(feed, lines(seqs(3, 4)));
+        yield* fs.rename(feed, backup);
+        const fresh = lines(seqs(5, 6));
+        yield* write(feed, fresh);
 
-      const read = yield* readRunFeedSince(feed, first.bookmark);
+        const read = yield* readRunFeedSince(feed, first.bookmark);
 
-      assert.deepStrictEqual(phases(read), ["p3", "p4", "p5", "p6"]);
-      assert.strictEqual(read.gap, null);
-      assert.deepStrictEqual(read.bookmark, {
-        ino: yield* inoOf(feed),
-        offset: bytes(fresh),
-        seq: 6,
-      });
-    }),
+        assert.deepStrictEqual(phases(read), ["p3", "p4", "p5", "p6"]);
+        assert.strictEqual(read.gap, null);
+        assert.deepStrictEqual(read.bookmark, {
+          ino: yield* inoOf(feed),
+          offset: bytes(fresh),
+          seq: 6,
+        });
+      }),
   );
 
   it.effect("does not reread the backup's earlier rows after a rotation", () =>
@@ -267,30 +324,32 @@ it.layer(NodeServices.layer)("readRunFeedSince", (it) => {
     }),
   );
 
-  it.effect("reads the backup then the active file from 0 and counts the lost rows when neither has the bookmarked inode", () =>
-    Effect.gen(function* () {
-      const { fs, feed, backup, write, append, keep, inoOf } = yield* feedDir;
-      yield* write(feed, lines(seqs(1, 2, 3)));
-      const first = yield* readRunFeedSince(feed, null);
-      yield* append(feed, lines(seqs(4, 5)));
-      // Hold the first file's inode so the next file cannot be handed the same number.
-      yield* fs.link(feed, keep("first-generation"));
-      yield* fs.rename(feed, backup);
-      yield* write(feed, lines(seqs(6, 7)));
-      yield* fs.rename(feed, backup);
-      const newest = lines(seqs(8));
-      yield* write(feed, newest);
+  it.effect(
+    "reads the backup then the active file from 0 and counts the lost rows when neither has the bookmarked inode",
+    () =>
+      Effect.gen(function* () {
+        const { fs, feed, backup, write, append, keep, inoOf } = yield* feedDir;
+        yield* write(feed, lines(seqs(1, 2, 3)));
+        const first = yield* readRunFeedSince(feed, null);
+        yield* append(feed, lines(seqs(4, 5)));
+        // Hold the first file's inode so the next file cannot be handed the same number.
+        yield* fs.link(feed, keep("first-generation"));
+        yield* fs.rename(feed, backup);
+        yield* write(feed, lines(seqs(6, 7)));
+        yield* fs.rename(feed, backup);
+        const newest = lines(seqs(8));
+        yield* write(feed, newest);
 
-      const read = yield* readRunFeedSince(feed, first.bookmark);
+        const read = yield* readRunFeedSince(feed, first.bookmark);
 
-      assert.deepStrictEqual(phases(read), ["p6", "p7", "p8"]);
-      assert.deepStrictEqual(read.gap, { rows: 2, reason: "rotated-twice" });
-      assert.deepStrictEqual(read.bookmark, {
-        ino: yield* inoOf(feed),
-        offset: bytes(newest),
-        seq: 8,
-      });
-    }),
+        assert.deepStrictEqual(phases(read), ["p6", "p7", "p8"]);
+        assert.deepStrictEqual(read.gap, { rows: 2, reason: "rotated-twice" });
+        assert.deepStrictEqual(read.bookmark, {
+          ino: yield* inoOf(feed),
+          offset: bytes(newest),
+          seq: 8,
+        });
+      }),
   );
 
   it.effect("reports no gap when the lost generation left the sequence unbroken", () =>
@@ -441,11 +500,26 @@ it.layer(NodeServices.layer)("readRunFeedSince", (it) => {
   it.effect.each([
     { name: "a line that is not JSON", line: "not json at all" },
     { name: "a JSON value that is not an object", line: "42" },
-    { name: "a row missing a required field", line: JSON.stringify((({ passed: _p, ...rest }) => rest)(settled("bad"))) },
-    { name: "a row with a field of the wrong type", line: JSON.stringify(settled("bad", undefined, { wave: "1" })) },
-    { name: "a row of another schema version", line: JSON.stringify(settled("bad", undefined, { schema: "dp-run/2" })) },
-    { name: "a row whose seq is not a number", line: JSON.stringify(settled("bad", undefined, { seq: "7" })) },
-    { name: "an unknown event kind", line: JSON.stringify({ ts: TS, event: "future-kind", schema: "dp-run/1" }) },
+    {
+      name: "a row missing a required field",
+      line: JSON.stringify((({ passed: _p, ...rest }) => rest)(settled("bad"))),
+    },
+    {
+      name: "a row with a field of the wrong type",
+      line: JSON.stringify(settled("bad", undefined, { wave: "1" })),
+    },
+    {
+      name: "a row of another schema version",
+      line: JSON.stringify(settled("bad", undefined, { schema: "dp-run/2" })),
+    },
+    {
+      name: "a row whose seq is not a number",
+      line: JSON.stringify(settled("bad", undefined, { seq: "7" })),
+    },
+    {
+      name: "an unknown event kind",
+      line: JSON.stringify({ ts: TS, event: "future-kind", schema: "dp-run/1" }),
+    },
   ])("skips $name and keeps the rows around it", ({ line }) =>
     Effect.gen(function* () {
       const { feed, write } = yield* feedDir;
