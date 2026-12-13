@@ -58,13 +58,11 @@ type FileState =
 const inspect = Effect.fnUntraced(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
   return yield* fs.stat(path).pipe(
-    Effect.map(
-      (info): FileState => ({
-        kind: "present",
-        ino: Option.match(info.ino, { onNone: () => null, onSome: String }),
-        size: Number(info.size),
-      }),
-    ),
+    Effect.map((info): FileState => ({
+      kind: "present",
+      ino: Option.match(info.ino, { onNone: () => null, onSome: String }),
+      size: Number(info.size),
+    })),
     Effect.catch((error) =>
       Effect.succeed<FileState>({
         kind: error.reason._tag === "NotFound" ? "missing" : "unreadable",
