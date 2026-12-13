@@ -1,35 +1,31 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { trimMessageText } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, EraserIcon, ListChecksIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
-import { useTimelineVisibleTurnItems } from "~/state/entities";
 import { Button } from "../../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { composerFloatingLayerProps } from "../composerEventScope";
 import { composeOutgoingPrompt, type HeldComment } from "../comments/heldComments.logic";
-import {
-  answeredCount,
-  buildAnswersBlock,
-  latestConfirmMessageId,
-  nextUnansweredQuestion,
-} from "./confirmBlock.logic";
+import { answeredCount, buildAnswersBlock, nextUnansweredQuestion } from "./confirmBlock.logic";
 import { useHeldAnswersStore } from "./heldAnswersStore";
+import { answerableConfirmMessageIdAtom } from "./useSentAnswers";
 
 export function useComposerAnswers(threadRef: ScopedThreadRef) {
-  const threadKey = scopedThreadKey(threadRef);
-  const held = useHeldAnswersStore((state) => state.byThread[threadKey]);
-  const items = useTimelineVisibleTurnItems(held ? threadRef : null);
-  const latest = latestConfirmMessageId(items);
+  const heldKey = scopedThreadKey(threadRef);
+  const held = useHeldAnswersStore((state) => state.byThread[heldKey]);
+  const latest = useAtomValue(answerableConfirmMessageIdAtom(held ? threadKey(threadRef) : null));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the send path reads the persisted store directly, including after a reload
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synced history invalidates answers persisted before this client saw the reply
   useLayoutEffect(() => {
-    if (!held || latest === null || held.messageId === latest) return;
+    if (!held || latest === undefined || held.messageId === latest) return;
     const store = useHeldAnswersStore.getState();
-    if (store.byThread[threadKey] === held) store.clear(threadKey);
-  }, [latest, threadKey, held]);
+    if (store.byThread[heldKey] === held) store.clear(heldKey);
+  }, [latest, heldKey, held]);
 
   if (!held || held.messageId !== latest) return null;
   const answersBlock = buildAnswersBlock(held.questions, held.answers);

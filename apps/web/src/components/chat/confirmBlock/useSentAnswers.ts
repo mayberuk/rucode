@@ -1,35 +1,66 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { MessageId, ScopedThreadRef } from "@t3tools/contracts";
+import type { MessageId, OrchestrationV2TurnItem, ScopedThreadRef } from "@t3tools/contracts";
 import type { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails } from "../../../state/threads";
-import { parseConfirmSection, parseSentAnswers, splitSentAnswerText } from "./confirmBlock.logic";
+import {
+  type ConfirmSection,
+  parseConfirmSection,
+  parseSentAnswers,
+  splitSentAnswerText,
+} from "./confirmBlock.logic";
 
-const noPrecedingReply = Atom.make<string | null>(null);
+const noQuestions = Atom.make<ConfirmSection["questions"] | null>(null);
 
-const precedingReplies = Atom.family((key: string) =>
-  Atom.make((get) => {
-    const replies = new Map<MessageId, string>();
-    let preceding: string | null = null;
+const confirmHistory = Atom.family((key: string) => {
+  const parsedSections = new WeakMap<OrchestrationV2TurnItem, ConfirmSection | null>();
+  return Atom.make((get) => {
+    const sentQuestions = new Map<MessageId, ConfirmSection["questions"]>();
+    let pending: { id: MessageId; questions: ConfirmSection["questions"] } | null = null;
     for (const { item } of get(
       environmentThreadDetails.timelineVisibleTurnItemsAtom(parseThreadKey(key)),
     )) {
-      if (item.type === "assistant_message") {
-        preceding = item.streaming ? null : item.text;
-      } else if (item.type === "user_message") {
-        if (preceding !== null) replies.set(item.messageId, preceding);
-        preceding = null;
+      if (item.type === "assistant_message" && !item.streaming) {
+        let section = parsedSections.get(item);
+        if (section === undefined) {
+          section = parseConfirmSection(item.text);
+          parsedSections.set(item, section);
+        }
+        if (section !== null) pending = { id: item.messageId, questions: section.questions };
+      } else if (item.type === "user_message" && pending !== null) {
+        const { answerText } = splitSentAnswerText(item.text);
+        if (
+          /^\d+\. /.test(answerText) &&
+          parseSentAnswers(pending.questions, answerText) !== null
+        ) {
+          sentQuestions.set(item.messageId, pending.questions);
+          pending = null;
+        }
       }
     }
-    return replies;
-  }).pipe(Atom.setIdleTTL(0)),
+    return { sentQuestions, answerableMessageId: pending?.id ?? null };
+  }).pipe(Atom.setIdleTTL(0));
+});
+
+const unloadedConfirmMessageId = Atom.make<MessageId | null | undefined>(undefined);
+
+export const answerableConfirmMessageIdAtom = Atom.family((key: string | null) =>
+  key === null
+    ? unloadedConfirmMessageId
+    : Atom.make((get) =>
+        get(environmentThreadDetails.statusAtom(parseThreadKey(key))) === "live"
+          ? get(confirmHistory(key)).answerableMessageId
+          : undefined,
+      ).pipe(Atom.setIdleTTL(0)),
 );
 
-const precedingReply = Atom.family((key: string) =>
+const sentQuestions = Atom.family((key: string) =>
   Atom.family((id: MessageId) =>
-    Atom.make((get) => get(precedingReplies(key)).get(id) ?? null).pipe(Atom.setIdleTTL(0)),
+    Atom.make((get) => get(confirmHistory(key)).sentQuestions.get(id) ?? null).pipe(
+      Atom.setIdleTTL(0),
+    ),
   ),
 );
 
@@ -43,19 +74,17 @@ export function useSentAnswers(
     text,
     citations,
   );
-  const reply = useAtomValue(
+  const questions = useAtomValue(
     threadRef !== null && /^\d+\. /.test(answerText)
-      ? precedingReply(threadKey(threadRef))(messageId)
-      : noPrecedingReply,
+      ? sentQuestions(threadKey(threadRef))(messageId)
+      : noQuestions,
   );
-  if (reply === null) return null;
-  const section = parseConfirmSection(reply);
-  if (section === null) return null;
-  const answers = parseSentAnswers(section.questions, answerText);
+  if (questions === null) return null;
+  const answers = parseSentAnswers(questions, answerText);
   if (answers === null) return null;
   return {
     ...answers,
-    questions: section.questions,
+    questions,
     leadingCitations,
     leadingCitationCount,
   };
