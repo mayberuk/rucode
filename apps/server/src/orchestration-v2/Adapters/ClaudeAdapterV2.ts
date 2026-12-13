@@ -7,6 +7,7 @@ import {
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
+import { ProviderSessionReleaseReasonRef } from "../ProviderSessionManager.ts";
 import {
   dynamicToolTitle,
   formatReadToolLabel,
@@ -2394,7 +2395,6 @@ export const layerQueryRunner: Layer.Layer<
           ),
         ),
         close: Effect.gen(function* () {
-          yield* Effect.logWarning("DBG query.close", { keep: yield* KeepClaudeBackgroundTasks, stack: new Error().stack?.split("\n").slice(1, 9).join(" | ") });
           if (yield* KeepClaudeBackgroundTasks) {
             if (!keepBackgroundTasks) {
               keepBackgroundTasks = true;
@@ -6967,6 +6967,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
+        const releaseReason = yield* ProviderSessionReleaseReasonRef;
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -16690,16 +16691,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const queryStreamScope = yield* Scope.fork(sessionScope);
         yield* Effect.addFinalizer((exit) =>
           Effect.gen(function* () {
-            yield* Effect.logWarning("DBG finalizer", { exit: String(exit), tag: (exit as { _tag: string })._tag, json: JSON.stringify(exit), sid: input.providerSessionId, scopeState: JSON.stringify({ tag: (sessionScope as any).state._tag, ex: String((sessionScope as any).state.exit) }), strategy: (sessionScope as any).strategy, hasParent: (sessionScope as any).parent !== undefined });
-            if (!Exit.isSuccess(exit) || exit.value !== "server_shutdown") return;
+            // Auth-managed scopes close with Exit.void regardless of the manager's release reason.
+            const reason =
+              releaseReason === undefined
+                ? Exit.isSuccess(exit) && exit.value
+                : yield* Ref.get(releaseReason);
+            if (reason !== "server_shutdown") return;
             const existing = yield* Ref.get(queryContext);
-            yield* Effect.logWarning("DBG existing", { has: existing !== null });
             if (existing === null) return;
             const roster = rosterForNativeThread(
               yield* Ref.get(pendingBackgroundTasksByNativeThread),
               existing.nativeThreadId,
             );
-            yield* Effect.logWarning("DBG roster", { n: roster.size, kinds: [...roster.values()].map((t) => JSON.stringify(t)).join("|").slice(0, 600) });
             if (![...roster.values()].some(isClaudeProcessTask)) return;
             yield* Ref.set(queryContext, null);
             yield* Deferred.succeed(existing.closed, undefined);

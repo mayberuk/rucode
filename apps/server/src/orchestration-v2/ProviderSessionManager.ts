@@ -168,6 +168,12 @@ export const ProviderSessionReleaseReason = Schema.Literals([
 ]);
 export type ProviderSessionReleaseReason = typeof ProviderSessionReleaseReason.Type;
 
+export class ProviderSessionReleaseReasonRef extends Context.Reference<
+  Ref.Ref<ProviderSessionReleaseReason | undefined> | undefined
+>("t3/orchestration-v2/ProviderSessionManager/ProviderSessionReleaseReasonRef", {
+  defaultValue: () => undefined,
+}) {}
+
 // Tool calls that only a live provider process can end.
 const releasedToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
   "command_execution",
@@ -366,6 +372,7 @@ interface LiveSessionEntry {
   >;
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
+  readonly releaseReason: Ref.Ref<ProviderSessionReleaseReason | undefined>;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
   readonly idleGeneration: number;
@@ -1716,7 +1723,6 @@ export const layerWithOptions = (
         scope: Scope.Closeable,
         annotations: { readonly providerSessionId?: ProviderSessionId; readonly reason: string },
       ) {
-        yield* Effect.logWarning("DBG closeScopeWithin", { reason: annotations.reason, sid: annotations.providerSessionId });
         const closeFiber = yield* Scope.close(scope, Exit.succeed(annotations.reason)).pipe(
           Effect.exit,
           Effect.forkDetach({ startImmediately: true }),
@@ -1766,6 +1772,7 @@ export const layerWithOptions = (
               onNone: () => Effect.void,
               onSome: (entry) =>
                 Effect.gen(function* () {
+                  yield* Ref.set(entry.releaseReason, input.reason);
                   const detachedThread =
                     input.detachedThreadId === undefined
                       ? {}
@@ -3775,6 +3782,9 @@ export const layerWithOptions = (
                 }
               });
               const sessionScope = yield* Scope.fork(sessionScopes);
+              const releaseReason = yield* Ref.make<ProviderSessionReleaseReason | undefined>(
+                undefined,
+              );
               // Keep port discovery scanning while any provider session is open, including ACP/Muse.
               if (Option.isSome(portDiscovery)) {
                 const releaseAgent = portDiscovery.value.trackAgent();
@@ -3809,6 +3819,7 @@ export const layerWithOptions = (
                 )
                 .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
+                  Effect.provideService(ProviderSessionReleaseReasonRef, releaseReason),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>
                     dropReservation.pipe(
@@ -3859,6 +3870,7 @@ export const layerWithOptions = (
                 eventSubscribers,
                 requestEventPermit: yield* Semaphore.make(1),
                 scope: sessionScope,
+                releaseReason,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 idleGeneration: 0,
                 busyTurns: new Set(),
