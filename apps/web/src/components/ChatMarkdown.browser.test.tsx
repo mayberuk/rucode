@@ -1818,10 +1818,15 @@ describe("sent message details", () => {
     "- Restart the server",
     "- Stop runaway jobs",
   ].join("\n");
-  const assistant = (text: string, streaming = false) => ({
-    item: { type: "assistant_message", messageId: "previous-assistant", text, streaming },
+  const assistant = (
+    text: string,
+    { messageId = MessageId.make("previous-assistant"), streaming = false } = {},
+  ) => ({
+    item: { type: "assistant_message", messageId, text, streaming },
   });
-  const user = (id = messageId) => ({ item: { type: "user_message", messageId: id } });
+  const user = (text: string, id = messageId) => ({
+    item: { type: "user_message", messageId: id, text },
+  });
   const quote = {
     version: 1,
     ...thread,
@@ -1957,7 +1962,7 @@ describe("sent message details", () => {
   it("renders matching answers with notes, aligned picks, and own markdown after the divider", async () => {
     const text =
       "1. yes\n2. Restart the server; Stop runaway jobs\n   note: Only when idle\n\nAlso hold the doc";
-    using _items = timeline(assistant(questions), user());
+    using _items = timeline(assistant(questions), user(text));
     await using screen = await render(show(text));
     expect(answerRows(screen.container)).toEqual([
       ["1", "Hold the release?", "yes"],
@@ -1999,6 +2004,13 @@ describe("sent message details", () => {
   });
 
   it("shows edited picks separately, keeps punctuation inside choices and open answers, and shows skipped answers", async () => {
+    const text = [
+      "1. Decline for now (edited from 'No')",
+      "2. Restart the server; if idle; Stop runaway jobs, after checking; twice (edited: 'after checking; twice')",
+      '3. "Use the notes; keep the log."',
+      "4. (no answer)",
+      "   note: Ask again tomorrow",
+    ].join("\n");
     using _items = timeline(
       assistant(
         [
@@ -2007,19 +2019,9 @@ describe("sent message details", () => {
           "**Just confirm — 4. Delete the old logs?**",
         ].join("\n"),
       ),
-      user(),
+      user(text),
     );
-    await using screen = await render(
-      show(
-        [
-          "1. Decline for now (edited from 'No')",
-          "2. Restart the server; if idle; Stop runaway jobs, after checking; twice (edited: 'after checking; twice')",
-          '3. "Use the notes; keep the log."',
-          "4. (no answer)",
-          "   note: Ask again tomorrow",
-        ].join("\n"),
-      ),
-    );
+    await using screen = await render(show(text));
     expect(answerRows(screen.container)).toEqual([
       ["1", "Hold the release?", "Decline for now edited"],
       [
@@ -2036,12 +2038,13 @@ describe("sent message details", () => {
 
   it("keeps all question rows and the follow-up visible in a tall answers card", async () => {
     const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const answers = numbers.map((number) => `${number}. yes`).join("\n");
+    const text = `${answers}\n\nInclude all twelve in the report.`;
     using _items = timeline(
       assistant(numbers.map((number) => `**Just confirm — ${number}. Ready?**`).join("\n")),
-      user(),
+      user(text),
     );
-    const text = numbers.map((number) => `${number}. yes`).join("\n");
-    await using screen = await render(show(`${text}\n\nInclude all twelve in the report.`));
+    await using screen = await render(show(text));
     const body = screen.container.querySelector<HTMLElement>("[data-user-message-body]")!;
     await act(
       () =>
@@ -2074,11 +2077,22 @@ describe("sent message details", () => {
     );
   });
 
-  it("shows a note-only answer and accepts a legacy reply with comma-separated picks", async () => {
-    using _items = timeline(assistant(questions), user());
-    await using screen = await render(
-      show("1. (no answer)\n   note: Await approval\n2. Restart the server, Stop runaway jobs"),
-    );
+  it.each([
+    {
+      name: "a plain assistant reply",
+      intervening: assistant("No questions here.", {
+        messageId: MessageId.make("plain-reply"),
+      }),
+    },
+    {
+      name: "a user message that does not answer the questions",
+      intervening: user("I’m still checking.", MessageId.make("intervening-user")),
+    },
+  ])("shows a note-only answer and legacy picks after $name", async ({ intervening }) => {
+    const text =
+      "1. (no answer)\n   note: Await approval\n2. Restart the server, Stop runaway jobs";
+    using _items = timeline(assistant(questions), intervening, user(text));
+    await using screen = await render(show(text));
     expect(answerRows(screen.container)).toEqual([
       ["1", "Hold the release?", "No answer", "Note: Await approval"],
       ["2", "Which maintenance jobs should I run?", "Restart the server", "Stop runaway jobs"],
@@ -2086,87 +2100,85 @@ describe("sent message details", () => {
   });
 
   it.each([
-    { name: "no preceding block", items: [user()], text: "1. yes", expected: "yes" },
+    { name: "no preceding block", text: "1. yes", expected: "yes" },
     {
       name: "later assistant block",
-      items: [user(), assistant(questions)],
+      after: [assistant(questions)],
       text: "1. yes",
       expected: "yes",
     },
     {
-      name: "intervening plain reply",
-      items: [assistant(questions), assistant("No questions here."), user()],
-      text: "1. yes",
-      expected: "yes",
-    },
-    {
-      name: "intervening user message",
-      items: [assistant(questions), user(MessageId.make("intervening")), user()],
+      name: "a preceding question block already answered by another user message",
+      before: [assistant(questions), user("1. no", MessageId.make("earlier-answer"))],
       text: "1. yes",
       expected: "yes",
     },
     {
       name: "unfinished preceding block",
-      items: [assistant(questions, true), user()],
+      before: [assistant(questions, { streaming: true })],
       text: "1. yes",
       expected: "yes",
     },
     {
       name: "unknown answer",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "1. maybe",
       expected: "maybe",
     },
     {
       name: "edit annotation referring to a different question's option",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "1. Wait (edited from 'Restart the server')",
       expected: "Wait (edited from 'Restart the server')",
     },
-    { name: "missing answer", items: [assistant(questions), user()], text: "1. ", expected: "" },
+    { name: "missing answer", before: [assistant(questions)], text: "1. ", expected: "" },
     {
       name: "zero question number",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "0. yes",
       expected: "yes",
     },
     {
       name: "question number beyond the block",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "3. yes",
       expected: "yes",
     },
     {
       name: "duplicate question numbers",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "1. yes\n1. no",
       expected: "yes\nno",
     },
     {
       name: "out-of-order question numbers",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "2. Restart the server\n1. no",
       expected: "Restart the server\nno",
     },
     {
       name: "missing separator before the follow-up",
-      items: [assistant(questions), user()],
+      before: [assistant(questions)],
       text: "1. yes\nFollow-up",
       expected: "yes\nFollow-up",
     },
-  ])("keeps ordinary ordered-list markdown with $name", async ({ items, text, expected }) => {
-    using _items = timeline(...items);
-    await using screen = await render(show(text));
-    const lists = screen.container.querySelectorAll("ol");
-    expect(lists).toHaveLength(1);
-    expect(lists[0]!.textContent?.trim()).toBe(expected);
-    expect(answerRows(screen.container)).toEqual([]);
-    expect(screen.getByRole("button", { name: disclosure }).query()).toBeNull();
-  });
+  ])(
+    "keeps ordinary ordered-list markdown with $name",
+    async ({ before = [], after = [], text, expected }) => {
+      using _items = timeline(...before, user(text), ...after);
+      await using screen = await render(show(text));
+      const lists = screen.container.querySelectorAll("ol");
+      expect(lists).toHaveLength(1);
+      expect(lists[0]!.textContent?.trim()).toBe(expected);
+      expect(answerRows(screen.container)).toEqual([]);
+      expect(screen.getByRole("button", { name: disclosure }).query()).toBeNull();
+    },
+  );
 
   it("keeps mixed comments, answers, and follow-up in send order and opens the exact projection", async () => {
-    using _items = timeline(assistant(questions), user());
-    await using screen = await render(show(`${link}\n\n1. yes\n\nAlso ${link} please.`));
+    const text = `${link}\n\n1. yes\n\nAlso ${link} please.`;
+    using _items = timeline(assistant(questions), user(text));
+    await using screen = await render(show(text));
     expect(visiblePairs(screen.container).map(([number]) => number)).toEqual(["1", "2"]);
     expect(answerRows(screen.container)).toEqual([["1", "Hold the release?", "yes"]]);
     expect(
