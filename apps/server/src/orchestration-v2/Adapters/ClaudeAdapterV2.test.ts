@@ -3453,6 +3453,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     });
 
   const makeWakeHarnessWithOptions = (options?: {
+    readonly taskProcesses?: ClaudeAdapterV2.ClaudeAdapterV2Options["taskProcesses"];
+    readonly onStreamClose?: Effect.Effect<void>;
     readonly close?: (sdkMessages: Queue.Queue<SDKMessage>) => Effect.Effect<void>;
     readonly interrupt?: Effect.Effect<void, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
     readonly setPermissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["setPermissionMode"];
@@ -3475,7 +3477,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       Partial<Pick<ClaudeAdapterV2.ClaudeAgentSdkQuerySession, "listPermissionRules">>;
     readonly environment?: NodeJS.ProcessEnv;
     readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
-    readonly subagentLaunchToolUseId?: string;
+    readonly subagentLaunchToolUseId?: ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerShape["subagentLaunchToolUseId"];
     readonly subagentModel?: string;
     readonly nativeSessionId?: string;
     readonly settings?: ClaudeSettings;
@@ -3541,6 +3543,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         >();
       let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        ...(options?.taskProcesses ? { taskProcesses: options.taskProcesses } : {}),
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: options?.settings ?? DEFAULT_CLAUDE_SETTINGS,
         ...(options?.modelCatalog === undefined ? {} : { modelCatalog: options.modelCatalog }),
@@ -3573,6 +3576,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   ? yield* Queue.unbounded<SDKMessage>()
                   : sdkMessages;
               const messages = Stream.fromQueue(processMessages).pipe(
+                Stream.ensuring(options?.onStreamClose ?? Effect.void),
                 Stream.flatMap((message) =>
                   Stream.make(message).pipe(
                     Stream.concat(
@@ -3668,7 +3672,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               };
             }),
           forkSession: options?.forkSession ?? (() => Effect.die("unused forkSession")),
-          subagentLaunchToolUseId: () => Effect.succeed(options?.subagentLaunchToolUseId ?? null),
+          subagentLaunchToolUseId: options?.subagentLaunchToolUseId ?? (() => Effect.succeed(null)),
           subagentModel: () => Effect.succeed(options?.subagentModel ?? null),
           assertComplete: Effect.void,
         },
@@ -12119,6 +12123,331 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  describe("background tasks across Claude server restarts", () => {
+    const layer = Layer.mergeAll(
+      IdAllocator.layer,
+      McpProviderSessions.layer,
+      NodeServices.layer,
+      NodeCrypto.layer,
+    );
+    const build = {
+      taskId: "build",
+      kind: "command",
+      description: "Build",
+      command: "make",
+    } as const;
+    const watch = {
+      taskId: "watch",
+      kind: "monitor",
+      description: "Watch",
+      command: "tail -f log",
+      awaited: true,
+      needsUserAction: true,
+    } as const;
+    const job = (taskId: string, pid: number, sessionId = WAKE_NATIVE_SESSION) => ({
+      taskId,
+      sessionId,
+      pid,
+      startTime: String(100 + pid),
+      outputPath: `/tmp/test/${sessionId}/tasks/${taskId}.output`,
+      scopeUnit: "t3code-claude-test.scope",
+    });
+    const jobs = [job("build", 41), job("watch", 42)];
+    const resume = Effect.fn("resumeBackgroundTasks")(function* (
+      options: {
+        readonly tasks?: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
+        readonly found?: typeof jobs;
+        readonly reasonLog?: Array<string>;
+      } = {},
+    ) {
+      const dead = new Set<number>();
+      const found = options.found ?? jobs;
+      let scans = 0;
+      const checked: number[] = [];
+      const harness = yield* makeWakeHarnessWithOptions({
+        taskProcesses: {
+          find: Effect.sync(() => {
+            scans++;
+            return found;
+          }),
+          isAlive: (process) =>
+            Effect.sync(() => {
+              assert.deepStrictEqual(
+                process,
+                jobs.find((entry) => entry.pid === process.pid),
+              );
+              checked.push(process.pid);
+              return !dead.has(process.pid);
+            }),
+        },
+        close: (queue) =>
+          Effect.gen(function* () {
+            assert.strictEqual(queue, harness.sdkMessages);
+            const keep = yield* ClaudeAdapterV2.KeepClaudeBackgroundTasks;
+            options.reasonLog?.push(keep ? "keep" : "stop");
+          }),
+        onStreamClose: Effect.sync(() => {
+          options.reasonLog?.push("stream");
+        }),
+      });
+      const persisted = {
+        ...harness.providerThread,
+        pendingBackgroundTasks: options.tasks ?? [build, watch],
+      };
+      const reopen = harness.runtime.resumeThread({ providerThread: persisted });
+      const providerThread = yield* reopen;
+      const start = Effect.gen(function* () {
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-resume-background"),
+            text: "Continue.",
+            attachments: [],
+          }),
+        );
+      });
+      const wait = (taskIds: string[], awaited = true) =>
+        harness.runtime.awaitBackgroundTasks!({ providerThread, taskIds, awaited });
+      let sequence = 0;
+      const replace = (ids: string[]) =>
+        harness.offerAndWait(
+          claudeSdkFrame({
+            type: "system",
+            subtype: "background_tasks_changed",
+            session_id: WAKE_NATIVE_SESSION,
+            uuid: `replacement-${++sequence}`,
+            tasks: ids.map((task_id) => ({
+              task_id,
+              task_type: "local_bash",
+              description: task_id,
+            })),
+          }),
+        );
+      const rosters = () =>
+        providerThreadRosterEvents(harness.events)
+          .filter((event) => event.pendingBackgroundWork !== undefined)
+          .map(({ providerThread }) => providerThread.pendingBackgroundTasks);
+      const received = (count: number) => harness.until(() => rosters().length >= count);
+      return {
+        harness,
+        providerThread,
+        dead,
+        checked,
+        received,
+        start,
+        reopen,
+        wait,
+        replace,
+        rosters,
+        scans: () => scans,
+      };
+    });
+
+    it.effect.each([
+      { reason: "server_shutdown", tasks: [build], keep: true },
+      { reason: "server_shutdown", tasks: [watch], keep: true },
+      { reason: "server_shutdown", tasks: [build, watch], keep: true },
+      { reason: "server_shutdown", tasks: [], keep: false },
+      { reason: "manual_shutdown", tasks: [build], keep: false },
+      { reason: "runtime_error", tasks: [watch], keep: false },
+      { reason: "external_writer", tasks: [build], keep: false },
+      { reason: "idle_timeout", tasks: [build], keep: false },
+      { reason: undefined, tasks: [build], keep: false },
+    ])("closes with $reason and $tasks (keep $keep)", ({ reason, tasks, keep }) =>
+      Effect.gen(function* () {
+        const reasonLog: string[] = [];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* resume({ tasks, reasonLog });
+            yield* session.start;
+            yield* session.replace([]);
+            return reason;
+          }),
+        );
+        assert.deepStrictEqual(reasonLog, keep ? ["keep", "stream"] : ["stream", "stop"]);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect.each([true, false])(
+      "uses the current CLI command roster at shutdown (live %s)",
+      (live) =>
+        Effect.gen(function* () {
+          const reasonLog: string[] = [];
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const session = yield* resume({ tasks: [], reasonLog });
+              yield* session.start;
+              yield* session.replace(["new"]);
+              if (!live) yield* session.replace([]);
+              assert.equal(session.scans(), 0);
+              return "server_shutdown";
+            }),
+          );
+          assert.deepStrictEqual(reasonLog, live ? ["keep", "stream"] : ["stream", "stop"]);
+        }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect.each([
+      { name: "missing process", found: [] },
+      { name: "different session", found: [job("build", 51, "other")] },
+      { name: "different task", found: [job("other", 52)] },
+    ])("rejects a $name on resume", ({ found }) =>
+      Effect.gen(function* () {
+        const session = yield* resume({ tasks: [build], found });
+        assert.deepStrictEqual(session.providerThread.pendingBackgroundTasks, []);
+        assert.deepStrictEqual(yield* session.wait(["build"]), { matched: [] });
+        yield* session.start;
+        yield* session.replace([]);
+        yield* session.received(1);
+        assert.deepStrictEqual(session.rosters().at(-1), []);
+        assert.deepStrictEqual(session.checked, []);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect(
+      "preserves persisted fields and marks through startup, omissions and conflicting CLI levels",
+      () =>
+        Effect.gen(function* () {
+          const session = yield* resume();
+          yield* session.start;
+          yield* session.replace([]);
+          yield* session.received(2);
+          assert.deepStrictEqual(session.rosters(), [
+            [build, watch],
+            [build, watch],
+          ]);
+          yield* session.replace(["new", "watch"]);
+          yield* session.received(3);
+          assert.deepStrictEqual(session.rosters().at(-1), [
+            { taskId: "new", kind: "command", description: "new" },
+            build,
+            watch,
+          ]);
+          yield* session.replace(["new"]);
+          yield* session.received(4);
+          assert.deepStrictEqual(session.rosters().at(-1), [
+            { taskId: "new", kind: "command", description: "new" },
+            build,
+            watch,
+          ]);
+        }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect(
+      "matches an adopted id once and keeps new marks across repeated resume and replacement",
+      () =>
+        Effect.gen(function* () {
+          const session = yield* resume();
+          assert.deepStrictEqual(yield* session.wait(["unknown", "build", "build"]), {
+            matched: ["build"],
+          });
+          assert.deepStrictEqual((yield* session.reopen).pendingBackgroundTasks, [
+            { ...build, awaited: true },
+            watch,
+          ]);
+          yield* session.start;
+          yield* session.replace([]);
+          yield* session.received(3);
+          assert.equal(session.scans(), 1);
+          assert.deepStrictEqual(session.rosters().at(-1), [{ ...build, awaited: true }, watch]);
+          assert.deepStrictEqual(yield* session.wait(["watch", "build"], false), {
+            matched: ["watch", "build"],
+          });
+          yield* session.replace([]);
+          yield* session.received(5);
+          assert.deepStrictEqual(session.rosters().at(-1), [
+            build,
+            { taskId: "watch", kind: "monitor", description: "Watch", command: "tail -f log" },
+          ]);
+        }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect.each([{ ids: [] }, { ids: ["unknown"] }, { ids: [""] }])(
+      "ignores unmatched wait ids $ids",
+      ({ ids }) =>
+        Effect.gen(function* () {
+          const session = yield* resume();
+          assert.deepStrictEqual(yield* session.wait(ids), { matched: [] });
+          assert.deepStrictEqual(session.rosters(), []);
+        }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("serializes concurrent waits and replacements without losing marks", () =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        yield* session.start;
+        const [, result] = yield* Effect.all([session.replace([]), session.wait(["build"])], {
+          concurrency: 2,
+        });
+        assert.deepStrictEqual(result, { matched: ["build"] });
+        yield* session.replace([]);
+        yield* session.received(4);
+        assert.deepStrictEqual(session.rosters().at(-1), [{ ...build, awaited: true }, watch]);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("removes only the exited process on the next replacement before the tick", () =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        yield* session.start;
+        session.dead.add(42);
+        yield* session.replace(["other"]);
+        yield* session.received(2);
+        assert.deepStrictEqual(session.rosters().at(-1), [
+          { taskId: "other", kind: "command", description: "other" },
+          build,
+        ]);
+        assert.deepStrictEqual(yield* session.wait(["watch"]), { matched: [] });
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("drops a dead task at terminal roster emission without another CLI level", () =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        yield* session.start;
+        session.dead.add(41);
+        yield* session.harness.offerAndWait(turnOneResult);
+        yield* Queue.take(session.harness.terminalReceipts);
+        assert.deepStrictEqual(session.rosters().at(-1), [watch]);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("excludes a dead adopted id even if the wait arrives before the next tick", () =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        session.dead.add(41);
+        assert.deepStrictEqual(yield* session.wait(["build"]), { matched: [] });
+        yield* session.received(1);
+        assert.deepStrictEqual(session.rosters(), [[watch]]);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect(
+      "checks idle tasks every two seconds, emits changes once and stops after the last exit",
+      () =>
+        Effect.gen(function* () {
+          const session = yield* resume();
+          yield* TestClock.adjust(2000);
+          assert.deepStrictEqual(session.rosters(), []);
+          session.dead.add(42);
+          yield* TestClock.adjust(1999);
+          assert.deepStrictEqual(session.rosters(), []);
+          yield* TestClock.adjust(1);
+          assert.deepStrictEqual(session.rosters(), [[build]]);
+          session.dead.add(41);
+          yield* TestClock.adjust(2000);
+          assert.deepStrictEqual(session.rosters(), [[build], []]);
+          assert.isFalse(yield* session.harness.hasPendingBackgroundWork);
+          const checks = [...session.checked];
+          yield* TestClock.adjust(4000);
+          assert.deepStrictEqual(session.checked, checks);
+          assert.deepStrictEqual(session.rosters(), [[build], []]);
+        }).pipe(Effect.provide(layer)),
+    );
+  });
+
   it.effect("holds only the background tasks the agent marks awaited, until they end", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
@@ -16841,6 +17170,106 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     ),
+  );
+
+  it.effect.each([
+    { launchId: "toolu-before-restart", createsOnly: true },
+    { launchId: "toolu-current", createsOnly: false },
+    { launchId: null, createsOnly: false },
+  ])(
+    "recovers a background subagent launch from the resumed transcript ($launchId)",
+    ({ launchId, createsOnly }) =>
+      Effect.gen(function* () {
+        const taskId = "subagent-cut-by-restart";
+        const toolUseId = "toolu-current";
+        const harness = yield* makeWakeHarnessWithOptions({
+          subagentLaunchToolUseId: (input) =>
+            Effect.sync(() => {
+              assert.deepStrictEqual(input, {
+                sessionId: WAKE_NATIVE_SESSION,
+                agentId: taskId,
+                dir: CLAUDE_TEST_RUNTIME_POLICY.cwd,
+                threadId: "thread-claude-wake",
+                providerSessionId: "provider-session-claude-wake",
+              });
+              return launchId;
+            }),
+        });
+        const providerThread = yield* harness.runtime.resumeThread({
+          providerThread: harness.providerThread,
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-resumed-subagent"),
+            text: "Resume the audit.",
+            attachments: [],
+            nativeThreadHasTurns: true,
+          }),
+        );
+        assert.equal(harness.getOpenedOptions()?.resume, WAKE_NATIVE_SESSION);
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: "assistant",
+            parent_tool_use_id: null,
+            message: {
+              id: "resume-subagent-tool-call",
+              role: "assistant",
+              content: [
+                {
+                  type: "tool_use",
+                  id: toolUseId,
+                  name: "SendMessage",
+                  input: { to: taskId, message: "Resume the audit." },
+                },
+              ],
+            },
+            uuid: "00000000-0000-4000-8000-000000016201",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+        );
+        yield* harness.offerAndWait(
+          makeSubagentTaskStartedFrame({
+            taskId,
+            toolUseId,
+            uuid: "00000000-0000-4000-8000-000000016202",
+          }),
+        );
+        const { subagent } = yield* Queue.take(harness.subagentReceipts);
+        const child = harness.events.find((event) => event.type === "app_thread.created");
+        assert.equal(subagent.status, "running");
+        assert.equal(subagent.completedAt, null);
+        assert.equal(subagent.runId, "run-attempt-resumed-subagent");
+        assert.isString(subagent.childThreadId);
+        assert.equal(child?.appThread.id, subagent.childThreadId);
+        assert.equal(child?.createOnly ?? false, createsOnly);
+        yield* harness.until(() =>
+          harness.events.some(
+            (event) =>
+              event.type === "node.updated" &&
+              event.node.threadId === subagent.childThreadId &&
+              event.node.kind === "root_turn",
+          ),
+        );
+        const root = harness.events.find(
+          (event) =>
+            event.type === "node.updated" &&
+            event.node.threadId === subagent.childThreadId &&
+            event.node.kind === "root_turn",
+        );
+        assert.equal(root?.type === "node.updated" && root.node.status, "running");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   // Claude reports a background subagent `completed` when its turn ends while

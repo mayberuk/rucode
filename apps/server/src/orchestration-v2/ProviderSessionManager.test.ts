@@ -257,6 +257,7 @@ const ExclusiveCapabilities: OrchestrationV2ProviderCapabilities = {
 interface TestProviderRuntimeState {
   readonly openCount: number;
   readonly closeCount: number;
+  readonly closeExit?: Exit.Exit<unknown, unknown>;
   readonly interruptCount: number;
   readonly resumeCount: number;
   readonly unloadedNativeThreadIds: ReadonlyArray<string>;
@@ -537,10 +538,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   } = {},
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-  const countClose = Effect.addFinalizer(() =>
+  const countClose = Effect.addFinalizer((closeExit) =>
     Ref.update(state, (current) => ({
       ...current,
       closeCount: current.closeCount + 1,
+      closeExit,
     })).pipe(
       Effect.andThen(
         options.unloads === undefined ? Effect.void : Queue.offer(options.unloads, "close"),
@@ -4227,6 +4229,7 @@ it.effect.each(["manual_shutdown", "server_shutdown"] as const)(
           reason,
         });
 
+        assert.deepStrictEqual((yield* Ref.get(state)).closeExit, Exit.succeed(reason));
         const projection = yield* projectionStore.getThreadProjection(threadId);
         const request = projection.runtimeRequests.at(-1);
         const requestNode = projection.nodes.find((node) => node.id === request?.nodeId);

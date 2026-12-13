@@ -1716,7 +1716,7 @@ export const layerWithOptions = (
         scope: Scope.Closeable,
         annotations: { readonly providerSessionId?: ProviderSessionId; readonly reason: string },
       ) {
-        const closeFiber = yield* Scope.close(scope, Exit.void).pipe(
+        const closeFiber = yield* Scope.close(scope, Exit.succeed(annotations.reason)).pipe(
           Effect.exit,
           Effect.forkDetach({ startImmediately: true }),
         );
