@@ -272,7 +272,10 @@ describe("parseSentAnswers", () => {
       ["stray text after an edited pick", "3. Smoke tests (edited from 'Typecheck'); Unlisted"],
       ["reversed edited picks", "3. Smoke tests (edited from 'Unit tests'); Typecheck"],
       ["repeated edited pick", "3. Smoke tests (edited from 'Typecheck'); Typecheck"],
-      ["multiple edited picks for a single choice", "2. Canary (edited from 'Staging'); Production"],
+      [
+        "multiple edited picks for a single choice",
+        "2. Canary (edited from 'Staging'); Production",
+      ],
       ["unquoted open answer", "4. Ask Platform."],
     ].map(([name, input]) => ({
       name: `rejects ${name}`,

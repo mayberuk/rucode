@@ -2054,7 +2054,18 @@ describe("sent message details", () => {
         }),
     );
     expect(answerRows(screen.container).map(([number]) => number)).toEqual([
-      "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
     ]);
     expect(body.clientHeight).toBe(body.scrollHeight);
     const followUp = screen.getByText("Include all twelve in the report.").element();
