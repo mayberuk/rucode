@@ -9,6 +9,13 @@ import {
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
+import {
+  ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
+  ASSISTANT_CITATION_HIGHLIGHT,
+  retainAssistantCitationRange,
+} from "~/lib/assistantCitationHighlights";
+import { TranscriptMarkers, type TranscriptCommentMarker } from "./comments/TranscriptMarkers";
+import type { TranscriptMarkerActions } from "./comments/TranscriptMarkers";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -17,9 +24,6 @@ const CITATION_HIGHLIGHT_TOTAL_MS =
   1.5 * CITATION_PULSE_DURATION_MS + CITATION_HIGHLIGHT_HOLD_MS + CITATION_HIGHLIGHT_FADE_MS;
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
 const CITATION_HIGHLIGHT_PEAK = 0.45;
-const COMMENT_HIGHLIGHT_NAME = "t3-assistant-citation-comment";
-/** On the root while a comment quote is painted; its `::highlight` rule matches only under it. */
-const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
 
 export function observeAssistantCitationCommentSource({
   anchor,
@@ -31,8 +35,7 @@ export function observeAssistantCitationCommentSource({
   onUnavailable: () => void;
 }): () => void {
   const { source, range, viewport } = anchor;
-  const registry = typeof CSS !== "undefined" ? CSS.highlights : undefined;
-  let highlight: Highlight | null = null;
+  let releaseHighlight: (() => void) | undefined;
   let stopped = false;
   const observer = new MutationObserver((records) => {
     if (stopped) return;
@@ -43,12 +46,7 @@ export function observeAssistantCitationCommentSource({
     if (stopped) return;
     stopped = true;
     observer.disconnect();
-    if (!highlight) return;
-    highlight.delete(range);
-    if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
-      registry.delete(COMMENT_HIGHLIGHT_NAME);
-      document.documentElement.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
-    }
+    releaseHighlight?.();
   };
   const unavailable = () => {
     if (stopped) return;
@@ -71,22 +69,24 @@ export function observeAssistantCitationCommentSource({
         unavailable();
         return false;
       }
+      releaseHighlight?.();
       range.setStart(repaired.startContainer, repaired.startOffset);
       range.setEnd(repaired.endContainer, repaired.endOffset);
+      releaseHighlight = retainAssistantCitationRange(
+        source.ownerDocument,
+        ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
+        range,
+      );
     }
     return true;
   };
 
   if (!validate(false)) return dispose;
-  if (typeof Highlight !== "undefined" && registry) {
-    const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
-    highlight = existing ?? new Highlight();
-    highlight.add(range);
-    if (!existing) {
-      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
-      document.documentElement.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
-    }
-  }
+  releaseHighlight ??= retainAssistantCitationRange(
+    source.ownerDocument,
+    ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
+    range,
+  );
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
 }
@@ -122,8 +122,9 @@ function observeAssistantCitationSource({
   if (activation.dismissed) return;
   const scrollNode = list.getScrollableNode();
   if (!(scrollNode instanceof HTMLElement)) return;
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let highlighted: Highlight | null = null;
+  const view = root.ownerDocument.defaultView as (Window & typeof globalThis) | null;
+  const reducedMotion = view?.matchMedia("(prefers-reduced-motion: reduce)").matches ?? false;
+  let releaseHighlight: (() => void) | null = null;
   let ownedRange: Range | null = null;
   let selected: { range: Range; snapshot: Range } | null = null;
   let frame: number | null = null;
@@ -140,15 +141,14 @@ function observeAssistantCitationSource({
     selected.range.endContainer === selected.snapshot.endContainer &&
     selected.range.endOffset === selected.snapshot.endOffset;
   const clear = () => {
-    if (highlighted && CSS.highlights.get("t3-assistant-citation") === highlighted) {
-      CSS.highlights.delete("t3-assistant-citation");
-    }
-    highlighted = null;
+    releaseHighlight?.();
+    releaseHighlight = null;
     ownedRange = null;
     const selection = selected ? root.ownerDocument.getSelection() : null;
     if (selected && ownsSelection(selection)) selection?.removeRange(selected.range);
     selected = null;
-    delete root.dataset.citationHighlighted;
+    if (!root.hasAttribute("data-transcript-citation-highlight"))
+      delete root.dataset.citationHighlighted;
   };
   const finishHighlight = () => {
     if (stopped) return;
@@ -232,9 +232,13 @@ function observeAssistantCitationSource({
       finishHighlight();
       return;
     }
-    if (typeof Highlight !== "undefined" && typeof CSS !== "undefined" && CSS.highlights) {
-      highlighted = new Highlight(range);
-      CSS.highlights.set("t3-assistant-citation", highlighted);
+    if (view?.Highlight && view.CSS.highlights) {
+      releaseHighlight?.();
+      releaseHighlight = retainAssistantCitationRange(
+        root.ownerDocument,
+        ASSISTANT_CITATION_HIGHLIGHT,
+        range,
+      );
       ownedRange = range;
       root.dataset.citationHighlighted = "true";
     } else {
@@ -252,6 +256,8 @@ function observeAssistantCitationSource({
       }
     }
     if (!pulseAnimation) {
+      const restingOpacity =
+        Number(view?.getComputedStyle(root).getPropertyValue(CITATION_HIGHLIGHT_OPACITY)) || 0;
       const pulse = (activation.pulse ??= {
         startedAt: performance.now(),
         reducedMotion,
@@ -263,21 +269,24 @@ function observeAssistantCitationSource({
           ? [
               { offset: 0, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
               { offset: holdEnd, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
-              { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: 0 },
+              { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: restingOpacity },
             ]
           : [
-              { offset: 0, [CITATION_HIGHLIGHT_OPACITY]: 0 },
+              { offset: 0, [CITATION_HIGHLIGHT_OPACITY]: restingOpacity },
               {
                 offset: at(CITATION_PULSE_DURATION_MS * 0.5),
                 [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK,
               },
-              { offset: at(CITATION_PULSE_DURATION_MS), [CITATION_HIGHLIGHT_OPACITY]: 0 },
+              {
+                offset: at(CITATION_PULSE_DURATION_MS),
+                [CITATION_HIGHLIGHT_OPACITY]: restingOpacity,
+              },
               {
                 offset: at(CITATION_PULSE_DURATION_MS * 1.5),
                 [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK,
               },
               { offset: holdEnd, [CITATION_HIGHLIGHT_OPACITY]: CITATION_HIGHLIGHT_PEAK },
-              { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: 0 },
+              { offset: 1, [CITATION_HIGHLIGHT_OPACITY]: restingOpacity },
             ],
         { duration: CITATION_HIGHLIGHT_TOTAL_MS, easing: "ease-in-out" },
       );
@@ -354,6 +363,8 @@ export function AssistantCitationSource({
   itemKey,
   request,
   listRef,
+  commentMarkers,
+  markerActions,
   children,
 }: {
   messageId: MessageId;
@@ -361,6 +372,8 @@ export function AssistantCitationSource({
   itemKey: string;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
+  commentMarkers?: ReadonlyArray<TranscriptCommentMarker> | undefined;
+  markerActions?: TranscriptMarkerActions | undefined;
   children: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -372,16 +385,25 @@ export function AssistantCitationSource({
     return observeAssistantCitationSource({ root, itemKey, request, list });
   }, [itemKey, listRef, messageId, request]);
 
+  const hasSentMarkers = commentMarkers?.some((marker) => marker.state !== "held");
+
   return (
-    <div
-      ref={rootRef}
-      tabIndex={-1}
-      className="outline-none"
-      data-assistant-citation-source={messageId}
-      data-assistant-citation-environment={threadRef?.environmentId}
-      data-assistant-citation-thread={threadRef?.threadId}
-    >
-      {children}
+    <div className="relative">
+      <div
+        ref={rootRef}
+        tabIndex={-1}
+        className="outline-none data-transcript-citation-highlight:[--assistant-citation-highlight-opacity:0.16]"
+        data-citation-highlighted={hasSentMarkers ? "true" : undefined}
+        data-transcript-citation-highlight={hasSentMarkers ? "" : undefined}
+        data-assistant-citation-source={messageId}
+        data-assistant-citation-environment={threadRef?.environmentId}
+        data-assistant-citation-thread={threadRef?.threadId}
+      >
+        {children}
+      </div>
+      {commentMarkers?.length && markerActions ? (
+        <TranscriptMarkers sourceRef={rootRef} markers={commentMarkers} actions={markerActions} />
+      ) : null}
     </div>
   );
 }

@@ -6653,7 +6653,6 @@
   "2913733011424704": [["reason"], " Starta en ny tråd för att använda den här modellen."],
   "34fd3a406e968395": ["Granskning: ", ["label"]],
   "696b026b87e24dcc": "Inmatningsfältet är inte redo",
-  "01988d83c978dcb0": "Försök citera markeringen när anslutningen eller den väntande inmatningen är löst.",
   "b10f802fa3f8a882": "Försök svara när anslutningen eller den väntande inmatningen är löst.",
   "837993cecee361ca": "Konversation",
   "8199deb7ae65312b": "Överordnad tråd",
@@ -6673,6 +6672,7 @@
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
   "f8abce94738017ae": "Det gick inte att komprimera kontexten.",
+  "70dcc0e437eb5a2d": "Försök kommentera markeringen när anslutningen är återställd eller den väntande inmatningen är klar.",
   "b5c3bd0f05b3cde3": "Chatten kan inte ta emot inmatning just nu.",
   "a4207f6bc2774754": [
     [
@@ -9669,11 +9669,44 @@
   "f0dee97ffafeeb7d": ["Visa citerad assistenttext: ", ["label"]],
   "df82478034ae69c6": "Redigera citatkommentar",
   "5eeb203080dd342c": "Lägg till kommentar till citatet",
+  "2d1fb4e701d75992": "Håller med",
+  "48fe10748247c641": "Jag håller med. ",
+  "21bc80ba2291785d": "Håller inte med",
+  "0a13eda16f9ec954": "Jag håller inte med: ",
+  "973f5c93ea460b1f": "Varför?",
+  "5ce5a1762131cdcb": "Varför? ",
+  "1970c3281f823eed": "Ändra detta",
+  "c2337dfd7bb3568c": "Ändra detta: ",
+  "4b111720d54da324": [
+    { "i": 1, "v": "v" },
+    " spara · ",
+    { "i": 2, "v": "v" },
+    " ",
+    { "i": 3, "v": "v" },
+    " ny rad · ",
+    { "i": 4, "v": "v" },
+    " avbryt"
+  ],
+  "b0e9b8cf03fa7f70": [
+    { "i": 1, "v": "v" },
+    " lägg till · ",
+    { "i": 2, "v": "v" },
+    " ",
+    { "i": 3, "v": "v" },
+    " ny rad · ",
+    { "i": 4, "v": "v" },
+    " avbryt"
+  ],
   "8203f2f0724e25c3": "Kommentera markerad text",
   "392f151cfaf9c7cc": "Enter för att spara citatkommentaren; Command/Ctrl+Enter för att spara och skicka; Shift+Enter för ny rad.",
+  "d4830d3fee2e2f92": "Kommentera det här avsnittet",
   "719979312f837062": "Lägg till en valfri kommentar...",
-  "5faaba2f94d48413": "Korta ned kommentaren",
+  "a50c23f3545c7637": "Förslag på inledning",
+  "348c9c4941e881aa": ["Tryck på ", { "i": 1, "v": "v" }, " igen för att kasta kommentaren"],
+  "795f6b613f378165": "Ta bort",
   "55ea4384a5bea291": "Spara",
+  "ceda2dbc962f16fe": "Lägg till",
+  "5faaba2f94d48413": "Korta ned kommentaren",
   "f4238bce6dd83f34": [
     "Kommentarer får innehålla högst",
     " ",
@@ -9690,13 +9723,11 @@
   "9589508432b3f913": "Klicka på citatet för att försöka igen.",
   "6d81f52fa8882a54": "Den citerade texten har ändrats",
   "e6314752a98ebf43": "Visar källsvaret. Det sparade citatet är oförändrat.",
-  "fee72a0973e7164c": "Markerad text",
-  "ffabe82493bb2edc": "Markeringen är för lång för att citeras",
-  "9e1e62e0dcb6c4a6": "Citera markeringen i inmatningsfältet",
-  "3f14c9a413fb5094": "Korta ned markeringen",
-  "66181bbbc33b88fc": "Citera",
-  "d1e9fedec3944e77": "Kommentera markeringen",
+  "2b1d65754cdf47df": "Kommentera markeringen (C)",
   "30f6db03422ec848": "Kommentar",
+  "fee72a0973e7164c": "Markerad text",
+  "c5e25e733b796d59": "Markera text inom ett enda svar för att kommentera",
+  "1c04c9ba0108cf92": ["Markera högst ", ["limit"], " tecken för att kommentera."],
   "b6b373dd217d8ca9": "Fråga i sidochatt",
   "a64fc1719e73c34e": "Läs upp härifrån",
   "b4e94c16db1d9373": "subagent",
@@ -9731,9 +9762,11 @@
   "ed9c6eb7c5321dcf": "Bifoga den avbrutna filen igen eller ta bort den",
   "9c1fd8d1616cfe23": "Bifoga de avbrutna filerna igen eller ta bort dem",
   "2221248c726b52db": "Välj minst en modell.",
+  "5e976e79278a8a45": "Lägg till ett meddelande att skicka med dina svar",
   "971b21465081ce11": "Skickar när det är klart",
   "80391d61ed9e0839": "Återuppta tråd",
   "c15fea239e040477": "Öppna inmatningsfältet för att komprimera och skicka",
+  "2cd82053d0966416": "Skicka svar och meddelande",
   "6ed1f6ebea9e3f63": "Skicka meddelande",
   "ec537f9a128255ed": "Ögonblicksbilden är inte längre tillgänglig.",
   "ea6854b703167275": "Ögonblicksbilden är inte redo att kopieras.",
@@ -24287,15 +24320,83 @@
       }
     ]
   ],
+  "c6647b252e11c842": "Ny kommentar",
+  "e2111a7aeb619604": ["Redigera kommentar ", ["number"]],
+  "c70cd3cb00284936": ["Ta bort kommentar ", ["number"]],
+  "52d50ecea10e2f4d": "Kommentarer att skicka",
+  "a06e1d20ecc89a96": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "kommentar",
+              "other": "kommentarer"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "på ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "svar",
+          "other": "svar"
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "8f957fb88f902a07": ["Besvarat ", ["time"]],
+  "7ee7792bd13a3cbd": ["Skickat ", ["time"]],
+  "cc039c9798926610": "Klicka för att redigera eller ta bort",
+  "4750324f136243c4": "Väntar på leverans",
+  "ebd38d5cf336a2b3": ["Gå till kommentar ", ["number"]],
+  "7f326a22220dfe40": ["Redigera kommentar ", ["number"], " i transkriptet"],
+  "05f2b33b4e320748": "Det här får agenten",
+  "eac33c886791b137": ["Svar, ", ["count"], " av ", ["total"]],
   "fc844b58ce08f2f7": "Frågor från agenten",
-  "2bd0cee66a480fa8": ["Fråga ", ["number"], ": ", ["text"]],
   "dae43f6e05bd09a8": "Välj valfria",
   "ae16b3195b531f4a": ["Svar på fråga ", ["number"]],
   "b29b2ce9590a5018": "mitt val",
+  "f83c5c09dc244a4e": ["Redigera alternativ ", ["number"]],
+  "5f1c8627f851bee1": "redigerad",
+  "e0e5c7d6a7510cad": "Ångra redigering",
+  "35a5fccb2815e1d0": "Redigera alternativ",
+  "5863088e73744ab4": "En anteckning till agenten om det här svaret",
+  "66f72001e9c11375": ["Anteckning till fråga ", ["number"]],
+  "e8c0722105922e48": "Enter sparar anteckningen · Esc stänger",
+  "165debe835bc6de9": "Ändra",
+  "54533b78caa7c068": ["Svar på fråga ", ["number"]],
+  "bf6c0f30d5bded3e": "välj",
+  "11795a4c264f4147": "flytta",
+  "9c885303320cbd29": "nästa",
+  "0284350b129bc3c5": "redigera",
+  "336df8f6b7c7d715": "anteckning",
+  "039cf9c26ec09d8a": "skicka alla",
+  "57a22d22bafcb893": "Inget svar",
+  "d05cf4d1bc97239d": ["Anteckning: ", ["note"]],
   "1576ca9943828f5c": "Ja",
   "8d237c21512045de": "Nej",
-  "0ef5f08743365669": [["answered"], " av ", ["total"], " besvarade"],
-  "5b622c0a98f835a6": "Välj",
   "30be14694b777f35": "Stoppa",
   "a0931e4f085df0c4": "Pausa",
   "01d4499193e32526": "Återuppta",
@@ -25043,6 +25144,9 @@
   "5b7a10450b9b39b8": "Inga resultat",
   "ba37b7db2601fb7f": "Det gick inte att köra åtgärden.",
   "c9f6fab93f8e9c38": "Svar",
+  "135da465e56d2ce3": [["count"], " av ", ["total"]],
+  "0a4951e284462d7f": ["Gå till fråga ", ["number"]],
+  "a6ffae8c78dcbbe1": "Rensa svar",
   "b4be82e1eecc674d": "Något annat…",
   "e57403cf31560e7d": "Ditt svar",
   "a6fda38751532229": "Det här körs",

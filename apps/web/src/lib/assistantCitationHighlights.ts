@@ -5,10 +5,96 @@ import { resolveAssistantCitationRange } from "./assistantTextSelection";
 
 export const ASSISTANT_CITATION_DRAFT_HIGHLIGHT = "t3-assistant-citation-draft";
 export const ASSISTANT_CITATION_HOT_HIGHLIGHT = "t3-assistant-citation-hot";
+export const ASSISTANT_CITATION_HIGHLIGHT = "t3-assistant-citation";
+export const ASSISTANT_CITATION_COMMENT_HIGHLIGHT = "t3-assistant-citation-comment";
 
 // The comment editor's highlight keeps the default priority 0, so it paints between these.
 const DRAFT_PRIORITY = -1;
 const HOT_PRIORITY = 2;
+
+const COMMENT_HIGHLIGHT_ATTRIBUTE = "data-citation-comment-highlights";
+const ownedHighlights = new WeakMap<
+  Document,
+  Map<string, { highlight: Highlight; references: number; ranges: Map<Range, number> }>
+>();
+
+function acquireHighlight(document: Document, name: string, priority: number) {
+  const view = document.defaultView as (Window & typeof globalThis) | null;
+  const registry = view?.CSS?.highlights;
+  if (!registry || !view?.Highlight) return null;
+  let highlights = ownedHighlights.get(document);
+  if (!highlights) {
+    highlights = new Map();
+    ownedHighlights.set(document, highlights);
+  }
+  let entry = highlights.get(name);
+  if (!entry) {
+    const highlight = new view.Highlight();
+    highlight.priority = priority;
+    registry.set(name, highlight);
+    entry = { highlight, references: 0, ranges: new Map() };
+    highlights.set(name, entry);
+    if (name === ASSISTANT_CITATION_COMMENT_HIGHLIGHT) {
+      document.documentElement.setAttribute(COMMENT_HIGHLIGHT_ATTRIBUTE, "");
+    }
+  }
+  entry.references += 1;
+  return {
+    ...entry,
+    release: () => {
+      entry.references -= 1;
+      if (entry.references > 0) return;
+      if (registry.get(name) === entry.highlight) registry.delete(name);
+      highlights.delete(name);
+      if (name === ASSISTANT_CITATION_COMMENT_HIGHLIGHT) {
+        document.documentElement.removeAttribute(COMMENT_HIGHLIGHT_ATTRIBUTE);
+      }
+    },
+  };
+}
+
+function sameBoundaries(first: Range, second: Range): boolean {
+  return (
+    first.startContainer === second.startContainer &&
+    first.startOffset === second.startOffset &&
+    first.endContainer === second.endContainer &&
+    first.endOffset === second.endOffset
+  );
+}
+
+export function retainAssistantCitationRange(
+  document: Document,
+  name:
+    | typeof ASSISTANT_CITATION_HIGHLIGHT
+    | typeof ASSISTANT_CITATION_COMMENT_HIGHLIGHT
+    | typeof ASSISTANT_CITATION_HOT_HIGHLIGHT,
+  range: Range,
+): () => void {
+  const entry = acquireHighlight(
+    document,
+    name,
+    name === ASSISTANT_CITATION_HOT_HIGHLIGHT ? HOT_PRIORITY : 0,
+  );
+  if (!entry) return () => {};
+  const paint =
+    [...entry.ranges.keys()].find((candidate) => sameBoundaries(candidate, range)) ?? range;
+  const count = entry.ranges.get(paint) ?? 0;
+  if (count === 0) entry.highlight.add(paint);
+  entry.ranges.set(paint, count + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = entry.ranges.get(paint)!;
+    if (count === 1) {
+      entry.ranges.delete(paint);
+      entry.highlight.delete(paint);
+    } else {
+      entry.ranges.set(paint, count - 1);
+    }
+    entry.release();
+  };
+}
 
 interface HighlightLike<TRange> {
   add(range: TRange): void;
@@ -98,6 +184,7 @@ export function createAssistantCitationHighlights<TSource, TRange>(
     stopObserving?.();
     stopObserving = null;
     if (draft !== null) host.removeHighlight(ASSISTANT_CITATION_DRAFT_HIGHLIGHT);
+    if (hotRange !== null) hot?.delete(hotRange);
     if (hot !== null) host.removeHighlight(ASSISTANT_CITATION_HOT_HIGHLIGHT);
     draft = null;
     hot = null;
@@ -160,39 +247,68 @@ function findSource(citation: AssistantCitation): HTMLElement | null {
   return null;
 }
 
-function observeDocument(onMutations: (targets: ReadonlyArray<unknown>) => void): () => void {
-  let targets = new Set<Node>();
-  let frame: number | null = null;
-  const flush = () => {
-    frame = null;
-    const batch = [...targets];
-    targets = new Set();
-    onMutations(batch);
-  };
-  const observer = new MutationObserver((records) => {
-    for (const record of records) targets.add(record.target);
-    frame ??= requestAnimationFrame(flush);
-  });
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+type MutationListener = (targets: ReadonlyArray<Node>) => void;
+
+const documentObservers = new WeakMap<
+  Document,
+  { listeners: Set<MutationListener>; stop: () => void }
+>();
+
+function observeDocument(document: Document, onMutations: MutationListener): () => void {
+  const view = document.defaultView;
+  if (!view) return () => {};
+  let observation = documentObservers.get(document);
+  if (!observation) {
+    const listeners = new Set<MutationListener>();
+    const targets = new Set<Node>();
+    let frame: number | null = null;
+    const observer = new MutationObserver((records) => {
+      for (const { target } of records) targets.add(target);
+      frame ??= view.requestAnimationFrame(() => {
+        frame = null;
+        const batch = [...targets];
+        targets.clear();
+        for (const listener of listeners) listener(batch);
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observation = {
+      listeners,
+      stop: () => {
+        observer.disconnect();
+        if (frame !== null) view.cancelAnimationFrame(frame);
+        documentObservers.delete(document);
+      },
+    };
+    documentObservers.set(document, observation);
+  }
+  observation.listeners.add(onMutations);
   return () => {
-    observer.disconnect();
-    if (frame !== null) cancelAnimationFrame(frame);
-    frame = null;
+    if (!observation.listeners.delete(onMutations)) return;
+    if (observation.listeners.size === 0) observation.stop();
   };
 }
+
+export function observeAssistantCitationSourceMutations(source: HTMLElement, update: () => void) {
+  return observeDocument(source.ownerDocument, (targets) => {
+    if (targets.some((target) => source.contains(target))) update();
+  });
+}
+
+const browserHighlights = new Map<string, () => void>();
 
 /** The app's instance over `document` and `CSS.highlights`, with frame-coalesced mutations. */
 export const assistantCitationHighlights = createAssistantCitationHighlights<HTMLElement, Range>({
   createHighlight: (name, priority) => {
-    if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
-      return null;
-    }
-    const highlight = new Highlight();
-    highlight.priority = priority;
-    CSS.highlights.set(name, highlight);
-    return highlight;
+    const entry = acquireHighlight(document, name, priority);
+    if (!entry) return null;
+    browserHighlights.set(name, entry.release);
+    return entry.highlight;
   },
-  removeHighlight: (name) => CSS.highlights.delete(name),
+  removeHighlight: (name) => {
+    browserHighlights.get(name)?.();
+    browserHighlights.delete(name);
+  },
   findSource,
   resolveRange: resolveAssistantCitationRange,
   isAnchored: (source, range) =>
@@ -201,5 +317,5 @@ export const assistantCitationHighlights = createAssistantCitationHighlights<HTM
     source.contains(range.startContainer) &&
     source.contains(range.endContainer),
   contains: (source, node) => node instanceof Node && source.contains(node),
-  observe: observeDocument,
+  observe: (onMutations) => observeDocument(document, onMutations),
 });

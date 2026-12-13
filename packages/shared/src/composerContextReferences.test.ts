@@ -207,22 +207,26 @@ describe("provider projection", () => {
       prefix: "",
       suffix: "",
     });
-    for (const text of [
-      `See ${citation} ok`,
-      `See ${citation} ok [Preview annotation: Checkout](t3-context://v1/preview-annotation/ctx_p)`,
-    ]) {
-      const projected = projectComposerContextForProvider({ text, records: [] });
-      expect(projected).not.toContain("t3-citation:");
-      expect(projected).toContain("See [assistant-quote-1]");
-      expect(projected).toContain('"text": "Use a mutex here"');
-      expect(projected).toContain('"comment": "Why not a channel?"');
-    }
+    expect(
+      projectComposerContextForProvider({ text: `${citation}\n\nExplain.`, records: [] }),
+    ).toBe(
+      "> Use a mutex here\n> — your reply (thread thread, message message)\n\nWhy not a channel?\n\nExplain.",
+    );
+    expect(
+      projectComposerContextForProvider({
+        text: `See ${citation} ok [Preview annotation: Checkout](t3-context://v1/preview-annotation/ctx_p)`,
+        records: [],
+      }),
+    ).toBe(
+      'See\n\n> Use a mutex here\n> — your reply (thread thread, message message)\n\nWhy not a channel?\n\nok [Preview annotation: Preview annotation: Checkout; ref=ctx_p]\n\n<t3_context version="1">\n<context kind="preview-annotation" id="ctx_p" unavailable="true"/>\n</t3_context>',
+    );
     const captured = projectComposerContextForProvider({
       text: "[Terminal 1 lines 3-4](t3-context://v1/terminal/ctx_t)",
       records: [{ ...terminal, lineStart: 1, lineEnd: 1, text: citation }],
     });
-    expect(captured).toContain(citation);
-    expect(captured).not.toContain("assistant_citations");
+    expect(captured).toBe(
+      `[Terminal: Terminal 1 lines 3-4; ref=ctx_t]\n\n<t3_context version="1">\n<context kind="terminal" id="ctx_t">\nterminal: Terminal 1\n1 | ${citation}\n</context>\n</t3_context>`,
+    );
   });
 
   it("escapes envelope markup in reference labels", () => {

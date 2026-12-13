@@ -184,7 +184,6 @@ import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
   type TerminalContextDraft,
@@ -200,7 +199,6 @@ import {
   shouldUseCompactComposerFooter,
 } from "../composerFooterLayout";
 import {
-  type ComposerCitationCommentRequest,
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
@@ -261,7 +259,11 @@ import {
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
-import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { CommentTray } from "./comments/CommentTray";
+import type { HeldComment } from "./comments/heldComments.logic";
+import { useHeldCommentsStore } from "./comments/heldCommentsStore";
+import { AnswersPill, useComposerAnswers } from "./confirmBlock/AnswersPill";
+import { useHeldAnswersStore } from "./confirmBlock/heldAnswersStore";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { ComposerPluginDecisionPanel } from "./ComposerPluginDecisionPanel";
 import {
@@ -303,7 +305,7 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
+import { isVideoAttachment, type ChatMessage, type SessionPhase, type Thread } from "../../types";
 import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
@@ -399,6 +401,7 @@ export interface ChatComposerHandle {
   ) => { readonly maxBytes: number } | { readonly error: string } | null;
   addDroppedFolders: (folders: File[]) => void;
   hasPendingAttachments: () => boolean;
+  hasHeldItems: () => boolean;
   insertTextAtEnd: (
     text: string,
     options?: { ensureLeadingBoundary?: boolean; clipboardPaste?: PastedComposerClipboard },
@@ -407,11 +410,7 @@ export interface ChatComposerHandle {
     clipboardData: DataTransfer,
     options: { bypassAutoAttachment: boolean },
   ) => boolean;
-  citeAssistantText: (
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-    options?: { comment?: boolean },
-  ) => boolean;
+  citeAssistantText: (citation: AssistantCitation) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -458,6 +457,8 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  onEditComment: (comment: HeldComment) => void;
+  revealAssistantMessage: (messageId: string) => Promise<HTMLElement | null>;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -467,6 +468,7 @@ export interface ChatComposerProps {
   maxFileAttachmentBytes: number | null;
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
+  optimisticUserMessages: ReadonlyArray<ChatMessage>;
   draftId: DraftId | null;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   supportsMultipleModels: boolean;
@@ -1569,9 +1571,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         isComplete: Boolean(activePendingResolvedAnswers),
       }
     : null;
-  const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
+  const threadKey = scopedThreadKey(routeThreadRef);
+  const heldComments = useHeldCommentsStore((state) => state.byThread[threadKey]);
+  const includesHeldItems =
+    !activePendingProgress &&
+    !isComposerApprovalState &&
+    !isEditingQueuedMessage &&
+    runSteering === null &&
+    (routeKind === "server" || multipleModelSelections === null);
+  const composerAnswers = useComposerAnswers(
+    routeThreadRef,
+    includesHeldItems && canOperateThread && routeKind === "server",
+    props.optimisticUserMessages,
+  );
+  const answers = includesHeldItems && composerAnswers?.answersBlock ? composerAnswers : null;
+  const hasHeldItems = answers !== null || (includesHeldItems && Boolean(heldComments?.length));
+  const answersPlaceholder = answers ? gt`Add a message to send with your answers` : null;
+  const hasMessageToSend =
+    composerSendState.hasSendableContent || messageHasPreparingImages || hasHeldItems;
   const showResumeAction =
     canResume &&
+    !hasHeldItems &&
     !composerDraftHasUserContent(composerDraft) &&
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
@@ -1590,7 +1610,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? gt`Resume thread`
       : props.resumeCompactionTokens !== null && !props.keepFullHistory
         ? gt`Open composer to compact and send`
-        : gt`Send message`;
+        : answers
+          ? gt`Send answers and message`
+          : gt`Send message`;
   const showMobilePendingAnswerActions =
     isMobileViewport && !isComposerCollapsedMobile && pendingPrimaryAction !== null;
 
@@ -1785,6 +1807,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerPreviewAnnotations,
       composerReviewComments,
       composerTerminalContexts,
+      heldComments,
+      answers?.answersBlock,
       promptValue,
       selectedModel,
       selectedPromptEffort,
@@ -2176,11 +2200,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       expectedText?: string;
       expandedCursorAfterReplace?: number;
       focusEditorAfterReplace?: boolean;
-      citationComment?: {
-        start: number;
-        sourceAnchor: AssistantCitationSourceAnchor;
-        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
-      };
     },
   ): boolean => {
     if (
@@ -2209,15 +2228,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       nextCursor,
       isLiteralPendingAnswer,
     );
-    if (options?.citationComment) {
-      composerEditorRef.current?.requestCitationComment({
-        previousValue: currentText,
-        value: next.text,
-        citationStart: options.citationComment.start,
-        sourceAnchor: options.citationComment.sourceAnchor,
-        insertedSpaces: options.citationComment.insertedSpaces,
-      });
-    }
     promptRef.current = next.text;
     pendingPromptCursorRef.current = {
       targetKey: attachmentTargetKeyRef.current,
@@ -2764,6 +2774,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             (options.ctrlEnter === true && !isMacPlatform(navigator.platform))))) &&
       !activePendingProgress &&
       !isEditingQueuedMessage &&
+      !hasHeldItems &&
       promptRef.current.trim().length === 0 &&
       !composerDraftHasUserContent(getComposerDraft(composerDraftTarget)) &&
       countPreparingComposerImages(attachmentTargetKey) === 0 &&
@@ -2857,18 +2868,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
-  const submitCitationAndSend = () => {
-    return submitComposer(
-      undefined,
-      resolveComposerDispatchMode({
-        running: phase === "running" || phase === "connecting",
-        alternateModifier: false,
-        activeTurnDefault: followUpBehavior,
-        canSteer,
-      }),
-    );
-  };
-  const submitCitationAndSendStable = useStableCallback(submitCitationAndSend);
+  const sendFromQuestions = useStableCallback(
+    () => includesHeldItems && !isSendBusy && hasMessageToSend && submitComposer(),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the transcript routes Enter to the mounted composer for its thread
+  useLayoutEffect(
+    () => useHeldAnswersStore.getState().registerSend(threadKey, sendFromQuestions),
+    [threadKey, sendFromQuestions],
+  );
   // A question or another thread took the editor while a citation comment was
   // unsaved. Keep the comment in the prompt that comes back afterward.
   const saveCitationDraftToPrompt = (
@@ -2940,6 +2947,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
+    !answers &&
     runSteering === null &&
     phase !== "running" &&
     !isSendBusy &&
@@ -3358,18 +3366,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     position: "cursor" | "end",
     options?: {
       ensureLeadingBoundary?: boolean;
-      citationCommentAnchor?: AssistantCitationSourceAnchor;
       clipboardPaste?: PastedComposerClipboard;
       focus?: boolean;
     },
   ): boolean => {
-    if (
-      text.length === 0 ||
-      !canInsertComposerText ||
-      (options?.citationCommentAnchor && !composerEditorRef.current)
-    ) {
-      return false;
-    }
+    if (text.length === 0 || !canInsertComposerText) return false;
     if (options?.clipboardPaste) {
       text = importPastedComposerText(options.clipboardPaste, importContextFragment);
     }
@@ -3384,18 +3385,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       cursor,
       rangeEnd,
       needsLeadingSpace ? ` ${text}` : text,
-      options?.citationCommentAnchor
-        ? {
-            citationComment: {
-              start: cursor + (needsLeadingSpace ? 1 : 0),
-              sourceAnchor: options.citationCommentAnchor,
-              insertedSpaces: { before: needsLeadingSpace, after: rangeEnd === cursor },
-            },
-            focusEditorAfterReplace: false,
-          }
-        : options?.focus === false
-          ? { focusEditorAfterReplace: false }
-          : undefined,
+      options?.focus === false ? { focusEditorAfterReplace: false } : undefined,
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -4099,6 +4089,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           : { maxBytes: fileStagingLimit };
       },
       addDroppedFolders: addComposerFoldersStable,
+      hasHeldItems: () => hasHeldItems,
       hasPendingAttachments: () =>
         countPreparingComposerImages(attachmentTargetKey) > 0 ||
         pendingDraftWork.has(attachmentTargetKey),
@@ -4127,15 +4118,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return insertComposerTextAtEndStable(paste.text);
       },
-      citeAssistantText: (citation, sourceAnchor, options) =>
-        insertComposerTextStable(
-          formatAssistantCitationForComposer(citation, citation.comment),
-          "cursor",
-          {
-            ensureLeadingBoundary: true,
-            ...(options?.comment ? { citationCommentAnchor: sourceAnchor } : {}),
-          },
-        ),
+      citeAssistantText: (citation) =>
+        insertComposerTextStable(formatAssistantCitationForComposer(citation), "cursor", {
+          ensureLeadingBoundary: true,
+        }),
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
@@ -4328,6 +4314,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   composerPreviewAnnotations,
                   composerReviewComments,
                   composerTerminalContexts,
+                  heldComments,
+                  answers?.answersBlock,
                   promptRef.current,
                   selectedModel,
                   selectedPromptEffort,
@@ -4355,6 +4343,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activePendingProgress,
       pendingApprovals,
       heldRequestIds,
+      hasHeldItems,
+      heldComments,
+      answers?.answersBlock,
       composerTerminalContexts,
       insertComposerDraftTerminalContext,
       setComposerDraftReplyTo,
@@ -4470,6 +4461,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
+  const answersPill =
+    includesHeldItems && composerAnswers && !dictationTakesFooter ? (
+      <AnswersPill
+        key={`${threadKey}:${composerAnswers.messageId}`}
+        threadKey={threadKey}
+        draft={composerAnswers}
+        comments={heldComments ?? []}
+        typed={prompt}
+        revealAssistantMessage={props.revealAssistantMessage}
+      />
+    ) : null;
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -4605,6 +4607,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               composerProviderState.composerSurfaceClassName,
             )}
           >
+            {includesHeldItems && heldComments?.length ? (
+              <CommentTray
+                key={threadKey}
+                threadKey={threadKey}
+                comments={heldComments}
+                collapsed={isComposerCollapsedMobile}
+                onExpand={expandMobileComposerStable}
+                onEdit={props.onEditComment}
+              />
+            ) : null}
             {showCollapsedMobilePromptRow ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <button
@@ -4632,9 +4644,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    gt`Ask anything...`
+                    (answersPlaceholder ?? gt`Ask anything...`)
                   )}
                 </button>
+                {answersPill}
                 {collapsedComposerImagePreviews}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -4823,7 +4836,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPageScrollKeyDown={onPageScrollKeyDown}
                     onPageScrollKeyUp={onPageScrollKeyUp}
                     onPageScrollRelease={onPageScrollRelease}
-                    onCitationSubmitAndSend={submitCitationAndSendStable}
+                    onCitationSubmitAndSend={submitComposerStable}
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     onPaste={onComposerPasteStable}
                     placeholder={
@@ -4843,7 +4856,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? gt`Choose a project above to start a thread`
                               : showProviderUnavailable
                                 ? gt`Enable a provider in Settings to send a message`
-                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                                : (answersPlaceholder ??
+                                  offeredPromptSuggestion ??
+                                  m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -4941,6 +4956,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {composerAttachButton && !dictationTakesFooter ? (
                   <div className="me-2">{composerAttachButton}</div>
                 ) : null}
+                {!isComposerCollapsedMobile && answersPill}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
@@ -4960,7 +4976,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
-                  <ComposerFooterPrimaryActions
+                  <ComposerPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     compact={isComposerPrimaryActionsCompact}
@@ -4979,6 +4995,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={hasMessageToSend || voiceInputActive}
+                    hasHeldAnswers={answers !== null}
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
@@ -5029,7 +5046,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       onCancelDownload={() => void speechInput.setup.cancelDownload()}
                       onStartRecording={() => void speechInput.setup.startRecording()}
                     />
-                  </ComposerFooterPrimaryActions>
+                  </ComposerPrimaryActions>
                 </div>
               </div>
             )}

@@ -27,7 +27,10 @@ export function ThreadTimeline({
   syncing,
   detailLoading,
   ...timelineProps
-}: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
+}: Omit<
+  ComponentProps<typeof MessagesTimeline>,
+  "timelineEntries" | "commentsLoading" | "optimisticCommentMessages"
+> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems">;
@@ -68,6 +71,8 @@ export function ThreadTimeline({
       {...timelineProps}
       syncing={syncing}
       timelineEntries={displayedEntries}
+      commentsLoading={detailLoading}
+      optimisticCommentMessages={entriesInput.optimisticMessages}
       pluginCards={draftEntries === null ? pluginCards : undefined}
     />
   );
