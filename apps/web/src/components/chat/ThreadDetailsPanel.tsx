@@ -42,8 +42,6 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
-import { usePairForThread } from "./pair/pairState";
-import { pairIsRunning } from "./pair/pairView.logic";
 import { InitiativeDetailsSection } from "../../pluginCards/live/InitiativeDetailsSection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject, useServerConfigs } from "../../state/entities";
@@ -107,11 +105,7 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
-  const pairForThread = usePairForThread(props.environmentId, props.threadId);
-  const pairRunning = pairForThread !== null && pairIsRunning(pairForThread.pair);
-  const visible = useClientSettings((settings) =>
-    resolveThreadDetailsVisibility(settings, { pairRunning }),
-  );
+  const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const t3File = useT3ProjectFileState(
@@ -391,7 +385,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 align="start"
                 side="bottom"
               >
-                <ThreadDetailsItemsMenuItems pairRunning={pairRunning} />
+                <ThreadDetailsItemsMenuItems />
               </MenuPopup>
             </Menu>
           </>

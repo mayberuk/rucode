@@ -16,14 +16,8 @@ import {
 } from "./threadDetailsItems";
 
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
-export function ThreadDetailsItemsMenuItems({
-  pairRunning = false,
-}: {
-  readonly pairRunning?: boolean;
-}) {
-  const visibility = useClientSettings((settings) =>
-    resolveThreadDetailsVisibility(settings, { pairRunning }),
-  );
+export function ThreadDetailsItemsMenuItems() {
+  const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const m = useMessages();
   return (
@@ -38,9 +32,7 @@ export function ThreadDetailsItemsMenuItems({
             checked={visibility[item.id]}
             onCheckedChange={(checked) =>
               updateClientSettings({
-                threadDetailsItems: setThreadDetailsItem(getClientSettings(), item, checked, {
-                  pairRunning,
-                }),
+                threadDetailsItems: setThreadDetailsItem(getClientSettings(), item, checked),
               })
             }
           >
@@ -51,8 +43,7 @@ export function ThreadDetailsItemsMenuItems({
       <MenuSeparator />
       <MenuItem
         disabled={
-          isDefaultThreadDetailsVisibility(visibility, { pairRunning }) &&
-          isDefaultThreadDetailsOrder(order)
+          isDefaultThreadDetailsVisibility(visibility) && isDefaultThreadDetailsOrder(order)
         }
         onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
       >
