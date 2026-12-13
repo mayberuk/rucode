@@ -24640,6 +24640,11 @@
       }
     }
   ],
+  "8f957fb88f902a07": ["Réponse à ", ["time"]],
+  "7ee7792bd13a3cbd": ["Envoyé à ", ["time"]],
+  "cc039c9798926610": "Cliquez pour modifier ou supprimer",
+  "4750324f136243c4": "En attente de livraison",
+  "ebd38d5cf336a2b3": ["Aller au commentaire ", ["number"]],
   "05f2b33b4e320748": "Ce que reçoit l’agent",
   "eac33c886791b137": ["Réponses, ", ["count"], " sur ", ["total"]],
   "fc844b58ce08f2f7": "Questions de l’agent",

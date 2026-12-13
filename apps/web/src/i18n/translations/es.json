@@ -24518,6 +24518,11 @@
       }
     }
   ],
+  "8f957fb88f902a07": ["Respondido a las ", ["time"]],
+  "7ee7792bd13a3cbd": ["Enviado a las ", ["time"]],
+  "cc039c9798926610": "Haz clic para editar o eliminar",
+  "4750324f136243c4": "Pendiente de entrega",
+  "ebd38d5cf336a2b3": ["Ir al comentario ", ["number"]],
   "05f2b33b4e320748": "Lo que recibe el agente",
   "eac33c886791b137": ["Respuestas, ", ["count"], " de ", ["total"]],
   "fc844b58ce08f2f7": "Preguntas del agente",

@@ -24215,6 +24215,11 @@
       }
     }
   ],
+  "8f957fb88f902a07": ["Answered ", ["time"]],
+  "7ee7792bd13a3cbd": ["Sent ", ["time"]],
+  "cc039c9798926610": "Click to edit or remove",
+  "4750324f136243c4": "Awaiting delivery",
+  "ebd38d5cf336a2b3": ["Go to comment ", ["number"]],
   "05f2b33b4e320748": "What the agent receives",
   "eac33c886791b137": ["Answers, ", ["count"], " of ", ["total"]],
   "fc844b58ce08f2f7": "Questions from the agent",

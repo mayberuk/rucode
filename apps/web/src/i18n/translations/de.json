@@ -24605,6 +24605,11 @@
       }
     }
   ],
+  "8f957fb88f902a07": ["Beantwortet um ", ["time"]],
+  "7ee7792bd13a3cbd": ["Gesendet um ", ["time"]],
+  "cc039c9798926610": "Zum Bearbeiten oder Entfernen klicken",
+  "4750324f136243c4": "Zustellung ausstehend",
+  "ebd38d5cf336a2b3": ["Zu Kommentar ", ["number"], " springen"],
   "05f2b33b4e320748": "Was der Agent erhält",
   "eac33c886791b137": ["Antworten, ", ["count"], " von ", ["total"]],
   "fc844b58ce08f2f7": "Fragen des Agenten",

@@ -38,6 +38,7 @@ import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { ThreadTimeline } from "./ThreadTimeline";
 import { CommentBox } from "./comments/CommentBox";
 import { useHeldCommentsStore } from "./comments/heldCommentsStore";
 import { ScrollToEndButton } from "./TimelineOverlays";
@@ -56,6 +57,7 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -1175,6 +1177,298 @@ describe("MessagesTimeline citations", () => {
     useHeldCommentsStore.getState().clear(routeThreadKey);
     onTestFinished(() => useHeldCommentsStore.getState().clear(routeThreadKey));
   }
+
+  describe("transcript comment markers", () => {
+    const thread = { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-quote") };
+    const source = (text = "Alpha and Beta") =>
+      v2Item("assistant_message", {
+        id: "item-reply",
+        messageId: "reply",
+        runId: "run-source",
+        text,
+        streaming: false,
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+    const alpha = { ...quote("Alpha"), comment: "Check Alpha" };
+    const beta = { ...quote("Beta"), start: 10, end: 14, comment: "Check Beta" };
+    const links = `${serializeAssistantCitation(beta)}\n${serializeAssistantCitation(alpha)}`;
+    const carrier = (text: string, status = "completed", id = "carrier") =>
+      v2Item("user_message", {
+        id: `item-${id}`,
+        messageId: id,
+        runId: `run-${id}`,
+        text,
+        status,
+        inputIntent: "queued_turn",
+        updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      });
+    const reply = (streaming: boolean) =>
+      v2Item("assistant_message", {
+        id: "item-next",
+        messageId: "next",
+        runId: "run-next",
+        text: "Follow-up",
+        streaming,
+        status: streaming ? "running" : "completed",
+        updatedAt: DateTime.makeUnsafe("2026-03-17T19:14:28.000Z"),
+      });
+
+    function markerTimeline(items: ReadonlyArray<ReturnType<typeof v2Item>>) {
+      resetHeldComments();
+      const atom = Atom.make<ReadonlyArray<ReturnType<typeof v2Item>>>(items);
+      const read = vi
+        .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+        .mockImplementation((ref) => {
+          expect(ref).toEqual(thread);
+          return atom;
+        });
+      const registry = AtomRegistry.make();
+      const props = baseProps();
+      function Timeline({
+        loading,
+        optimisticMessages,
+      }: {
+        loading: boolean;
+        optimisticMessages: NonNullable<TimelineProps["optimisticCommentMessages"]>;
+      }) {
+        const [edit, setEdit] = useState<CommentSelection>();
+        return (
+          <>
+            <ThreadTimeline
+              {...props}
+              routeThreadKey={routeThreadKey}
+              threadDetailRef={thread}
+              entriesInput={{ optimisticMessages }}
+              draftEntries={null}
+              activeThreadKey={routeThreadKey}
+              syncing={loading}
+              detailLoading={loading}
+              canOperateThread
+              onCommentAssistantText={(selection) => {
+                setEdit(selection);
+                return true;
+              }}
+            />
+            {edit ? (
+              <CommentBox
+                threadKey={routeThreadKey}
+                citation={edit.citation}
+                sourceAnchor={edit.sourceAnchor}
+                heldId={edit.heldId}
+                onClose={() => setEdit(undefined)}
+              />
+            ) : null}
+          </>
+        );
+      }
+      return {
+        element: (
+          loading = false,
+          optimisticMessages: NonNullable<TimelineProps["optimisticCommentMessages"]> = [],
+        ) => (
+          <RegistryContext value={registry}>
+            <Timeline loading={loading} optimisticMessages={optimisticMessages} />
+          </RegistryContext>
+        ),
+        setItems: (next: ReadonlyArray<ReturnType<typeof v2Item>>) =>
+          act(() => registry.set(atom, next)),
+        [Symbol.dispose]: () => {
+          read.mockRestore();
+          registry.dispose();
+        },
+      };
+    }
+
+    function markers() {
+      return [
+        ...document.querySelectorAll<HTMLButtonElement>("[data-transcript-comment-marker]"),
+      ].map((pip) => [
+        pip.textContent,
+        pip.dataset.transcriptCommentMarker,
+        pip.getAttribute("aria-label"),
+      ]);
+    }
+
+    it("uses tray order and opens the selected held comment for editing", async () => {
+      using timeline = markerTimeline([source()]);
+      const store = useHeldCommentsStore.getState();
+      const id = store.add(routeThreadKey, alpha);
+      store.add(routeThreadKey, beta);
+      store.move(routeThreadKey, id, 1);
+      await using _screen = await renderElement(timeline.element());
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "held", "Edit comment 1"],
+          ["2", "held", "Edit comment 2"],
+        ]),
+      );
+      await userEvent.click(page.getByRole("button", { name: "Edit comment 2" }));
+      await expect
+        .element(page.getByRole("dialog", { name: "Edit comment" }).getByRole("textbox"))
+        .toHaveValue("Check Alpha");
+    });
+
+    it("restarts numbering in each sent message and only answers after a finished reply", async () => {
+      using timeline = markerTimeline([
+        source(),
+        carrier(links),
+        carrier(serializeAssistantCitation(alpha), "completed", "other"),
+        reply(true),
+      ]);
+      await using _screen = await renderElement(timeline.element());
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "sent", "Go to comment 1"],
+          ["2", "sent", "Go to comment 2"],
+          ["1", "sent", "Go to comment 1"],
+        ]),
+      );
+      await userEvent.click(page.getByRole("button", { name: "Go to comment 2" }));
+      await vi.waitFor(() =>
+        expect(document.activeElement?.getAttribute("data-assistant-citation-source")).toBe(
+          "reply",
+        ),
+      );
+      await timeline.setItems([
+        source(),
+        carrier(links),
+        carrier(serializeAssistantCitation(alpha), "completed", "other"),
+        reply(false),
+      ]);
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "answered", "Go to comment 1"],
+          ["2", "answered", "Go to comment 2"],
+          ["1", "answered", "Go to comment 1"],
+        ]),
+      );
+    });
+
+    it("keeps queued comments held until their message enters the transcript", async () => {
+      using timeline = markerTimeline([source(), carrier(links, "pending"), reply(false)]);
+      await using _screen = await renderElement(timeline.element());
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "held", "Go to comment 1"],
+          ["2", "held", "Go to comment 2"],
+        ]),
+      );
+      await timeline.setItems([source(), reply(false), carrier(links)]);
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "sent", "Go to comment 1"],
+          ["2", "sent", "Go to comment 2"],
+        ]),
+      );
+    });
+
+    it("reuses the editable pip while an optimistic send is pending and preserves it if delivery fails", async () => {
+      using timeline = markerTimeline([source()]);
+      const id = useHeldCommentsStore.getState().add(routeThreadKey, beta);
+      const pending = {
+        id: MessageId.make("pending-carrier"),
+        role: "user" as const,
+        runId: null,
+        text: links,
+        streaming: false,
+        createdAt: CREATED_AT,
+        updatedAt: CREATED_AT,
+      };
+      await using screen = await renderElement(timeline.element(false, [pending]));
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "held", "Edit comment 1"],
+          ["2", "held", "Go to comment 2"],
+        ]),
+      );
+      await screen.rerender(timeline.element());
+      await vi.waitFor(() => expect(markers()).toEqual([["1", "held", "Edit comment 1"]]));
+      expect(useHeldCommentsStore.getState().byThread[routeThreadKey]).toEqual([
+        { id, citation: beta },
+      ]);
+    });
+
+    it("withholds markers during loading and drops a lost passage without removing the tray item", async () => {
+      using timeline = markerTimeline([source(), carrier(serializeAssistantCitation(beta))]);
+      const id = useHeldCommentsStore.getState().add(routeThreadKey, alpha);
+      await using screen = await renderElement(timeline.element(true));
+      await expect.element(page.getByText("Alpha and Beta", { exact: true })).toBeVisible();
+      expect(markers()).toEqual([]);
+      await screen.rerender(timeline.element());
+      await vi.waitFor(() =>
+        expect(markers()).toEqual([
+          ["1", "held", "Edit comment 1"],
+          ["1", "sent", "Go to comment 1"],
+        ]),
+      );
+      const passage = document.querySelector('[data-assistant-citation-source="reply"] p')!;
+      await act(() => {
+        passage.textContent = "Beta";
+      });
+      await vi.waitFor(() => expect(markers()).toEqual([["1", "sent", "Go to comment 1"]]));
+      expect(useHeldCommentsStore.getState().byThread[routeThreadKey]).toEqual([
+        { id, citation: alpha },
+      ]);
+    });
+
+    it("has neither markers nor comment highlights for a plain conversation", async () => {
+      using timeline = markerTimeline([
+        source(),
+        carrier(
+          `Plain message\n[Assistant quote](t3-citation://v1/malformed)\n${serializeAssistantCitation(quote("Alpha"))}`,
+        ),
+        reply(false),
+      ]);
+      await using _screen = await renderElement(timeline.element());
+      await expect.element(page.getByText("Alpha and Beta", { exact: true })).toBeVisible();
+      expect(markers()).toEqual([]);
+      expect(
+        [...CSS.highlights.keys()].filter((name) => name.startsWith("t3-assistant-citation")),
+      ).toEqual([]);
+    });
+
+    it("shows the comment and state on focus and on passage hover", async () => {
+      using timeline = markerTimeline([
+        source("Alpha"),
+        carrier(serializeAssistantCitation(alpha)),
+      ]);
+      await using _screen = await renderElement(timeline.element());
+      const pip = page.getByRole("button", { name: "Go to comment 1" });
+      await expect.element(pip).toBeVisible();
+      await act(() => (pip.element() as HTMLButtonElement).focus());
+      const tooltip = page.getByRole("tooltip");
+      await vi.waitFor(() =>
+        expect(tooltip.query()?.textContent).toMatch(/^Check AlphaSent \d{1,2}:12/),
+      );
+      await act(() => (pip.element() as HTMLButtonElement).blur());
+      await expect.element(tooltip).not.toBeInTheDocument();
+      const passage = document.querySelector('[data-assistant-citation-source="reply"] p')!;
+      const range = document.createRange();
+      range.selectNodeContents(passage);
+      const rect = range.getBoundingClientRect();
+      await act(() =>
+        passage.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerType: "mouse",
+            clientX: rect.left + rect.width / 2,
+            clientY: rect.top + rect.height / 2,
+          }),
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(tooltip.query()?.textContent).toMatch(/^Check AlphaSent \d{1,2}:12/),
+      );
+      await timeline.setItems([
+        source("Alpha"),
+        carrier(serializeAssistantCitation(alpha)),
+        reply(false),
+      ]);
+      await vi.waitFor(() =>
+        expect(tooltip.query()?.textContent).toMatch(/^Check AlphaAnswered \d{1,2}:14/),
+      );
+    });
+  });
 
   it("offers Comment with a C hint and no Cite for text sent with send_to_user", async () => {
     const text = "The draft the next question refers to";
