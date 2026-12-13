@@ -178,6 +178,15 @@ function commentConversation(name: string) {
   return { ...fixture, citation };
 }
 
+function sentCommentText({ citation }: ReturnType<typeof commentConversation>) {
+  return [
+    serializeAssistantCitation(citation(FIRST_QUOTE, FIRST_COMMENT)),
+    serializeAssistantCitation(citation(SECOND_QUOTE, SECOND_COMMENT)),
+    "",
+    "Write up the coordinator proposal with those details.",
+  ].join("\n");
+}
+
 it("captures the comment selection and composer tray", async () => {
   await using _view = await mountThread(commentConversation("signoff-comment-draft").thread);
   const passage = page.getByText(FIRST_QUOTE, { exact: true });
@@ -191,21 +200,14 @@ it("captures the comment selection and composer tray", async () => {
     FIRST_COMMENT,
   );
   await userEvent.click(button("Add"));
-  await capture(
-    "comment-composer-tray",
-    page.getByRole("list", { name: "Comments to send" }).getByText(FIRST_COMMENT),
-  );
+  const tray = page.getByRole("list", { name: "Comments to send" });
+  await expect.element(tray.getByText(`“${FIRST_QUOTE}”`, { exact: true })).toBeVisible();
+  await capture("comment-composer-tray", tray.getByText(FIRST_COMMENT));
 });
 
 it("captures the sent comment pairs, disclosure, and transcript markers", async () => {
   const fixture = commentConversation("signoff-comment-sent");
-  const sentText = [
-    serializeAssistantCitation(fixture.citation(FIRST_QUOTE, FIRST_COMMENT)),
-    serializeAssistantCitation(fixture.citation(SECOND_QUOTE, SECOND_COMMENT)),
-    "",
-    "Write up the coordinator proposal with those details.",
-  ].join("\n");
-  await using _view = await mountThread(withSentMessage(fixture, sentText));
+  await using _view = await mountThread(withSentMessage(fixture, sentCommentText(fixture)));
   await expect.element(page.getByText("2 comments", { exact: true })).toBeVisible();
   await capture("comment-sent-pairs", disclosure());
 
@@ -219,6 +221,30 @@ it("captures the sent comment pairs, disclosure, and transcript markers", async 
   await expect.element(button("Edit transcript comment 1")).toBeVisible();
   await userEvent.hover(button("Go to comment 1"));
   await capture("comment-transcript-markers", page.getByRole("tooltip").getByText(FIRST_COMMENT));
+});
+
+it("captures the answered transcript comment markers", async () => {
+  const fixture = commentConversation("signoff-comment-answered");
+  const history = threadWithHistory(fixture.thread.id, 2);
+  const [, , sent, reply] = history.items;
+  if (sent?.type !== "user_message" || reply?.type !== "assistant_message") {
+    throw new Error("Expected a sent comment message and an assistant reply");
+  }
+  await using _view = await mountThread({
+    ...history,
+    title: fixture.thread.title,
+    items: [
+      ...fixture.thread.items,
+      { ...sent, text: sentCommentText(fixture) },
+      { ...reply, text: "The proposal links both threads and covers slow test runs." },
+    ],
+  });
+
+  const firstMarker = button("Go to comment 1");
+  const secondMarker = button("Go to comment 2");
+  await expect.element(firstMarker).toHaveAttribute("data-transcript-comment-marker", "answered");
+  await expect.element(secondMarker).toHaveAttribute("data-transcript-comment-marker", "answered");
+  await capture("comment-transcript-answered", firstMarker);
 });
 
 const QUESTIONS = [
@@ -247,12 +273,18 @@ function questionConversation(name: string, questionText = QUESTIONS) {
 it("captures unanswered, partial, and fully held questions", async () => {
   const fixture = questionConversation("signoff-questions-draft");
   await using _view = await mountThread(fixture.thread);
+  await expect
+    .element(button("Answers, 0 of 3").getByText("0 of 3", { exact: true }))
+    .toBeVisible();
   await capture("questions-unanswered", questionBlock().getByRole("button", { name: /^Yes/ }));
 
   const key = `${ENVIRONMENT_ID}:${fixture.thread.id}`;
   const questions = parseConfirmSection(QUESTIONS)!.questions;
   const answers = useHeldAnswersStore.getState();
   answers.update(key, fixture.assistant.messageId, questions, () => PARTIAL_ANSWERS);
+  await expect
+    .element(questionBlock().getByText("Note: Keep ARM covered.", { exact: true }))
+    .toBeVisible();
   await capture("questions-partial", button("Answers, 2 of 3"));
 
   answers.update(key, fixture.assistant.messageId, questions, () => ALL_ANSWERS);
