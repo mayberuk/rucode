@@ -6,8 +6,8 @@ import {
   attemptLabel,
   checkTone,
   childDotClassName,
-  childDotTone,
   childElapsedMs,
+  childOverflowLabel,
   childRoleLabel,
   childStateLabel,
   childTurnsLabel,
@@ -25,6 +25,7 @@ import {
   settledReason,
   tierLabel,
   toneClassName,
+  visibleChildren,
 } from "./dispatchCards.logic";
 
 const phase = (id: string, wave: number) => ({
@@ -315,6 +316,32 @@ describe("childrenByPhase", () => {
   });
 });
 
+describe("visibleChildren", () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => child({ id: `c${index}` }));
+
+  it("shows every child up to the cap and hides none", () => {
+    const { shown, hidden } = visibleChildren(many(6));
+    expect(shown).toHaveLength(6);
+    expect(hidden).toBe(0);
+  });
+
+  it("keeps the newest children past the cap and counts the rest", () => {
+    const { shown, hidden } = visibleChildren(many(9));
+    expect(shown.map((item) => item.id)).toEqual(["c3", "c4", "c5", "c6", "c7", "c8"]);
+    expect(hidden).toBe(3);
+  });
+
+  it("is empty without a children list", () => {
+    expect(visibleChildren(undefined)).toEqual({ shown: [], hidden: 0 });
+  });
+
+  it("words the hidden count in the singular and plural", () => {
+    expect(childOverflowLabel(1)).toBe("1 earlier agent");
+    expect(childOverflowLabel(3)).toBe("3 earlier agents");
+  });
+});
+
 describe("childElapsedMs", () => {
   const start = Date.parse("2026-12-05T10:00:00.000Z");
 
@@ -363,15 +390,14 @@ describe("isLiveChild", () => {
 });
 
 describe("child dot", () => {
-  it.each<[PluginStepState, string, string]>([
-    ["running", "info", "bg-info"],
-    ["done", "muted", "bg-muted-foreground/40"],
-    ["pending", "muted", "bg-muted-foreground/40"],
-    ["failed", "error", "bg-destructive"],
-    ["stale", "warning", "bg-warning"],
-  ])("%s is the %s tone", (state, tone, className) => {
-    expect(childDotTone(state)).toBe(tone);
-    expect(childDotClassName(childDotTone(state))).toBe(className);
+  it.each<[PluginStepState, string]>([
+    ["running", "bg-info"],
+    ["done", "bg-muted-foreground/40"],
+    ["pending", "bg-muted-foreground/40"],
+    ["failed", "bg-destructive"],
+    ["stale", "bg-warning"],
+  ])("%s is drawn %s", (state, className) => {
+    expect(childDotClassName(state)).toBe(className);
   });
 
   it.each<[PluginStepState, string]>([

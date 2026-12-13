@@ -233,6 +233,27 @@ export function childrenByPhase(
   return byPhase;
 }
 
+/** A phase with retries and reviewers can list dozens of children; the card keeps the newest. */
+const CHILDREN_SHOWN_MAX = 6;
+
+export function visibleChildren(
+  children: ReadonlyArray<DispatchRunChild> | undefined,
+  max: number = CHILDREN_SHOWN_MAX,
+): { readonly shown: ReadonlyArray<DispatchRunChild>; readonly hidden: number } {
+  const all = children ?? NO_CHILDREN;
+  const shown = all.slice(-max);
+  return { shown, hidden: all.length - shown.length };
+}
+
+export function childOverflowLabel(hidden: number, resolve: MessageResolver = m): string {
+  return resolve(
+    msg`${plural(
+      { hidden },
+      { one: part`${{ hidden }} earlier agent`, other: part`${{ hidden }} earlier agents` },
+    )}`,
+  );
+}
+
 export function isLiveChild(state: PluginStepState): boolean {
   return state === "running" || state === "stale";
 }
@@ -251,31 +272,16 @@ export function childElapsedMs(
   return Number.isFinite(elapsed) ? elapsed : null;
 }
 
-export type ChildDotTone = "info" | "muted" | "error" | "warning";
-
-export function childDotTone(state: PluginStepState): ChildDotTone {
+export function childDotClassName(state: PluginStepState): string {
   switch (state) {
     case "running":
-      return "info";
+      return "bg-info";
     case "failed":
-      return "error";
+      return "bg-destructive";
     case "stale":
-      return "warning";
+      return "bg-warning";
     case "done":
     case "pending":
-      return "muted";
-  }
-}
-
-export function childDotClassName(tone: ChildDotTone): string {
-  switch (tone) {
-    case "info":
-      return "bg-info";
-    case "error":
-      return "bg-destructive";
-    case "warning":
-      return "bg-warning";
-    case "muted":
       return "bg-muted-foreground/40";
   }
 }

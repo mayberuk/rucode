@@ -228,11 +228,11 @@ describe("DispatchRunProgressCard children", () => {
     expect(row?.querySelector("svg, img")).toBeNull();
   });
 
-  it("keeps each of eight children on one line in a narrow card", async () => {
+  it("keeps each of six children on one line in a narrow card", async () => {
     setup();
     const container = document.createElement("div");
     container.style.width = "260px";
-    const many = Array.from({ length: 8 }, (_, index) =>
+    const many = Array.from({ length: 6 }, (_, index) =>
       child({
         id: `c${index}`,
         model: "claude-opus-4-7-with-an-extremely-long-model-name",
@@ -242,7 +242,22 @@ describe("DispatchRunProgressCard children", () => {
     );
     await using screen = await render(element(runCard(many)), { container, router: false }); // The card reads no route state.
     const found = rows(screen.container);
-    expect(found).toHaveLength(8);
+    expect(found).toHaveLength(6);
     for (const row of found) expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
+  });
+
+  it("lists a phase's six newest children and counts the earlier ones", async () => {
+    setup();
+    const many = Array.from({ length: 9 }, (_, index) => child({ id: `c${index}` }));
+    await using screen = await render(element(runCard(many)), { router: false }); // The card reads no route state.
+    expect(rows(screen.container).map((row) => row.getAttribute("data-run-child"))).toEqual([
+      "c3",
+      "c4",
+      "c5",
+      "c6",
+      "c7",
+      "c8",
+    ]);
+    expect(screen.container.textContent).toContain("3 earlier agents");
   });
 });

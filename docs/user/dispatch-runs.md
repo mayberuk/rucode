@@ -90,6 +90,26 @@ Flags are short notes such as a question for you, a late check-in, a driver that
 spend near the budget. The budget is a target: the supervisor wraps up near it, but nothing stops
 the run at that point. A "~" before an amount means the spend is an estimate.
 
+## Follow a wave in the chat
+
+When a chat launches a wave of an initiative's part, a **Run** card appears in its timeline and
+updates while dp works.
+
+| Element                                                                     | What it encodes                                                                                  |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Title: part, wave, "2 of 5 phases", cost                                    | Which wave this is, how many of its phases are done, and what the run has spent                  |
+| Outcome at the top right                                                    | **Running**, **Passed**, **Failed** or **Aborted**, with the reason underneath once it has ended |
+| One row per phase                                                           | A check for done, a dashed circle for running, an empty circle for waiting, a cross for failed   |
+| "no heartbeat" or "attempt 2" beside a phase                                | The agent has stopped reporting, or the phase is on its second or later try                      |
+| Indented rows under a phase                                                 | The agents that worked on it: executor, reviewer, fixer or judge, with engine and model          |
+| Dot before an agent: blue, grey, red with a cross, amber with an alert sign | Running, done or waiting, failed, not responding                                                 |
+| Time and cost at the end of an agent row                                    | How long it has run, or ran, and what it cost                                                    |
+| Copy button on an agent row                                                 | Copies the path of its transcript                                                                |
+| "3 earlier agents" above a phase's rows                                     | A phase keeps its six newest agents; retries and reviewers beyond that are counted, not listed   |
+
+Hover an agent row, or move to it with the keyboard, to see what it is doing now and how many turns
+it has taken. A row with neither shows nothing extra.
+
 ## Steer a run
 
 The Run page no longer sends messages to terminal-hosted pairs. Earlier queued messages show as

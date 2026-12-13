@@ -18,8 +18,8 @@ import type { PluginCardRendererProps } from "../core/types";
 import { agentModelName, engineDriverKind, useAgentModelCatalog } from "../live/agentModels.logic";
 import {
   childDotClassName,
-  childDotTone,
   childElapsedMs,
+  childOverflowLabel,
   childRoleLabel,
   childStateLabel,
   childTurnsLabel,
@@ -30,6 +30,7 @@ import {
   runSummary,
   settledReason,
   toneClassName,
+  visibleChildren,
 } from "./dispatchCards.logic";
 
 function CopyPathButton({ path }: { path: string }) {
@@ -118,7 +119,7 @@ function ChildRow({
         className={cn(
           "grid shrink-0 place-items-center rounded-full text-white",
           glyph === null ? "size-2" : "size-3.5",
-          childDotClassName(childDotTone(child.state)),
+          childDotClassName(child.state),
         )}
       >
         {glyph}
@@ -168,6 +169,29 @@ function ChildRow({
   );
 }
 
+function PhaseChildren({
+  items,
+  environmentId,
+}: {
+  items: ReadonlyArray<DispatchRunChild> | undefined;
+  environmentId: EnvironmentId;
+}) {
+  const messages = useMessages();
+  const { shown, hidden } = visibleChildren(items);
+  return (
+    <>
+      {hidden === 0 ? null : (
+        <div className="ms-7 flex min-h-6 items-center text-xs text-muted-foreground tabular-nums">
+          {childOverflowLabel(hidden, messages)}
+        </div>
+      )}
+      {shown.map((child) => (
+        <ChildRow key={child.id} child={child} environmentId={environmentId} />
+      ))}
+    </>
+  );
+}
+
 export function DispatchRunProgressCard({
   card,
   environmentId,
@@ -207,9 +231,7 @@ export function DispatchRunProgressCard({
               label={phase.name}
               trailing={runStepTrailing(phase, messages)}
             />
-            {children.get(phase.id)?.map((child) => (
-              <ChildRow key={child.id} child={child} environmentId={environmentId} />
-            ))}
+            <PhaseChildren items={children.get(phase.id)} environmentId={environmentId} />
           </Fragment>
         ))}
       </div>

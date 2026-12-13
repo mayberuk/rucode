@@ -24093,6 +24093,13 @@
   "9e5f4d4e3de9e6ca": "Superada",
   "7017d86330d972c5": "Abortada",
   "fe3f31c14de7c45b": ["intento ", ["attempt"]],
+  "2fcd5356fcaa4ec1": [
+    [
+      "hidden",
+      "plural",
+      { "one": [["hidden"], " agente anterior"], "other": [["hidden"], " agentes anteriores"] }
+    ]
+  ],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Hacer push",
   "0818d9b33318930d": "Haciendo push",
