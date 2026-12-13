@@ -51,6 +51,12 @@ Start a sync from a commit whose `adoptionGate.ts --json` report has status `pas
 checkout. The report's `head` names the exact commit checked. For each reviewed `exception` item,
 run the behavior checks named in the register on the merged result.
 
+## After merging upstream
+
+Run `rg -ni blacksmith .github`. Replace new or changed `blacksmith-*` labels with GitHub-hosted
+runners and Blacksmith actions with their GitHub equivalents. The fork has no Blacksmith app,
+so jobs that request its runners stay queued.
+
 ## Why one pinned commit
 
 A sync merges a single commit recorded at the start, never the moving `main`. Upstream lands
