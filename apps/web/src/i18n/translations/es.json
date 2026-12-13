@@ -6718,7 +6718,6 @@
   "2913733011424704": [["reason"], " Inicia un hilo nuevo para usar este modelo."],
   "34fd3a406e968395": ["Revisión: ", ["label"]],
   "696b026b87e24dcc": "El cuadro de mensaje no está listo",
-  "01988d83c978dcb0": "Prueba a citar la selección cuando se resuelva la conexión o la entrada pendiente.",
   "b10f802fa3f8a882": "Prueba a responder cuando se resuelva la conexión o la entrada pendiente.",
   "837993cecee361ca": "Conversación",
   "8199deb7ae65312b": "Hilo principal",
@@ -6738,6 +6737,7 @@
   "04c97ae61f290b83": "Los chats laterales empiezan después del primer mensaje.",
   "48b6684ebd5e0190": "Disponible cuando el worktree del hilo esté configurado.",
   "f8abce94738017ae": "No se pudo compactar el contexto.",
+  "70dcc0e437eb5a2d": "Intenta comentar la selección cuando se restablezca la conexión o se resuelva la entrada pendiente.",
   "b5c3bd0f05b3cde3": "El chat no está listo para aceptar entradas ahora mismo.",
   "a4207f6bc2774754": [
     [
@@ -9720,11 +9720,44 @@
   "f0dee97ffafeeb7d": ["Ver el texto citado del asistente: ", ["label"]],
   "df82478034ae69c6": "Editar comentario de la cita",
   "5eeb203080dd342c": "Añadir comentario a la cita",
+  "2d1fb4e701d75992": "De acuerdo",
+  "48fe10748247c641": "De acuerdo. ",
+  "21bc80ba2291785d": "En desacuerdo",
+  "0a13eda16f9ec954": "No estoy de acuerdo: ",
+  "973f5c93ea460b1f": "¿Por qué?",
+  "5ce5a1762131cdcb": "¿Por qué? ",
+  "1970c3281f823eed": "Cambia esto",
+  "c2337dfd7bb3568c": "Cambia esto: ",
+  "4b111720d54da324": [
+    { "i": 1, "v": "v" },
+    " guardar · ",
+    { "i": 2, "v": "v" },
+    " ",
+    { "i": 3, "v": "v" },
+    " nueva línea · ",
+    { "i": 4, "v": "v" },
+    " cancelar"
+  ],
+  "b0e9b8cf03fa7f70": [
+    { "i": 1, "v": "v" },
+    " añadir · ",
+    { "i": 2, "v": "v" },
+    " ",
+    { "i": 3, "v": "v" },
+    " nueva línea · ",
+    { "i": 4, "v": "v" },
+    " cancelar"
+  ],
   "8203f2f0724e25c3": "Comentar el texto seleccionado",
   "392f151cfaf9c7cc": "Enter para guardar el comentario de la cita; Command/Ctrl+Enter para guardar y enviar; Shift+Enter para una línea nueva.",
+  "d4830d3fee2e2f92": "Comenta este fragmento",
   "719979312f837062": "Añade un comentario opcional...",
-  "5faaba2f94d48413": "Acortar comentario",
+  "a50c23f3545c7637": "Frases para empezar",
+  "348c9c4941e881aa": ["Pulsa ", { "i": 1, "v": "v" }, " de nuevo para descartar este comentario"],
+  "795f6b613f378165": "Eliminar",
   "55ea4384a5bea291": "Guardar",
+  "ceda2dbc962f16fe": "Añadir",
+  "5faaba2f94d48413": "Acortar comentario",
   "f4238bce6dd83f34": [
     "Los comentarios pueden tener hasta",
     " ",
@@ -9741,13 +9774,11 @@
   "9589508432b3f913": "Haz clic en la cita para volver a intentarlo.",
   "6d81f52fa8882a54": "El texto citado ha cambiado",
   "e6314752a98ebf43": "Se muestra la respuesta original. La cita guardada no cambia.",
-  "fee72a0973e7164c": "Texto seleccionado",
-  "ffabe82493bb2edc": "La selección es demasiado larga para citarla",
-  "9e1e62e0dcb6c4a6": "Citar la selección en el cuadro de mensaje",
-  "3f14c9a413fb5094": "Acortar selección",
-  "66181bbbc33b88fc": "Citar",
-  "d1e9fedec3944e77": "Comentar la selección",
+  "2b1d65754cdf47df": "Comentar la selección (C)",
   "30f6db03422ec848": "Comentar",
+  "fee72a0973e7164c": "Texto seleccionado",
+  "c5e25e733b796d59": "Selecciona texto dentro de una sola respuesta para comentar",
+  "1c04c9ba0108cf92": ["Para comentar, selecciona hasta ", ["limit"], " caracteres."],
   "b6b373dd217d8ca9": "Preguntar en chat lateral",
   "a64fc1719e73c34e": "Leer desde aquí",
   "b4e94c16db1d9373": "subagente",
@@ -9782,9 +9813,11 @@
   "ed9c6eb7c5321dcf": "Vuelve a adjuntar el archivo interrumpido o quítalo",
   "9c1fd8d1616cfe23": "Vuelve a adjuntar los archivos interrumpidos o quítalos",
   "2221248c726b52db": "Selecciona al menos un modelo.",
+  "5e976e79278a8a45": "Añade un mensaje para enviarlo con tus respuestas",
   "971b21465081ce11": "Se enviará cuando esté listo",
   "80391d61ed9e0839": "Reanudar hilo",
   "c15fea239e040477": "Abrir el cuadro de mensaje para compactar y enviar",
+  "2cd82053d0966416": "Enviar respuestas y mensaje",
   "6ed1f6ebea9e3f63": "Enviar mensaje",
   "ec537f9a128255ed": "La instantánea ya no está disponible.",
   "ea6854b703167275": "La instantánea no está lista para copiarla.",
@@ -24439,15 +24472,83 @@
       }
     ]
   ],
+  "c6647b252e11c842": "Nuevo comentario",
+  "e2111a7aeb619604": ["Editar comentario ", ["number"]],
+  "c70cd3cb00284936": ["Eliminar comentario ", ["number"]],
+  "52d50ecea10e2f4d": "Comentarios para enviar",
+  "a06e1d20ecc89a96": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " ",
+        {
+          "t": "Plural",
+          "i": 3,
+          "d": {
+            "b": {
+              "one": "comentario",
+              "other": "comentarios"
+            },
+            "t": "p"
+          }
+        }
+      ]
+    },
+    " ",
+    "en ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "Plural",
+      "i": 5,
+      "d": {
+        "b": {
+          "one": "respuesta",
+          "other": "respuestas"
+        },
+        "t": "p"
+      }
+    }
+  ],
+  "8f957fb88f902a07": ["Respondido a las ", ["time"]],
+  "7ee7792bd13a3cbd": ["Enviado a las ", ["time"]],
+  "cc039c9798926610": "Haz clic para editar o eliminar",
+  "4750324f136243c4": "Pendiente de entrega",
+  "ebd38d5cf336a2b3": ["Ir al comentario ", ["number"]],
+  "7f326a22220dfe40": ["Editar comentario ", ["number"], " en la transcripción"],
+  "05f2b33b4e320748": "Lo que recibe el agente",
+  "eac33c886791b137": ["Respuestas, ", ["count"], " de ", ["total"]],
   "fc844b58ce08f2f7": "Preguntas del agente",
-  "2bd0cee66a480fa8": ["Pregunta ", ["number"], ": ", ["text"]],
   "dae43f6e05bd09a8": "Elige varias",
   "ae16b3195b531f4a": ["Respuestas a la pregunta ", ["number"]],
   "b29b2ce9590a5018": "mi elección",
+  "f83c5c09dc244a4e": ["Editar opción ", ["number"]],
+  "5f1c8627f851bee1": "editada",
+  "e0e5c7d6a7510cad": "Deshacer edición",
+  "35a5fccb2815e1d0": "Editar opción",
+  "5863088e73744ab4": "Una nota para el agente sobre esta respuesta",
+  "66f72001e9c11375": ["Nota sobre la pregunta ", ["number"]],
+  "e8c0722105922e48": "Enter guarda la nota · Esc cierra",
+  "165debe835bc6de9": "Cambiar",
+  "54533b78caa7c068": ["Respuesta a la pregunta ", ["number"]],
+  "bf6c0f30d5bded3e": "elegir",
+  "11795a4c264f4147": "mover",
+  "9c885303320cbd29": "siguiente",
+  "0284350b129bc3c5": "editar",
+  "336df8f6b7c7d715": "nota",
+  "039cf9c26ec09d8a": "enviar todo",
+  "57a22d22bafcb893": "Sin respuesta",
+  "d05cf4d1bc97239d": ["Nota: ", ["note"]],
   "1576ca9943828f5c": "Sí",
   "8d237c21512045de": "No",
-  "0ef5f08743365669": [["answered"], " de ", ["total"], " respondidas"],
-  "5b622c0a98f835a6": "Elegir",
   "30be14694b777f35": "Detener",
   "a0931e4f085df0c4": "Pausar",
   "01d4499193e32526": "Reanudar",
@@ -25213,6 +25314,9 @@
   "5b7a10450b9b39b8": "Sin resultados",
   "ba37b7db2601fb7f": "No se pudo ejecutar la acción.",
   "c9f6fab93f8e9c38": "Respuestas",
+  "135da465e56d2ce3": [["count"], " de ", ["total"]],
+  "0a4951e284462d7f": ["Ir a la pregunta ", ["number"]],
+  "a6ffae8c78dcbbe1": "Borrar respuestas",
   "b4be82e1eecc674d": "Otra cosa…",
   "e57403cf31560e7d": "Tu respuesta",
   "a6fda38751532229": "Qué se ejecutará",

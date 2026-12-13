@@ -2,7 +2,7 @@ import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,
@@ -22,6 +22,10 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
+import {
+  collectAssistantCitations,
+  expandAssistantCitationsForProvider,
+} from "@t3tools/shared/assistantCitations";
 import { memo, use, useState, type ReactNode } from "react";
 import {
   createMessageAttachmentPreviewProjector,
@@ -38,6 +42,7 @@ import {
   ArrowRightIcon,
   CalendarClockIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   DownloadIcon,
   EyeIcon,
   type LucideIcon,
@@ -48,9 +53,12 @@ import {
   LinkIcon,
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
 import { LocalCommandChip } from "./commandViews/LocalCommandChip";
+import { SentAnswersCard } from "./confirmBlock/SentAnswersCard";
+import { useSentAnswers } from "./confirmBlock/useSentAnswers";
 import type { LocalCommandParts } from "./commandViews/commandNote.logic";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
@@ -588,6 +596,15 @@ function UserTimelineRow({
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const citations = collectAssistantCitations(resolvedContext.text);
+  const sentAnswers = useSentAnswers(
+    ctx.threadRef,
+    row.message.id,
+    resolvedContext.text,
+    citations,
+  );
+  const commentCount = citations.length;
+  const showSentDetails = commentCount > 0 || sentAnswers !== null;
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -949,12 +966,12 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const floatActions = !showSentDetails && row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
       className={cn(
         "flex items-center justify-end gap-x-2 gap-y-0.5",
-        floatActions ? "flex-wrap" : "shrink-0",
+        floatActions || showSentDetails ? "max-w-full flex-wrap" : "shrink-0",
       )}
     >
       {folded && senderRef && canOpenSender ? (
@@ -965,8 +982,22 @@ function UserTimelineRow({
           <T>Open thread</T>
         </InlineButton>
       ) : null}
+      {showSentDetails ? (
+        <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+          <ChevronRightIcon
+            aria-hidden
+            className="motion-safe:transition-transform duration-150 in-[[aria-expanded=true]]:rotate-90"
+          />
+          {gt`What the agent receives`}
+        </CollapsibleTrigger>
+      ) : null}
       <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
+        render={
+          <time
+            dateTime={row.message.createdAt}
+            className="text-muted-foreground text-xs tabular-nums"
+          />
+        }
         label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
       >
         {formatDayAwareTimestamp(
@@ -977,7 +1008,18 @@ function UserTimelineRow({
           m,
         )}
       </SharedTooltipTrigger>
-      <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
+      {commentCount > 0 ? (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {gt`${plural({ count: commentCount }, { one: part`${{ count: commentCount }} comment`, other: part`${{ count: commentCount }} comments` })}`}
+        </span>
+      ) : null}
+      <div
+        className={cn(
+          "flex items-center gap-0.5",
+          floatActions && "flex-wrap justify-end",
+          showSentDetails && ACTIONS_REVEAL_CLASS_NAME,
+        )}
+      >
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
         )}
@@ -1223,10 +1265,11 @@ function UserTimelineRow({
               <div onCopyCapture={onBodyCopyCapture}>
                 <CollapsibleUserMessageBody
                   text={resolvedContext.text}
+                  sentAnswers={sentAnswers}
                   renderContextReference={renderContextReference}
                   skills={ctx.skills}
                   markdownCwd={ctx.markdownCwd}
-                  collapsible={!folded}
+                  collapsible={!folded && sentAnswers === null}
                   localCommand={row.localCommand}
                 />
               </div>
@@ -1245,7 +1288,9 @@ function UserTimelineRow({
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
-      {!folded || expanded ? (
+      {(!folded || expanded) && showSentDetails ? (
+        <SentMessageDetails key={row.message.id} text={row.message.text} actions={messageActions} />
+      ) : !folded || expanded ? (
         <div
           className={cn(
             "flex w-full max-w-[80%] justify-end pe-1",
@@ -1262,6 +1307,33 @@ function UserTimelineRow({
 
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
+
+function SentMessageDetails({ text, actions }: { text: string; actions: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="me-1 flex min-w-0 flex-col items-end self-stretch"
+    >
+      {actions}
+      <CollapsiblePanel
+        animate={false}
+        className="mt-1 min-w-0 max-w-[80%]"
+        data-thread-find-ignore
+      >
+        {open ? (
+          <pre
+            className="max-h-72 overflow-auto rounded-lg border border-border bg-(--code-background) px-3.5 py-3 font-mono text-xs/4.5 wrap-anywhere whitespace-pre-wrap text-(--code-foreground)"
+            dir="auto"
+          >
+            {expandAssistantCitationsForProvider(text)}
+          </pre>
+        ) : null}
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
 
 function UserMessageIntentMarker({
   intent,
@@ -1335,6 +1407,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
+  sentAnswers: ReturnType<typeof useSentAnswers>;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
@@ -1350,6 +1423,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   );
   const isCollapsed = canCollapse && !expanded;
   const showCollapseControl = canCollapse;
+  const { sentAnswers } = props;
 
   return (
     <div>
@@ -1378,6 +1452,27 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
                 <LocalCommandChip name={props.localCommand.name} />
                 {props.localCommand.args === "" ? null : ` ${props.localCommand.args}`}
               </p>
+            ) : sentAnswers ? (
+              <>
+                {sentAnswers.leadingCitations ? (
+                  <div className="mb-3">
+                    <UserMessageBody {...props} text={sentAnswers.leadingCitations} />
+                  </div>
+                ) : null}
+                <SentAnswersCard questions={sentAnswers.questions} lines={sentAnswers.lines} />
+                {sentAnswers.ownText.trim() ? (
+                  <div
+                    data-sent-answer-follow-up
+                    className="ms-7 mt-3.5 border-t border-message-foreground/10 pt-3"
+                  >
+                    <UserMessageBody
+                      {...props}
+                      text={sentAnswers.ownText}
+                      citationNumberOffset={sentAnswers.leadingCitationCount}
+                    />
+                  </div>
+                ) : null}
+              </>
             ) : (
               <UserMessageBody
                 text={props.text}
@@ -1414,6 +1509,7 @@ const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWh
 
 const UserMessageBody = memo(function UserMessageBody(props: {
   text: string;
+  citationNumberOffset?: number | undefined;
   renderContextReference?: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
@@ -1432,6 +1528,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
       lineBreaks
       parseRawHtml={false}
       extensions={USER_MESSAGE_MARKDOWN}
+      citationNumberOffset={props.citationNumberOffset}
       renderContextReference={props.renderContextReference}
       headingLevelOffset={MESSAGE_HEADING_LEVEL}
     />

@@ -73,7 +73,7 @@ import {
 } from "@legendapp/list/react";
 import { type PendingApproval, type TimelineEntry } from "../../session-logic";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
-import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
+import { type ChatFileAttachment, type ChatMessage, type TurnDiffSummary } from "../../types";
 import {
   ArrowRightIcon,
   BotIcon,
@@ -91,8 +91,10 @@ import {
   type RememberedTimelinePosition,
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
-import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  AssistantSelectionToolbar,
+  type AssistantCommentSelection,
+} from "./AssistantSelectionToolbar";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -117,7 +119,11 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { cn } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
+import {
+  TranscriptMarkersContext,
+  useTranscriptCommentMarkers,
+} from "./comments/TranscriptMarkers";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -261,11 +267,9 @@ interface MessagesTimelineProps {
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
   citationHistory?: CitedHistory;
-  onCiteAssistantText?: (
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-    intent: "cite" | "comment",
-  ) => boolean;
+  commentsLoading?: boolean;
+  optimisticCommentMessages?: ReadonlyArray<ChatMessage>;
+  onCommentAssistantText?: (selection: AssistantCommentSelection & { heldId?: string }) => boolean;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
@@ -403,9 +407,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
   canOperateThread = false,
   onRespondToApproval,
-  citationRequest = null,
-  citationHistory = CITED_HISTORY_LOADING,
-  onCiteAssistantText,
+  citationRequest: linkedCitationRequest = null,
+  citationHistory: linkedCitationHistory = CITED_HISTORY_LOADING,
+  commentsLoading = false,
+  optimisticCommentMessages,
+  onCommentAssistantText,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
   isWorking,
@@ -548,6 +554,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
     setExpandedAttemptIds(paintedExpandedAttemptIds);
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
+  const transcriptCommentMarkers = useTranscriptCommentMarkers(
+    citationThreadRef,
+    commentsLoading,
+    optimisticCommentMessages,
+  );
+  const [markerReveal, setMarkerReveal] = useState<{
+    routeThreadKey: string;
+    linkedKey: string | undefined;
+    request: AssistantCitationRequest;
+  } | null>(null);
+  const revealComment = useStableCallback((citation: AssistantCitation) => {
+    setMarkerReveal({
+      routeThreadKey,
+      linkedKey: linkedCitationRequest?.key,
+      request: { citation, key: randomUUID() },
+    });
+  });
+  const markerRevealActive =
+    markerReveal?.routeThreadKey === routeThreadKey &&
+    markerReveal.linkedKey === linkedCitationRequest?.key;
+  const citationRequest = markerRevealActive ? markerReveal.request : linkedCitationRequest;
+  const citationHistory: CitedHistory = markerRevealActive
+    ? { _tag: "found" }
+    : linkedCitationHistory;
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
@@ -1628,6 +1658,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
+  const transcriptMarkers =
+    transcriptCommentMarkers.size > 0
+      ? {
+          byMessage: transcriptCommentMarkers,
+          actions: { edit: onCommentAssistantText, reveal: revealComment, timestampFormat },
+        }
+      : null;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
@@ -1644,7 +1681,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TranscriptMarkersContext value={transcriptMarkers}>
+              <TimelineRowContent row={item} />
+            </TranscriptMarkersContext>
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1654,6 +1693,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,
+    transcriptMarkers,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
@@ -1723,12 +1763,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
-            {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+            {(onCommentAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
             citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
-                {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
+                {...(onCommentAssistantText ? { onComment: onCommentAssistantText } : {})}
                 {...(onAskAssistantTextInSideChat
                   ? { onAskInSideChat: onAskAssistantTextInSideChat }
                   : {})}

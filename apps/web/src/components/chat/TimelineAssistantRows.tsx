@@ -32,9 +32,11 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TranscriptMarkersContext } from "./comments/TranscriptMarkers";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const comments = use(TranscriptMarkersContext);
   const gt = useGT();
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
@@ -70,6 +72,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             itemKey={row.id}
             request={ctx.citationRequest}
             listRef={ctx.listRef}
+            commentMarkers={comments?.byMessage.get(row.message.id)}
+            markerActions={comments?.actions}
           >
             <ChatMarkdown
               text={messageText}
@@ -120,6 +124,7 @@ export function SentMessageTimelineRow({
   row: Extract<TimelineRow, { kind: "sent-message" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const comments = use(TranscriptMarkersContext);
 
   return (
     <div className="min-w-0 px-1 py-0.5">
@@ -131,6 +136,8 @@ export function SentMessageTimelineRow({
         itemKey={row.id}
         request={ctx.citationRequest}
         listRef={ctx.listRef}
+        commentMarkers={comments?.byMessage.get(row.id)}
+        markerActions={comments?.actions}
       >
         <ChatMarkdown
           text={row.text}
