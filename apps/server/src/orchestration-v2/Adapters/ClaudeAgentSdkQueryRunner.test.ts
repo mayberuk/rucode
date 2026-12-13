@@ -659,6 +659,84 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }),
   );
 
+  it.effect.each([
+    { case: "false", capability: false, signal: "SIGTERM" },
+    { case: "a promise resolving false", capability: () => false, signal: "SIGTERM" },
+    {
+      case: "a rejecting promise",
+      capability: () => Promise.reject(new Error("adoption check failed")),
+      signal: "SIGTERM",
+    },
+    { case: "true", capability: true, signal: "SIGKILL" },
+    { case: "a promise resolving true", capability: () => true, signal: "SIGKILL" },
+  ])(
+    "stops the crashed CLI group with $signal when adoption support is $case",
+    ({ capability, signal }) =>
+      Effect.gen(function* () {
+        const cli = fakeClaudeCli(
+          [
+            // Keep the CLI alive until its job exits so exit cleanup cannot preempt the trap.
+            "trap ':' TERM",
+            "exec 5<&0",
+            "(",
+            `  trap 'echo SIGTERM > sigterm; exit 0' TERM`,
+            "  echo ready",
+            "  while read -r line; do :; done",
+            ") <&5 &",
+            "job=$!",
+            'wait "$job"',
+            'wait "$job"',
+            "exit 0",
+          ].join("\n"),
+        );
+        const dir = NodePath.dirname(cli);
+        const marker = NodePath.join(dir, "sigterm");
+        const ready = Promise.withResolvers<void>();
+        const support =
+          typeof capability === "boolean" ? capability : ready.promise.then(capability);
+        const child = spawnClaudeProcessGroup({
+          command: cli,
+          args: [],
+          cwd: dir,
+          env: process.env,
+          signal: yield* Effect.abortSignal,
+          preserveBackgroundTasksOnCrash: support,
+        }) as NodeChildProcess.ChildProcess;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            try {
+              signalProcessGroup(child.pid ?? 0, "SIGKILL");
+            } catch {}
+            NodeFS.rmSync(dir, { recursive: true, force: true });
+          }),
+        );
+        const { stdout, stdio } = child;
+        const watcher = stdio[3];
+        if (stdout === null || watcher == null || !("end" in watcher)) {
+          throw new Error("Missing crash fixture pipes");
+        }
+        const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+          (resolve) => child.once("exit", (code, signal) => resolve({ code, signal })),
+        );
+        const jobStopped = new Promise<void>((resolve) => stdout.once("end", resolve));
+        stdout.once("data", () => ready.resolve());
+        yield* Effect.promise(() => ready.promise);
+        if (typeof support !== "boolean") yield* Effect.promise(() => support.catch(() => {}));
+
+        watcher.end();
+        const status = yield* Effect.promise(() => exited);
+        yield* Effect.promise(() => jobStopped);
+        assert.equal(
+          NodeFS.existsSync(marker) ? NodeFS.readFileSync(marker, "utf8") : null,
+          signal === "SIGTERM" ? "SIGTERM\n" : null,
+        );
+        assert.deepStrictEqual(
+          status,
+          signal === "SIGTERM" ? { code: 0, signal: null } : { code: null, signal: "SIGKILL" },
+        );
+      }),
+  );
+
   it.effect("keeps a setsid job when the crashed server's watcher kills the CLI", () =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli(
