@@ -76,14 +76,15 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 **Web and desktop**
 
-On web and desktop, select text within one assistant response or an expanded proposed plan.
-Choose **Comment** or press `C` to open a comment box beneath the passage.
-Press `Enter` to add the comment to the thread and `Shift+Enter` for a new line.
+Select text within one assistant response or an expanded proposed plan. Press `C` or choose
+**Comment**, type your comment, and press `Enter` to add it.
+Use `Shift+Enter` for a new line.
 Press `Esc` twice to discard an unsaved comment. To add the comment and send immediately,
 press `Cmd+Enter` on macOS or `Ctrl+Enter` on Windows and Linux.
 
-The passage stays highlighted while the comment is held for your next message.
-The agent receives each passage as a blockquote followed by your comment.
+Comments gather above the composer, and each passage stays highlighted. When you send a message,
+the agent receives your comments before any text you type. For each comment, the agent receives
+the quoted passage, a reference to the original message, and then your comment.
 The quoted text and comment count toward the message limit.
 
 Choose **Ask in side chat** to start a separate conversation with the selected passage in its draft.
@@ -91,6 +92,12 @@ Select a quote in a sent message to return to its source. The saved quote stays 
 if its source is unavailable or has changed.
 
 - **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source message.
+
+## Answer the agent's questions
+
+On web and desktop, your answers stay with the question block while you write your message.
+You can edit an option or add a note in the block. When you send your message, your answers
+go with any text you type in the composer.
 
 ## Recall a sent prompt
 

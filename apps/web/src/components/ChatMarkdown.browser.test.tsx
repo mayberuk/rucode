@@ -1,9 +1,15 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import "../index.css";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -28,6 +34,10 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { buildAnswersBlock, type HeldAnswers } from "./chat/confirmBlock/confirmBlock.logic";
 import { useHeldAnswersStore } from "./chat/confirmBlock/heldAnswersStore";
+import { assistantCitationFromLocation } from "../lib/assistantCitationNavigation";
+import { UserMessageRow } from "./chat/TimelineUserMessageRow";
+import { TimelineRowCtx, type TimelineRowSharedState } from "./chat/timelineRowContext";
+import { SharedTooltipProvider } from "./ui/shared-tooltip";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -1792,5 +1802,392 @@ describe("confirm block", () => {
     expect(items.map((item) => item.textContent?.trim())).toEqual(["yes", "Typecheck, Unit tests"]);
     expect(items.map((item) => item.getAttribute("value"))).toEqual([null, "3"]);
     expect(getComputedStyle(items[0]!.parentElement!).listStyleType).toBe("decimal");
+  });
+});
+
+describe("sent message details", () => {
+  const thread = {
+    environmentId: EnvironmentId.make("sent-environment"),
+    threadId: ThreadId.make("sent-thread"),
+  };
+  const messageId = MessageId.make("sent-message");
+  const at = "2026-06-18T13:07:00.000Z";
+  const questions = [
+    "**Just confirm — 1. Hold the release?**",
+    "**Needs your call — 2. Pick any: Which maintenance jobs should I run?**",
+    "- Restart the server",
+    "- Stop runaway jobs",
+  ].join("\n");
+  const assistant = (text: string, streaming = false) => ({
+    item: { type: "assistant_message", messageId: "previous-assistant", text, streaming },
+  });
+  const user = (id = messageId) => ({ item: { type: "user_message", messageId: id } });
+  const quote = {
+    version: 1,
+    ...thread,
+    messageId: MessageId.make("cited-message"),
+    text: "Restart\nonly when idle",
+    start: 7,
+    end: 29,
+    prefix: "Before ",
+    suffix: " after",
+    comment: "Slot this into the plan.",
+  } as const;
+  const link = serializeAssistantCitation(quote);
+  const projectedQuote =
+    "> Restart\n> only when idle\n> — your reply (thread sent-thread, message cited-message)\n\nSlot this into the plan.";
+  const show = (text: string, id = messageId) => (
+    <TimelineRowCtx
+      value={
+        {
+          threadRef: thread,
+          activeThreadEnvironmentId: thread.environmentId,
+          resolvedTheme: "light",
+          timestampFormat: "24-hour",
+          skills: [],
+        } as unknown as TimelineRowSharedState
+      }
+    >
+      <SharedTooltipProvider>
+        <UserMessageRow
+          row={{
+            kind: "message",
+            id,
+            createdAt: at,
+            showAssistantMeta: false,
+            showAssistantCopyButton: false,
+            assistantCopyStreaming: false,
+            message: {
+              id,
+              role: "user",
+              text,
+              attachments: [],
+              runId: null,
+              streaming: false,
+              createdAt: at,
+              updatedAt: at,
+            },
+          }}
+        />
+      </SharedTooltipProvider>
+    </TimelineRowCtx>
+  );
+  function timeline(
+    ...items: ReadonlyArray<ReturnType<typeof assistant> | ReturnType<typeof user>>
+  ) {
+    const atom = Atom.make(items);
+    const spy = vi
+      .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+      .mockImplementation((ref) => {
+        expect(ref).toEqual(thread);
+        return atom as never;
+      });
+    return spy;
+  }
+  const visiblePairs = (container: HTMLElement) =>
+    [...container.querySelectorAll("a[data-sent-citation]")].map((pair) =>
+      [...pair.querySelectorAll(":scope > span > span, :scope > span[dir]")].map(
+        (part) => part.textContent,
+      ),
+    );
+  const answerRows = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-sent-answer]")].map((row) =>
+      [...row.children].map((part) => part.textContent),
+    );
+  const disclosure = "What the agent receives";
+
+  it("renders duplicate comments in order, keeps the follow-up beneath them, and links to the source", async () => {
+    await using screen = await render(show(`${link}\n${link}\n\nFollow up below.`));
+    expect(visiblePairs(screen.container)).toEqual([
+      ["1", "Restart\nonly when idle", "Slot this into the plan."],
+      ["2", "Restart\nonly when idle", "Slot this into the plan."],
+    ]);
+    const pairs = screen.getByRole("link", { name: /Go to quoted response/ }).elements();
+    expect(pairs[0]).toHaveAccessibleDescription(
+      "1 Restart only when idle Slot this into the plan.",
+    );
+    const own = screen.getByText("Follow up below.").element();
+    expect(pairs[1]!.compareDocumentPosition(own)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const meta = screen.getByText("2 comments", { exact: true }).element();
+    expect(meta.parentElement?.querySelector("time")).toHaveAttribute("datetime", at);
+    const quoteText = pairs[0]!.querySelector(".line-clamp-2")!;
+    expect(getComputedStyle(quoteText).getPropertyValue("-webkit-line-clamp")).toBe("2");
+    expect(getComputedStyle(quoteText).borderInlineStartWidth).toBe("1px");
+    expect(
+      getComputedStyle(pairs[0]!.querySelector(":scope > span[dir]")!).paddingInlineStart,
+    ).toBe("22px");
+    await act(() => (pairs[1] as HTMLAnchorElement).click());
+    expect(assistantCitationFromLocation(screen.router!.history.location.href)).toEqual(quote);
+  });
+
+  it("keeps a legacy citation without a comment where it appears inside the message", async () => {
+    const { comment: _comment, ...legacy } = quote;
+    await using screen = await render(
+      show(`Opening text ${serializeAssistantCitation(legacy)} closing text.`),
+    );
+    expect(visiblePairs(screen.container)).toEqual([["1", "Restart\nonly when idle"]]);
+    const pair = screen.getByRole("link", { name: /Go to quoted response/ }).element();
+    expect(pair).toHaveAccessibleDescription("1 Restart only when idle");
+    expect([...pair.parentElement!.childNodes].map((node) => node.textContent)).toEqual([
+      "Opening text ",
+      "1Restart\nonly when idle",
+      " closing text.",
+    ]);
+    expect(screen.getByText("1 comment", { exact: true }).element()).toHaveTextContent("1 comment");
+  });
+
+  it("numbers rendered citation links without counting citation syntax displayed as code", async () => {
+    await using screen = await render(show(`\`${link}\`\n\n${link}`));
+    expect(visiblePairs(screen.container)).toEqual([
+      ["1", "Restart\nonly when idle", "Slot this into the plan."],
+    ]);
+    expect(screen.container.querySelector("code")?.textContent).toBe(link);
+  });
+
+  it("leaves a malformed citation as text without comment metadata or a disclosure", async () => {
+    await using screen = await render(show("[Assistant quote](t3-citation://v1/missing)"));
+    expect(visiblePairs(screen.container)).toEqual([]);
+    expect(screen.container.querySelector("[data-user-message-bubble]")?.textContent).toBe(
+      "YouAssistant quote",
+    );
+    expect(screen.getByText(/\d+ comments?/).query()).toBeNull();
+    expect(screen.getByRole("button", { name: disclosure }).query()).toBeNull();
+  });
+
+  it("renders matching answers with notes, aligned picks, and own markdown after the divider", async () => {
+    const text =
+      "1. yes\n2. Restart the server; Stop runaway jobs\n   note: Only when idle\n\nAlso hold the doc";
+    using _items = timeline(assistant(questions), user());
+    await using screen = await render(show(text));
+    expect(answerRows(screen.container)).toEqual([
+      ["1", "Hold the release?", "yes"],
+      [
+        "2",
+        "Which maintenance jobs should I run?",
+        "Restart the server",
+        "Stop runaway jobs",
+        "Note: Only when idle",
+      ],
+    ]);
+    const rows = [...screen.container.querySelectorAll("[data-sent-answer]")];
+    const question = rows[1]!.children[1]!;
+    expect(getComputedStyle(question).whiteSpace).toBe("nowrap");
+    expect(getComputedStyle(question).textOverflow).toBe("ellipsis");
+    expect(rows[0]!.children[0]!.getBoundingClientRect().width).toBe(20);
+    expect(
+      rows
+        .flatMap((row) => [...row.children].slice(1))
+        .map((part) => part.getBoundingClientRect().left),
+    ).toEqual(Array(6).fill(question.getBoundingClientRect().left));
+    await act(() => (rows[0]!.children[1] as HTMLElement).focus());
+    await userEvent.keyboard("{Tab}");
+    expect(question).toHaveFocus();
+    await expect
+      .element(page.elementLocator(question))
+      .toHaveAccessibleDescription("Which maintenance jobs should I run?");
+    const own = screen.getByText("Also hold the doc").element();
+    expect(rows[1]!.compareDocumentPosition(own)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(getComputedStyle(own.closest("[data-sent-answer-follow-up]")!).borderTopWidth).toBe(
+      "1px",
+    );
+    expect(screen.container.querySelector("ol")).toBeNull();
+    const toggle = screen.getByRole("button", { name: disclosure });
+    expect(toggle.element()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector("pre")).toBeNull();
+    await toggle.click();
+    expect(screen.container.querySelector("pre")?.textContent).toBe(text);
+  });
+
+  it("shows edited picks separately, keeps punctuation inside choices and open answers, and shows skipped answers", async () => {
+    using _items = timeline(
+      assistant(
+        [
+          questions.replace("- Restart the server", "- Restart the server; if idle"),
+          "**Needs your call — 3. Which follow-up?**",
+          "**Just confirm — 4. Delete the old logs?**",
+        ].join("\n"),
+      ),
+      user(),
+    );
+    await using screen = await render(
+      show(
+        [
+          "1. Decline for now (edited from 'No')",
+          "2. Restart the server; if idle; Stop runaway jobs, after checking; twice (edited: 'after checking; twice')",
+          '3. "Use the notes; keep the log."',
+          "4. (no answer)",
+          "   note: Ask again tomorrow",
+        ].join("\n"),
+      ),
+    );
+    expect(answerRows(screen.container)).toEqual([
+      ["1", "Hold the release?", "Decline for now edited"],
+      [
+        "2",
+        "Which maintenance jobs should I run?",
+        "Restart the server; if idle",
+        "Stop runaway jobs, after checking; twice edited",
+      ],
+      ["3", "Which follow-up?", "Use the notes; keep the log."],
+      ["4", "Delete the old logs?", "No answer", "Note: Ask again tomorrow"],
+    ]);
+    expect(screen.container.querySelector("[data-sent-answer-follow-up]")).toBeNull();
+  });
+
+  it("keeps all question rows and the follow-up visible in a tall answers card", async () => {
+    const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    using _items = timeline(
+      assistant(numbers.map((number) => `**Just confirm — ${number}. Ready?**`).join("\n")),
+      user(),
+    );
+    const text = numbers.map((number) => `${number}. yes`).join("\n");
+    await using screen = await render(show(`${text}\n\nInclude all twelve in the report.`));
+    const body = screen.container.querySelector<HTMLElement>("[data-user-message-body]")!;
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect();
+            resolve();
+          });
+          observer.observe(body.firstElementChild!);
+        }),
+    );
+    expect(answerRows(screen.container).map(([number]) => number)).toEqual([
+      "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+    ]);
+    expect(body.clientHeight).toBe(body.scrollHeight);
+    const followUp = screen.getByText("Include all twelve in the report.").element();
+    expect(followUp.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      body.getBoundingClientRect().bottom,
+    );
+  });
+
+  it("shows a note-only answer and accepts a legacy reply with comma-separated picks", async () => {
+    using _items = timeline(assistant(questions), user());
+    await using screen = await render(
+      show("1. (no answer)\n   note: Await approval\n2. Restart the server, Stop runaway jobs"),
+    );
+    expect(answerRows(screen.container)).toEqual([
+      ["1", "Hold the release?", "No answer", "Note: Await approval"],
+      ["2", "Which maintenance jobs should I run?", "Restart the server", "Stop runaway jobs"],
+    ]);
+  });
+
+  it.each([
+    { name: "no preceding block", items: [user()], text: "1. yes", expected: "yes" },
+    {
+      name: "later assistant block",
+      items: [user(), assistant(questions)],
+      text: "1. yes",
+      expected: "yes",
+    },
+    {
+      name: "intervening plain reply",
+      items: [assistant(questions), assistant("No questions here."), user()],
+      text: "1. yes",
+      expected: "yes",
+    },
+    {
+      name: "intervening user message",
+      items: [assistant(questions), user(MessageId.make("intervening")), user()],
+      text: "1. yes",
+      expected: "yes",
+    },
+    {
+      name: "unfinished preceding block",
+      items: [assistant(questions, true), user()],
+      text: "1. yes",
+      expected: "yes",
+    },
+    {
+      name: "unknown answer",
+      items: [assistant(questions), user()],
+      text: "1. maybe",
+      expected: "maybe",
+    },
+    {
+      name: "edit annotation referring to a different question's option",
+      items: [assistant(questions), user()],
+      text: "1. Wait (edited from 'Restart the server')",
+      expected: "Wait (edited from 'Restart the server')",
+    },
+    { name: "missing answer", items: [assistant(questions), user()], text: "1. ", expected: "" },
+    {
+      name: "zero question number",
+      items: [assistant(questions), user()],
+      text: "0. yes",
+      expected: "yes",
+    },
+    {
+      name: "question number beyond the block",
+      items: [assistant(questions), user()],
+      text: "3. yes",
+      expected: "yes",
+    },
+    {
+      name: "duplicate question numbers",
+      items: [assistant(questions), user()],
+      text: "1. yes\n1. no",
+      expected: "yes\nno",
+    },
+    {
+      name: "out-of-order question numbers",
+      items: [assistant(questions), user()],
+      text: "2. Restart the server\n1. no",
+      expected: "Restart the server\nno",
+    },
+    {
+      name: "missing separator before the follow-up",
+      items: [assistant(questions), user()],
+      text: "1. yes\nFollow-up",
+      expected: "yes\nFollow-up",
+    },
+  ])("keeps ordinary ordered-list markdown with $name", async ({ items, text, expected }) => {
+    using _items = timeline(...items);
+    await using screen = await render(show(text));
+    const lists = screen.container.querySelectorAll("ol");
+    expect(lists).toHaveLength(1);
+    expect(lists[0]!.textContent?.trim()).toBe(expected);
+    expect(answerRows(screen.container)).toEqual([]);
+    expect(screen.getByRole("button", { name: disclosure }).query()).toBeNull();
+  });
+
+  it("keeps mixed comments, answers, and follow-up in send order and opens the exact projection", async () => {
+    using _items = timeline(assistant(questions), user());
+    await using screen = await render(show(`${link}\n\n1. yes\n\nAlso ${link} please.`));
+    expect(visiblePairs(screen.container).map(([number]) => number)).toEqual(["1", "2"]);
+    expect(answerRows(screen.container)).toEqual([["1", "Hold the release?", "yes"]]);
+    expect(
+      screen.container
+        .querySelector("[data-sent-citation]")!
+        .compareDocumentPosition(screen.container.querySelector("[data-sent-answer]")!),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.container.querySelector("[data-sent-answer-follow-up]")?.textContent).toBe(
+      "Also 2Restart\nonly when idleSlot this into the plan. please.",
+    );
+    const toggle = screen.getByRole("button", { name: disclosure });
+    expect(toggle.element()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector("pre")).toBeNull();
+    await toggle.click();
+    expect(toggle.element()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.container.querySelector("pre")?.textContent).toBe(
+      `${projectedQuote}\n\n1. yes\n\nAlso\n\n${projectedQuote}\n\nplease.`,
+    );
+    await toggle.click();
+    expect(toggle.element()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector("pre")).toBeNull();
+  });
+
+  it("starts the disclosure closed after another message's disclosure was open", async () => {
+    await using screen = await render(show(link));
+    const toggle = screen.getByRole("button", { name: disclosure });
+    expect(toggle.element()).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    expect(screen.container.querySelector("pre")?.textContent).toBe(projectedQuote);
+    await screen.rerender(show(link, MessageId.make("another-message")));
+    expect(toggle.element()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector("pre")).toBeNull();
+    expect(visiblePairs(screen.container).map(([number]) => number)).toEqual(["1"]);
   });
 });

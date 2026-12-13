@@ -42,10 +42,13 @@ export type HeldAnswers = Readonly<Record<number, HeldAnswer>>;
 
 export interface SentAnswerLine {
   readonly number: number;
-  readonly answer: string;
-  readonly edited: boolean;
-  readonly unanswered: boolean;
+  readonly picks: ReadonlyArray<SentAnswerPick>;
   readonly note?: string;
+}
+
+interface SentAnswerPick {
+  readonly text: string;
+  readonly edited: boolean;
 }
 
 const QUESTION_LINE =
@@ -169,32 +172,9 @@ export function toggleConfirmAnswer(
   return result;
 }
 
-function matchReplies(
-  replies: ReadonlyArray<string>,
-  from: number,
-  text: string,
-  separator: string,
-): number[] | null {
-  for (let index = from; index < replies.length; index += 1) {
-    const reply = replies[index]!;
-    if (text === reply) return [index];
-    if (text.startsWith(reply + separator)) {
-      const rest = matchReplies(
-        replies,
-        index + 1,
-        text.slice(reply.length + separator.length),
-        separator,
-      );
-      if (rest) return [index, ...rest];
-    }
-  }
-  return null;
-}
-
 const NO_ANSWER = "(no answer)";
 const SENT_ANSWER_LINE = /^(\d+)\. (.*)$/;
 const SENT_NOTE_LINE = /^   note: (.*)$/;
-const EDITED_OPTION = / \(edited(?:: '| from ')[^\n]*?'\)(?=; |$)/;
 
 function isOptionIndex(question: ConfirmQuestion, index: number): boolean {
   return (
@@ -377,17 +357,65 @@ export function buildAnswersBlock(
   return include ? lines.join("\n") : "";
 }
 
-function isUneditedAnswer(question: ConfirmQuestion, answer: string): boolean {
-  if (question.kind === "open") {
-    return answer.length > 2 && answer.startsWith('"') && answer.endsWith('"');
+function matchPicks(
+  question: ConfirmQuestion,
+  text: string,
+  format: "current" | "legacy" | "edited",
+): SentAnswerPick[] | null {
+  const separator = format === "legacy" ? ", " : "; ";
+  const failedFrom = new Map<number, number>();
+
+  function match(start: number, from: number): SentAnswerPick[] | null {
+    if ((failedFrom.get(start) ?? Infinity) <= from) return null;
+
+    function finish(pick: SentAnswerPick, end: number, next: number) {
+      if (end === text.length) return [pick];
+      if (!question.multiple || !text.startsWith(separator, end)) return null;
+      const rest = match(end + separator.length, next);
+      return rest === null ? null : [pick, ...rest];
+    }
+
+    for (let index = from; index < question.options.length; index += 1) {
+      const option = question.options[index]!;
+      const reply = format === "legacy" ? option.reply : optionText(question, option);
+      if (text.startsWith(reply, start)) {
+        const picks = finish({ text: reply, edited: false }, start + reply.length, index + 1);
+        if (picks !== null) return picks;
+      }
+      if (format !== "edited") continue;
+
+      for (
+        let marker = text.indexOf(" (edited", start + 1);
+        marker !== -1;
+        marker = text.indexOf(" (edited", marker + 1)
+      ) {
+        const edit = text.slice(start, marker);
+        if (edit.trim() !== edit) continue;
+        const formatted = formatEditedOption(option.label, edit);
+        if (!text.startsWith(formatted, start)) continue;
+        const picks = finish({ text: edit, edited: true }, start + formatted.length, index + 1);
+        if (picks !== null) return picks;
+      }
+    }
+    failedFrom.set(start, from);
+    return null;
   }
 
-  const labels = question.options.map((option) => optionText(question, option));
-  const replies = question.options.map((option) => option.reply);
-  return question.multiple
-    ? matchReplies(labels, 0, answer, "; ") !== null ||
-        matchReplies(replies, 0, answer, ", ") !== null
-    : labels.includes(answer) || replies.includes(answer);
+  return match(0, 0);
+}
+
+function parseAnswerPicks(question: ConfirmQuestion, answer: string): SentAnswerPick[] | null {
+  if (answer === NO_ANSWER) return [];
+  if (question.kind === "open") {
+    return answer.length > 2 && answer.startsWith('"') && answer.endsWith('"')
+      ? [{ text: answer.slice(1, -1), edited: false }]
+      : null;
+  }
+  return (
+    matchPicks(question, answer, "current") ??
+    matchPicks(question, answer, "legacy") ??
+    (answer.includes(" (edited") ? matchPicks(question, answer, "edited") : null)
+  );
 }
 
 export function parseSentAnswers(
@@ -409,16 +437,13 @@ export function parseSentAnswers(
     const question = byNumber.get(number);
     if (!question || number <= previous) return null;
 
-    const answer = match[2]!;
-    const unanswered = answer === NO_ANSWER;
-    const unedited = unanswered || isUneditedAnswer(question, answer);
-    const edited = !unedited && question.kind !== "open" && EDITED_OPTION.test(answer);
-    if (!unedited && !edited) return null;
+    const picks = parseAnswerPicks(question, match[2]!);
+    if (picks === null) return null;
 
     index += 1;
     const note = SENT_NOTE_LINE.exec(rawLines[index]?.replace(/\r$/, "") ?? "");
     if (note) index += 1;
-    lines.push({ number, answer, edited, unanswered, ...(note ? { note: note[1]! } : {}) });
+    lines.push({ number, picks, ...(note ? { note: note[1]! } : {}) });
     previous = number;
   }
 

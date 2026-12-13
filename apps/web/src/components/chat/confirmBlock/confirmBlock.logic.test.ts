@@ -80,21 +80,21 @@ const answerBlocks: ReadonlyArray<{
     questions: [confirm],
     held: { 1: { picks: [0], edits: {} } },
     block: "1. yes",
-    lines: [{ number: 1, answer: "yes", edited: false, unanswered: false }],
+    lines: [{ number: 1, picks: [{ text: "yes", edited: false }] }],
   },
   {
     name: "lowercase no",
     questions: [confirm],
     held: { 1: { picks: [1], edits: {} } },
     block: "1. no",
-    lines: [{ number: 1, answer: "no", edited: false, unanswered: false }],
+    lines: [{ number: 1, picks: [{ text: "no", edited: false }] }],
   },
   {
     name: "choice uses the visible label",
     questions: [environment],
     held: { 2: { picks: [0], edits: {} } },
     block: "2. Staging",
-    lines: [{ number: 2, answer: "Staging", edited: false, unanswered: false }],
+    lines: [{ number: 2, picks: [{ text: "Staging", edited: false }] }],
   },
   {
     name: "all answer types in question order with a gap",
@@ -111,22 +111,19 @@ const answerBlocks: ReadonlyArray<{
       "3. Typecheck; Integration tests (edited from 'Unit tests'); Lint; autofix\n" +
       '   note: Dry run only. No writes.\n4. (no answer)\n5. "Ask "Platform" first."',
     lines: [
-      { number: 1, answer: "yes", edited: false, unanswered: false },
-      {
-        number: 2,
-        answer: "Staging ,;:—- after 5 (edited: 'after 5')",
-        edited: true,
-        unanswered: false,
-      },
+      { number: 1, picks: [{ text: "yes", edited: false }] },
+      { number: 2, picks: [{ text: "Staging ,;:—- after 5", edited: true }] },
       {
         number: 3,
-        answer: "Typecheck; Integration tests (edited from 'Unit tests'); Lint; autofix",
-        edited: true,
-        unanswered: false,
+        picks: [
+          { text: "Typecheck", edited: false },
+          { text: "Integration tests", edited: true },
+          { text: "Lint; autofix", edited: false },
+        ],
         note: "Dry run only. No writes.",
       },
-      { number: 4, answer: "(no answer)", edited: false, unanswered: true },
-      { number: 5, answer: '"Ask "Platform" first."', edited: false, unanswered: false },
+      { number: 4, picks: [] },
+      { number: 5, picks: [{ text: 'Ask "Platform" first.', edited: false }] },
     ],
   },
   {
@@ -134,36 +131,36 @@ const answerBlocks: ReadonlyArray<{
     questions: [checks],
     held: { 3: { picks: [2, 0], edits: {} } },
     block: "3. Typecheck; Lint; autofix",
-    lines: [{ number: 3, answer: "Typecheck; Lint; autofix", edited: false, unanswered: false }],
+    lines: [
+      {
+        number: 3,
+        picks: [
+          { text: "Typecheck", edited: false },
+          { text: "Lint; autofix", edited: false },
+        ],
+      },
+    ],
   },
   {
     name: "a note alone includes the unanswered line",
     questions: [confirm],
     held: { 1: { picks: [], edits: {}, note: "Ask me later." } },
     block: "1. (no answer)\n   note: Ask me later.",
-    lines: [
-      {
-        number: 1,
-        answer: "(no answer)",
-        edited: false,
-        unanswered: true,
-        note: "Ask me later.",
-      },
-    ],
+    lines: [{ number: 1, picks: [], note: "Ask me later." }],
   },
   {
     name: "an unpicked edit includes the unanswered line",
     questions: [environment],
     held: { 2: { picks: [], edits: { 0: "Canary" } } },
     block: "2. (no answer)",
-    lines: [{ number: 2, answer: "(no answer)", edited: false, unanswered: true }],
+    lines: [{ number: 2, picks: [] }],
   },
   {
     name: "an open answer alone includes the block",
     questions: [open],
     held: { 4: { picks: [], edits: {}, text: "Ask Platform." } },
     block: '4. "Ask Platform."',
-    lines: [{ number: 4, answer: '"Ask Platform."', edited: false, unanswered: false }],
+    lines: [{ number: 4, picks: [{ text: "Ask Platform.", edited: false }] }],
   },
   {
     name: "nothing held",
@@ -203,9 +200,7 @@ const answerBlocks: ReadonlyArray<{
     block: "1. A\n2. A\n3. A\n4. A\n5. A\n6. A\n7. A\n8. A\n9. A\n10. A\n11. A\n12. A",
     lines: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((number) => ({
       number,
-      answer: "A",
-      edited: false,
-      unanswered: false,
+      picks: [{ text: "A", edited: false }],
     })),
   },
 ];
@@ -218,10 +213,10 @@ describe("buildAnswersBlock", () => {
 
 describe("parseSentAnswers", () => {
   it.each([
-    ...answerBlocks.map(({ name, questions, held, lines }) => ({
-      name: `round-trips ${name}`,
+    ...answerBlocks.map(({ name, questions, block, lines }) => ({
+      name: `reads ${name}`,
       questions,
-      message: () => buildAnswersBlock(questions, held),
+      message: () => block,
       expected: lines.length ? { lines, ownText: "" } : null,
     })),
     {
@@ -230,8 +225,14 @@ describe("parseSentAnswers", () => {
       message: () => "1. yes\n3. Typecheck, Unit tests",
       expected: {
         lines: [
-          { number: 1, answer: "yes", edited: false, unanswered: false },
-          { number: 3, answer: "Typecheck, Unit tests", edited: false, unanswered: false },
+          { number: 1, picks: [{ text: "yes", edited: false }] },
+          {
+            number: 3,
+            picks: [
+              { text: "Typecheck", edited: false },
+              { text: "Unit tests", edited: false },
+            ],
+          },
         ],
         ownText: "",
       },
@@ -241,7 +242,7 @@ describe("parseSentAnswers", () => {
       questions: [confirm],
       message: () => "1. no\r\n   note: Tomorrow\r\n \t\r\n\r\n1. Another list\r\n ",
       expected: {
-        lines: [{ number: 1, answer: "no", edited: false, unanswered: false, note: "Tomorrow" }],
+        lines: [{ number: 1, picks: [{ text: "no", edited: false }], note: "Tomorrow" }],
         ownText: "\r\n1. Another list\r\n ",
       },
     },
@@ -264,6 +265,14 @@ describe("parseSentAnswers", () => {
       ["multiple picks for a single choice", "2. Staging; Production"],
       ["reversed option order", "3. Unit tests; Typecheck"],
       ["duplicate option", "3. Typecheck; Typecheck"],
+      ["edit from an unknown option", "1. Wait (edited from 'Maybe')"],
+      ["edit suffix with the wrong addition", "2. Staging after lunch (edited: 'tomorrow')"],
+      ["replacement annotation on an appended edit", "2. Staging again (edited from 'Staging')"],
+      ["empty replacement", "2.  (edited from 'Staging')"],
+      ["stray text after an edited pick", "3. Smoke tests (edited from 'Typecheck'); Unlisted"],
+      ["reversed edited picks", "3. Smoke tests (edited from 'Unit tests'); Typecheck"],
+      ["repeated edited pick", "3. Smoke tests (edited from 'Typecheck'); Typecheck"],
+      ["multiple edited picks for a single choice", "2. Canary (edited from 'Staging'); Production"],
       ["unquoted open answer", "4. Ask Platform."],
     ].map(([name, input]) => ({
       name: `rejects ${name}`,
