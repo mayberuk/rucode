@@ -55,7 +55,7 @@ export const OverviewParameters = NoResult;
 export const OverviewResult = Schema.Struct({ snapshot: CoordinatorSnapshot });
 export type OverviewResult = typeof OverviewResult.Type;
 
-export const HANDOVER_CONTEXT_MAX_BYTES = 8000;
+const HANDOVER_CONTEXT_MAX_BYTES = 8000;
 
 export const HandoverContextParameters = NoResult;
 export const HandoverContextResult = Schema.Struct({
@@ -158,7 +158,7 @@ export const GatherEvidenceParameters = Schema.Struct({
 });
 export const GatherEvidenceResult = Schema.Struct({ helperThreadId: ThreadId });
 
-export const ATTACH_EVIDENCE_MAX_ITEMS = 12;
+const ATTACH_EVIDENCE_MAX_ITEMS = 12;
 
 export const AttachEvidenceParameters = Schema.Struct({
   callId: Schema.optionalKey(CoordinatorCallId),

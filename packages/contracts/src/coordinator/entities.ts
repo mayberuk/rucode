@@ -566,7 +566,7 @@ export const RoutingTarget = Schema.Struct({
 });
 export type RoutingTarget = typeof RoutingTarget.Type;
 
-export const TURN_CONTEXT_MAX_BYTES = 3500;
+const TURN_CONTEXT_MAX_BYTES = 3500;
 
 export const TurnContext = Schema.Struct({
   key: Schema.Literal("rucode_coordinator"),

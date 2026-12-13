@@ -81,9 +81,9 @@ export const CoordinatorBoard = Schema.Struct({
 });
 export type CoordinatorBoard = typeof CoordinatorBoard.Type;
 
-export const COORDINATOR_LIST_CALLS_MAX = 100;
-export const COORDINATOR_LIST_WAKES_MAX = 50;
-export const COORDINATOR_ASK_WHY_MAX_LENGTH = 500;
+const COORDINATOR_LIST_CALLS_MAX = 100;
+const COORDINATOR_LIST_WAKES_MAX = 50;
+const COORDINATOR_ASK_WHY_MAX_LENGTH = 500;
 
 export const CoordinatorListCallsInput = Schema.Struct({
   status: Schema.optionalKey(CallStatus),
