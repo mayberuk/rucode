@@ -739,6 +739,7 @@ describe("decisionIdsCarriedElsewhere", () => {
     state: DispatchDecisionCard["data"]["state"],
     threadId: ThreadId = planner,
     dir = "/work/notes-ux",
+    initiative = "notes-ux",
   ): DispatchDecisionCard => ({
     id: `dispatch.decision:${dir}#${id}`,
     threadId,
@@ -762,7 +763,7 @@ describe("decisionIdsCarriedElsewhere", () => {
       resolvedAt: null,
       needsPerson: true,
       protection: null,
-      initiative: "notes-ux",
+      initiative,
       part: "ui",
       wave: 2,
       phase: null,
@@ -775,7 +776,7 @@ describe("decisionIdsCarriedElsewhere", () => {
     cards,
   });
   const carried = (value: PluginThreadCards | null, canAnswer: boolean) => [
-    ...decisionIdsCarriedElsewhere(value, planner, canAnswer),
+    ...decisionIdsCarriedElsewhere(value, planner, "notes-ux", canAnswer),
   ];
 
   it("carries an open card when the person can answer, because the panel shows it", () => {
@@ -806,8 +807,14 @@ describe("decisionIdsCarriedElsewhere", () => {
     expect(carried(snapshot(), true)).toEqual([]);
   });
 
-  it("reads the decision id after the last # of the card id", () => {
-    expect(carried(snapshot(card("d7", "open", planner, "/work/a#b")), true)).toEqual(["d7"]);
+  it("does not let another initiative's card with the same decision id hide this pair's", () => {
+    const foreign = card("d7", "answered", planner, "/work/other#checkout", "other-initiative");
+    expect(carried(snapshot(foreign), true)).toEqual([]);
+    expect(carried(snapshot(foreign, card("d8", "answered")), true)).toEqual(["d8"]);
+  });
+
+  it("reads the decision id from the card data, whatever the card id looks like", () => {
+    expect(carried(snapshot(card("d7", "answered", planner, "/work/a#b")), true)).toEqual(["d7"]);
   });
 
   it("collects every carried decision and leaves an unpermitted open one out", () => {

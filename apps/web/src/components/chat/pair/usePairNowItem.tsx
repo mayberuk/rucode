@@ -80,7 +80,7 @@ export function usePairNowItem(
   const now = pairNow(
     pair,
     pairSeatThreadState(driverShell),
-    decisionIdsCarriedElsewhere(cards, threadId, canAnswerCard),
+    decisionIdsCarriedElsewhere(cards, threadId, pair.initiative, canAnswerCard),
   );
   if (now === null) return null;
 

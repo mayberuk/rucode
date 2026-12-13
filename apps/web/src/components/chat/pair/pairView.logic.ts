@@ -75,19 +75,22 @@ function openDecisionForPerson(
 /**
  * Pair decision ids the thread shows elsewhere, so the timeline line must not repeat them: an
  * open card the person can answer sits in the composer panel, and a card that is no longer open
- * must not offer its options again. Card ids end in `#<decisionId>`.
+ * must not offer its options again. Decision ids repeat across initiatives, so only cards of the
+ * pair's own initiative count.
  */
 export function decisionIdsCarriedElsewhere(
   snapshot: PluginThreadCards | null,
   threadId: ThreadId,
+  initiative: string,
   canAnswer: boolean,
 ): ReadonlySet<string> {
   if (snapshot === null) return NO_DECISION_IDS;
   const ids = new Set<string>();
   for (const card of snapshot.cards) {
     if (card.kind !== "dispatch.decision" || card.threadId !== threadId) continue;
+    if (card.data.initiative !== initiative) continue;
     if (card.data.state === "open" && !canAnswer) continue;
-    ids.add(card.id.slice(card.id.lastIndexOf("#") + 1));
+    ids.add(card.data.decisionId);
   }
   return ids;
 }
