@@ -73,6 +73,7 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
 import * as EventSink from "./EventSink.ts";
 import {
   awaitingProviderThreadId,
@@ -508,6 +509,8 @@ export const layerWithOptions = (
     ProviderSessionManagerV2,
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const adoption = yield* Effect.serviceOption(AdoptedBackgroundWork.Adoption);
+      const adoptedTasks = Option.getOrUndefined(adoption);
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -3820,6 +3823,7 @@ export const layerWithOptions = (
                 .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
                   Effect.provideService(ProviderSessionReleaseReasonRef, releaseReason),
+                  Effect.provideService(AdoptedBackgroundWork.TaskLifecycle, adoptedTasks),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>
                     dropReservation.pipe(
@@ -4275,4 +4279,4 @@ export const layerWithOptions = (
     }),
   );
 
-export const layer = layerWithOptions();
+export const layer = layerWithOptions().pipe(Layer.provide(AdoptedBackgroundWork.layer));

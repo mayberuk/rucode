@@ -187,44 +187,26 @@ export function restartAdoptedBackgroundWorkNote(work: ReadonlyArray<Work>): str
 export function restartResumableSubagentsNote(
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
 ): string | undefined {
-  const work = tasks.flatMap((task) => {
-    const nativeId = resumableClaudeSubagentId(task);
-    return nativeId === undefined
-      ? []
-      : [
-          `- subagent: ${labelWithId(
+  const work = tasks
+    .flatMap((task) => {
+      const nativeId = resumableClaudeSubagentId(task);
+      if (nativeId === undefined) return [];
+      return [{ task, nativeId }];
+    })
+    .map(({ task, nativeId }, index) =>
+      index < MAX_NOTE_ENTRIES
+        ? `- subagent: ${labelWithId(
             compactLabel(task.title) ?? task.prompt,
             "subagent",
             claudeSubagentResumeSuffix(nativeId),
-          )}`,
-        ];
-  });
+          )}`
+        : `- SendMessage to '${nativeId}'`,
+    );
   if (work.length === 0) return undefined;
-  const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
     "Note: the RuCode server restarted. Any instructions to end the launch turn apply to that earlier turn. On this recovery turn, call SendMessage for each subagent below, asking it to finish its original task from saved context. Then wait for their replies.",
-    ...work.slice(0, MAX_NOTE_ENTRIES),
-    ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+    ...work,
   ].join("\n");
-}
-
-/** A cut t3_thread_wait, named so the continuation waits on the same thread again. */
-export function threadWaitWork(
-  item: Pick<OrchestrationV2TurnItem, "id">,
-  waitedThreadId: string,
-  waitedThreadTitle: string | undefined,
-): Work {
-  return {
-    kind: "task",
-    label: labelWithId(
-      compactLabel(waitedThreadTitle) === undefined
-        ? undefined
-        : `thread wait on ${waitedThreadTitle}`,
-      "thread wait on another thread",
-      ` (${waitedThreadId})`,
-    ),
-    id: item.id,
-  };
 }
 
 /** The run's delegated tasks may include ones a Stop interrupted. */
@@ -535,7 +517,19 @@ export function latestRestartContinuation(
 export function isRestartContinuationSource(
   source: Pick<OrchestrationV2Run, "status" | "activeAttemptId" | "restartCancelledBackgroundWork">,
   providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>,
+  includeSettled = true,
 ): boolean {
+  if (
+    includeSettled &&
+    (source.status === "completed" ||
+      source.status === "waiting" ||
+      source.status === "cancelled") &&
+    source.activeAttemptId !== null &&
+    providerTurns.some(
+      (turn) => turn.runAttemptId === source.activeAttemptId && turn.status === "completed",
+    )
+  )
+    return true;
   return isRestartNoteSource(source, providerTurns)
     ? (source.restartCancelledBackgroundWork ?? []).some(isAwaitedWork)
     : source.status === "cancelled";

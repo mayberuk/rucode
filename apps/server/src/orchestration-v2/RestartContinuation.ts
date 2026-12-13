@@ -317,7 +317,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
           projection.providerTurns.some(
             (turn) => turn.runAttemptId === source.activeAttemptId && turn.status === "completed",
           )));
-    const restartSource = isRestartContinuationSource(source, projection.providerTurns);
+    const restartSource = isRestartContinuationSource(source, projection.providerTurns, false);
     if (
       !(
         restartSource ||
@@ -364,9 +364,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       chainLength += 1;
     }
     if (
-      input.processLossCount === undefined
-        ? chainLength >= MAX_CONTINUATION_CHAIN
-        : input.processLossCount > MAX_CONTINUATION_CHAIN
+      chainLength >= MAX_CONTINUATION_CHAIN ||
+      (input.processLossCount ?? 0) > MAX_CONTINUATION_CHAIN
     ) {
       yield* Effect.logWarning("Not continuing a run restarted too many times in a row", {
         threadId: input.threadId,
@@ -386,7 +385,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       projection.attempts,
     );
     const promptedResume =
-      resumableNote !== undefined && (!restartSource || note.work.length === 0);
+      resumableNote !== undefined &&
+      (!restartSource || settledWithResumableWork || note.work.length === 0);
     const noteText =
       note.work.length === 0 || promptedResume
         ? undefined
@@ -434,8 +434,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         dispatchMode: { type: "start_immediately" },
         createdBy: "agent",
         creationSource: "server",
-        // A subagent needs a new prompt in the saved session so its parent can send the message.
-        ...(promptedResume ? {} : { restartContinuationOfRunId: input.sourceRunId }),
+        restartContinuationOfRunId: input.sourceRunId,
       })
       .pipe(
         // Disabled instances, and threads above a policy ceiling, cannot resume; still run success

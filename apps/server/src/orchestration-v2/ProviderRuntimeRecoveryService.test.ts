@@ -16,9 +16,11 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ProviderProcesses from "../process/providerProcesses.ts";
 import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -1625,15 +1627,33 @@ const recoverWithSurvivors = (input: {
   readonly survivors: ReadonlyArray<ClaudeTaskProcess>;
   readonly trigger?: "startup" | "shutdown";
   readonly replayableCheckpoint?: boolean;
-  readonly threadTitles?: Readonly<Record<string, string>>;
+  readonly completedOutput?: AdoptedBackgroundWork.TaskProcessFinderShape["completedOutput"];
+  readonly hasOtherLiveOwner?: boolean;
+  readonly waitForSettlement?: boolean;
+  readonly alive?: (pid: number) => boolean;
 }) =>
   Effect.gen(function* () {
     let committed: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | undefined;
     const stoppedScopes: string[] = [];
+    const settlement =
+      yield* Deferred.make<Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0]>();
+    let scans = 0;
+    const checkedPids: number[] = [];
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(
+      Effect.provideService(ProviderProcesses.ProviderProcesses, {
+        hasOtherLiveOwner: input.hasOtherLiveOwner ?? false,
+      }),
       Effect.provideService(AdoptedBackgroundWork.TaskProcessFinder, {
-        find: Effect.succeed(input.survivors),
-        isAlive: () => Effect.succeed(true),
+        find: Effect.sync(() => {
+          scans++;
+          return input.survivors;
+        }),
+        ...(input.completedOutput === undefined ? {} : { completedOutput: input.completedOutput }),
+        isAlive: ({ pid }) =>
+          Effect.sync(() => {
+            checkedPids.push(pid);
+            return input.alive?.(pid) ?? true;
+          }),
         stopScope: (unit) => Effect.sync(() => void stoppedScopes.push(unit)),
         readOutputTail: () => Effect.succeed(""),
       }),
@@ -1643,18 +1663,26 @@ const recoverWithSurvivors = (input: {
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getRecoveryThreadIds: () => Effect.succeed([adoptionThreadId]),
             getRuntimeRecoveryProjection: () => Effect.succeed(input.projection),
-            findThread: (threadId) =>
-              Effect.succeed(
-                input.threadTitles?.[threadId] === undefined
-                  ? null
-                  : ({ id: threadId, title: input.threadTitles[threadId] } as never),
-              ),
+            getTurnItem: ({ itemId }) =>
+              Effect.succeed(input.projection.turnItems.find((item) => item.id === itemId) ?? null),
+            getThreadRecords: () =>
+              Effect.succeed({
+                ...input.projection,
+                providerSessions: input.projection.providerSessions.map((session) => ({
+                  ...session,
+                  status: "stopped",
+                })),
+              } as never),
           }),
           Layer.mock(EventSink.EventSinkV2)({
-            commitCommand: (commit) => {
-              committed = commit;
-              return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
-            },
+            withProviderBatch: (effect) => effect,
+            commitCommand: (commit) =>
+              (commit.commandType === "provider-runtime.reconcile"
+                ? Effect.sync(() => {
+                    committed = commit;
+                  })
+                : Deferred.succeed(settlement, commit)
+              ).pipe(Effect.as({ committed: true, cancelledEffectCount: 0 } as never)),
           }),
           IdAllocator.layer,
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
@@ -1679,9 +1707,14 @@ const recoverWithSurvivors = (input: {
       ),
     );
     yield* recovery.reconcile(input.trigger ?? "startup");
+    const completion =
+      input.waitForSettlement === true ? yield* Deferred.await(settlement) : undefined;
     const events = committed?.events ?? [];
     return {
       events,
+      completion,
+      scans,
+      checkedPids,
       effects: committed?.effects ?? [],
       stoppedScopes,
       roster: events.flatMap((event) =>
@@ -1875,43 +1908,72 @@ it.effect("leaves surviving work for startup to decide when the server shuts dow
   }),
 );
 
-it.effect.each([
-  ["the wait is the turn's last open item", 1, true],
-  ["a later item followed the wait", 3, false],
-] as const)(
-  "names the awaited thread of a cut t3_thread_wait when %s",
-  ([_name, shellOrdinal, named]) =>
+it.effect(
+  "completes a task whose final output remains after all its processes exited during downtime",
+  () =>
     Effect.gen(function* () {
-      const waitItemId = TurnItemId.make("turn_item_adoption_wait");
+      const path = survivor(shellTask.taskId).outputPath;
       const result = yield* recoverWithSurvivors({
         projection: adoptionProjection({
-          runStatus: "running",
-          roster: [],
-          turnItems: [
-            {
-              id: waitItemId,
-              threadId: adoptionThreadId,
-              runId: adoptionRunId,
-              nodeId: null,
-              providerThreadId: adoptionProviderThreadId,
-              type: "dynamic_tool",
-              toolName: "mcp__t3code__t3_thread_wait",
-              input: { environmentId: "local", threadId: "thread:docs" },
-              status: "running",
-              title: null,
-              ordinal: 2,
-            },
-            shellItem({ ordinal: shellOrdinal }),
-          ],
+          runStatus: "completed",
+          roster: [shellTask],
+          turnItems: [shellItem()],
         }),
         survivors: [],
-        threadTitles: { "thread:docs": "Build docs" },
+        completedOutput: (sessionId, taskId) =>
+          Effect.sync(() => {
+            assert.equal(sessionId, adoptionNativeSession);
+            assert.equal(taskId, shellTask.taskId);
+            return path;
+          }),
+        waitForSettlement: true,
       });
+      assert.isEmpty(result.cancelledItemIds);
+      assert.isEmpty(result.cancelledWork);
       assert.deepEqual(
-        result.cancelledWork,
-        named
-          ? [{ kind: "task", label: "thread wait on Build docs (thread:docs)", id: waitItemId }]
-          : [],
+        result.completion?.events.flatMap((event) =>
+          event.type === "turn-item.updated" ? [[event.payload.id, event.payload.status]] : [],
+        ),
+        [[shellItemId, "completed"]],
+      );
+      assert.deepEqual(
+        result.completion?.events.flatMap((event) =>
+          event.type === "provider-thread.updated" ? [event.payload.pendingBackgroundTasks] : [],
+        ),
+        [[]],
       );
     }),
+);
+
+it.effect("does not scan or stop another live server's agent scopes", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({ runStatus: "completed", roster: [], turnItems: [] }),
+      survivors: [survivor("with-no-roster")],
+      completedOutput: () => Effect.die("cannot inspect another server's output"),
+      hasOtherLiveOwner: true,
+    });
+    assert.equal(result.scans, 0);
+    assert.isEmpty(result.stoppedScopes);
+    assert.isEmpty(result.events);
+  }),
+);
+
+it.effect("starts recovery with all process identities found for a task", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [
+        survivor(shellTask.taskId, { pid: 4100 }),
+        survivor(shellTask.taskId, { pid: 4101 }),
+      ],
+      alive: (pid) => pid === 4101,
+    });
+    assert.deepEqual(result.checkedPids, [4100, 4101]);
+    assert.isEmpty(result.stoppedScopes);
+  }),
 );

@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ProviderProcesses from "./providerProcesses.ts";
 
 export interface ClaudeTaskProcess {
   readonly pid: number;
@@ -140,6 +141,87 @@ interface ClaudeTaskProcessSearch {
   readonly slice?: string | undefined;
 }
 
+export function groupClaudeTaskProcesses(
+  processes: ReadonlyArray<ClaudeTaskProcess>,
+  keyOf: (process: ClaudeTaskProcess) => string,
+) {
+  const groups = new Map<string, ClaudeTaskProcess[]>();
+  for (const process of processes) {
+    const key = keyOf(process);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [process]);
+    else group.push(process);
+  }
+  return groups;
+}
+
+export const resolveTaskProcessSlice = Effect.fn("taskProcesses.resolveTaskProcessSlice")(
+  function* (slice: string) {
+    if ((yield* HostProcess.Platform) !== "linux") return undefined;
+    const path = yield* Path.Path;
+    const fs = yield* FileSystem.FileSystem;
+    if (!(yield* fs.exists("/proc").pipe(Effect.orElseSucceed(() => false)))) return undefined;
+    let controlGroup: string | undefined = slice;
+    if (!path.isAbsolute(slice)) {
+      if (!slice.endsWith(".slice") || !SYSTEMD_UNIT_NAME.test(slice) || slice.startsWith("-"))
+        return undefined;
+      const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+      if (Option.isNone(runner)) return undefined;
+      controlGroup = yield* readSliceControlGroup("systemctl", slice).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, runner.value),
+      );
+    }
+    return controlGroup &&
+      path.isAbsolute(controlGroup) &&
+      path.normalize(controlGroup) === controlGroup
+      ? controlGroup
+      : undefined;
+  },
+  Effect.provide(Path.layer),
+);
+
+export const canDiscoverCompletedClaudeTasks = Effect.gen(function* () {
+  if ((yield* HostProcess.Platform) !== "linux") return false;
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const shown = yield* runner
+    .run({
+      command: "systemctl",
+      args: ["--user", "show", "--property=Version"],
+      timeout: "5 seconds",
+    })
+    .pipe(Effect.option);
+  return Option.exists(shown, (result) => result.code === 0);
+});
+
+export const findCompletedClaudeTaskOutput = Effect.fn(
+  "taskProcesses.findCompletedClaudeTaskOutput",
+)(function* (taskRoot: string, sessionId: string, taskId: string, since: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (
+    [sessionId, taskId].some(
+      (part) => !part || part === "." || part === ".." || part.includes("/") || part.includes("\0"),
+    )
+  )
+    return undefined;
+  const root = yield* fs.realPath(taskRoot).pipe(Effect.option);
+  if (Option.isNone(root)) return undefined;
+  const projects = yield* fs.readDirectory(root.value).pipe(Effect.orElseSucceed(() => []));
+  for (const project of projects) {
+    const candidate = path.join(root.value, project, sessionId, "tasks", `${taskId}.output`);
+    const info = yield* fs.lstat(candidate).pipe(Effect.option);
+    if (
+      Option.isSome(info) &&
+      info.value.type === "File" &&
+      info.value.size > 0 &&
+      Option.exists(info.value.mtime, (time) => time.getTime() >= since) &&
+      Option.contains(yield* fs.realPath(candidate).pipe(Effect.option), candidate)
+    )
+      return candidate;
+  }
+  return undefined;
+}, Effect.provide(Path.layer));
+
 const emptyScan = { scopeUnits: [], processes: [] } as const;
 
 /** Boot cleanup uses the scope list that supplied the candidate PIDs. */
@@ -168,26 +250,8 @@ export const scanClaudeTaskProcesses = Effect.fn("taskProcesses.scanClaudeTaskPr
         if (task !== undefined) found.set(pid, task);
       }
     } else {
-      let controlGroup: string | undefined = input.slice;
-      if (!path.isAbsolute(input.slice)) {
-        if (
-          !input.slice.endsWith(".slice") ||
-          !SYSTEMD_UNIT_NAME.test(input.slice) ||
-          input.slice.startsWith("-")
-        )
-          return emptyScan;
-        const runner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
-        if (Option.isNone(runner)) return emptyScan;
-        controlGroup = yield* readSliceControlGroup("systemctl", input.slice).pipe(
-          Effect.provideService(ProcessRunner.ProcessRunner, runner.value),
-        );
-      }
-      if (
-        !controlGroup ||
-        !path.isAbsolute(controlGroup) ||
-        path.normalize(controlGroup) !== controlGroup
-      )
-        return emptyScan;
+      const controlGroup = yield* resolveTaskProcessSlice(input.slice);
+      if (controlGroup === undefined) return emptyScan;
       scopeUnits = yield* readAgentScopeUnits(controlGroup);
       for (const unit of scopeUnits) {
         const procs = path.join("/sys/fs/cgroup", controlGroup, unit, "cgroup.procs");
@@ -220,6 +284,10 @@ export const stopKeptAgentScope = Effect.fn("taskProcesses.stopKeptAgentScope")(
   unit: string,
 ) {
   if ((yield* HostProcess.Platform) !== "linux" || !isAgentScopeUnit(unit)) return;
+  if ((yield* ProviderProcesses.ProviderProcesses).hasOtherLiveOwner) {
+    yield* Effect.logDebug("Skipping kept agent scope cleanup while another server owns this home");
+    return;
+  }
   const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   if (Option.isNone(config)) return;
   const runner = yield* ProcessRunner.ProcessRunner;

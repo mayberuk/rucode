@@ -216,7 +216,13 @@ import * as JarvisCli from "../../jarvis/JarvisCli.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
-import type { ClaudeTaskProcess } from "../../process/taskProcesses.ts";
+import {
+  groupClaudeTaskProcesses,
+  ownedAgentSlice,
+  readAgentScopeUnits,
+  resolveTaskProcessSlice,
+  type ClaudeTaskProcess,
+} from "../../process/taskProcesses.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -882,6 +888,7 @@ export class KeepClaudeBackgroundTasks extends Context.Reference<boolean>(
 ) {}
 
 export interface ClaudeAgentSdkQuerySession {
+  readonly canPreserveBackgroundTasks?: Effect.Effect<boolean>;
   readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
   readonly offer: (
     message: SDKUserMessage,
@@ -1953,6 +1960,25 @@ export const layerQueryRunner: Layer.Layer<
               executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
             };
       const unit = launch?.unit;
+      const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+      const canPreserveBackgroundTasks = Effect.gen(function* () {
+        if (unit === undefined || Option.isNone(config) || providerProcesses.hasOtherLiveOwner)
+          return false;
+        const { stateDir, cwd } = config.value;
+        const root = claudeTaskOutputRoot(hostEnvironment, path, cwd, platform);
+        if (
+          root === undefined ||
+          root !== claudeTaskOutputRoot(options.env, path, options.cwd ?? cwd, platform)
+        )
+          return false;
+        const group = yield* resolveTaskProcessSlice(ownedAgentSlice(stateDir));
+        return group !== undefined && (yield* readAgentScopeUnits(group)).includes(unit);
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(HostProcess.Platform, platform),
+        Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+      );
       let keepBackgroundTasks = false;
       const stopScope = () => {
         if (unit !== undefined && !keepBackgroundTasks) runFork(agentScope.stop(unit));
@@ -2394,6 +2420,7 @@ export const layerQueryRunner: Layer.Layer<
             }),
           ),
         ),
+        canPreserveBackgroundTasks,
         close: Effect.gen(function* () {
           if (yield* KeepClaudeBackgroundTasks) {
             if (!keepBackgroundTasks) {
@@ -6968,6 +6995,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
         const releaseReason = yield* ProviderSessionReleaseReasonRef;
+        const adoptedTasks = yield* AdoptedBackgroundWork.TaskLifecycle;
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -7161,7 +7189,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const pendingBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Map<string, OrchestrationV2PendingBackgroundTask>>(),
         );
-        const adoptedByNativeThread = new Map<string, Map<string, ClaudeTaskProcess>>();
+        const adoptedByNativeThread = new Map<
+          string,
+          Map<
+            string,
+            { providerThreadId: ProviderThreadId; processes: ReadonlyArray<ClaudeTaskProcess> }
+          >
+        >();
         // Survives roster REPLACE levels, which rebuild every entry without the agent's mark.
         const awaitedBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Set<string>>(),
@@ -8374,8 +8408,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const finder = adapterOptions.taskProcesses;
           if (adopted === undefined || finder === undefined) return false;
           let changed = false;
-          for (const [taskId, process] of adopted) {
-            if (yield* finder.isAlive(process)) continue;
+          for (const [taskId, { providerThreadId, processes }] of adopted) {
+            if (Option.isSome(yield* Effect.findFirst(processes, finder.isAlive))) continue;
+            if (
+              adoptedTasks !== undefined &&
+              !(yield* adoptedTasks.settleExited(providerThreadId, taskId))
+            )
+              continue;
             adopted.delete(taskId);
             yield* clearPendingBackgroundTask(nativeThreadId, taskId);
             changed = true;
@@ -12166,28 +12205,34 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
         const adoptBackgroundTasks = Effect.fn("ClaudeAdapterV2.adoptBackgroundTasks")(function* (
           nativeThreadId: string,
-          tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+          providerThread: OrchestrationV2ProviderThread,
         ) {
           const finder = adapterOptions.taskProcesses;
+          const tasks = providerThread.pendingBackgroundTasks ?? [];
           if (
             finder === undefined ||
             adoptedByNativeThread.has(nativeThreadId) ||
             !tasks.some(isClaudeProcessTask)
           )
             return;
-          const found = new Map(
-            (yield* finder.find)
-              .filter((process) => process.sessionId === nativeThreadId)
-              .map((process) => [process.taskId, process]),
+          const found = groupClaudeTaskProcesses(
+            (yield* finder.find).filter((process) => process.sessionId === nativeThreadId),
+            (process) => process.taskId,
           );
-          const adopted = new Map<string, ClaudeTaskProcess>();
+          const adopted = new Map<
+            string,
+            { providerThreadId: ProviderThreadId; processes: ReadonlyArray<ClaudeTaskProcess> }
+          >();
           const roster = new Map<string, OrchestrationV2PendingBackgroundTask>();
           const awaitedIds: string[] = [];
           const userActionIds: string[] = [];
           for (const { awaited, needsUserAction, ...task } of tasks) {
-            const process = found.get(task.taskId);
-            if (process === undefined || !isClaudeProcessTask(task)) continue;
-            adopted.set(task.taskId, process);
+            if (!isClaudeProcessTask(task)) continue;
+            const processes =
+              found.get(task.taskId) ??
+              adoptedTasks?.getTask(providerThread.id, task.taskId)?.processes;
+            if (processes === undefined) continue;
+            adopted.set(task.taskId, { providerThreadId: providerThread.id, processes });
             roster.set(task.taskId, task);
             if (awaited) awaitedIds.push(task.taskId);
             if (awaited && needsUserAction) userActionIds.push(task.taskId);
@@ -16312,7 +16357,23 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               requestedNativeThreadId === null
                 ? null
                 : resolveAdoptedNativeThreadId(requestedNativeThreadId);
+            const cancelAdoptedForThread = Effect.gen(function* () {
+              if (turnInput.requestRuntimeRestart !== true) return;
+              const threadId = turnInput.providerThread.appThreadId ?? currentTurn?.input.threadId;
+              if (threadId != null && adoptedTasks !== undefined)
+                yield* adoptedTasks.cancel(threadId);
+              if (nativeThreadId === null) return;
+              const adopted = adoptedByNativeThread.get(nativeThreadId);
+              if (adopted === undefined) return;
+              adoptedByNativeThread.delete(nativeThreadId);
+              for (const taskId of adopted.keys()) {
+                yield* clearPendingBackgroundTask(nativeThreadId, taskId);
+              }
+              adopted.clear();
+              yield* emitCurrentRoster(nativeThreadId);
+            });
             if (currentTurn === null && turnInput.requestRuntimeRestart === true) {
+              yield* cancelAdoptedForThread;
               if (nativeThreadId === null) return;
               if (existing === null || existing.nativeThreadId !== nativeThreadId) {
                 yield* clearWakeStateForNativeThread(nativeThreadId);
@@ -16343,6 +16404,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 detail: `Claude provider turn ${turnInput.providerTurnId} is not the active turn.`,
               });
             }
+            yield* cancelAdoptedForThread;
             yield* Ref.update(interruptedTurns, (current) => {
               const next = new Set(current);
               next.add(turnInput.providerTurnId);
@@ -16713,7 +16775,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               yield* Ref.get(pendingBackgroundTasksByNativeThread),
               existing.nativeThreadId,
             );
-            if (![...roster.values()].some(isClaudeProcessTask)) return;
+            if (
+              ![...roster.values()].some(isClaudeProcessTask) ||
+              !(yield* (
+                existing.query.canPreserveBackgroundTasks ??
+                Effect.succeed(adapterOptions.taskProcesses !== undefined)
+              ))
+            )
+              return;
             yield* Ref.set(queryContext, null);
             yield* Deferred.succeed(existing.closed, undefined);
             yield* existing.query.close.pipe(
@@ -16903,10 +16972,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }
                 resumedRoster = yield* sdkMessageLock.withPermits(1)(
                   Effect.gen(function* () {
-                    yield* adoptBackgroundTasks(
-                      nativeThreadId,
-                      threadInput.providerThread.pendingBackgroundTasks ?? [],
-                    );
+                    yield* adoptBackgroundTasks(nativeThreadId, threadInput.providerThread);
                     if (adoptedByNativeThread.has(nativeThreadId)) {
                       return (yield* readBackgroundRoster(nativeThreadId)).pendingBackgroundTasks;
                     }

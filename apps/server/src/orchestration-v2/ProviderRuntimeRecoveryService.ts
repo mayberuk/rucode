@@ -20,9 +20,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
+import { type ClaudeTaskProcess, groupClaudeTaskProcesses } from "../process/taskProcesses.ts";
+import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -50,7 +49,6 @@ import {
   neverStarted,
   resumableClaudeSubagentId,
   rosterTaskWork,
-  threadWaitWork,
 } from "./RestartBackgroundNote.ts";
 
 export class ProviderRuntimeRecoveryError extends Schema.TaggedError<ProviderRuntimeRecoveryError>()(
@@ -154,50 +152,52 @@ function rosterTaskOwnsItem(
   );
 }
 
-/**
- * The OS is the record of what survived: a roster shell or monitor is adopted only when a live
- * process writes its session's task output file. Archived and deleted threads adopt nothing.
- */
-function adoptSurvivors(
+const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors")(function* (
   projection: ProjectionStore.ProjectionRuntimeRecoveryState,
-  survivors: ReadonlyMap<string, ClaudeTaskProcess>,
-): ReadonlyArray<AdoptedBackgroundWork.AdoptedTask> {
-  if (
-    survivors.size === 0 ||
-    projection.thread.archivedAt !== null ||
-    projection.thread.deletedAt !== null
-  )
-    return [];
-  return projection.providerThreads.flatMap((providerThread) => {
+  survivors: ReadonlyMap<string, ReadonlyArray<ClaudeTaskProcess>>,
+  completedOutput: AdoptedBackgroundWork.TaskProcessFinderShape["completedOutput"],
+) {
+  const adopted: AdoptedBackgroundWork.AdoptedTask[] = [];
+  if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) return adopted;
+  for (const providerThread of projection.providerThreads) {
     const sessionId = providerThread.nativeThreadRef?.nativeId;
-    if (sessionId == null) return [];
-    return (providerThread.pendingBackgroundTasks ?? []).flatMap((task) => {
-      const process = survivors.get(survivorKey(sessionId, task.taskId));
-      if (process === undefined || (task.kind !== "command" && task.kind !== "monitor")) return [];
-      const itemIds = (projection.turnItems ?? []).flatMap((item) =>
-        item.type === "command_execution" &&
-        isNonterminalTurnItemStatus(item.status) &&
-        (item.providerThreadId === providerThread.id ||
-          awaitingProviderThreadId(item, projection.runs) === providerThread.id) &&
-        rosterTaskOwnsItem(task, item)
-          ? [item.id]
-          : [],
+    if (sessionId == null || providerThread.driver !== "claudeAgent") continue;
+    for (const task of providerThread.pendingBackgroundTasks ?? []) {
+      if (task.kind !== "command" && task.kind !== "monitor") continue;
+      const processes = survivors.get(survivorKey(sessionId, task.taskId)) ?? [];
+      const items = (projection.turnItems ?? []).filter(
+        (item) =>
+          item.type === "command_execution" &&
+          isNonterminalTurnItemStatus(item.status) &&
+          (item.providerThreadId === providerThread.id ||
+            awaitingProviderThreadId(item, projection.runs) === providerThread.id) &&
+          rosterTaskOwnsItem(task, item),
       );
-      return [
-        {
-          threadId: projection.thread.id,
-          providerThreadId: providerThread.id,
-          taskId: task.taskId,
-          kind: task.kind,
-          description: task.description,
-          awaited: task.awaited === true,
-          itemIds,
-          process,
-        },
-      ];
-    });
-  });
-}
+      const outputPath =
+        processes[0]?.outputPath ??
+        (completedOutput === undefined
+          ? undefined
+          : yield* completedOutput(
+              sessionId,
+              task.taskId,
+              items[0]?.startedAt ?? providerThread.createdAt,
+            ));
+      if (outputPath === undefined) continue;
+      adopted.push({
+        threadId: projection.thread.id,
+        providerThreadId: providerThread.id,
+        taskId: task.taskId,
+        kind: task.kind,
+        description: task.description,
+        awaited: task.awaited === true,
+        itemIds: items.map((item) => item.id),
+        outputPath,
+        processes,
+      });
+    }
+  }
+  return adopted;
+});
 
 /** The recovery projection as if the adopted work were already gone, for continuation decisions. */
 function withoutAdoptedWork(
@@ -218,18 +218,6 @@ function withoutAdoptedWork(
     })),
     turnItems: projection.turnItems.filter((item) => !itemIds.has(item.id)),
   };
-}
-
-function lastOpenItem(
-  projection: ProjectionStore.ProjectionRuntimeRecoveryState,
-  runId: OrchestrationV2ThreadProjection["runs"][number]["id"],
-) {
-  let last: OrchestrationV2ThreadProjection["turnItems"][number] | undefined;
-  for (const item of projection.turnItems ?? []) {
-    if (item.runId !== runId || !isNonterminalTurnItemStatus(item.status)) continue;
-    if (last === undefined || item.ordinal > last.ordinal) last = item;
-  }
-  return last;
 }
 
 function resolveStaleBackgroundItemProviderInstanceId(
@@ -276,7 +264,11 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-  const adoption = yield* AdoptedBackgroundWork.make;
+  const suppliedAdoption = yield* Effect.serviceOption(AdoptedBackgroundWork.Adoption);
+  const adoption = Option.isSome(suppliedAdoption)
+    ? suppliedAdoption.value
+    : yield* AdoptedBackgroundWork.make;
+  const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -356,11 +348,15 @@ export const make = Effect.gen(function* () {
       trigger: "startup" | "shutdown",
       continueAfterRestart: boolean,
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
-      survivors: ReadonlyMap<string, ClaudeTaskProcess> = new Map(),
+      survivors: ReadonlyMap<string, ReadonlyArray<ClaudeTaskProcess>> = new Map(),
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
-      const adopted = adoptSurvivors(projection, survivors);
+      const adopted = yield* adoptSurvivors(
+        projection,
+        survivors,
+        trigger === "startup" ? adoption.finder.completedOutput : undefined,
+      );
       const projectionWithoutAdoptedWork = withoutAdoptedWork(projection, adopted);
       const providerSessions = sessionsLiveAtStart(projection, stoppedThisPass);
       const resumableSubagents = new Map<
@@ -928,23 +924,6 @@ export const make = Effect.gen(function* () {
             payload: { ...message, streaming: false, updatedAt: now },
           });
         }
-        const waitItem = run.status === "running" ? lastOpenItem(projection, run.id) : undefined;
-        const waitedThreadId =
-          waitItem?.type === "dynamic_tool" &&
-          resolveT3McpToolId(waitItem.toolName) === "t3_thread_wait" &&
-          typeof waitItem.input === "object" &&
-          waitItem.input !== null
-            ? Reflect.get(waitItem.input, "threadId")
-            : undefined;
-        if (waitItem !== undefined && typeof waitedThreadId === "string") {
-          const waited = yield* projections
-            .findThread(ThreadId.make(waitedThreadId))
-            .pipe(Effect.orElseSucceed(() => null));
-          recordCancelledBackgroundWork(
-            awaitingProviderThreadId(waitItem, projection.runs),
-            threadWaitWork(waitItem, waitedThreadId, waited?.title),
-          );
-        }
         for (const item of projection.turnItems.filter(
           (candidate) =>
             candidate.runId === run.id &&
@@ -1356,6 +1335,16 @@ export const make = Effect.gen(function* () {
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
   ) {
+    if (hasOtherLiveOwner) {
+      yield* Effect.logDebug("Skipping provider recovery while another server owns this home");
+      return {
+        terminalizedRuns: 0,
+        stoppedSessions: 0,
+        closedRequests: 0,
+        retiredEffects: 0,
+        requeuedEffects: 0,
+      };
+    }
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
@@ -1372,11 +1361,8 @@ export const make = Effect.gen(function* () {
     const stoppedThisPass = new Map<string, RecoverySession>();
     // Shutdown leaves surviving work for startup, which decides from what is still running then.
     const survivingProcesses = yield* adoption.finder.find;
-    const survivors = new Map(
-      survivingProcesses.map((process) => [
-        survivorKey(process.sessionId, process.taskId),
-        process,
-      ]),
+    const survivors = groupClaudeTaskProcesses(survivingProcesses, (process) =>
+      survivorKey(process.sessionId, process.taskId),
     );
     const adopted: Array<AdoptedBackgroundWork.AdoptedTask> = [];
     const grouped = trigger === "shutdown" && threadIds.length > 1;
@@ -1433,7 +1419,9 @@ export const make = Effect.gen(function* () {
     }
     if (trigger === "startup") {
       yield* adoption.adopt(adopted);
-      const adoptedUnits = new Set(adopted.map((task) => task.process.scopeUnit));
+      const adoptedUnits = new Set(
+        adopted.flatMap((task) => task.processes.map((process) => process.scopeUnit)),
+      );
       const keptUnits = new Set(survivingProcesses.flatMap((process) => process.scopeUnit ?? []));
       for (const unit of keptUnits) {
         if (!adoptedUnits.has(unit)) yield* adoption.finder.stopScope(unit);
@@ -1465,6 +1453,7 @@ export const make = Effect.gen(function* () {
   });
 
   const prepareForShutdown = Effect.gen(function* () {
+    if (hasOtherLiveOwner) return;
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return;
     const enabledProjects = Object.entries(enabled.projectSettingsOverrides)
@@ -1534,14 +1523,6 @@ export const make = Effect.gen(function* () {
   return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });
 });
 
-const layerWith = (finder: Layer.Layer<never>) =>
-  Layer.effect(ProviderRuntimeRecoveryService, make).pipe(
-    // The continuation worker's exact layer reference, so memoization shares its one queue.
-    Layer.provide(Layer.merge(finder, ProviderContinuationRequests.layer)),
-  );
-
-/** Replay tests mark roster tasks as surviving without reading the host's processes. */
-export const layerWithTaskProcessFinder = (finder: AdoptedBackgroundWork.TaskProcessFinderShape) =>
-  layerWith(Layer.succeed(AdoptedBackgroundWork.TaskProcessFinder, finder));
-
-export const layer = layerWith(AdoptedBackgroundWork.layerTaskProcessFinder);
+export const layer = Layer.effect(ProviderRuntimeRecoveryService, make).pipe(
+  Layer.provide(AdoptedBackgroundWork.layer),
+);

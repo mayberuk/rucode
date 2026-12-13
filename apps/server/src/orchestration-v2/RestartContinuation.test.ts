@@ -1227,3 +1227,80 @@ it.effect("promises no wake for work left behind when the agent runtime exited",
     );
   }),
 );
+
+it.effect("preserves prompted subagent restart ancestry and its crash limit", () =>
+  Effect.gen(function* () {
+    const base = makeProjection();
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const prepared = {
+      ...base.runs[0]!,
+      startedAt: now,
+      completedAt: now,
+      status: "completed" as const,
+    };
+    const runs: OrchestrationV2ThreadProjection["runs"][number][] = [prepared];
+    const projection: OrchestrationV2ThreadProjection = {
+      ...base,
+      runs,
+      providerTurns: [{ ...base.providerTurns[0]!, status: "completed" as const }],
+      providerThreads: [
+        {
+          ...base.providerThreads[0]!,
+          driver: claude,
+          nativeThreadRef: {
+            driver: claude,
+            nativeId: "claude-session",
+            strength: "strong" as const,
+          },
+        },
+      ],
+      subagents: [
+        {
+          id: NodeId.make("subagent:resumable"),
+          runId,
+          providerInstanceId: instanceId,
+          origin: "provider_native",
+          driver: claude,
+          status: "waiting",
+          title: "Investigate",
+          result: null,
+          nativeTaskRef: { driver: claude, nativeId: "agent:resumable", strength: "strong" },
+        } as unknown as OrchestrationV2ThreadProjection["subagents"][number],
+      ],
+    } satisfies OrchestrationV2ThreadProjection;
+    const messages: Extract<OrchestrationV2Command, { type: "message.dispatch" }>[] = [];
+    const continueRun = (sourceRunId: RunId) =>
+      continueRestartedRun({ threadId, sourceRunId }).pipe(
+        Effect.provide(
+          Layer.merge(
+            ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadRecords: () => Effect.succeed(projection),
+              recoverDelegatedTask: () => Effect.void,
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  if (command.type === "message.dispatch") messages.push(command);
+                  return {} as never;
+                }),
+            }),
+          ),
+        ),
+      );
+    yield* continueRun(runId);
+    assert.lengthOf(messages, 1);
+    assert.equal(messages[0]?.restartContinuationOfRunId, runId);
+    assert.include(messages[0]?.text ?? "", "SendMessage to 'agent:resumable'");
+    for (const ordinal of [2, 3, 4]) {
+      const previous = runs.at(-1)!;
+      runs.push({
+        ...prepared,
+        id: RunId.make(`run:crashed:${ordinal}`),
+        ordinal,
+        restartContinuationOfRunId: previous.id,
+        status: "cancelled",
+      });
+    }
+    yield* continueRun(projection.runs.at(-1)!.id);
+    assert.lengthOf(messages, 1);
+  }),
+);

@@ -2,15 +2,16 @@ import {
   CommandId,
   isProviderNativeSubagentThread,
   MessageId,
+  OrchestrationV2Notification,
+  ProviderThreadId,
+  RUN_STOPPED_BY_USER_REASON,
+  ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
-  type ProviderThreadId,
-  type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -19,13 +20,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Semaphore from "effect/Semaphore";
+import * as PersistedQueue from "effect/persistence/PersistedQueue";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ProviderProcesses from "../process/providerProcesses.ts";
 import {
   type ClaudeTaskProcess,
   findClaudeTaskProcesses,
+  findCompletedClaudeTaskOutput,
+  canDiscoverCompletedClaudeTasks,
   isTaskProcessAlive,
   ownedAgentSlice,
   stopKeptAgentScope,
@@ -40,6 +48,11 @@ export interface TaskProcessFinderShape {
   readonly isAlive: (
     process: Pick<ClaudeTaskProcess, "pid" | "startTime">,
   ) => Effect.Effect<boolean>;
+  readonly completedOutput?: (
+    sessionId: string,
+    taskId: string,
+    since: DateTime.Utc,
+  ) => Effect.Effect<string | undefined>;
   readonly stopScope: (unit: string) => Effect.Effect<void>;
   /** The end of a task's output file, enough for the wake's last lines. */
   readonly readOutputTail: (outputPath: string) => Effect.Effect<string>;
@@ -80,6 +93,11 @@ export const layerTaskProcessFinder = Layer.effect(
     const taskRoot = claudeTaskOutputRoot(environment, path, config.value.cwd, platform);
     if (taskRoot === undefined) return findsNothing;
     const slice = ownedAgentSlice(config.value.stateDir);
+    const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
+    if (hasOtherLiveOwner) {
+      yield* Effect.logDebug("Skipping Claude task discovery while another server owns this home");
+      return findsNothing;
+    }
     const withHost = <A>(
       effect: Effect.Effect<A, never, FileSystem.FileSystem | ProcessRunner.ProcessRunner>,
     ) =>
@@ -88,10 +106,29 @@ export const layerTaskProcessFinder = Layer.effect(
         Effect.provideService(ProcessRunner.ProcessRunner, runner.value),
         Effect.provideService(ServerConfig.ServerConfig, config.value),
       );
+    const supportsOutputRecovery = yield* Effect.cached(withHost(canDiscoverCompletedClaudeTasks));
     return {
       find: withHost(findClaudeTaskProcesses({ taskRoot, slice })),
       isAlive: (process) => withHost(isTaskProcessAlive(process)),
-      stopScope: (unit) => withHost(stopKeptAgentScope(unit)),
+      completedOutput: (sessionId, taskId, since) =>
+        withHost(
+          supportsOutputRecovery.pipe(
+            Effect.flatMap((supported) =>
+              supported
+                ? findCompletedClaudeTaskOutput(
+                    taskRoot,
+                    sessionId,
+                    taskId,
+                    DateTime.toEpochMillis(since),
+                  )
+                : Effect.undefined,
+            ),
+          ),
+        ),
+      stopScope: (unit) =>
+        withHost(stopKeptAgentScope(unit)).pipe(
+          Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner }),
+        ),
       readOutputTail: (outputPath) =>
         withHost(
           Effect.gen(function* () {
@@ -115,7 +152,8 @@ export interface AdoptedTask {
   readonly awaited: boolean;
   /** Turn items recovery left running for this task, settled when it exits. */
   readonly itemIds: ReadonlyArray<TurnItemId>;
-  readonly process: ClaudeTaskProcess;
+  readonly outputPath: string;
+  readonly processes: ReadonlyArray<ClaudeTaskProcess>;
 }
 
 /** The last lines of a task's output, bounded so a wake cannot flood the agent's context. */
@@ -131,19 +169,62 @@ export function outputTail(text: string): string {
 }
 
 export function adoptedTaskWakeText(
-  task: Pick<AdoptedTask, "description" | "taskId" | "process">,
+  task: Pick<AdoptedTask, "description" | "taskId" | "outputPath">,
   output: string,
 ): string {
   const tail = outputTail(output);
-  const header = `Background command "${task.description ?? task.taskId}" finished after a RuCode restart (exit code not recorded). Output: ${task.process.outputPath}`;
+  const header = `Background command "${task.description ?? task.taskId}" finished after a RuCode restart (exit code not recorded). Output: ${task.outputPath}`;
   return tail.length === 0 ? header : `${header}\n${tail}`;
 }
 
-const adoptedTaskWakeMessageId = (taskId: string) =>
-  MessageId.make(`message:adopted-background-finished:${taskId}`);
+const AdoptedWake = Schema.Struct({
+  threadId: ThreadId,
+  providerThreadId: ProviderThreadId,
+  messageId: MessageId,
+  watchedSince: Schema.DateTimeUtc,
+  notification: OrchestrationV2Notification,
+});
 
-/** Mirrors the pull request watch wake: no wake reaches a thread that no longer runs work. */
-function threadAcceptsWake(thread: OrchestrationV2ThreadProjection["thread"]): boolean {
+export class WakeQueue extends Context.Reference<
+  | {
+      readonly queue: PersistedQueue.PersistedQueue<typeof AdoptedWake.Type>;
+      readonly stoppedAt: Map<ThreadId, DateTime.Utc>;
+    }
+  | undefined
+>("t3/orchestration-v2/AdoptedBackgroundWork/WakeQueue", { defaultValue: () => undefined }) {}
+
+export const makeWakeQueue = PersistedQueue.make({
+  name: "adopted-background-completions",
+  schema: AdoptedWake,
+  maxAttempts: 12,
+}).pipe(Effect.map((queue) => ({ queue, stoppedAt: new Map<ThreadId, DateTime.Utc>() })));
+
+export const layerWakeQueue = Layer.effect(
+  WakeQueue,
+  Effect.gen(function* () {
+    if ((yield* ProviderProcesses.ProviderProcesses).hasOtherLiveOwner) return undefined;
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isNone(sql)) return undefined;
+    const store = PersistedQueue.layerStoreSql({
+      tableName: "orchestration_v2_adopted_wakes",
+      lockExpiration: "5 seconds",
+      lockRefreshInterval: "1 second",
+    });
+    const queueContext = yield* Layer.build(
+      Layer.merge(
+        PersistedQueue.layer,
+        PersistedQueue.layerCleanup({ failedTimeToLive: "30 days" }),
+      ).pipe(Layer.provide(store)),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql.value), Effect.orDie);
+    return yield* makeWakeQueue.pipe(Effect.provideContext(queueContext));
+  }),
+);
+
+export function threadAcceptsWake(
+  thread: OrchestrationV2ThreadProjection["thread"],
+  turnItems: OrchestrationV2ThreadProjection["turnItems"],
+  watchedSince: DateTime.Utc,
+): boolean {
   return !(
     thread.archivedAt !== null ||
     thread.deletedAt !== null ||
@@ -151,56 +232,75 @@ function threadAcceptsWake(thread: OrchestrationV2ThreadProjection["thread"]): b
     thread.settledAt !== null ||
     thread.handoff?.state === "departing" ||
     thread.handoff?.state === "departed" ||
-    isProviderNativeSubagentThread(thread)
+    isProviderNativeSubagentThread(thread) ||
+    wasStoppedAfter(turnItems, watchedSince)
   );
 }
+
+const wasStoppedAfter = (
+  turnItems: OrchestrationV2ThreadProjection["turnItems"],
+  watchedSince: DateTime.Utc,
+) =>
+  turnItems.some(
+    (item) =>
+      item.type === "run_interrupt_request" &&
+      item.message === RUN_STOPPED_BY_USER_REASON &&
+      item.startedAt !== null &&
+      DateTime.toEpochMillis(item.startedAt) >= DateTime.toEpochMillis(watchedSince),
+  );
 
 const isOpenStatus = (status: string) =>
   status === "pending" || status === "running" || status === "waiting";
 
-/**
- * Watches the background processes recovery adopted, in the scope it is made in. Each exit
- * settles the task's roster entry and items when no live session owns them, wakes its thread
- * once, and stops its kept scope after the scope's last adopted task.
- */
 export const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const finder = yield* TaskProcessFinder;
-  const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+  const wakes = yield* WakeQueue;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
-  const watched = new Map<string, AdoptedTask>();
-  const keyOf = (task: Pick<AdoptedTask, "threadId" | "taskId">) =>
-    `${task.threadId}\u0000${task.taskId}`;
+  const lock = yield* Semaphore.make(1);
+  type WatchedTask = AdoptedTask & { readonly watchedSince: DateTime.Utc };
+  const watched = new Map<string, WatchedTask>();
+  const keyOf = (task: Pick<AdoptedTask, "providerThreadId" | "taskId">) =>
+    `${task.providerThreadId}:${task.taskId}`;
+  const unitsOf = (task: AdoptedTask) => task.processes.flatMap(({ scopeUnit }) => scopeUnit ?? []);
 
-  const settleRoster = Effect.fn("AdoptedBackgroundWork.settleRoster")(function* (
+  const settle = Effect.fn("AdoptedBackgroundWork.settle")(function* (
     task: AdoptedTask,
-    records: Pick<
-      OrchestrationV2ThreadProjection,
-      "thread" | "providerThreads" | "providerSessions" | "turnItems"
-    >,
+    watchedSince: DateTime.Utc,
+    outcome: "completed" | "cancelled",
   ) {
+    const records = yield* projections.getThreadRecords(
+      task.threadId,
+      ["providerThreads", "providerSessions", "turnItems"],
+      {
+        providerThreadIds: [task.providerThreadId],
+        turnItemTypes: ["run_interrupt_request"],
+      },
+    );
     const providerThread = records.providerThreads.find(
       (candidate) => candidate.id === task.providerThreadId,
     );
     if (providerThread === undefined) return;
-    const session =
-      providerThread.providerSessionId === null
-        ? undefined
-        : records.providerSessions.find(
-            (candidate) => candidate.id === providerThread.providerSessionId,
-          );
-    // A live session's adapter owns the roster and its items.
-    if (session !== undefined && session.status !== "stopped" && session.status !== "error") return;
-    const now = yield* DateTime.now;
-    const commandId = CommandId.make(
-      `command:adopted-background-finished:${task.threadId}:${task.taskId}`,
+    const turnItems = yield* Effect.forEach(task.itemIds, (itemId) =>
+      projections.getTurnItem({ threadId: task.threadId, itemId }),
     );
+    const status = wasStoppedAfter(records.turnItems, watchedSince) ? "cancelled" : outcome;
+    const session = records.providerSessions.find(
+      (candidate) => candidate.id === providerThread.providerSessionId,
+    );
+    const now = yield* DateTime.now;
+    const commandId = CommandId.make(`command:adopted-background-${status}:${keyOf(task)}`);
     const allocateEventId = () => ids.allocate.event({ threadId: task.threadId, commandId });
     const events: Array<OrchestrationV2DomainEvent> = [];
     const roster = providerThread.pendingBackgroundTasks ?? [];
-    if (roster.some((entry) => entry.taskId === task.taskId)) {
+    const adapterOwnsRoster =
+      status === "completed" &&
+      session !== undefined &&
+      session.status !== "stopped" &&
+      session.status !== "error";
+    if (!adapterOwnsRoster && roster.some((entry) => entry.taskId === task.taskId)) {
       events.push({
         id: yield* allocateEventId(),
         type: "provider-thread.updated",
@@ -215,8 +315,8 @@ export const make = Effect.gen(function* () {
         },
       });
     }
-    for (const item of records.turnItems) {
-      if (!task.itemIds.includes(item.id) || !isOpenStatus(item.status)) continue;
+    for (const item of turnItems) {
+      if (item === null || !isOpenStatus(item.status)) continue;
       events.push({
         id: yield* allocateEventId(),
         type: "turn-item.updated",
@@ -225,98 +325,151 @@ export const make = Effect.gen(function* () {
         ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
         providerInstanceId: providerThread.providerInstanceId,
         occurredAt: now,
-        payload: { ...item, status: "completed", completedAt: now, updatedAt: now },
+        payload: { ...item, status, completedAt: now, updatedAt: now },
       });
     }
-    if (events.length === 0) return;
-    yield* eventSink.commitCommand({
-      commandId,
-      threadId: task.threadId,
-      commandType: "provider-runtime.adopted-background-finished",
-      acceptedAt: now,
-      events,
-      effects: [],
-    });
-  });
-
-  const wake = Effect.fn("AdoptedBackgroundWork.wake")(function* (
-    task: AdoptedTask,
-    records: Pick<OrchestrationV2ThreadProjection, "thread" | "providerThreads">,
-  ) {
-    const providerThread = records.providerThreads.find(
-      (candidate) => candidate.id === task.providerThreadId,
-    );
-    if (providerThread === undefined || !threadAcceptsWake(records.thread)) return;
-    const detail = adoptedTaskWakeText(task, yield* finder.readOutputTail(task.process.outputPath));
-    yield* requests.offer({
-      threadId: task.threadId,
-      providerThreadId: task.providerThreadId,
-      driver: providerThread.driver,
-      detail,
-      delivery: "message_text",
-      messageId: adoptedTaskWakeMessageId(task.taskId),
-      notification: {
-        ...backgroundWorkNotification([
-          { kind: task.kind, label: task.description, outcome: "unknown" },
-        ]),
-        detail,
-      },
-    });
-  });
-
-  const logFailure = (step: string, task: AdoptedTask) =>
-    Effect.catchCause((cause) =>
-      Effect.logWarning(`Adopted background work could not ${step}`, {
+    if (events.length > 0) {
+      yield* eventSink.commitCommand({
+        commandId,
         threadId: task.threadId,
-        taskId: task.taskId,
-        cause,
-      }),
-    );
-
-  const finish = Effect.fn("AdoptedBackgroundWork.finish")(function* (task: AdoptedTask) {
-    watched.delete(keyOf(task));
-    const records = yield* projections
-      .getThreadRecords(task.threadId, ["providerThreads", "providerSessions", "turnItems"], {
-        providerThreadIds: [task.providerThreadId],
-        turnItemTypes: ["command_execution"],
-        turnItemStatuses: ["pending", "running", "waiting"],
-      })
-      .pipe(Effect.option);
-    if (Option.isSome(records)) {
-      yield* settleRoster(task, records.value).pipe(logFailure("settle its roster entry", task));
-      yield* wake(task, records.value).pipe(logFailure("wake its thread", task));
+        commandType: `provider-runtime.adopted-background-${status}`,
+        acceptedAt: now,
+        events,
+        effects: [],
+      });
     }
-    const unit = task.process.scopeUnit;
     if (
-      unit !== undefined &&
-      ![...watched.values()].some((other) => other.process.scopeUnit === unit)
-    )
-      yield* finder.stopScope(unit);
+      status === "completed" &&
+      wakes !== undefined &&
+      threadAcceptsWake(records.thread, records.turnItems, watchedSince)
+    ) {
+      const detail = adoptedTaskWakeText(task, yield* finder.readOutputTail(task.outputPath));
+      const messageId = MessageId.make(`message:adopted-background-finished:${keyOf(task)}`);
+      yield* wakes.queue.offer(
+        {
+          threadId: task.threadId,
+          providerThreadId: task.providerThreadId,
+          messageId,
+          watchedSince,
+          notification: {
+            ...backgroundWorkNotification([
+              { kind: task.kind, label: task.description, outcome: "unknown" },
+            ]),
+            detail,
+          },
+        },
+        { id: messageId },
+      );
+    }
   });
 
-  const watch = (task: AdoptedTask): Effect.Effect<void> =>
-    finder
-      .isAlive(task.process)
-      .pipe(
-        Effect.flatMap((alive) =>
-          alive ? Effect.sleep(POLL_INTERVAL).pipe(Effect.andThen(watch(task))) : finish(task),
-        ),
+  const finish = Effect.fn("AdoptedBackgroundWork.finish")(
+    function* (task: WatchedTask) {
+      if (watched.get(keyOf(task)) !== task) return true;
+      if (Option.isSome(yield* Effect.findFirst(task.processes, finder.isAlive))) return false;
+      const unusedUnits = yield* lock.withPermit(
+        Effect.gen(function* () {
+          if (watched.get(keyOf(task)) !== task) return [];
+          yield* eventSink.withProviderBatch(settle(task, task.watchedSince, "completed"));
+          watched.delete(keyOf(task));
+          const watchedUnits = new Set([...watched.values()].flatMap(unitsOf));
+          return [...new Set(unitsOf(task))].filter((unit) => !watchedUnits.has(unit));
+        }),
       );
+      yield* Effect.forEach(unusedUnits, finder.stopScope, { discard: true });
+      return true;
+    },
+    (effect, task) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not settle adopted background work", {
+            threadId: task.threadId,
+            taskId: task.taskId,
+            cause,
+          }).pipe(Effect.as(false)),
+        ),
+      ),
+  );
+
+  const getTask = (providerThreadId: ProviderThreadId, taskId: string) =>
+    watched.get(keyOf({ providerThreadId, taskId }));
+
+  const settleExited = (providerThreadId: ProviderThreadId, taskId: string) =>
+    Effect.suspend(() => {
+      const task = getTask(providerThreadId, taskId);
+      return task === undefined ? Effect.succeed(true) : finish(task);
+    });
+
+  const watch = Effect.fn("AdoptedBackgroundWork.watch")(function* (task: WatchedTask) {
+    while (!(yield* finish(task))) yield* Effect.sleep(POLL_INTERVAL);
+  });
 
   const adopt = Effect.fn("AdoptedBackgroundWork.adopt")(function* (
     tasks: ReadonlyArray<AdoptedTask>,
   ) {
+    const watchedSince = yield* DateTime.now;
+    const added: WatchedTask[] = [];
     for (const task of tasks) {
       if (watched.has(keyOf(task))) continue;
-      watched.set(keyOf(task), task);
-      yield* Effect.logInfo("Watching background work that outlived a restart", {
-        threadId: task.threadId,
-        taskId: task.taskId,
-        pid: task.process.pid,
-      });
+      const entry = { ...task, watchedSince };
+      watched.set(keyOf(task), entry);
+      added.push(entry);
+    }
+    for (const task of added) {
       yield* watch(task).pipe(Effect.forkIn(scope, { startImmediately: true }));
     }
   });
 
-  return { adopt, finder };
+  const cancel = Effect.fn("AdoptedBackgroundWork.cancel")(
+    function* (threadId: ThreadId) {
+      const stoppedAt = yield* DateTime.now;
+      wakes?.stoppedAt.set(threadId, stoppedAt);
+      const tasks = [...watched.values()].filter((task) => task.threadId === threadId);
+      if (tasks.length === 0) return;
+      const units = new Set(tasks.flatMap(unitsOf));
+      yield* Effect.forEach(units, finder.stopScope, { discard: true });
+      yield* eventSink.withProviderBatch(
+        Effect.forEach(tasks, (task) => settle(task, stoppedAt, "cancelled"), { discard: true }),
+      );
+      for (const task of tasks) watched.delete(keyOf(task));
+    },
+    lock.withPermit,
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not cancel adopted background work", { cause }),
+    ),
+  );
+
+  const observeStops = Effect.gen(function* () {
+    if (wakes === undefined) return;
+    const afterSequence = yield* eventSink.latestSequence();
+    yield* eventSink.stream({ afterSequence, eventType: "turn-item.updated" }).pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "turn-item.updated" &&
+          event.payload.type === "run_interrupt_request" &&
+          event.payload.message === RUN_STOPPED_BY_USER_REASON &&
+          [...watched.values()].some((task) => task.threadId === event.threadId),
+      ),
+      Stream.runForEach(({ event }) => cancel(event.threadId)),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not observe adopted background work stops", { cause }),
+      ),
+      Effect.forkScoped,
+    );
+  });
+
+  return { adopt, cancel, finder, getTask, settleExited, observeStops };
 });
+
+export class Adoption extends Context.Service<Adoption, Effect.Success<typeof make>>()(
+  "t3/orchestration-v2/AdoptedBackgroundWork/Adoption",
+) {}
+
+export const layer = Layer.effect(
+  Adoption,
+  make.pipe(Effect.tap((adoption) => adoption.observeStops.pipe(Effect.orDie))),
+).pipe(Layer.provide(Layer.merge(layerTaskProcessFinder, layerWakeQueue)));
+
+export class TaskLifecycle extends Context.Reference<
+  Pick<Adoption["Service"], "cancel" | "getTask" | "settleExited"> | undefined
+>("t3/orchestration-v2/AdoptedBackgroundWork/TaskLifecycle", { defaultValue: () => undefined }) {}

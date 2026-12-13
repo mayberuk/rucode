@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
-  TurnItemId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
@@ -18,8 +17,8 @@ import {
   restartAdoptedBackgroundWorkNote,
   restartCancelledBackgroundWorkNote,
   restartContinuationNote,
+  restartResumableSubagentsNote,
   stoppedDelegatedTasksNote,
-  threadWaitWork,
 } from "./RestartBackgroundNote.ts";
 
 const claudeThread = ProviderThreadId.make("provider-thread:claude");
@@ -231,20 +230,20 @@ it("keeps the cancelled-work note's text", () => {
   );
 });
 
-it("names the thread a cut t3_thread_wait was waiting on", () => {
-  const item = { id: TurnItemId.make("item:wait") };
-  assert.deepEqual(threadWaitWork(item, "thread:docs", "Build docs"), {
-    kind: "task",
-    label: "thread wait on Build docs (thread:docs)",
-    id: item.id,
-  });
-  assert.deepEqual(threadWaitWork(item, "thread:docs", undefined), {
-    kind: "task",
-    label: "thread wait on another thread (thread:docs)",
-    id: item.id,
-  });
-  const long = threadWaitWork(item, "thread:docs", "x".repeat(400)).label;
-  assert.lengthOf(long, 160);
-  assert.isTrue(long.endsWith("… (thread:docs)"));
-  assert.isTrue(long.startsWith("thread wait on xxx"));
+it("includes a SendMessage target for every resumable subagent", () => {
+  const tasks = Array.from({ length: 12 }, (_, index) => ({
+    id: NodeId.make(`agent:${index}`),
+    title: "Long description ".repeat(30),
+    origin: "provider_native",
+    driver: "claudeAgent",
+    status: "waiting",
+    result: null,
+    nativeTaskRef: { driver: "claudeAgent", strength: "strong", nativeId: `agent:${index}` },
+  })) as unknown as OrchestrationV2Subagent[];
+  const note = restartResumableSubagentsNote(tasks);
+  assert.isDefined(note);
+  for (const task of tasks) {
+    assert.include(note, `SendMessage to '${task.nativeTaskRef?.nativeId}'`);
+  }
+  assert.notInclude(note, tasks[0]!.title!);
 });

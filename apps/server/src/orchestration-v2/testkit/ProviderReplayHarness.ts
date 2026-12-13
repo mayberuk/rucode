@@ -52,7 +52,6 @@ import * as ProviderContinuationService from "../ProviderContinuationService.ts"
 import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
-import type * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
 import * as ProviderRuntimeRecoveryService from "../ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../ProviderSessionManager.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
@@ -260,7 +259,6 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
     /** Startup recovery's view of the task processes that outlived the previous server. */
-    readonly taskProcessFinder?: AdoptedBackgroundWork.TaskProcessFinderShape;
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly managedPolicy?: ManagedPolicyDocument;
     readonly replayGate?: ProviderReplayGate;
@@ -298,7 +296,6 @@ export function layerWithRegistry<Error>(
     readonly runEffectWorker?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
-    readonly taskProcessFinder?: AdoptedBackgroundWork.TaskProcessFinderShape;
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly threadGroupsEnabled?: boolean;
     /** Lets a test hold a projection read open to order concurrent dispatches. */
@@ -655,13 +652,7 @@ export function layerWithRegistry<Error>(
             (recovery) => recovery.recover,
           ).pipe(Effect.orDie),
         ).pipe(
-          Layer.provide(
-            options.taskProcessFinder === undefined
-              ? ProviderRuntimeRecoveryService.layer
-              : ProviderRuntimeRecoveryService.layerWithTaskProcessFinder(
-                  options.taskProcessFinder,
-                ),
-          ),
+          Layer.provide(ProviderRuntimeRecoveryService.layer),
           Layer.provide(
             Layer.mergeAll(
               layerStores,
