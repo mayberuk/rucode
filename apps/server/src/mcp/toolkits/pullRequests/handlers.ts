@@ -20,6 +20,10 @@ import {
 } from "@t3tools/contracts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import {
+  parseGitHubRepositorySelector,
+  resolveGitHubRepository,
+} from "@t3tools/source-control-github/server/gitHubRepositoryResolution";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -31,10 +35,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import {
-  parseGitHubRepositorySelector,
-  resolveGitHubRepository,
-} from "../../../../../../packages/source-control-github/src/server/gitHubRepositoryResolution.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -541,7 +541,7 @@ const make = Effect.gen(function* () {
     }
     if (provider.kind === "gitlab") {
       const { make } = yield* Effect.promise(
-        () => import("../../../../../../packages/source-control-gitlab/src/server/GitLabCli.ts"),
+        () => import("@t3tools/source-control-gitlab/server/GitLabCli"),
       );
       const cli = yield* make.pipe(
         Effect.provideService(SourceControlHost.SourceControlHost, forgeHost.value),
