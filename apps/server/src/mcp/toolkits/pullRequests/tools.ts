@@ -714,10 +714,10 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),
     draft: Schema.optional(Schema.Boolean),
-    confirmRepository: Schema.optional(
-      TrimmedNonEmptyString.annotate({
+    confirmRepository: Schema.optional(TrimmedNonEmptyString).pipe(
+      Schema.annotateEncoded({
         description:
-          "owner/name of the destination. Supply it only after this tool refuses because the destination differs from this thread's own repository, and only if the user explicitly named the destination. If they haven't named it, report the refusal and ask which repository they want.",
+          "Full destination repository path (e.g. group/subgroup/repo). After a destination refusal, set this only if the user explicitly names the repository. Otherwise, report the refusal and ask.",
       }),
     ),
     private: Schema.optional(Schema.Boolean).annotate({

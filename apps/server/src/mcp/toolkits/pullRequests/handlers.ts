@@ -472,22 +472,20 @@ const make = Effect.gen(function* () {
     const targetKey = identity.canonicalKey.toLowerCase();
     if (targetKey === ownKey) return;
 
-    const [host, owner] = targetKey.split("/", 2);
-    const [ownHost, ownOwner] = ownKey.split("/", 2);
+    const targetPath = identity.canonicalKey.split("/").slice(1);
     if (
       input.confirmRepository === undefined &&
       input.draft === true &&
-      owner &&
-      host === ownHost &&
-      owner === ownOwner
+      targetPath.length >= 2 &&
+      targetKey.slice(0, targetKey.lastIndexOf("/")) === ownKey.slice(0, ownKey.lastIndexOf("/"))
     ) {
       return;
     }
 
     const target =
-      identity.owner && identity.name
+      targetPath.length === 2 && identity.owner && identity.name
         ? `${identity.owner}/${identity.name}`
-        : (identity.displayName ?? identity.canonicalKey);
+        : (identity.displayName ?? (targetPath.join("/") || identity.canonicalKey));
     if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return;
 
     return yield* new PullRequestForgeError({
