@@ -23,7 +23,7 @@ import * as SourceControlHost from "@t3tools/source-control-core/server/SourceCo
 import {
   parseGitHubRepositorySelector,
   resolveGitHubRepository,
-} from "@t3tools/source-control-github/server/gitHubRepositoryResolution";
+} from "@t3tools/source-control-github/server/driver";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -540,10 +540,10 @@ const make = Effect.gen(function* () {
       }
     }
     if (provider.kind === "gitlab") {
-      const { make } = yield* Effect.promise(
-        () => import("@t3tools/source-control-gitlab/server/GitLabCli"),
+      const { makeGitLabCli } = yield* Effect.promise(
+        () => import("@t3tools/source-control-gitlab/server/driver"),
       );
-      const cli = yield* make.pipe(
+      const cli = yield* makeGitLabCli.pipe(
         Effect.provideService(SourceControlHost.SourceControlHost, forgeHost.value),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       );

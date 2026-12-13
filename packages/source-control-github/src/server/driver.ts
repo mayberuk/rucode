@@ -20,6 +20,11 @@ import * as GitHubHttpClient from "./GitHubHttpClient.ts";
 import * as GitHubIssueTracker from "./GitHubIssueTracker.ts";
 import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
 
+export {
+  parseGitHubRepositorySelector,
+  resolveGitHubRepository,
+} from "./gitHubRepositoryResolution.ts";
+
 // `GitHubRest.layerWithDependencies` carries the quota reserve every GitHub reader shares, so it
 // must be built once; the driver is.
 const services = GitHubPullRequestApi.layer.pipe(
