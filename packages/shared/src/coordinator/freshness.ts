@@ -1,6 +1,6 @@
 import type { Fact, SourceHealth } from "@t3tools/contracts";
 
-export type FactReading<A> =
+type FactReading<A> =
   | { readonly kind: "known"; readonly value: A; readonly observedAt: string }
   | { readonly kind: "unknown"; readonly since: string };
 

@@ -1,6 +1,6 @@
 import type { CallDraft } from "@t3tools/contracts";
 
-export interface CallLintIssue {
+interface CallLintIssue {
   readonly field: string;
   readonly problem:
     | "missing"

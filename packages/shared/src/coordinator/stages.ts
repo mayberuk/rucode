@@ -8,7 +8,7 @@ import type {
 
 import { readFact } from "./freshness.ts";
 
-export interface StageEvidence {
+interface StageEvidence {
   readonly partMerged: boolean;
   readonly pullRequestMerged: boolean;
   readonly gatePassed: boolean;
