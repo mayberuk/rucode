@@ -22,11 +22,11 @@ import { Button } from "../../ui/button";
 import { commentTraySummary, type HeldComment } from "./heldComments.logic";
 import { useHeldCommentsStore } from "./heldCommentsStore";
 
-export function HeldCommentPip({ className, ...props }: ComponentProps<"span">) {
+function HeldCommentPip({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       className={cn(
-        "inline-flex h-4 min-w-4 shrink-0 select-none items-center justify-center rounded-sm bg-primary/15 px-1 text-[10px]/3.5 font-semibold text-foreground tabular-nums dark:bg-primary/40",
+        "inline-flex h-4 min-w-4 shrink-0 select-none items-center justify-center rounded-sm bg-primary/15 px-1 text-3xs/3.5 font-semibold text-foreground tabular-nums dark:bg-primary/40",
         className,
       )}
       {...props}
@@ -120,7 +120,7 @@ function Row({
         <HeldCommentPip className="mt-0.5">{number}</HeldCommentPip>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs text-muted-foreground">“{citation.text}”</span>
-          <span className="line-clamp-2 text-[13px]/[19px] wrap-anywhere whitespace-pre-wrap">
+          <span className="line-clamp-2 text-sm/[19px] wrap-anywhere whitespace-pre-wrap">
             {citation.comment}
           </span>
         </span>

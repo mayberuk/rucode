@@ -85,11 +85,11 @@ export function AnswersPill({
         side="top"
         align="start"
         padding="none"
-        className="w-100 max-w-[calc(100vw-2rem)] motion-reduce:transition-none"
+        className="w-100 max-w-[calc(100vw-2rem)]"
       >
         <div className="p-1">
           <div className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{title}</div>
-          <pre className="mx-2 mb-1.5 max-h-44 overflow-y-auto font-mono text-[12.5px]/4.5 wrap-anywhere whitespace-pre-wrap text-(--code-foreground)">
+          <pre className="mx-2 mb-1.5 max-h-44 overflow-y-auto font-mono text-xs/4.5 wrap-anywhere whitespace-pre-wrap text-(--code-foreground)">
             {open && trimMessageText(composeOutgoingPrompt({ comments, answersBlock, typed }))}
           </pre>
           <div className="mx-2 my-1 h-px bg-border" />
