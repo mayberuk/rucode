@@ -221,7 +221,7 @@ import {
   renderHastWithIslands,
   withProperties,
 } from "./chat/markdownIslands";
-import type { Element as HastElement } from "hast";
+import type { Element as HastElement, Root as HastRoot } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
@@ -270,7 +270,10 @@ interface ChatMarkdownProps {
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
-  /** Identifies a streaming reply across remounts, so text already shown does not fade in again. */
+  /**
+   * The message id: identifies a streaming reply across remounts, so text already shown does not
+   * fade in again, and names the message a question block's held answers belong to.
+   */
   streamingId?: string | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
   className?: string;
@@ -283,6 +286,7 @@ interface ChatMarkdownProps {
   onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   /** Keep one object per configuration (a module constant): it keys the shared parse cache. */
   extensions?: MarkdownExtensions | undefined;
+  citationNumberOffset?: number | undefined;
   renderContextReference?: ((reference: ChatMarkdownContextReference) => ReactNode) | undefined;
   /** Loads media a source control host keeps behind a credential through the server, which holds
       `cwd`'s; without it a private repository's uploads load unauthenticated and 404. */
@@ -290,7 +294,10 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
-  /** Renders a closing "Just confirm / Needs your call" section as answerable questions. */
+  /**
+   * Renders a closing "Just confirm / Needs your call" section as answerable questions; answering
+   * also needs `streamingId`.
+   */
   confirmBlock?: "answerable" | "readonly" | undefined;
 }
 
@@ -1199,6 +1206,10 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
+const ChatMarkdownCitationsContext = React.createContext<{
+  readonly numbers: ReadonlyMap<HastElement, number>;
+  readonly offset: number;
+} | null>(null);
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1404,13 +1415,22 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const citations = use(ChatMarkdownCitationsContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;
     const leading = before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
     const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
-      return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
+      const number = node ? citations?.numbers.get(node) : undefined;
+      return (
+        <AssistantCitationEmbed
+          citation={citation}
+          leading={leading}
+          trailing={trailing}
+          number={number === undefined ? undefined : number + (citations?.offset ?? 0)}
+        />
+      );
     }
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {
@@ -2289,15 +2309,41 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
   return options;
 }
 
+const citationNumbersByTree = new WeakMap<HastRoot, ReadonlyMap<HastElement, number>>();
+
+function citationNumbers(tree: HastRoot) {
+  const cached = citationNumbersByTree.get(tree);
+  if (cached) return cached;
+  const numbers = new Map<HastElement, number>();
+  const visit = (parent: HastRoot | HastElement) => {
+    for (const node of parent.children) {
+      if (node.type !== "element") continue;
+      if (
+        node.tagName === "a" &&
+        typeof node.properties.href === "string" &&
+        parseAssistantCitationHref(node.properties.href)
+      ) {
+        numbers.set(node, numbers.size + 1);
+      }
+      visit(node);
+    }
+  };
+  visit(tree);
+  citationNumbersByTree.set(tree, numbers);
+  return numbers;
+}
+
 const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  citationNumberOffset,
 }: {
   text: string;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  citationNumberOffset: number;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text);
@@ -2306,11 +2352,17 @@ const MarkdownSource = memo(function MarkdownSource({
     if (cache) render.remember(text, entry);
   }, [render, text, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
+  const citations =
+    markdown.extensions.userMessage && text.includes("t3-citation:")
+      ? { numbers: citationNumbers(entry.tree), offset: citationNumberOffset }
+      : null;
   return (
     <ChatMarkdownTextContext value={text}>
-      {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
-        : render.element(entry)}
+      <ChatMarkdownCitationsContext value={citations}>
+        {islandState
+          ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+          : render.element(entry)}
+      </ChatMarkdownCitationsContext>
     </ChatMarkdownTextContext>
   );
 });
@@ -2322,6 +2374,7 @@ function ChatMarkdown({
   lineBreaks = false,
   parseRawHtml = true,
   extensions = NO_EXTENSIONS,
+  citationNumberOffset = 0,
   renderInsights = false,
   confirmBlock,
   ...props
@@ -2380,6 +2433,7 @@ function ChatMarkdown({
             key={index}
             text={source}
             markdown={markdown}
+            citationNumberOffset={citationNumberOffset}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
           />
@@ -2390,6 +2444,7 @@ function ChatMarkdown({
           section={confirmSection}
           mode={props.threadRef ? confirmBlock : "readonly"}
           threadRef={props.threadRef}
+          messageId={streamingId}
         />
       ) : null}
       {localMediaPreview ? (

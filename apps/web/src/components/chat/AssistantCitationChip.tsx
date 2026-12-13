@@ -10,6 +10,7 @@ import { PencilIcon, QuoteIcon } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type FocusEvent as ReactFocusEvent,
@@ -123,20 +124,34 @@ export function AssistantCitationEmbed({
   citation,
   leading,
   trailing,
+  number,
 }: {
   citation: AssistantCitation;
   leading: boolean;
   trailing: boolean;
+  number?: number | undefined;
 }) {
   const gt = useGT();
-  const wholeResponse = citation.prefix === "" && citation.suffix === "";
   const { comment, ...quoted } = citation;
+  const label = gt`Go to quoted response: ${{ label: assistantCitationLabel(quoted) }}`;
+  if (number !== undefined) {
+    return (
+      <SentCitationPair
+        citation={citation}
+        number={number}
+        label={label}
+        leading={leading}
+        trailing={trailing}
+      />
+    );
+  }
+  const wholeResponse = citation.prefix === "" && citation.suffix === "";
   return (
     <ResponseCard
       citation={citation}
       copyMarkdown={serializeAssistantCitation(citation)}
       cardCopyMarkdown={serializeAssistantCitation(quoted)}
-      label={gt`Go to quoted response: ${{ label: assistantCitationLabel(quoted) }}`}
+      label={label}
       comment={comment}
       leading={leading}
       trailing={trailing}
@@ -154,6 +169,63 @@ export function AssistantCitationEmbed({
         )
       }
     />
+  );
+}
+
+function SentCitationPair({
+  citation,
+  number,
+  label,
+  leading,
+  trailing,
+}: {
+  citation: AssistantCitation;
+  number: number;
+  label: string;
+  leading: boolean;
+  trailing: boolean;
+}) {
+  const linkProps = useCitationSourceLinkProps(citation);
+  const id = useId();
+  return (
+    <Link
+      {...linkProps}
+      aria-label={label}
+      aria-describedby={
+        citation.comment ? `${id}-number ${id}-quote ${id}-comment` : `${id}-number ${id}-quote`
+      }
+      data-sent-citation
+      className={cn(
+        "-mx-1.5 block min-w-0 rounded-lg px-1.5 py-1 text-start text-message-foreground! no-underline! hover:bg-message-foreground/6 focus-visible:outline-2 focus-visible:outline-ring [&+br:has(+[data-sent-citation])]:hidden",
+        !leading && "mt-0.5",
+        !trailing && "mb-0.5",
+      )}
+    >
+      <span data-thread-find-ignore className="flex min-w-0 items-start gap-1.5 text-xs/4.5">
+        <span
+          id={`${id}-number`}
+          className="mt-px inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-sm border border-message-foreground/30 px-0.5 text-3xs font-semibold text-message-foreground/72 tabular-nums"
+        >
+          {number}
+        </span>
+        <span
+          id={`${id}-quote`}
+          className="line-clamp-2 border-s border-message-foreground/28 ps-2 whitespace-pre-wrap text-message-foreground/72"
+          dir={textDirection(citation.text)}
+        >
+          {citation.text}
+        </span>
+      </span>
+      {citation.comment ? (
+        <span
+          id={`${id}-comment`}
+          className="mt-0.5 block ps-5.5 whitespace-pre-wrap"
+          dir={textDirection(citation.comment)}
+        >
+          {citation.comment}
+        </span>
+      ) : null}
+    </Link>
   );
 }
 

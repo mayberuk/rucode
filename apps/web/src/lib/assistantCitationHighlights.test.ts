@@ -1,11 +1,95 @@
 import { type AssistantCitation, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   ASSISTANT_CITATION_DRAFT_HIGHLIGHT,
   ASSISTANT_CITATION_HOT_HIGHLIGHT,
   createAssistantCitationHighlights,
+  retainAssistantCitationRange,
 } from "./assistantCitationHighlights";
+
+describe("transcript passage highlights", () => {
+  function setupRanges() {
+    class FakeHighlight extends Set<Range> {
+      priority = 0;
+    }
+    const highlights = new Map<string, FakeHighlight>();
+    const attributes = new Set<string>();
+    const document = {
+      defaultView: { CSS: { highlights }, Highlight: FakeHighlight },
+      documentElement: {
+        setAttribute: (name: string, value: string) => {
+          expect(value).toBe("");
+          attributes.add(name);
+        },
+        removeAttribute: (name: string) => attributes.delete(name),
+      },
+    } as unknown as Document;
+    const node = {};
+    const range = (endOffset = 5) =>
+      ({
+        startContainer: node,
+        endContainer: node,
+        startOffset: 0,
+        endOffset,
+      }) as Range;
+    return { document, highlights, attributes, range };
+  }
+
+  it("paints held and sent ranges on the same passage, with hover above both", () => {
+    const { document, highlights, attributes, range } = setupRanges();
+    const passage = range();
+    const held = retainAssistantCitationRange(document, "t3-assistant-citation-comment", passage);
+    const sent = retainAssistantCitationRange(document, "t3-assistant-citation", passage);
+    const hot = retainAssistantCitationRange(document, "t3-assistant-citation-hot", passage);
+    expect([...highlights.keys()]).toEqual([
+      "t3-assistant-citation-comment",
+      "t3-assistant-citation",
+      "t3-assistant-citation-hot",
+    ]);
+    expect(
+      [...highlights.values()].map((highlight) => [highlight.priority, [...highlight]]),
+    ).toEqual([
+      [0, [passage]],
+      [0, [passage]],
+      [2, [passage]],
+    ]);
+    expect([...attributes]).toEqual(["data-citation-comment-highlights"]);
+    hot();
+    held();
+    expect([...highlights.keys()]).toEqual(["t3-assistant-citation"]);
+    expect([...attributes]).toEqual([]);
+    sent();
+    expect([...highlights.keys()]).toEqual([]);
+  });
+
+  it("keeps an equivalent held range painted across overlapping editor and marker lifetimes", () => {
+    const { document, highlights, attributes, range } = setupRanges();
+    const name = "t3-assistant-citation-comment";
+    const first = range();
+    const other = range(6);
+    const release = retainAssistantCitationRange(document, name, first);
+    const releaseEquivalent = retainAssistantCitationRange(document, name, range());
+    const releaseOther = retainAssistantCitationRange(document, name, other);
+    expect([...highlights.get(name)!]).toEqual([first, other]);
+    release();
+    release();
+    expect([...highlights.get(name)!]).toEqual([first, other]);
+    releaseEquivalent();
+    expect([...highlights.get(name)!]).toEqual([other]);
+    expect([...attributes]).toEqual(["data-citation-comment-highlights"]);
+    releaseOther();
+    expect([...highlights.keys()]).toEqual([]);
+    expect([...attributes]).toEqual([]);
+  });
+
+  it("does not mark the document when the Highlight API is missing", () => {
+    const setAttribute = vi.fn();
+    const document = { defaultView: {}, documentElement: { setAttribute } } as unknown as Document;
+    retainAssistantCitationRange(document, "t3-assistant-citation-comment", {} as Range)();
+    expect(setAttribute).not.toHaveBeenCalled();
+  });
+});
 
 interface FakeSource {
   readonly messageId: string;
