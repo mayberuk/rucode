@@ -39,6 +39,7 @@ import {
   stopKeptAgentScope,
 } from "../process/taskProcesses.ts";
 import { claudeTaskOutputRoot } from "./Adapters/ClaudeTaskOutputTail.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -155,6 +156,7 @@ export interface AdoptedTask {
   readonly itemIds: ReadonlyArray<TurnItemId>;
   readonly outputPath: string;
   readonly processes: ReadonlyArray<ClaudeTaskProcess>;
+  readonly afterRestartContinuation?: string;
 }
 
 /** The last lines of a task's output, bounded so a wake cannot flood the agent's context. */
@@ -184,6 +186,7 @@ const AdoptedWake = Schema.Struct({
   messageId: MessageId,
   watchedSince: Schema.DateTimeUtc,
   notification: OrchestrationV2Notification,
+  afterRestartContinuation: Schema.optional(Schema.String),
 });
 
 export class WakeQueue extends Context.Reference<
@@ -194,30 +197,63 @@ export class WakeQueue extends Context.Reference<
   | undefined
 >("t3/orchestration-v2/AdoptedBackgroundWork/WakeQueue", { defaultValue: () => undefined }) {}
 
-export const makeWakeQueue = PersistedQueue.make({
-  name: "adopted-background-completions",
-  schema: AdoptedWake,
-  maxAttempts: 12,
-}).pipe(Effect.map((queue) => ({ queue, stoppedAt: new Map<ThreadId, DateTime.Utc>() })));
+export const makeWakeQueue = (
+  awaitContinuation: EffectOutbox.EffectOutboxV2Shape["awaitSettled"] = () => Effect.void,
+) =>
+  PersistedQueue.make({
+    name: "adopted-background-completions",
+    schema: AdoptedWake,
+    maxAttempts: 12,
+  }).pipe(
+    Effect.map((persisted) => {
+      const queue: PersistedQueue.PersistedQueue<typeof AdoptedWake.Type> = {
+        ...persisted,
+        take: (deliver) =>
+          persisted.take((wake, metadata) => {
+            if (wake.afterRestartContinuation === undefined) return deliver(wake, metadata);
+            // A newer run would make recovery skip the pending SendMessage prompt.
+            return awaitContinuation(wake.afterRestartContinuation).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new PersistedQueue.PersistedQueueError({ message: cause.message, cause }),
+              ),
+              Effect.flatMap(() => deliver(wake, metadata)),
+            );
+          }),
+      };
+      return { queue, stoppedAt: new Map<ThreadId, DateTime.Utc>() };
+    }),
+  );
 
-export const layerWakeQueue = Layer.effect(
-  WakeQueue,
+export const layerWakeQueue = Layer.unwrap(
   Effect.gen(function* () {
-    if ((yield* ProviderProcesses.ProviderProcesses).hasOtherLiveOwner) return undefined;
+    if ((yield* ProviderProcesses.ProviderProcesses).hasOtherLiveOwner)
+      return Layer.succeed(WakeQueue, undefined);
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    if (Option.isNone(sql)) return undefined;
+    if (Option.isNone(sql)) return Layer.succeed(WakeQueue, undefined);
     const store = PersistedQueue.layerStoreSql({
       tableName: "orchestration_v2_adopted_wakes",
       lockExpiration: "5 seconds",
       lockRefreshInterval: "1 second",
     });
-    const queueContext = yield* Layer.build(
-      Layer.merge(
-        PersistedQueue.layer,
-        PersistedQueue.layerCleanup({ failedTimeToLive: "30 days" }),
-      ).pipe(Layer.provide(store)),
-    ).pipe(Effect.provideService(SqlClient.SqlClient, sql.value), Effect.orDie);
-    return yield* makeWakeQueue.pipe(Effect.provideContext(queueContext));
+    return Layer.effect(
+      WakeQueue,
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        return yield* makeWakeQueue(outbox.awaitSettled);
+      }).pipe(Effect.orDie),
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          EffectOutbox.layer,
+          Layer.merge(
+            PersistedQueue.layer,
+            PersistedQueue.layerCleanup({ failedTimeToLive: "30 days" }),
+          ).pipe(Layer.provide(store)),
+        ),
+      ),
+      Layer.provide(Layer.succeed(SqlClient.SqlClient, sql.value)),
+    );
   }),
 );
 
@@ -356,6 +392,9 @@ export const make = Effect.gen(function* () {
           providerThreadId: task.providerThreadId,
           messageId,
           watchedSince: task.startedAt,
+          ...(task.afterRestartContinuation === undefined
+            ? {}
+            : { afterRestartContinuation: task.afterRestartContinuation }),
           notification: {
             ...backgroundWorkNotification([
               { kind: task.kind, label: task.description, outcome: "unknown" },

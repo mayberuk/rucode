@@ -1228,6 +1228,121 @@ it.effect("promises no wake for work left behind when the agent runtime exited",
   }),
 );
 
+it.effect("keeps a waiting native subagent resumable through graceful shutdown", () =>
+  Effect.gen(function* () {
+    const base = makeProjection();
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const subagentId = NodeId.make("subagent:resumable");
+    let projection = {
+      ...base,
+      runs: [{ ...base.runs[0]!, status: "waiting" }],
+      providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
+      providerSessions: [{ ...base.providerSessions[0]!, driver: claude }],
+      providerThreads: [
+        {
+          ...base.providerThreads[0]!,
+          driver: claude,
+          status: "idle",
+          nativeThreadRef: { driver: claude, nativeId: "claude-session", strength: "strong" },
+          pendingBackgroundTasks: [{ kind: "subagent", taskId: "agent:resumable", awaited: true }],
+        },
+      ],
+      subagents: [
+        {
+          id: subagentId,
+          runId,
+          providerInstanceId: instanceId,
+          origin: "provider_native",
+          driver: claude,
+          status: "running",
+          title: "Investigate",
+          result: null,
+          nativeTaskRef: { driver: claude, nativeId: "agent:resumable", strength: "strong" },
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+    let resumeRequestedFor: RunId | undefined;
+    const settings = ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true });
+    const recovery = yield* ProviderRuntimeRecovery.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          settings,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getRecoveryThreadIds: () => Effect.succeed([threadId]),
+            getRuntimeRecoveryProjection: () => Effect.succeed(projection),
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            writeWithEffects: ({ effects }) =>
+              Effect.sync(() => {
+                const request = effects?.[0]?.request;
+                if (request?.type === "provider-runtime.continue") {
+                  resumeRequestedFor = request.sourceRunId;
+                }
+                return {} as never;
+              }),
+            commitCommand: ({ events }) =>
+              Effect.sync(() => {
+                const run = events.find((event) => event.type === "run.updated");
+                const subagent = events.find((event) => event.type === "subagent.updated");
+                const providerThread = events.find(
+                  (event) => event.type === "provider-thread.updated",
+                );
+                const session = events.find((event) => event.type === "provider-session.updated");
+                projection = {
+                  ...projection,
+                  runs: run === undefined ? projection.runs : [run.payload],
+                  subagents: subagent === undefined ? projection.subagents : [subagent.payload],
+                  providerThreads:
+                    providerThread === undefined
+                      ? projection.providerThreads
+                      : [providerThread.payload],
+                  providerSessions:
+                    session?.type === "provider-session.updated"
+                      ? [session.payload]
+                      : projection.providerSessions,
+                };
+                return { committed: true, cancelledEffectCount: 0 } as never;
+              }),
+          }),
+          IdAllocator.layer,
+          Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({}),
+          Layer.mock(EffectOutbox.EffectOutboxV2)({
+            listByCommandId: () => Effect.succeed([]),
+            cancelUnsettled: () => Effect.succeed([]),
+            reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
+          }),
+        ),
+      ),
+    );
+    yield* recovery.prepareForShutdown;
+    yield* recovery.reconcile("shutdown");
+    yield* recovery.reconcile("startup");
+    assert.equal(resumeRequestedFor, runId);
+    assert.equal(projection.runs[0]?.status, "waiting");
+    assert.equal(projection.subagents[0]?.status, "waiting");
+
+    const messages: string[] = [];
+    yield* continueRestartedRun({ threadId, sourceRunId: runId }).pipe(
+      Effect.provide(
+        Layer.merge(
+          settings,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(projection),
+            recoverDelegatedTask: () => Effect.void,
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "message.dispatch") messages.push(command.text);
+                return {} as never;
+              }),
+          }),
+        ),
+      ),
+    );
+    assert.lengthOf(messages, 1);
+    assert.include(messages[0], "SendMessage to 'agent:resumable'");
+  }),
+);
+
 it.effect("resumes subagents alongside cancelled work and limits retries", () =>
   Effect.gen(function* () {
     const base = makeProjection();

@@ -6,6 +6,7 @@ import {
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type RunAttemptId,
+  type RunId,
   type OrchestrationV2RestartCancelledBackgroundWork,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -374,7 +375,7 @@ export const make = Effect.gen(function* () {
       const providerSessions = sessionsLiveAtStart(projection, stoppedThisPass);
       const resumableSubagents = new Map<
         NodeId,
-        { taskId: string; providerThreadId: ProviderThreadId }
+        { taskId: string; providerThreadId: ProviderThreadId; runId: RunId }
       >();
       if (projection.thread.archivedAt === null && projection.thread.deletedAt === null) {
         for (const task of projection.subagents ?? []) {
@@ -408,7 +409,11 @@ export const make = Effect.gen(function* () {
             )
           )
             continue;
-          resumableSubagents.set(task.id, { taskId, providerThreadId: owner.id });
+          resumableSubagents.set(task.id, {
+            taskId,
+            providerThreadId: owner.id,
+            runId: task.runId,
+          });
         }
       }
       const isResumableSubagentItem = (
@@ -421,9 +426,16 @@ export const make = Effect.gen(function* () {
             task.providerThreadId === providerThreadId ? [task.taskId] : [],
           ),
         );
+      const resumableSubagentRunIds = new Set(
+        [...resumableSubagents.values()].map((task) => task.runId),
+      );
+      const resumableSubagentProviderThreadIds = new Set(
+        [...resumableSubagents.values()].map((task) => task.providerThreadId),
+      );
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
+          if (continueAfterRestart && resumableSubagentRunIds.has(run.id)) continue;
           const checkpointEffects = yield* outbox
             .listByCommandId(CommandId.make(`command:effect:checkpoint.capture:${run.id}`))
             .pipe(
@@ -1334,7 +1346,15 @@ export const make = Effect.gen(function* () {
         retiredEffects,
         cancelledEffectIds,
         resends,
-        adopted,
+        adopted: adopted.map((task) => {
+          const sourceRun =
+            continueAfterRestart && resumableSubagentProviderThreadIds.has(task.providerThreadId)
+              ? latestStartedRun(projection.runs, task.providerThreadId)
+              : undefined;
+          return sourceRun === undefined
+            ? task
+            : { ...task, afterRestartContinuation: `effect:restart-continuation:${sourceRun.id}` };
+        }),
       };
     },
   );

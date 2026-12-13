@@ -23,6 +23,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -150,7 +151,7 @@ function records(
 const startWatcher = (
   initialProjection: OrchestrationV2ThreadProjection,
   durable?: {
-    readonly wakes: Effect.Success<typeof AdoptedBackgroundWork.makeWakeQueue>;
+    readonly wakes: Effect.Success<ReturnType<typeof AdoptedBackgroundWork.makeWakeQueue>>;
     readonly sql: SqlClient.SqlClient;
   },
   lifecycleEvent?: "thread.archived" | "thread.settled" | "thread.deleted",
@@ -160,7 +161,7 @@ const startWatcher = (
     let turnItems = initialProjection.turnItems;
     const memory =
       durable?.wakes ??
-      (yield* AdoptedBackgroundWork.makeWakeQueue.pipe(
+      (yield* AdoptedBackgroundWork.makeWakeQueue().pipe(
         Effect.provide(PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreMemory))),
       ));
     const alive = new Map<number, boolean>();
@@ -626,6 +627,40 @@ it.live("recovers a persisted wake after settlement when the dispatch worker nev
     assert.equal(wake.notification.detail, wakeText);
     assert.equal(wake.threadId, threadId);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("dispatches a recovered shell wake after the native subagent continuation", () =>
+  Effect.gen(function* () {
+    const continuation = Deferred.makeUnsafe<void>();
+    const waiting = Deferred.makeUnsafe<string>();
+    const effectId = `effect:restart-continuation:${runId}`;
+    const wakes = yield* AdoptedBackgroundWork.makeWakeQueue((id: string) =>
+      Deferred.succeed(waiting, id).pipe(Effect.andThen(Deferred.await(continuation))),
+    ).pipe(
+      Effect.provide(PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreMemory))),
+    );
+    const wake = {
+      threadId,
+      providerThreadId,
+      messageId: MessageId.make("message:adopted-background-finished:test"),
+      watchedSince: now,
+      notification: {
+        source: { kind: "background_task" as const },
+        outcome: "updated" as const,
+        summary: "Finished",
+      },
+      afterRestartContinuation: effectId,
+    };
+    yield* wakes.queue.offer(wake);
+    const taken = yield* wakes.queue.take(Effect.succeed).pipe(Effect.forkScoped);
+    const first = yield* Effect.raceFirst(
+      Deferred.await(waiting),
+      Fiber.join(taken).pipe(Effect.as("wake dispatched")),
+    );
+    assert.equal(first, effectId);
+    yield* Deferred.succeed(continuation, undefined);
+    assert.equal((yield* Fiber.join(taken)).messageId, wake.messageId);
+  }),
 );
 
 const adapterTestLayer = Layer.mergeAll(
