@@ -228,6 +228,9 @@ overrides:
   # zod 3 has a high advisory (GHSA-mrhx-c7xc-m3w5) fixed only in 4.6.6. @vercel/config only
   # builds a z.object of z.string().regex() and calls parse, which zod 4 keeps unchanged.
   "@vercel/config>zod": 4.6.7
+  # blume accepts @astrojs/mdx ^8, but 8.2 peers on markdown-satteri ^0.5 while blume pins ^0.4,
+  # so a lockfile-free resolve fails strictPeerDependencies. Move with blume.
+  "blume>@astrojs/mdx": 8.1.6
 
 packageExtensions:
   # Our patch makes @effect/vitest import vite-plus/test. A catalog: spec here
