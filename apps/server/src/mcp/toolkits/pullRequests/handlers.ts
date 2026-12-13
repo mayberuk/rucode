@@ -19,6 +19,9 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -28,6 +31,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import {
+  parseGitHubRepositorySelector,
+  resolveGitHubRepository,
+} from "../../../../../../packages/source-control-github/src/server/gitHubRepositoryResolution.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -42,6 +49,7 @@ import {
   pullRequestSyncKey,
 } from "../../../pullRequest/pullRequestSyncKey.ts";
 import { sourceControlDefinitions } from "../../../sourceControl/sourceControlDefinitions.ts";
+import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
 import {
   normalizeThreadPullRequestKey,
   resolveThreadPullRequestChains,
@@ -317,6 +325,12 @@ const PUSH_HOOKS_SKIPPED =
 // Each request is followed by one push, so the last approval is tried too.
 const PUSH_HOOKS_MAX_REQUESTS = 3;
 
+const decodeGitLabDestination = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ web_url: TrimmedNonEmptyString, path_with_namespace: TrimmedNonEmptyString }),
+  ),
+);
+
 /**
  * A request's state: the digest it asks about and which request of its call this is. A client
  * asked by a call's answer sends it back with the reply, so the count goes on where it stopped.
@@ -381,6 +395,11 @@ const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+  const forgeHost = yield* Effect.serviceOption(SourceControlHost.SourceControlHost);
+  const forgeProviders = yield* Effect.serviceOption(
+    SourceControlProviderRegistry.SourceControlProviderRegistry,
+  );
+  const environment = yield* HostProcess.Environment;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -456,6 +475,94 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const resolvePullRequestDestination = Effect.fn(
+    "PullRequestsToolkit.resolvePullRequestDestination",
+  )(function* (cwd: string, head: string | undefined) {
+    if (Option.isNone(forgeHost) || Option.isNone(forgeProviders)) return null;
+    const { git, process } = forgeHost.value;
+    if (head !== undefined) {
+      const ref = `refs/heads/${head}`;
+      const worktrees = yield* git
+        .execute({
+          operation: "PullRequestsToolkit.resolvePullRequestDestination",
+          cwd,
+          args: ["for-each-ref", "--format=%(refname)%00%(worktreepath)%00", ref],
+        })
+        .pipe(Effect.mapError(forgeFailure));
+      const fields = worktrees.stdout.split("\0").map((field) => field.replace(/^\n/, ""));
+      const index = fields.findIndex((field, index) => index % 2 === 0 && field === ref);
+      const worktree = fields[index + 1];
+      if (index < 0 || !worktree) return null;
+      cwd = worktree;
+    }
+    const { provider, context } = yield* forgeProviders.value
+      .resolveHandle({ cwd })
+      .pipe(Effect.mapError(forgeFailure));
+    if (provider.kind === "github") {
+      const hostHint = context === null ? undefined : new URL(context.provider.baseUrl).host;
+      const defaultHost = (hostHint ?? environment.GH_HOST ?? "github.com").toLowerCase();
+      const override = parseGitHubRepositorySelector(environment.GH_REPO ?? "", defaultHost);
+      const readGit = (args: ReadonlyArray<string>) =>
+        process
+          .run({
+            operation: "PullRequestsToolkit.resolvePullRequestDestination",
+            cwd,
+            command: "git",
+            args,
+            allowNonZeroExit: true,
+            timeoutMs: 5_000,
+          })
+          .pipe(Effect.map((result) => (result.exitCode === 0 ? result.stdout : "")));
+      const resolveFromRemotes = Effect.gen(function* () {
+        const [remotes, resolved] = yield* Effect.all([
+          readGit(["remote", "-v"]),
+          readGit(["config", "--get-regexp", "^remote\\..*\\.gh-resolved$"]),
+        ]).pipe(Effect.mapError(forgeFailure));
+        const { host, locator } = resolveGitHubRepository({
+          remotes,
+          resolved,
+          hostHint,
+          defaultHost,
+        });
+        if (locator !== null || context === null) return locator;
+        const remote = normalizeGitRemoteUrl(context.remoteUrl);
+        return parseGitHubRepositorySelector(
+          `${host}/${remote.slice(remote.indexOf("/") + 1)}`,
+          host,
+        );
+      });
+      const locator = override ?? (yield* resolveFromRemotes);
+      if (locator !== null) {
+        return { host: locator.host, repository: `${locator.owner}/${locator.name}` };
+      }
+    }
+    if (provider.kind === "gitlab") {
+      const { make } = yield* Effect.promise(
+        () => import("../../../../../../packages/source-control-gitlab/src/server/GitLabCli.ts"),
+      );
+      const cli = yield* make.pipe(
+        Effect.provideService(SourceControlHost.SourceControlHost, forgeHost.value),
+      );
+      return yield* cli.execute({ cwd, args: ["api", "projects/:fullpath"] }).pipe(
+        Effect.flatMap((result) => decodeGitLabDestination(result.stdout)),
+        Effect.flatMap((project) => {
+          const host = URL.parse(project.web_url)?.host;
+          return host
+            ? Effect.succeed({ host, repository: project.path_with_namespace })
+            : Effect.fail(null);
+        }),
+        Effect.mapError(
+          (cause) =>
+            new PullRequestForgeError({
+              detail: "Could not determine the GitLab merge request destination.",
+              cause,
+            }),
+        ),
+      );
+    }
+    return null;
+  });
+
   const requirePullRequestRepository = Effect.fn(
     "PullRequestsToolkit.requirePullRequestRepository",
   )(function* (
@@ -463,16 +570,24 @@ const make = Effect.gen(function* () {
     input: {
       readonly draft?: boolean | undefined;
       readonly confirmRepository?: string | undefined;
+      readonly head?: string | undefined;
     },
   ) {
     const identity = yield* identities.resolve(cwd, { refresh: true });
-    if (!identity?.origin) return;
+    if (identity === null) return;
+    const own =
+      identity.origin?.canonicalKey ??
+      (identity.locator.remoteName === "origin" ? identity.canonicalKey : undefined);
+    if (own === undefined) return;
 
-    const ownKey = identity.origin.canonicalKey.toLowerCase();
-    const targetKey = identity.canonicalKey.toLowerCase();
-    if (targetKey === ownKey) return;
+    const destination = yield* resolvePullRequestDestination(cwd, input.head);
+    const ownKey = own.toLowerCase();
+    const targetKey = (
+      destination === null ? identity.canonicalKey : `${destination.host}/${destination.repository}`
+    ).toLowerCase();
+    if (targetKey === ownKey && input.confirmRepository === undefined) return;
 
-    const targetPath = identity.canonicalKey.split("/").slice(1);
+    const targetPath = targetKey.split("/").slice(1);
     if (
       input.confirmRepository === undefined &&
       input.draft === true &&
@@ -483,13 +598,16 @@ const make = Effect.gen(function* () {
     }
 
     const target =
-      targetPath.length === 2 && identity.owner && identity.name
-        ? `${identity.owner}/${identity.name}`
-        : (identity.displayName ?? (targetPath.join("/") || identity.canonicalKey));
+      targetKey !== identity.canonicalKey.toLowerCase() && destination !== null
+        ? destination.repository
+        : targetPath.length === 2 && identity.owner && identity.name
+          ? `${identity.owner}/${identity.name}`
+          : (identity.displayName ??
+            (identity.canonicalKey.split("/").slice(1).join("/") || identity.canonicalKey));
     if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return;
 
     return yield* new PullRequestForgeError({
-      detail: `This PR would open on ${target}. This thread's own repository is ${identity.origin.canonicalKey}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
+      detail: `This PR would open on ${target}. This thread's own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
     });
   });
 
@@ -1328,10 +1446,12 @@ const make = Effect.gen(function* () {
               pushHooks,
             });
             if (answer === "accepted") {
+              yield* requirePullRequestRepository(cwd, input);
               approvedDigest = outcome.digest;
               continue;
             }
             if (answer === "unavailable") {
+              yield* requirePullRequestRepository(cwd, input);
               hooksSkipped = true;
               return yield* create("off").pipe(
                 Effect.catchTags({ GitPushHooksUnapprovedError: forgeFailure }),
