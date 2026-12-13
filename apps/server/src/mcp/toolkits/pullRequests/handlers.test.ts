@@ -2056,10 +2056,9 @@ describe("source control tools", () => {
       Effect.gen(function* () {
         const destinations = yield* Ref.make(["acme/app", "other/app"]);
         const nextDestination = Ref.modify(destinations, ([next, ...rest]) => [next, rest]).pipe(
-          Effect.flatMap((next) =>
-            next === undefined
-              ? Effect.die("Unexpected forge destination lookup")
-              : Effect.succeed(next),
+          Effect.filterOrElse(
+            (next) => next !== undefined,
+            () => Effect.die("Unexpected forge destination lookup"),
           ),
         );
         const harness = yield* makeHarness({
