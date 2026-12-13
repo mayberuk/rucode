@@ -453,11 +453,12 @@ const CLAUDE_CONVERSATION_NOT_FOUND = "No conversation found with session ID:";
 
 // fd 4 gates the launch until the server has recorded the process it is about to become.
 // The shell enters the cwd itself: as a native cwd, a mount that hangs chdir freezes the server.
-// SIGTERM would let Claude clean up jobs that already left its process group.
+// SIGTERM lets Claude clean up detached jobs until the server confirms it can adopt them.
 const CLAUDE_GROUP_WATCH_SCRIPT = [
   "read -r _ <&4 || exit 1",
   "exec 4<&-",
-  "{ read -r _ <&3; kill -KILL 0; } </dev/null >/dev/null 2>&1 &",
+  '{ signal=$1; while read -r _ <&3; do signal=KILL; done; kill "-$signal" 0; } </dev/null >/dev/null 2>&1 &',
+  "shift",
   'cd -P -- "$1" || exit 125',
   "shift",
   'exec "$@" 3<&-',
@@ -470,7 +471,9 @@ const CLAUDE_GROUP_WATCH_SCRIPT = [
  * the CLI before it may run, so a restarted server can reap it if the watcher did not.
  */
 export function spawnClaudeProcessGroup(
-  options: ClaudeSpawnOptions,
+  options: ClaudeSpawnOptions & {
+    readonly preserveBackgroundTasksOnCrash?: boolean | Promise<boolean>;
+  },
   onExit?: () => void,
   onStderr: (text: string) => void = () => {},
   onStderrClose: () => void = () => {},
@@ -479,12 +482,14 @@ export function spawnClaudeProcessGroup(
 ): ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, "pid" | "once"> {
   // Relative to the server's cwd, as a native cwd is; the `./` keeps CDPATH out of it.
   const cwd = options.cwd ?? ".";
+  const { preserveBackgroundTasksOnCrash = true } = options;
   const child = spawn(
     "/bin/sh",
     [
       "-c",
       CLAUDE_GROUP_WATCH_SCRIPT,
       "t3-claude",
+      preserveBackgroundTasksOnCrash === true ? "KILL" : "TERM",
       cwd.startsWith("/") ? cwd : `./${cwd}`,
       options.command,
       ...options.args,
@@ -496,6 +501,20 @@ export function spawnClaudeProcessGroup(
       detached: true,
     },
   );
+  const watcher = child.stdio[3];
+  if (
+    typeof preserveBackgroundTasksOnCrash !== "boolean" &&
+    watcher != null &&
+    "write" in watcher
+  ) {
+    watcher.on("error", () => {});
+    void preserveBackgroundTasksOnCrash.then(
+      (supported) => {
+        if (supported && !watcher.destroyed) watcher.write("KILL\n");
+      },
+      () => {},
+    );
+  }
   let forget: (() => void) | undefined;
   // Always drained, so a chatty CLI never blocks on a full stderr pipe.
   child.stderr?.setEncoding("utf8").on("data", onStderr).once("close", onStderrClose);
@@ -1979,6 +1998,10 @@ export const layerQueryRunner: Layer.Layer<
         Effect.provideService(HostProcess.Platform, platform),
         Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
       );
+      const crashWatcherSupport =
+        unit !== undefined && options.spawnClaudeCodeProcess === undefined
+          ? Promise.withResolvers<boolean>()
+          : undefined;
       let keepBackgroundTasks = false;
       const stopScope = () => {
         if (unit !== undefined && !keepBackgroundTasks) runFork(agentScope.stop(unit));
@@ -2004,9 +2027,13 @@ export const layerQueryRunner: Layer.Layer<
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             const cliId = NodeCrypto.randomUUID();
             const child = spawnClaudeProcessGroup(
-              unit === undefined
-                ? { ...spawnOptions, env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId } }
-                : spawnOptions,
+              {
+                ...spawnOptions,
+                ...(unit === undefined
+                  ? { env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId } }
+                  : {}),
+                preserveBackgroundTasksOnCrash: crashWatcherSupport?.promise ?? false,
+              },
               stopScope,
               appendStderr,
               stderrDone,
@@ -2197,7 +2224,11 @@ export const layerQueryRunner: Layer.Layer<
             ),
           ),
           Stream.tap((message) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
+              // The first SDK frame confirms the launch wrapper has entered the scope.
+              if (!answered && crashWatcherSupport !== undefined) {
+                crashWatcherSupport.resolve(yield* canPreserveBackgroundTasks);
+              }
               answered = true;
               if (isClaudeConversationNotFoundResult(message)) {
                 conversationMissing = true;

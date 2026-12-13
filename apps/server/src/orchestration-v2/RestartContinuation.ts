@@ -146,7 +146,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
 );
 
 /** App-owned delegations continue in their own threads and report back. */
-export function hasOpenAwaitedWork(
+function hasOpenAwaitedWork(
   projection: Pick<ProjectionRuntimeRecoveryState, "runs" | "turnItems" | "providerThreads">,
   providerThreadId: OrchestrationV2Run["providerThreadId"],
 ): boolean {
