@@ -209,10 +209,29 @@ describe("run progress mapping", () => {
       ["settled", { state: "settled", disposition: "settled" }, "done"],
       ["adopted", { state: "settled", disposition: "adopted" }, "done"],
       ["settled with another disposition", { state: "settled", disposition: "deadline" }, "failed"],
-      ["settled with no disposition", { state: "settled" }, "failed"],
+      ["settled with no disposition yet", { state: "settled" }, "running"],
       ["not started", { state: "pending" }, "pending"],
     ] as const)("gives a child that is %s the state %s", (_label, overrides, state) => {
       expect(childrenOf([child({ id: "2", phase: "2", ...overrides })])?.[0]?.state).toBe(state);
+    });
+
+    it("gives the phase the same state as its child while dp has not recorded the outcome", () => {
+      const data = toRunProgressData(
+        snapshot([part({ children: [child({ id: "2", phase: "2", state: "settled" })] })]),
+        "ui",
+        2,
+        "/w",
+      );
+      expect(data?.phases.find((phase) => phase.id === "2")?.state).toBe("running");
+      expect(data?.children?.[0]?.state).toBe("running");
+    });
+
+    it("sends null turns for a child dp has no telemetry for, and the count otherwise", () => {
+      const rows = childrenOf([
+        child({ id: "2", phase: "2", turns: 0 }),
+        child({ id: "3", phase: "3", turns: 3 }),
+      ]);
+      expect(rows?.map((row) => row.turns)).toEqual([null, 3]);
     });
 
     it("orders by phase, then start time, then attempt, with unstarted children last in a phase", () => {
@@ -305,14 +324,14 @@ describe("run progress mapping", () => {
       ]);
     });
 
-    it("sends zero turns as zero and maps kinds to roles", () => {
+    it("maps kinds to roles and a zero turn count to null", () => {
       const rows = childrenOf([
         child({ id: "2", phase: "2", kind: "review-thread", turns: 0 }),
         child({ id: "2f", phase: "2", kind: "fixer", started: "2026-11-21T10:00:00Z" }),
       ]);
       expect(rows?.map((row) => [row.role, row.turns])).toEqual([
         ["fixer", null],
-        ["reviewer", 0],
+        ["reviewer", null],
       ]);
     });
   });

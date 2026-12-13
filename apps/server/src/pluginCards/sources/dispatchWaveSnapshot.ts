@@ -134,11 +134,7 @@ export const executorFor = (part: DispatchLivePart, phaseId: string) => {
 
 export const phaseState = (
   executor: DispatchLivePart["children"][number] | null,
-): PluginStepState => {
-  if (executor === null) return "pending";
-  if (executor.disposition === "") return executor.stale ? "stale" : "running";
-  return PASSED_DISPOSITIONS.has(executor.disposition) ? "done" : "failed";
-};
+): PluginStepState => (executor === null ? "pending" : childState(executor));
 
 export function findPart(
   snapshot: DispatchLiveSnapshot,
@@ -171,10 +167,11 @@ const oneLine = (text: string | null | undefined) => {
   return line === "" ? null : summaryOf(line);
 };
 
+/** A settled child with no disposition is dp's window before it records the outcome: still running. */
 const childState = (child: DispatchLiveChild): PluginStepState => {
-  if (child.disposition !== "" || child.state === "settled") {
+  if (child.disposition !== "")
     return PASSED_DISPOSITIONS.has(child.disposition) ? "done" : "failed";
-  }
+  if (child.state === "settled") return "running";
   if (child.state !== "running") return "pending";
   return child.alive === false || child.stale ? "stale" : "running";
 };
@@ -205,7 +202,7 @@ const toRunChildren = (
       settledAt: isoOrNull(child.settled),
       costUsd: child.costUsd,
       activity: oneLine(child.activity),
-      turns: child.turns ?? null,
+      turns: child.turns === undefined || child.turns === 0 ? null : child.turns,
       transcriptPath: orNull(child.livePath),
     }));
 

@@ -388,10 +388,17 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     if (known !== undefined) return known;
     const key = runIdKey(row);
     if (!unmappedRuns.has(key) && !settledRuns.has(key)) {
-      const mapped = (yield* isFinished(row)) ? null : yield* mapRunToThread(row, index);
+      const finished = yield* isFinished(row);
+      const mapped = finished ? null : yield* mapRunToThread(row, index);
       if (mapped !== null) {
         rememberedThreads.set(key, mapped);
         return mapped;
+      }
+      if (!finished) {
+        yield* Effect.logWarning("dispatch run has no thread through its process", {
+          run: row.run,
+          dir: row.dir,
+        });
       }
       unmappedRuns.add(key);
     }
