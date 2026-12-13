@@ -331,6 +331,9 @@ const decodeGitLabDestination = Schema.decodeEffect(
   ),
 );
 
+const pullRequestDestinationKey = (destination: { host: string; repository: string }) =>
+  `${destination.host}/${destination.repository}`.toLowerCase();
+
 /**
  * A request's state: the digest it asks about and which request of its call this is. A client
  * asked by a call's answer sends it back with the reply, so the count goes on where it stopped.
@@ -542,6 +545,7 @@ const make = Effect.gen(function* () {
       );
       const cli = yield* make.pipe(
         Effect.provideService(SourceControlHost.SourceControlHost, forgeHost.value),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
       );
       return yield* cli.execute({ cwd, args: ["api", "projects/:fullpath"] }).pipe(
         Effect.flatMap((result) => decodeGitLabDestination(result.stdout)),
@@ -582,10 +586,12 @@ const make = Effect.gen(function* () {
 
     const destination = yield* resolvePullRequestDestination(cwd, input.head);
     const ownKey = own.toLowerCase();
-    const targetKey = (
-      destination === null ? identity.canonicalKey : `${destination.host}/${destination.repository}`
-    ).toLowerCase();
-    if (targetKey === ownKey && input.confirmRepository === undefined) return;
+    const targetKey =
+      destination === null
+        ? identity.canonicalKey.toLowerCase()
+        : pullRequestDestinationKey(destination);
+    const validated = { key: targetKey, resolved: destination !== null };
+    if (targetKey === ownKey && input.confirmRepository === undefined) return validated;
 
     const targetPath = targetKey.split("/").slice(1);
     if (
@@ -594,7 +600,7 @@ const make = Effect.gen(function* () {
       targetPath.length >= 2 &&
       targetKey.slice(0, targetKey.lastIndexOf("/")) === ownKey.slice(0, ownKey.lastIndexOf("/"))
     ) {
-      return;
+      return validated;
     }
 
     const target =
@@ -604,7 +610,7 @@ const make = Effect.gen(function* () {
           ? `${identity.owner}/${identity.name}`
           : (identity.displayName ??
             (identity.canonicalKey.split("/").slice(1).join("/") || identity.canonicalKey));
-    if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return;
+    if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return validated;
 
     return yield* new PullRequestForgeError({
       detail: `This PR would open on ${target}. This thread's own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
@@ -1375,13 +1381,28 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
-        yield* requirePullRequestRepository(cwd, input);
-        const create = (
+        const validated = yield* requirePullRequestRepository(cwd, input);
+        const create = Effect.fnUntraced(function* (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
           >[0]["pushHooks"],
-        ) =>
-          git
+        ) {
+          if (validated !== undefined) {
+            const current = yield* resolvePullRequestDestination(cwd, input.head);
+            if (
+              current === null
+                ? validated.resolved
+                : pullRequestDestinationKey(current) !== validated.key
+            ) {
+              return yield* new PullRequestForgeError({
+                detail:
+                  current === null
+                    ? `Could no longer resolve the PR destination ${validated.key}. Nothing was pushed.`
+                    : `The PR destination changed from ${validated.key} to ${current.host}/${current.repository}. Nothing was pushed.`,
+              });
+            }
+          }
+          return yield* git
             .createPullRequest({
               cwd,
               headBranch: input.head,
@@ -1407,6 +1428,7 @@ const make = Effect.gen(function* () {
                     : forgeFailure(error),
               ),
             );
+        });
         // The repository's push hooks are its owner's code. Below Full access the agent's own
         // commands wait for a person, so these do too: by the rule a worktree's commands follow.
         const fullAccess =
