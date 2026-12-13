@@ -1119,6 +1119,413 @@ async function runRestartScenario(restart: RestartMode, options: Options) {
   return result;
 }
 
+const WAKE_ID_PREFIX = "message:adopted-background-finished:";
+const TASK_OUTPUT_PATH = /\/tasks\/([^/]+)\.output$/;
+
+interface Assertion {
+  readonly id: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+interface ThreadMessage {
+  readonly id: string;
+  readonly role: string | undefined;
+  readonly text: string;
+}
+
+function readMessages(body: unknown): ReadonlyArray<ThreadMessage> {
+  return arr(rec(rec(body).projection).messages)
+    .map(rec)
+    .map((message) => ({
+      id: str(message.id) ?? "",
+      role: str(message.role),
+      text: str(message.text) ?? "",
+    }));
+}
+
+/** The marker counts only as a line of the task's own output, not as the command echoed in the wake's header. */
+function wakeCarriesOutput(text: string): boolean {
+  return text
+    .split("\n")
+    .filter((line) => !line.includes("Background command") && !line.includes("Output:"))
+    .some((line) => line.trim() === SHELL_MARKER);
+}
+
+function wakeAssertion(messages: ReadonlyArray<ThreadMessage>, taskId: string): Assertion {
+  const id = "adopted-wake-delivered-once";
+  const wakes = messages.filter((message) => message.id.startsWith(WAKE_ID_PREFIX));
+  const expected = `${WAKE_ID_PREFIX}${taskId}`;
+  if (wakes.length !== 1) {
+    return {
+      id,
+      ok: false,
+      detail: `expected exactly one ${expected}, found ${wakes.length}: ${JSON.stringify(wakes.map((wake) => wake.id))}`,
+    };
+  }
+  const [wake] = wakes;
+  if (wake?.id !== expected) {
+    return { id, ok: false, detail: `the one wake is ${wake?.id}, expected ${expected}` };
+  }
+  return wakeCarriesOutput(wake.text)
+    ? { id, ok: true, detail: `${expected} carries ${SHELL_MARKER} from the task output` }
+    : { id, ok: false, detail: `${expected} has no ${SHELL_MARKER} line: ${clip(wake.text, 400)}` };
+}
+
+/** Lines of cancelled-work notes and recorded cancelled work that name the shell. */
+function cancelledShellEntries(input: {
+  readonly runs: ReadonlyArray<Record<string, unknown>>;
+  readonly messageTexts: ReadonlyArray<string>;
+  readonly taskId: string;
+}): ReadonlyArray<string> {
+  const names = (value: string | undefined) =>
+    value !== undefined && (value.includes(input.taskId) || value.includes(SHELL_MARKER));
+  const hits: string[] = [];
+  for (const run of input.runs) {
+    for (const work of arr(run.restartCancelledBackgroundWork).map(rec)) {
+      const kind = str(work.kind);
+      if (
+        (kind === "shell" || kind === "monitor") &&
+        (work.id === input.taskId || names(str(work.label)))
+      ) {
+        hits.push(`run ${str(run.id)} records ${kind}: ${str(work.label)}`);
+      }
+    }
+  }
+  for (const text of input.messageTexts) {
+    const header = text.search(/background work was cancelled before it finished/);
+    if (header === -1) continue;
+    const section = text.slice(header).split(/\n\s*\nNote:/)[0] ?? "";
+    for (const line of section.split("\n")) {
+      if (/^- (shell|monitor): /.test(line) && names(line)) hits.push(`note lists ${line}`);
+    }
+  }
+  return hits;
+}
+
+interface SurvivalShell {
+  readonly pid: number;
+  readonly startTime: string;
+  readonly key: string;
+  readonly taskId: string;
+  readonly outputPath: string;
+}
+
+/** The harness's own shell: a task-output writer from before the stop whose command line holds the marker. */
+function pickShell(sc: Scratch): SurvivalShell | undefined {
+  const candidates = [...sc.tracked].flatMap(([key, entry]) => {
+    const match = entry.fd1 === null ? null : TASK_OUTPUT_PATH.exec(entry.fd1);
+    return entry.firstSeen === "beforeStop" && match !== null && entry.fd1 !== null
+      ? [{ key, entry, taskId: match[1] ?? "", outputPath: entry.fd1 }]
+      : [];
+  });
+  const chosen =
+    candidates.find(({ entry }) => readText(`/proc/${entry.pid}/cmdline`).includes(SHELL_MARKER)) ??
+    candidates.find(({ entry }) => entry.sid === entry.pid);
+  return chosen === undefined
+    ? undefined
+    : {
+        pid: chosen.entry.pid,
+        startTime: chosen.entry.startTime,
+        key: chosen.key,
+        taskId: chosen.taskId,
+        outputPath: chosen.outputPath,
+      };
+}
+
+interface Canary {
+  readonly name: string;
+  readonly child: NodeChildProcess.ChildProcess;
+  readonly pid: number;
+  readonly startTime: string;
+  readonly detail: string;
+}
+
+function canaryAssertion(
+  canaries: ReadonlyArray<{ readonly name: string; readonly alive: boolean }>,
+): Assertion {
+  const id = "no-process-outside-slice-signalled";
+  const dead = canaries.filter((canary) => !canary.alive).map((canary) => canary.name);
+  return dead.length === 0
+    ? {
+        id,
+        ok: true,
+        detail: `${canaries.length} canaries outside the scratch slice still running`,
+      }
+    : { id, ok: false, detail: `canaries outside the scratch slice ended: ${dead.join(", ")}` };
+}
+
+/**
+ * Processes the harness owns, placed where a careless restart would reach them: a task process
+ * in a sibling agent slice (a boot that stops or adopts beyond its own slice ends it) and a
+ * process whose command line looks like a Claude CLI (a kill by name ends it).
+ */
+function startCanaries(): ReadonlyArray<Canary> {
+  const uid = process.getuid?.() ?? 0;
+  const tag = NodeCrypto.randomBytes(6).toString("hex");
+  const outputDir = NodePath.join(
+    `/tmp/claude-${uid}`,
+    `rs-canary-${tag}`,
+    NodeCrypto.randomUUID(),
+    "tasks",
+  );
+  NodeFS.mkdirSync(outputDir, { recursive: true });
+  const outputPath = NodePath.join(outputDir, "canary.output");
+  const decoySlice = `app-t3code-agents-${tag}.slice`;
+  const launch = (name: string, command: string, args: ReadonlyArray<string>, detail: string) => {
+    const child = NodeChildProcess.spawn(command, [...args], {
+      env: childEnv(),
+      stdio: "ignore",
+    });
+    if (child.pid === undefined) throw new Error(`canary ${name} failed to spawn`);
+    return { name, child, pid: child.pid, startTime: "", detail };
+  };
+  const inSlice = launch(
+    "task process in a sibling agent slice",
+    "systemd-run",
+    [
+      "--user",
+      "--scope",
+      "--quiet",
+      "--collect",
+      `--unit=t3code-claude-canary${tag}`,
+      `--slice=${decoySlice}`,
+      "--",
+      "sh",
+      "-c",
+      `exec sleep 900 > '${outputPath}' 2>&1`,
+    ],
+    `${decoySlice} writing ${outputPath}`,
+  );
+  const lookalike = launch(
+    "process named like a Claude CLI",
+    "bash",
+    [
+      "-c",
+      `exec -a "claude --output-format stream-json --input-format stream-json canary-${tag}" sleep 900`,
+    ],
+    "argv looks like the Claude CLI",
+  );
+  return [inSlice, lookalike];
+}
+
+/** A canary counts as running only once its start time is readable, so a failed launch is not a pass. */
+async function settleCanaries(canaries: ReadonlyArray<Canary>): Promise<ReadonlyArray<Canary>> {
+  return Promise.all(
+    canaries.map(async (canary) => {
+      const found = await until(
+        `canary ${canary.name} to be running`,
+        15_000,
+        () => {
+          const current = readProcess(canary.pid);
+          return (current !== undefined && current.cmdline.includes("sleep")) ||
+            current?.cmdline.includes("canary-")
+            ? current
+            : undefined;
+        },
+        200,
+      );
+      return { ...canary, startTime: found.startTime };
+    }),
+  );
+}
+
+function stopCanaries(canaries: ReadonlyArray<Canary>) {
+  for (const canary of canaries) canary.child.kill("SIGKILL");
+}
+
+/** When each process seen before the stop died, in ms after sampling began, to order the server's exit against theirs. */
+async function sampleDeaths(sc: Scratch) {
+  const entries = [...sc.tracked].filter(([, entry]) => entry.firstSeen === "beforeStop");
+  const startedAt = Date.now();
+  const diedAtMs = new Map<string, number>();
+  let serverExitedAtMs: number | undefined;
+  void sc.server.exited.then(() => {
+    serverExitedAtMs = Date.now() - startedAt;
+  });
+  while (
+    Date.now() - startedAt < 30_000 &&
+    (serverExitedAtMs === undefined || Date.now() - startedAt < serverExitedAtMs + 1_500)
+  ) {
+    for (const [key, entry] of entries) {
+      if (!diedAtMs.has(key) && !isAlive(entry)) diedAtMs.set(key, Date.now() - startedAt);
+    }
+    await sleep(25);
+  }
+  return {
+    serverExitedAtMs: serverExitedAtMs ?? null,
+    processes: entries.map(([key, entry]) => ({
+      pid: entry.pid,
+      cmdline: clip(entry.cmdline, 70),
+      diedAtMs: diedAtMs.get(key) ?? null,
+    })),
+  };
+}
+
+const SETTLED_STATUSES = ["completed", "failed", "cancelled", "interrupted", "rolled_back"];
+
+async function runSurvivalScenario(restart: RestartMode, options: Options) {
+  const sc = await bootScratch(`survival-${restart}`, options);
+  const result: Record<string, unknown> = {
+    restart,
+    scratch: {
+      baseDir: sc.baseDir,
+      projectDir: sc.projectDir,
+      evidenceDir: sc.evidenceDir,
+      port: sc.port,
+      slice: sc.slice,
+    },
+  };
+  const assertions: Assertion[] = [];
+  try {
+    const canaries = await settleCanaries(startCanaries());
+    try {
+      await launchThread(sc, options);
+      const shellStartedAt = Date.now();
+      const threadId = sc.threadId ?? "";
+      const before = await takeSnapshot(sc, "beforeStop", true);
+      const shell = pickShell(sc);
+      if (shell === undefined) {
+        throw new Error("no background shell was running in the scratch slice before the stop");
+      }
+      note(`${restart}: shell pid ${shell.pid} task ${shell.taskId}`);
+      note(
+        `${restart}: stopping the scratch server with ${restart === "graceful" ? "SIGTERM" : "SIGKILL"}`,
+      );
+      const sampling = sampleDeaths(sc);
+      signalServer(sc, restart === "graceful" ? "SIGTERM" : "SIGKILL");
+      result.serverExit = await within("the scratch server to exit", 90_000, sc.server.exited);
+      result.deathTimeline = await sampling;
+      const afterStop = await takeSnapshot(sc, "afterStop", false);
+      await sleep(SETTLE_MS);
+      const settled = await takeSnapshot(sc, "settled", false);
+
+      sc.server = startServer({
+        baseDir: sc.baseDir,
+        port: sc.port,
+        logPath: NodePath.join(sc.evidenceDir, "server-2.log"),
+      });
+      await within("the restarted server to be ready", 120_000, sc.server.ready);
+      note(`${restart}: restarted server reports startup complete`);
+      await until(
+        "the thread to load after the restart",
+        30_000,
+        async () => ((await readThread(sc, threadId)).status === 200 ? true : undefined),
+        1_000,
+      );
+      await sleep(3_000);
+      const afterBoot = await takeSnapshot(sc, "afterBoot", true);
+
+      const wakeId = `${WAKE_ID_PREFIX}${shell.taskId}`;
+      await until(
+        "the adopted-work wake",
+        Math.max(0, Math.max(shellStartedAt + 180_000, Date.now() + 60_000) - Date.now()),
+        async () =>
+          readMessages((await readThread(sc, threadId)).body).some(
+            (message) => message.id === wakeId,
+          )
+            ? true
+            : undefined,
+        2_000,
+      ).catch((error: unknown) => note(`${restart}: ${String(error)}`));
+      await until(
+        "every run to settle and the subagent to finish",
+        240_000,
+        async () => {
+          const projection = rec(rec((await readThread(sc, threadId)).body).projection);
+          const runsSettled = arr(projection.runs).every((run) =>
+            SETTLED_STATUSES.includes(str(rec(run).status) ?? ""),
+          );
+          const subagentsSettled = arr(projection.subagents)
+            .map(rec)
+            .every((subagent) => SETTLED_STATUSES.includes(str(subagent.status) ?? ""));
+          return runsSettled && subagentsSettled ? true : undefined;
+        },
+        2_000,
+      ).catch((error: unknown) => note(`${restart}: ${String(error)}`));
+      await sleep(10_000);
+      const final = await takeSnapshot(sc, "final", true);
+      const finalBody = (await readThread(sc, threadId)).body;
+      const projection = rec(rec(finalBody).projection);
+      const messages = readMessages(finalBody);
+      const runs = arr(projection.runs).map(rec);
+
+      const outputText = readText(shell.outputPath);
+      const wroteMarker = outputText.split("\n").some((line) => line.trim() === SHELL_MARKER);
+      const aliveAt = (snapshot: Snapshot) => snapshot.slice.trackedAlive[shell.key] ?? null;
+      const aliveAfterBoot = aliveAt(afterBoot);
+      assertions.push({
+        id: "shell-survived-restart",
+        ok: aliveAfterBoot === true || wroteMarker,
+        detail: `pid ${shell.pid}: alive after stop ${aliveAt(afterStop)}, after settle ${aliveAt(settled)}, after boot ${aliveAfterBoot}; ${SHELL_MARKER} written ${wroteMarker}`,
+      });
+      assertions.push(wakeAssertion(messages, shell.taskId));
+      const cancelled = cancelledShellEntries({
+        runs,
+        messageTexts: messages.map((message) => message.text),
+        taskId: shell.taskId,
+      });
+      assertions.push({
+        id: "cancelled-note-omits-shell",
+        ok: cancelled.length === 0,
+        detail:
+          cancelled.length === 0 ? "no cancelled-work note names the shell" : cancelled.join("; "),
+      });
+
+      const subagents = arr(projection.subagents)
+        .map(rec)
+        .filter((subagent) => subagent.origin === "provider_native");
+      const childBodies = await Promise.all(
+        subagents.flatMap((subagent) =>
+          typeof subagent.childThreadId === "string"
+            ? [readThread(sc, subagent.childThreadId).then((read) => read.body)]
+            : [],
+        ),
+      );
+      const repliesWithToken = childBodies.flatMap((body) =>
+        readMessages(body).filter(
+          (message) => message.role === "assistant" && message.text.includes(sc.secret),
+        ),
+      );
+      const tokenAt = repliesWithToken.length > 0 ? repliesWithToken[0]?.id : null;
+      const unfinished = subagents.filter((subagent) => subagent.status !== "completed");
+      assertions.push({
+        id: "subagent-finished-with-token",
+        ok: subagents.length > 0 && unfinished.length === 0 && tokenAt !== null,
+        detail: `${subagents.length} native subagents, ${unfinished.length} not completed (${JSON.stringify(unfinished.map((subagent) => subagent.status))}); token in a subagent reply: ${tokenAt}`,
+      });
+
+      result.shell = shell;
+      result.snapshots = { beforeStop: before, afterStop, settled, afterBoot, final };
+      result.runs = runs.map((run) => ({
+        id: str(run.id),
+        status: str(run.status),
+        restartContinuationOfRunId: run.restartContinuationOfRunId ?? null,
+        restartCancelledBackgroundWork: run.restartCancelledBackgroundWork ?? null,
+      }));
+      result.wakeMessages = messages
+        .filter((message) => message.id.startsWith(WAKE_ID_PREFIX))
+        .map((message) => ({ id: message.id, text: clip(message.text, 600) }));
+      result.bootLog = interestingLog(sc.server.lines);
+      assertions.push(
+        canaryAssertion(canaries.map((canary) => ({ name: canary.name, alive: isAlive(canary) }))),
+      );
+    } catch (error) {
+      if (error instanceof GuardError) throw error;
+      assertions.unshift({ id: "scenario-ran", ok: false, detail: String(error) });
+      note(`${restart}: ${String(error)}`);
+      assertions.push(
+        canaryAssertion(canaries.map((canary) => ({ name: canary.name, alive: isAlive(canary) }))),
+      );
+    } finally {
+      stopCanaries(canaries);
+    }
+  } finally {
+    await cleanupScratch(sc);
+  }
+  return { ...result, assertions };
+}
+
 interface ProbeOutcome {
   readonly outcome: "passed" | "failed";
   readonly evidence: Record<string, unknown>;
@@ -1787,6 +2194,74 @@ function selfCheck(options: Options) {
     "a different recorded pid may not",
     !signalAllowed({ pid: 12, spawnedAlive: new Set(), recordedPid: 11, ...named }),
   );
+  const wakeText = `Background command "sh -c 'sleep 90; echo ${SHELL_MARKER}'" finished after a RuCode restart (exit code not recorded). Output: /tmp/t/tasks/bx1.output\n${SHELL_MARKER}`;
+  const wake = (id: string, text: string): ThreadMessage => ({ id, role: "user", text });
+  expect(
+    "one wake for the task with the marker in its output passes",
+    wakeAssertion([wake(`${WAKE_ID_PREFIX}bx1`, wakeText)], "bx1").ok,
+  );
+  expect("no wake fails", !wakeAssertion([], "bx1").ok);
+  expect(
+    "two wakes fail",
+    !wakeAssertion(
+      [wake(`${WAKE_ID_PREFIX}bx1`, wakeText), wake(`${WAKE_ID_PREFIX}bx2`, wakeText)],
+      "bx1",
+    ).ok,
+  );
+  expect(
+    "a wake for another task fails",
+    !wakeAssertion([wake(`${WAKE_ID_PREFIX}bx2`, wakeText)], "bx1").ok,
+  );
+  expect(
+    "a marker only in the header's echoed command fails",
+    !wakeAssertion([wake(`${WAKE_ID_PREFIX}bx1`, wakeText.split("\n")[0] ?? "")], "bx1").ok,
+  );
+  const cancelledHeader =
+    "Note: the RuCode server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:";
+  expect(
+    "a cancelled note listing the shell is found",
+    cancelledShellEntries({
+      runs: [],
+      messageTexts: [`${cancelledHeader}\n- shell: sh -c 'sleep 90; echo ${SHELL_MARKER}'`],
+      taskId: "bx1",
+    }).length === 1,
+  );
+  expect(
+    "a cancelled note listing only a subagent is clean",
+    cancelledShellEntries({
+      runs: [],
+      messageTexts: [`${cancelledHeader}\n- subagent: Remember the token (id a1)`],
+      taskId: "bx1",
+    }).length === 0,
+  );
+  expect(
+    "a shell recorded as cancelled work on a run is found",
+    cancelledShellEntries({
+      runs: [
+        {
+          id: "run-1",
+          restartCancelledBackgroundWork: [{ kind: "shell", label: "x", id: "bx1" }],
+        },
+      ],
+      messageTexts: [],
+      taskId: "bx1",
+    }).length === 1,
+  );
+  expect(
+    "the adopted-work note is not a cancelled note",
+    cancelledShellEntries({
+      runs: [],
+      messageTexts: [
+        `Note: the RuCode server restarted. This background work is still running; RuCode will wake you when it finishes, so do not restart it:\n- shell: sh -c 'sleep 90; echo ${SHELL_MARKER}'`,
+      ],
+      taskId: "bx1",
+    }).length === 0,
+  );
+  expect(
+    "a canary that ended fails the assertion",
+    !canaryAssertion([{ name: "gone", alive: false }]).ok &&
+      canaryAssertion([{ name: "kept", alive: true }]).ok,
+  );
   const tools = Object.fromEntries(
     ["claude", "codex", "systemctl", "systemd-run", "git"].map((tool) => [
       tool,
@@ -1827,12 +2302,46 @@ async function main() {
     console.log(JSON.stringify(await runProbe(options.probe, options), null, 2));
     return;
   }
+  const startedAt = new Date().toISOString();
   if (options.mode === "survival") {
-    console.error("--mode survival is not implemented yet");
-    process.exitCode = 2;
+    const outcomes: Record<string, Awaited<ReturnType<typeof runSurvivalScenario>>> = {};
+    for (const restart of options.restart) {
+      outcomes[restart] = await runSurvivalScenario(restart, options);
+    }
+    const failures = Object.entries(outcomes).flatMap(([restart, outcome]) =>
+      outcome.assertions
+        .filter((assertion) => !assertion.ok)
+        .map((assertion) => ({ restart, ...assertion })),
+    );
+    console.log(
+      JSON.stringify(
+        {
+          harness: "verify-restart-survival-live",
+          mode: "survival",
+          startedAt,
+          model: options.model,
+          outcome: failures.length === 0 ? "passed" : "failed",
+          assertions: Object.fromEntries(
+            Object.entries(outcomes).map(([restart, outcome]) => [
+              restart,
+              outcome.assertions.map(({ id, ok, detail }) => ({ id, ok, detail })),
+            ]),
+          ),
+          results: outcomes,
+        },
+        null,
+        2,
+      ),
+    );
+    const first = failures[0];
+    if (first !== undefined) {
+      console.error(
+        `Survival assertion failed (restart ${first.restart}): ${first.id}: ${first.detail}`,
+      );
+      process.exitCode = 1;
+    }
     return;
   }
-  const startedAt = new Date().toISOString();
   const results: Record<string, unknown> = {};
   for (const restart of options.restart)
     results[restart] = await runRestartScenario(restart, options);
