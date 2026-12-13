@@ -73,7 +73,8 @@ const sleepWritingTo = Effect.fn("test.sleepWritingTo")(function* (output: strin
     Effect.sync(() => {
       const fd = NodeFS.openSync(output, "w");
       try {
-        const child = NodeChildProcess.spawn("setsid", ["sh", "-c", "exec sleep 30"], {
+        const child = NodeChildProcess.spawn("sh", ["-c", "exec sleep 30"], {
+          detached: true,
           stdio: ["ignore", fd, "ignore"],
         });
         child.once("spawn", () => Deferred.doneUnsafe(ready, Effect.void));
