@@ -692,6 +692,10 @@
       "types": "./src/pinOrderKey.ts",
       "import": "./src/pinOrderKey.ts"
     },
+    "./coordinator": {
+      "types": "./src/coordinator/index.ts",
+      "import": "./src/coordinator/index.ts"
+    },
     "./commandViews": {
       "types": "./src/commandViews/registry.ts",
       "import": "./src/commandViews/registry.ts"
