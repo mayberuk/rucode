@@ -117,7 +117,7 @@ When something needs attention, the pair card shows one line at the top, with th
 - **Supervision paused** means check-ins are off. Press **Resume supervision**.
 - **Pair stopped** means the pair is finished. Press **Settle pair**.
 
-A question from the supervisor shows as its **Decision** status with the question underneath. Its options appear as buttons on the line, recommended option first. Choosing one answers the supervisor.
+When the supervisor has a question for you, its card shows **Decision**. The question and its options are in the decision panel above the composer; choosing one answers the supervisor. If that panel has nothing to show for it, the question and its options appear on the pair's line instead, recommended option first.
 
 ## What counts as waiting on you
 
@@ -126,7 +126,7 @@ Only two things put a pair in your waiting list:
 - A pair proposed in a chat, which shows **Input** in the sidebar until you start or decline it.
 - A pair that has reached its ceiling, which shows **Decision** until you raise it.
 
-A supervisor's question is shown on its card and its line, but it doesn't add the chat to the waiting list.
+A supervisor's question is shown in the decision panel, and its card shows **Decision**, but it doesn't add the chat to the waiting list.
 
 ## Pairs started elsewhere
 

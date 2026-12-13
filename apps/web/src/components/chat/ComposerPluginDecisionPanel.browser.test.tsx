@@ -556,3 +556,26 @@ it("draws an open decision as one timeline line, its options left to the compose
   await expect.element(timelineCard).toMatchTextContent(/Answer it in the composer\./);
   await expect.element(timelineCard).not.toMatchTextContent(/Keep it open/);
 });
+
+it("renders a decision's question once, open or collapsed", async () => {
+  using env = setup();
+  await using screen = await render(
+    <RegistryContext.Provider value={env.registry}>
+      <DecisionDrawer />
+    </RegistryContext.Provider>,
+  );
+  const question = "Close the initiative without d-1?";
+  const occurrences = () => screen.container.textContent.split(question).length - 1;
+  await env.publish([decisionCard("d-1", recommendingDrop)]);
+
+  await expect.element(screen.getByText(question)).toBeVisible();
+  expect(occurrences()).toBe(1);
+
+  await screen.getByTitle("Hide the decision and its options").click();
+  await expect.element(screen.getByTitle("Show the decision and its options")).toBeVisible();
+  expect(occurrences()).toBe(1);
+
+  await screen.getByTitle("Show the decision and its options").click();
+  await expect.element(screen.getByTitle("Hide the decision and its options")).toBeVisible();
+  expect(occurrences()).toBe(1);
+});

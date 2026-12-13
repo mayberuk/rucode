@@ -7,6 +7,7 @@ import type {
   DispatchPairRole,
   DispatchPairSeat,
   MessageId,
+  PluginThreadCards,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -62,8 +63,33 @@ function attentionOfKind(
   return pair.attention.find((item) => item.kind === kind) ?? null;
 }
 
-function openDecisionForPerson(pair: DispatchPair): DispatchPairDecision | null {
-  return pair.decisions.find((decision) => decision.needsPerson) ?? null;
+const NO_DECISION_IDS: ReadonlySet<string> = new Set();
+
+function openDecisionForPerson(
+  pair: DispatchPair,
+  skip: ReadonlySet<string> = NO_DECISION_IDS,
+): DispatchPairDecision | null {
+  return pair.decisions.find((decision) => decision.needsPerson && !skip.has(decision.id)) ?? null;
+}
+
+/**
+ * Pair decision ids the thread shows elsewhere, so the timeline line must not repeat them: an
+ * open card the person can answer sits in the composer panel, and a card that is no longer open
+ * must not offer its options again. Card ids end in `#<decisionId>`.
+ */
+export function decisionIdsCarriedElsewhere(
+  snapshot: PluginThreadCards | null,
+  threadId: ThreadId,
+  canAnswer: boolean,
+): ReadonlySet<string> {
+  if (snapshot === null) return NO_DECISION_IDS;
+  const ids = new Set<string>();
+  for (const card of snapshot.cards) {
+    if (card.kind !== "dispatch.decision" || card.threadId !== threadId) continue;
+    if (card.data.state === "open" && !canAnswer) continue;
+    ids.add(card.id.slice(card.id.lastIndexOf("#") + 1));
+  }
+  return ids;
 }
 
 function seatFailed(seat: DispatchPairSeat | null, thread: PairSeatThreadState | null): boolean {
@@ -159,7 +185,11 @@ export type PairNow =
   | { readonly kind: "supervision-paused" }
   | { readonly kind: "stopped"; readonly at: string | null };
 
-export function pairNow(pair: DispatchPair, driver: PairSeatThreadState | null): PairNow | null {
+export function pairNow(
+  pair: DispatchPair,
+  driver: PairSeatThreadState | null,
+  carriedElsewhere: ReadonlySet<string> = NO_DECISION_IDS,
+): PairNow | null {
   if (pair.lifecycle === "proposed") return null;
   // The spend, restart and attention a closed pair still carries are history.
   if (pairIsClosed(pair)) {
@@ -177,7 +207,7 @@ export function pairNow(pair: DispatchPair, driver: PairSeatThreadState | null):
     return { kind: "driver-failed", errorMessage: driver?.errorMessage ?? null };
   }
 
-  const decision = openDecisionForPerson(pair);
+  const decision = openDecisionForPerson(pair, carriedElsewhere);
   if (decision !== null) return { kind: "decision", decision };
 
   for (const kind of ["gate-failing", "missed-checkin"] as const) {

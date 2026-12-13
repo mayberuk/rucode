@@ -1,4 +1,5 @@
-import type { DispatchVerifyCardData } from "@t3tools/contracts";
+import type { DispatchVerifyCardData, PluginCard, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -6,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type {
   PluginCardRef,
@@ -13,6 +15,9 @@ import type {
   PluginCardSourceFactory,
   RecognizableCommand,
 } from "../core/PluginCardSource.ts";
+import { PluginThreadIndex } from "../core/PluginThreadIndex.ts";
+import { type RunFeedCursor, readRunFeed, runFeedPath } from "../dispatch/runFeed.ts";
+import { type RunOpenedRow, mapRunToThread } from "../dispatch/threadMapping.ts";
 import {
   DispatchLiveSnapshot,
   DispatchVerifyEvidence,
@@ -152,11 +157,18 @@ const taskOf = (specPath: string, fallback: string) => {
   return name === "" ? fallback : name;
 };
 
+const openedKey = (row: RunOpenedRow) => `${row.dir}#${row.part}#${row.wave}`;
+const runIdKey = (row: RunOpenedRow) => `${openedKey(row)}#${row.run}`;
+
 export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* () {
   const path = yield* Path.Path;
+  const feedPath = runFeedPath(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+  const feedDir = path.dirname(feedPath);
+  const feedName = path.basename(feedPath);
   const watcher = yield* makeDirectoryWatcher({
     debounce: CHANGE_DEBOUNCE,
-    accept: (_dir, fileName) => WATCHED_FILE.test(fileName),
+    accept: (dir, fileName) =>
+      WATCHED_FILE.test(fileName) || (dir === feedDir && fileName === feedName),
   });
   const stamp = yield* makeUpdatedAtStamper;
 
@@ -328,6 +340,90 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return { kind: VERIFY_KIND, updatedAt, actions, data } as const;
   });
 
+  const feedReader = yield* Semaphore.make(1);
+  let feedCursor: RunFeedCursor | null = null;
+  const openedRuns = new Map<string, RunOpenedRow>();
+  /** The launching process's environment goes when it exits, so a thread found through it is kept. */
+  const rememberedThreads = new Map<string, ThreadId>();
+
+  /** One reader at a time: each read moves the cursor the next one starts from. */
+  const readOpenedRuns = feedReader.withPermits(1)(
+    Effect.gen(function* () {
+      const feed = yield* readRunFeed(feedPath, feedCursor);
+      feedCursor = feed.cursor;
+      for (const row of feed.rows) {
+        if (row.event !== "run-opened") continue;
+        const previous = openedRuns.get(openedKey(row));
+        if (previous !== undefined && previous.run !== row.run) {
+          rememberedThreads.delete(runIdKey(previous));
+        }
+        openedRuns.set(openedKey(row), row);
+      }
+      return [...openedRuns.values()];
+    }),
+  );
+
+  const threadOfRun = Effect.fnUntraced(function* (
+    row: RunOpenedRow,
+    index: PluginThreadIndex["Service"],
+    dirThreads: Map<string, ReadonlyArray<ThreadId>>,
+  ) {
+    const known = rememberedThreads.get(runIdKey(row));
+    if (known !== undefined) return known;
+    const mapped = yield* mapRunToThread(row, index);
+    if (mapped !== null) {
+      rememberedThreads.set(runIdKey(row), mapped);
+      return mapped;
+    }
+    // Two threads sharing a checkout prove nothing, and a lone thread may not be the only one later.
+    let threads = dirThreads.get(row.dir);
+    if (threads === undefined) {
+      threads = yield* index.threadsForDir(row.dir);
+      dirThreads.set(row.dir, threads);
+    }
+    return threads.length === 1 ? threads[0]! : null;
+  });
+
+  const cardsForThread = Effect.fn("PluginCards.dispatchWave.cardsForThread")(function* (
+    threadId: ThreadId,
+  ) {
+    yield* watcher.watchWhenPresent(feedDir);
+    const index = yield* PluginThreadIndex;
+    const rows = yield* readOpenedRuns;
+    const dirThreads = new Map<string, ReadonlyArray<ThreadId>>();
+    const cards = new Map<string, PluginCard>();
+    for (const row of rows) {
+      if ((yield* threadOfRun(row, index, dirThreads)) !== threadId) continue;
+      yield* watcher.watch(path.join(row.dir, ".claude", "work"));
+      const runKey = runRef(row.dir, row.part, String(row.wave)).key;
+      const resolved = yield* resolveRun(runKey);
+      if (resolved === null) continue;
+      const runId = `${RUN_KIND}:${runKey}`;
+      cards.set(runId, {
+        ...resolved,
+        id: runId,
+        threadId,
+        placement: { type: "time", at: row.ts },
+      });
+
+      const snapshot = yield* Cache.get(snapshots, row.dir);
+      const gate =
+        snapshot === null ? null : (findPart(snapshot, row.part, row.wave)?.gate ?? null);
+      if (gate === null) continue;
+      const verifyKey = verifyRef(row.dir, row.part).key;
+      const verify = yield* resolveVerify(verifyKey);
+      if (verify === null) continue;
+      const verifyId = `${VERIFY_KIND}:${verifyKey}`;
+      cards.set(verifyId, {
+        ...verify,
+        id: verifyId,
+        threadId,
+        placement: { type: "time", at: gate.startedAt ? gate.startedAt : row.ts },
+      });
+    }
+    return [...cards.values()];
+  });
+
   const resolve: PluginCardSource["resolve"] = (ref) =>
     ref.kind === RUN_KIND
       ? resolveRun(ref.key)
@@ -339,6 +435,7 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     id: "dispatch-wave",
     recognize,
     resolve,
+    cardsForThread,
     changes: watcher.changes,
   } satisfies PluginCardSource;
 });

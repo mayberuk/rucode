@@ -2,15 +2,18 @@ import {
   EnvironmentId,
   MessageId,
   ThreadId,
+  type DispatchDecisionCard,
   type DispatchPair,
   type DispatchPairAttention,
   type DispatchPairDecision,
   type DispatchPairNote,
   type DispatchPairSeat,
+  type PluginThreadCards,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  decisionIdsCarriedElsewhere,
   nextSeatThreadId,
   pairActions,
   pairElapsedMs,
@@ -341,6 +344,43 @@ describe("pairNow", () => {
 
   it("ignores a decision that does not need the person", () => {
     expect(pairNow(pair({ decisions: [decision({ needsPerson: false })] }), idle)).toBeNull();
+  });
+
+  it("skips an open decision whose id is carried elsewhere and falls through to the next item", () => {
+    const withGate = pair({
+      decisions: [decision({ id: "d1" })],
+      attention: [attention("gate-failing", { part: "api" })],
+    });
+    expect(pairNow(withGate, idle, new Set(["d1"]))).toMatchObject({
+      kind: "gate-failing",
+      part: "api",
+    });
+    expect(
+      pairNow(pair({ decisions: [decision({ id: "d1" })] }), idle, new Set(["d1"])),
+    ).toBeNull();
+  });
+
+  it("keeps a decision whose id is not in the carried set", () => {
+    const open = decision({ id: "d1" });
+    expect(pairNow(pair({ decisions: [open] }), idle, new Set(["d2"]))).toStrictEqual({
+      kind: "decision",
+      decision: open,
+    });
+  });
+
+  it("offers the next open decision when only the first is carried elsewhere", () => {
+    const second = decision({ id: "d2", question: "Ship the schema?" });
+    const now = pairNow(
+      pair({ decisions: [decision({ id: "d1" }), second] }),
+      idle,
+      new Set(["d1"]),
+    );
+    expect(now).toStrictEqual({ kind: "decision", decision: second });
+  });
+
+  it("still shows the supervisor as waiting on a decision that is carried elsewhere", () => {
+    const [, supervisor] = pairSeatViews(pair({ decisions: [decision({ id: "d1" })] }), bothIdle);
+    expect(supervisor.status).toBe("decision");
   });
 
   it("reports a failing gate ahead of a missed check-in", () => {
@@ -690,5 +730,92 @@ describe("pair notes", () => {
 
   it("finds no note for a message dp did not send", () => {
     expect(pairNoteForMessage(pair({ notes: [note()] }), MessageId.make("other"))).toBeNull();
+  });
+});
+
+describe("decisionIdsCarriedElsewhere", () => {
+  const card = (
+    id: string,
+    state: DispatchDecisionCard["data"]["state"],
+    threadId: ThreadId = planner,
+    dir = "/work/notes-ux",
+  ): DispatchDecisionCard => ({
+    id: `dispatch.decision:${dir}#${id}`,
+    threadId,
+    kind: "dispatch.decision",
+    placement: { type: "time", at: "2026-12-04T09:00:00Z" },
+    updatedAt: "2026-12-04T09:00:00Z",
+    actions: [],
+    data: {
+      decisionId: id,
+      dir,
+      decisionKind: "scope",
+      question: "Keep the old table?",
+      options: [{ key: "keep", label: "Keep", recommended: false }],
+      defaultKey: null,
+      state,
+      choice: null,
+      chosenBy: null,
+      chosenVia: null,
+      raisedAt: "2026-12-04T09:00:00Z",
+      applyAfter: null,
+      resolvedAt: null,
+      needsPerson: true,
+      protection: null,
+      initiative: "notes-ux",
+      part: "ui",
+      wave: 2,
+      phase: null,
+      answerable: "yes",
+      answer: null,
+    },
+  });
+  const snapshot = (...cards: ReadonlyArray<DispatchDecisionCard>): PluginThreadCards => ({
+    threadId: planner,
+    cards,
+  });
+  const carried = (value: PluginThreadCards | null, canAnswer: boolean) => [
+    ...decisionIdsCarriedElsewhere(value, planner, canAnswer),
+  ];
+
+  it("carries an open card when the person can answer, because the panel shows it", () => {
+    expect(carried(snapshot(card("d7", "open")), true)).toEqual(["d7"]);
+  });
+
+  it("does not carry an open card when the person cannot answer", () => {
+    expect(carried(snapshot(card("d7", "open")), false)).toEqual([]);
+  });
+
+  it.each(["answered", "defaulted", "superseded"] as const)(
+    "carries a %s card whatever the person may answer",
+    (state) => {
+      expect(carried(snapshot(card("d7", state)), true)).toEqual(["d7"]);
+      expect(carried(snapshot(card("d7", state)), false)).toEqual(["d7"]);
+    },
+  );
+
+  it("ignores a card of another thread", () => {
+    const other = ThreadId.make("other-chat");
+    expect(
+      carried(snapshot(card("d7", "open", other), card("d8", "answered", other)), true),
+    ).toEqual([]);
+  });
+
+  it("is empty for a null snapshot and for one with no decision card", () => {
+    expect(carried(null, true)).toEqual([]);
+    expect(carried(snapshot(), true)).toEqual([]);
+  });
+
+  it("reads the decision id after the last # of the card id", () => {
+    expect(carried(snapshot(card("d7", "open", planner, "/work/a#b")), true)).toEqual(["d7"]);
+  });
+
+  it("collects every carried decision and leaves an unpermitted open one out", () => {
+    expect(
+      carried(
+        snapshot(card("d1", "answered"), card("d2", "open"), card("d3", "superseded")),
+        false,
+      ),
+    ).toEqual(["d1", "d3"]);
   });
 });

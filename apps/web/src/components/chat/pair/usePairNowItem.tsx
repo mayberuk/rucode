@@ -19,6 +19,8 @@ import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { usePluginThreadCards } from "~/pluginCards/core/usePluginCards";
+import { answerPluginDecision } from "~/rpc/pluginCards";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatShortTimestamp } from "~/timestampFormat";
@@ -28,7 +30,7 @@ import { InlineButton } from "../../ui/button";
 import type { ThreadNowItem } from "../ThreadNow";
 import { pairSeatThreadState } from "./PairCard";
 import { dispatchPairAtoms, usePairForThread } from "./pairState";
-import { pairNow, type PairAction } from "./pairView.logic";
+import { decisionIdsCarriedElsewhere, pairNow, type PairAction } from "./pairView.logic";
 import { RaiseCeilingDialog } from "./RaiseCeilingDialog";
 import {
   formatUsd,
@@ -66,12 +68,20 @@ export function usePairNowItem(
   });
   const canAnswer =
     useAtomValue(dispatchPairAtoms.answerDecision.permissionAtom(environmentId)) === true;
+  const canAnswerCard = useAtomValue(answerPluginDecision.permissionAtom(environmentId)) === true;
+  const cards = usePluginThreadCards(
+    pair === null ? null : scopeThreadRef(environmentId, threadId),
+  );
   const report = useReportPairCommand();
   const [answering, setAnswering] = useState(false);
   const nowMs = toServerClock(environmentId, Date.parse(`${useNowMinute()}:00Z`));
 
   if (pair === null) return null;
-  const now = pairNow(pair, pairSeatThreadState(driverShell));
+  const now = pairNow(
+    pair,
+    pairSeatThreadState(driverShell),
+    decisionIdsCarriedElsewhere(cards, threadId, canAnswerCard),
+  );
   if (now === null) return null;
 
   const id = `pair:${pair.initiative}:${now.kind}`;

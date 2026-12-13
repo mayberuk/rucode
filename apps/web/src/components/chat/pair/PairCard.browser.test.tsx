@@ -900,10 +900,14 @@ describe("PairSeatRow", () => {
     expect(detailText(screen, "supervisor")).toBe("$0");
   });
 
-  it("shows an open decision on the supervisor row (scene 4)", async () => {
+  it("shows the Decision status with the seat's step, not the question (scene 4)", async () => {
     resetState();
     await using screen = await renderCard(
       pair({
+        seats: [
+          seat("driver"),
+          seat("supervisor", { step: "Reviewing the notes migration", spendUsd: 23 }),
+        ],
         decisions: [
           {
             id: "d1",
@@ -920,6 +924,7 @@ describe("PairSeatRow", () => {
       }),
     );
     expect(statusText(screen, "supervisor")).toBe("Decision");
-    expect(detailText(screen, "supervisor")).toBe("$23 · Keep the old notes table?");
+    expect(detailText(screen, "supervisor")).toBe("$23 · Reviewing the notes migration");
+    expect(screen.container.textContent).not.toContain("Keep the old notes table?");
   });
 });

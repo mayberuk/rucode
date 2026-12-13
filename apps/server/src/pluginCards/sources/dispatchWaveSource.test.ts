@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ThreadId, TurnItemId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +23,8 @@ import {
 import { dispatchWaveSource } from "./dispatchWaveSource.ts";
 
 const THREAD = ThreadId.make("thread-a");
+const OTHER_THREAD = ThreadId.make("thread-b");
+const RUN_PID = 4242;
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
 
@@ -386,6 +389,8 @@ const setup = Effect.fnUntraced(function* () {
   const realFs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* realFs.makeTempDirectoryScoped({ prefix: "t3-wave-source-" });
+  const feedDir = yield* realFs.makeTempDirectoryScoped({ prefix: "t3-wave-feed-" });
+  const feedFile = path.join(feedDir, "runs.jsonl");
   const work = path.join(root, ".claude", "work");
   yield* realFs.makeDirectory(work, { recursive: true });
 
@@ -428,11 +433,24 @@ const setup = Effect.fnUntraced(function* () {
         )
       : Effect.succeed(reply);
   };
+  const pidThreads = new Map<number, ThreadId | null>();
+  const dirThreads = new Map<string, ReadonlyArray<ThreadId>>();
+  const lookups: Array<string> = [];
   const services = Layer.mergeAll(
     Layer.succeed(FileSystem.FileSystem, fs),
     Layer.succeed(Path.Path, path),
     Layer.succeed(ProcessRunner.ProcessRunner, { run }),
-    Layer.mock(PluginThreadIndex)({}),
+    Layer.succeed(HostProcess.Environment, { DP_RUN_FEED: feedFile }),
+    Layer.mock(PluginThreadIndex)({
+      threadForPid: (pid) => {
+        lookups.push(`pid ${pid}`);
+        return Effect.succeed(pidThreads.get(pid) ?? null);
+      },
+      threadsForDir: (dir) => {
+        lookups.push(`dir ${dir}`);
+        return Effect.succeed(dirThreads.get(dir) ?? []);
+      },
+    }),
   );
   const source = yield* dispatchWaveSource.pipe(Effect.provide(services));
   return {
@@ -444,13 +462,36 @@ const setup = Effect.fnUntraced(function* () {
     watched,
     events,
     processed,
+    feedDir,
+    feedFile,
+    pidThreads,
+    dirThreads,
+    lookups,
+    appendFeed: (text: string) => realFs.writeFileString(feedFile, text, { flag: "a" }),
     reply: (next: Partial<Replies>) => {
       replies = { ...replies, ...next };
     },
+    cardsFor: (threadId: ThreadId) =>
+      source.cardsForThread!(threadId).pipe(Effect.provide(services)),
     resolve: (kind: "dispatch.runProgress" | "dispatch.verify", key: string) =>
       source.resolve({ kind, key }, THREAD).pipe(Effect.provide(services)),
   };
 });
+
+const openedRow = (dir: string, overrides: Record<string, unknown> = {}) =>
+  `${JSON.stringify({
+    schema: "dp-run/1",
+    ts: "2026-11-21T10:00:00Z",
+    event: "run-opened",
+    run: "r-1",
+    dir,
+    part: "ui",
+    wave: 2,
+    spec: "x.md",
+    pid: RUN_PID,
+    phases: 2,
+    ...overrides,
+  })}\n`;
 
 const liveJson = (parts: ReadonlyArray<DispatchLivePart>, current: Run | null = run()) =>
   output(
@@ -861,4 +902,304 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
       }
     }),
   );
+
+  describe("cards found by run directory", () => {
+    const runCardId = (root: string, partName = "ui", wave = 2) =>
+      `dispatch.runProgress:${root}#${partName}#${wave}`;
+
+    it.effect(
+      "shows a run launched by a wrapper with no recognised command, placed at its start",
+      () =>
+        Effect.gen(function* () {
+          const { cardsFor, reply, root, work, feedDir, watched, pidThreads, appendFeed, calls } =
+            yield* setup();
+          pidThreads.set(RUN_PID, THREAD);
+          yield* appendFeed(openedRow(root));
+          reply({ live: liveJson([part({ dir: root })]) });
+          const cards = yield* cardsFor(THREAD);
+          expect(cards).toHaveLength(1);
+          expect(cards[0]).toMatchObject({
+            id: runCardId(root),
+            kind: "dispatch.runProgress",
+            threadId: THREAD,
+            placement: { type: "time", at: "2026-11-21T10:00:00Z" },
+            data: { runId: "r-1", dir: root, part: "ui", wave: 2, outcome: "running" },
+          });
+          expect(calls).toEqual([
+            { command: "dp", args: ["wave", "live", "--dir", root, "--json"] },
+          ]);
+          expect(watched).toContain(work);
+          expect(watched).toContain(feedDir);
+        }),
+    );
+
+    it.effect(
+      "gives a run also recognised from `dp wave run` the card id of the recognised ref",
+      () =>
+        Effect.gen(function* () {
+          const { source, cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+          pidThreads.set(RUN_PID, THREAD);
+          yield* appendFeed(openedRow(root));
+          reply({ live: liveJson([part({ dir: root })]) });
+          const refs = source.recognize(
+            command(`dp wave run 2 --spec x.md --part ui --dir ${root}`, null, "/elsewhere"),
+          );
+          expect(refs).toHaveLength(1);
+          const cards = yield* cardsFor(THREAD);
+          expect(cards.map((card) => card.id)).toEqual([`${refs[0]!.kind}:${refs[0]!.key}`]);
+        }),
+    );
+
+    it.effect("shows the card only in the thread the launching process names", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, dirThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, OTHER_THREAD);
+        dirThreads.set(root, [THREAD]);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root })]) });
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+        expect((yield* cardsFor(OTHER_THREAD)).map((card) => card.threadId)).toEqual([
+          OTHER_THREAD,
+        ]);
+      }),
+    );
+
+    it.effect("attributes a run whose process is gone to the one thread in its directory", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, dirThreads, appendFeed, lookups } = yield* setup();
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root })]) });
+
+        dirThreads.set(root, [THREAD, OTHER_THREAD]);
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+        expect(yield* cardsFor(OTHER_THREAD)).toEqual([]);
+
+        dirThreads.set(root, []);
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+
+        dirThreads.set(root, [THREAD]);
+        expect((yield* cardsFor(THREAD)).map((card) => card.id)).toEqual([runCardId(root)]);
+        expect(yield* cardsFor(OTHER_THREAD)).toEqual([]);
+        expect(lookups).toContain(`dir ${root}`);
+
+        dirThreads.set(root, [THREAD, OTHER_THREAD]);
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+      }),
+    );
+
+    it.effect("keeps showing the card in the thread found while the process lived", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, dirThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root })]) });
+        expect(yield* cardsFor(THREAD)).toHaveLength(1);
+
+        pidThreads.delete(RUN_PID);
+        dirThreads.set(root, [OTHER_THREAD]);
+        yield* TestClock.adjust("1 second");
+        expect((yield* cardsFor(THREAD)).map((card) => card.id)).toEqual([runCardId(root)]);
+        expect(yield* cardsFor(OTHER_THREAD)).toEqual([]);
+      }),
+    );
+
+    it.effect(
+      "shows the verify card too once the part's gate exists, placed at the gate start",
+      () =>
+        Effect.gen(function* () {
+          const { cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+          pidThreads.set(RUN_PID, THREAD);
+          yield* appendFeed(openedRow(root));
+          reply({
+            live: liveJson([
+              part({
+                dir: root,
+                gate: gate({
+                  state: "running",
+                  currentCheck: "unit",
+                  startedAt: "2026-11-21T10:30:00Z",
+                  checks: [{ name: "precheck", state: "PASS", reason: "ok" }],
+                }),
+              }),
+            ]),
+          });
+          const cards = yield* cardsFor(THREAD);
+          const byKind = Object.fromEntries(cards.map((card) => [card.kind, card]));
+          expect(Object.keys(byKind).toSorted()).toEqual([
+            "dispatch.runProgress",
+            "dispatch.verify",
+          ]);
+          expect(byKind["dispatch.verify"]).toMatchObject({
+            id: `dispatch.verify:${root}#ui`,
+            threadId: THREAD,
+            placement: { type: "time", at: "2026-11-21T10:30:00Z" },
+            data: { dir: root },
+          });
+          expect(byKind["dispatch.runProgress"]?.placement).toEqual({
+            type: "time",
+            at: "2026-11-21T10:00:00Z",
+          });
+        }),
+    );
+
+    it.effect("places the verify card at the run start when the gate has no start time", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root, gate: gate() })]) });
+        const verify = (yield* cardsFor(THREAD)).find((card) => card.kind === "dispatch.verify");
+        expect(verify?.placement).toEqual({ type: "time", at: "2026-11-21T10:00:00Z" });
+      }),
+    );
+
+    it.effect("shows no verify card while the part has no gate", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root, gate: null })]) });
+        expect((yield* cardsFor(THREAD)).map((card) => card.kind)).toEqual([
+          "dispatch.runProgress",
+        ]);
+      }),
+    );
+
+    it.effect.each([
+      ["dp is missing", "missing"],
+      ["dp wave live exits non-zero", output("", 1)],
+      ["dp wave live prints unreadable output", output("not json")],
+    ] as const)("shows no card when %s, and the card on a later good refresh", ([, bad]) =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root));
+        reply({ live: bad });
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+
+        reply({ live: liveJson([part({ dir: root })]) });
+        yield* TestClock.adjust("1 second");
+        expect((yield* cardsFor(THREAD)).map((card) => card.id)).toEqual([runCardId(root)]);
+      }),
+    );
+
+    it.effect("shows no card for a run whose part the record does not hold", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root, { part: "api" }));
+        reply({ live: liveJson([part({ dir: root })]) });
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+      }),
+    );
+
+    it.effect("shows no card, and no failure, when the run feed file does not exist", () =>
+      Effect.gen(function* () {
+        const { source, cardsFor, reply, root } = yield* setup();
+        reply({ live: liveJson([part({ dir: root })]) });
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+        expect(
+          source.recognize(command(`dp wave run 2 --part ui --dir ${root}`)).map((ref) => ref.key),
+        ).toEqual([`${root}#ui#2`]);
+      }),
+    );
+
+    it.effect("ignores feed rows that are not run openings or do not decode", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed } = yield* setup();
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(
+          [
+            JSON.stringify({
+              schema: "dp-run/1",
+              ts: "2026-11-21T10:00:00Z",
+              event: "run-settled",
+              run: "r-1",
+              dir: root,
+              part: "ui",
+              wave: 2,
+              pid: RUN_PID,
+              outcome: "passed",
+            }),
+            "{ not json",
+            "",
+          ].join("\n"),
+        );
+        reply({ live: liveJson([part({ dir: root })]) });
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+      }),
+    );
+
+    it.effect("reads only the bytes added since the last read and replaces a rerun's row", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed, feedFile } = yield* setup();
+        const fs = yield* FileSystem.FileSystem;
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root));
+        reply({
+          live: liveJson([
+            part({ dir: root, part: "ui", wave: 2 }),
+            part({ dir: root, part: "ui", wave: 3 }),
+            part({ dir: root, part: "api", wave: 2 }),
+          ]),
+        });
+        expect((yield* cardsFor(THREAD)).map((card) => card.id)).toEqual([runCardId(root)]);
+
+        // Same length, so a reader that started over would now also see the wave 3 opening.
+        const first = openedRow(root);
+        yield* fs.writeFileString(feedFile, openedRow(root, { wave: 3 }));
+        yield* appendFeed(openedRow(root, { part: "api" }));
+        expect(first.length).toBe(openedRow(root, { wave: 3 }).length);
+        expect((yield* cardsFor(THREAD)).map((card) => card.id).toSorted()).toEqual([
+          runCardId(root, "api"),
+          runCardId(root),
+        ]);
+      }),
+    );
+
+    it.effect("keeps one row per part and wave, the later run replacing the earlier", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, appendFeed, lookups } = yield* setup();
+        pidThreads.set(RUN_PID, OTHER_THREAD);
+        pidThreads.set(RUN_PID + 1, THREAD);
+        yield* appendFeed(openedRow(root));
+        yield* appendFeed(
+          openedRow(root, { run: "r-2", pid: RUN_PID + 1, ts: "2026-11-21T11:00:00Z" }),
+        );
+        reply({ live: liveJson([part({ dir: root, runId: "r-2" })]) });
+        const cards = yield* cardsFor(THREAD);
+        expect(cards.map((card) => card.placement)).toEqual([
+          { type: "time", at: "2026-11-21T11:00:00Z" },
+        ]);
+        expect(lookups).not.toContain(`pid ${RUN_PID}`);
+        expect(yield* cardsFor(OTHER_THREAD)).toEqual([]);
+      }),
+    );
+
+    it.effect("signals a change when the run feed changes, and only for the run feed's file", () =>
+      Effect.gen(function* () {
+        const { source, services, cardsFor, events, processed, feedDir } = yield* setup();
+        const seen = yield* Queue.unbounded<void>();
+        yield* Stream.runForEach(source.changes!, () => Queue.offer(seen, undefined)).pipe(
+          Effect.provide(services),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* cardsFor(THREAD);
+
+        for (const path of [`${feedDir}/runs.jsonl.1`, `${feedDir}/telemetry`]) {
+          yield* Queue.offer(events, { _tag: "Update", path });
+          yield* Queue.take(processed);
+        }
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Queue.size(seen)).toBe(0);
+
+        yield* Queue.offer(events, { _tag: "Update", path: `${feedDir}/runs.jsonl` });
+        yield* Queue.take(processed);
+        yield* TestClock.adjust("999 millis");
+        expect(yield* Queue.size(seen)).toBe(0);
+        yield* TestClock.adjust("1 millis");
+        yield* Queue.take(seen);
+      }),
+    );
+  });
 });
