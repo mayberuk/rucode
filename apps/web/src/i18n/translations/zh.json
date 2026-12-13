@@ -23928,5 +23928,7 @@
     " 个运行中 · ",
     ["queued"],
     " 个排队中"
-  ]
+  ],
+  "69a5068c3ee69fa6": "无响应",
+  "daea8cd2fee579dd": [["turns", "plural", { "other": [["turns"], " 轮"] }]]
 }

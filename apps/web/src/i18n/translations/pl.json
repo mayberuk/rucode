@@ -27465,5 +27465,18 @@
     " w toku · ",
     ["queued"],
     " w kolejce"
+  ],
+  "69a5068c3ee69fa6": "Nie odpowiada",
+  "daea8cd2fee579dd": [
+    [
+      "turns",
+      "plural",
+      {
+        "few": [["turns"], " tury"],
+        "many": [["turns"], " tur"],
+        "one": [["turns"], " tura"],
+        "other": [["turns"], " tury"]
+      }
+    ]
   ]
 }

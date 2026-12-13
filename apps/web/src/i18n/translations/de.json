@@ -25753,5 +25753,9 @@
     " aktiv · ",
     ["queued"],
     " in der Warteschlange"
+  ],
+  "69a5068c3ee69fa6": "Reagiert nicht",
+  "daea8cd2fee579dd": [
+    ["turns", "plural", { "one": [["turns"], " Runde"], "other": [["turns"], " Runden"] }]
   ]
 }

@@ -25668,5 +25668,9 @@
     " en curso · ",
     ["queued"],
     " en cola"
+  ],
+  "69a5068c3ee69fa6": "No responde",
+  "daea8cd2fee579dd": [
+    ["turns", "plural", { "one": [["turns"], " turno"], "other": [["turns"], " turnos"] }]
   ]
 }

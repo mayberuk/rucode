@@ -25686,5 +25686,9 @@
     " em andamento · ",
     ["queued"],
     " na fila"
+  ],
+  "69a5068c3ee69fa6": "Não está respondendo",
+  "daea8cd2fee579dd": [
+    ["turns", "plural", { "one": [["turns"], " turno"], "other": [["turns"], " turnos"] }]
   ]
 }

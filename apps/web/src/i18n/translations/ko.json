@@ -24378,5 +24378,7 @@
     "개 실행 중 · ",
     ["queued"],
     "개 대기 중"
-  ]
+  ],
+  "69a5068c3ee69fa6": "응답 없음",
+  "daea8cd2fee579dd": [["turns", "plural", { "other": [["turns"], "턴"] }]]
 }

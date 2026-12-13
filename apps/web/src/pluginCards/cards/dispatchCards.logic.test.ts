@@ -1,10 +1,18 @@
-import type { PluginCheckState } from "@t3tools/contracts";
+import type { DispatchRunChild, PluginCheckState, PluginStepState } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
   attemptLabel,
   checkTone,
+  childDotClassName,
+  childDotTone,
+  childElapsedMs,
+  childRoleLabel,
+  childStateLabel,
+  childTurnsLabel,
+  childrenByPhase,
+  isLiveChild,
   hasPlanFooter,
   outcomeLabel,
   outcomeTone,
@@ -268,5 +276,134 @@ describe("dispatch card copy", () => {
     expect(runSummary({ phases: [], phasesTotal: 1, costUsd: 0.5 }, marked)).toBe(
       "⟦0 of 1 phase⟧ · $0.50",
     );
+  });
+});
+
+const child = (overrides: Partial<DispatchRunChild> = {}): DispatchRunChild => ({
+  id: "c1",
+  phase: "1",
+  attempt: 1,
+  role: "executor",
+  engine: "claude",
+  model: "claude-opus-4-7",
+  state: "running",
+  startedAt: "2026-12-05T10:00:00.000Z",
+  settledAt: null,
+  costUsd: null,
+  activity: null,
+  turns: null,
+  transcriptPath: null,
+  ...overrides,
+});
+
+describe("childrenByPhase", () => {
+  it("is empty without a children list", () => {
+    expect(childrenByPhase(undefined).size).toBe(0);
+    expect(childrenByPhase([]).size).toBe(0);
+  });
+
+  it("groups by phase id and keeps the order given within a phase", () => {
+    const grouped = childrenByPhase([
+      child({ id: "b", phase: "2" }),
+      child({ id: "a", phase: "1" }),
+      child({ id: "c", phase: "2" }),
+      child({ id: "d", phase: "1" }),
+    ]);
+    expect(grouped.get("1")?.map((item) => item.id)).toEqual(["a", "d"]);
+    expect(grouped.get("2")?.map((item) => item.id)).toEqual(["b", "c"]);
+    expect(grouped.get("3")).toBeUndefined();
+  });
+});
+
+describe("childElapsedMs", () => {
+  const start = Date.parse("2026-12-05T10:00:00.000Z");
+
+  it.each<[PluginStepState, number]>([
+    ["running", 5 * 60_000],
+    ["stale", 5 * 60_000],
+  ])("counts a %s child from its start to now", (state, expected) => {
+    expect(childElapsedMs(child({ state }), start + 5 * 60_000)).toBe(expected);
+  });
+
+  it.each<PluginStepState>(["done", "failed"])(
+    "ends a %s child at its settled time, whatever now is",
+    (state) => {
+      const settled = child({ state, settledAt: "2026-12-05T10:12:30.000Z" });
+      expect(childElapsedMs(settled, start + 3_600_000)).toBe(750_000);
+    },
+  );
+
+  it("is absent when the start is unknown", () => {
+    expect(childElapsedMs(child({ startedAt: null }), start + 60_000)).toBeNull();
+  });
+
+  it("is absent for a settled child with no settled time", () => {
+    expect(childElapsedMs(child({ state: "done", settledAt: null }), start + 60_000)).toBeNull();
+  });
+
+  it("is absent for a timestamp that does not parse", () => {
+    expect(childElapsedMs(child({ startedAt: "not a time" }), start)).toBeNull();
+  });
+
+  it("is zero at the moment the child starts", () => {
+    expect(childElapsedMs(child(), start)).toBe(0);
+  });
+});
+
+describe("isLiveChild", () => {
+  it.each<[PluginStepState, boolean]>([
+    ["running", true],
+    ["stale", true],
+    ["done", false],
+    ["failed", false],
+    ["pending", false],
+  ])("%s is live: %s", (state, expected) => {
+    expect(isLiveChild(state)).toBe(expected);
+  });
+});
+
+describe("child dot", () => {
+  it.each<[PluginStepState, string, string]>([
+    ["running", "info", "bg-info"],
+    ["done", "muted", "bg-muted-foreground/40"],
+    ["pending", "muted", "bg-muted-foreground/40"],
+    ["failed", "error", "bg-destructive"],
+    ["stale", "warning", "bg-warning"],
+  ])("%s is the %s tone", (state, tone, className) => {
+    expect(childDotTone(state)).toBe(tone);
+    expect(childDotClassName(childDotTone(state))).toBe(className);
+  });
+
+  it.each<[PluginStepState, string]>([
+    ["running", "Running"],
+    ["done", "Done"],
+    ["pending", "Pending"],
+    ["failed", "Failed"],
+    ["stale", "Not responding"],
+  ])("labels %s as %s", (state, label) => {
+    expect(childStateLabel(state)).toBe(label);
+  });
+});
+
+describe("child role and turns copy", () => {
+  it.each<[DispatchRunChild["role"], string]>([
+    ["executor", "Executor"],
+    ["reviewer", "Reviewer"],
+    ["fixer", "Fixer"],
+    ["judge", "Judge"],
+    ["other", "Agent"],
+    ["driver", "Agent"],
+    ["supervisor", "Agent"],
+  ])("names the %s role %s", (role, label) => {
+    expect(childRoleLabel(role)).toBe(label);
+  });
+
+  it.each([
+    [0, "0 turns"],
+    [1, "1 turn"],
+    [2, "2 turns"],
+    [12, "12 turns"],
+  ])("counts %i turns as %s", (turns, label) => {
+    expect(childTurnsLabel(turns)).toBe(label);
   });
 });

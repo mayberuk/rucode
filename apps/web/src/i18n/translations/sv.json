@@ -25490,5 +25490,9 @@
     " pågår · ",
     ["queued"],
     " i kö"
+  ],
+  "69a5068c3ee69fa6": "Svarar inte",
+  "daea8cd2fee579dd": [
+    ["turns", "plural", { "one": [["turns"], " omgång"], "other": [["turns"], " omgångar"] }]
   ]
 }

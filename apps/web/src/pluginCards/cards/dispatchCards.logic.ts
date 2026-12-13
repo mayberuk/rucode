@@ -1,8 +1,10 @@
 import type {
   DispatchPlanCardData,
+  DispatchRunChild,
   DispatchRunProgressCardData,
   PluginCardAction,
   PluginCheckState,
+  PluginStepState,
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { msg, plural, part } from "gt-react";
@@ -215,4 +217,101 @@ export function toneClassName(tone: CardTone): string {
     case "muted":
       return "text-secondary-label";
   }
+}
+
+const NO_CHILDREN: ReadonlyArray<DispatchRunChild> = [];
+
+export function childrenByPhase(
+  children: ReadonlyArray<DispatchRunChild> | undefined,
+): ReadonlyMap<string, ReadonlyArray<DispatchRunChild>> {
+  const byPhase = new Map<string, DispatchRunChild[]>();
+  for (const child of children ?? NO_CHILDREN) {
+    const group = byPhase.get(child.phase);
+    if (group) group.push(child);
+    else byPhase.set(child.phase, [child]);
+  }
+  return byPhase;
+}
+
+export function isLiveChild(state: PluginStepState): boolean {
+  return state === "running" || state === "stale";
+}
+
+export function childElapsedMs(
+  child: Pick<DispatchRunChild, "state" | "startedAt" | "settledAt">,
+  nowMs: number,
+): number | null {
+  if (child.startedAt === null) return null;
+  const end = isLiveChild(child.state)
+    ? nowMs
+    : child.settledAt === null
+      ? Number.NaN
+      : Date.parse(child.settledAt);
+  const elapsed = end - Date.parse(child.startedAt);
+  return Number.isFinite(elapsed) ? elapsed : null;
+}
+
+export type ChildDotTone = "info" | "muted" | "error" | "warning";
+
+export function childDotTone(state: PluginStepState): ChildDotTone {
+  switch (state) {
+    case "running":
+      return "info";
+    case "failed":
+      return "error";
+    case "stale":
+      return "warning";
+    case "done":
+    case "pending":
+      return "muted";
+  }
+}
+
+export function childDotClassName(tone: ChildDotTone): string {
+  switch (tone) {
+    case "info":
+      return "bg-info";
+    case "error":
+      return "bg-destructive";
+    case "warning":
+      return "bg-warning";
+    case "muted":
+      return "bg-muted-foreground/40";
+  }
+}
+
+export function childStateLabel(state: PluginStepState, resolve: MessageResolver = m): string {
+  switch (state) {
+    case "done":
+      return resolve(msg({ context: "status of a check, phase or run" })`Done`);
+    case "failed":
+      return resolve(msg({ context: "status of a check, phase or run" })`Failed`);
+    case "running":
+      return resolve(msg({ context: "status of a check, phase or run" })`Running`);
+    case "pending":
+      return resolve(msg({ context: "status of a check, phase or run" })`Pending`);
+    case "stale":
+      return resolve(msg({ context: "status of a check, phase or run" })`Not responding`);
+  }
+}
+
+export function childRoleLabel(role: DispatchRunChild["role"], resolve: MessageResolver = m) {
+  switch (role) {
+    case "executor":
+      return resolve(msg("Executor"));
+    case "reviewer":
+      return resolve(msg("Reviewer"));
+    case "fixer":
+      return resolve(msg("Fixer"));
+    case "judge":
+      return resolve(msg("Judge"));
+    default:
+      return resolve(msg("Agent"));
+  }
+}
+
+export function childTurnsLabel(turns: number, resolve: MessageResolver = m): string {
+  return resolve(
+    msg`${plural({ turns }, { one: part`${{ turns }} turn`, other: part`${{ turns }} turns` })}`,
+  );
 }
