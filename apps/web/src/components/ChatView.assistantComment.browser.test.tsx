@@ -316,7 +316,7 @@ it("disables empty and blank drafts, and sends typed text with no held sections"
   view.answer({});
   await expect.element(button("Submit message")).toBeDisabled();
   expect(tray().query()).toBeNull();
-  expect(page.getByRole("button", { name: /^Answers,/ }).query()).toBeNull();
+  await expect.element(button("Answers, 0 of 3")).toBeVisible();
   await userEvent.click(page.getByRole("textbox", { name: "Answer to question 3" }));
   await userEvent.keyboard("{Enter}");
   await expect.element(view.editor).toHaveFocus();
@@ -540,7 +540,7 @@ it("drops stale answers instead of showing or sending them against the newer blo
   await using view = await mountReview("review-stale");
   view.answer(PARTIAL, true);
   await vi.waitFor(() => expect(useHeldAnswersStore.getState().byThread[view.key]).toBeUndefined());
-  expect(page.getByRole("button", { name: /^Answers,/ }).query()).toBeNull();
+  await expect.element(button("Answers, 0 of 3")).toBeVisible();
   await expect.element(button("Submit message")).toBeDisabled();
   await view.type("Fresh");
   await userEvent.keyboard("{Enter}");
@@ -565,7 +565,7 @@ it("counts a lone note as zero picks, jumps to the first option and clears only 
   await view.type("Retain");
   await userEvent.click(pill);
   await userEvent.click(button("Clear answers"));
-  await expect.element(pill).not.toBeInTheDocument();
+  await expect.element(pill).toBeVisible();
   expect(useHeldAnswersStore.getState().byThread[view.key]).toBeUndefined();
   expect(rows()).toEqual(["1“Alpha”First"]);
   expect(view.editor.element().textContent).toBe("Retain");

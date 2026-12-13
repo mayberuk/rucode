@@ -1364,7 +1364,7 @@ describe("confirm block", () => {
       .toHaveAttribute("placeholder", "A note for the agent on this answer");
     await expect.element(screen.getByText("Enter keeps the note · Esc closes")).toBeVisible();
     await userEvent.keyboard("Only on weekdays{Enter}");
-    await expect.element(screen.getByText("Only on weekdays")).toBeVisible();
+    await expect.element(screen.getByText("Note: Only on weekdays")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
     expect(document.activeElement).toBe(optionsIn(screen, 2)[1]);
 
