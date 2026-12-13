@@ -19,6 +19,10 @@ import {
   type RuntimeMode,
   SourceControlProviderKind,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { fakeSourceControlProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -44,6 +48,7 @@ import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchS
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -164,6 +169,10 @@ interface HarnessOptions {
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly resolveIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
+  readonly forge?: Layer.Layer<
+    | SourceControlHost.SourceControlHost
+    | SourceControlProviderRegistry.SourceControlProviderRegistry
+  >;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
 
@@ -198,6 +207,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       resolve:
         options.resolveIdentity ?? (() => Effect.succeed(project?.repositoryIdentity ?? null)),
     }),
+    options.forge ?? Layer.empty,
     Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({
       get: () => Effect.succeed(NO_GUIDE),
       generate: (input) =>
@@ -1806,6 +1816,58 @@ describe("source control tools", () => {
     } satisfies RepositoryIdentity;
     const fork = { ...upstream, origin: { canonicalKey: "github.com/forks/app" } };
     const sameOwner = { ...upstream, origin: { canonicalKey: "GITHUB.COM/ACME/app-fork" } };
+    const originIdentity = (host: string, repository: string): RepositoryIdentity => ({
+      canonicalKey: `${host}/${repository}`,
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: `https://${host}/${repository}.git`,
+      },
+    });
+    const githubOrigin = originIdentity("github.com", "forks/app");
+    const gitlabOrigin = originIdentity("gitlab.com", "acme/team-a/app");
+    const forge = (
+      kind: "github" | "gitlab",
+      run: SourceControlHost.SourceControlHost["Service"]["process"]["run"],
+    ) =>
+      Layer.mergeAll(
+        Layer.succeed(HostProcess.Environment, {}),
+        TestSourceControlHost.layer({ process: { run } }),
+        Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+          resolveHandle: ({ cwd: checkout }) => {
+            expect(checkout).toBe(cwd);
+            return Effect.succeed({ provider: fakeSourceControlProvider(kind), context: null });
+          },
+        }),
+      );
+    const githubForge = (destination = Effect.succeed("acme/app")) =>
+      forge("github", ({ command, args }) => {
+        if (command === "git" && args[0] === "remote") {
+          return destination.pipe(
+            Effect.map((repository) =>
+              TestSourceControlHost.processOutput(
+                `origin\thttps://github.com/forks/app.git (fetch)\nupstream\thttps://github.com/${repository}.git (fetch)\n`,
+              ),
+            ),
+          );
+        }
+        if (command === "git" && args[0] === "config") {
+          return Effect.succeed(TestSourceControlHost.processOutput(""));
+        }
+        return Effect.die(`Unexpected forge command: ${command} ${args.join(" ")}`);
+      });
+    const gitlabForge = (repository: string) =>
+      forge("gitlab", ({ command, args }) => {
+        expect([command, ...args]).toEqual(["glab", "api", "projects/:fullpath"]);
+        return Effect.succeed(
+          TestSourceControlHost.processOutput(
+            JSON.stringify({
+              web_url: `https://gitlab.com/${repository}`,
+              path_with_namespace: repository,
+            }),
+          ),
+        );
+      });
     const resolveIdentity =
       (identity: RepositoryIdentity | null): NonNullable<HarnessOptions["resolveIdentity"]> =>
       (path, options) =>
@@ -1813,10 +1875,10 @@ describe("source control tools", () => {
           expect([path, options]).toEqual([cwd, { refresh: true }]);
           return identity;
         });
-    const expectRefusal = (error: unknown, own: string) => {
+    const expectRefusal = (error: unknown, own: string, target = "Acme/App") => {
       expect(error).toMatchObject({
         _tag: "PullRequestForgeError",
-        detail: `This PR would open on Acme/App. This thread's own repository is ${own}. Pass confirmRepository: "Acme/App" only if the user asked for a PR on that repository.`,
+        detail: `This PR would open on ${target}. This thread's own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
       });
     };
 
@@ -1926,6 +1988,100 @@ describe("source control tools", () => {
     );
 
     it.effect.each([
+      { repository: "acme/platform/app", input: { confirmRepository: "acme/app" } },
+      { repository: "acme/team-b/app", input: { draft: true } },
+    ])("requires the full GitLab destination $repository", ({ repository, input }) =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread,
+          project: makeProject(gitlabOrigin),
+          resolveIdentity: resolveIdentity(gitlabOrigin),
+          forge: gitlabForge(repository),
+          git: { createPullRequest: () => Effect.die("must not push") },
+        });
+        const error = yield* harness
+          .call("pull_request_create", { ...args, ...input })
+          .pipe(Effect.flip);
+        expectRefusal(error, gitlabOrigin.canonicalKey, repository);
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
+    );
+
+    it.effect.each([
+      {
+        repository: "acme/app",
+        identity: githubOrigin,
+        forge: githubForge(),
+        url: created.url,
+        host: "github.com",
+      },
+      {
+        repository: "acme/platform/app",
+        identity: gitlabOrigin,
+        forge: gitlabForge("acme/platform/app"),
+        url: "https://gitlab.com/acme/platform/app/-/merge_requests/43",
+        host: "gitlab.com",
+      },
+    ])("creates on the confirmed forge destination $repository", (target) =>
+      Effect.gen(function* () {
+        const pushes = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          thread,
+          project: makeProject(target.identity),
+          resolveIdentity: resolveIdentity(target.identity),
+          forge: target.forge,
+          git: {
+            createPullRequest: (request) =>
+              Effect.sync(() => expect(request).toStrictEqual(createRequest)).pipe(
+                Effect.andThen(Ref.update(pushes, (count) => count + 1)),
+                Effect.as({ ...created, url: target.url }),
+              ),
+          },
+        });
+        const response = yield* harness.call("pull_request_create", {
+          ...args,
+          confirmRepository: target.repository,
+        });
+        expect(response).toEqual({
+          ...result,
+          host: target.host,
+          repository: target.repository,
+          url: target.url,
+        });
+        expect(yield* Ref.get(pushes)).toBe(1);
+      }),
+    );
+
+    it.effect("refuses before push hooks run when the forge destination changes", () =>
+      Effect.gen(function* () {
+        const destinations = yield* Ref.make(["acme/app", "other/app"]);
+        const nextDestination = Ref.modify(destinations, ([next, ...rest]) => [next, rest]).pipe(
+          Effect.flatMap((next) =>
+            next === undefined
+              ? Effect.die("Unexpected forge destination lookup")
+              : Effect.succeed(next),
+          ),
+        );
+        const harness = yield* makeHarness({
+          thread,
+          project: makeProject(githubOrigin),
+          resolveIdentity: resolveIdentity(githubOrigin),
+          forge: githubForge(nextDestination),
+          git: { createPullRequest: () => Effect.die("must not push or run hooks") },
+        });
+        const error = yield* harness
+          .call("pull_request_create", { ...args, confirmRepository: "acme/app" })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "PullRequestForgeError",
+          detail:
+            "The PR destination changed from github.com/acme/app to github.com/other/app. Nothing was pushed.",
+        });
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
+    );
+
+    it.effect.each([
       ["empty", ""],
       ["whitespace-only", " \t "],
       ["numeric", 42],
@@ -1957,7 +2113,9 @@ describe("source control tools", () => {
         const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
         const harness = yield* makeHarness({
           thread: { ...thread, runtimeMode: "auto-accept-edits" },
-          resolveIdentity: resolveIdentity(fork),
+          project: makeProject(githubOrigin),
+          resolveIdentity: resolveIdentity(githubOrigin),
+          forge: githubForge(),
           git: { createPullRequest: () => Effect.die("must not push") },
         });
         const error = yield* harness.call("pull_request_create", args).pipe(
@@ -1974,7 +2132,7 @@ describe("source control tools", () => {
           ),
           Effect.flip,
         );
-        expectRefusal(error, "github.com/forks/app");
+        expectRefusal(error, githubOrigin.canonicalKey, "acme/app");
         expect(yield* sessions.findApprovalRequest(THREAD_ID, approval.message)).toMatchObject({
           ...approval,
           id,
