@@ -305,7 +305,7 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
+import { isVideoAttachment, type ChatMessage, type SessionPhase, type Thread } from "../../types";
 import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
@@ -468,6 +468,7 @@ export interface ChatComposerProps {
   maxFileAttachmentBytes: number | null;
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
+  optimisticUserMessages: ReadonlyArray<ChatMessage>;
   draftId: DraftId | null;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   supportsMultipleModels: boolean;
@@ -1572,14 +1573,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : null;
   const threadKey = scopedThreadKey(routeThreadRef);
   const heldComments = useHeldCommentsStore((state) => state.byThread[threadKey]);
-  const heldAnswers = useComposerAnswers(routeThreadRef);
   const includesHeldItems =
     !activePendingProgress &&
     !isComposerApprovalState &&
     !isEditingQueuedMessage &&
     runSteering === null &&
     (routeKind === "server" || multipleModelSelections === null);
-  const answers = includesHeldItems ? heldAnswers : null;
+  const composerAnswers = useComposerAnswers(
+    routeThreadRef,
+    includesHeldItems && canOperateThread && routeKind === "server",
+    props.optimisticUserMessages,
+  );
+  const answers = includesHeldItems && composerAnswers?.answersBlock ? composerAnswers : null;
   const hasHeldItems = answers !== null || (includesHeldItems && Boolean(heldComments?.length));
   const answersPlaceholder = answers ? gt`Add a message to send with your answers` : null;
   const hasMessageToSend =
@@ -4457,11 +4462,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   );
   const answersPill =
-    answers && !dictationTakesFooter ? (
+    includesHeldItems && composerAnswers && !dictationTakesFooter ? (
       <AnswersPill
-        key={threadKey}
+        key={`${threadKey}:${composerAnswers.messageId}`}
         threadKey={threadKey}
-        held={answers}
+        draft={composerAnswers}
         comments={heldComments ?? []}
         typed={prompt}
         revealAssistantMessage={props.revealAssistantMessage}

@@ -1,24 +1,69 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { trimMessageText } from "@t3tools/shared/model";
+import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, EraserIcon, ListChecksIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
+import { environmentThreadDetails } from "../../../state/threads";
+import type { ChatMessage } from "../../../types";
 import { Button } from "../../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../ui/popover";
 import { composerFloatingLayerProps } from "../composerEventScope";
 import { composeOutgoingPrompt, type HeldComment } from "../comments/heldComments.logic";
-import { answeredCount, buildAnswersBlock, nextUnansweredQuestion } from "./confirmBlock.logic";
+import {
+  answeredCount,
+  buildAnswersBlock,
+  nextUnansweredQuestion,
+  parseConfirmSection,
+  parseSentAnswers,
+  splitSentAnswerText,
+  type HeldAnswers,
+} from "./confirmBlock.logic";
 import { useHeldAnswersStore } from "./heldAnswersStore";
 import { answerableConfirmMessageIdAtom } from "./useSentAnswers";
 
-export function useComposerAnswers(threadRef: ScopedThreadRef) {
+const noAnswerableQuestions = Atom.make(null);
+const answerableQuestionsAtom = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) => {
+    const messageId = get(answerableConfirmMessageIdAtom(key));
+    if (!messageId) return null;
+    const row = get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)).findLast(
+      ({ item }) => item.type === "assistant_message" && item.messageId === messageId,
+    );
+    if (row?.item.type !== "assistant_message") return null;
+    const section = parseConfirmSection(row.item.text);
+    return (
+      section && {
+        messageId,
+        questions: section.questions,
+        completedAt: DateTime.formatIso(row.item.completedAt ?? row.item.updatedAt),
+      }
+    );
+  }).pipe(Atom.setIdleTTL(0));
+});
+
+const emptyAnswers: HeldAnswers = {};
+
+export function useComposerAnswers(
+  threadRef: ScopedThreadRef,
+  showUnanswered: boolean,
+  optimisticUserMessages: ReadonlyArray<ChatMessage>,
+) {
   const heldKey = scopedThreadKey(threadRef);
   const held = useHeldAnswersStore((state) => state.byThread[heldKey]);
   const latest = useAtomValue(answerableConfirmMessageIdAtom(held ? threadKey(threadRef) : null));
+  const current = held?.messageId === latest ? held : undefined;
+  const unanswered = useAtomValue(
+    showUnanswered && !current
+      ? answerableQuestionsAtom(threadKey(threadRef))
+      : noAnswerableQuestions,
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synced history invalidates answers persisted before this client saw the reply
   useLayoutEffect(() => {
@@ -27,27 +72,36 @@ export function useComposerAnswers(threadRef: ScopedThreadRef) {
     if (store.byThread[heldKey] === held) store.clear(heldKey);
   }, [latest, heldKey, held]);
 
-  if (!held || held.messageId !== latest) return null;
-  const answersBlock = buildAnswersBlock(held.questions, held.answers);
-  return answersBlock ? { ...held, answersBlock } : null;
+  if (current)
+    return { ...current, answersBlock: buildAnswersBlock(current.questions, current.answers) };
+  if (!unanswered) return null;
+
+  const { messageId, questions, completedAt } = unanswered;
+  // The send clears held answers on success, before live history necessarily includes the reply.
+  const replied = optimisticUserMessages.some(({ createdAt, text }) => {
+    if (createdAt < completedAt) return false;
+    const { answerText } = splitSentAnswerText(text);
+    return /^\d+\. /.test(answerText) && parseSentAnswers(questions, answerText) !== null;
+  });
+  return replied ? null : { messageId, questions, answers: emptyAnswers, answersBlock: "" };
 }
 
 export function AnswersPill({
   threadKey,
   revealAssistantMessage,
-  held,
+  draft,
   comments,
   typed,
 }: {
   threadKey: string;
   revealAssistantMessage: (messageId: string) => Promise<HTMLElement | null>;
-  held: NonNullable<ReturnType<typeof useComposerAnswers>>;
+  draft: NonNullable<ReturnType<typeof useComposerAnswers>>;
   comments: ReadonlyArray<HeldComment>;
   typed: string;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const { messageId, questions, answers, answersBlock } = held;
+  const { messageId, questions, answers, answersBlock } = draft;
   const count = answeredCount(questions, answers);
   const total = questions.length;
   const next = nextUnansweredQuestion(questions, answers, 0);
@@ -99,7 +153,10 @@ export function AnswersPill({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => useHeldAnswersStore.getState().clear(threadKey)}
+              onClick={() => {
+                setOpen(false);
+                useHeldAnswersStore.getState().clear(threadKey);
+              }}
             >
               <EraserIcon />
               <span className="flex-1 text-start">{gt`Clear answers`}</span>

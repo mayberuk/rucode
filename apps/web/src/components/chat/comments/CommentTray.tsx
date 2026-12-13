@@ -119,7 +119,9 @@ function Row({
         />
         <HeldCommentPip className="mt-0.5">{number}</HeldCommentPip>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs text-muted-foreground">“{citation.text}”</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            “{citation.text.trimEnd()}”
+          </span>
           <span className="line-clamp-2 text-sm/[19px] wrap-anywhere whitespace-pre-wrap">
             {citation.comment}
           </span>

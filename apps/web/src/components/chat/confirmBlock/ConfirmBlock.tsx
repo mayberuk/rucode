@@ -502,10 +502,7 @@ function AnswerableConfirmBlock({
     if (answer?.note) {
       return (
         <div className="mt-0.5 flex min-h-7 items-center gap-2 text-xs text-muted-foreground">
-          <span className="shrink-0 font-medium">
-            {gt({ context: "label before the user's note on an answer" })`Note`}
-          </span>
-          <span className="min-w-0 wrap-anywhere">{answer.note}</span>
+          <span className="min-w-0 wrap-anywhere">{gt`Note: ${{ note: answer.note }}`}</span>
           <Button
             type="button"
             size="xs"
@@ -566,10 +563,7 @@ function AnswerableConfirmBlock({
         </button>
         {answer?.note ? (
           <div className="ms-7 mt-0.5 text-xs wrap-anywhere text-muted-foreground">
-            <span className="font-medium">
-              {gt({ context: "label before the user's note on an answer" })`Note`}
-            </span>{" "}
-            {answer.note}
+            {gt`Note: ${{ note: answer.note }}`}
           </div>
         ) : null}
       </>
