@@ -29,7 +29,6 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
-  hasOpenAwaitedWork,
   restartContinuationBlocked,
   restartContinuationRun,
   restartStopRequested,
@@ -156,6 +155,7 @@ const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors"
   projection: ProjectionStore.ProjectionRuntimeRecoveryState,
   survivors: ReadonlyMap<string, ReadonlyArray<ClaudeTaskProcess>>,
   completedOutput: AdoptedBackgroundWork.TaskProcessFinderShape["completedOutput"],
+  getRun: ProjectionStore.ProjectionStoreV2["Service"]["getRun"],
 ) {
   const adopted: AdoptedBackgroundWork.AdoptedTask[] = [];
   if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) return adopted;
@@ -173,15 +173,17 @@ const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors"
             awaitingProviderThreadId(item, projection.runs) === providerThread.id) &&
           rosterTaskOwnsItem(task, item),
       );
+      const run =
+        items[0]?.startedAt == null && task.runId !== undefined
+          ? (projection.runs.find((candidate) => candidate.id === task.runId) ??
+            (yield* getRun(projection.thread.id, task.runId)))
+          : undefined;
+      const startedAt = items[0]?.startedAt ?? run?.startedAt ?? providerThread.createdAt;
       const outputPath =
         processes[0]?.outputPath ??
         (completedOutput === undefined
           ? undefined
-          : yield* completedOutput(
-              sessionId,
-              task.taskId,
-              items[0]?.startedAt ?? providerThread.createdAt,
-            ));
+          : yield* completedOutput(sessionId, task.taskId, startedAt));
       if (outputPath === undefined) continue;
       adopted.push({
         threadId: projection.thread.id,
@@ -190,6 +192,7 @@ const adoptSurvivors = Effect.fn("ProviderRuntimeRecoveryService.adoptSurvivors"
         kind: task.kind,
         description: task.description,
         awaited: task.awaited === true,
+        startedAt,
         itemIds: items.map((item) => item.id),
         outputPath,
         processes,
@@ -355,7 +358,17 @@ export const make = Effect.gen(function* () {
       const adopted = yield* adoptSurvivors(
         projection,
         survivors,
-        trigger === "startup" ? adoption.finder.completedOutput : undefined,
+        adoption.finder.completedOutput,
+        projections.getRun,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderRuntimeRecoveryError({
+              operation: "read-projections",
+              threadId: projection.thread.id,
+              cause,
+            }),
+        ),
       );
       const projectionWithoutAdoptedWork = withoutAdoptedWork(projection, adopted);
       const providerSessions = sessionsLiveAtStart(projection, stoppedThisPass);
@@ -411,12 +424,6 @@ export const make = Effect.gen(function* () {
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
         if (run.status === "waiting") {
-          if (
-            adopted.length > 0 &&
-            hasOpenAwaitedWork(projection, run.providerThreadId) &&
-            !hasOpenAwaitedWork(projectionWithoutAdoptedWork, run.providerThreadId)
-          )
-            continue;
           const checkpointEffects = yield* outbox
             .listByCommandId(CommandId.make(`command:effect:checkpoint.capture:${run.id}`))
             .pipe(
@@ -1418,7 +1425,13 @@ export const make = Effect.gen(function* () {
       if (cancelledEffectIds.length > 0) yield* outbox.signalCancellations(cancelledEffectIds);
     }
     if (trigger === "startup") {
-      yield* adoption.adopt(adopted);
+      yield* adoption
+        .adopt(adopted)
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", cause }),
+          ),
+        );
       const adoptedUnits = new Set(
         adopted.flatMap((task) => task.processes.map((process) => process.scopeUnit)),
       );

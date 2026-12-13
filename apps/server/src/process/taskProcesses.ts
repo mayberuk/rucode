@@ -213,7 +213,6 @@ export const findCompletedClaudeTaskOutput = Effect.fn(
     if (
       Option.isSome(info) &&
       info.value.type === "File" &&
-      info.value.size > 0 &&
       Option.exists(info.value.mtime, (time) => time.getTime() >= since) &&
       Option.contains(yield* fs.realPath(candidate).pipe(Effect.option), candidate)
     )

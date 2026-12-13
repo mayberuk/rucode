@@ -1562,6 +1562,8 @@ function adoptionProjection(input: {
       providerInstanceId: adoptionInstanceId,
       archivedAt: null,
       deletedAt: null,
+      settledAt: null,
+      settledOverride: null,
       lineage: { parentThreadId: null, relationshipToParent: null },
       forkedFrom: null,
       ...input.thread,
@@ -1594,6 +1596,7 @@ function adoptionProjection(input: {
           strength: "strong",
         },
         status: input.runStatus === "running" ? "active" : "idle",
+        createdAt: adoptionNow,
         pendingBackgroundTasks: input.roster,
       },
     ],
@@ -1822,25 +1825,6 @@ it.effect.each([
   }),
 );
 
-it.effect(
-  "keeps a run waiting when all awaited work survives and no checkpoint can be replayed",
-  () =>
-    Effect.gen(function* () {
-      const result = yield* recoverWithSurvivors({
-        projection: adoptionProjection({
-          runStatus: "waiting",
-          roster: [shellTask],
-          turnItems: [shellItem()],
-        }),
-        survivors: [survivor(shellTask.taskId)],
-        replayableCheckpoint: false,
-      });
-
-      assert.deepEqual(result.runUpdates, []);
-      assert.deepEqual(result.effects, []);
-    }),
-);
-
 it.effect.each(["completed", "waiting"] as const)(
   "keeps a %s run whose only awaited work survived waiting, with no continuation",
   (runStatus) =>
@@ -1888,6 +1872,43 @@ it.effect.each(["completed", "waiting"] as const)(
       );
       assert.deepEqual(partial.roster, [[shellTask]]);
     }),
+);
+
+it.effect("terminalizes an adopted wait without a replayable checkpoint", () =>
+  Effect.gen(function* () {
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "waiting",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [survivor(shellTask.taskId)],
+    });
+    assert.deepEqual(result.runUpdates, ["cancelled"]);
+    assert.isEmpty(result.cancelledItemIds);
+    assert.isEmpty(result.cancelledWork);
+    assert.isEmpty(result.effects);
+  }),
+);
+
+it.effect("keeps a finished shell recoverable through graceful shutdown", () =>
+  Effect.gen(function* () {
+    const path = survivor(shellTask.taskId).outputPath;
+    const result = yield* recoverWithSurvivors({
+      projection: adoptionProjection({
+        runStatus: "completed",
+        roster: [shellTask],
+        turnItems: [shellItem()],
+      }),
+      survivors: [],
+      completedOutput: () => Effect.succeed(path),
+      trigger: "shutdown",
+    });
+    assert.isEmpty(result.roster);
+    assert.isEmpty(result.cancelledItemIds);
+    assert.isEmpty(result.cancelledWork);
+    assert.isEmpty(result.effects);
+  }),
 );
 
 it.effect("leaves surviving work for startup to decide when the server shuts down", () =>

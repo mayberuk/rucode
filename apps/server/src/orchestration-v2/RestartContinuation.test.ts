@@ -1228,7 +1228,7 @@ it.effect("promises no wake for work left behind when the agent runtime exited",
   }),
 );
 
-it.effect("preserves prompted subagent restart ancestry and its crash limit", () =>
+it.effect("resumes subagents alongside cancelled work and limits retries", () =>
   Effect.gen(function* () {
     const base = makeProjection();
     const claude = ProviderDriverKind.make("claudeAgent");
@@ -1237,6 +1237,9 @@ it.effect("preserves prompted subagent restart ancestry and its crash limit", ()
       startedAt: now,
       completedAt: now,
       status: "completed" as const,
+      restartCancelledBackgroundWork: [
+        { kind: "monitor" as const, label: "Watch deployment", awaited: true as const },
+      ],
     };
     const runs: OrchestrationV2ThreadProjection["runs"][number][] = [prepared];
     const projection: OrchestrationV2ThreadProjection = {
@@ -1290,6 +1293,7 @@ it.effect("preserves prompted subagent restart ancestry and its crash limit", ()
     assert.lengthOf(messages, 1);
     assert.equal(messages[0]?.restartContinuationOfRunId, runId);
     assert.include(messages[0]?.text ?? "", "SendMessage to 'agent:resumable'");
+    assert.include(messages[0]?.text ?? "", "- monitor: Watch deployment");
     for (const ordinal of [2, 3, 4]) {
       const previous = runs.at(-1)!;
       runs.push({

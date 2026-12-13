@@ -10,7 +10,11 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { findClaudeTaskProcesses, isTaskProcessAlive } from "./taskProcesses.ts";
+import {
+  findClaudeTaskProcesses,
+  findCompletedClaudeTaskOutput,
+  isTaskProcessAlive,
+} from "./taskProcesses.ts";
 
 const slice = "/user.slice/app-t3code-agents-123456789abc.slice";
 const scope = "t3code-claude-abcdef12.scope";
@@ -141,6 +145,19 @@ describe("Claude task processes", () => {
       expect(yield* isTaskProcessAlive({ pid, startTime: `${startTime}0` })).toBe(false);
       yield* stop;
       expect(yield* isTaskProcessAlive({ pid, startTime })).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("recognizes an empty output file from a completed task", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-task-output-" });
+      const root = yield* fs.realPath(temp);
+      const directory = NodePath.join(root, "project", "session-a", "tasks");
+      const output = NodePath.join(directory, "task-b.output");
+      yield* fs.makeDirectory(directory, { recursive: true });
+      yield* fs.writeFileString(output, "");
+      expect(yield* findCompletedClaudeTaskOutput(root, "session-a", "task-b", 0)).toBe(output);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

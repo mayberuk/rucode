@@ -24,6 +24,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
@@ -70,6 +71,7 @@ const adoptedShell: AdoptedBackgroundWork.AdoptedTask = {
   kind: "command",
   description: "npm test",
   awaited: true,
+  startedAt: now,
   itemIds: [shellItemId],
   outputPath,
   processes: [shellProcess],
@@ -151,6 +153,7 @@ const startWatcher = (
     readonly wakes: Effect.Success<typeof AdoptedBackgroundWork.makeWakeQueue>;
     readonly sql: SqlClient.SqlClient;
   },
+  lifecycleEvent?: "thread.archived" | "thread.settled" | "thread.deleted",
 ) =>
   Effect.gen(function* () {
     let providerThreads = initialProjection.providerThreads;
@@ -216,6 +219,12 @@ const startWatcher = (
               Effect.sync(() => turnItems.find((item) => item.id === itemId) ?? null),
           }),
           Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: (filter) =>
+              lifecycleEvent !== undefined &&
+              (filter?.eventType === undefined || filter.eventType === lifecycleEvent)
+                ? Stream.make({ event: { type: lifecycleEvent, threadId } } as never)
+                : Stream.empty,
             withProviderBatch: (effect) =>
               durable === undefined
                 ? effect
@@ -527,6 +536,45 @@ it.effect("cancels adopted tasks even with a live replacement session", () =>
     yield* TestClock.adjust("2 seconds");
     assert.isEmpty(offers);
   }),
+);
+
+it.effect("cancels a surviving task when a user Stop was committed before re-adoption", () =>
+  Effect.gen(function* () {
+    const startedAt = yield* DateTime.now;
+    const stoppedAt = DateTime.add(startedAt, { seconds: 1 });
+    yield* TestClock.adjust("2 seconds");
+    const { watcher, alive, aliveChecks, offers, stoppedScopes, roster } = yield* startWatcher(
+      records({ stoppedAt }),
+    );
+    const task = { ...adoptedShell, startedAt };
+    alive.set(4100, true);
+    yield* watcher.adopt([task]);
+    assert.deepEqual(stoppedScopes, [scopeUnit]);
+    assert.deepEqual(roster(), [otherTask]);
+    assert.isUndefined(watcher.getTask(providerThreadId, task.taskId));
+    assert.isEmpty(aliveChecks);
+    assert.isEmpty(offers);
+  }),
+);
+
+it.effect.each(["thread.archived", "thread.settled", "thread.deleted"] as const)(
+  "cancels an adopted monitor on %s",
+  (eventType) =>
+    Effect.gen(function* () {
+      const { watcher, alive, stoppedScopes, roster, offers } = yield* startWatcher(
+        records(),
+        undefined,
+        eventType,
+      );
+      alive.set(4100, true);
+      yield* watcher.adopt([{ ...adoptedShell, kind: "monitor" }]);
+      const observer = yield* watcher.observeStops;
+      assert(observer !== undefined);
+      yield* Fiber.join(observer);
+      assert.deepEqual(stoppedScopes, [scopeUnit]);
+      assert.deepEqual(roster(), [otherTask]);
+      assert.isEmpty(offers);
+    }),
 );
 
 it.effect("refuses a wake when a user Stop reached the thread after adoption", () =>

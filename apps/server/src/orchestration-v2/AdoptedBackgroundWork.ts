@@ -150,6 +150,7 @@ export interface AdoptedTask {
   readonly kind: "command" | "monitor";
   readonly description: string | undefined;
   readonly awaited: boolean;
+  readonly startedAt: DateTime.Utc;
   /** Turn items recovery left running for this task, settled when it exits. */
   readonly itemIds: ReadonlyArray<TurnItemId>;
   readonly outputPath: string;
@@ -220,16 +221,19 @@ export const layerWakeQueue = Layer.effect(
   }),
 );
 
+const threadCancelsAdoptedWork = (thread: OrchestrationV2ThreadProjection["thread"]) =>
+  thread.archivedAt !== null ||
+  thread.deletedAt !== null ||
+  thread.settledOverride === "settled" ||
+  thread.settledAt !== null;
+
 export function threadAcceptsWake(
   thread: OrchestrationV2ThreadProjection["thread"],
   turnItems: OrchestrationV2ThreadProjection["turnItems"],
   watchedSince: DateTime.Utc,
 ): boolean {
   return !(
-    thread.archivedAt !== null ||
-    thread.deletedAt !== null ||
-    thread.settledOverride === "settled" ||
-    thread.settledAt !== null ||
+    threadCancelsAdoptedWork(thread) ||
     thread.handoff?.state === "departing" ||
     thread.handoff?.state === "departed" ||
     isProviderNativeSubagentThread(thread) ||
@@ -260,15 +264,13 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const lock = yield* Semaphore.make(1);
-  type WatchedTask = AdoptedTask & { readonly watchedSince: DateTime.Utc };
-  const watched = new Map<string, WatchedTask>();
+  const watched = new Map<string, AdoptedTask>();
   const keyOf = (task: Pick<AdoptedTask, "providerThreadId" | "taskId">) =>
     `${task.providerThreadId}:${task.taskId}`;
   const unitsOf = (task: AdoptedTask) => task.processes.flatMap(({ scopeUnit }) => scopeUnit ?? []);
 
   const settle = Effect.fn("AdoptedBackgroundWork.settle")(function* (
     task: AdoptedTask,
-    watchedSince: DateTime.Utc,
     outcome: "completed" | "cancelled",
   ) {
     const records = yield* projections.getThreadRecords(
@@ -286,7 +288,10 @@ export const make = Effect.gen(function* () {
     const turnItems = yield* Effect.forEach(task.itemIds, (itemId) =>
       projections.getTurnItem({ threadId: task.threadId, itemId }),
     );
-    const status = wasStoppedAfter(records.turnItems, watchedSince) ? "cancelled" : outcome;
+    const status =
+      threadCancelsAdoptedWork(records.thread) || wasStoppedAfter(records.turnItems, task.startedAt)
+        ? "cancelled"
+        : outcome;
     const session = records.providerSessions.find(
       (candidate) => candidate.id === providerThread.providerSessionId,
     );
@@ -341,7 +346,7 @@ export const make = Effect.gen(function* () {
     if (
       status === "completed" &&
       wakes !== undefined &&
-      threadAcceptsWake(records.thread, records.turnItems, watchedSince)
+      threadAcceptsWake(records.thread, records.turnItems, task.startedAt)
     ) {
       const detail = adoptedTaskWakeText(task, yield* finder.readOutputTail(task.outputPath));
       const messageId = MessageId.make(`message:adopted-background-finished:${keyOf(task)}`);
@@ -350,7 +355,7 @@ export const make = Effect.gen(function* () {
           threadId: task.threadId,
           providerThreadId: task.providerThreadId,
           messageId,
-          watchedSince,
+          watchedSince: task.startedAt,
           notification: {
             ...backgroundWorkNotification([
               { kind: task.kind, label: task.description, outcome: "unknown" },
@@ -364,13 +369,13 @@ export const make = Effect.gen(function* () {
   });
 
   const finish = Effect.fn("AdoptedBackgroundWork.finish")(
-    function* (task: WatchedTask) {
+    function* (task: AdoptedTask) {
       if (watched.get(keyOf(task)) !== task) return true;
       if (Option.isSome(yield* Effect.findFirst(task.processes, finder.isAlive))) return false;
       const unusedUnits = yield* lock.withPermit(
         Effect.gen(function* () {
           if (watched.get(keyOf(task)) !== task) return [];
-          yield* eventSink.withProviderBatch(settle(task, task.watchedSince, "completed"));
+          yield* eventSink.withProviderBatch(settle(task, "completed"));
           watched.delete(keyOf(task));
           const watchedUnits = new Set([...watched.values()].flatMap(unitsOf));
           return [...new Set(unitsOf(task))].filter((unit) => !watchedUnits.has(unit));
@@ -400,38 +405,55 @@ export const make = Effect.gen(function* () {
       return task === undefined ? Effect.succeed(true) : finish(task);
     });
 
-  const watch = Effect.fn("AdoptedBackgroundWork.watch")(function* (task: WatchedTask) {
+  const watch = Effect.fn("AdoptedBackgroundWork.watch")(function* (task: AdoptedTask) {
     while (!(yield* finish(task))) yield* Effect.sleep(POLL_INTERVAL);
+  });
+
+  const cancelTasks = Effect.fn("AdoptedBackgroundWork.cancelTasks")(function* (
+    tasks: ReadonlyArray<AdoptedTask>,
+  ) {
+    if (tasks.length === 0) return;
+    const units = new Set(tasks.flatMap(unitsOf));
+    yield* Effect.forEach(units, finder.stopScope, { discard: true });
+    yield* eventSink.withProviderBatch(
+      Effect.forEach(tasks, (task) => settle(task, "cancelled"), { discard: true }),
+    );
+    for (const task of tasks) watched.delete(keyOf(task));
   });
 
   const adopt = Effect.fn("AdoptedBackgroundWork.adopt")(function* (
     tasks: ReadonlyArray<AdoptedTask>,
   ) {
-    const watchedSince = yield* DateTime.now;
-    const added: WatchedTask[] = [];
-    for (const task of tasks) {
-      if (watched.has(keyOf(task))) continue;
-      const entry = { ...task, watchedSince };
-      watched.set(keyOf(task), entry);
-      added.push(entry);
+    const added: AdoptedTask[] = [];
+    for (const [threadId, group] of Map.groupBy(tasks, (task) => task.threadId)) {
+      const records = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["run_interrupt_request"],
+      });
+      const cancelled = [];
+      for (const task of group) {
+        if (watched.has(keyOf(task))) continue;
+        if (
+          threadCancelsAdoptedWork(records.thread) ||
+          wasStoppedAfter(records.turnItems, task.startedAt)
+        ) {
+          cancelled.push(task);
+          continue;
+        }
+        watched.set(keyOf(task), task);
+        added.push(task);
+      }
+      yield* cancelTasks(cancelled);
     }
     for (const task of added) {
       yield* watch(task).pipe(Effect.forkIn(scope, { startImmediately: true }));
     }
-  });
+  }, lock.withPermit);
 
   const cancel = Effect.fn("AdoptedBackgroundWork.cancel")(
     function* (threadId: ThreadId) {
       const stoppedAt = yield* DateTime.now;
       wakes?.stoppedAt.set(threadId, stoppedAt);
-      const tasks = [...watched.values()].filter((task) => task.threadId === threadId);
-      if (tasks.length === 0) return;
-      const units = new Set(tasks.flatMap(unitsOf));
-      yield* Effect.forEach(units, finder.stopScope, { discard: true });
-      yield* eventSink.withProviderBatch(
-        Effect.forEach(tasks, (task) => settle(task, stoppedAt, "cancelled"), { discard: true }),
-      );
-      for (const task of tasks) watched.delete(keyOf(task));
+      yield* cancelTasks([...watched.values()].filter((task) => task.threadId === threadId));
     },
     lock.withPermit,
     Effect.catchCause((cause) =>
@@ -442,17 +464,30 @@ export const make = Effect.gen(function* () {
   const observeStops = Effect.gen(function* () {
     if (wakes === undefined) return;
     const afterSequence = yield* eventSink.latestSequence();
-    yield* eventSink.stream({ afterSequence, eventType: "turn-item.updated" }).pipe(
+    const eventTypes = [
+      "turn-item.updated",
+      "thread.archived",
+      "thread.settled",
+      "thread.deleted",
+    ] as const;
+    return yield* Stream.mergeAll(
+      eventTypes.map((eventType) => eventSink.stream({ afterSequence, eventType })),
+      { concurrency: "unbounded" },
+    ).pipe(
       Stream.filter(
         ({ event }) =>
-          event.type === "turn-item.updated" &&
-          event.payload.type === "run_interrupt_request" &&
-          event.payload.message === RUN_STOPPED_BY_USER_REASON &&
-          [...watched.values()].some((task) => task.threadId === event.threadId),
+          event.type === "thread.archived" ||
+          event.type === "thread.settled" ||
+          event.type === "thread.deleted" ||
+          (event.type === "turn-item.updated" &&
+            event.payload.type === "run_interrupt_request" &&
+            event.payload.message === RUN_STOPPED_BY_USER_REASON),
       ),
       Stream.runForEach(({ event }) => cancel(event.threadId)),
       Effect.catch((cause) =>
-        Effect.logWarning("Could not observe adopted background work stops", { cause }),
+        Effect.logWarning("Could not observe adopted background work cancellation events", {
+          cause,
+        }),
       ),
       Effect.forkScoped,
     );

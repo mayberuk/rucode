@@ -384,11 +384,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       projection.providerTurns,
       projection.attempts,
     );
-    const promptedResume =
-      resumableNote !== undefined &&
-      (!restartSource || settledWithResumableWork || note.work.length === 0);
     const noteText =
-      note.work.length === 0 || promptedResume
+      note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
     // Startup recovery leaves only the work whose process survived on the roster; a provider
