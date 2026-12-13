@@ -1,3 +1,5 @@
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+
 export type ConfirmGroup = "just-confirm" | "needs-your-call";
 
 export interface ConfirmOption {
@@ -418,6 +420,28 @@ function parseAnswerPicks(question: ConfirmQuestion, answer: string): SentAnswer
   );
 }
 
+export function splitSentAnswerText(
+  text: string,
+  citations = text.startsWith("[") ? collectAssistantCitations(text) : [],
+) {
+  let prefixEnd = 0;
+  let citationCount = 0;
+  for (const { start, end } of citations) {
+    const separator = citationCount === 0 ? /^$/ : /^\r?\n$/;
+    if (!separator.test(text.slice(prefixEnd, start))) break;
+    prefixEnd = end;
+    citationCount += 1;
+  }
+  const separator = prefixEnd > 0 ? /^\r?\n\r?\n/.exec(text.slice(prefixEnd)) : null;
+  return separator === null
+    ? { answerText: text, leadingCitations: "", leadingCitationCount: 0 }
+    : {
+        answerText: text.slice(prefixEnd + separator[0].length),
+        leadingCitations: text.slice(0, prefixEnd),
+        leadingCitationCount: citationCount,
+      };
+}
+
 export function parseSentAnswers(
   questions: ReadonlyArray<ConfirmQuestion>,
   text: string,
@@ -464,8 +488,7 @@ export function splitInlineCode(text: string): ReadonlyArray<InlineSegment> {
 }
 
 /**
- * The one message whose confirm section can be answered: the latest finished assistant message
- * that ends in one. Older sections stay read-only, so held answers belong to one block.
+ * Only the latest finished confirm section can be answered, and only until its reply is sent.
  */
 export function latestConfirmMessageId(
   items: ReadonlyArray<{
@@ -477,17 +500,26 @@ export function latestConfirmMessageId(
     };
   }>,
 ): string | null {
+  let nextUserText: string | undefined;
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const { item } = items[index]!;
-    if (
-      item.type === "assistant_message" &&
-      item.messageId !== undefined &&
-      item.streaming !== true &&
-      item.text !== undefined &&
-      parseConfirmSection(item.text) !== null
-    ) {
-      return item.messageId;
+    if (item.type === "user_message") {
+      nextUserText = item.text;
+      continue;
     }
+    if (item.type !== "assistant_message") continue;
+
+    const reply = nextUserText;
+    nextUserText = undefined;
+    if (item.messageId === undefined || item.streaming || item.text === undefined) continue;
+
+    const section = parseConfirmSection(item.text);
+    if (section === null) continue;
+    if (reply !== undefined) {
+      const { answerText } = splitSentAnswerText(reply);
+      if (parseSentAnswers(section.questions, answerText) !== null) return null;
+    }
+    return item.messageId;
   }
   return null;
 }

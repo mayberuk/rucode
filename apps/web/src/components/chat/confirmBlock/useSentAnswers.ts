@@ -5,7 +5,7 @@ import type { collectAssistantCitations } from "@t3tools/shared/assistantCitatio
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails } from "../../../state/threads";
-import { parseConfirmSection, parseSentAnswers } from "./confirmBlock.logic";
+import { parseConfirmSection, parseSentAnswers, splitSentAnswerText } from "./confirmBlock.logic";
 
 const noPrecedingReply = Atom.make<string | null>(null);
 
@@ -39,17 +39,10 @@ export function useSentAnswers(
   text: string,
   citations: ReturnType<typeof collectAssistantCitations>,
 ) {
-  let prefixEnd = 0;
-  let citationCount = 0;
-  for (const { start, end } of citations) {
-    const separator = citationCount === 0 ? /^$/ : /^\r?\n$/;
-    if (!separator.test(text.slice(prefixEnd, start))) break;
-    prefixEnd = end;
-    citationCount += 1;
-  }
-  const separator = /^\r?\n\r?\n/.exec(text.slice(prefixEnd));
-  const hasPrefix = prefixEnd > 0 && separator !== null;
-  const answerText = hasPrefix ? text.slice(prefixEnd + separator[0].length) : text;
+  const { answerText, leadingCitations, leadingCitationCount } = splitSentAnswerText(
+    text,
+    citations,
+  );
   const reply = useAtomValue(
     threadRef !== null && /^\d+\. /.test(answerText)
       ? precedingReply(threadKey(threadRef))(messageId)
@@ -63,7 +56,7 @@ export function useSentAnswers(
   return {
     ...answers,
     questions: section.questions,
-    leadingCitations: hasPrefix ? text.slice(0, prefixEnd) : "",
-    leadingCitationCount: hasPrefix ? citationCount : 0,
+    leadingCitations,
+    leadingCitationCount,
   };
 }
