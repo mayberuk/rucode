@@ -1825,8 +1825,17 @@ const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
             Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) =>
-                Effect.succeed(scopes.get(token)?.thread ? scopes.get(token) : undefined),
+              resolve: (token) => {
+                const scope = scopes.get(token);
+                return Effect.succeed(
+                  scope?.thread
+                    ? ({
+                        ...scope,
+                        thread: scope.thread,
+                      } satisfies McpInvocationContext.McpThreadInvocationScope)
+                    : undefined,
+                );
+              },
             }),
           ),
           Layer.provide(
