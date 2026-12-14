@@ -861,7 +861,7 @@ const make = Effect.gen(function* () {
   });
 
   const handoverContext = Effect.fn("CoordinatorService.handoverContext")(function* (
-    caller: CoordinatorCaller,
+    _caller: CoordinatorCaller,
   ) {
     const snapshot = yield* view();
     const lines = [
