@@ -19,11 +19,7 @@ type ThreadCaller = Extract<CoordinatorService.CoordinatorCaller, { readonly kin
 // at build time; `requireRole` supplies the thread requirement instead.
 const handler = <P, A, R>(
   role: CoordinatorToolRole,
-  run: (
-    service: Service,
-    caller: ThreadCaller,
-    input: P,
-  ) => Effect.Effect<A, CoordinatorError, R>,
+  run: (service: Service, caller: ThreadCaller, input: P) => Effect.Effect<A, CoordinatorError, R>,
 ) =>
   McpToolAccess.writesWithCapability((input: P) =>
     Effect.gen(function* () {
