@@ -55,6 +55,7 @@ export class CoordinatorCalls extends Context.Service<
   {
     /** `mayAct` is false only while the call waits for the person. */
     readonly raise: (
+      caller: GrantCaller,
       draft: CallDraft,
     ) => Effect.Effect<
       { readonly call: CoordinatorCall; readonly mayAct: boolean },
@@ -169,7 +170,10 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  const raise = Effect.fn("CoordinatorCalls.raise")(function* (draft: CallDraft) {
+  const raise = Effect.fn("CoordinatorCalls.raise")(function* (
+    caller: GrantCaller,
+    draft: CallDraft,
+  ) {
     const issues = lintCallCard(draft);
     if (issues.length > 0) {
       return yield* new CoordinatorError({
@@ -181,8 +185,6 @@ const make = Effect.gen(function* () {
       });
     }
     const now = yield* nowIso;
-    const caller: GrantCaller =
-      draft.threadId === null ? { kind: "person" } : { kind: "thread", threadId: draft.threadId };
     const reversibleDirection = draft.class === "direction" && draft.reverse.reversible;
 
     let outsideGrant = false;

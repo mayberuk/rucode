@@ -46,7 +46,8 @@ const globMatches = (glob: string, value: string): boolean =>
       .join("[^/]*")}$`,
   ).test(value.toLowerCase());
 
-const normalizePath = (path: string): string => {
+/** Resolves `..` and doubled slashes lexically; a path never climbs above `/`. */
+export const normalizePath = (path: string): string => {
   const segments: string[] = [];
   for (const segment of path.replaceAll("\\", "/").split("/")) {
     if (segment === "" || segment === ".") continue;

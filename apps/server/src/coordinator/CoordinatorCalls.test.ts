@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CoordinatorCallId,
   ThreadId,
@@ -14,20 +15,28 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
 import { layer as registryLayer } from "./CoordinatorRegistry.ts";
 
 // Half past ten UTC is local midnight in no timezone, so a minute later is the same local day.
+const MAIN_CHECKOUT = "/work/main-checkout";
 const START = "2026-12-13T10:30:00.000Z";
 const worker = ThreadId.make("thread:worker");
 const person = { kind: "person" } as const;
 const asThread = { kind: "thread", threadId: worker } as const;
+
+const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
+  Layer.provideMerge(ServerConfig.layerTest(MAIN_CHECKOUT, { prefix: "coordinator-test-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
   Layer.provideMerge(
@@ -37,6 +46,7 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
     ),
   ),
   Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provideMerge(platform),
 );
 const testLayer = callsLayer.pipe(
   Layer.provideMerge(
@@ -94,7 +104,7 @@ const begin = Effect.gen(function* () {
 });
 
 const raised = (calls: CoordinatorCalls["Service"], overrides: Partial<CallDraft> = {}) =>
-  Effect.map(calls.raise(draft(overrides)), ({ call }) => call);
+  Effect.map(calls.raise(asThread, draft(overrides)), ({ call }) => call);
 
 const failureOf = <A, E extends { readonly reason: string }>(result: Result.Result<A, E>) =>
   Result.isFailure(result) ? result.failure.reason : "succeeded";
@@ -116,7 +126,7 @@ describe("raising a call", () => {
     () =>
       Effect.gen(function* () {
         const { calls, grant } = yield* begin;
-        const { call, mayAct } = yield* calls.raise(draft());
+        const { call, mayAct } = yield* calls.raise(asThread, draft());
 
         assert.strictEqual(call.status, "to-review");
         assert.strictEqual(call.actedAt, START);
@@ -145,6 +155,7 @@ describe("raising a call", () => {
     Effect.gen(function* () {
       const { calls, grant } = yield* begin;
       const { call, mayAct } = yield* calls.raise(
+        asThread,
         draft({ grantRequest: OUTSIDE_GRANT, chosen: "merge" }),
       );
 
@@ -193,6 +204,7 @@ describe("raising a call", () => {
     Effect.gen(function* () {
       const { calls, grant } = yield* begin;
       const { call, mayAct } = yield* calls.raise(
+        asThread,
         draft({ class: "implementation", grantRequest: OUTSIDE_GRANT }),
       );
 
@@ -216,6 +228,7 @@ describe("raising a call", () => {
         const { calls } = yield* begin;
         const result = yield* calls
           .raise(
+            asThread,
             draft({
               question: "Merge 1235-foobar-woowoo?",
               why: [{ text: "Checks are green.", source }],
@@ -251,7 +264,7 @@ describe("raising a call", () => {
           "Merge commit 9f3c2ab1d now?",
           "Stop run r-12ab-34 now?",
         ]) {
-          const result = yield* calls.raise(draft({ question })).pipe(Effect.result);
+          const result = yield* calls.raise(asThread, draft({ question })).pipe(Effect.result);
           assert.strictEqual(failureOf(result), "call_card_invalid");
           if (Result.isFailure(result))
             assert.strictEqual(result.failure.detail, "question: bare-id");

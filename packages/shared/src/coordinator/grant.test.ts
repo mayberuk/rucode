@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { evaluateGrant } from "./grant.ts";
+import { evaluateGrant, normalizePath } from "./grant.ts";
 
 const id = (name: string) => GrantEntryId.make(`grant_${name}`);
 
@@ -387,5 +387,15 @@ describe("evaluateGrant: entry state", () => {
       entryId: id("stop-process"),
       needsCallCard: true,
     });
+  });
+});
+
+describe("normalizePath", () => {
+  it("resolves dot segments and doubled or backslash separators without climbing above the root", () => {
+    expect(normalizePath("/tmp//a/./b/../c/")).toBe("/tmp/a/c");
+    expect(normalizePath("\\tmp\\a")).toBe("/tmp/a");
+    expect(normalizePath("/../../etc")).toBe("/etc");
+    expect(normalizePath("")).toBe("/");
+    expect(normalizePath("..")).toBe("/");
   });
 });

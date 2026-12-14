@@ -12,16 +12,22 @@ import {
   type IsoDateTime,
   type ThreadId,
 } from "@t3tools/contracts";
-import { evaluateGrant } from "@t3tools/shared/coordinator";
+import { evaluateGrant, normalizePath } from "@t3tools/shared/coordinator";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
+import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { GRANT_SEED } from "./grantSeed.ts";
 
@@ -56,11 +62,15 @@ export class CoordinatorGrant extends Context.Service<
       caller: GrantCaller,
       id: GrantEntryId,
     ) => Effect.Effect<void, CoordinatorError>;
-    readonly recordCreation: (input: {
-      readonly kind: Creation["kind"];
-      readonly path: string;
-      readonly threadId?: ThreadId;
-    }) => Effect.Effect<Creation, CoordinatorError>;
+    /** Only the coordinator thread or a thread it oversees may record; the path must be one it could have made. */
+    readonly recordCreation: (
+      caller: GrantCaller,
+      input: {
+        readonly kind: Creation["kind"];
+        readonly path: string;
+        readonly threadId?: ThreadId;
+      },
+    ) => Effect.Effect<Creation, CoordinatorError>;
     readonly isOwnCreation: (target: CreationTarget) => Effect.Effect<boolean, CoordinatorError>;
   }
 >()("t3/coordinator/CoordinatorGrant") {}
@@ -83,16 +93,21 @@ const LISTING_LIMIT = 500;
 const USES_LIMIT = 5000;
 const LEDGER_LIMIT = 2000;
 
-// Resolving `..` here means a recorded or requested path cannot reach outside the ledger entry.
-const normalizePath = (path: string): string => {
-  const segments: string[] = [];
-  for (const segment of path.replaceAll("\\", "/").split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") segments.pop();
-    else segments.push(segment);
-  }
-  return `/${segments.join("/")}`;
-};
+/** Integration branches are never an agent's own creation, whatever a ledger entry says. */
+const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD", "develop", "staging", "production"]);
+const BRANCH_NAME = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
+
+const acceptableBranch = (name: string): boolean =>
+  BRANCH_NAME.test(name) &&
+  !name.includes("..") &&
+  !name.endsWith("/") &&
+  !name.endsWith(".lock") &&
+  !PROTECTED_BRANCHES.has(name);
+
+const hasParentSegment = (path: string): boolean =>
+  path.replaceAll("\\", "/").split("/").includes("..");
+
+const isAbsolutePath = (path: string): boolean => path.replaceAll("\\", "/").startsWith("/");
 
 const listingRank = (entry: GrantEntry) => (entry.section === "without-asking" ? 0 : 1);
 
@@ -100,6 +115,12 @@ const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   const registry = yield* CoordinatorRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const nodePath = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const home = yield* HostProcess.HomeDirectory;
+  const workingDirectory = yield* HostProcess.WorkingDirectory;
+  const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
   const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
     new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
@@ -163,40 +184,94 @@ const make = Effect.gen(function* () {
     Effect.mapError(storeFailed),
   );
 
+  const realLocation = (target: string): Effect.Effect<string> =>
+    fileSystem.realPath(target).pipe(
+      Effect.catch(() => {
+        const parent = nodePath.dirname(target);
+        return parent === target
+          ? Effect.succeed(target)
+          : Effect.map(realLocation(parent), (real) =>
+              nodePath.join(real, nodePath.basename(target)),
+            );
+      }),
+    );
+
+  const isStrictlyInside = (candidate: string, root: string) => {
+    const relative = nodePath.relative(root, candidate);
+    return (
+      relative !== "" &&
+      relative !== ".." &&
+      !relative.startsWith(`..${nodePath.sep}`) &&
+      !nodePath.isAbsolute(relative)
+    );
+  };
+
+  /** The home directory, the server's checkout and everything above them are never deletable. */
+  const isProtectedPath = (canonical: string) =>
+    [home, config.cwd, workingDirectory].some((guarded) => {
+      const normalized = normalizePath(guarded);
+      return (
+        canonical === "/" || normalized === canonical || normalized.startsWith(`${canonical}/`)
+      );
+    });
+
+  const creatablePath = Effect.fn("CoordinatorGrant.creatablePath")(function* (
+    kind: "worktree" | "folder",
+    raw: string,
+  ) {
+    if (raw.trim() === "" || !isAbsolutePath(raw) || hasParentSegment(raw)) return null;
+    const canonical = normalizePath(raw);
+    if (isProtectedPath(canonical)) return null;
+    if (kind === "worktree") return (yield* isManagedWorktreePath(canonical)) ? canonical : null;
+    // A symlink inside the temporary directory must not lead out of it, so the real location decides.
+    const root = yield* realLocation(NodeOS.tmpdir());
+    const real = yield* realLocation(canonical);
+    return isStrictlyInside(real, root) && !isProtectedPath(normalizePath(real)) ? canonical : null;
+  });
+
   const isOwnCreation = Effect.fn("CoordinatorGrant.isOwnCreation")(function* (
     target: CreationTarget,
   ) {
     if (target.path.trim() === "") return false;
-    if (target.kind !== "branch" && !target.path.replaceAll("\\", "/").startsWith("/")) {
-      return false;
-    }
-    const path = target.kind === "branch" ? target.path : normalizePath(target.path);
-    const ledger = yield* store
-      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
-      .pipe(Effect.mapError(storeFailed));
-    if (
-      ledger.some(
-        ({ body }) =>
-          body.kind === target.kind &&
-          (target.kind === "branch" ? body.path : normalizePath(body.path)) === path,
-      )
-    ) {
-      return true;
-    }
-    const launched = (yield* activeLinks).filter(
-      (link) => link.reason === "launched-by-coordinator",
-    );
-    for (const link of launched) {
-      if (target.kind === "worktree") {
-        if (link.workdir !== null && normalizePath(link.workdir) === path) return true;
-      } else if (target.kind === "branch" && link.workdir !== null) {
+    if (target.kind === "branch") {
+      const ledger = yield* store
+        .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
+        .pipe(Effect.mapError(storeFailed));
+      if (ledger.some(({ body }) => body.kind === "branch" && body.path === target.path))
+        return true;
+      const launched = (yield* activeLinks).filter(
+        (link) => link.reason === "launched-by-coordinator" && link.workdir !== null,
+      );
+      for (const link of launched) {
         const thread = yield* projections
           .findThread(link.threadId)
           .pipe(Effect.mapError(unreadable));
-        if (thread?.branch === path) return true;
+        if (thread?.branch === target.path) return true;
       }
+      return false;
     }
-    return false;
+    if (!isAbsolutePath(target.path)) return false;
+    const canonical = normalizePath(target.path);
+    if (isProtectedPath(canonical)) return false;
+    const ledger = yield* store
+      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
+      .pipe(Effect.mapError(storeFailed));
+    // A ledger entry is trusted only while its path still resolves to somewhere it could have been made.
+    if (
+      ledger.some(
+        ({ body }) => body.kind === target.kind && normalizePath(body.path) === canonical,
+      ) &&
+      (yield* creatablePath(target.kind, canonical)) !== null
+    ) {
+      return true;
+    }
+    if (target.kind !== "worktree") return false;
+    const launched = (yield* activeLinks).filter(
+      (link) => link.reason === "launched-by-coordinator",
+    );
+    return launched.some(
+      (link) => link.workdir !== null && normalizePath(link.workdir) === canonical,
+    );
   });
 
   const gatherFacts = Effect.fn("CoordinatorGrant.gatherFacts")(function* (request: GrantRequest) {
@@ -356,26 +431,62 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailed));
   });
 
-  const recordCreation = Effect.fn("CoordinatorGrant.recordCreation")(function* (input: {
-    readonly kind: Creation["kind"];
-    readonly path: string;
-    readonly threadId?: ThreadId;
-  }) {
-    const path = input.kind === "branch" ? input.path : normalizePath(input.path);
+  const requireCoordinatorSide = Effect.fn("CoordinatorGrant.requireCoordinatorSide")(function* (
+    caller: GrantCaller,
+  ) {
+    const coordinatorThreadId = yield* registry.coordinatorThreadId;
+    if (caller.kind === "thread" && coordinatorThreadId !== null) {
+      if (caller.threadId === coordinatorThreadId) return;
+      const overseen = (yield* activeLinks).some(
+        (link) =>
+          link.threadId === caller.threadId && link.overseerThreadId === coordinatorThreadId,
+      );
+      if (overseen) return;
+    }
+    return yield* new CoordinatorError({
+      reason: "grant_refused",
+      detail: "only the coordinator or a thread it oversees records what it created",
+    });
+  });
+
+  const recordCreation = Effect.fn("CoordinatorGrant.recordCreation")(function* (
+    caller: GrantCaller,
+    input: {
+      readonly kind: Creation["kind"];
+      readonly path: string;
+      readonly threadId?: ThreadId;
+    },
+  ) {
+    yield* requireCoordinatorSide(caller);
+    const refusedPath = (detail: string) =>
+      new CoordinatorError({ reason: "grant_refused", detail: truncate(detail, 500) });
+    let recorded: string;
+    if (input.kind === "branch") {
+      if (!acceptableBranch(input.path)) {
+        return yield* refusedPath(`${input.path} is not a branch the coordinator can own`);
+      }
+      recorded = input.path;
+    } else {
+      const canonical = yield* creatablePath(input.kind, input.path);
+      if (canonical === null) {
+        return yield* refusedPath(`${input.path} is not a ${input.kind} the coordinator can own`);
+      }
+      recorded = canonical;
+    }
     const ledger = yield* store
       .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
       .pipe(Effect.mapError(storeFailed));
     const known = ledger.find(
       ({ body }) =>
         body.kind === input.kind &&
-        (input.kind === "branch" ? body.path : normalizePath(body.path)) === path,
+        (input.kind === "branch" ? body.path : normalizePath(body.path)) === recorded,
     );
     if (known !== undefined) return known.body;
     const now = yield* nowIso;
     const creation: Creation = {
       id: CreationId.make(`made_${NodeCrypto.randomUUID()}`),
       kind: input.kind,
-      path,
+      path: recorded,
       threadId: input.threadId ?? null,
       createdAt: now,
       deletedAt: null,

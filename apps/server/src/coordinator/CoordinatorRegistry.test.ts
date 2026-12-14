@@ -351,4 +351,36 @@ describe("CoordinatorRegistry links", () => {
       if (Result.isFailure(missing)) assert.strictEqual(missing.failure.reason, "not_found");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "keeps the reason of an active link, and re-adding the same reason changes nothing",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const before = (yield* registry.record(worker)).link;
+
+        const same = yield* registry.oversee({
+          threadId: worker,
+          reason: "marked-by-person",
+          createdBy: "person",
+        });
+        assert.deepStrictEqual(same, before);
+
+        for (const reason of ["launched-by-coordinator", "dispatch-driver"] as const) {
+          const refused = yield* registry
+            .oversee({ threadId: worker, reason, createdBy: "coordinator" })
+            .pipe(Effect.result);
+          assert.isTrue(Result.isFailure(refused) && refused.failure.reason === "grant_refused");
+        }
+        assert.deepStrictEqual((yield* registry.record(worker)).link, before);
+
+        yield* registry.release(worker);
+        const readded = yield* registry.oversee({
+          threadId: worker,
+          reason: "dispatch-driver",
+          createdBy: "coordinator",
+        });
+        assert.strictEqual(readded.reason, "dispatch-driver");
+      }).pipe(Effect.provide(testLayer)),
+  );
 });

@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CoordinatorCallId,
   EventId,
@@ -18,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -25,11 +27,13 @@ import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { EvidenceHelper, layer as helperLayer } from "./EvidenceHelper.ts";
 
+const MAIN_CHECKOUT = "/work/main-checkout";
 const START = "2026-12-13T10:30:00.000Z";
 const coordinator = ThreadId.make("thread:coordinator");
 const worker = ThreadId.make("thread:worker");
@@ -41,6 +45,11 @@ const provider = ProviderInstanceId.make("claudeAgent");
 const person = { kind: "person" } as const;
 const asCoordinator = { kind: "thread", threadId: coordinator } as const;
 
+const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
+  Layer.provideMerge(ServerConfig.layerTest(MAIN_CHECKOUT, { prefix: "coordinator-test-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+
 const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
@@ -49,6 +58,7 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
     ),
   ),
   Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provideMerge(platform),
 );
 const testLayer = callsLayer.pipe(
   Layer.provideMerge(
@@ -173,7 +183,7 @@ const begin = Effect.gen(function* () {
 });
 
 const waitingCall = (calls: CoordinatorCalls["Service"]) =>
-  Effect.map(calls.raise(draft()), ({ call }) => call);
+  Effect.map(calls.raise({ kind: "person" }, draft()), ({ call }) => call);
 
 const failureOf = <A, E extends { readonly reason: string }>(result: Result.Result<A, E>) =>
   Result.isFailure(result) ? result.failure.reason : "succeeded";

@@ -2,9 +2,12 @@ import {
   CoordinatorCallId,
   CoordinatorError,
   GrantEntryId,
+  StandingOrderId,
+  WatchId,
   ProjectId,
   RunId,
   ThreadId,
+  type CallDraft,
   type CoordinatorThreadRecord,
   type DelegateRegistration,
   type Fact,
@@ -117,6 +120,7 @@ class Rig extends Context.Service<
     readonly changes: PubSub.PubSub<RegistryChange>;
     readonly ruleEdits: Ref.Ref<ReadonlyArray<string>>;
     readonly grantEdits: Ref.Ref<ReadonlyArray<string>>;
+    readonly reached: Ref.Ref<ReadonlyArray<string>>;
     readonly delegateReads: Ref.Ref<ReadonlyArray<ThreadId | null>>;
     readonly states: Ref.Ref<ReadonlyArray<{ readonly id: RuleId; readonly effect: RuleEffect }>>;
   }
@@ -132,6 +136,7 @@ const rigLayer = Layer.effect(
       changes: yield* PubSub.unbounded<RegistryChange>(),
       ruleEdits: yield* Ref.make<ReadonlyArray<string>>([]),
       grantEdits: yield* Ref.make<ReadonlyArray<string>>([]),
+      reached: yield* Ref.make<ReadonlyArray<string>>([]),
       delegateReads: yield* Ref.make<ReadonlyArray<ThreadId | null>>([]),
       states: yield* Ref.make<ReadonlyArray<{ readonly id: RuleId; readonly effect: RuleEffect }>>([
         { id: "thread-asks-question", effect: "now" },
@@ -182,6 +187,8 @@ const doubles = Layer.unwrap(
   Effect.gen(function* () {
     const rig = yield* Rig;
     const noteRule = (entry: string) => Ref.update(rig.ruleEdits, (edits) => [...edits, entry]);
+    const reach = (what: string) =>
+      Ref.update(rig.reached, (reached) => [...reached, what]).pipe(Effect.as({} as never));
     return Layer.mergeAll(
       Layer.mock(CoordinatorRegistry)({
         start: () => Effect.void,
@@ -199,6 +206,15 @@ const doubles = Layer.unwrap(
           live("rucode-events", at(0), state),
         ),
         changes: Stream.fromPubSub(rig.changes),
+        oversee: (input) => reach(`oversee:${input.threadId}:${input.reason}`),
+        release: (threadId) => reach(`release:${threadId}`),
+        setStage: (threadId) => reach(`setStage:${threadId}`),
+        setHold: (threadId) => reach(`setHold:${threadId}`),
+        estimate: (threadId) => reach(`estimate:${threadId}`),
+        reportStatus: (threadId) =>
+          Ref.update(rig.reached, (reached) => [...reached, `reportStatus:${threadId}`]).pipe(
+            Effect.as({ stageIgnored: null }),
+          ),
       }),
       Layer.mock(DispatchFeedIngest)({
         start: Effect.void,
@@ -211,9 +227,16 @@ const doubles = Layer.unwrap(
         reviewedToday: Effect.succeed([]),
         implementationToday: Effect.succeed([]),
         changes: Stream.empty,
+        raise: (caller) =>
+          reach(`raise:${caller.kind === "thread" ? caller.threadId : caller.kind}`),
+        complete: (callId) => reach(`complete:${callId}`),
       }),
       Layer.mock(CoordinatorGrant)({
         entries: Effect.succeed([]),
+        check: (caller) =>
+          reach(`check:${caller.kind === "thread" ? caller.threadId : caller.kind}`),
+        recordCreation: (caller) =>
+          reach(`recordCreation:${caller.kind === "thread" ? caller.threadId : caller.kind}`),
         upsert: (_caller, input) =>
           Ref.update(rig.grantEdits, (edits) => [...edits, `upsert:${input.label}`]).pipe(
             Effect.andThen(Effect.die("unexpected grant upsert")),
@@ -226,6 +249,10 @@ const doubles = Layer.unwrap(
       Layer.mock(StandingOrders)({
         watches: Effect.succeed([]),
         list: Effect.succeed([]),
+        upsert: () => reach("upsertOrder"),
+        retire: (id) => reach(`retireOrder:${id}`),
+        watch: () => reach("watch"),
+        removeWatch: (id) => reach(`removeWatch:${id}`),
       }),
       Layer.mock(WakeRules)({
         start: () => Effect.void,
@@ -560,6 +587,162 @@ describe("who may change what", () => {
       yield* begin;
       const service = yield* CoordinatorService;
       assert.strictEqual(yield* refusalOf(service.flags(person, {})), "source_unreadable");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("who may call which tool", () => {
+  const asCoordinator = { kind: "thread", threadId: coordinator } as const;
+  const asStranger = { kind: "thread", threadId: stranger } as const;
+  const dueAt = at(3600);
+  const draft = { threadId: worker } as unknown as CallDraft;
+  const grantRequest = { request: { action: "restart-rucode" }, record: true } as const;
+  const orderId = StandingOrderId.make("order_one");
+  const watchId = WatchId.make("watch_one");
+
+  const coordinatorOnly = (service: CoordinatorService["Service"]) => ({
+    oversee: (caller: Parameters<typeof service.oversee>[0]) =>
+      service.oversee(caller, { threadId: other }),
+    release: (caller: Parameters<typeof service.release>[0]) => service.release(caller, worker),
+    setStage: (caller: Parameters<typeof service.setStage>[0]) =>
+      service.setStage(caller, worker, { stage: "building" }),
+    estimate: (caller: Parameters<typeof service.estimate>[0]) =>
+      service.estimate(caller, worker, { label: "next", dueAt }),
+    setHold: (caller: Parameters<typeof service.setHold>[0]) =>
+      service.setHold(caller, { threadId: other, clear: true }),
+    raiseCall: (caller: Parameters<typeof service.raiseCall>[0]) =>
+      service.raiseCall(caller, draft),
+    completeCall: (caller: Parameters<typeof service.completeCall>[0]) =>
+      service.completeCall(caller, CoordinatorCallId.make("call_one"), {
+        done: "applied",
+        note: "done",
+      } as never),
+    checkGrant: (caller: Parameters<typeof service.checkGrant>[0]) =>
+      service.checkGrant(caller, grantRequest),
+    upsertStandingOrder: (caller: Parameters<typeof service.upsertStandingOrder>[0]) =>
+      service.upsertStandingOrder(caller, { text: "x", scope: { kind: "all-overseen" } }),
+    retireStandingOrder: (caller: Parameters<typeof service.retireStandingOrder>[0]) =>
+      service.retireStandingOrder(caller, orderId),
+    watch: (caller: Parameters<typeof service.watch>[0]) =>
+      service.watch(caller, { label: "w", condition: "c", dueAt }),
+    removeWatch: (caller: Parameters<typeof service.removeWatch>[0]) =>
+      service.removeWatch(caller, watchId),
+    snapshot: (caller: Parameters<typeof service.snapshot>[0]) => service.snapshot(caller),
+    handoverContext: (caller: Parameters<typeof service.handoverContext>[0]) =>
+      service.handoverContext(caller),
+    machine: (caller: Parameters<typeof service.machine>[0]) => service.machine(caller),
+    flags: (caller: Parameters<typeof service.flags>[0]) => service.flags(caller, {}),
+  });
+
+  it.effect("refuses a thread that is not the coordinator on every coordinator-only method", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+      const attempts = coordinatorOnly(service);
+      const reasons: Record<string, string> = {};
+      const expected: Record<string, string> = {};
+      for (const [name, attempt] of Object.entries(attempts)) {
+        for (const caller of [asStranger, helper]) {
+          const key = `${name} by ${caller.threadId}`;
+          reasons[key] = yield* refusalOf(attempt(caller));
+          expected[key] = "grant_refused";
+        }
+      }
+      assert.deepStrictEqual(reasons, expected);
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets the coordinator and the person through to the same methods", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+      const attempts = coordinatorOnly(service);
+      for (const caller of [asCoordinator, person]) {
+        for (const [name, attempt] of Object.entries(attempts)) {
+          const reason = yield* refusalOf(attempt(caller));
+          assert.notStrictEqual(reason, "grant_refused", `${name} by ${caller.kind}`);
+        }
+      }
+      const reached = yield* Ref.get(rig.reached);
+      assert.include(reached, `raise:${coordinator}`);
+      assert.include(reached, "raise:person");
+      assert.include(reached, `check:${coordinator}`);
+      assert.include(reached, "check:person");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets a thread report its own status and hold itself, and no other thread's", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+      const report = { update: "going", needs: "nothing" } as const;
+
+      assert.strictEqual(
+        yield* refusalOf(service.reportStatus(asStranger, worker, report)),
+        "grant_refused",
+      );
+      assert.strictEqual(
+        yield* refusalOf(service.reportStatus(helper, other, report)),
+        "grant_refused",
+      );
+      assert.strictEqual(
+        yield* refusalOf(service.setHold(helper, { threadId: other, clear: true })),
+        "grant_refused",
+      );
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), []);
+
+      yield* service.reportStatus(helper, worker, report);
+      yield* service.setHold(helper, { threadId: worker, clear: true });
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), [
+        `reportStatus:${worker}`,
+        `setHold:${worker}`,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("passes the real caller to the ledger and to the call grant check", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+
+      yield* service.recordCreation(asStranger, { kind: "folder", path: "/tmp/x" });
+      yield* service.recordCreation(person, { kind: "folder", path: "/tmp/x" });
+      yield* service.raiseCall(asCoordinator, draft);
+
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), [
+        `recordCreation:${stranger}`,
+        "recordCreation:person",
+        `raise:${coordinator}`,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("never lets a caller choose launched-by-coordinator as the reason to oversee", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+
+      for (const caller of [asCoordinator, person]) {
+        assert.strictEqual(
+          yield* refusalOf(
+            service.oversee(caller, { threadId: other, reason: "launched-by-coordinator" }),
+          ),
+          "grant_refused",
+        );
+      }
+      yield* service.oversee(asCoordinator, { threadId: other });
+      yield* service.oversee(person, { threadId: other });
+
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), [
+        `oversee:${other}:dispatch-driver`,
+        `oversee:${other}:marked-by-person`,
+      ]);
     }).pipe(Effect.provide(testLayer)),
   );
 });

@@ -84,7 +84,7 @@ export class CoordinatorRegistry extends Context.Service<
     readonly record: (
       threadId: ThreadId,
     ) => Effect.Effect<CoordinatorThreadRecord, CoordinatorError>;
-    /** Re-adds a released link; only automatic triggers leave released links alone. */
+    /** Re-adds a released link; only automatic triggers leave released links alone. An active link keeps its reason. */
     readonly oversee: (input: {
       readonly threadId: ThreadId;
       readonly reason: OverseenReason;
@@ -868,6 +868,17 @@ const make = Effect.gen(function* () {
             return yield* new CoordinatorError({
               reason: "not_configured",
               detail: "no coordinator thread is set",
+            });
+          }
+          const existing = activeLink(threadId);
+          if (existing !== undefined) {
+            if (existing.reason === reason && existing.overseerThreadId === coordinatorThreadId) {
+              const { workdir: _workdir, ...link } = existing;
+              return link;
+            }
+            return yield* new CoordinatorError({
+              reason: "grant_refused",
+              detail: `thread ${threadId} is already overseen (${existing.reason}); release it first`,
             });
           }
           return yield* writeLink({

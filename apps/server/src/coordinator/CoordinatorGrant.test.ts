@@ -1,4 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
   GrantEntryId,
@@ -14,22 +16,29 @@ import {
   type OverseenReason,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
 
 // Half past ten UTC is local midnight in no timezone, so a minute later is the same local day.
+const MAIN_CHECKOUT = NodePath.join(NodeOS.tmpdir(), "coordinator-test-main-checkout");
 const START = "2026-12-13T10:30:00.000Z";
 const coordinator = ThreadId.make("thread:coordinator");
 const launched = ThreadId.make("thread:launched");
@@ -41,6 +50,14 @@ const MARKED_BRANCH = "feature/marked";
 const provider = ProviderInstanceId.make("claudeAgent");
 const person = { kind: "person" } as const;
 const thread = { kind: "thread", threadId: launched } as const;
+const asCoordinator = { kind: "thread", threadId: coordinator } as const;
+const asMarked = { kind: "thread", threadId: marked } as const;
+const asStranger = { kind: "thread", threadId: ThreadId.make("thread:stranger") } as const;
+
+const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
+  Layer.provideMerge(ServerConfig.layerTest(MAIN_CHECKOUT, { prefix: "coordinator-test-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
   Layer.provideMerge(
@@ -50,6 +67,7 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
     ),
   ),
   Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provideMerge(platform),
 );
 const testLayer = grantLayer.pipe(
   Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra))),
@@ -330,15 +348,13 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("allows deleting a ledger creation and refuses an unknown path with a call card", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      yield* grant.recordCreation({ kind: "folder", path: "/tmp/coordinator-scratch" });
+      const scratch = NodePath.join(NodeOS.tmpdir(), "coordinator-scratch");
+      yield* grant.recordCreation(asCoordinator, { kind: "folder", path: scratch });
 
-      assert.deepStrictEqual(
-        yield* grant.check(person, deleting("folder", "/tmp/coordinator-scratch"), false),
-        {
-          allowed: true,
-          entryId: GrantEntryId.make("grant_seed-09-delete-own"),
-        },
-      );
+      assert.deepStrictEqual(yield* grant.check(person, deleting("folder", scratch), false), {
+        allowed: true,
+        entryId: GrantEntryId.make("grant_seed-09-delete-own"),
+      });
       assert.deepStrictEqual(
         yield* grant.check(person, deleting("folder", "/home/biruk/documents"), false),
         {
@@ -350,16 +366,12 @@ describe("CoordinatorGrant verdicts", () => {
       );
       // The ledger entry is a folder: the same path as a worktree is not covered, nor is `..` an escape.
       assert.strictEqual(
-        (yield* grant.check(person, deleting("worktree", "/tmp/coordinator-scratch"), false))
-          .allowed,
+        (yield* grant.check(person, deleting("worktree", scratch), false)).allowed,
         false,
       );
       assert.strictEqual(
-        (yield* grant.check(
-          person,
-          deleting("folder", "/tmp/coordinator-scratch/../../home/biruk"),
-          false,
-        )).allowed,
+        (yield* grant.check(person, deleting("folder", `${scratch}/../../home/biruk`), false))
+          .allowed,
         false,
       );
       assert.strictEqual(
@@ -400,7 +412,10 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("deleting with record counts the use and takes the creation off the ledger", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      yield* grant.recordCreation({ kind: "branch", path: "tmp/coordinator-branch" });
+      yield* grant.recordCreation(asCoordinator, {
+        kind: "branch",
+        path: "tmp/coordinator-branch",
+      });
       const request = deleting("branch", "tmp/coordinator-branch");
 
       assert.strictEqual((yield* grant.check(person, request, true)).allowed, true);
@@ -415,10 +430,14 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("recording the same creation twice keeps one ledger entry", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      const first = yield* grant.recordCreation({ kind: "folder", path: "/tmp/once/" });
-      const second = yield* grant.recordCreation({ kind: "folder", path: "/tmp/once" });
+      const once = NodePath.join(NodeOS.tmpdir(), "once");
+      const first = yield* grant.recordCreation(asCoordinator, {
+        kind: "folder",
+        path: `${once}/`,
+      });
+      const second = yield* grant.recordCreation(asCoordinator, { kind: "folder", path: once });
       assert.strictEqual(second.id, first.id);
-      assert.strictEqual(first.path, "/tmp/once");
+      assert.strictEqual(first.path, once);
       assert.strictEqual(first.deletedAt, null);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -701,5 +720,181 @@ describe("CoordinatorGrant edits", () => {
       assert.isTrue(Result.isFailure(upserted) && upserted.failure.reason === "not_found");
       assert.isTrue(Result.isFailure(retired) && retired.failure.reason === "not_found");
     }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("CoordinatorGrant creation ledger", () => {
+  const failureOf = <A>(effect: Effect.Effect<A, { readonly reason: string }>) =>
+    Effect.map(Effect.result(effect), (result) =>
+      Result.isFailure(result) ? result.failure.reason : "succeeded",
+    );
+
+  const ledger = Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    return yield* store.listRecords({ kind: "creation", limit: 100 });
+  });
+
+  it.effect("refuses a recorded creation that could make an unrelated path deletable", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const home = yield* HostProcess.HomeDirectory;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const scratch = yield* fileSystem.makeTempDirectoryScoped({ prefix: "coordinator-ledger-" });
+      const escape = `${scratch}/escape`;
+      yield* fileSystem.symlink("/usr", escape);
+
+      const attacks: ReadonlyArray<readonly ["folder" | "worktree" | "branch", string]> = [
+        ["folder", ""],
+        ["folder", "   "],
+        ["folder", "/"],
+        ["folder", "~"],
+        ["folder", "~/documents"],
+        ["folder", "relative/path"],
+        ["folder", home],
+        ["folder", NodePath.dirname(home)],
+        ["folder", MAIN_CHECKOUT],
+        ["folder", NodePath.dirname(MAIN_CHECKOUT)],
+        ["folder", NodeOS.tmpdir()],
+        ["folder", `${scratch}/../../etc`],
+        ["folder", `${scratch}/..`],
+        ["folder", escape],
+        ["folder", `${escape}/lib`],
+        ["worktree", ""],
+        ["worktree", "/"],
+        ["worktree", MARKED_WORKTREE],
+        ["worktree", MAIN_CHECKOUT],
+        ["worktree", `${scratch}/not-a-managed-worktree`],
+        ["branch", ""],
+        ["branch", "/"],
+        ["branch", ".."],
+        ["branch", "../main"],
+        ["branch", "--force"],
+        ["branch", "main"],
+        ["branch", "HEAD"],
+      ];
+      for (const [kind, path] of attacks) {
+        const refused = yield* failureOf(grant.recordCreation(asCoordinator, { kind, path }));
+        assert.strictEqual(
+          refused,
+          "grant_refused",
+          `${kind} ${JSON.stringify(path)} was recorded`,
+        );
+        const verdict = yield* grant.check(person, deleting(kind, path), false);
+        assert.isFalse(verdict.allowed, `${kind} ${JSON.stringify(path)} is deletable`);
+      }
+      assert.strictEqual((yield* ledger).length, 0);
+    }).pipe(Effect.provide(testLayer), Effect.scoped),
+  );
+
+  it.effect("does not let a recorded empty path make deleting the root allowed", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      yield* grant.recordCreation(asStranger, { kind: "folder", path: "" }).pipe(Effect.ignore);
+      yield* grant.recordCreation(asCoordinator, { kind: "folder", path: "" }).pipe(Effect.ignore);
+
+      assert.deepStrictEqual(yield* grant.check(person, deleting("folder", "/"), false), {
+        allowed: false,
+        reason: "not-own-creation",
+        entryId: GrantEntryId.make("grant_seed-09-delete-own"),
+        needsCallCard: true,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("records a worktree under the managed directory and lets it be deleted", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const config = yield* ServerConfig.ServerConfig;
+      const worktree = NodePath.join(config.worktreesDir, "rucode", "coordinator-made");
+
+      const created = yield* grant.recordCreation(asCoordinator, {
+        kind: "worktree",
+        path: worktree,
+      });
+
+      assert.strictEqual(created.path, worktree);
+      assert.isTrue((yield* grant.check(person, deleting("worktree", worktree), false)).allowed);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "refuses to record anything for a caller that is not the coordinator or its thread",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const registry = yield* CoordinatorRegistry;
+        const input = {
+          kind: "folder",
+          path: NodePath.join(NodeOS.tmpdir(), "ledger-caller"),
+        } as const;
+
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asStranger, input)),
+          "grant_refused",
+        );
+        assert.strictEqual(yield* failureOf(grant.recordCreation(person, input)), "grant_refused");
+        assert.strictEqual((yield* ledger).length, 0);
+
+        yield* registry.release(marked);
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asMarked, input)),
+          "grant_refused",
+        );
+        yield* registry.oversee({
+          threadId: marked,
+          reason: "marked-by-person",
+          createdBy: "person",
+        });
+
+        const byOverseen = yield* grant.recordCreation(asMarked, input);
+        const byCoordinator = yield* grant.recordCreation(asCoordinator, input);
+        assert.strictEqual(byCoordinator.id, byOverseen.id);
+        assert.strictEqual((yield* ledger).length, 1);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "stops trusting a ledger path once a symlink makes it lead out of the temporary directory",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const scratch = yield* fileSystem.makeTempDirectoryScoped({ prefix: "coordinator-swap-" });
+        const folder = `${scratch}/made`;
+        yield* fileSystem.makeDirectory(folder);
+        yield* grant.recordCreation(asCoordinator, { kind: "folder", path: folder });
+        assert.isTrue(yield* grant.isOwnCreation({ kind: "folder", path: folder }));
+
+        yield* fileSystem.remove(folder);
+        yield* fileSystem.symlink("/usr", folder);
+
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "folder", path: folder }));
+        assert.isFalse((yield* grant.check(person, deleting("folder", folder), false)).allowed);
+      }).pipe(Effect.provide(testLayer), Effect.scoped),
+  );
+
+  it.effect(
+    "keeps a person's thread out of the own creations when the coordinator oversees it",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const registry = yield* CoordinatorRegistry;
+
+        const retry = yield* failureOf(
+          registry.oversee({
+            threadId: marked,
+            reason: "launched-by-coordinator",
+            createdBy: "coordinator",
+          }),
+        );
+
+        assert.strictEqual(retry, "grant_refused");
+        assert.strictEqual((yield* registry.record(marked)).link.reason, "marked-by-person");
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: MARKED_WORKTREE }));
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "branch", path: MARKED_BRANCH }));
+        assert.isFalse(
+          (yield* grant.check(person, deleting("worktree", MARKED_WORKTREE), true)).allowed,
+        );
+      }).pipe(Effect.provide(testLayer)),
   );
 });
