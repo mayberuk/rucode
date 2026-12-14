@@ -1,0 +1,321 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { CoordinatorStage, CoordinatorThreadRecord, EnvironmentId } from "@t3tools/contracts";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { plural, part, useGT, useMessages } from "gt-react";
+import {
+  AlarmClockIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  InboxIcon,
+  PauseIcon,
+  SignalZeroIcon,
+} from "lucide-react";
+import type { ReactNode } from "react";
+
+import { usePrimarySettings } from "~/hooks/useSettings";
+import { cn } from "~/lib/utils";
+import { useProject } from "~/state/entities";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
+
+import {
+  showFact,
+  STAGE_LABELS,
+  type CoordinatorFeed,
+  type SettledFeed,
+} from "../coordinator/coordinatorView.logic";
+import { StageTrack } from "../coordinator/StageTrack";
+import { UnknownSince } from "../coordinator/UnknownSince";
+import { ProjectFavicon } from "../ProjectFavicon";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  callsBadgeTooltip,
+  callsToReview,
+  coordinatorCardDatum,
+  coordinatorCardRows,
+  overseenRecords,
+  type CardDatum,
+} from "./coordinatorSidebar.logic";
+
+const TRACK_STAGES = [
+  "planning",
+  "building",
+  "testing",
+  "in-review",
+  "ready-to-merge",
+  "shipping",
+] as const satisfies ReadonlyArray<CoordinatorStage>;
+const PIPS_MAX = 8;
+
+function useCardFormat(now: Date) {
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  return {
+    time: (iso: string) =>
+      formatDayAwareTimestamp(iso, timestampFormat, now.getTime(), undefined, m),
+    elapsed: (iso: string) => formatDuration(now.getTime() - Date.parse(iso), m),
+  };
+}
+
+export function CoordinatorCallsBadge({
+  count,
+  waitsForYou,
+}: {
+  readonly count: number;
+  readonly waitsForYou: number;
+}) {
+  const m = useMessages();
+  if (count <= 0) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={200}
+        render={
+          <Badge
+            size="sm"
+            variant={waitsForYou > 0 ? "warning" : "secondary"}
+            data-calls-badge={waitsForYou > 0 ? "warning" : "normal"}
+            className="shrink-0"
+          />
+        }
+      >
+        <InboxIcon aria-hidden />
+        {count > 99 ? "99+" : String(count)}
+      </TooltipTrigger>
+      <TooltipPopup>{callsBadgeTooltip(count, m)}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function StageKey() {
+  const gt = useGT();
+  const m = useMessages();
+  const names = TRACK_STAGES.map((stage) => m(STAGE_LABELS[stage])).join(", ");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={200}
+        render={
+          <span
+            data-stage-key=""
+            className="flex w-fit items-center gap-2 px-3 pb-2 text-2xs text-muted-foreground"
+          />
+        }
+      >
+        <span>{gt({ context: "first stage on the coordinator's stage key" })`Plan`}</span>
+        <span aria-hidden className="inline-flex items-center gap-0.5">
+          {TRACK_STAGES.map((stage) => (
+            <span key={stage} className="h-1 w-2 rounded-xs bg-foreground/12" />
+          ))}
+        </span>
+        <span>{gt({ context: "last stage on the coordinator's stage key" })`Ship`}</span>
+      </TooltipTrigger>
+      <TooltipPopup>{gt`Stages: ${{ names }}`}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function Datum({ datum, now }: { readonly datum: CardDatum; readonly now: Date }) {
+  const gt = useGT();
+  const format = useCardFormat(now);
+  const shared = "flex h-4 min-w-0 items-center gap-1.5 text-xs tabular-nums";
+  switch (datum.kind) {
+    case "waiting":
+      return (
+        <span data-datum="waiting" className={cn(shared, "text-warning-foreground")}>
+          <ClockIcon aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">{datum.label ?? gt`Needs you`}</span>
+          <span className="shrink-0">{format.elapsed(datum.since)}</span>
+        </span>
+      );
+    case "no-word":
+      return (
+        <Tooltip>
+          <TooltipTrigger
+            delay={200}
+            render={<span data-datum="no-word" className={cn(shared, "text-warning-foreground")} />}
+          >
+            <SignalZeroIcon aria-hidden className="size-3 shrink-0" />
+            {format.elapsed(datum.since)}
+          </TooltipTrigger>
+          <TooltipPopup>{gt`No word since ${{ time: format.time(datum.since) }}`}</TooltipPopup>
+        </Tooltip>
+      );
+    case "progress": {
+      const { done, total } = datum;
+      return (
+        <span data-datum="progress" className={cn(shared, "text-muted-foreground")}>
+          {total <= PIPS_MAX ? (
+            <span aria-hidden className="inline-flex items-center gap-0.75">
+              {Array.from({ length: total }, (_, index) => (
+                <span
+                  key={index}
+                  data-pip={index < done ? "on" : "off"}
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    index < done ? "bg-foreground/70" : "bg-muted-foreground/25",
+                  )}
+                />
+              ))}
+            </span>
+          ) : null}
+          <span>{`${done}/${total}`}</span>
+        </span>
+      );
+    }
+    case "hold":
+      return (
+        <span data-datum="hold" className={cn(shared, "text-muted-foreground")}>
+          <PauseIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
+          {format.time(datum.until)}
+        </span>
+      );
+    case "due": {
+      const time = format.time(datum.at);
+      return (
+        <span data-datum="due" className={cn(shared, "text-muted-foreground")}>
+          <AlarmClockIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
+          {datum.estimate ? gt({ context: "an estimated time, about 14:45" })`~${{ time }}` : time}
+        </span>
+      );
+    }
+    case "unknown":
+      return (
+        <span data-datum="unknown" className={shared}>
+          <UnknownSince since={datum.since} source={datum.source} />
+        </span>
+      );
+    case "none":
+      return null;
+  }
+}
+
+function CardRow({
+  record,
+  feed,
+  now,
+  environmentId,
+  onOpen,
+}: {
+  readonly record: CoordinatorThreadRecord;
+  readonly feed: SettledFeed;
+  readonly now: Date;
+  readonly environmentId: EnvironmentId;
+  readonly onOpen: (record: CoordinatorThreadRecord) => void;
+}) {
+  const project = useProject(scopeProjectRef(environmentId, record.projectId));
+  return (
+    <div
+      data-card-row={record.threadId}
+      className="relative rounded-lg px-3 py-2 hover:bg-foreground/6"
+    >
+      <div className="flex h-4.5 min-w-0 items-center gap-2 text-sm text-foreground/85">
+        <span className="flex size-4 shrink-0 items-center">
+          {project === null ? null : <ProjectFavicon project={project} className="size-4" />}
+        </span>
+        <button
+          type="button"
+          onClick={() => onOpen(record)}
+          className="min-w-0 flex-1 truncate text-start outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+        >
+          {record.title}
+        </button>
+        {/* The step text sits under the track, over the datum line, so the title keeps its width. */}
+        <span className="relative z-[1] ms-auto shrink-0 [&_[data-stage-description]]:absolute [&_[data-stage-description]]:end-0 [&_[data-stage-description]]:top-full [&_[data-stage-description]]:mt-1 [&_[data-stage-description]]:max-w-46">
+          <StageTrack stage={showFact(record.stage, feed, now)} size="card" showStepOnHover />
+        </span>
+      </div>
+      <div className="mt-0.75 min-h-4 ps-6">
+        <Datum datum={coordinatorCardDatum(record, feed, now)} now={now} />
+      </div>
+    </div>
+  );
+}
+
+export function SidebarCoordinatorCard({
+  feed,
+  now,
+  environmentId,
+  model,
+  onOpenThread,
+  onReview,
+}: {
+  readonly feed: CoordinatorFeed;
+  readonly now: Date;
+  readonly environmentId: EnvironmentId;
+  readonly model: string | null;
+  readonly onOpenThread: (record: CoordinatorThreadRecord) => void;
+  readonly onReview: () => void;
+}) {
+  const gt = useGT();
+  const settled = feed.kind === "live" || feed.kind === "lost" ? feed : null;
+  const runs = settled === null ? 0 : overseenRecords(settled).length;
+  const runCount = gt`${plural({ count: runs }, { one: part`${{ count: runs }} run`, other: part`${{ count: runs }} runs` })}`;
+  const meta = settled === null ? null : model === null ? runCount : `${model} · ${runCount}`;
+
+  let body: ReactNode = null;
+  if (feed.kind === "failed") {
+    body = (
+      <div data-card-failed="" className="flex items-center gap-2 px-3 pb-1 text-xs">
+        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        <span className="min-w-0 flex-1 text-muted-foreground">{gt`Coordinator unreachable`}</span>
+        <Button size="xs" variant="outline" onClick={feed.retry}>
+          {gt`Retry`}
+        </Button>
+      </div>
+    );
+  } else if (settled !== null && runs === 0) {
+    body = (
+      <p data-card-empty="" className="px-3 pb-1 text-xs text-muted-foreground">
+        {gt`Nothing to oversee yet. Threads you hand to the coordinator are listed here.`}
+      </p>
+    );
+  } else if (settled !== null) {
+    const { attention, rest } = coordinatorCardRows(settled, now);
+    const calls = callsToReview(settled);
+    const row = (record: CoordinatorThreadRecord) => (
+      <CardRow
+        key={record.threadId}
+        record={record}
+        feed={settled}
+        now={now}
+        environmentId={environmentId}
+        onOpen={onOpenThread}
+      />
+    );
+    body = (
+      <>
+        <StageKey />
+        <div className="flex flex-col gap-0.5">
+          {attention.map(row)}
+          {attention.length > 0 && rest.length > 0 ? (
+            <div role="separator" className="mx-3 my-1 h-px bg-foreground/8" />
+          ) : null}
+          {rest.map(row)}
+        </div>
+        <div className="mx-2 mt-1 h-px bg-foreground/8" />
+        <div className="flex items-center gap-2 px-3 pt-2">
+          <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
+          <Button size="xs" variant="ghost" className="ms-auto" onClick={onReview}>
+            {gt({ context: "open the coordinator's calls to review" })`Review`}
+          </Button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div data-coordinator-card="" className="flex w-80 flex-col px-2 py-2.5">
+      <div className="flex items-baseline gap-2 px-3 pt-1 pb-3">
+        <span className="text-sm font-medium text-foreground">{gt`Coordinator`}</span>
+        {meta === null ? null : (
+          <span className="ms-auto truncate text-xs text-muted-foreground tabular-nums">
+            {meta}
+          </span>
+        )}
+      </div>
+      {body}
+    </div>
+  );
+}
