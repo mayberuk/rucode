@@ -79,7 +79,7 @@ const makeStaticDir = Effect.fnUntraced(function* () {
 });
 
 // Every call is recorded, so a route that reaches the inbox when it should not shows up.
-const makeInbox = (calls: Array<string>) =>
+const makeInbox = (calls: Array<string>, inboxRequestId = requestId) =>
   PendingRequestInbox.PendingRequestInbox.of({
     list: () =>
       Effect.sync(() => calls.push("list")).pipe(
@@ -87,7 +87,7 @@ const makeInbox = (calls: Array<string>) =>
           items: [
             {
               threadId,
-              requestId,
+              requestId: inboxRequestId,
               projectName: "Alpha",
               threadTitle: "Ship it",
               createdAt: DateTime.makeUnsafe(createdAt),
@@ -105,7 +105,7 @@ const makeInbox = (calls: Array<string>) =>
     answer: (input) =>
       Effect.gen(function* () {
         calls.push(`answer:${input.threadId}:${input.requestId}`);
-        if (input.threadId !== threadId || input.requestId !== requestId) {
+        if (input.threadId !== threadId || input.requestId !== inboxRequestId) {
           return yield* Effect.die(`unexpected answer arguments ${JSON.stringify(input)}`);
         }
         assert.deepStrictEqual(input.body, { type: "decision", decision: "accept" });
@@ -169,6 +169,7 @@ const rawGet = (port: number, path: string) =>
 
 const serveRoutes = Effect.fnUntraced(function* (
   overrides: Partial<ServerConfig.ServerConfig["Service"]> = {},
+  inboxRequestId = requestId,
 ) {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const config = yield* ServerConfig.ServerConfig.pipe(
@@ -180,7 +181,9 @@ const serveRoutes = Effect.fnUntraced(function* (
     PanelListener.layerServe.pipe(
       Layer.provide(ServerConfig.layer({ ...config, staticDir, ...overrides })),
       Layer.provide(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
-      Layer.provide(Layer.succeed(PendingRequestInbox.PendingRequestInbox, makeInbox(calls))),
+      Layer.provide(
+        Layer.succeed(PendingRequestInbox.PendingRequestInbox, makeInbox(calls, inboxRequestId)),
+      ),
       Layer.provideMerge(NodeHttpServer.layerTest),
     ),
   );
@@ -274,8 +277,6 @@ it.effect("answers 404 for every path outside the panel without reaching a handl
       "/index.html",
       "/settings",
       "/panel/x",
-      "/panel/",
-      "/Panel",
       "/%70anel",
       "/favicon.ico/",
       "/ws",
@@ -350,6 +351,34 @@ it.effect("guards the pending-request endpoints with requests:answer", () =>
     assert.strictEqual((yield* send("/api/pending-requests", { token: panel.token })).status, 401);
     assert.strictEqual((yield* send(answerPath, { token: panel.token, body: accept })).status, 401);
     assert.deepStrictEqual(calls, ["list", "answer:thread:desk:request:ok"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("routes long encoded request IDs while matching /panel strictly", () =>
+  Effect.gen(function* () {
+    const longRequestId = RuntimeRequestId.make(
+      `runtime-request:provider:codex:native-request:${"a/b:".repeat(36)}`,
+    );
+    const { send, issue, calls } = yield* serveRoutes({}, longRequestId);
+    const panel = yield* issue([AuthRequestsAnswerScope]);
+    const answerPath = `/api/pending-requests/${encodeURIComponent(threadId)}/${encodeURIComponent(longRequestId)}/answer`;
+
+    const response = yield* send(answerPath, {
+      method: "POST",
+      token: panel.token,
+      body: { type: "decision", decision: "accept" },
+    });
+    assert.deepStrictEqual(
+      [response.status, response.text],
+      [200, JSON.stringify({ outcome: "answered" })],
+    );
+
+    for (const path of ["/panel/", "/Panel"]) {
+      const missing = yield* send(path, { token: panel.token });
+      assert.deepStrictEqual([path, missing.status], [path, 404]);
+      assert.notInclude(missing.text, INDEX_HTML);
+    }
+    assert.deepStrictEqual(calls, [`answer:${threadId}:${longRequestId}`]);
   }).pipe(Effect.provide(layerTest)),
 );
 
