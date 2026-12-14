@@ -538,6 +538,28 @@ const notAnswerable = (reason: PendingInboxNotAnswerableError["reason"]) =>
   new PendingInboxNotAnswerableError({ code: "not_answerable", reason });
 const notFound = new PendingInboxNotFoundError({ code: "not_found" });
 
+it.effect("rejects a request with no questions without dispatching an answer", () =>
+  Effect.gen(function* () {
+    const threadId = yield* seedThread("no-questions");
+    const prompt = { type: "questions", questions: [] } as const;
+    const requestId = yield* seedRequest(threadId, "no-questions", prompt);
+    const { items } = yield* PendingRequestInbox.PendingRequestInbox.use((inbox) => inbox.list());
+    assert.deepStrictEqual(
+      items.map(({ requestId, prompt, answerable }) => ({ requestId, prompt, answerable })),
+      [{ requestId, prompt, answerable: false }],
+    );
+
+    const dispatchesBefore = dispatchCount;
+    const error = yield* answer(threadId, requestId, { type: "answers", answers: {} }).pipe(
+      Effect.flip,
+    );
+    assert.instanceOf(error, PendingInboxNotAnswerableError);
+    assert.strictEqual(error.reason, "typed_answer_needed");
+    assert.strictEqual(dispatchCount, dispatchesBefore);
+    assert.strictEqual((yield* requestState(threadId, requestId))?.status, "pending");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 interface RefusalScenario {
   readonly case: string;
   readonly prompt: SeedPrompt;

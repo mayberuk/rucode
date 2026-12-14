@@ -3855,6 +3855,104 @@ it.effect("lists pending request cards across live threads, oldest first", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect.each(["valid JSON", "invalid JSON"] as const)(
+  "keeps healthy pending request cards when another card contains unreadable %s",
+  (encoding) =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const healthy = {
+        threadId: ThreadId.make("thread:healthy-card"),
+        requestId: RuntimeRequestId.make("request:healthy-card"),
+        itemId: TurnItemId.make("item:healthy-card"),
+      };
+      const unreadable = {
+        threadId: ThreadId.make("thread:unreadable-card"),
+        requestId: RuntimeRequestId.make("request:unreadable-card"),
+        itemId: TurnItemId.make("item:unreadable-card"),
+      };
+      for (const { threadId, requestId, itemId } of [healthy, unreadable]) {
+        const nodeId = NodeId.make(`node:${threadId}`);
+        yield* store.apply(recordsThreadCreated(threadId));
+        yield* store.apply({
+          id: EventId.make(`event:${requestId}`),
+          type: "runtime-request.updated",
+          threadId,
+          nodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: requestId,
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make(`event:${itemId}`),
+          type: "turn-item.updated",
+          threadId,
+          nodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: itemId,
+            type: "approval_request",
+            threadId,
+            runId: null,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "waiting",
+            title: null,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+            requestId,
+            requestKind: "command",
+            prompt: "make clean",
+          },
+        });
+      }
+
+      const before = yield* ProjectionStore.listPendingRuntimeRequestCards();
+      assert.sameMembers(
+        before.cards.map(({ item }) => item.id),
+        [healthy.itemId, unreadable.itemId],
+      );
+      assert.deepStrictEqual(before.withoutCard, []);
+
+      const payloads =
+        encoding === "valid JSON"
+          ? ["{}", JSON.stringify({ requestId: unreadable.requestId })]
+          : ["{"];
+      for (const payload of payloads) {
+        yield* sql`
+          UPDATE orchestration_v2_projection_turn_items
+          SET payload_json = ${payload}
+          WHERE turn_item_id = ${unreadable.itemId}
+        `;
+        const { cards, withoutCard } = yield* ProjectionStore.listPendingRuntimeRequestCards();
+        assert.deepStrictEqual(
+          cards,
+          before.cards.filter(({ item }) => item.id === healthy.itemId),
+        );
+        assert.deepStrictEqual(withoutCard, [
+          { threadId: unreadable.threadId, requestId: unreadable.requestId },
+        ]);
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing the wire", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
