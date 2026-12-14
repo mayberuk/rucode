@@ -81,6 +81,7 @@ export const CoordinatorMessageResult = Schema.Struct({
 });
 export type CoordinatorMessageResult = typeof CoordinatorMessageResult.Type;
 
+/** @public */
 export const coordinatorMessageTool = Tool.make("coordinator_message", {
   description:
     "Message a thread you oversee. answer: reply to its question; pass requestId and answers to resolve a pending question card. The first answer wins: one the person already gave comes back already-answered. directive: steer it into its running turn now. heads-up: wait for its next turn. stop: stop its work. pause: interrupt it and hold it until `until`. stop and pause need a reason.",
