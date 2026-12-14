@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  SetHoldParameters,
   ThreadId,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
@@ -20,12 +21,12 @@ import {
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
-  type SetHoldParameters,
   type StatusNeeds,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -276,6 +277,8 @@ const expectCoordinatorError = (
   return coordinatorError;
 };
 
+const decodeHold = Schema.decodeUnknownSync(SetHoldParameters);
+
 describe("sendCoordinatorMessage", () => {
   describe("directive", () => {
     it.effect("steers the running turn with the directive prefix", () =>
@@ -489,6 +492,44 @@ describe("sendCoordinatorMessage", () => {
           threadId: target,
           until: UNTIL,
           reason: "r".repeat(200),
+        });
+      }),
+    );
+
+    it.effect("pause cuts a 300-code-unit emoji reason to whole emoji the hold accepts", () =>
+      Effect.gen(function* () {
+        const test = harness();
+        const reason = "😀".repeat(150);
+        yield* test.run({ threadId: target, kind: "pause", reason, until: UNTIL });
+        const held = test.holds[0]?.input;
+        expect(held).toBeDefined();
+        if (held === undefined || !("reason" in held)) return;
+        expect(held.reason.length).toBeLessThanOrEqual(200);
+        expect(held.reason.isWellFormed()).toBe(true);
+        expect(held.reason).toBe("😀".repeat(100));
+        expect(() => decodeHold(held)).not.toThrow();
+      }),
+    );
+
+    it.effect("pause passes a reason of exactly 200 code units through unchanged", () =>
+      Effect.gen(function* () {
+        const test = harness();
+        const reason = `${"😀".repeat(99)}ab`;
+        expect(reason).toHaveLength(200);
+        yield* test.run({ threadId: target, kind: "pause", reason, until: UNTIL });
+        expect(test.holds[0]?.input).toEqual({ threadId: target, until: UNTIL, reason });
+      }),
+    );
+
+    it.effect("pause drops a surrogate pair that straddles the 200th code unit", () =>
+      Effect.gen(function* () {
+        const test = harness();
+        const reason = `${"a".repeat(199)}😀tail`;
+        yield* test.run({ threadId: target, kind: "pause", reason, until: UNTIL });
+        expect(test.holds[0]?.input).toEqual({
+          threadId: target,
+          until: UNTIL,
+          reason: "a".repeat(199),
         });
       }),
     );
