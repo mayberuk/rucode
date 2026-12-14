@@ -1,0 +1,389 @@
+import {
+  CoordinatorError,
+  IsoDateTime,
+  MessageId,
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadTimelineItem,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { readFact } from "@t3tools/shared/coordinator";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FiberHandle from "effect/FiberHandle";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { McpSchema, Tool } from "effect/ai";
+
+import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
+import { coordinatorService, requireRole } from "./callerRole.ts";
+
+const NOTE_MAX_CHARS = 6000;
+const COMPASS_MAX_BYTES = 12 * 1024;
+const EXCHANGES_MAX_BYTES = 16 * 1024;
+const EXCHANGE_COUNT = 5;
+const THREAD_PAGE_LIMIT = 100;
+const THREAD_MAX_PAGES = 5;
+const ITEM_MAX_CHARS = 20_000;
+const RETRY_AFTER_MS = 60_000;
+/** The longest cache window there is, so a guess from it never sends before the cache lapses. */
+const LONGEST_WINDOW_MS = 60 * 60_000;
+
+export const CoordinatorHandoverInput = Schema.Union([
+  Schema.Struct({
+    note: Schema.String.check(Schema.isMaxLength(NOTE_MAX_CHARS)),
+    compassPath: Schema.optionalKey(Schema.String),
+    when: Schema.Literals(["at-cache-lapse", "now"]),
+  }),
+  Schema.Struct({ cancel: Schema.Literal(true) }),
+]);
+export type CoordinatorHandoverInput = typeof CoordinatorHandoverInput.Type;
+type ArmInput = Extract<CoordinatorHandoverInput, { readonly when: unknown }>;
+
+export const CoordinatorHandoverResult = Schema.Struct({
+  armed: Schema.Boolean,
+  sendAt: Schema.NullOr(IsoDateTime),
+  sentMessageId: Schema.NullOr(MessageId),
+});
+export type CoordinatorHandoverResult = typeof CoordinatorHandoverResult.Type;
+
+export const coordinatorHandoverTool = Tool.make("coordinator_handover", {
+  description:
+    "Plan a fresh session for this thread. Write a note for your successor; at-cache-lapse sends it once the prompt cache has lapsed, so the swap never re-pays for the old context, and now sends it at once. The fresh session also gets the compass file you name and your last five exchanges with Biruk, verbatim. Arming again replaces the plan; pass cancel: true to drop it. The plan is held in memory, so a server restart drops it.",
+  parameters: CoordinatorHandoverInput,
+  success: CoordinatorHandoverResult,
+  failure: Schema.Union([CoordinatorError, OrchestratorMcpFailure]),
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Hand over to a fresh session")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.coordinatorOnly);
+
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
+
+const dateOf = (millis: number) => DateTime.toDate(DateTime.makeUnsafe(millis));
+
+const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)) as IsoDateTime;
+
+interface Exchange {
+  readonly at: string;
+  readonly person: string;
+  readonly coordinator: string;
+}
+
+export function renderHandoverMessage(parts: {
+  readonly note: string;
+  readonly compass: {
+    readonly path: string;
+    readonly text: string;
+    readonly truncated: boolean;
+  } | null;
+  readonly exchanges: ReadonlyArray<Exchange>;
+  readonly now: Date;
+}): string {
+  const sections: Array<string> = [
+    "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n" +
+      "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.",
+  ];
+  if (parts.note.trim() !== "") sections.push(`## Your handover note\n${parts.note}`);
+  if (parts.compass !== null && parts.compass.text.trim() !== "") {
+    const readAt = `${parts.now.toISOString().slice(11, 16)}Z`;
+    const cut = parts.compass.truncated ? "\n[Cut at 12 KB; read the file for the rest.]" : "";
+    sections.push(
+      `## Compass (${parts.compass.path}, read ${readAt})\n${parts.compass.text}${cut}`,
+    );
+  }
+  const blocks = parts.exchanges.map(
+    (exchange) =>
+      `[${exchange.at}] Biruk:\n${exchange.person}` +
+      (exchange.coordinator === "" ? "" : `\n\nYou:\n${exchange.coordinator}`),
+  );
+  let first = 0;
+  while (
+    first < blocks.length &&
+    byteLength(blocks.slice(first).join("\n\n")) > EXCHANGES_MAX_BYTES
+  ) {
+    first++;
+  }
+  const kept = blocks.slice(first);
+  if (kept.length > 0) {
+    sections.push(`## Last exchanges with Biruk (verbatim)\n${kept.join("\n\n")}`);
+  }
+  return sections.join("\n\n");
+}
+
+const groupExchanges = (items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>) => {
+  const exchanges: Array<{ at: string; person: string; replies: Array<string> }> = [];
+  let current: (typeof exchanges)[number] | null = null;
+  for (const item of items.toSorted((left, right) => left.position - right.position)) {
+    if (item.type === "user_message") {
+      current =
+        item.createdBy === "user"
+          ? { at: item.updatedAt, person: item.text ?? "", replies: [] }
+          : null;
+      if (current !== null) exchanges.push(current);
+    } else if (item.type === "assistant_message" && current !== null) {
+      current.replies.push(item.text ?? "");
+    }
+  }
+  return exchanges.map((exchange): Exchange => ({
+    at: exchange.at,
+    person: exchange.person,
+    coordinator: exchange.replies.filter((reply) => reply !== "").join("\n\n"),
+  }));
+};
+
+interface Armed {
+  readonly token: string;
+  readonly threadId: ThreadId;
+  readonly scope: McpInvocationContext.McpInvocationScope;
+  readonly service: CoordinatorService.CoordinatorService["Service"];
+  readonly note: string;
+  readonly compass: {
+    readonly path: string;
+    readonly text: string;
+    readonly truncated: boolean;
+    readonly readAt: Date;
+  } | null;
+  readonly when: ArmInput["when"];
+  readonly sendAt: number;
+}
+
+export class CoordinatorHandover extends Context.Service<
+  CoordinatorHandover,
+  {
+    readonly arm: (
+      input: ArmInput,
+    ) => Effect.Effect<
+      CoordinatorHandoverResult,
+      CoordinatorError,
+      McpInvocationContext.McpInvocationContext
+    >;
+    readonly cancel: () => Effect.Effect<
+      CoordinatorHandoverResult,
+      CoordinatorError,
+      McpInvocationContext.McpInvocationContext
+    >;
+    readonly armed: Effect.Effect<{
+      readonly sendAt: IsoDateTime;
+      readonly note: string;
+    } | null>;
+  }
+>()("t3/mcp/toolkits/coordinator/handover/CoordinatorHandover") {}
+
+const unreadable = (detail: string) =>
+  new CoordinatorError({ reason: "source_unreadable", detail });
+
+export const layer = Layer.effect(
+  CoordinatorHandover,
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorMcpService;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const armed = yield* Ref.make<Armed | null>(null);
+    const sequence = yield* Ref.make(0);
+    const timer = yield* FiberHandle.make<void, never>();
+    const lock = yield* Semaphore.make(1);
+
+    const readCompass = Effect.fn("CoordinatorHandover.readCompass")(function* (
+      file: string,
+      readAt: Date,
+    ) {
+      if (!path.isAbsolute(file)) {
+        return yield* unreadable(`The compass path ${file} is not absolute.`);
+      }
+      const cannotRead = () => unreadable(`The compass file ${file} cannot be read.`);
+      const info = yield* fs.stat(file).pipe(Effect.mapError(cannotRead));
+      if (info.type !== "File") return yield* unreadable(`The compass path ${file} is not a file.`);
+      const bytes = yield* fs.readFile(file).pipe(Effect.mapError(cannotRead));
+      const truncated = bytes.length > COMPASS_MAX_BYTES;
+      let end = Math.min(bytes.length, COMPASS_MAX_BYTES);
+      // Back up to a character boundary so the cut never ends in half a character.
+      while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
+      return {
+        path: file,
+        text: new TextDecoder().decode(bytes.subarray(0, end)),
+        truncated,
+        readAt,
+      };
+    });
+
+    /** When the cache lapses by the coordinator's own reading, or null while it is unknown. */
+    const windowSendAt = Effect.fn("CoordinatorHandover.windowSendAt")(
+      function* (service: CoordinatorService.CoordinatorService["Service"], threadId: ThreadId) {
+        const snapshot = yield* service.snapshot({ kind: "thread", threadId });
+        const now = dateOf(yield* Clock.currentTimeMillis);
+        const reading = readFact(snapshot.cacheWindow, snapshot.sources, now);
+        if (reading.kind === "unknown") return null;
+        const { lapsesAt, lastModelCallAt } = reading.value;
+        const at =
+          lapsesAt !== null
+            ? Date.parse(lapsesAt)
+            : lastModelCallAt !== null
+              ? Date.parse(lastModelCallAt) + LONGEST_WINDOW_MS
+              : Number.NaN;
+        return Number.isFinite(at) ? at : null;
+      },
+      Effect.orElseSucceed(() => null),
+    );
+
+    const readExchanges = Effect.fn("CoordinatorHandover.readExchanges")(function* (state: Armed) {
+      const items = new Map<number, OrchestratorMcpThreadTimelineItem>();
+      let before: number | undefined;
+      for (let page = 0; page < THREAD_MAX_PAGES; page++) {
+        const read = yield* orchestrator.readThread(state.scope, {
+          threadId: state.threadId,
+          view: "messages",
+          limit: THREAD_PAGE_LIMIT,
+          maxCharsPerItem: ITEM_MAX_CHARS,
+          ...(before === undefined ? {} : { beforePosition: before }),
+        });
+        for (const item of read.items) {
+          if (item.sourceThreadId === state.threadId) items.set(item.position, item);
+        }
+        const earlier = read.earlierPosition ?? null;
+        if (groupExchanges([...items.values()]).length >= EXCHANGE_COUNT || earlier === null) break;
+        before = earlier;
+      }
+      return groupExchanges([...items.values()]).slice(-EXCHANGE_COUNT);
+    });
+
+    const send = Effect.fn("CoordinatorHandover.send")(function* (state: Armed) {
+      const exchanges = yield* readExchanges(state);
+      const message = renderHandoverMessage({
+        note: state.note,
+        compass: state.compass,
+        exchanges,
+        now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
+      });
+      const sent = yield* orchestrator.sendToThread(state.scope, {
+        threadId: state.threadId,
+        message,
+        mode: "queue",
+        freshContext: true,
+        clientRequestId: `coordinator-handover-${state.token}`,
+      });
+      return sent.messageId;
+    });
+
+    const disarm = (token: string) =>
+      Ref.update(armed, (current) => (current?.token === token ? null : current));
+
+    const setSendAt = (token: string, sendAt: number) =>
+      Ref.update(armed, (current) => (current?.token === token ? { ...current, sendAt } : current));
+
+    const retryOnce = Effect.fn("CoordinatorHandover.retryOnce")(function* (state: Armed) {
+      yield* setSendAt(state.token, (yield* Clock.currentTimeMillis) + RETRY_AFTER_MS);
+      yield* Effect.sleep(Duration.millis(RETRY_AFTER_MS));
+      yield* send(state).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("The coordinator handover could not be sent; giving up.", { error }),
+        ),
+        Effect.ignore,
+      );
+      yield* disarm(state.token);
+    });
+
+    const afterFailedSend = (state: Armed) => (error: unknown) =>
+      Effect.logWarning("The coordinator handover could not be sent; retrying once.", {
+        error,
+      }).pipe(Effect.andThen(retryOnce(state)));
+
+    const fireAtLapse = Effect.fn("CoordinatorHandover.fireAtLapse")(function* (state: Armed) {
+      let sendAt = state.sendAt;
+      while (true) {
+        const waitMs = sendAt - (yield* Clock.currentTimeMillis);
+        if (waitMs > 0) yield* Effect.sleep(Duration.millis(waitMs));
+        const lapse = yield* windowSendAt(state.service, state.threadId);
+        // A model call since arming moved the lapse later; sending now would start the fresh
+        // session while the old cache is still warm.
+        if (lapse === null || lapse <= (yield* Clock.currentTimeMillis)) break;
+        sendAt = lapse;
+        yield* setSendAt(state.token, sendAt);
+      }
+      const sent = yield* send(state).pipe(Effect.result);
+      if (sent._tag === "Success") {
+        yield* disarm(state.token);
+        return;
+      }
+      yield* afterFailedSend(state)(sent.failure);
+    });
+
+    const arm = Effect.fn("CoordinatorHandover.arm")(function* (input: ArmInput) {
+      const caller = yield* requireRole("coordinator");
+      const service = yield* coordinatorService;
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      return yield* lock.withPermit(
+        Effect.gen(function* () {
+          const nowMs = yield* Clock.currentTimeMillis;
+          const compass =
+            input.compassPath === undefined
+              ? null
+              : yield* readCompass(input.compassPath, dateOf(nowMs));
+          const sendAt =
+            input.when === "now"
+              ? nowMs
+              : ((yield* windowSendAt(service, caller.threadId)) ?? nowMs + LONGEST_WINDOW_MS);
+          const state: Armed = {
+            token: `${nowMs}-${yield* Ref.updateAndGet(sequence, (count) => count + 1)}`,
+            threadId: caller.threadId,
+            scope,
+            service,
+            note: input.note,
+            compass,
+            when: input.when,
+            sendAt,
+          };
+          yield* FiberHandle.clear(timer);
+          if (input.when === "now") {
+            yield* Ref.set(armed, null);
+            const sent = yield* send(state).pipe(Effect.result);
+            if (sent._tag === "Success") {
+              return { armed: false, sendAt: iso(nowMs), sentMessageId: sent.success };
+            }
+            yield* Ref.set(armed, state);
+            yield* Effect.logWarning("The coordinator handover could not be sent; retrying once.", {
+              error: sent.failure,
+            });
+            yield* FiberHandle.run(timer, retryOnce(state));
+            return { armed: true, sendAt: iso(nowMs + RETRY_AFTER_MS), sentMessageId: null };
+          }
+          yield* Ref.set(armed, state);
+          yield* FiberHandle.run(timer, fireAtLapse(state));
+          return { armed: true, sendAt: iso(sendAt), sentMessageId: null };
+        }),
+      );
+    });
+
+    const cancel = Effect.fn("CoordinatorHandover.cancel")(function* () {
+      yield* requireRole("coordinator");
+      yield* lock.withPermit(FiberHandle.clear(timer).pipe(Effect.andThen(Ref.set(armed, null))));
+      return { armed: false, sendAt: null, sentMessageId: null };
+    });
+
+    return CoordinatorHandover.of({
+      arm,
+      cancel,
+      armed: Ref.get(armed).pipe(
+        Effect.map((state) =>
+          state === null ? null : { sendAt: iso(state.sendAt), note: state.note },
+        ),
+      ),
+    });
+  }),
+);

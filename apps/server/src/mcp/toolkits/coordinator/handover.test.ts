@@ -1,0 +1,855 @@
+import { expect, it } from "@effect/vitest";
+import {
+  type CoordinatorError,
+  EnvironmentId,
+  MessageId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
+import { McpSchema } from "effect/ai";
+
+import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
+import {
+  CoordinatorHandover,
+  CoordinatorHandoverInput,
+  coordinatorHandoverTool,
+  layer,
+  renderHandoverMessage,
+} from "./handover.ts";
+
+const T0 = Date.parse("2026-12-14T09:00:00.000Z");
+const MINUTE = 60_000;
+const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+
+const coordinatorThread = ThreadId.make("coord-1");
+const overseenThread = ThreadId.make("driver-1");
+const strangerThread = ThreadId.make("stranger-1");
+const sentMessageId = MessageId.make("handover-message-1");
+
+const threadScope = (
+  threadId: ThreadId,
+  coordinatorRole?: "coordinator" | "overseen",
+  subagent?: true,
+): McpInvocationContext.McpInvocationScope => ({
+  environmentId: EnvironmentId.make("coordinator-environment"),
+  requestNamespace: `session-${threadId}`,
+  thread: {
+    threadId,
+    providerSessionId: `session-${threadId}`,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    ...(subagent === undefined ? {} : { subagent }),
+  },
+  client: undefined,
+  issuedAt: 0,
+  capabilities: new Set(),
+  ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
+});
+
+const coordinatorScope = threadScope(coordinatorThread, "coordinator");
+
+interface Window {
+  readonly lapsesAt: string | null;
+  readonly lastModelCallAt: string | null;
+}
+interface SendCall {
+  readonly scope: McpInvocationContext.McpInvocationScope;
+  readonly input: {
+    readonly threadId: ThreadId;
+    readonly message: string;
+    readonly mode?: string;
+    readonly freshContext?: boolean;
+  };
+}
+interface ReadCall {
+  readonly scope: McpInvocationContext.McpInvocationScope;
+  readonly input: {
+    readonly threadId: ThreadId;
+    readonly view?: string;
+    readonly beforePosition?: number;
+  };
+}
+interface Page {
+  readonly items: ReadonlyArray<ReturnType<typeof messageItem>>;
+  readonly earlierPosition: number | null;
+}
+
+const messageItem = (
+  position: number,
+  type: "user_message" | "assistant_message",
+  createdBy: "user" | "agent",
+  text: string | null,
+  sourceThreadId: ThreadId = coordinatorThread,
+) => ({
+  position,
+  visibility: "local" as const,
+  sourceThreadId,
+  itemId: `item-${position}`,
+  runId: null,
+  messageId: null,
+  createdBy,
+  creationSource: null,
+  type,
+  status: "completed" as const,
+  title: null,
+  text,
+  textTruncated: false,
+  updatedAt: iso(T0 + position * 1000),
+});
+
+/** Two items per exchange, positions counted from `start`. */
+const conversation = (
+  start: number,
+  exchanges: ReadonlyArray<{ readonly person: string; readonly replies: ReadonlyArray<string> }>,
+) => {
+  let position = start;
+  return exchanges.flatMap((exchange) => [
+    messageItem(position++, "user_message", "user", exchange.person),
+    ...exchange.replies.map((reply) =>
+      messageItem(position++, "assistant_message", "agent", reply),
+    ),
+  ]);
+};
+
+interface Files {
+  readonly files?: Readonly<Record<string, Uint8Array | string>>;
+  readonly directories?: ReadonlyArray<string>;
+}
+
+const makeHarness = (
+  options: {
+    readonly window?: Window | null;
+    readonly failSends?: number;
+    readonly pages?: (call: ReadCall["input"], index: number) => Page;
+  } & Files = {},
+) =>
+  Effect.gen(function* () {
+    const window = yield* Ref.make<Window | null>(options.window ?? null);
+    const failures = yield* Ref.make(options.failSends ?? 0);
+    const attempts = yield* Queue.unbounded<SendCall>();
+    const delivered: Array<SendCall> = [];
+    const reads: Array<ReadCall> = [];
+
+    const coordinator = {
+      isCoordinatorThread: (threadId: ThreadId) => Effect.succeed(threadId === coordinatorThread),
+      overseerOf: (threadId: ThreadId) =>
+        Effect.succeed(
+          threadId === overseenThread
+            ? { threadId: coordinatorThread, title: "Coordinator" }
+            : null,
+        ),
+      snapshot: (caller: CoordinatorService.CoordinatorCaller) =>
+        caller.kind === "thread" && caller.threadId === coordinatorThread
+          ? Ref.get(window).pipe(
+              Effect.map((current) => ({
+                sources: [],
+                cacheWindow: {
+                  value: current === null ? null : { windowSeconds: 3600, ...current },
+                  source: "session-file",
+                  observedAt: iso(T0),
+                  budgetSeconds: null,
+                },
+              })),
+            )
+          : Effect.die(`snapshot called as ${JSON.stringify(caller)}`),
+    };
+
+    const orchestrator = {
+      readThread: (scope: McpInvocationContext.McpInvocationScope, input: ReadCall["input"]) =>
+        Effect.sync(() => {
+          reads.push({ scope, input });
+          const page = options.pages?.(input, reads.length - 1) ?? {
+            items: [],
+            earlierPosition: null,
+          };
+          return { ...page, nextPosition: null, hasMore: false } as never;
+        }),
+      sendToThread: (scope: McpInvocationContext.McpInvocationScope, input: SendCall["input"]) =>
+        Effect.gen(function* () {
+          const call = { scope, input };
+          yield* Queue.offer(attempts, call);
+          const remaining = yield* Ref.get(failures);
+          if (remaining > 0) {
+            yield* Ref.set(failures, remaining - 1);
+            return yield* Effect.fail({
+              _tag: "OrchestratorMcpFailure",
+              code: "unavailable",
+            } as never);
+          }
+          delivered.push(call);
+          return { messageId: sentMessageId } as never;
+        }),
+    };
+
+    const fileSystem = FileSystem.layerNoop({
+      stat: (path) =>
+        (options.directories ?? []).includes(path)
+          ? Effect.succeed({ type: "Directory" } as never)
+          : options.files?.[path] !== undefined
+            ? Effect.succeed({ type: "File" } as never)
+            : Effect.fail(new Error("no such file") as never),
+      readFile: (path) => {
+        const content = options.files?.[path];
+        return content === undefined
+          ? Effect.fail(new Error("no such file") as never)
+          : Effect.succeed(
+              typeof content === "string" ? new TextEncoder().encode(content) : content,
+            );
+      },
+    });
+
+    const context = yield* Layer.build(
+      layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              OrchestratorMcpService,
+              orchestrator as unknown as OrchestratorMcpService["Service"],
+            ),
+            fileSystem,
+            Path.layer,
+          ),
+        ),
+      ),
+    );
+    const handover = Context.get(context, CoordinatorHandover);
+
+    const as = (scope: McpInvocationContext.McpInvocationScope) => {
+      const provide = <A, E>(
+        effect: Effect.Effect<A, E, McpInvocationContext.McpInvocationContext>,
+      ) =>
+        effect.pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(
+            CoordinatorService.CoordinatorService,
+            coordinator as unknown as CoordinatorService.CoordinatorService["Service"],
+          ),
+        );
+      return {
+        arm: (input: Parameters<typeof handover.arm>[0]) => provide(handover.arm(input)),
+        cancel: () => provide(handover.cancel()),
+      };
+    };
+
+    return { as, window, attempts, delivered, reads, armed: handover.armed };
+  });
+
+const scenario = <A, E>(
+  options: Parameters<typeof makeHarness>[0],
+  body: (harness: Effect.Success<ReturnType<typeof makeHarness>>) => Effect.Effect<A, E>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(T0);
+      return yield* body(yield* makeHarness(options));
+    }),
+  );
+
+const lapseIn = (minutes: number): Window => ({
+  lapsesAt: iso(T0 + minutes * MINUTE),
+  lastModelCallAt: null,
+});
+
+const armLater = { note: "Resume the migration.", when: "at-cache-lapse" } as const;
+
+const sentText = (call: SendCall | undefined) => call?.input.message ?? "";
+
+it.effect("sends one fresh-context queue message after the lapse and not before", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      const coordinator = h.as(coordinatorScope);
+      const result = yield* coordinator.arm(armLater);
+      expect(result).toEqual({ armed: true, sendAt: iso(T0 + 40 * MINUTE), sentMessageId: null });
+
+      yield* TestClock.adjust(40 * MINUTE - 1);
+      expect(h.delivered).toHaveLength(0);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+
+      yield* TestClock.adjust(1);
+      const call = yield* Queue.take(h.attempts);
+      expect(call.scope).toBe(coordinatorScope);
+      expect(call.input.threadId).toBe(coordinatorThread);
+      expect(call.input.mode).toBe("queue");
+      expect(call.input.freshContext).toBe(true);
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      expect(yield* h.armed).toBeNull();
+    }),
+  ),
+);
+
+it.effect("delays the send when a newer model call moves the lapse later", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      yield* TestClock.adjust(10 * MINUTE);
+      yield* Ref.set(h.window, lapseIn(100));
+
+      yield* TestClock.adjust(31 * MINUTE);
+      expect(h.delivered).toHaveLength(0);
+      expect(yield* h.armed).toEqual({ sendAt: iso(T0 + 100 * MINUTE), note: armLater.note });
+
+      yield* TestClock.adjust(59 * MINUTE - 1);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      yield* TestClock.adjust(1);
+      yield* Queue.take(h.attempts);
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("sends at the arming-time lapse when no model call moved it", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      yield* Ref.set(h.window, lapseIn(20));
+      yield* TestClock.adjust(40 * MINUTE);
+      yield* Queue.take(h.attempts);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("sends 60 minutes after the last model call when the lapse is unknown", () =>
+  scenario({ window: { lapsesAt: null, lastModelCallAt: iso(T0 - 30 * MINUTE) } }, (h) =>
+    Effect.gen(function* () {
+      const result = yield* h.as(coordinatorScope).arm(armLater);
+      expect(result.sendAt).toBe(iso(T0 + 30 * MINUTE));
+
+      yield* TestClock.adjust(30 * MINUTE - 1);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      yield* TestClock.adjust(1);
+      yield* Queue.take(h.attempts);
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("sends 60 minutes from now when the window and the last model call are unknown", () =>
+  scenario({ window: null }, (h) =>
+    Effect.gen(function* () {
+      const result = yield* h.as(coordinatorScope).arm(armLater);
+      expect(result.sendAt).toBe(iso(T0 + 60 * MINUTE));
+
+      yield* TestClock.adjust(60 * MINUTE - 1);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      yield* TestClock.adjust(1);
+      yield* Queue.take(h.attempts);
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("sends at once for when now and reports the message id", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      const result = yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
+      expect(result).toEqual({ armed: false, sendAt: iso(T0), sentMessageId });
+      expect(h.delivered).toHaveLength(1);
+      expect(h.delivered[0]?.input.freshContext).toBe(true);
+      expect(h.delivered[0]?.input.mode).toBe("queue");
+      expect(yield* h.armed).toBeNull();
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("arming twice sends once, with the second note", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      const coordinator = h.as(coordinatorScope);
+      yield* coordinator.arm({ note: "First plan.", when: "at-cache-lapse" });
+      yield* TestClock.adjust(5 * MINUTE);
+      yield* coordinator.arm({ note: "Second plan.", when: "at-cache-lapse" });
+
+      yield* TestClock.adjust(40 * MINUTE);
+      const call = yield* Queue.take(h.attempts);
+      expect(sentText(call)).toContain("Second plan.");
+      expect(sentText(call)).not.toContain("First plan.");
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("cancel sends nothing and reports nothing armed", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      const coordinator = h.as(coordinatorScope);
+      yield* coordinator.arm(armLater);
+      expect(yield* coordinator.cancel()).toEqual({
+        armed: false,
+        sendAt: null,
+        sentMessageId: null,
+      });
+      expect(yield* h.armed).toBeNull();
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(0);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+    }),
+  ),
+);
+
+const refusal = <A>(effect: Effect.Effect<A, CoordinatorError>) =>
+  Effect.flip(effect).pipe(Effect.map((error) => error.reason));
+
+it.effect(
+  "refuses a compass path that is not absolute, missing or a directory, and arms nothing",
+  () =>
+    scenario({ window: lapseIn(40), directories: ["/notes"] }, (h) =>
+      Effect.gen(function* () {
+        const coordinator = h.as(coordinatorScope);
+        for (const compassPath of ["notes/compass.md", "/notes/missing.md", "/notes"]) {
+          expect(yield* refusal(coordinator.arm({ ...armLater, compassPath }))).toBe(
+            "source_unreadable",
+          );
+        }
+        expect(yield* h.armed).toBeNull();
+
+        yield* TestClock.adjust(3 * 60 * MINUTE);
+        expect(h.delivered).toHaveLength(0);
+      }),
+    ),
+);
+
+it.effect("keeps the earlier handover when a later arm is refused", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      const coordinator = h.as(coordinatorScope);
+      yield* coordinator.arm({ note: "Keep me.", when: "at-cache-lapse" });
+      yield* coordinator.arm({ ...armLater, compassPath: "/missing.md" }).pipe(Effect.flip);
+
+      yield* TestClock.adjust(40 * MINUTE);
+      const call = yield* Queue.take(h.attempts);
+      expect(sentText(call)).toContain("Keep me.");
+    }),
+  ),
+);
+
+it.effect("refuses callers that are not the coordinator thread, for arm and cancel", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      const outsiders = [
+        threadScope(strangerThread),
+        threadScope(overseenThread, "overseen"),
+        threadScope(coordinatorThread, "coordinator", true),
+        {
+          ...threadScope(strangerThread),
+          thread: undefined,
+          client: { sessionId: "client-1", label: "Outside", access: "full-access" as const },
+        } satisfies McpInvocationContext.McpInvocationScope,
+      ];
+      for (const scope of outsiders) {
+        expect(yield* refusal(h.as(scope).arm({ ...armLater, when: "now" }))).toBe("grant_refused");
+        expect(yield* refusal(h.as(scope).cancel())).toBe("grant_refused");
+      }
+      expect(h.delivered).toHaveLength(0);
+
+      yield* TestClock.adjust(40 * MINUTE);
+      const call = yield* Queue.take(h.attempts);
+      expect(sentText(call)).toContain(armLater.note);
+    }),
+  ),
+);
+
+it.effect(
+  "sends the note, the compass and the last five exchanges, and says to read live state",
+  () =>
+    scenario(
+      {
+        window: lapseIn(40),
+        files: { "/work/compass.md": "North star: ship the toolkit." },
+        pages: () => ({
+          items: [
+            ...conversation(0, [
+              { person: "U1 oldest", replies: ["A1 oldest"] },
+              { person: "U2 second", replies: ["A2 second"] },
+              { person: "U3 third", replies: ["A3 first part", "A3 second part"] },
+              { person: "U4 fourth", replies: ["A4 fourth"] },
+            ]),
+            messageItem(9, "user_message", "agent", "WAKE digest text"),
+            messageItem(10, "assistant_message", "agent", "A-wake reply"),
+            messageItem(11, "user_message", "user", "U5 fifth"),
+            messageItem(12, "assistant_message", "agent", "A5 fifth"),
+            messageItem(13, "user_message", "user", "U6 sixth"),
+            messageItem(14, "assistant_message", "agent", "A6 sixth"),
+            messageItem(15, "user_message", "user", "U7 inherited", ThreadId.make("parent-1")),
+            messageItem(16, "user_message", "user", "U8 latest"),
+            messageItem(17, "assistant_message", "agent", "A8 latest"),
+          ],
+          earlierPosition: null,
+        }),
+      },
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.as(coordinatorScope).arm({
+            note: "Finish part 7, then merge.",
+            compassPath: "/work/compass.md",
+            when: "at-cache-lapse",
+          });
+          yield* TestClock.adjust(40 * MINUTE);
+          const message = sentText(yield* Queue.take(h.attempts));
+
+          expect(
+            message.startsWith(
+              "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n",
+            ),
+          ).toBe(true);
+          const secondLine = message.split("\n")[1] ?? "";
+          expect(secondLine).toContain("coordinator_overview");
+          expect(secondLine).toContain("coordinator_handover_context");
+          expect(message).toContain("Finish part 7, then merge.");
+          expect(message).toContain("North star: ship the toolkit.");
+          expect(message).toContain("(/work/compass.md, read 09:00Z)");
+
+          for (const kept of [
+            "U3 third",
+            "A3 first part\n\nA3 second part",
+            "U4 fourth",
+            "A4 fourth",
+            "U5 fifth",
+            "A5 fifth",
+            "U6 sixth",
+            "A6 sixth",
+            "U8 latest",
+            "A8 latest",
+          ]) {
+            expect(message).toContain(kept);
+          }
+          for (const left of [
+            "U1 oldest",
+            "A1 oldest",
+            "U2 second",
+            "A2 second",
+            "WAKE digest text",
+            "A-wake reply",
+            "U7 inherited",
+          ]) {
+            expect(message).not.toContain(left);
+          }
+          expect(message.indexOf("U3 third")).toBeLessThan(message.indexOf("U8 latest"));
+
+          const read = h.reads[0];
+          expect(read?.scope).toBe(coordinatorScope);
+          expect(read?.input.threadId).toBe(coordinatorThread);
+          expect(read?.input.view).toBe("messages");
+        }),
+    ),
+);
+
+it.effect("pages back for earlier exchanges only while fewer than five are found", () =>
+  scenario(
+    {
+      window: lapseIn(40),
+      pages: (input) =>
+        input.beforePosition === undefined
+          ? {
+              items: conversation(10, [
+                { person: "U4", replies: ["A4"] },
+                { person: "U5", replies: ["A5"] },
+              ]),
+              earlierPosition: 10,
+            }
+          : {
+              items: conversation(0, [
+                { person: "U1", replies: ["A1"] },
+                { person: "U2", replies: ["A2"] },
+                { person: "U3", replies: ["A3"] },
+              ]),
+              earlierPosition: null,
+            },
+    },
+    (h) =>
+      Effect.gen(function* () {
+        yield* h.as(coordinatorScope).arm(armLater);
+        yield* TestClock.adjust(40 * MINUTE);
+        const message = sentText(yield* Queue.take(h.attempts));
+
+        expect(h.reads.map((read) => read.input.beforePosition)).toEqual([undefined, 10]);
+        for (const kept of ["U1", "U2", "U3", "U4", "U5", "A1", "A5"]) {
+          expect(message).toContain(kept);
+        }
+      }),
+  ),
+);
+
+it.effect("stops reading once the first page holds five exchanges", () =>
+  scenario(
+    {
+      window: lapseIn(40),
+      pages: () => ({
+        items: conversation(
+          20,
+          [1, 2, 3, 4, 5].map((n) => ({ person: `U${n}`, replies: [`A${n}`] })),
+        ),
+        earlierPosition: 20,
+      }),
+    },
+    (h) =>
+      Effect.gen(function* () {
+        yield* h.as(coordinatorScope).arm(armLater);
+        yield* TestClock.adjust(40 * MINUTE);
+        yield* Queue.take(h.attempts);
+        expect(h.reads).toHaveLength(1);
+      }),
+  ),
+);
+
+it.effect("caps the compass at 12 KB on a character boundary and marks the cut", () =>
+  scenario(
+    {
+      window: lapseIn(40),
+      files: {
+        // Lead bytes sit at odd offsets, so the 12288-byte cut falls inside a character.
+        "/work/long.md": `a${"é".repeat(7000)}`,
+        "/work/exact.md": "x".repeat(12288),
+        "/work/over.md": "x".repeat(12289),
+      },
+    },
+    (h) =>
+      Effect.gen(function* () {
+        const coordinator = h.as(coordinatorScope);
+        const send = (compassPath: string) =>
+          coordinator
+            .arm({ note: "n", compassPath, when: "now" })
+            .pipe(Effect.andThen(Effect.sync(() => sentText(h.delivered.at(-1)))));
+
+        const long = yield* send("/work/long.md");
+        expect(long).toContain(`a${"é".repeat(6143)}\n`);
+        expect(long).not.toContain("é".repeat(6144));
+        expect(long).not.toContain("�");
+        expect(long).toContain("Cut at 12 KB");
+
+        const exact = yield* send("/work/exact.md");
+        expect(exact).toContain("x".repeat(12288));
+        expect(exact).not.toContain("Cut at 12 KB");
+
+        const over = yield* send("/work/over.md");
+        expect(over).toContain("x".repeat(12288));
+        expect(over).not.toContain("x".repeat(12289));
+        expect(over).toContain("Cut at 12 KB");
+      }),
+  ),
+);
+
+it.effect("keeps the handover armed after a failed send and retries once after 60 seconds", () =>
+  scenario({ window: lapseIn(40), failSends: 1 }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      yield* TestClock.adjust(40 * MINUTE);
+      yield* Queue.take(h.attempts);
+      expect(h.delivered).toHaveLength(0);
+      expect(yield* h.armed).toEqual({
+        sendAt: iso(T0 + 41 * MINUTE),
+        note: armLater.note,
+      });
+
+      yield* TestClock.adjust(60_000 - 1);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      yield* TestClock.adjust(1);
+      yield* Queue.take(h.attempts);
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      expect(yield* h.armed).toBeNull();
+    }),
+  ),
+);
+
+it.effect("gives up after the retry fails too and disarms", () =>
+  scenario({ window: lapseIn(40), failSends: 2 }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      yield* TestClock.adjust(40 * MINUTE);
+      yield* Queue.take(h.attempts);
+      yield* TestClock.adjust(60_000);
+      yield* Queue.take(h.attempts);
+
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+      expect(h.delivered).toHaveLength(0);
+      expect(yield* h.armed).toBeNull();
+    }),
+  ),
+);
+
+it.effect("a failed immediate send stays armed and retries after 60 seconds", () =>
+  scenario({ window: lapseIn(40), failSends: 1 }, (h) =>
+    Effect.gen(function* () {
+      const result = yield* h.as(coordinatorScope).arm({ note: "Now.", when: "now" });
+      expect(result).toEqual({ armed: true, sendAt: iso(T0 + MINUTE), sentMessageId: null });
+      expect(yield* h.armed).not.toBeNull();
+
+      yield* TestClock.adjust(60_000 - 1);
+      expect(h.delivered).toHaveLength(0);
+      yield* TestClock.adjust(1);
+      yield* Queue.take(h.attempts);
+      yield* Queue.take(h.attempts);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+const exchange = (person: string, coordinator: string, at = "2026-12-14T08:00:00.000Z") => ({
+  at,
+  person,
+  coordinator,
+});
+
+const NOW = DateTime.toDate(DateTime.makeUnsafe("2026-12-14T09:05:00.000Z"));
+
+it("renders the opening lines, then the note, compass and exchanges verbatim in that order", () => {
+  const message = renderHandoverMessage({
+    note: "  Keep   spacing.\nSecond line.",
+    compass: { path: "/work/compass.md", text: "Goal: ship.\n\nNext: merge.", truncated: false },
+    exchanges: [
+      exchange("Please  merge\nnow", "Merged.\n\n  Done."),
+      exchange("Thanks", "Welcome."),
+    ],
+    now: NOW,
+  });
+  const lines = message.split("\n");
+  expect(lines[0]).toBe(
+    "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.",
+  );
+  expect(lines[1]).toContain("coordinator_overview");
+  expect(lines[1]).toContain("coordinator_handover_context");
+  expect(lines[1]).toContain("before anything else");
+  expect(message).toContain("Your handover note");
+  expect(message).toContain("  Keep   spacing.\nSecond line.");
+  expect(message).toContain("Compass (/work/compass.md, read 09:05Z)");
+  expect(message).toContain("Goal: ship.\n\nNext: merge.");
+  expect(message).not.toContain("Cut at 12 KB");
+  expect(message).toContain("Last exchanges with Biruk (verbatim)");
+  expect(message).toContain("Please  merge\nnow");
+  expect(message).toContain("Merged.\n\n  Done.");
+
+  const order = [
+    "Your handover note",
+    "Compass (",
+    "Last exchanges with Biruk",
+    "Please  merge",
+    "Thanks",
+  ].map((marker) => message.indexOf(marker));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(order.every((index) => index > 0)).toBe(true);
+});
+
+it("leaves out an empty compass, an empty note and an empty exchange list", () => {
+  const bare = renderHandoverMessage({ note: "", compass: null, exchanges: [], now: NOW });
+  expect(bare).not.toContain("Your handover note");
+  expect(bare).not.toContain("Compass (");
+  expect(bare).not.toContain("Last exchanges");
+
+  const blankCompass = renderHandoverMessage({
+    note: "Plan.",
+    compass: { path: "/work/compass.md", text: " \n ", truncated: false },
+    exchanges: [],
+    now: NOW,
+  });
+  expect(blankCompass).not.toContain("Compass (");
+  expect(blankCompass).toContain("Your handover note");
+});
+
+it("marks a truncated compass", () => {
+  const message = renderHandoverMessage({
+    note: "Plan.",
+    compass: { path: "/work/compass.md", text: "Partial.", truncated: true },
+    exchanges: [],
+    now: NOW,
+  });
+  expect(message).toContain("Partial.\n[Cut at 12 KB");
+});
+
+it("drops the oldest whole exchange to keep the exchanges within 16 KB", () => {
+  const big = (label: string) => `${label}${"z".repeat(7000)}`;
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [
+      exchange(big("OLDEST-"), "reply-oldest"),
+      exchange(big("MIDDLE-"), "reply-middle"),
+      exchange(big("NEWEST-"), "reply-newest"),
+    ],
+    now: NOW,
+  });
+  expect(message).not.toContain("OLDEST-");
+  expect(message).not.toContain("reply-oldest");
+  expect(message).toContain(big("MIDDLE-"));
+  expect(message).toContain("reply-middle");
+  expect(message).toContain(big("NEWEST-"));
+  expect(message).toContain("reply-newest");
+});
+
+it("counts the 16 KB in bytes, not characters", () => {
+  const wide = (label: string) => `${label}${"é".repeat(4500)}`;
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange(wide("OLD-"), ""), exchange(wide("NEW-"), "")],
+    now: NOW,
+  });
+  expect(message).not.toContain("OLD-");
+  expect(message).toContain(wide("NEW-"));
+});
+
+it("keeps an exchange block of exactly 16 KB and drops one a byte over", () => {
+  const prefix = "[2026-12-14T08:00:00.000Z] Biruk:\n";
+  const exactly = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange("x".repeat(16384 - prefix.length), "")],
+    now: NOW,
+  });
+  expect(exactly).toContain("x".repeat(16384 - prefix.length));
+
+  const over = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange("x".repeat(16385 - prefix.length), "")],
+    now: NOW,
+  });
+  expect(over).not.toContain("xxxx");
+  expect(over).not.toContain("Last exchanges");
+});
+
+it("declares coordinator_handover for the coordinator only, with parameters that let the handler refuse", () => {
+  expect(coordinatorHandoverTool.name).toBe("coordinator_handover");
+  expect(Context.getOrUndefined(coordinatorHandoverTool.annotations, McpSchema.EnabledWhen)).toBe(
+    McpInvocationContext.coordinatorOnly,
+  );
+  const decode = Schema.decodeUnknownSync(CoordinatorHandoverInput);
+  expect(decode({ cancel: true })).toEqual({ cancel: true });
+  expect(decode({ note: "n".repeat(6000), when: "now" })).toMatchObject({ note: "n".repeat(6000) });
+  expect(decode({ note: "n", when: "now", compassPath: "relative.md" })).toEqual({
+    note: "n",
+    when: "now",
+    compassPath: "relative.md",
+  });
+  expect(() => decode({ note: "n".repeat(6001), when: "now" })).toThrow();
+  expect(() => decode({ note: "n", when: "later" })).toThrow();
+  expect(() => decode({ cancel: false })).toThrow();
+});
