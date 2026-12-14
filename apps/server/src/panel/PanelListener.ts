@@ -101,7 +101,7 @@ const layerRoutes = Layer.unwrap(
 export const layerServe = HttpRouter.serve(layerRoutes, {
   disableListenLog: true,
   disableLogger: true,
-  routerConfig: FindMyWay.strictConfig,
+  routerConfig: { ...ServerHttp.HTTP_ROUTER_CONFIG, ...FindMyWay.strictConfig },
 }).pipe(ServerHttp.withRootRequestSpans);
 
 /**
