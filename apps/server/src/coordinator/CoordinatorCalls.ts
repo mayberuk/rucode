@@ -40,11 +40,11 @@ export type CallChange =
     }
   | { readonly kind: "call-changed"; readonly callId: CoordinatorCallId };
 
-export type CompleteCall =
+type CompleteCall =
   | { readonly done: "reversed" | "applied"; readonly note: string }
   | { readonly answerWhy: string };
 
-export interface CallListFilter {
+interface CallListFilter {
   readonly status?: CallStatus;
   readonly before?: IsoDateTime;
   readonly limit: number;

@@ -31,7 +31,7 @@ export type GrantCaller =
 
 type CreationTarget = Extract<GrantRequest, { action: "delete" }>["target"];
 
-export type GrantEntryInput = Omit<GrantEntry, "id" | "updatedAt" | "retiredAt" | "usedToday"> & {
+type GrantEntryInput = Omit<GrantEntry, "id" | "updatedAt" | "retiredAt" | "usedToday"> & {
   readonly id?: GrantEntryId;
 };
 
@@ -245,9 +245,11 @@ const make = Effect.gen(function* () {
     target: CreationTarget,
     now: IsoDateTime,
   ) {
-    const ledger = yield* store
-      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
-      .pipe(Effect.mapError(storeFailed));
+    const ledger = yield* store.listRecords({
+      kind: "creation",
+      status: "live",
+      limit: LEDGER_LIMIT,
+    });
     for (const record of ledger) {
       const same =
         record.body.kind === target.kind &&
@@ -255,16 +257,14 @@ const make = Effect.gen(function* () {
           ? record.body.path === target.path
           : normalizePath(record.body.path) === normalizePath(target.path));
       if (!same) continue;
-      yield* store
-        .putRecord({
-          ...record,
-          status: "deleted",
-          updatedAt: now,
-          body: { ...record.body, deletedAt: now },
-        })
-        .pipe(Effect.mapError(storeFailed));
+      yield* store.putRecord({
+        ...record,
+        status: "deleted",
+        updatedAt: now,
+        body: { ...record.body, deletedAt: now },
+      });
     }
-  });
+  }, Effect.mapError(storeFailed));
 
   const recordUse = Effect.fn("CoordinatorGrant.recordUse")(function* (
     caller: GrantCaller,

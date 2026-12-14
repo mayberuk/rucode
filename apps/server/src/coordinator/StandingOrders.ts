@@ -19,13 +19,13 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { nowIso, storeFailed, type GrantCaller } from "./CoordinatorGrant.ts";
 import { STANDING_ORDER_SEED } from "./grantSeed.ts";
 
-export interface StandingOrderInput {
+interface StandingOrderInput {
   readonly id?: StandingOrderId;
   readonly text: string;
   readonly scope: StandingOrder["scope"];
 }
 
-export interface WatchInput {
+interface WatchInput {
   readonly label: string;
   readonly condition: string;
   readonly dueAt: IsoDateTime;
@@ -198,23 +198,26 @@ const make = Effect.gen(function* () {
     return body;
   });
 
-  const closeWatch = (id: WatchId, field: "removedAt" | "firedAt", status: "removed" | "fired") =>
-    Effect.gen(function* () {
-      const existing = yield* store.getRecord("watch", id).pipe(Effect.mapError(storeFailed));
-      if (Option.isNone(existing)) {
-        return yield* new CoordinatorError({ reason: "not_found", detail: `no watch ${id}` });
-      }
-      if (existing.value.status !== "active") return;
-      const now = yield* nowIso;
-      yield* store
-        .putRecord({
-          ...existing.value,
-          status,
-          updatedAt: now,
-          body: { ...existing.value.body, [field]: now },
-        })
-        .pipe(Effect.mapError(storeFailed));
-    });
+  const closeWatch = Effect.fn("StandingOrders.closeWatch")(function* (
+    id: WatchId,
+    field: "removedAt" | "firedAt",
+    status: "removed" | "fired",
+  ) {
+    const existing = yield* store.getRecord("watch", id).pipe(Effect.mapError(storeFailed));
+    if (Option.isNone(existing)) {
+      return yield* new CoordinatorError({ reason: "not_found", detail: `no watch ${id}` });
+    }
+    if (existing.value.status !== "active") return;
+    const now = yield* nowIso;
+    yield* store
+      .putRecord({
+        ...existing.value,
+        status,
+        updatedAt: now,
+        body: { ...existing.value.body, [field]: now },
+      })
+      .pipe(Effect.mapError(storeFailed));
+  });
 
   const turnContextFor = Effect.fn("StandingOrders.turnContextFor")(function* (
     threadId: ThreadId,
