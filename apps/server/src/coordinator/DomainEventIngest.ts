@@ -81,6 +81,8 @@ export interface IngestHost {
 
 /** RestartContinuation gives up on a run after this many restart continuations in a row. */
 const MAX_CONTINUATION_CHAIN = 3;
+/** Same value as CONTINUATION_LOOP_WINDOW_MS in RestartContinuation.ts. */
+const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
 /** A continuation is created right after startup recovery; this leaves room for a slow start. */
 const CONTINUATION_WINDOW = Duration.seconds(90);
 const IDLE_AFTER = Duration.minutes(10);
@@ -212,9 +214,12 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const chainExhausted = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const { runs } = yield* projections.getThreadRecords(run.threadId, ["runs"]);
     const byId = new Map(runs.map((candidate) => [candidate.id, candidate]));
+    const loopWindowStart =
+      DateTime.toEpochMillis(run.completedAt ?? run.requestedAt) - CONTINUATION_LOOP_WINDOW_MS;
     let length = 0;
     let current: OrchestrationV2Run | undefined = run;
     while (current?.restartContinuationOfRunId !== undefined && length < MAX_CONTINUATION_CHAIN) {
+      if (DateTime.toEpochMillis(current.requestedAt) < loopWindowStart) break;
       length += 1;
       current = byId.get(current.restartContinuationOfRunId);
     }
