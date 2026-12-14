@@ -61,6 +61,14 @@ const FlagOverlay = Schema.Struct({
   status: FrictionFlag.fields.status,
 });
 
+const DeadLetter = Schema.Struct({
+  sequence: Schema.Number,
+  type: Schema.String,
+  cause: Schema.String,
+  summary: Schema.String,
+  at: IsoDateTime,
+});
+
 const RecordKindSchema = Schema.Literals([
   "call",
   "standing-order",
@@ -72,6 +80,7 @@ const RecordKindSchema = Schema.Literals([
   "rule-fire",
   "rule-state",
   "flag-overlay",
+  "dead-letter",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
@@ -87,6 +96,7 @@ const recordBodySchemas = {
   "rule-fire": RuleFire,
   "rule-state": RuleStateBody,
   "flag-overlay": FlagOverlay,
+  "dead-letter": DeadLetter,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =

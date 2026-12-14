@@ -20,6 +20,7 @@ import { readFact } from "@t3tools/shared/coordinator";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -282,6 +283,33 @@ const failingFactWrites = (fault: { failing: boolean }) =>
     })),
   );
 
+/** Fails writes of one fact key a set number of times, optionally only when the value is not null. */
+const failingFactKey = (fault: {
+  times: number;
+  key: string;
+  unlessNull?: boolean;
+  hit?: Deferred.Deferred<void>;
+}) =>
+  Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+      ...real,
+      putFact: ((fact) =>
+        fault.times > 0 &&
+        fact.factKey === fault.key &&
+        !(fault.unlessNull === true && fact.value === null)
+          ? Effect.suspend(() => {
+              fault.times -= 1;
+              return fault.hit === undefined
+                ? Effect.fail(unavailable("putFact"))
+                : Deferred.succeed(fault.hit, undefined).pipe(
+                    Effect.andThen(Effect.fail(unavailable("putFact"))),
+                  );
+            })
+          : real.putFact(fact)) as typeof real.putFact,
+    })),
+  );
+
 const failingLatestSequence = (budget: { latestSequenceReads: number }) =>
   Layer.effect(
     EventSink.EventSinkV2,
@@ -295,6 +323,36 @@ const failingLatestSequence = (budget: { latestSequenceReads: number }) =>
   );
 
 const factFault = { failing: false };
+const reportFailed = Deferred.makeUnsafe<void>();
+
+const turnEvent = (model: string, input: number, output: number) =>
+  ({
+    type: "provider-turn.updated",
+    id: EventId.make(`event:turn:${model}`),
+    threadId: worker,
+    occurredAt: at(START),
+    payload: {
+      id: ProviderTurnId.make(`turn:${model}`),
+      providerThreadId: ProviderThreadId.make("provider-thread:worker"),
+      nodeId: NodeId.make("node:worker"),
+      runAttemptId: null,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "completed",
+      startedAt: at(START),
+      completedAt: at(START),
+      model,
+      turnTokenUsage: {
+        usageScope: "main_agent",
+        usageStatus: "complete",
+        hasSubagents: false,
+        inputTokens: input,
+        outputTokens: output,
+      },
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+const spendTurn = (model: string) => turnEvent(model, 1_000, 1_000);
 
 /** The coordinator and an overseen worker exist; the ingest is not started yet. */
 const prepare = Effect.gen(function* () {
@@ -412,6 +470,42 @@ describe("run failures and restart continuations", () => {
         personMessage(worker, "2026-12-13T10:00:02.000Z"),
       );
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failure report that failed once is still recorded and emitted when retried", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+
+      yield* write(
+        runEvent("run.created", run(worker, "run:b1", 1, "completed")),
+        runEvent("run.created", run(worker, "run:b2", 2, "completed", "run:b1")),
+        runEvent("run.created", run(worker, "run:b3", 3, "running", "run:b2")),
+        runEvent("run.created", run(worker, "run:b4", 4, "running", "run:b3")),
+        runEvent("run.updated", run(worker, "run:b4", 4, "interrupted", "run:b3")),
+      );
+      yield* Deferred.await(reportFailed);
+      yield* TestClock.adjust("2 seconds");
+      yield* write(userMessage(worker, "after-failure", "2026-12-13T10:00:03.000Z"));
+
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-failed",
+        threadId: worker,
+        runId: RunId.make("run:b4"),
+        errorClass: null,
+      });
+      assert.strictEqual((yield* registry.record(worker)).health, "failed");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(
+            failingFactKey({ times: 1, key: "failure", unlessNull: true, hit: reportFailed }),
+          ),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
   );
 
   it.effect("a failure on a thread nobody oversees reports nothing", () =>
@@ -705,6 +799,118 @@ describe("an event the handlers cannot process", () => {
   );
 });
 
+describe("an event that always fails", () => {
+  const FAILURE_CYCLE = "32 seconds";
+
+  it.effect("is dead-lettered after five failures, and the next event is processed", () =>
+    Effect.gen(function* () {
+      factFault.failing = false;
+      const sink = yield* EventSink.EventSinkV2;
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      const before = yield* sink.latestSequence();
+      factFault.failing = true;
+
+      yield* write(
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      for (let cycle = 0; cycle < 4; cycle++) {
+        yield* TestClock.adjust(FAILURE_CYCLE);
+        assert.strictEqual(yield* Queue.size(changes), 0, `skipped after ${cycle + 1} failures`);
+        assert.deepStrictEqual(yield* store.listRecords({ kind: "dead-letter", limit: 10 }), []);
+      }
+      yield* TestClock.adjust(FAILURE_CYCLE);
+
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      const [letter, ...others] = yield* store.listRecords({ kind: "dead-letter", limit: 10 });
+      assert.strictEqual(others.length, 0);
+      assert.strictEqual(letter?.status, "unread");
+      assert.strictEqual(letter?.body.sequence, before + 1);
+      assert.strictEqual(letter?.body.type, "runtime-request.updated");
+      assert.include(letter?.body.cause ?? "", "putFact");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactWrites(factFault)),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("keeps the source failed after a good event, until the record is marked read", () =>
+    Effect.gen(function* () {
+      factFault.failing = false;
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      factFault.failing = true;
+      yield* write(
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      for (let cycle = 0; cycle < 5; cycle++) yield* TestClock.adjust(FAILURE_CYCLE);
+      yield* Queue.take(changes);
+      factFault.failing = false;
+
+      const skipped = yield* registry.sourceHealth;
+      assert.strictEqual(skipped.state, "failed");
+      assert.include(skipped.detail ?? "", "skipped");
+
+      yield* write(userMessage(worker, "good", "2026-12-13T10:01:00.000Z"));
+      yield* Queue.take(changes);
+      yield* TestClock.adjust("31 seconds");
+      assert.strictEqual((yield* registry.sourceHealth).state, "failed");
+
+      const [letter] = yield* store.listRecords({ kind: "dead-letter", limit: 10 });
+      yield* store.putRecord({ ...letter!, status: "read" });
+      yield* TestClock.adjust("31 seconds");
+      assert.strictEqual((yield* registry.sourceHealth).state, "live");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactWrites(factFault)),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("a failing spend recomputation never holds up the log", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const registry = yield* prepare;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+
+      yield* write(
+        spendTurn("model-a"),
+        userMessage(worker, "after-spend", "2026-12-13T10:00:01.000Z"),
+      );
+
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(yield* store.listRecords({ kind: "dead-letter", limit: 10 }), []);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactKey({ times: Number.POSITIVE_INFINITY, key: "spend" })),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+});
+
 describe("automatic oversight", () => {
   it.effect("a thread created with the coordinator as lineage parent becomes overseen", () =>
     Effect.gen(function* () {
@@ -950,33 +1156,6 @@ describe("rucode-events source health", () => {
 });
 
 describe("thread spend", () => {
-  const turnEvent = (model: string, input: number, output: number) =>
-    ({
-      type: "provider-turn.updated",
-      id: EventId.make(`event:turn:${model}`),
-      threadId: worker,
-      occurredAt: at(START),
-      payload: {
-        id: ProviderTurnId.make(`turn:${model}`),
-        providerThreadId: ProviderThreadId.make("provider-thread:worker"),
-        nodeId: NodeId.make("node:worker"),
-        runAttemptId: null,
-        nativeTurnRef: null,
-        ordinal: 1,
-        status: "completed",
-        startedAt: at(START),
-        completedAt: at(START),
-        model,
-        turnTokenUsage: {
-          usageScope: "main_agent",
-          usageStatus: "complete",
-          hasSubagents: false,
-          inputTokens: input,
-          outputTokens: output,
-        },
-      },
-    }) satisfies OrchestrationV2DomainEvent;
-
   it.effect("prices a finished provider turn of an overseen thread through the usage service", () =>
     Effect.gen(function* () {
       const { registry, changes } = yield* started;

@@ -16,6 +16,7 @@ import type {
   ThreadPullRequestLink,
   MessageId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -93,6 +94,8 @@ const HEALTH_CHECK_INTERVAL = Duration.seconds(30);
 const STREAM_RETRY_DELAY = Duration.seconds(30);
 const HANDLER_RETRIES = 2;
 const HANDLER_BACKOFF = Duration.millis(500);
+/** An event whose handling failed this many times in a row is dead-lettered and skipped. */
+const DEAD_LETTER_AFTER = 5;
 const SOURCE_BUDGET_SECONDS = 120;
 const DETAIL_MAX = 200;
 
@@ -179,6 +182,19 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     ...(detail === undefined ? {} : { detail: oneLine(detail) }),
   });
 
+  // A skipped event stays loud: live and silent readings give way to failed until its dead-letter
+  // record is marked read, so one good event afterwards does not make the source look healthy.
+  const publish = (health: SourceHealth) =>
+    health.state === "failed"
+      ? host.setHealth(health)
+      : store.listRecords({ kind: "dead-letter", status: "unread", limit: 1 }).pipe(
+          Effect.map(([letter]) => letter?.body.summary ?? null),
+          Effect.orElseSucceed(() => null),
+          Effect.flatMap((summary) =>
+            host.setHealth(summary === null ? health : healthOf("failed", summary)),
+          ),
+        );
+
   // A failed cursor read is not a missing cursor: treating it as one would re-seed at the latest
   // sequence and skip every event written since the last save.
   const settle = Effect.gen(function* () {
@@ -197,7 +213,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     processedAtLastCheck = processed;
     settled = true;
     streamError = null;
-    yield* host.setHealth(healthOf("live"));
+    yield* publish(healthOf("live"));
   });
 
   const failSettling = Effect.fnUntraced(function* (error: { readonly message: string }) {
@@ -291,9 +307,9 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     // A run cancelled before it started was never cut short.
     if (CUT_STATUSES.has(run.status) && run.startedAt !== null && !cutRuns.has(run.id)) {
       const exhausted = yield* chainExhausted(run);
-      cutRuns.add(run.id);
       if (exhausted) {
         yield* reportFailure(run.threadId, run.id);
+        cutRuns.add(run.id);
         return;
       }
       pendingFailures.set(run.id, run.threadId);
@@ -303,6 +319,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
           pendingFailures.delete(run.id) ? reportFailure(run.threadId, run.id) : Effect.void,
         ).pipe(logFailure("reporting a failed run failed", { runId: run.id })),
       );
+      cutRuns.add(run.id);
       return;
     }
     if (run.status === "completed") {
@@ -425,10 +442,15 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       case "provider-turn.updated": {
         const turn = event.payload;
         if (turn.turnTokenUsage === undefined || !TERMINAL_TURN_STATUSES.has(turn.status)) return;
-        if (host.isOverseen(event.threadId)) yield* host.recomputeSpend(event.threadId);
+        // Spend is recomputed from the turns on every later event, so a failure here must not hold up the log.
+        const recompute = (threadId: ThreadId) =>
+          host
+            .recomputeSpend(threadId)
+            .pipe(logFailure("recomputing the spend of a thread failed", { threadId }));
+        if (host.isOverseen(event.threadId)) yield* recompute(event.threadId);
         const thread = yield* projections.findThread(event.threadId);
         const parent = thread?.lineage.parentThreadId ?? null;
-        if (parent !== null && host.isOverseen(parent)) yield* host.recomputeSpend(parent);
+        if (parent !== null && host.isOverseen(parent)) yield* recompute(parent);
         return;
       }
       default:
@@ -436,8 +458,41 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
   });
 
-  // A handler that keeps failing stops the stream rather than being skipped: the follow loop
-  // restarts from `processed`, so the event is delivered again and the cursor never passes it.
+  // A failing event stops the stream and is delivered again from `processed`; only the fifth
+  // failure in a row at one sequence skips it, so a transient fault never loses an event.
+  let failing = { sequence: -1, count: 0 };
+
+  const deadLetter = Effect.fnUntraced(function* (
+    stored: OrchestrationV2StoredEvent,
+    cause: Cause.Cause<unknown>,
+  ) {
+    const now = yield* nowIso;
+    const summary = oneLine(
+      `event ${stored.sequence} (${stored.event.type}) was skipped after ${DEAD_LETTER_AFTER} failures`,
+    );
+    yield* store.putRecord({
+      kind: "dead-letter",
+      id: `dead_${stored.sequence}`,
+      status: "unread",
+      threadId: stored.event.threadId,
+      createdAt: now,
+      updatedAt: now,
+      body: {
+        sequence: stored.sequence,
+        type: stored.event.type,
+        cause: Cause.pretty(cause).slice(0, 2_000),
+        summary,
+        at: now,
+      },
+    });
+    yield* Effect.logError("coordinator event skipped after repeated failures", {
+      sequence: stored.sequence,
+      type: stored.event.type,
+      cause,
+    });
+    yield* host.setHealth(healthOf("failed", summary));
+  });
+
   const process = (stored: OrchestrationV2StoredEvent) =>
     handle(stored.event).pipe(
       Effect.retry({
@@ -445,17 +500,29 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         schedule: Schedule.exponential(HANDLER_BACKOFF),
       }),
       Effect.catchCause((cause) =>
-        Effect.logWarning("coordinator event handling failed", {
-          sequence: stored.sequence,
-          type: stored.event.type,
-          cause,
-        }).pipe(
-          Effect.andThen(
-            Effect.fail({
+        Effect.gen(function* () {
+          failing = {
+            sequence: stored.sequence,
+            count: failing.sequence === stored.sequence ? failing.count + 1 : 1,
+          };
+          if (failing.count < DEAD_LETTER_AFTER) {
+            yield* Effect.logWarning("coordinator event handling failed", {
+              sequence: stored.sequence,
+              type: stored.event.type,
+              failures: failing.count,
+              cause,
+            });
+            return yield* Effect.fail({
               message: `handling event ${stored.sequence} (${stored.event.type}) failed`,
-            }),
-          ),
-        ),
+            });
+          }
+          yield* deadLetter(stored, cause).pipe(
+            Effect.mapError((error) => ({
+              message: `could not dead-letter event ${stored.sequence}: ${error.message}`,
+            })),
+          );
+          failing = { sequence: -1, count: 0 };
+        }),
       ),
       Effect.andThen(
         Effect.suspend(() => {
@@ -476,11 +543,11 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     if (processed >= latest.value || processed > processedAtLastCheck) {
       lastProgressAt = now;
       processedAtLastCheck = processed;
-      return yield* host.setHealth(healthOf("live"));
+      return yield* publish(healthOf("live"));
     }
     processedAtLastCheck = processed;
     const stalled = now.getTime() - lastProgressAt.getTime() >= SOURCE_BUDGET_SECONDS * 1000;
-    yield* host.setHealth(
+    yield* publish(
       stalled
         ? healthOf(
             "silent",
