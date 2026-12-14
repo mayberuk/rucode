@@ -399,6 +399,21 @@ const make = Effect.gen(function* () {
         ),
       );
 
+  /** The stage of each thread's open board segment, in one read. */
+  const openStagesByThread = (now: IsoDateTime) =>
+    store.listStageSegments({ since: now }).pipe(
+      Effect.map((segments) => {
+        const open = new Map<ThreadId, StageValue["stage"] | null>();
+        for (const segment of segments) {
+          if (segment.endedAt === null && segment.kind === "stage") {
+            open.set(segment.threadId, segment.stage);
+          }
+        }
+        return open;
+      }),
+      Effect.mapError(storeFailed),
+    );
+
   /**
    * Every change of the shown stage closes the thread's open board segment and opens the next.
    * Call it under `writeLock`: the open segment is read here, so two callers cannot both see none.
@@ -787,6 +802,7 @@ const make = Effect.gen(function* () {
     const sources = [yield* Ref.get(health)];
     const allFacts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
+    const open = yield* openStagesByThread(now);
     const records: Array<CoordinatorThreadRecord> = [];
     for (const link of links.values()) {
       if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
@@ -803,7 +819,10 @@ const make = Effect.gen(function* () {
         sources,
         now: nowDate,
       });
-      yield* writeLock.withPermit(syncSegment(link.threadId, built.stage.value, now));
+      // A build's stage can be stale by the time it holds the lock, so a mismatch is re-resolved from current facts.
+      if ((open.get(link.threadId) ?? null) !== (built.stage.value?.stage ?? null)) {
+        yield* writeLock.withPermit(syncThreadSegment(link.threadId));
+      }
       records.push(built);
     }
     return records.toSorted(

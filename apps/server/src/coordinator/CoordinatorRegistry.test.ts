@@ -9,7 +9,9 @@ import {
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
@@ -49,6 +51,50 @@ const yieldingSegmentReads = Layer.effect(
         .listStageSegments(input)
         .pipe(Effect.tap(() => Effect.yieldNow))) as typeof real.listStageSegments,
   })),
+);
+
+const probe = {
+  afterFactRead: Effect.void as Effect.Effect<void>,
+  parkedWrite: null as {
+    reached: Deferred.Deferred<void>;
+    release: Deferred.Deferred<void>;
+  } | null,
+  threadSegmentReads: 0,
+  bulkSegmentReads: 0,
+};
+
+/** Lets a test run code between a build's fact read and its lock, park a fact write, and count segment reads. */
+const observedStore = Layer.effect(
+  CoordinatorStore.CoordinatorStore,
+  Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+    ...real,
+    listFacts: (() =>
+      real.listFacts().pipe(
+        Effect.tap(() => {
+          const run = probe.afterFactRead;
+          probe.afterFactRead = Effect.void;
+          return run;
+        }),
+      )) as typeof real.listFacts,
+    putFact: ((fact) => {
+      const parked = probe.parkedWrite;
+      return parked === null
+        ? real.putFact(fact)
+        : Deferred.succeed(parked.reached, undefined).pipe(
+            Effect.andThen(Deferred.await(parked.release)),
+            Effect.andThen(real.putFact(fact)),
+          );
+    }) as typeof real.putFact,
+    listStageSegments: ((input) => {
+      if (input.threadId === undefined) probe.bulkSegmentReads++;
+      else probe.threadSegmentReads++;
+      return real.listStageSegments(input);
+    }) as typeof real.listStageSegments,
+  })),
+);
+const observedLayer = registryLayer.pipe(
+  Layer.provideMerge(observedStore),
+  Layer.provideMerge(infra),
 );
 
 const threadCreated = (id: ThreadId, worktreePath: string | null) => {
@@ -191,6 +237,86 @@ describe("CoordinatorRegistry stage precedence", () => {
       ),
     ),
   );
+
+  describe("board segments under a stale build", () => {
+    const resetProbe = () => {
+      probe.afterFactRead = Effect.void;
+      probe.parkedWrite = null;
+      probe.threadSegmentReads = 0;
+      probe.bulkSegmentReads = 0;
+    };
+
+    it.effect("a stage set during a build is not reopened as the old stage", () =>
+      Effect.gen(function* () {
+        resetProbe();
+        const registry = yield* setup;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const before = yield* stageOf(registry);
+        assert.notStrictEqual(before?.stage, "building");
+
+        probe.afterFactRead = TestClock.adjust("1 minute").pipe(
+          Effect.andThen(registry.setStage(worker, { stage: "building" })),
+          Effect.orDie,
+          Effect.asVoid,
+        );
+        yield* registry.record(worker);
+
+        const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+        const open = segments.filter((segment) => segment.endedAt === null);
+        assert.deepStrictEqual(
+          open.map((segment) => segment.stage),
+          ["building"],
+        );
+        for (const segment of segments) {
+          assert.isTrue(
+            segment.endedAt === null ||
+              Date.parse(segment.endedAt) >= Date.parse(segment.startedAt),
+            `segment ${segment.stage} ends before it starts`,
+          );
+        }
+      }).pipe(Effect.provide(observedLayer)),
+    );
+
+    it.effect("a read that finds the stage unchanged queries the segments once", () =>
+      Effect.gen(function* () {
+        resetProbe();
+        const registry = yield* setup;
+        yield* registry.records;
+        probe.threadSegmentReads = 0;
+        probe.bulkSegmentReads = 0;
+
+        yield* registry.records;
+
+        assert.strictEqual(probe.bulkSegmentReads, 1);
+        assert.strictEqual(probe.threadSegmentReads, 0);
+      }).pipe(Effect.provide(observedLayer)),
+    );
+
+    it.effect(
+      "a read that finds the stage unchanged does not wait for a writer",
+      () =>
+        Effect.gen(function* () {
+          resetProbe();
+          const registry = yield* setup;
+          yield* registry.records;
+          const parked = {
+            reached: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
+          probe.parkedWrite = parked;
+          const writer = yield* Effect.forkChild(registry.setStage(worker, { stage: "building" }));
+          yield* Deferred.await(parked.reached);
+          probe.parkedWrite = null;
+
+          const during = yield* registry.records;
+
+          yield* Deferred.succeed(parked.release, undefined);
+          yield* Fiber.join(writer);
+          assert.strictEqual(during.length, 1);
+        }).pipe(Effect.provide(observedLayer)),
+      3_000,
+    );
+  });
 
   it.effect("refuses a coordinator stage while a status-tool stage is fresh, for 45 minutes", () =>
     Effect.gen(function* () {
