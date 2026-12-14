@@ -14,6 +14,7 @@ import {
   mcpClientScopes,
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { COORDINATOR_RPC_SCOPES } from "./coordinator/rpc.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -175,6 +176,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Both end a Claude process for the chat, one in a terminal and one rucode's own.
   [WS_METHODS.cliSessionsTakeOver]: AuthOrchestrationOperateScope,
   [WS_METHODS.cliSessionsContinueInTerminal]: AuthOrchestrationOperateScope,
+  ...COORDINATOR_RPC_SCOPES,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
