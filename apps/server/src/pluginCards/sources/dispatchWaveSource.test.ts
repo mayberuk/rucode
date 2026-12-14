@@ -637,8 +637,19 @@ const setup = Effect.fnUntraced(function* () {
   const events = yield* Queue.unbounded<FileSystem.WatchEvent>();
   const processed = yield* Queue.unbounded<void>();
   const watched: Array<string> = [];
+  const procFiles = new Map<string, string>();
+  const procReads: Array<string> = [];
   const fs = {
     ...realFs,
+    // No /proc/stat means an unknown process, so the run is retried as it always was.
+    readFileString: (target: string, encoding?: string) => {
+      if (!target.startsWith("/proc/")) return realFs.readFileString(target, encoding);
+      procReads.push(target);
+      const text = procFiles.get(target);
+      return text === undefined
+        ? realFs.readFileString(`/missing-proc${target}`, encoding)
+        : Effect.succeed(text);
+    },
     watch: (target: string, options?: FileSystem.WatchOptions) => {
       watched.push(target);
       options?.onReady?.();
@@ -707,6 +718,8 @@ const setup = Effect.fnUntraced(function* () {
     pidThreads,
     dirThreads,
     lookups,
+    procFiles,
+    procReads,
     appendFeed: (text: string) => realFs.writeFileString(feedFile, text, { flag: "a" }),
     reply: (next: Partial<Replies>) => {
       replies = { ...replies, ...next };
@@ -1662,6 +1675,83 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
         expect(yield* cardsFor(THREAD)).toHaveLength(1);
         expect(pidReads(lookups)).toEqual([`pid ${RUN_PID}`]);
       }),
+    );
+  });
+
+  describe("a run's process", () => {
+    const OPENED_SECONDS = Date.parse("2026-11-21T10:00:00Z") / 1000;
+    const BOOT_SECONDS = OPENED_SECONDS - 100_000;
+    const stat = (pid: number, startedSeconds: number) =>
+      `${pid} (dp wave) S ${Array.from({ length: 18 }, () => "0").join(" ")} ${
+        (startedSeconds - BOOT_SECONDS) * 100
+      } 0 0\n`;
+    const pidReads = (lookups: ReadonlyArray<string>) =>
+      lookups.filter((lookup) => lookup.startsWith("pid "));
+
+    it.effect("is looked up once when it is gone, whatever the time since", () =>
+      Effect.gen(function* () {
+        const {
+          cardsFor,
+          reply,
+          root,
+          dirThreads,
+          procFiles,
+          procReads,
+          appendFeed,
+          lookups,
+          calls,
+        } = yield* setup();
+        procFiles.set("/proc/stat", `cpu 1 2 3\nbtime ${BOOT_SECONDS}\n`);
+        dirThreads.set(root, [THREAD, OTHER_THREAD]);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root })]) });
+
+        for (const wait of ["1 second", "31 seconds", "10 minutes", "1 hour"] as const) {
+          expect(yield* cardsFor(THREAD)).toEqual([]);
+          yield* TestClock.adjust(wait);
+        }
+        expect(procReads.filter((read) => read === `/proc/${RUN_PID}/stat`)).toHaveLength(1);
+        expect(pidReads(lookups)).toEqual([]);
+        expect(calls).toEqual([]);
+      }),
+    );
+
+    it.effect("is not attributed when its pid now belongs to a process started after the run", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, pidThreads, dirThreads, procFiles, appendFeed, lookups } =
+          yield* setup();
+        procFiles.set("/proc/stat", `btime ${BOOT_SECONDS}\n`);
+        procFiles.set(`/proc/${RUN_PID}/stat`, stat(RUN_PID, OPENED_SECONDS + 3_600));
+        pidThreads.set(RUN_PID, OTHER_THREAD);
+        dirThreads.set(root, [THREAD, OTHER_THREAD]);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([part({ dir: root })]) });
+        expect(yield* cardsFor(OTHER_THREAD)).toEqual([]);
+        yield* TestClock.adjust("31 seconds");
+        expect(yield* cardsFor(OTHER_THREAD)).toEqual([]);
+        expect(pidReads(lookups)).toEqual([]);
+      }),
+    );
+
+    it.effect(
+      "is attributed, and a miss retried, while it is the process that opened the run",
+      () =>
+        Effect.gen(function* () {
+          const { cardsFor, reply, root, pidThreads, dirThreads, procFiles, appendFeed, lookups } =
+            yield* setup();
+          procFiles.set("/proc/stat", `btime ${BOOT_SECONDS}\n`);
+          procFiles.set(`/proc/${RUN_PID}/stat`, stat(RUN_PID, OPENED_SECONDS - 2));
+          dirThreads.set(root, [THREAD, OTHER_THREAD]);
+          yield* appendFeed(openedRow(root));
+          reply({ live: liveJson([part({ dir: root })]) });
+          expect(yield* cardsFor(THREAD)).toEqual([]);
+          expect(pidReads(lookups)).toHaveLength(1);
+
+          pidThreads.set(RUN_PID, THREAD);
+          yield* TestClock.adjust("31 seconds");
+          expect((yield* cardsFor(THREAD)).map((card) => card.threadId)).toEqual([THREAD]);
+          expect(pidReads(lookups)).toHaveLength(2);
+        }),
     );
   });
 });

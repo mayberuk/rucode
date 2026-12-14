@@ -16,6 +16,7 @@ import type {
   PluginCardSourceFactory,
   RecognizableCommand,
 } from "../core/PluginCardSource.ts";
+import { procStatStartTime } from "../../cliSessions/registryEntry.ts";
 import { PluginThreadIndex } from "../core/PluginThreadIndex.ts";
 import { type RunFeedCursor, readRunFeed, runFeedPath } from "../dispatch/runFeed.ts";
 import { type RunOpenedRow, mapRunToThread } from "../dispatch/threadMapping.ts";
@@ -48,6 +49,10 @@ const SNAPSHOT_TTL = Duration.millis(750);
 const MAX_CACHED_DIRS = 128;
 /** `threadForPid` reports a failed database read as no thread, so a miss on a live run is retried. */
 const UNMAPPED_RETRY_MS = 30_000;
+/** The kernel's USER_HZ, which `/proc/<pid>/stat` start times are counted in. */
+const CLOCK_TICKS_PER_SECOND = 100;
+/** The row's time has whole-second resolution and is written after the process starts. */
+const PID_REUSE_SLACK_MS = 5_000;
 const MAX_GATE_LOG_BYTES = 256 * 1024;
 const WAVE_VERBS = new Set(["run", "gate", "wait", "settle", "status"]);
 const LAUNCH_LINE = /^dp: wave (\d+) (run|gate) launched \(pid \d+\)/gm;
@@ -387,6 +392,23 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return entry !== null && (entry.runId !== row.run || !entry.alive);
   });
 
+  /** Unknown off Linux; a process that started after the run opened is a reused pid. */
+  const processOfRun = Effect.fnUntraced(function* (row: RunOpenedRow) {
+    const fs = yield* FileSystem.FileSystem;
+    const system = yield* fs.readFileString("/proc/stat").pipe(Effect.option);
+    if (Option.isNone(system)) return "unknown";
+    const stat = yield* fs.readFileString(`/proc/${row.pid}/stat`).pipe(Effect.option);
+    if (Option.isNone(stat)) return "gone";
+    const bootSeconds = /^btime (\d+)$/m.exec(system.value)?.[1];
+    const startTicks = procStatStartTime(stat.value);
+    const openedMs = Date.parse(row.ts);
+    if (bootSeconds === undefined || startTicks === null || !Number.isFinite(openedMs)) {
+      return "unknown";
+    }
+    const startedMs = (Number(bootSeconds) + Number(startTicks) / CLOCK_TICKS_PER_SECOND) * 1000;
+    return startedMs > openedMs + PID_REUSE_SLACK_MS ? "reused" : "running";
+  });
+
   const threadOfRun = Effect.fnUntraced(function* (
     row: RunOpenedRow,
     dirThreads: Effect.Effect<ReadonlyMap<string, ReadonlyArray<ThreadId>>>,
@@ -398,15 +420,16 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     const retryAt = unmappedRuns.get(key);
     const now = yield* Clock.currentTimeMillis;
     if (retryAt === undefined || now >= retryAt) {
-      const finished = yield* isFinished(row);
-      const mapped = finished ? null : yield* mapRunToThread(row, index);
+      const process = yield* processOfRun(row);
+      const over = process === "gone" || process === "reused" || (yield* isFinished(row));
+      const mapped = over ? null : yield* mapRunToThread(row, index);
       if (mapped !== null) {
         unmappedRuns.delete(key);
         rememberedThreads.set(key, mapped);
         return mapped;
       }
-      unmappedRuns.set(key, finished ? Number.POSITIVE_INFINITY : now + UNMAPPED_RETRY_MS);
-      if (!finished && retryAt === undefined) {
+      unmappedRuns.set(key, over ? Number.POSITIVE_INFINITY : now + UNMAPPED_RETRY_MS);
+      if (!over && retryAt === undefined) {
         yield* Effect.logDebug("dispatch run has no thread through its process", {
           run: row.run,
           pid: row.pid,

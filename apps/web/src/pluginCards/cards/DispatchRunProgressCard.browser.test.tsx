@@ -260,4 +260,27 @@ describe("DispatchRunProgressCard children", () => {
     ]);
     expect(screen.container.textContent).toContain("3 earlier agents");
   });
+
+  it("shows the count the server left out in the earlier-agents row, above the phase's own rows", async () => {
+    setup();
+    const three = [child({ id: "c1" }), child({ id: "c2" }), child({ id: "c3" })];
+    await using screen = await render(
+      element(runCard(three, { childrenHidden: { "1": 4 } })),
+      { router: false }, // The card reads no route state.
+    );
+    expect(rows(screen.container)).toHaveLength(3);
+    expect(screen.container.textContent).toContain("4 earlier agents");
+    expect(screen.container.textContent?.match(/earlier agents?/g)).toHaveLength(1);
+  });
+
+  it("adds the server's count to the children it cuts itself, per phase", async () => {
+    setup();
+    const eight = Array.from({ length: 8 }, (_, index) => child({ id: `c${index}` }));
+    await using screen = await render(
+      element(runCard(eight, { childrenHidden: { "1": 4, "2": 9 } })),
+      { router: false }, // The card reads no route state.
+    );
+    expect(screen.container.textContent).toContain("6 earlier agents");
+    expect(screen.container.textContent).toContain("9 earlier agents");
+  });
 });
