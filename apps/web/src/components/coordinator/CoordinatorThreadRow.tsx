@@ -55,6 +55,9 @@ import {
   type ShownFact,
   type StageClaimChip,
 } from "./coordinatorView.logic";
+import { isUrl } from "./CoordinatorCallCard";
+import { ReconnectingGate } from "./CoordinatorRulesTab";
+import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { StageTrack } from "./StageTrack";
 import { UnknownSince } from "./UnknownSince";
 
@@ -235,15 +238,16 @@ function ChecksIcon({ checks }: { readonly checks: CoordinatorPullRequest["check
 function PullRequestChip({ pullRequest }: { readonly pullRequest: CoordinatorPullRequest }) {
   const Icon = PULL_REQUEST_ICON[pullRequest.state];
   const open = pullRequest.state === "open";
+  const Chip = isUrl(pullRequest.url) ? "a" : "span";
   return (
-    <a
-      href={pullRequest.url}
-      target="_blank"
-      rel="noreferrer"
+    <Chip
+      {...(Chip === "a" ? { href: pullRequest.url, target: "_blank", rel: "noreferrer" } : {})}
       data-pull-request={pullRequest.number}
       data-state={pullRequest.state}
       className={cn(
-        "flex h-7 min-w-0 items-center gap-2 rounded-lg border border-border bg-foreground/5 px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex h-7 min-w-0 items-center gap-2 rounded-lg border border-border bg-foreground/5 px-2 text-xs outline-none",
+        Chip === "a" &&
+          "hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         open ? "text-foreground/80" : "text-muted-foreground",
       )}
     >
@@ -251,7 +255,7 @@ function PullRequestChip({ pullRequest }: { readonly pullRequest: CoordinatorPul
       <span className="shrink-0 text-muted-foreground tabular-nums">#{pullRequest.number}</span>
       <span className="min-w-0 flex-1 truncate">{pullRequest.title}</span>
       {open ? <ChecksIcon checks={pullRequest.checks} /> : null}
-    </a>
+    </Chip>
   );
 }
 
@@ -620,6 +624,7 @@ export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowPr
   const [expanded, setExpanded] = useState(false);
   const right = useRightValue(record, feed, now);
   const release = useRelease(record, feed, environmentId);
+  const readOnly = useCoordinatorReadOnly();
   const stage = showFact(record.stage, feed, now);
   const dim = runMark(record, feed, now) === "stale";
   const claim = stage.kind === "known" ? stageClaimChip(record) : null;
@@ -755,14 +760,16 @@ export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowPr
           <ThreadDetails record={record} feed={feed} now={now} environmentId={environmentId} />
           {record.link.createdBy === "person" ? (
             <div className="mt-2 flex">
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={release.state.kind === "pending"}
-                onClick={release.run}
-              >
-                {gt`Stop coordinating`}
-              </Button>
+              <ReconnectingGate lost={false}>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={readOnly || release.state.kind === "pending"}
+                  onClick={release.run}
+                >
+                  {gt`Stop coordinating`}
+                </Button>
+              </ReconnectingGate>
             </div>
           ) : null}
         </div>

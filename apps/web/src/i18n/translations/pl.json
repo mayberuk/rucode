@@ -13885,6 +13885,18 @@
   "6221712518e0cc5b": "Budzi koordynatora teraz",
   "45f6ebd808170569": "Zgrupowane przy następnym wybudzeniu",
   "7e64bb3da74c1291": "Tylko w panelu",
+  "ee2dfcabc8fc6ed1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uruchomienie dziś"],
+        "few": [["count"], " uruchomienia dziś"],
+        "many": [["count"], " uruchomień dziś"],
+        "other": [["count"], " uruchomień dziś"]
+      }
+    ]
+  ],
   "a112b5c69dc0f276": ["Domyślnie: ", ["effect"]],
   "9859cc01e9430087": ["Efekt reguły: ", ["rule"]],
   "81bf18927befd859": ["Uruchomiona ", ["time"]],

@@ -21,6 +21,7 @@ import {
 
 import { render, type Screen } from "../../../test/render";
 import { CoordinatorGrantTab } from "./CoordinatorGrantTab";
+import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
 
 const harness = vi.hoisted(() => ({
@@ -705,6 +706,27 @@ describe("CoordinatorGrantTab", () => {
         .element(page.getByText("You do not have permission to see the coordinator."))
         .toBeVisible();
       expect(screen.container.querySelectorAll("[data-grant]")).toHaveLength(0);
+    });
+  });
+
+  describe("read-only access", () => {
+    it("disables the grant switches and the Edit button, and says why", async () => {
+      using _arranged = arrange();
+      await using screen = await render(
+        <CoordinatorReadOnlyProvider value>
+          <CoordinatorGrantTab environmentId={ENVIRONMENT} />
+        </CoordinatorReadOnlyProvider>,
+      );
+
+      for (const grant of [MERGE, RAISE, DRIVER]) {
+        await expect.element(switchOf(screen, grant)).toBeDisabled();
+      }
+      await expect.element(page.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+
+      await userEvent.hover(
+        screen.container.querySelector("span[tabindex][class*='inline-flex']")!,
+      );
+      await expect.element(page.getByText("Read-only access")).toBeVisible();
     });
   });
 });

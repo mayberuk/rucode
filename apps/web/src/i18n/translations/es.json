@@ -12790,6 +12790,13 @@
   "6221712518e0cc5b": "Despierta al coordinador ahora",
   "45f6ebd808170569": "Agrupado en el siguiente despertar",
   "7e64bb3da74c1291": "Solo en el panel",
+  "ee2dfcabc8fc6ed1": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " disparo hoy"], "other": [["count"], " disparos hoy"] }
+    ]
+  ],
   "a112b5c69dc0f276": ["Predeterminado: ", ["effect"]],
   "9859cc01e9430087": ["Efecto de ", ["rule"]],
   "81bf18927befd859": ["Activada ", ["time"]],

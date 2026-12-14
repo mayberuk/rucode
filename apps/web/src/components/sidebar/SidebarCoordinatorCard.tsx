@@ -252,7 +252,16 @@ export function SidebarCoordinatorCard({
   const settled = feed.kind === "live" || feed.kind === "lost" ? feed : null;
   const runs = settled === null ? 0 : overseenRecords(settled).length;
   const runCount = gt`${plural({ count: runs }, { one: part`${{ count: runs }} run`, other: part`${{ count: runs }} runs` })}`;
-  const meta = settled === null ? null : model === null ? runCount : `${model} · ${runCount}`;
+  const vouched = feed.kind === "live";
+  const counted = vouched ? runCount : null;
+  const meta =
+    settled === null
+      ? null
+      : model === null
+        ? counted
+        : counted === null
+          ? model
+          : `${model} · ${counted}`;
 
   let body: ReactNode = null;
   if (feed.kind === "failed") {
@@ -296,7 +305,9 @@ export function SidebarCoordinatorCard({
         </div>
         <div className="mx-2 mt-1 h-px bg-foreground/8" />
         <div className="flex items-center gap-2 px-3 pt-2">
-          <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
+          {vouched ? (
+            <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
+          ) : null}
           <Button size="xs" variant="ghost" className="ms-auto" onClick={onReview}>
             {gt({ context: "open the coordinator's calls to review" })`Review`}
           </Button>

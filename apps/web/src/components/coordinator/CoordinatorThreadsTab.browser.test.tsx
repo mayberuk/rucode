@@ -24,6 +24,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 
 import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { RELEASE_UNCONFIRMED_AFTER_MS } from "./CoordinatorThreadRow";
+import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
 import { CoordinatorThreadsTab } from "./CoordinatorThreadsTab";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
 
@@ -760,6 +761,30 @@ describe("CoordinatorThreadsTab pull requests", () => {
     url: `https://example.test/pull/${number}`,
   });
 
+  it("draws a pull request whose url is not http or https as plain text, not a link", async () => {
+    await using screen = await renderTab(
+      live(
+        snapshot([
+          thread("thread-a", "Session store", {
+            pullRequests: fact([
+              { ...pullRequest(7, "open", "passing"), url: "javascript:alert(1)" },
+              pullRequest(8, "open", "passing"),
+            ]),
+          }),
+        ]),
+      ),
+    );
+
+    const unsafe = rowOf(screen, "thread-a").querySelector<HTMLElement>('[data-pull-request="7"]')!;
+    expect(unsafe.tagName).toBe("SPAN");
+    expect(unsafe.hasAttribute("href")).toBe(false);
+    expect(unsafe.textContent).toContain("Change 7");
+    const safe = rowOf(screen, "thread-a").querySelector<HTMLElement>('[data-pull-request="8"]')!;
+    expect(safe.tagName).toBe("A");
+    expect(safe.getAttribute("href")).toBe("https://example.test/pull/8");
+    expect(rowOf(screen, "thread-a").querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
   it("shows each pull request as a linked chip, with checks only on the open one", async () => {
     await using screen = await renderTab(
       live(
@@ -1045,6 +1070,24 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
       ],
       { generatedAt },
     );
+
+  it("disables Stop coordinating for a read-only client and says why", async () => {
+    const release = vi.fn(() => Promise.resolve(AsyncResult.success({})));
+    state.feed = live(personLinked());
+    state.release = release;
+    await using _screen = await render(
+      <CoordinatorReadOnlyProvider value>
+        <CoordinatorThreadsTab environmentId={ENV} />
+      </CoordinatorReadOnlyProvider>,
+    );
+    await expand("Duet front door");
+
+    const stop = page.getByRole("button", { name: "Stop coordinating" });
+    await expect.element(stop).toBeDisabled();
+    await userEvent.hover(stop.element().parentElement!);
+    await expect.element(page.getByText("Read-only access")).toBeVisible();
+    expect(release).not.toHaveBeenCalled();
+  });
 
   it.each(["auto", "coordinator"] as const)(
     "offers no Stop coordinating for a link created by %s",

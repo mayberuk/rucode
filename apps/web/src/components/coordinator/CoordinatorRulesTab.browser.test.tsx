@@ -24,6 +24,7 @@ import {
 
 import { render, type Screen } from "../../../test/render";
 import { CoordinatorRulesTab } from "./CoordinatorRulesTab";
+import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
 
 const harness = vi.hoisted(() => ({
@@ -244,6 +245,50 @@ describe("CoordinatorRulesTab", () => {
 
       await expect.element(page.getByText("Fired 09:15")).toBeVisible();
       await expect.element(page.getByText("Build thread stopped")).toBeVisible();
+    });
+
+    it("names each fire count as a focusable N fires today and lists the fires in its tooltip", async () => {
+      using _arranged = arrange();
+      await using screen = await mount();
+
+      const count = (id: RuleId) =>
+        rowOf(screen, id).querySelector<HTMLElement>("[data-fire-count]")!;
+      expect(count("thread-failed").getAttribute("aria-label")).toBe("2 fires today");
+      expect(count("machine-overloaded").getAttribute("aria-label")).toBe("0 fires today");
+      expect(count("thread-failed").tabIndex).toBe(0);
+
+      await userEvent.hover(within(count("thread-failed")));
+      await expect.element(page.getByText("Fired 09:15 · Build thread stopped")).toBeVisible();
+      await expect.element(page.getByText("Fired 10:40 · Second failure")).toBeVisible();
+    });
+
+    it("leaves the fire ticks out of the tab order and the accessibility tree", async () => {
+      using _arranged = arrange();
+      await using screen = await mount();
+
+      const ticks = Array.from(markers(rowOf(screen, "thread-failed"), "data-fire"));
+      expect(ticks).toHaveLength(2);
+      for (const tick of ticks) {
+        expect(tick.getAttribute("aria-hidden")).toBe("true");
+        expect(tick.getAttribute("tabindex")).toBeNull();
+      }
+    });
+
+    it("gives the cache window and the next batch diamond a focusable plain-text name", async () => {
+      using _arranged = arrange();
+      await using screen = await mount();
+
+      const row = rowOf(screen, "usage-limit-hit");
+      const window = row.querySelector<HTMLElement>("[data-window]")!;
+      const diamond = row.querySelector<HTMLElement>("[data-diamond]")!;
+      expect(window.getAttribute("aria-label")).toMatch(
+        /^(1-hour|5-minute) cache window 11:30–12:30$/,
+      );
+      expect(diamond.getAttribute("aria-label")).toBe("Next batch 14:00");
+      for (const element of [window, diamond]) {
+        expect(element.getAttribute("role")).toBe("img");
+        expect(element.tabIndex).toBe(0);
+      }
     });
 
     it("draws the now hairline at the current time of day on every strip", async () => {
@@ -953,6 +998,36 @@ describe("CoordinatorRulesTab", () => {
       const row = screen.container.querySelector<HTMLElement>("[data-watch]");
       expect(row?.textContent).not.toContain("by 15:00");
       expect(markers(row as HTMLElement, "data-diamond")).toHaveLength(0);
+    });
+  });
+
+  describe("read-only access", () => {
+    it("disables the effect toggle, snooze, remove, retire and add order, and says why", async () => {
+      using _arranged = arrange();
+      harness.feed = feedOf("live", {
+        rules: RULES,
+        watches: [watch("a")],
+        standingOrders: [order("a")],
+      });
+      await using screen = await render(
+        <CoordinatorReadOnlyProvider value>
+          <CoordinatorRulesTab environmentId={ENVIRONMENT} />
+        </CoordinatorReadOnlyProvider>,
+      );
+
+      for (const label of ["Now", "Batch", "Panel"]) {
+        await expect.element(effectButton(screen, "thread-failed", label)).toBeDisabled();
+      }
+      for (const snooze of page.getByRole("button", { name: "Snooze 1 h" }).all()) {
+        await expect.element(snooze).toBeDisabled();
+      }
+      await expect.element(page.getByRole("button", { name: "Remove" })).toBeDisabled();
+      await expect.element(page.getByRole("button", { name: "Retire" })).toBeDisabled();
+      await expect.element(page.getByRole("textbox", { name: "Add order" })).toBeDisabled();
+      await expect.element(page.getByRole("button", { name: "Add order" })).toBeDisabled();
+
+      await userEvent.hover(screen.container.querySelector("[data-order] span[tabindex]")!);
+      await expect.element(page.getByText("Read-only access")).toBeVisible();
     });
   });
 });

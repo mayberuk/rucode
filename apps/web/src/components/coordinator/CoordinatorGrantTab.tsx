@@ -45,6 +45,7 @@ import {
 } from "./CoordinatorRulesTab";
 import type { SettledFeed } from "./coordinatorView.logic";
 import { UnknownSince } from "./UnknownSince";
+import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { useCoordinatorFeed } from "./useCoordinator";
 
 const GRANT_ICONS: Record<GrantAction, LucideIcon> = {
@@ -207,12 +208,13 @@ function EditButton({
   readonly onEdit: () => void;
 }) {
   const gt = useGT();
+  const readOnly = useCoordinatorReadOnly();
   return (
     <ReconnectingGate lost={lost}>
       <Button
         size="icon-xs"
         variant="ghost"
-        disabled={lost}
+        disabled={lost || readOnly}
         aria-label={gt`Edit ${{ label: entry.label }}`}
         onClick={onEdit}
       >
@@ -238,6 +240,7 @@ function AllowedRow({
   const [dialogOpen, setDialogOpen] = useState(false);
   const command = useRowCommand(feed.snapshot.generatedAt);
   const upsert = useAtomCommand(upsertCoordinatorGrantEntry, { reportFailure: false });
+  const readOnly = useCoordinatorReadOnly();
   const Icon = GRANT_ICONS[entry.action];
   const dim = !lost && !entry.enabled;
 
@@ -292,7 +295,7 @@ function AllowedRow({
             aria-label={entry.label}
             size="sm"
             mixed={lost}
-            disabled={lost || command.busy}
+            disabled={lost || readOnly || command.busy}
             checked={lost ? false : entry.enabled}
             onCheckedChange={(enabled) =>
               void command.run(() =>
@@ -359,6 +362,7 @@ function GrantBody({
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState(false);
+  const readOnly = useCoordinatorReadOnly();
   const lost = feed.kind === "lost";
   const entries = feed.snapshot.grant.filter((entry) => entry.retiredAt === null);
   const allowed = entries.filter((entry) => entry.section === "without-asking");
@@ -378,7 +382,7 @@ function GrantBody({
           <Button
             size="xs"
             variant="outline"
-            disabled={lost}
+            disabled={lost || readOnly}
             aria-pressed={editing}
             onClick={() => setEditing(!editing)}
           >

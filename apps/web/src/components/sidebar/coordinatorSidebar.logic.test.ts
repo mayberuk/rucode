@@ -211,6 +211,12 @@ describe("run summaries", () => {
     );
   });
 
+  it("leaves the review count out of the label when no count can be vouched for", () => {
+    expect(coordinatorRowLabel({ kind: "runs", summary: summary(9, 1, 1, 1), calls: null })).toBe(
+      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale",
+    );
+  });
+
   it.each([
     ["loading", "Coordinator, pinned"],
     ["failed", "Coordinator, pinned, unreachable"],

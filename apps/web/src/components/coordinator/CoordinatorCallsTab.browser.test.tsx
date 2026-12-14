@@ -16,6 +16,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render, type Screen } from "../../../test/render";
 import { callsBadge, CoordinatorCallsTab } from "./CoordinatorCallsTab";
+import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
 
 const ENV = EnvironmentId.make("environment-1");
@@ -518,6 +519,47 @@ describe("CoordinatorCallsTab decisions", () => {
     });
   });
 
+  it("moves between the options with the arrow keys, selecting as it goes, with one tab stop", async () => {
+    setup();
+    await setFeed(liveFeed(snapshot({ open: [waiting("w1")] })));
+    decideWith(["call_w1"], () => AsyncResult.success({ call: waiting("w1") }));
+    await using screen = await renderTab();
+    const radio = (key: string) =>
+      screen.container.querySelector<HTMLElement>(`[role=radio][data-option="${key}"]`)!;
+    const stops = () =>
+      Array.from(screen.container.querySelectorAll<HTMLElement>("[role=radio]"))
+        .filter((element) => element.tabIndex === 0)
+        .map((element) => element.dataset.option);
+
+    expect(stops()).toEqual(["shared-db"]);
+    radio("shared-db").focus();
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(radio("docker"));
+    expect(radio("docker").getAttribute("aria-checked")).toBe("true");
+    expect(radio("shared-db").getAttribute("aria-checked")).toBe("false");
+    expect(stops()).toEqual(["docker"]);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(radio("shared-db"));
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(radio("docker"));
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement).toBe(radio("shared-db"));
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement).toBe(radio("docker"));
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(radio("shared-db"));
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(radio("docker"));
+
+    await screen.getByRole("button", { name: "Approve" }).click();
+    expect(rpc.decide).toHaveBeenCalledExactlyOnceWith({
+      environmentId: ENV,
+      input: { callId: "call_w1", decision: { action: "approve", option: "docker" } },
+    });
+  });
+
   it("sends not-now, keep and reverse for their own buttons only", async () => {
     setup();
     await setFeed(liveFeed(snapshot({ open: [waiting("w1"), review("r1"), review("r2")] })));
@@ -970,5 +1012,45 @@ describe("CoordinatorCallsTab lost feed", () => {
     await expect.element(approve).toBeDisabled();
     screen.container.querySelector<HTMLButtonElement>("article button:not([role=radio])")!.click();
     expect(rpc.decide).not.toHaveBeenCalled();
+  });
+});
+
+describe("CoordinatorCallsTab read-only access", () => {
+  it("disables every decision control, and says why on hover", async () => {
+    setup();
+    await setFeed(
+      liveFeed(
+        snapshot({
+          open: [waiting("w1"), review("r1")],
+          reviewedToday: [summary("k1", "kept", localIso(14, 13, 49), "Kept one?")],
+        }),
+      ),
+    );
+    await using screen = await render(
+      <CoordinatorReadOnlyProvider value>
+        <CoordinatorCallsTab environmentId={ENV} />
+      </CoordinatorReadOnlyProvider>,
+    );
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+
+    for (const name of ["Approve", "Not now", "Keep", "Reverse", "Undo"]) {
+      await expect.element(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    for (const ask of screen.getByRole("button", { name: "Ask why" }).all()) {
+      await expect.element(ask).toBeDisabled();
+    }
+    await expect.element(screen.getByRole("radio", { name: "Docker" }).first()).toBeDisabled();
+
+    await userEvent.hover(screen.container.querySelector("[data-call-read-only]")!);
+    await expect.element(page.getByText("Read-only access")).toBeVisible();
+  });
+
+  it("leaves the controls enabled when the client may operate", async () => {
+    setup();
+    await setFeed(liveFeed(snapshot({ open: [waiting("w1")] })));
+    await using screen = await renderTab();
+
+    await expect.element(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.container.querySelector("[data-call-read-only]")).toBeNull();
   });
 });

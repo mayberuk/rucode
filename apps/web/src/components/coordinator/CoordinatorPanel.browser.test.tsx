@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   feed: { kind: "loading" } as unknown,
   tab: "threads" as string,
   navigate: undefined as unknown,
+  readOnly: false,
   listeners: new Set<() => void>(),
 }));
 
@@ -46,6 +47,10 @@ vi.mock("./useCoordinator", async () => {
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => state.navigate,
+}));
+vi.mock("~/state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/session")>()),
+  useEnvironmentScopeDenied: () => state.readOnly,
 }));
 vi.mock("~/hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/hooks/useSettings")>()),
@@ -149,6 +154,7 @@ const renderPanel = (
   state.feed = feed;
   state.tab = tab;
   state.navigate = vi.fn();
+  state.readOnly = false;
   return render(<CoordinatorPanel environmentId={ENV} {...(density ? { density } : {})} />);
 };
 
@@ -514,5 +520,38 @@ describe("CoordinatorPanel empty states", () => {
     const panel = screen.container.querySelector("[role=tabpanel]");
     expect(panel?.textContent).toContain(text);
     expect(strip(screen)?.nextElementSibling).toBe(panel);
+  });
+});
+
+describe("CoordinatorPanel body", () => {
+  it("keeps the tab strip outside a capped, scrolling body that the card leaves out of its density", async () => {
+    await using screen = await renderPanel(live(snapshot()));
+
+    const body = screen.container.querySelector<HTMLElement>("[data-coordinator-panel-body]");
+    expect(body).not.toBeNull();
+    expect(body?.getAttribute("role")).toBe("tabpanel");
+    expect(body?.contains(strip(screen))).toBe(false);
+    const style = getComputedStyle(body!);
+    expect(style.overflowY).toBe("auto");
+    expect(style.maxHeight).not.toBe("none");
+    expect(tabs(screen)).toHaveLength(4);
+  });
+});
+
+describe("CoordinatorPanel read-only access", () => {
+  it("passes a client without the operate scope down to the write controls", async () => {
+    await using screen = await renderPanel(live(snapshot()), { tab: "rules" });
+    await expect.element(page.getByRole("textbox", { name: "Add order" })).toBeEnabled();
+    await screen[Symbol.asyncDispose]();
+
+    state.feed = live(snapshot());
+    state.tab = "rules";
+    state.navigate = vi.fn();
+    state.readOnly = true;
+    await using readOnly = await render(<CoordinatorPanel environmentId={ENV} />);
+
+    await expect.element(page.getByRole("textbox", { name: "Add order" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Add order" })).toBeDisabled();
+    expect(readOnly.container.querySelector("[role=tablist]")).not.toBeNull();
   });
 });

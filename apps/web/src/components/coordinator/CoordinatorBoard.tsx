@@ -423,6 +423,7 @@ function SegmentView({
             data-board-segment={segment.kind}
             data-stage-shade={shade}
             role="img"
+            tabIndex={0}
             aria-label={description}
             className={cn(
               "absolute top-0.5 flex h-4.5 min-w-0.5 items-center overflow-hidden rounded-sm px-1.5 text-xs leading-4 whitespace-nowrap ring-1 ring-background",
@@ -463,6 +464,7 @@ function DueMark({
             <span
               data-board-due={time}
               role="img"
+              tabIndex={0}
               aria-label={due.label}
               className="absolute top-[7px] -ms-1 size-2 rotate-45 rounded-xs bg-foreground"
               style={{ left: `${mark.leftPercent}%` }}

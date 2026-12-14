@@ -58,6 +58,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { RULE_LABELS, showFact, type SettledFeed } from "./coordinatorView.logic";
 import { UnknownSince } from "./UnknownSince";
+import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { useCoordinatorFeed, useCoordinatorNow, type CoordinatorFeed } from "./useCoordinator";
 
 const HOUR_MS = 3_600_000;
@@ -173,13 +174,14 @@ export function ReconnectingGate({
   readonly children: ReactNode;
 }) {
   const gt = useGT();
-  if (!lost) return children;
+  const readOnly = useCoordinatorReadOnly();
+  if (!lost && !readOnly) return children;
   return (
     <Tooltip>
       <TooltipTrigger delay={200} render={<span tabIndex={0} className="inline-flex" />}>
         {children}
       </TooltipTrigger>
-      <TooltipPopup>{gt`Reconnecting`}</TooltipPopup>
+      <TooltipPopup>{lost ? gt`Reconnecting` : gt`Read-only access`}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -261,14 +263,17 @@ const dayFraction = (iso: string, dayStart: number): number | null => {
   return (at - dayStart) / DAY_MS;
 };
 
+/** Focusable with `label` as its name; without one it is a mouse-only mark, aria-hidden. */
 function Tip({
   text,
+  label,
   className,
   style,
   marker,
   children,
 }: {
   readonly text: ReactNode;
+  readonly label?: string;
   readonly className: string;
   readonly style?: React.CSSProperties;
   readonly marker: string;
@@ -278,7 +283,20 @@ function Tip({
     <Tooltip>
       <TooltipTrigger
         delay={200}
-        render={<i tabIndex={0} className={className} style={style} {...{ [marker]: "" }} />}
+        render={
+          label === undefined ? (
+            <i aria-hidden className={className} style={style} {...{ [marker]: "" }} />
+          ) : (
+            <i
+              role="img"
+              tabIndex={0}
+              aria-label={label}
+              className={className}
+              style={style}
+              {...{ [marker]: "" }}
+            />
+          )
+        }
       >
         {children}
       </TooltipTrigger>
@@ -317,6 +335,7 @@ function DayStrip({ now, fires = [], window = null, diamond = null, firedLabel }
         <Tip
           marker="data-window"
           text={window.label}
+          label={window.label}
           className="absolute top-[3px] h-[9px] rounded-sm bg-foreground/10"
           style={{ left: percent(windowBox.left), width: percent(windowBox.width) }}
         />
@@ -345,6 +364,7 @@ function DayStrip({ now, fires = [], window = null, diamond = null, firedLabel }
         <Tip
           marker="data-diamond"
           text={diamond.label}
+          label={diamond.label}
           className="absolute top-1 size-[7px] -translate-x-1/2 rotate-45 rounded-xs bg-foreground"
           style={{ left: percent(diamondFraction) }}
         />
@@ -426,7 +446,16 @@ function RuleRow({
     batch: gt`Batched into the next wake`,
     panel: gt`Panel only`,
   };
-  const disabled = lost || command.busy;
+  const readOnly = useCoordinatorReadOnly();
+  const disabled = lost || readOnly || command.busy;
+  const fireCount = rule.firesToday.length;
+  const firesToday = gt`${plural(
+    { count: fireCount },
+    {
+      one: part`${{ count: fireCount }} fire today`,
+      other: part`${{ count: fireCount }} fires today`,
+    },
+  )}`;
 
   return (
     <div data-rule={rule.id} data-snoozed={snoozed ? "" : undefined} className={ROW_GRID}>
@@ -515,14 +544,34 @@ function RuleRow({
       </span>
       <span className="inline-flex items-center gap-1 justify-self-end">
         {lost ? null : (
-          <span
-            data-fire-count=""
-            className={`min-w-3.5 text-right text-xs tabular-nums ${
-              rule.firesToday.length === 0 ? "text-muted-foreground opacity-70" : ""
-            }`}
-          >
-            {rule.firesToday.length}
-          </span>
+          <Tooltip>
+            <TooltipTrigger
+              delay={200}
+              render={
+                <span
+                  role="img"
+                  tabIndex={0}
+                  data-fire-count=""
+                  aria-label={firesToday}
+                  className={`min-w-3.5 text-right text-xs tabular-nums ${
+                    rule.firesToday.length === 0 ? "text-muted-foreground opacity-70" : ""
+                  }`}
+                />
+              }
+            >
+              {rule.firesToday.length}
+            </TooltipTrigger>
+            <TooltipPopup>
+              {rule.firesToday.length === 0
+                ? firesToday
+                : rule.firesToday.map((fire) => (
+                    <span key={fire.at} className="block">
+                      {gt`Fired ${{ time: clock(fire.at) }}`}
+                      <span className="text-muted-foreground"> · {fire.summary}</span>
+                    </span>
+                  ))}
+            </TooltipPopup>
+          </Tooltip>
         )}
         <ReconnectingGate lost={lost}>
           <Tooltip>
@@ -583,6 +632,7 @@ function WatchRow({
   const lost = feed.kind === "lost";
   const command = useRowCommand(feed.snapshot.generatedAt);
   const remove = useAtomCommand(removeCoordinatorWatch, { reportFailure: false });
+  const readOnly = useCoordinatorReadOnly();
 
   return (
     <div data-watch={watch.id} className={ROW_GRID}>
@@ -619,7 +669,7 @@ function WatchRow({
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  disabled={lost || command.busy}
+                  disabled={lost || readOnly || command.busy}
                   aria-label={gt`Remove`}
                   onClick={() =>
                     void command.run(() => remove({ environmentId, input: { id: watch.id } }))
@@ -654,6 +704,7 @@ function OrderRow({
   const lost = feed.kind === "lost";
   const command = useRowCommand(feed.snapshot.generatedAt);
   const retire = useAtomCommand(retireCoordinatorStandingOrder, { reportFailure: false });
+  const readOnly = useCoordinatorReadOnly();
   const when = clock(order.createdAt);
 
   return (
@@ -666,7 +717,7 @@ function OrderRow({
         <Button
           size="xs"
           variant="ghost"
-          disabled={lost || command.busy}
+          disabled={lost || readOnly || command.busy}
           onClick={() => void command.run(() => retire({ environmentId, input: { id: order.id } }))}
         >
           {gt`Retire`}
@@ -707,11 +758,12 @@ function AddOrder({
   const [text, setText] = useState("");
   const command = useRowCommand(feed.snapshot.generatedAt);
   const upsert = useAtomCommand(upsertCoordinatorStandingOrder, { reportFailure: false });
+  const readOnly = useCoordinatorReadOnly();
   const trimmed = text.trim();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (trimmed === "" || lost || command.busy) return;
+    if (trimmed === "" || lost || readOnly || command.busy) return;
     const accepted = await command.run(() =>
       upsert({ environmentId, input: { text: trimmed, scope: { kind: "all-overseen" } } }),
     );
@@ -730,7 +782,7 @@ function AddOrder({
           maxLength={500}
           size="sm"
           className="min-w-0 flex-1"
-          disabled={lost || command.busy}
+          disabled={lost || readOnly || command.busy}
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
@@ -738,7 +790,7 @@ function AddOrder({
           type="submit"
           size="sm"
           variant="outline"
-          disabled={lost || command.busy || trimmed === ""}
+          disabled={lost || readOnly || command.busy || trimmed === ""}
         >
           {gt`Add order`}
         </Button>

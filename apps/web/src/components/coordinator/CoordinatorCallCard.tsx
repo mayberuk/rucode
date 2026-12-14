@@ -32,7 +32,7 @@ import {
   Undo2Icon,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { askCoordinatorWhy, decideCoordinatorCall } from "../../rpc/coordinator";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -40,6 +40,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { EVIDENCE_KIND_LABELS } from "./coordinatorView.logic";
 
 const ASK_WHY_MAX_LENGTH = 500;
@@ -157,7 +158,7 @@ export function DecisionNotice({
   return null;
 }
 
-const isUrl = (ref: string) => /^https?:\/\//.test(ref);
+export const isUrl = (ref: string) => /^https?:\/\//.test(ref);
 
 function EvidenceChip({
   source,
@@ -236,13 +237,32 @@ function OptionCards({
     return null;
   };
 
+  const keys = call.options.map((option) => option.key);
+  const tabbable = keys.includes(selected) ? selected : keys[0];
+  const onRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+    let next: number | null = null;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = keys.length - 1;
+    else if (event.key === "ArrowDown") next = (index + 1) % keys.length;
+    else if (event.key === "ArrowUp") next = (index - 1 + keys.length) % keys.length;
+    else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      const forward = (event.key === "ArrowRight") !== rtl;
+      next = (index + (forward ? 1 : -1) + keys.length) % keys.length;
+    }
+    if (next === null || onSelect === null) return;
+    event.preventDefault();
+    onSelect(keys[next]!);
+    event.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[role=radio]")[next]?.focus();
+  };
+
   return (
     <div
       role={onSelect === null ? "group" : "radiogroup"}
       aria-label={gt`Options`}
       className="mt-2 grid grid-cols-2 gap-1.5"
     >
-      {call.options.map((option) =>
+      {call.options.map((option, index) =>
         onSelect === null ? (
           <Badge
             key={option.key}
@@ -259,12 +279,14 @@ function OptionCards({
             key={option.key}
             role="radio"
             aria-checked={option.key === selected}
+            tabIndex={option.key === tabbable ? 0 : -1}
             size="sm-multiline"
             variant={option.key === selected ? "secondary" : "outline"}
             disabled={disabled}
             data-option={option.key}
             className="min-w-0 justify-start text-left"
             onClick={() => onSelect(option.key)}
+            onKeyDown={(event) => onRadioKeyDown(event, index)}
           >
             {mark(option.key)}
             <span className="min-w-0">{option.label}</span>
@@ -434,11 +456,12 @@ export function CoordinatorCallCard({
   const { send, pending, outcome } = useCallDecision(environmentId, call.id, snapshotAt);
   const [picked, setPicked] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
+  const readOnly = useCoordinatorReadOnly();
 
   const selected = picked ?? call.recommended;
   const decided = outcome?.kind === "decided" ? outcome.call : null;
   const chosen = decided?.chosen ?? call.chosen;
-  const busy = pending || decided !== null || reconnecting;
+  const busy = pending || decided !== null || reconnecting || readOnly;
   const unconfirmed = outcome?.kind === "unconfirmed";
 
   const actions = (
@@ -487,7 +510,7 @@ export function CoordinatorCallCard({
         size="xs"
         variant="ghost"
         aria-expanded={askOpen}
-        disabled={reconnecting}
+        disabled={reconnecting || readOnly}
         onClick={() => setAskOpen((open) => !open)}
       >
         <MessageCircleQuestionIcon />
@@ -559,11 +582,27 @@ export function CoordinatorCallCard({
           </TooltipTrigger>
           <TooltipPopup>{gt`Reconnecting`}</TooltipPopup>
         </Tooltip>
+      ) : readOnly ? (
+        <Tooltip>
+          <TooltipTrigger render={<div tabIndex={0} data-call-read-only="" />}>
+            {actions}
+          </TooltipTrigger>
+          <TooltipPopup>{gt`Read-only access`}</TooltipPopup>
+        </Tooltip>
       ) : (
         actions
       )}
-      <DecisionNotice outcome={outcome} disabled={pending || reconnecting} onRetry={send} />
-      <AskWhy environmentId={environmentId} call={call} open={askOpen} disabled={reconnecting} />
+      <DecisionNotice
+        outcome={outcome}
+        disabled={pending || reconnecting || readOnly}
+        onRetry={send}
+      />
+      <AskWhy
+        environmentId={environmentId}
+        call={call}
+        open={askOpen}
+        disabled={reconnecting || readOnly}
+      />
     </article>
   );
 }

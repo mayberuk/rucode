@@ -12593,6 +12593,9 @@
   "6221712518e0cc5b": "Wakes the coordinator now",
   "45f6ebd808170569": "Batched into the next wake",
   "7e64bb3da74c1291": "Panel only",
+  "ee2dfcabc8fc6ed1": [
+    ["count", "plural", { "one": [["count"], " fire today"], "other": [["count"], " fires today"] }]
+  ],
   "a112b5c69dc0f276": ["Default: ", ["effect"]],
   "9859cc01e9430087": ["Effect of ", ["rule"]],
   "81bf18927befd859": ["Fired ", ["time"]],

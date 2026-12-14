@@ -90,6 +90,9 @@ function PinnedRow({ home }: { readonly home: CoordinatorHome }) {
   const working = shell !== null && resolveSidebarThreadStatus(shell) === "working";
   const settled = feed.kind === "live" || feed.kind === "lost" ? feed : null;
 
+  // A count read from a feed that is gone would claim a number nobody can vouch for.
+  const calls = feed.kind === "live" ? callsToReview(feed) : null;
+
   let state: CoordinatorRowState;
   if (feed.kind === "failed") state = { kind: "failed" };
   else if (settled === null) state = { kind: "loading" };
@@ -98,10 +101,9 @@ function PinnedRow({ home }: { readonly home: CoordinatorHome }) {
     state = {
       kind: "runs",
       summary: runMarkSummary(settled, now),
-      calls: callsToReview(settled).count,
+      calls: calls?.count ?? null,
     };
   }
-  const calls = settled === null ? null : callsToReview(settled);
 
   const openThread = (threadId: ThreadId) =>
     void navigate({

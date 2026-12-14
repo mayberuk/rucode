@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 
+import { useEnvironmentScopeDenied } from "../../state/session";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -19,6 +20,7 @@ import { callsBadge, CoordinatorCallsTab } from "./CoordinatorCallsTab";
 import { CoordinatorGrantTab } from "./CoordinatorGrantTab";
 import { CoordinatorRulesTab, FeedNotice } from "./CoordinatorRulesTab";
 import { CoordinatorThreadsTab } from "./CoordinatorThreadsTab";
+import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
 import { delegateChip, type SettledFeed } from "./coordinatorView.logic";
 import {
   useCoordinatorFeed,
@@ -257,6 +259,8 @@ export function CoordinatorPanel({
   const panelId = useId();
   const feed = useCoordinatorFeed(environmentId);
   const now = useCoordinatorNow(environmentId);
+  // Denied, not "not yet granted": controls stay usable until the host answers, and the server refuses a write either way.
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const [storedTab, setTab] = useCoordinatorPanelTab(environmentId);
   const full = density === "full";
   const tab = full ? storedTab : "threads";
@@ -314,11 +318,15 @@ export function CoordinatorPanel({
         />
       ) : null}
       <div
+        data-coordinator-panel-body=""
+        className="max-h-96 overflow-y-auto"
         role={full ? "tabpanel" : undefined}
         id={full ? `${panelId}-panel` : undefined}
         aria-labelledby={full ? `${panelId}-tab-${tab}` : undefined}
       >
-        <TabContent tab={tab} environmentId={environmentId} feed={settled} />
+        <CoordinatorReadOnlyProvider value={readOnly}>
+          <TabContent tab={tab} environmentId={environmentId} feed={settled} />
+        </CoordinatorReadOnlyProvider>
       </div>
     </div>
   );

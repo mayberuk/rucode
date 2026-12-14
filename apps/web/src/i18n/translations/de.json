@@ -12926,6 +12926,13 @@
   "6221712518e0cc5b": "Weckt den Koordinator jetzt",
   "45f6ebd808170569": "Gebündelt für das nächste Wecken",
   "7e64bb3da74c1291": "Nur im Panel",
+  "ee2dfcabc8fc6ed1": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " Auslösung heute"], "other": [["count"], " Auslösungen heute"] }
+    ]
+  ],
   "a112b5c69dc0f276": ["Standard: ", ["effect"]],
   "9859cc01e9430087": ["Wirkung von ", ["rule"]],
   "81bf18927befd859": ["Ausgelöst ", ["time"]],

@@ -421,8 +421,13 @@ describe("SidebarCoordinatorRow", () => {
     arrange(lost(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     expect(marks(screen)).toEqual(Array.from({ length: 9 }, () => "stale"));
+    expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
+    expect(coordinatorRow(screen).getAttribute("aria-label")).not.toContain("to review");
 
     await openCard(screen);
+    expect(card()!.querySelector("[data-calls-badge]")).toBeNull();
+    expect(card()!.textContent).not.toContain("9 runs");
+    expect(card()!.textContent).toContain("Review");
     const rows = card()!.querySelectorAll("[data-card-row]");
     expect(rows).toHaveLength(9);
     for (const entry of rows) {

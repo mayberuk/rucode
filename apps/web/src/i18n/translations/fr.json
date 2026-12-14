@@ -12881,6 +12881,16 @@
   "6221712518e0cc5b": "Réveille le coordinateur maintenant",
   "45f6ebd808170569": "Regroupé au prochain réveil",
   "7e64bb3da74c1291": "Panneau uniquement",
+  "ee2dfcabc8fc6ed1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " déclenchement aujourd'hui"],
+        "other": [["count"], " déclenchements aujourd'hui"]
+      }
+    ]
+  ],
   "a112b5c69dc0f276": ["Par défaut : ", ["effect"]],
   "9859cc01e9430087": ["Effet de ", ["rule"]],
   "81bf18927befd859": ["Déclenchée ", ["time"]],

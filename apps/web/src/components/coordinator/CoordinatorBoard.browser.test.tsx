@@ -605,6 +605,23 @@ describe("CoordinatorBoard due marks", () => {
     expect(element(screen, "[data-board-due-time]").textContent).toBe("14:20");
     expect(screen.container.querySelectorAll("[data-board-due]")).toHaveLength(1);
   });
+
+  it("lets a keyboard user reach each segment and the due mark, each named with its times", async () => {
+    await using screen = await renderBoard(live(snapshot(RECORDS)));
+    await ready();
+
+    const marks = Array.from(
+      screen.container.querySelectorAll<HTMLElement>("[data-board-segment], [data-board-due]"),
+    );
+    expect(marks.length).toBeGreaterThan(1);
+    for (const mark of marks) {
+      expect(mark.tabIndex).toBe(0);
+      expect(mark.getAttribute("role")).toBe("img");
+    }
+    for (const segment of segmentsOf(screen, "thread-needs")) {
+      expect(segment.getAttribute("aria-label")).toMatch(/ · \d{2}:\d{2}–\d{2}:\d{2}$/);
+    }
+  });
 });
 
 describe("CoordinatorBoard spend", () => {

@@ -31,13 +31,13 @@ The coordinator panel has four tabs:
 - **Rules** lists standing orders and watches, and when each one last fired.
 - **What I may do** lists what the coordinator is allowed to do without asking. See [What it may do](#what-it-may-do-without-asking).
 
-**Open board** opens the full board, which lays out the same threads across every machine. See [The board and machine lines](#the-board-and-machine-lines).
+**Open board** opens the full board, which lays out the same threads for the machine the coordinator runs on. See [The board and machine lines](#the-board-and-machine-lines).
 
 ## Unknown since
 
 A thread's stage shows **unknown since** followed by a time when the coordinator hasn't heard from the thread's source since then. Hover over the signal icon to see which source has gone quiet.
 
-This does not mean the thread failed. It means the coordinator doesn't know its current stage, so the stage shown is the last one it saw. Check the thread directly if the time is old.
+This does not mean the thread failed. It means the coordinator doesn't know its current stage, so the stage track stays empty instead of showing the last stage it saw. Check the thread directly if the time is old.
 
 ## Calls: what waits for you
 
@@ -95,6 +95,6 @@ The board groups every thread the coordinator oversees:
 - **On track** holds threads progressing normally.
 - **Paused** and **Done** hold the rest.
 
-Each machine has a line showing how many of its cores are busy, how much memory and disk it uses, and how many threads it runs. The line turns to a warning as the machine gets busy, and to a stronger warning when it is nearly full. If the coordinator can't reach a machine, its line says **unreachable**.
+Each machine has a line in the sidebar showing how many of its threads are busy and how much memory it uses. The host line in the panel adds the disk usage of the machine the coordinator runs on. The line turns to a warning as the machine gets busy, and to a stronger warning when it is nearly full. If the coordinator can't reach a machine, its line says **unreachable**.
 
 Open the board from the panel's **Open board** control whenever you want the full picture.

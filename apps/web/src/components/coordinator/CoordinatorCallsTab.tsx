@@ -22,6 +22,8 @@ import {
   useCallDecision,
   type CallGroup,
 } from "./CoordinatorCallCard";
+import { ReconnectingGate } from "./CoordinatorRulesTab";
+import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { useCoordinatorFeed, useCoordinatorNow } from "./useCoordinator";
 
 const COLLAPSE_QUERY = "(prefers-reduced-motion: reduce)";
@@ -138,24 +140,31 @@ function ReviewedRow({
   const time = formatDayAwareTimestamp(summary.at, timestampFormat, now.getTime(), undefined, m);
   const action = m(CALL_STATUS_LABELS[summary.status]);
   const undoable = sameLocalDay(new Date(summary.at), now);
+  const readOnly = useCoordinatorReadOnly();
 
   return (
     <div data-reviewed-call={summary.id} className="rounded-lg px-2.5 py-1.5">
       <div className="flex items-start justify-between gap-3">
         <p className="min-w-0 text-sm font-medium text-secondary-label">{summary.question}</p>
         {undoable && (
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={pending || reconnecting || outcome?.kind === "decided"}
-            onClick={() => void send({ action: "undo" })}
-          >
-            {gt`Undo`}
-          </Button>
+          <ReconnectingGate lost={false}>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={pending || reconnecting || readOnly || outcome?.kind === "decided"}
+              onClick={() => void send({ action: "undo" })}
+            >
+              {gt`Undo`}
+            </Button>
+          </ReconnectingGate>
         )}
       </div>
       <p className="text-xs text-muted-foreground">{gt`${{ action }} at ${{ time }}`}</p>
-      <DecisionNotice outcome={outcome} disabled={pending || reconnecting} onRetry={send} />
+      <DecisionNotice
+        outcome={outcome}
+        disabled={pending || reconnecting || readOnly}
+        onRetry={send}
+      />
     </div>
   );
 }

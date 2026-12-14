@@ -12825,6 +12825,13 @@
   "6221712518e0cc5b": "Acorda o coordenador agora",
   "45f6ebd808170569": "Agrupado no próximo despertar",
   "7e64bb3da74c1291": "Somente no painel",
+  "ee2dfcabc8fc6ed1": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " disparo hoje"], "other": [["count"], " disparos hoje"] }
+    ]
+  ],
   "a112b5c69dc0f276": ["Padrão: ", ["effect"]],
   "9859cc01e9430087": ["Efeito de ", ["rule"]],
   "81bf18927befd859": ["Disparada ", ["time"]],

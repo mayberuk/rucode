@@ -100,7 +100,7 @@ export type CoordinatorRowState =
   | { readonly kind: "loading" }
   | { readonly kind: "failed" }
   | { readonly kind: "empty" }
-  | { readonly kind: "runs"; readonly summary: RunMarkSummary; readonly calls: number };
+  | { readonly kind: "runs"; readonly summary: RunMarkSummary; readonly calls: number | null };
 
 export function coordinatorRowLabel(state: CoordinatorRowState, resolve: MessageResolver = m) {
   const name = resolve(msg({ context: "the pinned coordinator row" })`Coordinator, pinned`);
@@ -113,22 +113,26 @@ export function coordinatorRowLabel(state: CoordinatorRowState, resolve: Message
       return `${name}, ${resolve(msg("nothing to oversee"))}`;
     case "runs": {
       const { summary, calls } = state;
-      const review = resolve(
-        msg`${plural(
-          { count: calls },
-          {
-            one: part`${{ count: calls }} call to review`,
-            other: part`${{ count: calls }} calls to review`,
-          },
-        )}`,
-      );
-      return [
+      const parts = [
         name,
         runsText(summary.runs, resolve),
         needsYouText(summary.needsYou, resolve),
         staleText(summary.stale, resolve),
-        review,
-      ].join(", ");
+      ];
+      if (calls !== null) {
+        parts.push(
+          resolve(
+            msg`${plural(
+              { count: calls },
+              {
+                one: part`${{ count: calls }} call to review`,
+                other: part`${{ count: calls }} calls to review`,
+              },
+            )}`,
+          ),
+        );
+      }
+      return parts.join(", ");
     }
   }
 }
