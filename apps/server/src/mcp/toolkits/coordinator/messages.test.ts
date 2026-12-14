@@ -19,6 +19,7 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadSendInput,
+  type OrchestratorMcpThreadSendResult,
   type SetHoldParameters,
   type StatusNeeds,
 } from "@t3tools/contracts";
@@ -154,6 +155,8 @@ interface Setup {
 const harness = (setup: Setup = {}) => {
   const scope = setup.scope ?? coordinatorScope;
   const sends: Array<OrchestratorMcpThreadSendInput> = [];
+  const delivered: Array<OrchestratorMcpThreadSendInput> = [];
+  const deliveredByRequest = new Map<string, OrchestratorMcpThreadSendResult>();
   const interrupts: Array<OrchestratorMcpThreadInterruptInput> = [];
   const holds: Array<{ caller: CoordinatorService.CoordinatorCaller; input: SetHoldParameters }> =
     [];
@@ -191,9 +194,14 @@ const harness = (setup: Setup = {}) => {
       sends.push(input);
       const failure = setup.failSend?.(input);
       if (failure !== undefined) return Effect.fail(failure);
-      return Effect.succeed({
+      const earlier =
+        input.clientRequestId === undefined
+          ? undefined
+          : deliveredByRequest.get(input.clientRequestId);
+      if (earlier !== undefined) return Effect.succeed(earlier);
+      const sent: OrchestratorMcpThreadSendResult = {
         threadId: input.threadId,
-        messageId: MessageId.make(`message:sent:${sends.length}`),
+        messageId: MessageId.make(`message:sent:${delivered.length + 1}`),
         runId: RunId.make(`run:${input.mode}`),
         status: "running" as const,
         delivery:
@@ -202,7 +210,10 @@ const harness = (setup: Setup = {}) => {
             : input.mode === "queue"
               ? ("queued" as const)
               : ("started" as const),
-      });
+      };
+      delivered.push(input);
+      if (input.clientRequestId !== undefined) deliveredByRequest.set(input.clientRequestId, sent);
+      return Effect.succeed(sent);
     },
     interruptThread: (callScope, input) => {
       if (callScope !== scope) return wrongScope("interruptThread");
@@ -250,7 +261,7 @@ const harness = (setup: Setup = {}) => {
   const run = (input: Parameters<typeof sendCoordinatorMessage>[0]) =>
     sendCoordinatorMessage(input).pipe(Effect.provide(layer));
   const refusal = (input: Parameters<typeof sendCoordinatorMessage>[0]) => Effect.flip(run(input));
-  return { run, refusal, sends, interrupts, holds, dispatched, reads };
+  return { run, refusal, sends, delivered, interrupts, holds, dispatched, reads };
 };
 
 const expectCoordinatorError = (
@@ -314,8 +325,26 @@ describe("sendCoordinatorMessage", () => {
         expect(test.sends[1]?.message).toBe(
           "Coordinator directive (act on it now, then carry on):\nRebase now.",
         );
-        // The resend is a new delivery, so it must not reuse the refused steer's request key.
-        expect(test.sends[1]?.clientRequestId).not.toBe(test.sends[0]?.clientRequestId);
+        expect(test.sends[1]?.clientRequestId).toBeDefined();
+        expect(test.sends[1]?.clientRequestId).toBe(test.sends[0]?.clientRequestId);
+      }),
+    );
+
+    it.effect("a replayed fallback delivers the directive once and returns the same result", () =>
+      Effect.gen(function* () {
+        const test = harness({
+          failSend: (input) =>
+            input.mode === "steer"
+              ? new OrchestratorMcpFailure({ code: "thread_not_sendable", message: "idle" })
+              : undefined,
+        });
+        const call = { threadId: target, kind: "directive", text: "Rebase now." } as const;
+        const first = yield* test.run(call);
+        const replay = yield* test.run(call);
+        expect(first.steerFellBack).toBe(true);
+        expect(replay).toEqual(first);
+        expect(test.delivered).toHaveLength(1);
+        expect(test.delivered[0]?.mode).toBe("auto");
       }),
     );
 
