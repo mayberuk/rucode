@@ -1,4 +1,8 @@
-import { type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
+import {
+  AuthRequestsAnswerScope,
+  type EnvironmentId,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,
@@ -31,16 +35,18 @@ export function SessionPermissions({
         )}
       </p>
       <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-        {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => (
-          <li key={scope} className="flex items-start justify-between gap-3">
-            <span>{messages(title)}</span>
-            <span className="shrink-0 text-muted-foreground">
-              {sessionGrantsScope(session.data!, scope)
-                ? gt({ context: "permission state" })`Allowed`
-                : gt`Not granted`}
-            </span>
-          </li>
-        ))}
+        {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => {
+          const granted = sessionGrantsScope(session.data!, scope);
+          if (scope === AuthRequestsAnswerScope && !granted) return null;
+          return (
+            <li key={scope} className="flex items-start justify-between gap-3">
+              <span>{messages(title)}</span>
+              <span className="shrink-0 text-muted-foreground">
+                {granted ? gt({ context: "permission state" })`Allowed` : gt`Not granted`}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   ) : (
