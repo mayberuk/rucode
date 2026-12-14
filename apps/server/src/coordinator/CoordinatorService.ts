@@ -1057,10 +1057,10 @@ const make = Effect.gen(function* () {
     input: { readonly threadId: ThreadId; readonly reason?: OverseenReason },
   ) {
     yield* coordinatorOnly(caller, "Overseeing a thread");
-    // This reason makes a thread's worktree and branch deletable, so it comes only from the
-    // server's own lineage facts, never from what a caller says.
-    if (input.reason === "launched-by-coordinator") {
-      return yield* refuse("launched-by-coordinator is recorded by the server, not chosen.");
+    // These reasons let a thread record creations, and the first makes its worktree and branch
+    // deletable, so they come only from the server's own launches, never from what a caller says.
+    if (input.reason === "launched-by-coordinator" || input.reason === "evidence-helper") {
+      return yield* refuse(`${input.reason} is recorded by the server, not chosen.`);
     }
     const byPerson = caller.kind === "person";
     return yield* mutating(

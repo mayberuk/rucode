@@ -84,7 +84,7 @@ export class CoordinatorRegistry extends Context.Service<
     readonly record: (
       threadId: ThreadId,
     ) => Effect.Effect<CoordinatorThreadRecord, CoordinatorError>;
-    /** Re-adds a released link; only automatic triggers leave released links alone. An active link keeps its reason. */
+    /** Re-adds a released link; only automatic triggers leave released links alone. An active link keeps its reason, except an automatic launched-by-coordinator one, which an evidence helper narrows. */
     readonly oversee: (input: {
       readonly threadId: ThreadId;
       readonly reason: OverseenReason;
@@ -855,6 +855,22 @@ const make = Effect.gen(function* () {
             if (existing.reason === reason && existing.overseerThreadId === coordinatorThreadId) {
               const { workdir: _workdir, ...link } = existing;
               return link;
+            }
+            // The ingest may link a new helper as launched-by-coordinator before its launcher says what it is.
+            if (
+              existing.reason === "launched-by-coordinator" &&
+              existing.createdBy === "auto" &&
+              reason === "evidence-helper" &&
+              existing.overseerThreadId === coordinatorThreadId
+            ) {
+              return yield* writeLink({
+                threadId,
+                overseerThreadId: coordinatorThreadId,
+                reason,
+                createdAt: existing.createdAt,
+                createdBy,
+                releasedAt: null,
+              });
             }
             return yield* new CoordinatorError({
               reason: "grant_refused",

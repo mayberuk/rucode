@@ -829,19 +829,19 @@ describe("who may call which tool", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("never lets a caller choose launched-by-coordinator as the reason to oversee", () =>
+  it.effect("never lets a caller choose a server-only reason to oversee", () =>
     Effect.gen(function* () {
       yield* begin;
       const service = yield* CoordinatorService;
       const rig = yield* Rig;
 
       for (const caller of [asCoordinator, person]) {
-        assert.strictEqual(
-          yield* refusalOf(
-            service.oversee(caller, { threadId: other, reason: "launched-by-coordinator" }),
-          ),
-          "grant_refused",
-        );
+        for (const reason of ["launched-by-coordinator", "evidence-helper"] as const) {
+          assert.strictEqual(
+            yield* refusalOf(service.oversee(caller, { threadId: other, reason })),
+            "grant_refused",
+          );
+        }
       }
       yield* service.oversee(asCoordinator, { threadId: other });
       yield* service.oversee(person, { threadId: other });

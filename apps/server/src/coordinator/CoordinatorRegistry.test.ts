@@ -402,7 +402,11 @@ describe("CoordinatorRegistry links", () => {
         });
         assert.deepStrictEqual(same, before);
 
-        for (const reason of ["launched-by-coordinator", "dispatch-driver"] as const) {
+        for (const reason of [
+          "launched-by-coordinator",
+          "dispatch-driver",
+          "evidence-helper",
+        ] as const) {
           const refused = yield* registry
             .oversee({ threadId: worker, reason, createdBy: "coordinator" })
             .pipe(Effect.result);

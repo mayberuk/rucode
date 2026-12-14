@@ -15,8 +15,10 @@ import {
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -67,7 +69,7 @@ const testLayer = callsLayer.pipe(
   ),
 );
 
-const threadCreated = (id: ThreadId, projectId: ProjectId) => {
+const threadCreated = (id: ThreadId, projectId: ProjectId, parent: ThreadId | null = null) => {
   const now = DateTime.makeUnsafe(START);
   return {
     type: "thread.created",
@@ -87,7 +89,7 @@ const threadCreated = (id: ThreadId, projectId: ProjectId) => {
       branch: null,
       worktreePath: null,
       activeProviderThreadId: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+      lineage: { parentThreadId: parent, relationshipToParent: null, rootThreadId: parent ?? id },
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,
@@ -134,54 +136,75 @@ const draft = (): CallDraft => ({
 });
 
 /** The coordinator thread exists and is set; each launch creates `thread:helper` and records its input. */
-const begin = Effect.gen(function* () {
-  yield* TestClock.setTime(Date.parse(START));
-  const sink = yield* EventSink.EventSinkV2;
-  yield* sink.write({
-    events: [
-      threadCreated(coordinator, coordinatorProject),
-      threadCreated(worker, coordinatorProject),
-    ],
-  });
-  const registry = yield* CoordinatorRegistry;
-  yield* registry.setCoordinatorThread(coordinator);
+const world = (options: { readonly ingest: boolean }) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(START));
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({
+      events: [
+        threadCreated(coordinator, coordinatorProject),
+        threadCreated(worker, coordinatorProject),
+      ],
+    });
+    const registry = yield* CoordinatorRegistry;
+    yield* registry.setCoordinatorThread(coordinator);
+    if (options.ingest) yield* registry.start();
 
-  const launched: ThreadLaunch.ThreadLaunchInput[] = [];
-  const archived: Array<{ type: string; threadId: unknown }> = [];
-  const helper = yield* EvidenceHelper.pipe(
-    Effect.provide(
-      helperLayer.pipe(
-        Layer.provide(
-          Layer.mock(ThreadLaunch.ThreadLaunchService)({
-            launch: (input) =>
-              Effect.gen(function* () {
-                launched.push(input);
-                yield* sink.write({ events: [threadCreated(helperId, input.projectId)] });
-                return {
-                  threadId: helperId,
-                  resumed: false,
-                  projection: {} as unknown as OrchestrationV2ThreadProjection,
-                };
-              }).pipe(Effect.orDie),
-          }),
-        ),
-        Layer.provide(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            dispatch: (command) =>
-              Effect.sync(() => {
-                archived.push({
-                  type: command.type,
-                  threadId: "threadId" in command ? command.threadId : null,
-                });
-                return {} as never;
-              }),
-          }),
+    const launched: ThreadLaunch.ThreadLaunchInput[] = [];
+    const archived: Array<{ type: string; threadId: unknown }> = [];
+    const helper = yield* EvidenceHelper.pipe(
+      Effect.provide(
+        helperLayer.pipe(
+          Layer.provide(
+            Layer.mock(ThreadLaunch.ThreadLaunchService)({
+              launch: (input) =>
+                Effect.gen(function* () {
+                  launched.push(input);
+                  // The running ingest links the helper as soon as the thread exists, before gather says what it is.
+                  const linked = options.ingest
+                    ? yield* registry.changes.pipe(
+                        Stream.filter(
+                          (change) =>
+                            change.kind === "record-changed" && change.threadId === helperId,
+                        ),
+                        Stream.take(1),
+                        Stream.runDrain,
+                        Effect.forkChild({ startImmediately: true }),
+                      )
+                    : null;
+                  yield* sink.write({
+                    events: [
+                      threadCreated(helperId, input.projectId, input.parentThreadId ?? null),
+                    ],
+                  });
+                  if (linked !== null) yield* Fiber.join(linked);
+                  return {
+                    threadId: helperId,
+                    resumed: false,
+                    projection: {} as unknown as OrchestrationV2ThreadProjection,
+                  };
+                }).pipe(Effect.orDie),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  archived.push({
+                    type: command.type,
+                    threadId: "threadId" in command ? command.threadId : null,
+                  });
+                  return {} as never;
+                }),
+            }),
+          ),
         ),
       ),
-    ),
-  );
-  return { helper, registry, launched, archived, calls: yield* CoordinatorCalls };
-});
+    );
+    return { helper, registry, launched, archived, calls: yield* CoordinatorCalls };
+  });
+
+const begin = world({ ingest: false });
 
 const waitingCall = (calls: CoordinatorCalls["Service"]) =>
   Effect.map(calls.raise({ kind: "person" }, draft()), ({ call }) => call);
@@ -276,6 +299,19 @@ describe("EvidenceHelper.gather", () => {
       assert.strictEqual(record.link.createdBy, "coordinator");
       assert.strictEqual(record.link.releasedAt, null);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("narrows the link the ingest made when the helper was launched", () =>
+    Effect.gen(function* () {
+      const { helper, registry, calls } = yield* world({ ingest: true });
+      const call = yield* waitingCall(calls);
+
+      const result = yield* helper.gather(asCoordinator, { ...ask, callId: call.id });
+
+      assert.strictEqual(result.helperThreadId, helperId);
+      assert.strictEqual((yield* reload(calls, call.id)).helperThreadId, helperId);
+      assert.strictEqual((yield* registry.record(helperId)).link.reason, "evidence-helper");
+    }).pipe(Effect.provide(testLayer), Effect.scoped),
   );
 
   it.effect("records the helper on the call it was asked for", () =>
