@@ -536,6 +536,54 @@ describe("the snapshot stream", () => {
   );
 });
 
+describe("the sampling loops", () => {
+  const calls = { machine: 0, modelMix: 0, delegate: 0 };
+  const defectFirst = <A, E, R>(name: keyof typeof calls, effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => (++calls[name] === 1 ? Effect.die(new Error(`${name} defect`)) : effect));
+
+  const defectiveInputs = Layer.effect(
+    CoordinatorInputs,
+    Effect.map(CoordinatorInputs, (real) => ({
+      ...real,
+      machine: defectFirst("machine", real.machine),
+      modelMix: (target) => defectFirst("modelMix", real.modelMix(target)),
+      delegate: (threadId) => defectFirst("delegate", real.delegate(threadId)),
+    })),
+  );
+  const defectiveStack = serviceLayer.pipe(
+    Layer.provideMerge(readsLayer),
+    Layer.provideMerge(defectiveInputs),
+    Layer.provideMerge(Layer.mergeAll(doubles, inputs, CoordinatorStore.layer)),
+    Layer.provideMerge(rigLayer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  );
+
+  it.effect("keep sampling after one of their reads dies", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      yield* Stream.runDrain(service.subscribe(person)).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
+
+      yield* TestClock.adjust("11 minutes");
+
+      assert.isAtLeast(calls.machine, 2);
+      assert.isAtLeast(calls.modelMix, 2);
+      assert.isAtLeast(calls.delegate, 2);
+    }).pipe(
+      Effect.provide(
+        Layer.unwrap(
+          Effect.sync(() => Object.assign(calls, { machine: 0, modelMix: 0, delegate: 0 })).pipe(
+            Effect.andThen(TestClock.setTime(START)),
+            Effect.as(defectiveStack),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
 describe("who may change what", () => {
   it.effect("refuses a thread caller that sets a rule effect, and touches no rule", () =>
     Effect.gen(function* () {
