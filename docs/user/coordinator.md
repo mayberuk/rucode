@@ -66,16 +66,16 @@ When you have nothing left to review, the tab shows **Nothing to review**. **Rev
 
 Each call also has a status:
 
-| Status            | Meaning                                              |
-| ----------------- | ---------------------------------------------------- |
-| **Waits for you** | The coordinator needs your choice.                   |
+| Status            | Meaning                                                          |
+| ----------------- | ---------------------------------------------------------------- |
+| **Waits for you** | The coordinator needs your choice.                               |
 | **To review**     | The coordinator made the call. You can still keep or reverse it. |
-| **Logged**        | Recorded without a decision from you.                |
-| **Approved**      | You approved the coordinator's choice.               |
-| **Declined**      | You chose not to approve it.                         |
-| **Kept**          | You accepted the call.                               |
-| **Reversed**      | The call was undone.                                 |
-| **Superseded**    | A later call replaced it.                            |
+| **Logged**        | Recorded without a decision from you.                            |
+| **Approved**      | You approved the coordinator's choice.                           |
+| **Declined**      | You chose not to approve it.                                     |
+| **Kept**          | You accepted the call.                                           |
+| **Reversed**      | The call was undone.                                             |
+| **Superseded**    | A later call replaced it.                                        |
 
 ## What it may do without asking
 

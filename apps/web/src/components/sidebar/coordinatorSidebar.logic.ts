@@ -24,11 +24,8 @@ export const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThr
   feed.snapshot.threads.filter((record) => record.link.releasedAt === null);
 
 /** A lost feed knows nothing current, so every run reads as gone silent. */
-export const sidebarRunMark = (
-  record: CoordinatorThreadRecord,
-  feed: SettledFeed,
-  now: Date,
-): RunMark => (feed.kind === "lost" ? "stale" : runMark(record, feed, now));
+const sidebarRunMark = (record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): RunMark =>
+  feed.kind === "lost" ? "stale" : runMark(record, feed, now);
 
 export interface RunMarkSummary {
   /** Most urgent first, so the overflow never hides a run that needs a look. */

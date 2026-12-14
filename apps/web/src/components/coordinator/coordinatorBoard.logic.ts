@@ -17,7 +17,7 @@ const DUE_HORIZON_MS = 12 * HOUR_MS;
 const SEARCH_MAX_LENGTH = 200;
 
 /** Board reads are not free for the server, so snapshot pushes never cause more than this rate. */
-export const BOARD_REFRESH_MIN_MS = 30_000;
+const BOARD_REFRESH_MIN_MS = 30_000;
 
 /** A board read is one query; this long without an answer means the request or its reply was lost. */
 export const BOARD_REQUEST_UNCONFIRMED_AFTER_MS = 10_000;

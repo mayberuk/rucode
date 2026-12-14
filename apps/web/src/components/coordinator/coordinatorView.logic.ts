@@ -377,6 +377,7 @@ export const RULE_LABELS: Record<RuleId, string | Msg> = {
   "friction-flag-opened": msg({ context: "coordinator wake rule name" })`Friction flag opened`,
 };
 
+/** @public */
 export const GRANT_ACTION_LABELS: Record<GrantAction, string | Msg> = {
   merge: msg({ context: "coordinator grant action, what the coordinator may do" })`Merge`,
   publish: msg({ context: "coordinator grant action, what the coordinator may do" })`Publish`,

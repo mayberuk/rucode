@@ -242,7 +242,7 @@ export function FeedNotice({ feed }: { readonly feed: CoordinatorFeed }) {
   );
 }
 
-export function useClockText(now: Date) {
+function useClockText(now: Date) {
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   return (iso: string) =>
