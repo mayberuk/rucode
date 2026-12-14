@@ -685,7 +685,7 @@ describe("who may call which tool", () => {
 
   const coordinatorOnly = (service: CoordinatorService["Service"]) => ({
     oversee: (caller: Parameters<typeof service.oversee>[0]) =>
-      service.oversee(caller, { threadId: other }),
+      service.oversee(caller, { threadId: other, reason: "dispatch-driver" }),
     release: (caller: Parameters<typeof service.release>[0]) => service.release(caller, worker),
     setStage: (caller: Parameters<typeof service.setStage>[0]) =>
       service.setStage(caller, worker, { stage: "building" }),
@@ -843,7 +843,11 @@ describe("who may call which tool", () => {
           );
         }
       }
-      yield* service.oversee(asCoordinator, { threadId: other });
+      assert.strictEqual(
+        yield* refusalOf(service.oversee(asCoordinator, { threadId: other })),
+        "grant_refused",
+      );
+      yield* service.oversee(asCoordinator, { threadId: other, reason: "dispatch-driver" });
       yield* service.oversee(person, { threadId: other });
 
       assert.deepStrictEqual(yield* Ref.get(rig.reached), [

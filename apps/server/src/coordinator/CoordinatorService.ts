@@ -599,17 +599,20 @@ const makeReads = Effect.gen(function* () {
 
   const start = Effect.fn("CoordinatorReads.start")(function* () {
     yield* sampleIfWatched.pipe(
-      Effect.ignoreCause({ log: true }),
+      Effect.ignoreCause({ log: true, message: "The coordinator machine sampling loop failed." }),
       Effect.repeat(Schedule.spaced(MACHINE_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* refreshSlow.pipe(
-      Effect.ignoreCause({ log: true }),
+      Effect.ignoreCause({ log: true, message: "The coordinator slow reads loop failed." }),
       Effect.repeat(Schedule.spaced(SLOW_READS_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* refreshDelegate.pipe(
-      Effect.ignoreCause({ log: true }),
+      Effect.ignoreCause({
+        log: true,
+        message: "The coordinator delegate registration loop failed.",
+      }),
       Effect.repeat(Schedule.spaced(DELEGATE_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
@@ -681,23 +684,18 @@ const make = Effect.gen(function* () {
   const mutating = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.tap(() => touch));
 
-  const isCoordinator = (threadId: ThreadId) =>
-    registry.coordinatorThreadId.pipe(
-      Effect.map((coordinatorId) => coordinatorId !== null && coordinatorId === threadId),
-    );
-
   /** The person or the coordinator thread; any other thread is refused. */
-  const coordinatorOnly = (caller: CoordinatorCaller, what: string) =>
+  const personOrCoordinator = (caller: CoordinatorCaller, what: string) =>
     caller.kind === "person"
       ? Effect.void
-      : Effect.flatMap(isCoordinator(caller.threadId), (is) =>
+      : Effect.flatMap(isCoordinatorThread(caller.threadId), (is) =>
           is ? Effect.void : refuse(`${what} is the coordinator's to do.`),
         );
 
   const selfOrCoordinator = (caller: CoordinatorCaller, threadId: ThreadId, what: string) =>
     caller.kind === "thread" && caller.threadId === threadId
       ? Effect.void
-      : coordinatorOnly(caller, what);
+      : personOrCoordinator(caller, what);
 
   const build = Effect.fn("CoordinatorService.build")(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -798,7 +796,7 @@ const make = Effect.gen(function* () {
       const previous = yield* SubscriptionRef.get(current);
       if (!sameSnapshot(previous, next)) yield* SubscriptionRef.set(current, next);
     },
-    Effect.ignoreCause({ log: true }),
+    Effect.ignoreCause({ log: true, message: "The coordinator snapshot publish failed." }),
   );
 
   yield* publish();
@@ -826,7 +824,7 @@ const make = Effect.gen(function* () {
   });
 
   const snapshotFor = (caller: CoordinatorCaller) =>
-    coordinatorOnly(caller, "The overview").pipe(Effect.andThen(view()));
+    personOrCoordinator(caller, "The overview").pipe(Effect.andThen(view()));
 
   const subscribe = (_caller: CoordinatorCaller) =>
     Stream.unwrap(
@@ -898,7 +896,7 @@ const make = Effect.gen(function* () {
   const handoverContext = Effect.fn("CoordinatorService.handoverContext")(function* (
     caller: CoordinatorCaller,
   ) {
-    yield* coordinatorOnly(caller, "The handover");
+    yield* personOrCoordinator(caller, "The handover");
     const snapshot = yield* view();
     const lines = [
       yield* delegateLine,
@@ -1004,7 +1002,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     input: { readonly status?: FrictionFlag["status"] },
   ) {
-    yield* coordinatorOnly(caller, "The friction flags");
+    yield* personOrCoordinator(caller, "The friction flags");
     const all = yield* reads.flags;
     if (all === null) {
       return yield* new CoordinatorError({
@@ -1016,7 +1014,7 @@ const make = Effect.gen(function* () {
   });
 
   const machine = Effect.fn("CoordinatorService.machine")(function* (caller: CoordinatorCaller) {
-    yield* coordinatorOnly(caller, "The machine view");
+    yield* personOrCoordinator(caller, "The machine view");
     return { host: yield* reads.sampleMachineNow };
   });
 
@@ -1056,17 +1054,21 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     input: { readonly threadId: ThreadId; readonly reason?: OverseenReason },
   ) {
-    yield* coordinatorOnly(caller, "Overseeing a thread");
+    yield* personOrCoordinator(caller, "Overseeing a thread");
     // These reasons let a thread record creations, and the first makes its worktree and branch
     // deletable, so they come only from the server's own launches, never from what a caller says.
     if (input.reason === "launched-by-coordinator" || input.reason === "evidence-helper") {
       return yield* refuse(`${input.reason} is recorded by the server, not chosen.`);
     }
     const byPerson = caller.kind === "person";
+    const reason = input.reason ?? (byPerson ? "marked-by-person" : undefined);
+    if (reason === undefined) {
+      return yield* refuse("A thread that oversees another says why: pass a reason.");
+    }
     return yield* mutating(
       registry.oversee({
         threadId: input.threadId,
-        reason: input.reason ?? (byPerson ? "marked-by-person" : "dispatch-driver"),
+        reason,
         createdBy: byPerson ? "person" : "coordinator",
       }),
     );
@@ -1076,7 +1078,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     threadId: ThreadId,
   ) {
-    yield* coordinatorOnly(caller, "Releasing a thread");
+    yield* personOrCoordinator(caller, "Releasing a thread");
     return yield* mutating(registry.release(threadId));
   });
 
@@ -1085,7 +1087,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     input: { readonly stage: CoordinatorStage; readonly step?: string },
   ) {
-    yield* coordinatorOnly(caller, "Setting a stage");
+    yield* personOrCoordinator(caller, "Setting a stage");
     return yield* mutating(registry.setStage(threadId, input));
   });
 
@@ -1109,7 +1111,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     input: { readonly label: string; readonly dueAt: IsoDateTime },
   ) {
-    yield* coordinatorOnly(caller, "An estimate");
+    yield* personOrCoordinator(caller, "An estimate");
     return yield* mutating(registry.estimate(threadId, input));
   });
 
@@ -1117,7 +1119,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     draft: CallDraft,
   ) {
-    yield* coordinatorOnly(caller, "Raising a call");
+    yield* personOrCoordinator(caller, "Raising a call");
     return yield* mutating(calls.raise(asGrantCaller(caller), draft));
   });
 
@@ -1150,7 +1152,7 @@ const make = Effect.gen(function* () {
     callId: CoordinatorCallId,
     input: CompleteCallInput,
   ) {
-    yield* coordinatorOnly(caller, "Completing a call");
+    yield* personOrCoordinator(caller, "Completing a call");
     return yield* mutating(calls.complete(callId, input));
   });
 
@@ -1158,7 +1160,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     input: GrantCheckInput,
   ) {
-    yield* coordinatorOnly(caller, "Checking the grant");
+    yield* personOrCoordinator(caller, "Checking the grant");
     return yield* mutating(grant.check(asGrantCaller(caller), input.request, input.record));
   });
 
@@ -1180,7 +1182,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     input: StandingOrderInput,
   ) {
-    yield* coordinatorOnly(caller, "A standing order");
+    yield* personOrCoordinator(caller, "A standing order");
     return yield* mutating(orders.upsert(asGrantCaller(caller), input));
   });
 
@@ -1188,7 +1190,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     id: StandingOrderId,
   ) {
-    yield* coordinatorOnly(caller, "A standing order");
+    yield* personOrCoordinator(caller, "A standing order");
     return yield* mutating(orders.retire(id));
   });
 
@@ -1210,7 +1212,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     input: WatchInput,
   ) {
-    yield* coordinatorOnly(caller, "A watch");
+    yield* personOrCoordinator(caller, "A watch");
     return yield* mutating(orders.watch(input));
   });
 
@@ -1218,7 +1220,7 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     id: WatchId,
   ) {
-    yield* coordinatorOnly(caller, "A watch");
+    yield* personOrCoordinator(caller, "A watch");
     return yield* mutating(orders.removeWatch(id));
   });
 

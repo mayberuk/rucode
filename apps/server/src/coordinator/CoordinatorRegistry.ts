@@ -318,9 +318,7 @@ const make = Effect.gen(function* () {
 
   const storeFailed = (cause: CoordinatorStore.CoordinatorStoreError) =>
     new CoordinatorError({ reason: "store_failed", detail: truncate(cause.message, 500) });
-  const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
-    new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
-  const unpriceable = (cause: { readonly message: string }) =>
+  const unreadable = (cause: { readonly message: string }) =>
     new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
   const notFound = (threadId: ThreadId) =>
     new CoordinatorError({ reason: "not_found", detail: `thread ${threadId} is not overseen` });
@@ -652,14 +650,14 @@ const make = Effect.gen(function* () {
       ),
     recomputeSpend: Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (threadId) {
       const now = yield* nowIso;
-      const driver = yield* priceThread(threadId).pipe(Effect.mapError(unpriceable));
+      const driver = yield* priceThread(threadId).pipe(Effect.mapError(unreadable));
       let helpersUsd = 0;
       let unpricedTurns = driver.unpricedTurns;
       const children = yield* projections
         .listAppOwnedChildThreadIds(threadId)
         .pipe(Effect.mapError(unreadable));
       for (const childId of children) {
-        const child = yield* priceThread(childId).pipe(Effect.mapError(unpriceable));
+        const child = yield* priceThread(childId).pipe(Effect.mapError(unreadable));
         helpersUsd += child.usd;
         unpricedTurns += child.unpricedTurns;
       }
