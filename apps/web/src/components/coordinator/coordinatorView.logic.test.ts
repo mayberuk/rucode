@@ -540,6 +540,62 @@ describe("threadRowValue", () => {
   it("shows nothing for a thread that is simply on track", () => {
     expect(threadRowValue(record(), feed, NOW)).toEqual({ kind: "none" });
   });
+
+  describe("no word and hold ahead of due and green checks", () => {
+    const dueAt = secondsAhead(600);
+    const nextExpected = fact({ label: "Review", dueAt, basis: "measured" as const });
+    const greenPullRequests = fact([pullRequest({ number: 231 })]);
+
+    it("shows no word, not the due time or green checks, for a stale thread", () => {
+      const lastHeardAt = secondsAgo(900);
+      const row = record({
+        health: "stale",
+        lastHeardAt,
+        nextExpected,
+        pullRequests: greenPullRequests,
+      });
+      expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "no-word", since: lastHeardAt });
+    });
+
+    it("shows no word, not the due time, for a thread whose status is unknown", () => {
+      const lastHeardAt = secondsAgo(40);
+      const row = record({ status: noFact, lastHeardAt, nextExpected });
+      expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "no-word", since: lastHeardAt });
+    });
+
+    it("shows the hold's end, not the due time or green checks", () => {
+      const until = secondsAhead(3600);
+      const row = record({
+        hold: { until, reason: "usage window", setBy: "person" },
+        nextExpected,
+        pullRequests: greenPullRequests,
+      });
+      expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "until", at: until });
+    });
+
+    it("shows the hold's end, not green checks, when nothing is due", () => {
+      const until = secondsAhead(3600);
+      const row = record({
+        hold: { until, reason: "usage window", setBy: "person" },
+        pullRequests: greenPullRequests,
+      });
+      expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "until", at: until });
+    });
+
+    it("falls to the due time once the hold has ended", () => {
+      const row = record({
+        hold: { until: secondsAgo(1), reason: "usage window", setBy: "person" },
+        nextExpected,
+        pullRequests: greenPullRequests,
+      });
+      expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "due", at: dueAt, estimate: false });
+    });
+
+    it("shows the due time ahead of green checks on a healthy thread", () => {
+      const row = record({ nextExpected, pullRequests: greenPullRequests });
+      expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "due", at: dueAt, estimate: false });
+    });
+  });
 });
 
 describe("runMark", () => {
