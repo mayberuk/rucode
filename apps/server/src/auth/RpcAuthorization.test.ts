@@ -16,6 +16,8 @@ import {
   TurnItemId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  type AuthEnvironmentScope,
+  AuthRequestsAnswerScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
@@ -23,6 +25,7 @@ import {
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
+  RuntimeRequestId,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -1061,3 +1064,118 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+describe("answer-only credentials over RPC", () => {
+  const tested = [
+    ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+    WS_METHODS.projectsReadFile,
+    WS_METHODS.terminalOpen,
+  ] as const;
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+        !(tested as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+
+  it("grants no RPC method to requests:answer, so its holder reaches pending requests only over HTTP", () => {
+    expect(Object.values(RPC_REQUIRED_SCOPES)).not.toContain(AuthRequestsAnswerScope);
+  });
+
+  it.effect(
+    "refuses starting an agent, messaging or answering a thread, subscribing, reading files and opening a terminal",
+    () =>
+      Effect.gen(function* () {
+        const handled: string[] = [];
+        const record = (method: string) =>
+          Effect.sync(() => {
+            handled.push(method);
+          }).pipe(Effect.andThen(Effect.die(`${method} ran without its scope`)));
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, () =>
+                record(ORCHESTRATION_V2_WS_METHODS.dispatchCommand),
+              ),
+              group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.launchThread, () =>
+                record(ORCHESTRATION_V2_WS_METHODS.launchThread),
+              ),
+              group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.subscribeThread, () =>
+                Stream.fromEffect(record(ORCHESTRATION_V2_WS_METHODS.subscribeThread)),
+              ),
+              group.toLayerHandler(WS_METHODS.projectsReadFile, () =>
+                record(WS_METHODS.projectsReadFile),
+              ),
+              group.toLayerHandler(WS_METHODS.terminalOpen, () => record(WS_METHODS.terminalOpen)),
+              RpcAuthorization.layer([AuthRequestsAnswerScope]),
+            ),
+          ),
+        );
+        const threadId = ThreadId.make("thread");
+        const expectRefused = <A, E>(call: Effect.Effect<A, E>, scope: AuthEnvironmentScope) =>
+          Effect.flip(call).pipe(
+            Effect.map((error) =>
+              expect(error).toMatchObject({
+                _tag: "EnvironmentAuthorizationError",
+                requiredPermission: scope,
+              }),
+            ),
+          );
+        yield* expectRefused(
+          client[ORCHESTRATION_V2_WS_METHODS.launchThread]({
+            commandId: CommandId.make("launch"),
+            projectId: ProjectId.make("project"),
+            title: "New task",
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+          }),
+          AuthOrchestrationOperateScope,
+        );
+        yield* expectRefused(
+          client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("message"),
+            threadId,
+            messageId: MessageId.make("message"),
+            text: "hello",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          }),
+          AuthOrchestrationOperateScope,
+        );
+        yield* expectRefused(
+          client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("respond"),
+            threadId,
+            requestId: RuntimeRequestId.make("request"),
+            decision: "accept",
+          }),
+          AuthOrchestrationOperateScope,
+        );
+        yield* expectRefused(
+          client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({ threadId }).pipe(Stream.runDrain),
+          AuthOrchestrationReadScope,
+        );
+        yield* expectRefused(
+          client[WS_METHODS.projectsReadFile]({ cwd: "/repo", relativePath: "README.md" }),
+          AuthFilesystemReadScope,
+        );
+        yield* expectRefused(
+          client[WS_METHODS.terminalOpen]({
+            threadId: "thread",
+            terminalId: "terminal",
+            cwd: "/repo",
+          }),
+          AuthTerminalOperateScope,
+        );
+        expect(handled).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+});

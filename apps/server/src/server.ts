@@ -164,6 +164,8 @@ import * as Keybindings from "./keybindings.ts";
 import * as ActivationGuard from "./launchFence/ActivationGuard.ts";
 import * as LaunchFence from "./launchFence/LaunchFence.ts";
 import * as LaunchFenceStatusHttp from "./launchFence/LaunchFenceStatusHttp.ts";
+import * as PendingRequestInbox from "./pendingRequests/PendingRequestInbox.ts";
+import * as PendingRequestsHttp from "./pendingRequests/http.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
@@ -1060,6 +1062,11 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(CloudHttp.layer),
       Layer.provide(LaunchFenceStatusHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(
+        PendingRequestsHttp.layer.pipe(
+          Layer.provide(PendingRequestInbox.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+        ),
+      ),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),

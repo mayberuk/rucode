@@ -3604,6 +3604,257 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("lists pending request cards across live threads, oldest first", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const at = (seconds: number) => DateTime.add(now, { seconds });
+    yield* sql`
+      INSERT INTO projection_projects (
+        project_id, title, workspace_root, scripts_json, created_at, updated_at
+      ) VALUES
+        ('project:inbox-alpha', 'Alpha', '/work/alpha', '[]', ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)}),
+        ('project:inbox-beta', 'Beta', '/work/beta', '[]', ${DateTime.formatIso(now)}, ${DateTime.formatIso(now)})
+    `;
+    const createThread = (name: string, projectId: string, deleted: boolean) =>
+      store.apply({
+        id: EventId.make(`event:inbox:${name}`),
+        type: "thread.created",
+        threadId: ThreadId.make(`thread:inbox-${name}`),
+        occurredAt: now,
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: ThreadId.make(`thread:inbox-${name}`),
+          projectId: ProjectId.make(projectId),
+          title: `Thread ${name}`,
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: ThreadId.make(`thread:inbox-${name}`),
+          },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: deleted ? now : null,
+        },
+      });
+    yield* createThread("a", "project:inbox-alpha", false);
+    yield* createThread("b", "project:inbox-beta", false);
+    yield* createThread("gone", "project:inbox-alpha", true);
+    yield* createThread("orphan-project", "project:inbox-missing", false);
+
+    const seed = Effect.fnUntraced(function* (input: {
+      readonly thread: string;
+      readonly name: string;
+      readonly kind: "user_input" | "command" | "dynamic_tool_call";
+      readonly status: "pending" | "resolved" | "expired" | "cancelled";
+      readonly createdAt: DateTime.Utc;
+      readonly card: "same-node" | "other-node" | "none";
+    }) {
+      const threadId = ThreadId.make(`thread:inbox-${input.thread}`);
+      const nodeId = NodeId.make(`node:inbox:${input.name}`);
+      const requestId = RuntimeRequestId.make(`request:inbox:${input.name}`);
+      yield* store.apply({
+        id: EventId.make(`event:inbox:request:${input.name}`),
+        type: "runtime-request.updated",
+        threadId,
+        nodeId,
+        driver,
+        occurredAt: now,
+        payload: {
+          id: requestId,
+          nodeId,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: input.kind,
+          status: input.status,
+          responseCapability: { type: "message" },
+          createdAt: input.createdAt,
+          resolvedAt: input.status === "pending" ? null : now,
+        },
+      });
+      if (input.card === "none") return;
+      const base = {
+        id: TurnItemId.make(`item:inbox:${input.name}`),
+        threadId,
+        runId: null,
+        nodeId: input.card === "same-node" ? nodeId : NodeId.make(`node:inbox:${input.name}:other`),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "running" as const,
+        title: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        requestId,
+      };
+      yield* store.apply({
+        id: EventId.make(`event:inbox:item:${input.name}`),
+        type: "turn-item.updated",
+        threadId,
+        nodeId,
+        driver,
+        occurredAt: now,
+        payload:
+          input.kind === "command"
+            ? { ...base, type: "approval_request", requestKind: "command", prompt: "make clean" }
+            : {
+                ...base,
+                type: "user_input_request",
+                questions: [
+                  {
+                    id: "scope",
+                    header: "Scope",
+                    question: "Which scope?",
+                    options: [{ label: "All", description: "Everything" }],
+                  },
+                ],
+              },
+      });
+    });
+    yield* seed({
+      thread: "a",
+      name: "approval",
+      kind: "command",
+      status: "pending",
+      createdAt: at(2),
+      card: "same-node",
+    });
+    yield* seed({
+      thread: "b",
+      name: "oldest",
+      kind: "user_input",
+      status: "pending",
+      createdAt: at(1),
+      card: "same-node",
+    });
+    yield* seed({
+      thread: "a",
+      name: "newest",
+      kind: "user_input",
+      status: "pending",
+      createdAt: at(4),
+      card: "same-node",
+    });
+    yield* seed({
+      thread: "orphan-project",
+      name: "no-project",
+      kind: "user_input",
+      status: "pending",
+      createdAt: at(3),
+      card: "same-node",
+    });
+    for (const status of ["resolved", "expired", "cancelled"] as const) {
+      yield* seed({
+        thread: "a",
+        name: status,
+        kind: "user_input",
+        status,
+        createdAt: at(0),
+        card: "same-node",
+      });
+    }
+    yield* seed({
+      thread: "gone",
+      name: "deleted",
+      kind: "user_input",
+      status: "pending",
+      createdAt: at(0),
+      card: "same-node",
+    });
+    yield* seed({
+      thread: "a",
+      name: "tool-call",
+      kind: "dynamic_tool_call",
+      status: "pending",
+      createdAt: at(0),
+      card: "none",
+    });
+    yield* seed({
+      thread: "b",
+      name: "cardless",
+      kind: "user_input",
+      status: "pending",
+      createdAt: at(5),
+      card: "none",
+    });
+    yield* seed({
+      thread: "a",
+      name: "misplaced",
+      kind: "command",
+      status: "pending",
+      createdAt: at(6),
+      card: "other-node",
+    });
+
+    const { cards, withoutCard } = yield* ProjectionStore.listPendingRuntimeRequestCards();
+    assert.deepStrictEqual(
+      cards.map((card) => [
+        card.request.id,
+        card.request.status,
+        card.item.id,
+        card.item.type,
+        card.threadTitle,
+        card.projectName,
+      ]),
+      [
+        [
+          "request:inbox:oldest",
+          "pending",
+          "item:inbox:oldest",
+          "user_input_request",
+          "Thread b",
+          "Beta",
+        ],
+        [
+          "request:inbox:approval",
+          "pending",
+          "item:inbox:approval",
+          "approval_request",
+          "Thread a",
+          "Alpha",
+        ],
+        [
+          "request:inbox:no-project",
+          "pending",
+          "item:inbox:no-project",
+          "user_input_request",
+          "Thread orphan-project",
+          "",
+        ],
+        [
+          "request:inbox:newest",
+          "pending",
+          "item:inbox:newest",
+          "user_input_request",
+          "Thread a",
+          "Alpha",
+        ],
+      ],
+    );
+    assert.deepStrictEqual(withoutCard, [
+      { threadId: "thread:inbox-b", requestId: "request:inbox:cardless" },
+      { threadId: "thread:inbox-a", requestId: "request:inbox:misplaced" },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing the wire", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

@@ -64,6 +64,7 @@ import {
   DpopFailureReason,
   AuthSessionId,
   ForwardCompatibleOptional,
+  RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -93,6 +94,14 @@ import {
 } from "./speech.ts";
 import { LaunchFenceStatus } from "./launchFenceStatus.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
+import {
+  PendingInboxAlreadyAnsweredError,
+  PendingInboxAnswer,
+  PendingInboxAnswered,
+  PendingInboxList,
+  PendingInboxNotAnswerableError,
+  PendingInboxNotFoundError,
+} from "./pendingRequestInbox.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
   OrchestrationV2ShellHttpSnapshot,
@@ -1231,6 +1240,30 @@ class EnvironmentLaunchFenceHttpApi extends HttpApiGroup.make("launchFence").add
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+export class EnvironmentPendingRequestsHttpApi extends HttpApiGroup.make("pendingRequests")
+  .add(
+    HttpApiEndpoint.get("list", "/api/pending-requests", {
+      headers: OptionalBearerHeaders,
+      success: PendingInboxList,
+      error: [EnvironmentScopeRequiredError, EnvironmentInternalError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("answer", "/api/pending-requests/:threadId/:requestId/answer", {
+      headers: OptionalBearerHeaders,
+      params: Schema.Struct({ threadId: ThreadId, requestId: RuntimeRequestId }),
+      payload: PendingInboxAnswer,
+      success: PendingInboxAnswered,
+      error: [
+        PendingInboxAlreadyAnsweredError,
+        PendingInboxNotFoundError,
+        PendingInboxNotAnswerableError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 /**
  * What a linking environment asks of this one over its link, outside `/mcp`. The handler accepts
  * only a peer link's own session, so no agent's tool list ever carries it.
@@ -1279,5 +1312,6 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentLaunchFenceHttpApi)
+  .add(EnvironmentPendingRequestsHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi) {}

@@ -1,4 +1,4 @@
-import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
+import { PENDING_PANEL_PATH, type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -73,8 +73,9 @@ import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
-    // not trigger pairing or an environment connection.
-    if (location.pathname === GUEST_PAGE_PATH) {
+    // not trigger pairing or an environment connection. Nor must the desk panel: its listener
+    // serves only the panel and its two endpoints, and the panel carries its own bearer token.
+    if (location.pathname === GUEST_PAGE_PATH || location.pathname === PENDING_PANEL_PATH) {
       return {
         authGateState: {
           status: "guest",
@@ -173,7 +174,7 @@ function RootRouteBranch() {
     authGateState.status === "hosted-static",
   );
 
-  if (pathname === GUEST_PAGE_PATH) return <Outlet />;
+  if (pathname === GUEST_PAGE_PATH || pathname === PENDING_PANEL_PATH) return <Outlet />;
 
   if (
     pathname === "/pair" ||
