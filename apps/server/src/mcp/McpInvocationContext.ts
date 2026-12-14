@@ -178,6 +178,8 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
+  /** Whether the calling thread is the coordinator or one it oversees; `/mcp` reads it per request. */
+  readonly coordinatorRole?: "coordinator" | "overseen";
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -288,6 +290,26 @@ export const hiddenWithoutForge = (): boolean => {
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.forge !== false;
 };
+
+const hasCoordinatorRole = (...roles: ReadonlyArray<"coordinator" | "overseen">): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope?.thread !== undefined &&
+    scope.thread.subagent !== true &&
+    scope.coordinatorRole !== undefined &&
+    roles.includes(scope.coordinatorRole)
+  );
+};
+
+/** `McpSchema.EnabledWhen` for tools only the coordinator thread uses. Discovery only: handlers re-check the role. */
+export const coordinatorOnly = (): boolean => hasCoordinatorRole("coordinator");
+
+/** `McpSchema.EnabledWhen` for tools only a thread the coordinator oversees uses. */
+export const overseenOnly = (): boolean => hasCoordinatorRole("overseen");
+
+/** `McpSchema.EnabledWhen` for tools both the coordinator and the threads it oversees use. */
+export const coordinatorOrOverseen = (): boolean => hasCoordinatorRole("coordinator", "overseen");
 
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"
   ? PreviewAutomationUnavailableError

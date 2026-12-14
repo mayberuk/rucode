@@ -105,3 +105,62 @@ it("acts at an administrator's ceiling for a client approved above it", () => {
     ).runtimeModeCeiling,
   ).toBe("auto");
 });
+
+it.effect("shows coordinator tools only to a non-subagent thread with the matching role", () => {
+  const caller = (
+    role: McpInvocationContext.McpInvocationScope["coordinatorRole"],
+    shape: "thread" | "subagent" | "outside",
+  ): McpInvocationContext.McpInvocationScope => ({
+    environmentId: EnvironmentId.make("environment-1"),
+    requestNamespace: "provider-session-1",
+    thread:
+      shape === "outside"
+        ? undefined
+        : {
+            threadId: ThreadId.make("thread-1"),
+            providerSessionId: "provider-session-1",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            ...(shape === "subagent" ? { subagent: true } : {}),
+          },
+    client:
+      shape === "outside"
+        ? { sessionId: "session-1", label: "Claude Code", access: "auto" }
+        : undefined,
+    capabilities: new Set(),
+    issuedAt: 1,
+    ...(role === undefined ? {} : { coordinatorRole: role }),
+  });
+  const visible = (scope: McpInvocationContext.McpInvocationScope) =>
+    Effect.sync(() => ({
+      coordinatorOnly: McpInvocationContext.coordinatorOnly(),
+      overseenOnly: McpInvocationContext.overseenOnly(),
+      coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
+    })).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
+
+  return Effect.gen(function* () {
+    expect(yield* visible(caller("coordinator", "thread"))).toEqual({
+      coordinatorOnly: true,
+      overseenOnly: false,
+      coordinatorOrOverseen: true,
+    });
+    expect(yield* visible(caller("overseen", "thread"))).toEqual({
+      coordinatorOnly: false,
+      overseenOnly: true,
+      coordinatorOrOverseen: true,
+    });
+    const hidden = { coordinatorOnly: false, overseenOnly: false, coordinatorOrOverseen: false };
+    expect(yield* visible(caller(undefined, "thread"))).toEqual(hidden);
+    expect(yield* visible(caller("coordinator", "subagent"))).toEqual(hidden);
+    expect(yield* visible(caller("overseen", "subagent"))).toEqual(hidden);
+    expect(yield* visible(caller("coordinator", "outside"))).toEqual(hidden);
+    expect(yield* visible(caller("overseen", "outside"))).toEqual(hidden);
+  });
+});
+
+it.effect("hides coordinator tools when there is no invocation scope", () =>
+  Effect.sync(() => {
+    expect(McpInvocationContext.coordinatorOnly()).toBe(false);
+    expect(McpInvocationContext.overseenOnly()).toBe(false);
+    expect(McpInvocationContext.coordinatorOrOverseen()).toBe(false);
+  }),
+);

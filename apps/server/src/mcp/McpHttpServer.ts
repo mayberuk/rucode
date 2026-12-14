@@ -37,6 +37,7 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
@@ -351,6 +352,22 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const coordinator = yield* Effect.serviceOption(CoordinatorService.CoordinatorService);
+  const coordinatorRoleOf = (
+    threadId: ThreadId,
+  ): Effect.Effect<McpInvocationContext.McpInvocationScope["coordinatorRole"]> =>
+    Option.isNone(coordinator)
+      ? Effect.undefined
+      : Effect.gen(function* () {
+          if (yield* coordinator.value.isCoordinatorThread(threadId)) return "coordinator" as const;
+          return (yield* coordinator.value.overseerOf(threadId)) === null
+            ? undefined
+            : ("overseen" as const);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("coordinator role lookup failed", { cause }).pipe(Effect.as(undefined)),
+          ),
+        );
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -438,6 +455,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.timeoutOption(FORGE_LOOKUP_WAIT),
             Effect.map(Option.getOrUndefined),
           );
+    const coordinatorRole =
+      limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -447,6 +466,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
