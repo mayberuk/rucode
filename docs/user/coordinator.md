@@ -10,7 +10,7 @@ Open a thread's menu and choose **Make coordinator**. That thread becomes the co
 
 To undo it, open the same menu on the coordinator thread and choose **Stop being coordinator**. The thread goes back to being an ordinary thread.
 
-These menu items show only while RuCode can reach the coordinator. If you don't see them, check that the coordinator is running on this machine.
+These menu items show only while RuCode is connected to the server's coordinator feed. If you don't see them, check the connection to the server.
 
 ## Coordinate a thread
 
@@ -46,7 +46,7 @@ The **Calls** tab sorts the coordinator's decisions into two groups.
 **Waits for you** holds decisions the coordinator can't make alone. Choose one option, then:
 
 - **Approve** sends your choice to the coordinator.
-- **Not now** leaves the call open.
+- **Not now** declines the call. It leaves **Waits for you** and shows as **Declined**.
 
 **To review** holds decisions the coordinator already made. Each one has three actions:
 
