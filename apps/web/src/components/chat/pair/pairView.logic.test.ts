@@ -813,6 +813,13 @@ describe("decisionIdsCarriedElsewhere", () => {
     expect(carried(snapshot(foreign, card("d8", "answered")), true)).toEqual(["d8"]);
   });
 
+  it("never counts a card that names no initiative", () => {
+    const unnamed = { ...card("d7", "answered"), data: { ...card("d7", "answered").data } };
+    expect(
+      carried(snapshot({ ...unnamed, data: { ...unnamed.data, initiative: null } }), true),
+    ).toEqual([]);
+  });
+
   it("reads the decision id from the card data, whatever the card id looks like", () => {
     expect(carried(snapshot(card("d7", "answered", planner, "/work/a#b")), true)).toEqual(["d7"]);
   });

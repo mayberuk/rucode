@@ -306,6 +306,11 @@ it.effect("lists every active thread whose working directory is the directory", 
           ThreadId.make("in-worktree"),
         ]);
         assert.deepStrictEqual(yield* index.threadsForDir("/work/trees"), []);
+        assert.deepStrictEqual(Object.fromEntries(yield* index.threadsByDir), {
+          [`${root}/repo`]: [ThreadId.make("in-root-a"), ThreadId.make("in-root-b")],
+          "/work/trees/feature": [ThreadId.make("in-worktree")],
+          "/work/trees/other": [ThreadId.make("other-worktree")],
+        });
         assert.deepStrictEqual(
           yield* index.checkouts,
           [`${root}/repo`, "/work/trees/feature", "/work/trees/other"].toSorted(),

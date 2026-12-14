@@ -1,9 +1,10 @@
-import type {
-  DispatchRunChild,
-  DispatchRunProgressCardData,
-  DispatchVerifyCardData,
-  PluginCheckState,
-  PluginStepState,
+import {
+  DISPATCH_RUN_CHILDREN_PER_PHASE,
+  type DispatchRunChild,
+  type DispatchRunProgressCardData,
+  type DispatchVerifyCardData,
+  type PluginCheckState,
+  type PluginStepState,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -134,7 +135,8 @@ export const executorFor = (part: DispatchLivePart, phaseId: string) => {
 
 export const phaseState = (
   executor: DispatchLivePart["children"][number] | null,
-): PluginStepState => (executor === null ? "pending" : childState(executor));
+  runAlive: boolean,
+): PluginStepState => (executor === null ? "pending" : childState(executor, runAlive));
 
 export function findPart(
   snapshot: DispatchLiveSnapshot,
@@ -167,11 +169,15 @@ const oneLine = (text: string | null | undefined) => {
   return line === "" ? null : summaryOf(line);
 };
 
-/** A settled child with no disposition is dp's window before it records the outcome: still running. */
-const childState = (child: DispatchLiveChild): PluginStepState => {
-  if (child.disposition !== "")
+/**
+ * A settled child with no disposition is dp's window before it records the outcome: running while
+ * the run lives, and not responding if the run died inside that window.
+ */
+const childState = (child: DispatchLiveChild, runAlive: boolean): PluginStepState => {
+  if (child.disposition !== "") {
     return PASSED_DISPOSITIONS.has(child.disposition) ? "done" : "failed";
-  if (child.state === "settled") return "running";
+  }
+  if (child.state === "settled") return runAlive ? "running" : "stale";
   if (child.state !== "running") return "pending";
   return child.alive === false || child.stale ? "stale" : "running";
 };
@@ -179,8 +185,11 @@ const childState = (child: DispatchLiveChild): PluginStepState => {
 const toRunChildren = (
   entry: DispatchLivePart,
   phaseIds: ReadonlyArray<string>,
-): ReadonlyArray<DispatchRunChild> =>
-  entry.children
+): {
+  readonly children: ReadonlyArray<DispatchRunChild>;
+  readonly hidden: Readonly<Record<string, number>>;
+} => {
+  const sorted = entry.children
     .filter((child) => phaseIds.includes(child.phase))
     .map((child) => ({ child, startedAt: isoOrNull(child.started) }))
     .toSorted(
@@ -189,22 +198,41 @@ const toRunChildren = (
         (left.startedAt === null ? Infinity : Date.parse(left.startedAt)) -
           (right.startedAt === null ? Infinity : Date.parse(right.startedAt)) ||
         left.child.attempt - right.child.attempt,
-    )
-    .map(({ child, startedAt }) => ({
+    );
+  const perPhase = new Map<string, number>();
+  for (const { child } of sorted) perPhase.set(child.phase, (perPhase.get(child.phase) ?? 0) + 1);
+  const hidden: Record<string, number> = {};
+  const seen = new Map<string, number>();
+  const kept = sorted.filter(({ child }) => {
+    const total = perPhase.get(child.phase)!;
+    const index = seen.get(child.phase) ?? 0;
+    seen.set(child.phase, index + 1);
+    const skipped = Math.max(0, total - DISPATCH_RUN_CHILDREN_PER_PHASE);
+    if (index < skipped) {
+      hidden[child.phase] = skipped;
+      return false;
+    }
+    return true;
+  });
+  return {
+    hidden,
+    children: kept.map(({ child, startedAt }) => ({
       id: child.id,
       phase: child.phase,
       attempt: child.attempt,
       role: agentRole(child.kind),
       engine: orNull(child.engine),
       model: orNull(child.model),
-      state: childState(child),
+      state: childState(child, entry.alive),
       startedAt,
       settledAt: isoOrNull(child.settled),
       costUsd: child.costUsd,
       activity: oneLine(child.activity),
       turns: child.turns === undefined || child.turns === 0 ? null : child.turns,
       transcriptPath: orNull(child.livePath),
-    }));
+    })),
+  };
+};
 
 export function toRunProgressData(
   snapshot: DispatchLiveSnapshot,
@@ -222,7 +250,7 @@ export function toRunProgressData(
       return {
         id: phase.id,
         name: phase.name,
-        state: phaseState(executor),
+        state: phaseState(executor, entry.alive),
         attempt: executor !== null && executor.attempt > 1 ? executor.attempt : null,
       };
     });
@@ -235,6 +263,10 @@ export function toRunProgressData(
         : "failed"
       : runReported;
   const outcome = RUN_OUTCOMES[reported] ?? "aborted";
+  const { children, hidden } = toRunChildren(
+    entry,
+    phases.map((phase) => phase.id),
+  );
   const costs = entry.children.flatMap((child) => (child.costUsd === null ? [] : [child.costUsd]));
 
   return {
@@ -251,10 +283,8 @@ export function toRunProgressData(
     startedAt: entry.runStartedAt,
     settledAt: run?.endedAt ?? null,
     costUsd: costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
-    children: toRunChildren(
-      entry,
-      phases.map((phase) => phase.id),
-    ),
+    children,
+    ...(Object.keys(hidden).length === 0 ? {} : { childrenHidden: hidden }),
   };
 }
 

@@ -1,6 +1,7 @@
 import type { DispatchVerifyCardData, PluginCard, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -45,6 +46,8 @@ const DP_TIMEOUT = Duration.seconds(15);
 /** Under the debounce, so a refresh that follows a change never reuses the previous refresh's snapshot. */
 const SNAPSHOT_TTL = Duration.millis(750);
 const MAX_CACHED_DIRS = 128;
+/** `threadForPid` reports a failed database read as no thread, so a miss on a live run is retried. */
+const UNMAPPED_RETRY_MS = 30_000;
 const MAX_GATE_LOG_BYTES = 256 * 1024;
 const WAVE_VERBS = new Set(["run", "gate", "wait", "settle", "status"]);
 const LAUNCH_LINE = /^dp: wave (\d+) (run|gate) launched \(pid \d+\)/gm;
@@ -347,8 +350,11 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
   const openedRuns = new Map<string, RunOpenedRow>();
   /** The launching process's environment goes when it exits, so a thread found through it is kept. */
   const rememberedThreads = new Map<string, ThreadId>();
-  const settledRuns = new Set<string>();
-  const unmappedRuns = new Set<string>();
+  /**
+   * Runs whose process names no thread, by the time to look again; Infinity once the run is over.
+   * A run-opened row for the same run (dp resumes a run under its old id) clears the entry.
+   */
+  const unmappedRuns = new Map<string, number>();
 
   /** One reader at a time: each read moves the cursor the next one starts from. */
   const readOpenedRuns = feedReader.withPermits(1)(
@@ -357,7 +363,9 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
       feedCursor = feed.cursor;
       for (const row of feed.rows) {
         if (row.event === "run-settled") {
-          settledRuns.add(runIdKey(row));
+          if (openedRuns.get(openedKey(row))?.run === row.run) {
+            unmappedRuns.set(runIdKey(row), Number.POSITIVE_INFINITY);
+          }
           continue;
         }
         if (row.event !== "run-opened") continue;
@@ -365,8 +373,8 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
         if (previous !== undefined && previous.run !== row.run) {
           rememberedThreads.delete(runIdKey(previous));
           unmappedRuns.delete(runIdKey(previous));
-          settledRuns.delete(runIdKey(previous));
         }
+        unmappedRuns.delete(runIdKey(row));
         openedRuns.set(openedKey(row), row);
       }
       return [...openedRuns.values()];
@@ -381,33 +389,35 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
 
   const threadOfRun = Effect.fnUntraced(function* (
     row: RunOpenedRow,
+    dirThreads: Effect.Effect<ReadonlyMap<string, ReadonlyArray<ThreadId>>>,
     index: PluginThreadIndex["Service"],
-    dirThreads: Map<string, ReadonlyArray<ThreadId>>,
   ) {
-    const known = rememberedThreads.get(runIdKey(row));
-    if (known !== undefined) return known;
     const key = runIdKey(row);
-    if (!unmappedRuns.has(key) && !settledRuns.has(key)) {
+    const known = rememberedThreads.get(key);
+    if (known !== undefined) return known;
+    const retryAt = unmappedRuns.get(key);
+    const now = yield* Clock.currentTimeMillis;
+    if (retryAt === undefined || now >= retryAt) {
       const finished = yield* isFinished(row);
       const mapped = finished ? null : yield* mapRunToThread(row, index);
       if (mapped !== null) {
+        unmappedRuns.delete(key);
         rememberedThreads.set(key, mapped);
         return mapped;
       }
-      if (!finished) {
-        yield* Effect.logWarning("dispatch run has no thread through its process", {
+      unmappedRuns.set(key, finished ? Number.POSITIVE_INFINITY : now + UNMAPPED_RETRY_MS);
+      if (!finished && retryAt === undefined) {
+        yield* Effect.logDebug("dispatch run has no thread through its process", {
           run: row.run,
+          pid: row.pid,
+          part: row.part,
+          wave: row.wave,
           dir: row.dir,
         });
       }
-      unmappedRuns.add(key);
     }
     // Two threads sharing a checkout prove nothing, and a lone thread may not be the only one later.
-    let threads = dirThreads.get(row.dir);
-    if (threads === undefined) {
-      threads = yield* index.threadsForDir(row.dir);
-      dirThreads.set(row.dir, threads);
-    }
+    const threads = (yield* dirThreads).get(path.resolve(row.dir)) ?? [];
     return threads.length === 1 ? threads[0]! : null;
   });
 
@@ -417,10 +427,10 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     yield* watcher.watchWhenPresent(feedDir);
     const index = yield* PluginThreadIndex;
     const rows = yield* readOpenedRuns;
-    const dirThreads = new Map<string, ReadonlyArray<ThreadId>>();
+    const dirThreads = yield* Effect.cached(index.threadsByDir);
     const cards = new Map<string, PluginCard>();
     for (const row of rows) {
-      if ((yield* threadOfRun(row, index, dirThreads)) !== threadId) continue;
+      if ((yield* threadOfRun(row, dirThreads, index)) !== threadId) continue;
       yield* watcher.watch(path.join(row.dir, ".claude", "work"));
       const runKey = runRef(row.dir, row.part, String(row.wave)).key;
       const resolved = yield* resolveRun(runKey);

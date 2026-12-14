@@ -1,10 +1,11 @@
-import type {
-  DispatchPlanCardData,
-  DispatchRunChild,
-  DispatchRunProgressCardData,
-  PluginCardAction,
-  PluginCheckState,
-  PluginStepState,
+import {
+  DISPATCH_RUN_CHILDREN_PER_PHASE,
+  type DispatchPlanCardData,
+  type DispatchRunChild,
+  type DispatchRunProgressCardData,
+  type PluginCardAction,
+  type PluginCheckState,
+  type PluginStepState,
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { msg, plural, part } from "gt-react";
@@ -233,16 +234,14 @@ export function childrenByPhase(
   return byPhase;
 }
 
-/** A phase with retries and reviewers can list dozens of children; the card keeps the newest. */
-const CHILDREN_SHOWN_MAX = 6;
-
+/** Children come oldest first; a server that predates the cap sends them all, so the cap applies here too. */
 export function visibleChildren(
   children: ReadonlyArray<DispatchRunChild> | undefined,
-  max: number = CHILDREN_SHOWN_MAX,
+  hiddenByServer = 0,
 ): { readonly shown: ReadonlyArray<DispatchRunChild>; readonly hidden: number } {
   const all = children ?? NO_CHILDREN;
-  const shown = all.slice(-max);
-  return { shown, hidden: all.length - shown.length };
+  const shown = all.slice(-DISPATCH_RUN_CHILDREN_PER_PHASE);
+  return { shown, hidden: hiddenByServer + all.length - shown.length };
 }
 
 export function childOverflowLabel(hidden: number, resolve: MessageResolver = m): string {
@@ -263,11 +262,12 @@ export function childElapsedMs(
   nowMs: number,
 ): number | null {
   if (child.startedAt === null) return null;
-  const end = isLiveChild(child.state)
-    ? nowMs
-    : child.settledAt === null
-      ? Number.NaN
-      : Date.parse(child.settledAt);
+  const end =
+    child.settledAt !== null
+      ? Date.parse(child.settledAt)
+      : isLiveChild(child.state)
+        ? nowMs
+        : Number.NaN;
   const elapsed = end - Date.parse(child.startedAt);
   return Number.isFinite(elapsed) ? elapsed : null;
 }

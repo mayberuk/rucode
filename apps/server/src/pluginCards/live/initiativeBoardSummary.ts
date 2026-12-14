@@ -128,7 +128,7 @@ const partPhases = (
       return {
         id: phase.id,
         name: phase.name,
-        state: executor === null && settled ? "done" : phaseState(executor),
+        state: executor === null && settled ? "done" : phaseState(executor, entry?.alive ?? false),
         attempt: executor !== null && executor.attempt > 1 ? executor.attempt : null,
       };
     });

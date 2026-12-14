@@ -336,6 +336,11 @@ describe("visibleChildren", () => {
     expect(visibleChildren(undefined)).toEqual({ shown: [], hidden: 0 });
   });
 
+  it("adds the count the server already left out to the ones it cuts itself", () => {
+    expect(visibleChildren(many(6), 4)).toMatchObject({ hidden: 4 });
+    expect(visibleChildren(many(8), 4)).toMatchObject({ hidden: 6 });
+  });
+
   it("words the hidden count in the singular and plural", () => {
     expect(childOverflowLabel(1)).toBe("1 earlier agent");
     expect(childOverflowLabel(3)).toBe("3 earlier agents");
@@ -357,6 +362,14 @@ describe("childElapsedMs", () => {
     (state) => {
       const settled = child({ state, settledAt: "2026-12-05T10:12:30.000Z" });
       expect(childElapsedMs(settled, start + 3_600_000)).toBe(750_000);
+    },
+  );
+
+  it.each<PluginStepState>(["running", "stale"])(
+    "stops a %s child at its settled time, the supervisor's death having left it unrecorded",
+    (state) => {
+      const settled = child({ state, settledAt: "2026-12-05T10:02:00.000Z" });
+      expect(childElapsedMs(settled, start + 3_600_000)).toBe(120_000);
     },
   );
 

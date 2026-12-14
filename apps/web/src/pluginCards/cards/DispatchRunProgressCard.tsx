@@ -171,13 +171,15 @@ function ChildRow({
 
 function PhaseChildren({
   items,
+  hiddenByServer,
   environmentId,
 }: {
   items: ReadonlyArray<DispatchRunChild> | undefined;
+  hiddenByServer: number;
   environmentId: EnvironmentId;
 }) {
   const messages = useMessages();
-  const { shown, hidden } = visibleChildren(items);
+  const { shown, hidden } = visibleChildren(items, hiddenByServer);
   return (
     <>
       {hidden === 0 ? null : (
@@ -231,7 +233,11 @@ export function DispatchRunProgressCard({
               label={phase.name}
               trailing={runStepTrailing(phase, messages)}
             />
-            <PhaseChildren items={children.get(phase.id)} environmentId={environmentId} />
+            <PhaseChildren
+              items={children.get(phase.id)}
+              hiddenByServer={data.childrenHidden?.[phase.id] ?? 0}
+              environmentId={environmentId}
+            />
           </Fragment>
         ))}
       </div>
