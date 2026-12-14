@@ -151,17 +151,15 @@ const make = Effect.gen(function* () {
     if (caller.kind === "thread" && caller.threadId !== coordinatorThreadId) {
       return yield* refused("only the coordinator asks for evidence");
     }
-    const coordinatorThread = yield* projections
-      .findThread(coordinatorThreadId)
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new CoordinatorError({
-              reason: "source_unreadable",
-              detail: truncate(cause.message, 500),
-            }),
-        ),
-      );
+    const coordinatorThread = yield* projections.findThread(coordinatorThreadId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new CoordinatorError({
+            reason: "source_unreadable",
+            detail: truncate(cause.message, 500),
+          }),
+      ),
+    );
     if (coordinatorThread === null) {
       return yield* new CoordinatorError({
         reason: "not_found",
