@@ -23,6 +23,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -31,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorCalls } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
@@ -1040,6 +1042,61 @@ describe("the dead letters", () => {
       assert.include(detail, "2 unread, latest dead_42");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("logs why the dead letters cannot be read and still reports the source failed", () => {
+    const unreadable = Layer.effect(
+      CoordinatorStore.CoordinatorStore,
+      Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+        ...real,
+        listRecords: ((input) =>
+          input.kind === "dead-letter"
+            ? Effect.fail(
+                new PersistenceSqlError({ operation: "listRecords", detail: "disk full" }),
+              )
+            : real.listRecords(input)) as typeof real.listRecords,
+      })),
+    );
+    const warnings: Array<string> = [];
+    const capture = Logger.layer([
+      Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(String(message));
+      }),
+    ]);
+    return Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+
+      const source = deadLetterSource(yield* service.snapshot(person));
+
+      assert.strictEqual(source?.state, "failed");
+      assert.strictEqual(source?.detail, "The dead letters cannot be read.");
+      assert.isTrue(warnings.some((line) => line.includes("dead letters")));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          capture,
+          Layer.unwrap(
+            TestClock.setTime(START).pipe(
+              Effect.as(
+                serviceLayer.pipe(
+                  Layer.provideMerge(readsLayer),
+                  Layer.provideMerge(
+                    Layer.mergeAll(
+                      doubles,
+                      inputs,
+                      unreadable.pipe(Layer.provideMerge(CoordinatorStore.layer)),
+                    ),
+                  ),
+                  Layer.provideMerge(rigLayer),
+                  Layer.provideMerge(SqlitePersistence.layerMemory),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
 
   it.effect("shows the source as live once the person marks the letter read", () =>
     Effect.gen(function* () {

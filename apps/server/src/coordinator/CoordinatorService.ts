@@ -726,6 +726,9 @@ const make = Effect.gen(function* () {
           detail: fitDetail(`${count} unread, latest ${letter.id}: ${letter.body.summary}`),
         };
       }),
+      Effect.tapError((error) =>
+        Effect.logWarning("coordinator dead letters unreadable", { error }),
+      ),
       Effect.orElseSucceed((): SourceHealth => ({
         source: "dead-letters",
         state: "failed",
