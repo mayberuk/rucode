@@ -5697,6 +5697,8 @@
   "f79fceddc0490be3": "Read threads, status, checkpoints, and configuration.",
   "d4d523fadb7d9297": "Operate tasks",
   "380b52407948a23a": "Start, update, and stop tasks.",
+  "ecb18affe6881135": "Answer questions",
+  "eea622a0041b8311": "List questions and approvals waiting on you and answer them. Nothing else.",
   "1a1d465c97518165": "Change environment settings",
   "246548713fddbef9": "Edit environment preferences and keybindings.",
   "50313f4fcf8196cb": "Manage providers",

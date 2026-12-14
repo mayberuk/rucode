@@ -2,18 +2,74 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
+  AuthAdministrativeClientScopes,
   AuthEnvironmentScopes,
   AuthEnvironmentScope,
   authScopeRequiredResponse,
+  AuthGrantScope,
   AuthGrantScopes,
   AuthStandardClientScopes,
   authScopeResponse,
   AuthSessionState,
+  mcpClientScopes,
   sessionGrantsScope,
 } from "./auth.ts";
 import { EnvironmentAuthInvalidError } from "./environmentHttp.ts";
 
 describe("authorization grants", () => {
+  it("accepts the explicit answer-only scope in credentials and CLI grant choices", () => {
+    expect(Schema.decodeSync(AuthEnvironmentScopes)(["requests:answer"])).toEqual([
+      "requests:answer",
+    ]);
+    expect(Schema.decodeSync(AuthGrantScopes)(["requests:answer"])).toEqual([
+      "requests:answer",
+    ]);
+    expect(AuthGrantScope.literals).toContain("requests:answer");
+  });
+
+  it.each(["requests:*", "", null, undefined])(
+    "rejects invalid environment and grant scopes %j",
+    (scope) => {
+      expect(() => Schema.decodeUnknownSync(AuthEnvironmentScope)(scope)).toThrow();
+      expect(() => Schema.decodeUnknownSync(AuthGrantScope)(scope)).toThrow();
+    },
+  );
+
+  it.each([
+    ["standard", AuthStandardClientScopes],
+    ["administrative", AuthAdministrativeClientScopes],
+    ["MCP read-only", mcpClientScopes("read-only")],
+    ["MCP approval-required", mcpClientScopes("approval-required")],
+    ["MCP auto-accept-edits", mcpClientScopes("auto-accept-edits")],
+    ["MCP auto", mcpClientScopes("auto")],
+    ["MCP full-access", mcpClientScopes("full-access")],
+  ])("excludes the answer-only scope from %s grants", (_client, scopes) => {
+    expect(scopes).not.toContain("requests:answer");
+  });
+
+  it("reports the panel grant only in exact permissions", () => {
+    expect(authScopeResponse(["requests:answer"])).toEqual({
+      scopes: [],
+      permissions: ["requests:answer"],
+    });
+  });
+
+  it("reports the answer-only scope in both fields of a scope denial", () => {
+    expect(authScopeRequiredResponse("requests:answer")).toEqual({
+      requiredScope: "requests:answer",
+      requiredPermission: "requests:answer",
+    });
+  });
+
+  it.each(["orchestration:read", "orchestration:operate"] as const)(
+    "does not infer the answer-only scope from legacy %s",
+    (scope) => {
+      expect(
+        sessionGrantsScope({ authenticated: true, scopes: [scope] }, "requests:answer"),
+      ).toBe(false);
+    },
+  );
+
   it("decodes legacy review credentials without offering them in new grants", () => {
     const decodeAuthEnvironmentScopes = Schema.decodeSync(AuthEnvironmentScopes);
 
@@ -40,7 +96,7 @@ describe("authorization grants", () => {
 
   const decodeOldScopes = Schema.decodeUnknownSync(oldScopes);
 
-  it.each(AuthEnvironmentScope.literals)(
+  it.each(AuthEnvironmentScope.literals.filter((scope) => scope !== "requests:answer"))(
     "keeps %s permission errors decodable by old clients",
     (scope) => {
       const response = authScopeRequiredResponse(scope);

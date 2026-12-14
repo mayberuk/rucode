@@ -13,6 +13,7 @@ import {
   AuthRelayReadScope,
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
+  AuthRequestsAnswerScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
@@ -35,6 +36,11 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
     scope: AuthOrchestrationOperateScope,
     title: msg("Operate tasks"),
     description: msg("Start, update, and stop tasks."),
+  },
+  {
+    scope: AuthRequestsAnswerScope,
+    title: msg("Answer questions"),
+    description: msg("List questions and approvals waiting on you and answer them. Nothing else."),
   },
   {
     scope: AuthSettingsWriteScope,
