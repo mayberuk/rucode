@@ -1186,7 +1186,6 @@ describe("CoordinatorGrant creation ledger", () => {
         "refs/heads/feature/marked",
         "remotes/origin/main",
         "Refs/Heads/Main",
-        "feature/launched@{1}",
         "Main",
         "MAIN",
         "Feature/Marked",
@@ -1217,6 +1216,19 @@ describe("CoordinatorGrant creation ledger", () => {
         assert.deepStrictEqual(
           yield* grant.check(person, deleting("branch", path), false),
           notOwn,
+          path,
+        );
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a branch whose spelling is not a plain branch name", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      for (const path of ["feature/launched@{1}", "feature/@{upstream}", "-feature", "feature x"]) {
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asCoordinator, { kind: "branch", path })),
+          "grant_refused",
           path,
         );
       }

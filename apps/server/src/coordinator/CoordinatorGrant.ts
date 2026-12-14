@@ -109,7 +109,6 @@ const acceptableBranch = (name: string): boolean => {
   return (
     BRANCH_NAME.test(name) &&
     !name.includes("..") &&
-    !name.includes("@{") &&
     !name.endsWith("/") &&
     !name.endsWith(".lock") &&
     !REF_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
