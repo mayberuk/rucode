@@ -1,0 +1,711 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { expect, it } from "@effect/vitest";
+import {
+  CoordinatorError,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+  type CoordinatorErrorReason,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import { McpSchema, McpServer } from "effect/ai";
+
+import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as CoordinatorHandlers from "./handlers.ts";
+import { CoordinatorToolkit } from "./tools.ts";
+
+type Service = CoordinatorService.CoordinatorService["Service"];
+type Call = readonly [method: string, ...args: ReadonlyArray<unknown>];
+type Script = Partial<Record<keyof Service, (...args: ReadonlyArray<never>) => unknown>>;
+
+const coordinatorThread = ThreadId.make("coord-1");
+const overseenThread = ThreadId.make("driver-1");
+const otherThread = ThreadId.make("worker-1");
+const strangerThread = ThreadId.make("stranger-1");
+
+const threadScope = (
+  threadId: ThreadId,
+  coordinatorRole?: "coordinator" | "overseen",
+  subagent?: true,
+): McpInvocationContext.McpInvocationScope => ({
+  environmentId: EnvironmentId.make("coordinator-environment"),
+  requestNamespace: `session-${threadId}`,
+  thread: {
+    threadId,
+    providerSessionId: `session-${threadId}`,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    ...(subagent === undefined ? {} : { subagent }),
+  },
+  client: undefined,
+  issuedAt: 0,
+  capabilities: new Set(),
+  ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
+});
+
+const callers = {
+  coordinator: threadScope(coordinatorThread, "coordinator"),
+  overseen: threadScope(overseenThread, "overseen"),
+  stranger: threadScope(strangerThread),
+  coordinatorSubagent: threadScope(coordinatorThread, "coordinator", true),
+  outsideClient: {
+    ...threadScope(strangerThread),
+    thread: undefined,
+    client: { sessionId: "client-1", label: "Outside client", access: "full-access" as const },
+  } satisfies McpInvocationContext.McpInvocationScope,
+};
+
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  protocolVersion: "2025-06-18",
+  clientCapabilities: {},
+  clientInfo: { name: "coordinator-handlers", version: "1" },
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "coordinator-handlers", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+const declaredFailure = (result: McpSchema.CallToolResult) => {
+  const text = result.content[0];
+  return result.isError === true && text?.type === "text" ? JSON.parse(text.text) : undefined;
+};
+
+const serviceError = (reason: CoordinatorErrorReason, detail: string) =>
+  new CoordinatorError({ reason, detail });
+
+const reached = { reason: "not_found", detail: "reached the service" } as const;
+
+const METHODS = [
+  "snapshot",
+  "handoverContext",
+  "oversee",
+  "release",
+  "reportStatus",
+  "setStage",
+  "setHold",
+  "estimate",
+  "raiseCall",
+  "completeCall",
+  "checkGrant",
+  "recordCreation",
+  "watch",
+  "removeWatch",
+  "upsertStandingOrder",
+  "retireStandingOrder",
+  "gatherEvidence",
+  "attachEvidence",
+  "machine",
+  "flags",
+] as const;
+
+// Every data method records its arguments and, unless a test scripts it, fails with `reached`, so
+// "the role was accepted and the service was called" is observable without building large results.
+const makeHarness = (script: Script = {}) => {
+  const calls: Array<Call> = [];
+  const methods: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {
+    isCoordinatorThread: (threadId) => Effect.succeed(threadId === coordinatorThread),
+    overseerOf: (threadId) =>
+      Effect.succeed(
+        threadId === overseenThread ? { threadId: coordinatorThread, title: "Coordinator" } : null,
+      ),
+  };
+  for (const method of METHODS) {
+    methods[method] = (...args) => {
+      calls.push([method, ...args]);
+      const scripted = script[method] as ((...a: ReadonlyArray<unknown>) => unknown) | undefined;
+      return scripted === undefined
+        ? Effect.fail(serviceError("not_found", reached.detail))
+        : scripted(...args);
+    };
+  }
+  const service = Layer.succeed(
+    CoordinatorService.CoordinatorService,
+    methods as unknown as Service,
+  );
+  const toolkit = McpHttpServer.toolkitRegistration(
+    CoordinatorToolkit,
+    CoordinatorHandlers.layer,
+  ).pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+  );
+  return { calls, layer: toolkit.pipe(Layer.provide(service)) };
+};
+
+const withHarness = <A, E>(
+  script: Script,
+  body: (harness: {
+    readonly calls: ReadonlyArray<Call>;
+  }) => Effect.Effect<A, E, McpServer.McpServer>,
+) =>
+  Effect.suspend(() => {
+    const harness = makeHarness(script);
+    return body(harness).pipe(Effect.provide(harness.layer));
+  });
+
+const call = (name: string, args: unknown, scope: McpInvocationContext.McpInvocationScope) =>
+  Effect.flatMap(McpServer.McpServer, (server) =>
+    server.callTool({ name, arguments: args as Record<string, unknown> }),
+  ).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+    Effect.provideService(McpSchema.McpServerClient, client),
+  );
+
+const visibleTools = (scope: McpInvocationContext.McpInvocationScope) =>
+  Effect.forEach(Object.entries(CoordinatorToolkit.tools), ([name, tool]) => {
+    const enabledWhen = Context.getOrUndefined(tool.annotations, McpSchema.EnabledWhen);
+    return Effect.provideService(
+      Effect.sync(() => enabledWhen?.({ protocolVersion: "2025-06-18", capabilities: {} })),
+      McpInvocationContext.McpInvocationContext,
+      scope,
+    ).pipe(Effect.map((visible) => [name, visible] as const));
+  }).pipe(
+    Effect.map((entries) =>
+      entries
+        .filter(([, visible]) => visible === true)
+        .map(([name]) => name)
+        .sort(),
+    ),
+  );
+
+const dueAt = "2026-01-01T12:00:00.000Z";
+
+const draft = {
+  threadId: otherThread,
+  class: "direction",
+  question: "Ship the migration before the freeze?",
+  options: [
+    { key: "ship", label: "Ship now" },
+    { key: "wait", label: "Wait for the freeze to lift" },
+  ],
+  recommended: "ship",
+  why: [
+    { text: "The migration is reversible.", source: { kind: "repo", ref: "a.ts", label: "a.ts" } },
+    {
+      text: "Nothing depends on it.",
+      source: { kind: "common-sense", ref: "-", label: "judgment" },
+    },
+  ],
+  rejected: [{ option: "wait", text: "Waiting costs a week." }],
+  reverse: { reversible: true, how: "Revert the commit.", cost: "low", undoEstimate: null },
+  evidence: [],
+  evidenceNote: "none",
+  comparison: null,
+  dispatchDecision: null,
+  grantRequest: null,
+} as const;
+
+const minimalArgs = {
+  coordinator_report_status: { update: "Tests green.", needs: "nothing" },
+  coordinator_overview: {},
+  coordinator_handover_context: {},
+  coordinator_oversee: { threadId: otherThread },
+  coordinator_release: { threadId: otherThread },
+  coordinator_set_stage: { threadId: otherThread, stage: "building" },
+  coordinator_set_hold: { threadId: overseenThread, clear: true },
+  coordinator_estimate: { threadId: otherThread, label: "CI done", dueAt },
+  coordinator_raise_call: draft,
+  coordinator_complete_call: { callId: "call_1", answerWhy: "Because." },
+  coordinator_check_grant: { request: { action: "restart-rucode" }, record: false },
+  coordinator_record_creation: { kind: "branch", path: "feature/x" },
+  coordinator_watch: { label: "CI", condition: "CI finishes", dueAt },
+  coordinator_unwatch: { id: "watch_1" },
+  coordinator_standing_order: { text: "Always run tests.", scope: { kind: "all-overseen" } },
+  coordinator_gather_evidence: { question: "Is it safe?", workTools: false },
+  coordinator_attach_evidence: { items: [], noWorkToolEvidence: true },
+  coordinator_machine: {},
+  coordinator_flags: {},
+} satisfies Record<keyof typeof CoordinatorToolkit.tools, unknown>;
+
+const toolNames = Object.keys(minimalArgs) as ReadonlyArray<keyof typeof minimalArgs>;
+
+const overseenTools = new Set(["coordinator_report_status", "coordinator_attach_evidence"]);
+const eitherTools = new Set(["coordinator_set_hold", "coordinator_record_creation"]);
+const allowedCallers = (name: string): ReadonlyArray<keyof typeof callers> =>
+  overseenTools.has(name)
+    ? ["overseen"]
+    : eitherTools.has(name)
+      ? ["coordinator", "overseen"]
+      : ["coordinator"];
+
+const refusalDetail = (name: string) =>
+  overseenTools.has(name)
+    ? "only a thread the coordinator oversees may call this"
+    : eitherTools.has(name)
+      ? "only the coordinator thread or a thread the coordinator oversees may call this"
+      : "only the coordinator thread may call this";
+
+it("registers exactly the 19 coordinator tools, without message or handover", () => {
+  expect(Object.keys(CoordinatorToolkit.tools).sort()).toEqual(
+    [
+      "coordinator_report_status",
+      "coordinator_overview",
+      "coordinator_handover_context",
+      "coordinator_oversee",
+      "coordinator_release",
+      "coordinator_set_stage",
+      "coordinator_set_hold",
+      "coordinator_estimate",
+      "coordinator_raise_call",
+      "coordinator_complete_call",
+      "coordinator_check_grant",
+      "coordinator_record_creation",
+      "coordinator_watch",
+      "coordinator_unwatch",
+      "coordinator_standing_order",
+      "coordinator_gather_evidence",
+      "coordinator_attach_evidence",
+      "coordinator_machine",
+      "coordinator_flags",
+    ].sort(),
+  );
+});
+
+const visibleRole = (name: string) => (overseenTools.has(name) ? "overseen" : "coordinator");
+const legitCaller = (name: string) =>
+  overseenTools.has(name) ? callers.overseen : callers.coordinator;
+
+const notFound = (name: string) => `Tool '${name}' not found`;
+
+// Fails if a tool reaches the service for the wrong caller, refuses the right one, or is callable
+// by a caller whose scope hides it. The scope role only hides tools (discovery); the handler
+// re-checks the role against the service, so a forged or stale scope must still be refused.
+it.effect("lets only the allowed roles reach the service", () =>
+  Effect.forEach(
+    toolNames,
+    (name) =>
+      Effect.gen(function* () {
+        for (const [callerName, scope] of Object.entries(callers)) {
+          if (!(allowedCallers(name) as ReadonlyArray<string>).includes(callerName)) continue;
+          yield* withHarness({}, ({ calls }) =>
+            Effect.gen(function* () {
+              const result = yield* call(name, minimalArgs[name], scope);
+              expect(declaredFailure(result), `${name} as ${callerName}`).toMatchObject(reached);
+              expect(calls, `${name} as ${callerName}`).toHaveLength(1);
+            }),
+          );
+        }
+        const claimed = visibleRole(name);
+        const forged: ReadonlyArray<readonly [string, McpInvocationContext.McpInvocationScope]> = [
+          ["a stranger claiming the role", threadScope(strangerThread, claimed)],
+          ...(overseenTools.has(name)
+            ? ([
+                ["the coordinator claiming overseen", threadScope(coordinatorThread, "overseen")],
+              ] as const)
+            : eitherTools.has(name)
+              ? []
+              : ([
+                  [
+                    "an overseen thread claiming coordinator",
+                    threadScope(overseenThread, "coordinator"),
+                  ],
+                ] as const)),
+        ];
+        for (const [label, scope] of forged) {
+          yield* withHarness({}, ({ calls }) =>
+            Effect.gen(function* () {
+              const result = yield* call(name, minimalArgs[name], scope);
+              expect(declaredFailure(result), `${name}: ${label}`).toMatchObject({
+                reason: "grant_refused",
+                detail: refusalDetail(name),
+              });
+              expect(calls, `${name}: ${label}`).toEqual([]);
+            }),
+          );
+        }
+        const hidden = [
+          callers.stranger,
+          callers.coordinatorSubagent,
+          callers.outsideClient,
+          ...(overseenTools.has(name) ? [callers.coordinator] : [callers.overseen]),
+        ].filter((scope) => !(eitherTools.has(name) && scope === callers.overseen));
+        for (const scope of hidden) {
+          yield* withHarness({}, ({ calls }) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(call(name, minimalArgs[name], scope));
+              expect(error.message, name).toBe(notFound(name));
+              expect(calls, name).toEqual([]);
+            }),
+          );
+        }
+      }),
+    { discard: true },
+  ),
+);
+
+it.effect(
+  "records an overseen thread's status under its own id and returns the result unchanged",
+  () =>
+    Effect.forEach(
+      [null, "dispatch-owns-stage", "done-needs-evidence", "passed-needs-evidence"] as const,
+      (stageIgnored) =>
+        withHarness(
+          {
+            reportStatus: () =>
+              Effect.succeed({
+                recorded: true,
+                overseer: { threadId: coordinatorThread, title: "Coordinator" },
+                stageIgnored,
+                woke: true,
+              }),
+          },
+          ({ calls }) =>
+            Effect.gen(function* () {
+              const result = yield* call(
+                "coordinator_report_status",
+                { stage: "done", step: "wrap up", update: "All merged.", needs: "review" },
+                callers.overseen,
+              );
+              expect(result.isError).toBeFalsy();
+              expect(result.structuredContent).toStrictEqual({
+                recorded: true,
+                overseer: { threadId: coordinatorThread, title: "Coordinator" },
+                stageIgnored,
+                woke: true,
+              });
+              expect(calls).toStrictEqual([
+                [
+                  "reportStatus",
+                  { kind: "thread", threadId: overseenThread },
+                  overseenThread,
+                  { stage: "done", step: "wrap up", update: "All merged.", needs: "review" },
+                ],
+              ]);
+            }),
+        ),
+      { discard: true },
+    ),
+);
+
+it.effect("rejects a status report that names a thread other than the caller", () =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        call(
+          "coordinator_report_status",
+          { update: "Hi", needs: "nothing", threadId: otherThread },
+          callers.overseen,
+        ),
+      );
+      expect(error.message).toContain('Unknown argument "threadId"');
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+
+it.effect(
+  "returns the evidence refusal on a coordinator stage claim and the service's ownership refusal",
+  () =>
+    Effect.gen(function* () {
+      yield* withHarness(
+        {
+          setStage: () =>
+            Effect.succeed({
+              stage: {
+                value: { stage: "building", step: null, stageSource: "status-tool" },
+                source: "status-tool",
+                observedAt: dueAt,
+                budgetSeconds: null,
+              },
+              claimRecorded: "done-needs-evidence",
+            }),
+        },
+        ({ calls }) =>
+          Effect.gen(function* () {
+            const result = yield* call(
+              "coordinator_set_stage",
+              { threadId: otherThread, stage: "done" },
+              callers.coordinator,
+            );
+            expect(result.structuredContent).toStrictEqual({
+              stage: {
+                value: { stage: "building", step: null, stageSource: "status-tool" },
+                source: "status-tool",
+                observedAt: dueAt,
+                budgetSeconds: null,
+              },
+              claimRecorded: "done-needs-evidence",
+            });
+            expect(calls).toStrictEqual([
+              [
+                "setStage",
+                { kind: "thread", threadId: coordinatorThread },
+                otherThread,
+                { stage: "done" },
+              ],
+            ]);
+          }),
+      );
+      yield* withHarness(
+        {
+          setStage: () =>
+            Effect.fail(serviceError("stage_owned_by_source", "dispatch owns this stage")),
+        },
+        () =>
+          Effect.gen(function* () {
+            const result = yield* call(
+              "coordinator_set_stage",
+              { threadId: otherThread, stage: "testing", step: "unit" },
+              callers.coordinator,
+            );
+            expect(declaredFailure(result)).toMatchObject({
+              reason: "stage_owned_by_source",
+              detail: "dispatch owns this stage",
+            });
+          }),
+      );
+    }),
+);
+
+it.effect("returns an invalid call card with the lint list exactly as the service reports it", () =>
+  withHarness(
+    {
+      raiseCall: () =>
+        Effect.fail(
+          serviceError("call_card_invalid", "question is not a question; why cites no source"),
+        ),
+    },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const result = yield* call("coordinator_raise_call", draft, callers.coordinator);
+        expect(declaredFailure(result)).toMatchObject({
+          reason: "call_card_invalid",
+          detail: "question is not a question; why cites no source",
+        });
+        expect(calls).toStrictEqual([
+          ["raiseCall", { kind: "thread", threadId: coordinatorThread }, draft],
+        ]);
+      }),
+  ),
+);
+
+it.effect("lets the coordinator hold any thread and an overseen thread hold only itself", () =>
+  Effect.gen(function* () {
+    const until = { until: dueAt, reason: "waiting on review" };
+    yield* withHarness({ setHold: () => Effect.void }, ({ calls }) =>
+      Effect.gen(function* () {
+        const own = yield* call(
+          "coordinator_set_hold",
+          { threadId: overseenThread, ...until },
+          callers.overseen,
+        );
+        expect(own.structuredContent).toStrictEqual({});
+        const cleared = yield* call(
+          "coordinator_set_hold",
+          { threadId: otherThread, clear: true },
+          callers.coordinator,
+        );
+        expect(cleared.structuredContent).toStrictEqual({});
+        expect(calls).toStrictEqual([
+          [
+            "setHold",
+            { kind: "thread", threadId: overseenThread },
+            { threadId: overseenThread, ...until },
+          ],
+          [
+            "setHold",
+            { kind: "thread", threadId: coordinatorThread },
+            { threadId: otherThread, clear: true },
+          ],
+        ]);
+      }),
+    );
+    yield* withHarness({ setHold: () => Effect.void }, ({ calls }) =>
+      Effect.gen(function* () {
+        for (const args of [
+          { threadId: otherThread, ...until },
+          { threadId: otherThread, clear: true },
+          { threadId: coordinatorThread, clear: true },
+        ]) {
+          const result = yield* call("coordinator_set_hold", args, callers.overseen);
+          expect(declaredFailure(result)).toMatchObject({
+            reason: "grant_refused",
+            detail: "A thread you oversee may hold only itself.",
+          });
+        }
+        expect(calls).toEqual([]);
+      }),
+    );
+  }),
+);
+
+it.effect("fails every tool as not configured when the coordinator service is absent", () =>
+  Effect.forEach(
+    toolNames,
+    (name) =>
+      Effect.gen(function* () {
+        const result = yield* call(name, minimalArgs[name], legitCaller(name));
+        expect(declaredFailure(result), name).toMatchObject({
+          reason: "not_configured",
+          detail: "The coordinator is not running here.",
+        });
+      }),
+    { discard: true },
+  ).pipe(
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(CoordinatorToolkit, CoordinatorHandlers.layer).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      ),
+    ),
+  ),
+);
+
+it.effect("lists only the tools the caller's role allows", () =>
+  Effect.gen(function* () {
+    const everything = Object.keys(CoordinatorToolkit.tools).sort();
+    expect(yield* visibleTools(callers.overseen)).toEqual([
+      "coordinator_attach_evidence",
+      "coordinator_record_creation",
+      "coordinator_report_status",
+      "coordinator_set_hold",
+    ]);
+    expect(yield* visibleTools(callers.coordinator)).toEqual(
+      everything.filter((name) => !overseenTools.has(name)),
+    );
+    expect(yield* visibleTools(callers.stranger)).toEqual([]);
+    expect(yield* visibleTools(callers.coordinatorSubagent)).toEqual([]);
+    expect(yield* visibleTools(callers.outsideClient)).toEqual([]);
+  }),
+);
+
+it.effect(
+  "retires a standing order it can see and answers the order with its retirement time",
+  () =>
+    Effect.gen(function* () {
+      const order = {
+        id: "order_1",
+        text: "Always run tests.",
+        scope: { kind: "all-overseen" },
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "coordinator",
+        retiredAt: null,
+      } as const;
+      yield* withHarness(
+        {
+          snapshot: () => Effect.succeed({ standingOrders: [order] }),
+          retireStandingOrder: () => Effect.void,
+        },
+        ({ calls }) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(Date.UTC(2026, 0, 2, 3, 4, 5));
+            const result = yield* call(
+              "coordinator_standing_order",
+              { retire: "order_1" },
+              callers.coordinator,
+            );
+            expect(result.structuredContent).toStrictEqual({
+              order: { ...order, retiredAt: "2026-01-02T03:04:05.000Z" },
+            });
+            expect(calls.map(([method]) => method)).toEqual(["snapshot", "retireStandingOrder"]);
+            expect(calls[1]).toStrictEqual([
+              "retireStandingOrder",
+              { kind: "thread", threadId: coordinatorThread },
+              "order_1",
+            ]);
+          }),
+      );
+      yield* withHarness(
+        {
+          snapshot: () => Effect.succeed({ standingOrders: [order] }),
+          retireStandingOrder: () => Effect.void,
+        },
+        ({ calls }) =>
+          Effect.gen(function* () {
+            const result = yield* call(
+              "coordinator_standing_order",
+              { retire: "order_9" },
+              callers.coordinator,
+            );
+            expect(declaredFailure(result)).toMatchObject({
+              reason: "not_found",
+              detail: "no active standing order order_9",
+            });
+            expect(calls.map(([method]) => method)).toEqual(["snapshot"]);
+          }),
+      );
+    }),
+);
+
+it.effect("shapes the plain results the tools wrap around the service's answer", () =>
+  withHarness(
+    {
+      release: () => Effect.void,
+      removeWatch: () => Effect.void,
+      flags: () => Effect.succeed([]),
+      recordCreation: () => Effect.succeed({ id: "made_1", extra: "dropped" }),
+      completeCall: () => Effect.fail(serviceError("call_transition_refused", "already logged")),
+      attachEvidence: () => Effect.succeed({ attached: 2 }),
+      handoverContext: () => Effect.succeed({ text: "carry on" }),
+      gatherEvidence: () => Effect.succeed({ helperThreadId: otherThread }),
+    },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const coordinator = callers.coordinator;
+        const caller = { kind: "thread", threadId: coordinatorThread };
+        const release = yield* call("coordinator_release", { threadId: otherThread }, coordinator);
+        expect(release.structuredContent).toStrictEqual({});
+        const unwatch = yield* call("coordinator_unwatch", { id: "watch_1" }, coordinator);
+        expect(unwatch.structuredContent).toStrictEqual({});
+        const flags = yield* call("coordinator_flags", { status: "open" }, coordinator);
+        expect(flags.structuredContent).toStrictEqual({ flags: [] });
+        const made = yield* call(
+          "coordinator_record_creation",
+          { kind: "folder", path: "/tmp/x", threadId: otherThread },
+          coordinator,
+        );
+        expect(made.structuredContent).toStrictEqual({ id: "made_1" });
+        const handover = yield* call("coordinator_handover_context", {}, coordinator);
+        expect(handover.structuredContent).toStrictEqual({ text: "carry on" });
+        const gathered = yield* call(
+          "coordinator_gather_evidence",
+          { question: "Is it safe?", workTools: true, callId: "call_2" },
+          coordinator,
+        );
+        expect(gathered.structuredContent).toStrictEqual({ helperThreadId: otherThread });
+        const attached = yield* call(
+          "coordinator_attach_evidence",
+          { items: [], noWorkToolEvidence: true, callId: "call_2" },
+          callers.overseen,
+        );
+        expect(attached.structuredContent).toStrictEqual({ attached: 2 });
+        const completed = yield* call(
+          "coordinator_complete_call",
+          { callId: "call_3", done: "applied", note: "merged" },
+          coordinator,
+        );
+        expect(declaredFailure(completed)).toMatchObject({
+          reason: "call_transition_refused",
+          detail: "already logged",
+        });
+        expect(calls).toStrictEqual([
+          ["release", caller, otherThread],
+          ["removeWatch", caller, "watch_1"],
+          ["flags", caller, { status: "open" }],
+          ["recordCreation", caller, { kind: "folder", path: "/tmp/x", threadId: otherThread }],
+          ["handoverContext", caller],
+          [
+            "gatherEvidence",
+            caller,
+            { question: "Is it safe?", workTools: true, callId: "call_2" },
+          ],
+          [
+            "attachEvidence",
+            { kind: "thread", threadId: overseenThread },
+            { items: [], noWorkToolEvidence: true, callId: "call_2" },
+          ],
+          ["completeCall", caller, "call_3", { done: "applied", note: "merged" }],
+        ]);
+      }),
+  ),
+);

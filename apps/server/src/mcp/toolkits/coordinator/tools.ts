@@ -1,0 +1,333 @@
+import {
+  AttachEvidenceParameters,
+  AttachEvidenceResult,
+  CheckGrantParameters,
+  CheckGrantResult,
+  CompleteCallParameters,
+  CompleteCallResult,
+  CoordinatorError,
+  EstimateParameters,
+  EstimateResult,
+  FlagsParameters,
+  FlagsResult,
+  GatherEvidenceParameters,
+  GatherEvidenceResult,
+  HandoverContextResult,
+  MachineResult,
+  OrchestratorMcpFailure,
+  OverseeParameters,
+  OverseeResult,
+  OverviewResult,
+  RaiseCallParameters,
+  RaiseCallResult,
+  RecordCreationParameters,
+  RecordCreationResult,
+  ReleaseParameters,
+  ReleaseResult,
+  ReportStatusParameters,
+  ReportStatusResult,
+  SetHoldParameters,
+  SetHoldResult,
+  SetStageParameters,
+  SetStageResult,
+  StandingOrderParameters,
+  StandingOrderResult,
+  UnwatchParameters,
+  UnwatchResult,
+  WatchParameters,
+  WatchResult,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+const shared = {
+  failure: Schema.Union([CoordinatorError, OrchestratorMcpFailure]),
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+  ],
+};
+
+const visibleTo = <T extends Tool.Any>(
+  tool: T,
+  visible: () => boolean,
+  title: string,
+  readonly: boolean,
+): T =>
+  tool
+    .annotate(Tool.Title, title)
+    .annotate(Tool.Readonly, readonly)
+    .annotate(Tool.Destructive, false)
+    .annotate(Tool.OpenWorld, false)
+    .annotate(McpSchema.EnabledWhen, visible);
+
+const ReportStatusTool = visibleTo(
+  Tool.make("coordinator_report_status", {
+    ...shared,
+    description:
+      "Tell your coordinator your stage, a one-line update and whether you need anything. Use this instead of messaging it; it wakes the coordinator only when you need something. Done needs a merged part or pull request and ready-to-merge a passed gate or passing checks; without them your stage is kept as a claim and stageIgnored says why.",
+    parameters: ReportStatusParameters,
+    success: ReportStatusResult,
+  }),
+  McpInvocationContext.overseenOnly,
+  "Report status to the coordinator",
+  false,
+);
+
+// The no-argument tools omit `parameters`: an explicit empty struct advertises `{not: {type: null}}`,
+// which is not a valid MCP input schema.
+const OverviewTool = visibleTo(
+  Tool.make("coordinator_overview", {
+    ...shared,
+    description:
+      "Read the whole picture: every overseen thread's stage and health, open calls, standing orders, spend, the machine and the cache window. Use it when you wake and before you decide anything.",
+    success: OverviewResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Read the coordinator overview",
+  true,
+);
+
+const HandoverContextTool = visibleTo(
+  Tool.make("coordinator_handover_context", {
+    ...shared,
+    description:
+      "Read the live state a fresh session needs: delegate registration, overseen threads, open calls and standing orders. Use it first in a session that starts from a handover note.",
+    success: HandoverContextResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Read the handover context",
+  true,
+);
+
+const OverseeTool = visibleTo(
+  Tool.make("coordinator_oversee", {
+    ...shared,
+    description:
+      "Start overseeing a thread so its status reaches you. Pass the reason you are taking it; a thread you launch yourself is recorded as launched-by-coordinator by the server.",
+    parameters: OverseeParameters,
+    success: OverseeResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Oversee a thread",
+  false,
+);
+
+const ReleaseTool = visibleTo(
+  Tool.make("coordinator_release", {
+    ...shared,
+    description:
+      "Stop overseeing a thread that is finished or no longer yours to watch. It stops getting your standing orders at its next turn.",
+    parameters: ReleaseParameters,
+    success: ReleaseResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Release a thread",
+  false,
+);
+
+const SetStageTool = visibleTo(
+  Tool.make("coordinator_set_stage", {
+    ...shared,
+    description:
+      "Set an overseen thread's stage yourself when its own reports are missing or wrong. Done needs a merged part or pull request and ready-to-merge a passed gate or passing checks; without them the stage is kept as a claim, and a refused stage comes back as claimRecorded.",
+    parameters: SetStageParameters,
+    success: SetStageResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Set a thread's stage",
+  false,
+);
+
+const SetHoldTool = visibleTo(
+  Tool.make("coordinator_set_hold", {
+    ...shared,
+    description:
+      "Hold a thread until a time, with a reason, so it raises no wakes meanwhile; or clear the hold. A thread you oversee may hold only itself.",
+    parameters: SetHoldParameters,
+    success: SetHoldResult,
+  }),
+  McpInvocationContext.coordinatorOrOverseen,
+  "Hold a thread",
+  false,
+);
+
+const EstimateTool = visibleTo(
+  Tool.make("coordinator_estimate", {
+    ...shared,
+    description:
+      "Record when you expect a thread's next event, such as a gate or a merge, so you are woken if it runs late.",
+    parameters: EstimateParameters,
+    success: EstimateResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Estimate a thread's next event",
+  false,
+);
+
+const RaiseCallTool = visibleTo(
+  Tool.make("coordinator_raise_call", {
+    ...shared,
+    description:
+      "Put a decision in front of the person as a call card: the question, the options, your recommendation and why. Use it for any direction-class choice. A card that fails its checks comes back as call_card_invalid with the reasons in detail.",
+    parameters: RaiseCallParameters,
+    success: RaiseCallResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Raise a call",
+  false,
+);
+
+const CompleteCallTool = visibleTo(
+  Tool.make("coordinator_complete_call", {
+    ...shared,
+    description:
+      "Close a call once you acted on it (applied) or undid it (reversed), with a note; or answer a why-question the person asked on it.",
+    parameters: CompleteCallParameters,
+    success: CompleteCallResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Complete a call",
+  false,
+);
+
+const CheckGrantTool = visibleTo(
+  Tool.make("coordinator_check_grant", {
+    ...shared,
+    description:
+      "Ask whether an act is inside the grant the person gave you before you take it, such as a merge, a deletion or a process stop. Pass record: true when you then go ahead, so the act is on the record.",
+    parameters: CheckGrantParameters,
+    success: CheckGrantResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Check the grant",
+  false,
+);
+
+const RecordCreationTool = visibleTo(
+  Tool.make("coordinator_record_creation", {
+    ...shared,
+    description:
+      "Record a branch, worktree or folder you created, so it counts as yours to delete later. A thread you oversee records its own too.",
+    parameters: RecordCreationParameters,
+    success: RecordCreationResult,
+  }),
+  McpInvocationContext.coordinatorOrOverseen,
+  "Record a creation",
+  false,
+);
+
+const WatchTool = visibleTo(
+  Tool.make("coordinator_watch", {
+    ...shared,
+    description:
+      "Set a watch: a condition to check by a time, optionally about one thread. You are woken at the time if it has not been removed.",
+    parameters: WatchParameters,
+    success: WatchResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Watch for a condition",
+  false,
+);
+
+const UnwatchTool = visibleTo(
+  Tool.make("coordinator_unwatch", {
+    ...shared,
+    description: "Remove a watch once its condition is settled or no longer matters.",
+    parameters: UnwatchParameters,
+    success: UnwatchResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Remove a watch",
+  false,
+);
+
+const StandingOrderTool = visibleTo(
+  Tool.make("coordinator_standing_order", {
+    ...shared,
+    description:
+      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns.",
+    parameters: StandingOrderParameters,
+    success: StandingOrderResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Set a standing order",
+  false,
+);
+
+const GatherEvidenceTool = visibleTo(
+  Tool.make("coordinator_gather_evidence", {
+    ...shared,
+    description:
+      "Start a helper thread to look something up, so the search does not use your own context. Use it before raising a call that needs facts you do not have; the helper attaches what it finds.",
+    parameters: GatherEvidenceParameters,
+    success: GatherEvidenceResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Gather evidence",
+  false,
+);
+
+const AttachEvidenceTool = visibleTo(
+  Tool.make("coordinator_attach_evidence", {
+    ...shared,
+    description:
+      "As an evidence helper, attach what you found, each item with its source, to the call you were started for. Say noWorkToolEvidence when you had no work tool to check with.",
+    parameters: AttachEvidenceParameters,
+    success: AttachEvidenceResult,
+  }),
+  McpInvocationContext.overseenOnly,
+  "Attach evidence",
+  false,
+);
+
+const MachineTool = visibleTo(
+  Tool.make("coordinator_machine", {
+    ...shared,
+    description:
+      "Read the machine's load, memory and the jobs running on it. Use it before you start or stop work that depends on headroom.",
+    success: MachineResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Read the machine",
+  true,
+);
+
+const FlagsTool = visibleTo(
+  Tool.make("coordinator_flags", {
+    ...shared,
+    description:
+      "Read the friction flags threads filed about RuCode, optionally only open, fixed or wontfix ones. Use it to spot a problem several threads keep hitting.",
+    parameters: FlagsParameters,
+    success: FlagsResult,
+  }),
+  McpInvocationContext.coordinatorOnly,
+  "Read friction flags",
+  true,
+);
+
+export const CoordinatorToolkit = Toolkit.make(
+  ReportStatusTool,
+  OverviewTool,
+  HandoverContextTool,
+  OverseeTool,
+  ReleaseTool,
+  SetStageTool,
+  SetHoldTool,
+  EstimateTool,
+  RaiseCallTool,
+  CompleteCallTool,
+  CheckGrantTool,
+  RecordCreationTool,
+  WatchTool,
+  UnwatchTool,
+  StandingOrderTool,
+  GatherEvidenceTool,
+  AttachEvidenceTool,
+  MachineTool,
+  FlagsTool,
+);
