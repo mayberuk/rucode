@@ -48,7 +48,7 @@ describe("the seeded standing orders", () => {
           listed.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
           [
             {
-              id: "order_seed-1",
+              id: StandingOrderId.make("order_seed-1"),
               text: SEED_1,
               scope: { kind: "all-overseen" },
               createdAt: listed[0]!.createdAt,
@@ -56,7 +56,7 @@ describe("the seeded standing orders", () => {
               retiredAt: null,
             },
             {
-              id: "order_seed-2",
+              id: StandingOrderId.make("order_seed-2"),
               text: SEED_2,
               scope: { kind: "all-overseen" },
               createdAt: listed[0]!.createdAt,
@@ -277,7 +277,9 @@ describe("the turn context", () => {
           scope: { kind: "all-overseen" },
         });
 
-        const [, seedTwo, seedOne] = yield* orders.list;
+        const listed = yield* orders.list;
+        const seedTwo = listed[1]!;
+        const seedOne = listed[2]!;
         const context = yield* orders.turnContextFor(worker, overseer);
 
         assert.deepStrictEqual(context, {

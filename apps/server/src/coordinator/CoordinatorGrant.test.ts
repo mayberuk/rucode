@@ -2,12 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   EventId,
   GrantEntryId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type DispatchRunView,
   type GrantRequest,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type OverseenReason,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
@@ -48,9 +51,16 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
   ),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
-const testLayer = grantLayer.pipe(Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra))));
+const testLayer = grantLayer.pipe(
+  Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra))),
+);
 
-const threadCreated = (id: ThreadId, worktreePath: string | null, branch: string | null) => {
+const threadCreated = (
+  id: ThreadId,
+  worktreePath: string | null,
+  branch: string | null,
+  subagentOf: ThreadId | null = null,
+) => {
   const now = DateTime.makeUnsafe(START);
   return {
     type: "thread.created",
@@ -70,7 +80,11 @@ const threadCreated = (id: ThreadId, worktreePath: string | null, branch: string
       branch,
       worktreePath,
       activeProviderThreadId: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+      lineage: {
+        parentThreadId: subagentOf,
+        relationshipToParent: subagentOf === null ? null : "subagent",
+        rootThreadId: subagentOf ?? id,
+      },
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,
@@ -81,6 +95,39 @@ const threadCreated = (id: ThreadId, worktreePath: string | null, branch: string
       deletedAt: null,
     },
   } satisfies OrchestrationV2DomainEvent;
+};
+
+const subagentRun = (
+  threadId: ThreadId,
+  status: OrchestrationV2Run["status"],
+): OrchestrationV2DomainEvent => {
+  const at = DateTime.makeUnsafe(START);
+  const id = RunId.make(`run:${threadId}`);
+  return {
+    type: "run.created",
+    id: EventId.make(`event:${id}:created`),
+    threadId,
+    runId: id,
+    occurredAt: at,
+    payload: {
+      id,
+      threadId,
+      ordinal: 1,
+      providerInstanceId: provider,
+      modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+      providerThreadId: null,
+      userMessageId: MessageId.make(`message:${id}`),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status,
+      queuePosition: null,
+      requestedAt: at,
+      startedAt: at,
+      completedAt: status === "running" ? null : at,
+      checkpointId: null,
+      contextHandoffId: null,
+    },
+  };
 };
 
 const openRun = (): DispatchRunView => ({
@@ -114,14 +161,21 @@ const setup = Effect.gen(function* () {
   });
   const registry = yield* CoordinatorRegistry;
   yield* registry.setCoordinatorThread(coordinator);
-  const overseen = (threadId: ThreadId, reason: OverseenReason, createdBy: "person" | "coordinator") =>
-    registry.oversee({ threadId, reason, createdBy });
+  const overseen = (
+    threadId: ThreadId,
+    reason: OverseenReason,
+    createdBy: "person" | "coordinator",
+  ) => registry.oversee({ threadId, reason, createdBy });
   yield* overseen(launched, "launched-by-coordinator", "coordinator");
   yield* overseen(marked, "marked-by-person", "person");
   return yield* CoordinatorGrant;
 });
 
-const merge = (repository: string): GrantRequest => ({ action: "merge", repository, pullRequest: 7 });
+const merge = (repository: string): GrantRequest => ({
+  action: "merge",
+  repository,
+  pullRequest: 7,
+});
 const restart: GrantRequest = { action: "restart-rucode" };
 const deleting = (kind: "branch" | "worktree" | "folder", path: string): GrantRequest => ({
   action: "delete",
@@ -153,14 +207,19 @@ describe("CoordinatorGrant seed", () => {
         {
           words: "make it such that they are merged in without me… same thing for publishing",
           saidOn: "2026-12-11",
-          limits: { repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"] },
+          limits: {
+            repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"],
+          },
         },
       );
       assert.strictEqual(byAction("publish").saidOn, "2026-12-11");
       assert.deepStrictEqual(byAction("restart-rucode").limits, {
         requireIdle: "no-pending-wait-or-subagent",
       });
-      assert.deepStrictEqual(byAction("restart-rucode").words, "restart the RuCode server when no run is mid-step");
+      assert.deepStrictEqual(
+        byAction("restart-rucode").words,
+        "restart the RuCode server when no run is mid-step",
+      );
       assert.deepStrictEqual(byAction("raise-spend-ceiling").limits, { maxRaiseFraction: 0.25 });
       assert.deepStrictEqual(
         {
@@ -222,7 +281,10 @@ describe("CoordinatorGrant verdicts", () => {
     Effect.gen(function* () {
       const grant = yield* setup;
       const inside = yield* grant.check(person, merge("github.com/mayberuk/cc-plugins"), false);
-      assert.deepStrictEqual(inside, { allowed: true, entryId: "grant_seed-01-merge" });
+      assert.deepStrictEqual(inside, {
+        allowed: true,
+        entryId: GrantEntryId.make("grant_seed-01-merge"),
+      });
 
       const outside = yield* grant.check(person, merge("github.com/someone-else/repo"), false);
       assert.deepStrictEqual(outside, {
@@ -234,27 +296,35 @@ describe("CoordinatorGrant verdicts", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("allows a draft pull request on github.com/mayberuk and refuses upstream or ready ones", () =>
-    Effect.gen(function* () {
-      const grant = yield* setup;
-      const open = (repository: string, draft: boolean): GrantRequest => ({
-        action: "open-pull-request",
-        repository,
-        draft,
-      });
-      assert.deepStrictEqual(yield* grant.check(person, open("github.com/mayberuk/rucode", true), false), {
-        allowed: true,
-        entryId: "grant_seed-08-draft-pull-requests",
-      });
-      assert.deepStrictEqual(yield* grant.check(person, open("github.com/pingdotgg/t3code", true), false), {
-        allowed: false,
-        reason: "outside-grant",
-        entryId: null,
-        needsCallCard: true,
-      });
-      const ready = yield* grant.check(person, open("github.com/mayberuk/rucode", false), false);
-      assert.strictEqual(ready.allowed, false);
-    }).pipe(Effect.provide(testLayer)),
+  it.effect(
+    "allows a draft pull request on github.com/mayberuk and refuses upstream or ready ones",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const open = (repository: string, draft: boolean): GrantRequest => ({
+          action: "open-pull-request",
+          repository,
+          draft,
+        });
+        assert.deepStrictEqual(
+          yield* grant.check(person, open("github.com/mayberuk/rucode", true), false),
+          {
+            allowed: true,
+            entryId: GrantEntryId.make("grant_seed-08-draft-pull-requests"),
+          },
+        );
+        assert.deepStrictEqual(
+          yield* grant.check(person, open("github.com/pingdotgg/t3code", true), false),
+          {
+            allowed: false,
+            reason: "outside-grant",
+            entryId: null,
+            needsCallCard: true,
+          },
+        );
+        const ready = yield* grant.check(person, open("github.com/mayberuk/rucode", false), false);
+        assert.strictEqual(ready.allowed, false);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("allows deleting a ledger creation and refuses an unknown path with a call card", () =>
@@ -262,39 +332,58 @@ describe("CoordinatorGrant verdicts", () => {
       const grant = yield* setup;
       yield* grant.recordCreation({ kind: "folder", path: "/tmp/coordinator-scratch" });
 
-      assert.deepStrictEqual(yield* grant.check(person, deleting("folder", "/tmp/coordinator-scratch"), false), {
-        allowed: true,
-        entryId: "grant_seed-09-delete-own",
-      });
-      assert.deepStrictEqual(yield* grant.check(person, deleting("folder", "/home/biruk/documents"), false), {
-        allowed: false,
-        reason: "not-own-creation",
-        entryId: "grant_seed-09-delete-own",
-        needsCallCard: true,
-      });
+      assert.deepStrictEqual(
+        yield* grant.check(person, deleting("folder", "/tmp/coordinator-scratch"), false),
+        {
+          allowed: true,
+          entryId: GrantEntryId.make("grant_seed-09-delete-own"),
+        },
+      );
+      assert.deepStrictEqual(
+        yield* grant.check(person, deleting("folder", "/home/biruk/documents"), false),
+        {
+          allowed: false,
+          reason: "not-own-creation",
+          entryId: GrantEntryId.make("grant_seed-09-delete-own"),
+          needsCallCard: true,
+        },
+      );
       // The ledger entry is a folder: the same path as a worktree is not covered, nor is `..` an escape.
-      assert.strictEqual((yield* grant.check(person, deleting("worktree", "/tmp/coordinator-scratch"), false)).allowed, false);
       assert.strictEqual(
-        (yield* grant.check(person, deleting("folder", "/tmp/coordinator-scratch/../../home/biruk"), false)).allowed,
+        (yield* grant.check(person, deleting("worktree", "/tmp/coordinator-scratch"), false))
+          .allowed,
         false,
       );
-      assert.strictEqual((yield* grant.check(person, deleting("folder", "   "), false)).allowed, false);
+      assert.strictEqual(
+        (yield* grant.check(
+          person,
+          deleting("folder", "/tmp/coordinator-scratch/../../home/biruk"),
+          false,
+        )).allowed,
+        false,
+      );
+      assert.strictEqual(
+        (yield* grant.check(person, deleting("folder", "   "), false)).allowed,
+        false,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("owns the worktree and branch of a thread launched by the coordinator, not of other threads", () =>
-    Effect.gen(function* () {
-      const grant = yield* setup;
-      const allowed = (request: GrantRequest) =>
-        Effect.map(grant.check(person, request, false), (verdict) => verdict.allowed);
+  it.effect(
+    "owns the worktree and branch of a thread launched by the coordinator, not of other threads",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const allowed = (request: GrantRequest) =>
+          Effect.map(grant.check(person, request, false), (verdict) => verdict.allowed);
 
-      assert.isTrue(yield* allowed(deleting("worktree", LAUNCHED_WORKTREE)));
-      assert.isTrue(yield* allowed(deleting("branch", LAUNCHED_BRANCH)));
-      assert.isFalse(yield* allowed(deleting("worktree", MARKED_WORKTREE)));
-      assert.isFalse(yield* allowed(deleting("branch", MARKED_BRANCH)));
-      assert.isFalse(yield* allowed(deleting("branch", LAUNCHED_WORKTREE)));
-      assert.isFalse(yield* allowed(deleting("folder", LAUNCHED_WORKTREE)));
-    }).pipe(Effect.provide(testLayer)),
+        assert.isTrue(yield* allowed(deleting("worktree", LAUNCHED_WORKTREE)));
+        assert.isTrue(yield* allowed(deleting("branch", LAUNCHED_BRANCH)));
+        assert.isFalse(yield* allowed(deleting("worktree", MARKED_WORKTREE)));
+        assert.isFalse(yield* allowed(deleting("branch", MARKED_BRANCH)));
+        assert.isFalse(yield* allowed(deleting("branch", LAUNCHED_WORKTREE)));
+        assert.isFalse(yield* allowed(deleting("folder", LAUNCHED_WORKTREE)));
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("stops owning a launched thread's worktree once its link is released", () =>
@@ -317,7 +406,9 @@ describe("CoordinatorGrant verdicts", () => {
       assert.strictEqual((yield* grant.check(person, request, true)).allowed, true);
       assert.strictEqual((yield* entryFor(grant, "delete-own-creation"))[0]!.usedToday, 1);
       assert.strictEqual((yield* grant.check(person, request, false)).allowed, false);
-      assert.isFalse(yield* grant.isOwnCreation({ kind: "branch", path: "tmp/coordinator-branch" }));
+      assert.isFalse(
+        yield* grant.isOwnCreation({ kind: "branch", path: "tmp/coordinator-branch" }),
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -332,24 +423,34 @@ describe("CoordinatorGrant verdicts", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("refuses file edits inside an overseen worktree and sends other paths to a call card", () =>
-    Effect.gen(function* () {
-      const grant = yield* setup;
-      const inside = yield* grant.check(person, { action: "edit-files", path: `${LAUNCHED_WORKTREE}/src/a.ts` }, false);
-      assert.deepStrictEqual(inside, {
-        allowed: false,
-        reason: "still-yours",
-        entryId: "grant_seed-15-edit-overseen",
-        needsCallCard: false,
-      });
-      const outside = yield* grant.check(person, { action: "edit-files", path: "/work/elsewhere/a.ts" }, false);
-      assert.deepStrictEqual(outside, {
-        allowed: false,
-        reason: "outside-grant",
-        entryId: null,
-        needsCallCard: true,
-      });
-    }).pipe(Effect.provide(testLayer)),
+  it.effect(
+    "refuses file edits inside an overseen worktree and sends other paths to a call card",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const inside = yield* grant.check(
+          person,
+          { action: "edit-files", path: `${LAUNCHED_WORKTREE}/src/a.ts` },
+          false,
+        );
+        assert.deepStrictEqual(inside, {
+          allowed: false,
+          reason: "still-yours",
+          entryId: GrantEntryId.make("grant_seed-15-edit-overseen"),
+          needsCallCard: false,
+        });
+        const outside = yield* grant.check(
+          person,
+          { action: "edit-files", path: "/work/elsewhere/a.ts" },
+          false,
+        );
+        assert.deepStrictEqual(outside, {
+          allowed: false,
+          reason: "outside-grant",
+          entryId: null,
+          needsCallCard: true,
+        });
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("no longer protects a worktree whose link was released", () =>
@@ -357,7 +458,11 @@ describe("CoordinatorGrant verdicts", () => {
       const grant = yield* setup;
       const registry = yield* CoordinatorRegistry;
       yield* registry.release(marked);
-      const verdict = yield* grant.check(person, { action: "edit-files", path: `${MARKED_WORKTREE}/a.ts` }, false);
+      const verdict = yield* grant.check(
+        person,
+        { action: "edit-files", path: `${MARKED_WORKTREE}/a.ts` },
+        false,
+      );
       assert.strictEqual(verdict.allowed === false && verdict.reason, "outside-grant");
     }).pipe(Effect.provide(testLayer)),
   );
@@ -365,21 +470,29 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("never grants making something public or a person-only decision", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
-      assert.deepStrictEqual(yield* grant.check(person, { action: "make-public", target: "a page" }, true), {
-        allowed: false,
-        reason: "still-yours",
-        entryId: "grant_seed-13-make-public",
-        needsCallCard: true,
-      });
+      assert.deepStrictEqual(
+        yield* grant.check(person, { action: "make-public", target: "a page" }, true),
+        {
+          allowed: false,
+          reason: "still-yours",
+          entryId: GrantEntryId.make("grant_seed-13-make-public"),
+          needsCallCard: true,
+        },
+      );
       const secret = yield* grant.check(
         person,
-        { action: "answer-dispatch-decision", dir: "/work", decisionId: "d-1", personOnly: "secret" },
+        {
+          action: "answer-dispatch-decision",
+          dir: "/work",
+          decisionId: "d-1",
+          personOnly: "secret",
+        },
         true,
       );
       assert.deepStrictEqual(secret, {
         allowed: false,
         reason: "person-only",
-        entryId: "grant_seed-10-secrets",
+        entryId: GrantEntryId.make("grant_seed-10-secrets"),
         needsCallCard: true,
       });
     }).pipe(Effect.provide(testLayer)),
@@ -425,6 +538,40 @@ describe("CoordinatorGrant verdicts", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("allows a restart when the only subagent thread has finished its run", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const subagent = ThreadId.make("thread:subagent-finished");
+      yield* sink.write({
+        events: [threadCreated(subagent, null, null, launched), subagentRun(subagent, "completed")],
+      });
+      assert.deepStrictEqual(yield* projections.listActiveSubagentThreadIds(), [subagent]);
+
+      assert.isTrue((yield* grant.check(person, restart, false)).allowed);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a restart while a subagent thread has an active run", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const sink = yield* EventSink.EventSinkV2;
+      const subagent = ThreadId.make("thread:subagent-running");
+      yield* sink.write({
+        events: [threadCreated(subagent, null, null, launched), subagentRun(subagent, "running")],
+      });
+
+      const seeded = (yield* entryFor(grant, "restart-rucode"))[0]!;
+      assert.deepStrictEqual(yield* grant.check(person, restart, false), {
+        allowed: false,
+        reason: "not-idle",
+        entryId: seeded.id,
+        needsCallCard: false,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("refuses a restart while an overseen thread waits on background work", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
@@ -452,7 +599,11 @@ describe("CoordinatorGrant uses", () => {
     Effect.gen(function* () {
       const grant = yield* setup;
       const used = Effect.map(grant.entries, (entries) =>
-        Object.fromEntries(entries.filter((entry) => entry.usedToday > 0).map((entry) => [entry.id, entry.usedToday])),
+        Object.fromEntries(
+          entries
+            .filter((entry) => entry.usedToday > 0)
+            .map((entry) => [entry.id, entry.usedToday]),
+        ),
       );
 
       yield* grant.check(thread, merge("github.com/mayberuk/rucode"), false);
@@ -490,22 +641,24 @@ describe("CoordinatorGrant edits", () => {
     enabled: true,
   } as const;
 
-  it.effect("refuses a thread caller editing or retiring a grant entry and leaves the grant alone", () =>
-    Effect.gen(function* () {
-      const grant = yield* setup;
-      const before = yield* grant.entries;
+  it.effect(
+    "refuses a thread caller editing or retiring a grant entry and leaves the grant alone",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        const before = yield* grant.entries;
 
-      const upserted = yield* grant.upsert(thread, input).pipe(Effect.result);
-      const retired = yield* grant.retire(thread, before[0]!.id).pipe(Effect.result);
+        const upserted = yield* grant.upsert(thread, input).pipe(Effect.result);
+        const retired = yield* grant.retire(thread, before[0]!.id).pipe(Effect.result);
 
-      assert.isTrue(Result.isFailure(upserted));
-      assert.isTrue(Result.isFailure(retired));
-      if (Result.isFailure(upserted) && Result.isFailure(retired)) {
-        assert.strictEqual(upserted.failure.reason, "grant_refused");
-        assert.strictEqual(retired.failure.reason, "grant_refused");
-      }
-      assert.deepStrictEqual(yield* grant.entries, before);
-    }).pipe(Effect.provide(testLayer)),
+        assert.isTrue(Result.isFailure(upserted));
+        assert.isTrue(Result.isFailure(retired));
+        if (Result.isFailure(upserted) && Result.isFailure(retired)) {
+          assert.strictEqual(upserted.failure.reason, "grant_refused");
+          assert.strictEqual(retired.failure.reason, "grant_refused");
+        }
+        assert.deepStrictEqual(yield* grant.entries, before);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("lets the person add, disable and retire entries, and the verdicts follow", () =>
@@ -517,7 +670,10 @@ describe("CoordinatorGrant edits", () => {
       const added = yield* grant.upsert(person, input);
       assert.strictEqual(added.usedToday, 0);
       assert.strictEqual(added.retiredAt, null);
-      assert.deepStrictEqual(yield* grant.check(person, docs, false), { allowed: true, entryId: added.id });
+      assert.deepStrictEqual(yield* grant.check(person, docs, false), {
+        allowed: true,
+        entryId: added.id,
+      });
 
       yield* grant.upsert(person, { ...input, id: added.id, enabled: false });
       const disabled = yield* grant.check(person, docs, false);
