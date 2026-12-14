@@ -1,11 +1,18 @@
-import type { ContextMenuItem, ThreadGroup } from "@t3tools/contracts";
+import type { ContextMenuItem, ThreadGroup, ThreadId } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import type { PairAction, PairActionItem } from "./chat/pair/pairView.logic";
+import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 
 export type PairMenuId = `pair-${PairAction}`;
+
+export type CoordinatorMenuId =
+  | "coordinate-thread"
+  | "stop-coordinating"
+  | "make-coordinator"
+  | "stop-being-coordinator";
 
 export type ThreadActionMenuId =
   | "find"
@@ -40,6 +47,7 @@ export type ThreadActionMenuId =
   | "archive"
   | "delete"
   | "send-instruction"
+  | CoordinatorMenuId
   | PairMenuId;
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
@@ -113,6 +121,12 @@ export interface ThreadActionMenuState {
     readonly slug: string;
     readonly actions: ReadonlyArray<PairActionItem>;
   } | null;
+  /** Where the thread stands with its server's coordinator. Null or unavailable offers no coordinator items. */
+  readonly coordinator?: {
+    readonly isCoordinated: boolean;
+    readonly isCoordinator: boolean;
+    readonly available: boolean;
+  } | null;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
@@ -156,6 +170,84 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
   /** Set for Claude threads only. Translated here because native menus show labels as given. */
   readonly continueInTerminal?: { readonly label: string; readonly disabled: boolean } | null;
+}
+
+const COORDINATOR_MENU_IDS: ReadonlySet<string> = new Set<CoordinatorMenuId>([
+  "coordinate-thread",
+  "stop-coordinating",
+  "make-coordinator",
+  "stop-being-coordinator",
+]);
+
+export const isCoordinatorMenuId = (id: string): id is CoordinatorMenuId =>
+  COORDINATOR_MENU_IDS.has(id);
+
+/** Null until the server has sent a live snapshot: a lost or missing feed cannot take commands. */
+export function coordinatorMenuState(
+  feed: CoordinatorFeed,
+  threadId: ThreadId,
+): NonNullable<ThreadActionMenuState["coordinator"]> | null {
+  if (feed.kind !== "live") return null;
+  const { coordinatorThreadId, threads } = feed.snapshot;
+  return {
+    isCoordinated: threads.some(
+      (record) => record.threadId === threadId && record.link.releasedAt === null,
+    ),
+    isCoordinator: coordinatorThreadId === threadId,
+    available: true,
+  };
+}
+
+function buildCoordinatorMenuItems(
+  coordinator: NonNullable<ThreadActionMenuState["coordinator"]>,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!coordinator.available) return [];
+  const { isCoordinated, isCoordinator } = coordinator;
+  return [
+    ...(!isCoordinated && !isCoordinator
+      ? [
+          {
+            id: "coordinate-thread" as const,
+            label: resolve(
+              msg({ context: "ask the coordinator to oversee this thread" })`Coordinate this`,
+            ),
+            icon: "orbit",
+          },
+        ]
+      : []),
+    ...(isCoordinated
+      ? [
+          {
+            id: "stop-coordinating" as const,
+            label: resolve(
+              msg({ context: "the coordinator stops overseeing this thread" })`Stop coordinating`,
+            ),
+            icon: "orbit",
+          },
+        ]
+      : []),
+    ...(!isCoordinator
+      ? [
+          {
+            id: "make-coordinator" as const,
+            label: resolve(msg({ context: "make this thread the coordinator" })`Make coordinator`),
+            icon: "orbit",
+          },
+        ]
+      : []),
+    ...(isCoordinator
+      ? [
+          {
+            id: "stop-being-coordinator" as const,
+            label: resolve(
+              msg({ context: "this thread is no longer the coordinator" })`Stop being coordinator`,
+            ),
+            icon: "orbit",
+          },
+        ]
+      : []),
+  ];
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -293,6 +385,10 @@ export function buildThreadActionMenuItems(
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const pairItems =
     state.canOperate && state.pair !== null ? buildPairMenuItems(state.pair, resolve) : [];
+  const coordinatorItems =
+    state.canOperate && state.coordinator
+      ? buildCoordinatorMenuItems(state.coordinator, resolve)
+      : [];
   const ownItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
@@ -516,6 +612,7 @@ export function buildThreadActionMenuItems(
             msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
           ),
         },
+        ...coordinatorItems,
       ]
     : [];
   const [first, ...rest] = ownItems;
