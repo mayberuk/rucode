@@ -141,7 +141,7 @@ const SetStageTool = Tool.make("coordinator_set_stage", {
 
 const SetHoldTool = Tool.make("coordinator_set_hold", {
   description:
-    "Hold a thread until a time, with a reason, so it is not chased, or clear the hold. A thread you oversee may hold only itself.",
+    "Hold a thread so it is not chased: send until and reason, or send clear: true to lift the hold. A thread you oversee may hold only itself.",
   parameters: SetHoldParameters,
   success: SetHoldResult,
   failure: CoordinatorToolFailure,
@@ -189,7 +189,7 @@ const RaiseCallTool = Tool.make("coordinator_raise_call", {
 
 const CompleteCallTool = Tool.make("coordinator_complete_call", {
   description:
-    "Mark a call you acted on as applied or reversed, with a note, or answer the person's why-question on a call.",
+    "Mark a call you acted on as applied or reversed: send done and note. Or answer the person's why-question on it: send answerWhy alone.",
   parameters: CompleteCallParameters,
   success: CompleteCallResult,
   failure: CoordinatorToolFailure,
@@ -268,7 +268,7 @@ const UnwatchTool = Tool.make("coordinator_unwatch", {
 
 const StandingOrderTool = Tool.make("coordinator_standing_order", {
   description:
-    "Add a standing order that every thread you oversee, or the threads you name, is told at the start of each turn, or retire one by id.",
+    "Add a standing order that every thread you oversee, or the threads you name, is told at the start of each turn: send text and scope. Or retire one: send retire with its id alone.",
   parameters: StandingOrderParameters,
   success: StandingOrderResult,
   failure: CoordinatorToolFailure,
