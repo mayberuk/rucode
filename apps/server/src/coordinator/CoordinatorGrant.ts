@@ -167,6 +167,9 @@ const make = Effect.gen(function* () {
     target: CreationTarget,
   ) {
     if (target.path.trim() === "") return false;
+    if (target.kind !== "branch" && !target.path.replaceAll("\\", "/").startsWith("/")) {
+      return false;
+    }
     const path = target.kind === "branch" ? target.path : normalizePath(target.path);
     const ledger = yield* store
       .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
