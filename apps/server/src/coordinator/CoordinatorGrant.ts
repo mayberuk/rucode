@@ -28,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
+import { candidateOf, lineageReason } from "./autoOversee.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { GRANT_SEED } from "./grantSeed.ts";
 
@@ -98,16 +99,24 @@ const LISTING_LIMIT = 500;
 const USES_LIMIT = 5000;
 const LEDGER_LIMIT = 2000;
 
-/** Integration branches are never an agent's own creation, whatever a ledger entry says. */
-const PROTECTED_BRANCHES = new Set(["main", "master", "HEAD", "develop", "staging", "production"]);
+/** Lower case: a case-insensitive checkout resolves `Main` to `main`, so every branch comparison is too. */
+const PROTECTED_BRANCHES = new Set(["main", "master", "head", "develop", "staging", "production"]);
 const BRANCH_NAME = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
+/** `git update-ref -d refs/heads/main` and its short forms act on the branch they name. */
+const REF_PREFIXES = ["refs/", "heads/", "remotes/"];
 
-const acceptableBranch = (name: string): boolean =>
-  BRANCH_NAME.test(name) &&
-  !name.includes("..") &&
-  !name.endsWith("/") &&
-  !name.endsWith(".lock") &&
-  !PROTECTED_BRANCHES.has(name);
+const acceptableBranch = (name: string): boolean => {
+  const key = name.toLowerCase();
+  return (
+    BRANCH_NAME.test(name) &&
+    !name.includes("..") &&
+    !name.includes("@{") &&
+    !name.endsWith("/") &&
+    !name.endsWith(".lock") &&
+    !REF_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+    !PROTECTED_BRANCHES.has(key)
+  );
+};
 
 const hasParentSegment = (path: string): boolean =>
   path.replaceAll("\\", "/").split("/").includes("..");
@@ -234,13 +243,60 @@ const make = Effect.gen(function* () {
     return isStrictlyInside(real, root) && !isProtectedPath(normalizePath(real)) ? canonical : null;
   });
 
-  /** Runs on every read as well as on record: a recorded path can later be swapped for a symlink. */
-  const ownable = Effect.fn("CoordinatorGrant.ownable")(function* (
+  /** A shell is the coordinator's while its link says so, or, before the ingest links it, while its lineage does. */
+  const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
+    kind: "branch" | "worktree",
+    path: string,
+  ) {
+    const links = new Map(
+      (yield* store.listLinks().pipe(Effect.mapError(storeFailed))).map((link) => [
+        link.threadId,
+        link,
+      ]),
+    );
+    const state = {
+      coordinatorThreadId: yield* registry.coordinatorThreadId,
+      linkOf: (threadId: ThreadId) => links.get(threadId),
+    };
+    const launchedByCoordinator = (shell: Parameters<typeof candidateOf>[0]) => {
+      const link = links.get(shell.id);
+      return link === undefined
+        ? lineageReason(candidateOf(shell), state) === "launched-by-coordinator"
+        : link.releasedAt === null && link.reason === "launched-by-coordinator";
+    };
+    const snapshot = yield* projections.getShellSnapshot().pipe(Effect.mapError(unreadable));
+    const wanted =
+      kind === "worktree" ? normalizePath(yield* realLocation(path)) : path.toLowerCase();
+    for (const shell of [...snapshot.threads, ...snapshot.archivedThreads]) {
+      if (launchedByCoordinator(shell)) continue;
+      if (kind === "branch") {
+        if (shell.branch !== null && shell.branch.toLowerCase() === wanted) return true;
+      } else if (shell.worktreePath !== null) {
+        if (normalizePath(yield* realLocation(shell.worktreePath)) === wanted) return true;
+      }
+    }
+    return false;
+  });
+
+  /**
+   * Runs on every read as well as on record: a recorded path can later be swapped for a symlink, and
+   * a thread the person owns can later open the same branch or worktree.
+   */
+  const ownership = Effect.fn("CoordinatorGrant.ownership")(function* (
     kind: CreationTarget["kind"],
     path: string,
   ) {
-    return kind === "branch" ? acceptableBranch(path) : (yield* creatablePath(kind, path)) !== null;
+    const canonical =
+      kind === "branch" ? (acceptableBranch(path) ? path : null) : yield* creatablePath(kind, path);
+    if (canonical === null) return { refusal: "unownable" } as const;
+    if (kind !== "folder" && (yield* belongsToPersonThread(kind, canonical))) {
+      return { refusal: "person-thread" } as const;
+    }
+    return { path: canonical } as const;
   });
+
+  const ownable = (kind: CreationTarget["kind"], path: string) =>
+    Effect.map(ownership(kind, path), (result) => "path" in result);
 
   const matchesCreation = Effect.fn("CoordinatorGrant.matchesCreation")(function* (
     target: CreationTarget,
@@ -461,28 +517,6 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
-    kind: "branch" | "worktree",
-    path: string,
-  ) {
-    const launchedIds = new Set(
-      (yield* activeLinks)
-        .filter((link) => link.reason === "launched-by-coordinator")
-        .map((link) => link.threadId),
-    );
-    const snapshot = yield* projections.getShellSnapshot().pipe(Effect.mapError(unreadable));
-    const wanted = kind === "worktree" ? normalizePath(yield* realLocation(path)) : path;
-    for (const shell of [...snapshot.threads, ...snapshot.archivedThreads]) {
-      if (launchedIds.has(shell.id)) continue;
-      if (kind === "branch") {
-        if (shell.branch === path) return true;
-      } else if (shell.worktreePath !== null) {
-        if (normalizePath(yield* realLocation(shell.worktreePath)) === wanted) return true;
-      }
-    }
-    return false;
-  });
-
   const recordCreation = Effect.fn("CoordinatorGrant.recordCreation")(function* (
     caller: GrantCaller,
     input: {
@@ -494,22 +528,15 @@ const make = Effect.gen(function* () {
     yield* requireCoordinatorSide(caller);
     const refusedPath = (detail: string) =>
       new CoordinatorError({ reason: "grant_refused", detail: truncate(detail, 500) });
-    let recorded: string;
-    if (input.kind === "branch") {
-      if (!acceptableBranch(input.path)) {
-        return yield* refusedPath(`${input.path} is not a branch the coordinator can own`);
-      }
-      recorded = input.path;
-    } else {
-      const canonical = yield* creatablePath(input.kind, input.path);
-      if (canonical === null) {
-        return yield* refusedPath(`${input.path} is not a ${input.kind} the coordinator can own`);
-      }
-      recorded = canonical;
+    const owned = yield* ownership(input.kind, input.path);
+    if ("refusal" in owned) {
+      return yield* refusedPath(
+        owned.refusal === "person-thread"
+          ? `${input.path} belongs to a thread the coordinator did not launch`
+          : `${input.path} is not a ${input.kind} the coordinator can own`,
+      );
     }
-    if (input.kind !== "folder" && (yield* belongsToPersonThread(input.kind, recorded))) {
-      return yield* refusedPath(`${input.path} belongs to a thread the coordinator did not launch`);
-    }
+    const recorded = owned.path;
     const ledger = yield* store
       .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
       .pipe(Effect.mapError(storeFailed));

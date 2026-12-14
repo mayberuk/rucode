@@ -29,7 +29,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { forkParked } from "../serverActivation.ts";
-import { dispatchCommandReason, lineageReason, type OverseeCandidate } from "./autoOversee.ts";
+import { candidateOf, dispatchCommandReason, lineageReason } from "./autoOversee.ts";
 import type { RegistryChange } from "./CoordinatorRegistry.ts";
 
 /** What the ingest asks of the registry, which owns how links and facts are stored. */
@@ -115,13 +115,6 @@ const oneLine = (text: string) => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length <= DETAIL_MAX ? line : `${line.slice(0, DETAIL_MAX - 1)}…`;
 };
-
-const candidateOf = (thread: OrchestrationV2AppThread): OverseeCandidate => ({
-  threadId: thread.id,
-  parentThreadId: thread.lineage.parentThreadId,
-  delegatedFromThreadId: thread.delegatedFrom?.threadId ?? null,
-  launchedFromThreadId: thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : null,
-});
 
 const hasAppThreadPayload = (
   event: OrchestrationV2DomainEvent,

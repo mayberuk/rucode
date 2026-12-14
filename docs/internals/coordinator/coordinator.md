@@ -100,10 +100,13 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   self-or-coordinator calls (a hold, a status report) also admit a thread acting on itself.
 - `launched-by-coordinator` and `evidence-helper` links are written only by the server, never chosen
   by a caller. Only the coordinator and threads with one of those two links may record a creation or
-  report a deletion done. A branch or worktree that belongs to any thread the coordinator did not
-  launch is refused at record time, and one test (`ownable`) is applied again on every read, so a
-  ledger entry or a launched link on `main` or on an unmanaged path never counts as an own creation.
-  A person's thread is never deletable by the coordinator, whatever it records.
+  report a deletion done. One test (`ownable`) runs at record time and again on every read, so a
+  ledger entry on `main`, on a ref spelled `refs/heads/...`, or on an unmanaged path never counts as
+  an own creation. It also refuses a branch or worktree that any thread the coordinator did not
+  launch uses, so a thread the person releases and takes over stops being deletable even when its
+  branch is already on the ledger. A thread counts as launched by its link, or by its lineage while
+  the ingest has not linked it yet. Branch names are compared case-insensitively. A person's thread
+  is never deletable by the coordinator, whatever it records.
 - The check only sees requests that a thread routes through RuCode's tools. A provider's own file
   edits (its built-in edit or patch tool) and shell commands it runs itself reach disk without
   asking. The rule about editing an overseen worktree is therefore a policy the coordinator follows

@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
+  CreationId,
   GrantEntryId,
   MessageId,
   ProjectId,
@@ -1123,5 +1124,128 @@ describe("CoordinatorGrant creation ledger", () => {
           (yield* grant.check(person, deleting("worktree", MARKED_WORKTREE), true)).allowed,
         );
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stops owning a recorded branch once the person takes the thread over", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const target = { kind: "branch", path: LAUNCHED_BRANCH } as const;
+      yield* grant.recordCreation(thread, target);
+      assert.isTrue(yield* grant.isOwnCreation(target));
+
+      yield* registry.release(launched);
+      yield* registry.oversee({
+        threadId: launched,
+        reason: "marked-by-person",
+        createdBy: "person",
+      });
+
+      assert.isFalse(yield* grant.isOwnCreation(target));
+      assert.deepStrictEqual(
+        yield* grant.check(person, { action: "delete", target }, true),
+        notOwn,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stops owning a recorded worktree once a person's thread opens it", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const { launchedWorktree } = yield* places;
+      const target = { kind: "worktree", path: launchedWorktree } as const;
+      yield* grant.recordCreation(thread, target);
+      assert.isTrue(yield* grant.isOwnCreation(target));
+
+      yield* addThread(ThreadId.make("thread:later"), launchedWorktree, null);
+
+      assert.isFalse(yield* grant.isOwnCreation(target));
+      assert.deepStrictEqual(
+        yield* grant.check(person, { action: "delete", target }, true),
+        notOwn,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a branch spelled so that it reaches a protected or marked ref", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const spellings = [
+        "refs/heads/main",
+        "heads/main",
+        "refs/heads/feature/marked",
+        "remotes/origin/main",
+        "Refs/Heads/Main",
+        "feature/launched@{1}",
+        "Main",
+        "MAIN",
+        "Feature/Marked",
+      ];
+      for (const path of spellings) {
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asCoordinator, { kind: "branch", path })),
+          "grant_refused",
+          path,
+        );
+        yield* store.putRecord({
+          kind: "creation",
+          id: `made_${path}`,
+          status: "live",
+          threadId: null,
+          createdAt: START,
+          updatedAt: START,
+          body: {
+            id: CreationId.make(`made_${path}`),
+            kind: "branch",
+            path,
+            threadId: null,
+            createdAt: START,
+            deletedAt: null,
+          },
+        });
+        assert.isFalse(yield* grant.isOwnCreation({ kind: "branch", path }), path);
+        assert.deepStrictEqual(
+          yield* grant.check(person, deleting("branch", path), false),
+          notOwn,
+          path,
+        );
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("accepts a record made before the ingest has linked the thread it launched", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const sink = yield* EventSink.EventSinkV2;
+      const { launchedWorktree } = yield* places;
+      const fresh = ThreadId.make("thread:fresh");
+      const freshWorktree = NodePath.join(NodePath.dirname(launchedWorktree), "fresh");
+      yield* sink.write({
+        events: [threadCreated(fresh, freshWorktree, "feature/fresh", coordinator)],
+      });
+
+      const branch = yield* grant.recordCreation(asCoordinator, {
+        kind: "branch",
+        path: "feature/fresh",
+      });
+      const worktree = yield* grant.recordCreation(asCoordinator, {
+        kind: "worktree",
+        path: freshWorktree,
+      });
+      assert.strictEqual(branch.path, "feature/fresh");
+      assert.strictEqual(worktree.path, freshWorktree);
+      assert.isTrue(yield* grant.isOwnCreation({ kind: "branch", path: "feature/fresh" }));
+
+      yield* registry.oversee({
+        threadId: fresh,
+        reason: "launched-by-coordinator",
+        createdBy: "coordinator",
+      });
+      yield* registry.release(fresh);
+      assert.isFalse(yield* grant.isOwnCreation({ kind: "branch", path: "feature/fresh" }));
+      assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: freshWorktree }));
+    }).pipe(Effect.provide(testLayer)),
   );
 });

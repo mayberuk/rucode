@@ -1,6 +1,7 @@
 import {
   isDispatchPairSeatThreadId,
   type IsoDateTime,
+  type OrchestrationV2AppThread,
   type OverseenLink,
   type OverseenReason,
   type ThreadId,
@@ -25,6 +26,15 @@ export interface OverseeCandidate {
   /** The thread a run fork was taken from. */
   readonly launchedFromThreadId: ThreadId | null;
 }
+
+export const candidateOf = (
+  thread: Pick<OrchestrationV2AppThread, "id" | "lineage" | "delegatedFrom" | "forkedFrom">,
+): OverseeCandidate => ({
+  threadId: thread.id,
+  parentThreadId: thread.lineage.parentThreadId,
+  delegatedFromThreadId: thread.delegatedFrom?.threadId ?? null,
+  launchedFromThreadId: thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : null,
+});
 
 export interface OverseeState {
   readonly coordinatorThreadId: ThreadId | null;
