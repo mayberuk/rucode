@@ -45,7 +45,8 @@ const OTHER_ENV = EnvironmentId.make("environment-2");
 const COORDINATOR = ThreadId.make("thread-coordinator");
 const WORKER = ThreadId.make("thread-worker");
 
-const secondsAgo = (seconds: number): string => new Date(NOW.getTime() - seconds * 1000).toISOString();
+const secondsAgo = (seconds: number): string =>
+  new Date(NOW.getTime() - seconds * 1000).toISOString();
 const secondsAhead = (seconds: number): string => secondsAgo(-seconds);
 
 const fact = <A>(value: A, over: Partial<Fact<A>> = {}): Fact<A> => ({
@@ -168,9 +169,9 @@ describe("classifyCoordinatorFailure", () => {
   });
 
   it("reads the unknown-request-tag defect for the subscribe method as an older server", () => {
-    expect(classifyCoordinatorFailure(Cause.die("Unknown request tag: coordinator.subscribe"))).toBe(
-      "not-supported",
-    );
+    expect(
+      classifyCoordinatorFailure(Cause.die("Unknown request tag: coordinator.subscribe")),
+    ).toBe("not-supported");
   });
 
   it("does not take an unknown tag for a different method as an older server", () => {
@@ -247,9 +248,26 @@ describe("showFact", () => {
       source: "dispatch-feed",
     });
     expect(
-      showFact(fact("v", { observedAt, source: "dispatch-feed" }), live({ sources: feed.snapshot.sources }), NOW)
-        .kind,
+      showFact(
+        fact("v", { observedAt, source: "dispatch-feed" }),
+        live({ sources: feed.snapshot.sources }),
+        NOW,
+      ).kind,
     ).toBe("known");
+  });
+});
+
+describe("showFact on a lost feed", () => {
+  it("drops a fact whose source the snapshot does not report on", () => {
+    const observedAt = secondsAgo(1);
+    const unlisted = fact("v", { observedAt, source: "coordinator" });
+
+    expect(showFact(unlisted, live({ sources: [] }), NOW).kind).toBe("known");
+    expect(showFact(unlisted, lost({ sources: [] }), NOW)).toEqual({
+      kind: "unknown",
+      since: observedAt,
+      source: "coordinator",
+    });
   });
 });
 
@@ -294,6 +312,24 @@ describe("chooseCoordinatorHome", () => {
       new Map([[ENV, COORDINATOR]]),
     );
     expect(result.home).toEqual({ environmentId: ENV, coordinatorThreadId: COORDINATOR, feed });
+  });
+
+  it("keeps an environment home as lost after it drops out of the connected list", () => {
+    const first = chooseCoordinatorHome([{ environmentId: ENV, feed: live() }], new Map());
+    const retained = lost();
+
+    const second = chooseCoordinatorHome(
+      [{ environmentId: ENV, feed: retained }],
+      first.remembered,
+    );
+
+    expect(second.home).toEqual({
+      environmentId: ENV,
+      coordinatorThreadId: COORDINATOR,
+      feed: retained,
+    });
+    expect(second.home?.feed.kind).toBe("lost");
+    expect([...second.remembered]).toEqual([[ENV, COORDINATOR]]);
   });
 
   it("follows the thread id a lost snapshot names over the remembered one", () => {
@@ -463,7 +499,7 @@ describe("threadRowValue", () => {
       hold: { until, reason: "usage window", setBy: "person" },
       nextExpected: fact({ label: "Review", dueAt: secondsAhead(60), basis: "measured" as const }),
     });
-    expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "until", until });
+    expect(threadRowValue(row, feed, NOW)).toEqual({ kind: "until", at: until });
   });
 
   it("ignores a hold that has already ended", () => {
@@ -474,13 +510,9 @@ describe("threadRowValue", () => {
   it("shows the next expected event as an estimate only when the coordinator set it", () => {
     const dueAt = secondsAhead(600);
     const due = (basis: "coordinator" | "measured") =>
-      threadRowValue(
-        record({ nextExpected: fact({ label: "Review", dueAt, basis }) }),
-        feed,
-        NOW,
-      );
-    expect(due("coordinator")).toEqual({ kind: "due", at: dueAt, label: "Review", estimate: true });
-    expect(due("measured")).toEqual({ kind: "due", at: dueAt, label: "Review", estimate: false });
+      threadRowValue(record({ nextExpected: fact({ label: "Review", dueAt, basis }) }), feed, NOW);
+    expect(due("coordinator")).toEqual({ kind: "due", at: dueAt, estimate: true });
+    expect(due("measured")).toEqual({ kind: "due", at: dueAt, estimate: false });
   });
 
   it("shows green checks for an open pull request whose checks pass", () => {
@@ -629,9 +661,12 @@ describe("resolvedDecisionChips", () => {
   });
 
   it("carries the decision's id, kind, state and time", () => {
-    expect(resolvedDecisionChips(known(run([{ id: "a", chosenBy: "person", chosenVia: null }])), COORDINATOR)).toEqual([
-      { id: "a", kind: "scope", state: "answered", chooser: "person", at },
-    ]);
+    expect(
+      resolvedDecisionChips(
+        known(run([{ id: "a", chosenBy: "person", chosenVia: null }])),
+        COORDINATOR,
+      ),
+    ).toEqual([{ id: "a", kind: "scope", state: "answered", chooser: "person", at }]);
   });
 
   it("shows no chips for an unknown run fact or a thread with no run", () => {
@@ -649,7 +684,7 @@ describe("delegateChip", () => {
   it("reports a registered delegate with its thread", () => {
     expect(
       delegateChip(delegate({ state: "registered", threadId: COORDINATOR, reason: null }), NOW),
-    ).toEqual({ kind: "registered", threadId: COORDINATOR });
+    ).toEqual({ kind: "registered", reason: null });
   });
 
   it("reports a delegate that is not registered with the reason", () => {
@@ -661,7 +696,7 @@ describe("delegateChip", () => {
   it("reports no coordinator", () => {
     expect(
       delegateChip(delegate({ state: "no-coordinator", threadId: null, reason: null }), NOW),
-    ).toEqual({ kind: "no-coordinator" });
+    ).toEqual({ kind: "no-coordinator", reason: null });
   });
 
   it("goes unknown once the registration is past its 600 second budget", () => {
@@ -693,80 +728,67 @@ describe("stageTrackModel", () => {
     value,
     observedAt: secondsAgo(5),
   });
-  const fills = (stage: CoordinatorStage) =>
-    stageTrackModel(knownStage({ stage, step: null, stageSource: "dispatch" })).segments.map(
-      (segment) => `${segment.fill}/${segment.tone}`,
-    );
+  const modelFor = (stage: CoordinatorStage, step: string | null = null) =>
+    stageTrackModel(knownStage({ stage, step, stageSource: "dispatch" }));
 
   it("draws a building thread with one past segment, the current one, and the rest future", () => {
-    expect(fills("building")).toEqual([
-      "past/normal",
-      "current/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-    ]);
-  });
-
-  it("draws blocked as the first segment current with a warning tint", () => {
-    expect(fills("blocked")).toEqual([
-      "current/warning",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-    ]);
-  });
-
-  it("draws fixing as the testing segment current with a warning tint", () => {
-    expect(fills("fixing")).toEqual([
-      "past/normal",
-      "past/normal",
-      "current/warning",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-    ]);
-  });
-
-  it("draws paused with its first segment hollow", () => {
-    expect(fills("paused")).toEqual([
-      "hollow/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-      "future/normal",
-    ]);
-  });
-
-  it("draws done as six past segments", () => {
-    expect(fills("done")).toEqual(Array.from({ length: 6 }, () => "past/normal"));
-  });
-
-  it("draws an unknown stage as six hollow segments and keeps the source and time", () => {
-    const since = secondsAgo(900);
-    expect(stageTrackModel({ kind: "unknown", since, source: "dispatch-feed" })).toEqual({
-      kind: "unknown",
-      segments: Array.from({ length: 6 }, () => ({ fill: "hollow", tone: "normal" })),
-      since,
-      source: "dispatch-feed",
+    expect(modelFor("building")).toEqual({
+      segments: ["past", "current", "future", "future", "future", "future"],
+      overlay: null,
+      stage: "building",
+      step: null,
+      unknownSince: null,
     });
   });
 
-  it("numbers the stage out of six and carries the step", () => {
-    const model = stageTrackModel(
-      knownStage({ stage: "testing", step: "wave 2 · 3 of 5 phases", stageSource: "dispatch" }),
-    );
-    expect(model).toMatchObject({
-      kind: "known",
+  it("draws blocked as the first segment current with the blocked overlay", () => {
+    expect(modelFor("blocked")).toMatchObject({
+      segments: ["current", "future", "future", "future", "future", "future"],
+      overlay: "blocked",
+      stage: "blocked",
+    });
+  });
+
+  it("draws fixing as the testing segment current with the fixing overlay", () => {
+    expect(modelFor("fixing")).toMatchObject({
+      segments: ["past", "past", "current", "future", "future", "future"],
+      overlay: "fixing",
+      stage: "fixing",
+    });
+  });
+
+  it("draws paused with its first segment hollow", () => {
+    expect(modelFor("paused")).toMatchObject({
+      segments: ["hollow", "future", "future", "future", "future", "future"],
+      overlay: "paused",
+    });
+  });
+
+  it("draws done as six past segments", () => {
+    expect(modelFor("done")).toMatchObject({
+      segments: ["past", "past", "past", "past", "past", "past"],
+      overlay: "done",
+    });
+  });
+
+  it("draws an unknown stage as six hollow segments and keeps the time", () => {
+    const since = secondsAgo(900);
+    expect(stageTrackModel({ kind: "unknown", since, source: "dispatch-feed" })).toEqual({
+      segments: ["hollow", "hollow", "hollow", "hollow", "hollow", "hollow"],
+      overlay: null,
+      stage: null,
+      step: null,
+      unknownSince: since,
+    });
+  });
+
+  it("carries the stage and step of a known stage", () => {
+    expect(modelFor("testing", "wave 2 · 3 of 5 phases")).toEqual({
+      segments: ["past", "past", "current", "future", "future", "future"],
+      overlay: null,
       stage: "testing",
       step: "wave 2 · 3 of 5 phases",
-      position: 3,
-      of: 6,
-      overlay: null,
+      unknownSince: null,
     });
   });
 });

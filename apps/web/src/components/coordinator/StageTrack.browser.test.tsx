@@ -1,20 +1,23 @@
 import "~/index.css";
 
-import type { CoordinatorStage, StageValue } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { EnvironmentId, type CoordinatorStage, type StageValue } from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render, type Screen } from "../../../test/render";
 import type { ShownFact } from "./coordinatorView.logic";
 import { StageTrack } from "./StageTrack";
+import { useCoordinatorNow } from "./useCoordinator";
 
-const known = (
-  stage: CoordinatorStage,
-  step: string | null = null,
-): ShownFact<StageValue> => ({
+const toServerClock = vi.hoisted(() => vi.fn());
+vi.mock("@t3tools/client-runtime/clock", () => ({ toServerClock }));
+
+const AT = "2026-12-14T12:00:00.000Z";
+
+const known = (stage: CoordinatorStage, step: string | null = null): ShownFact<StageValue> => ({
   kind: "known",
   value: { stage, step, stageSource: "dispatch" },
-  observedAt: new Date().toISOString(),
+  observedAt: AT,
 });
 
 const segments = (screen: Screen) =>
@@ -23,7 +26,8 @@ const segments = (screen: Screen) =>
     segment.dataset.tone,
   ]);
 
-const row = (...fills: Array<readonly [string, string]>) => fills.map(([fill, tone]) => [fill, tone]);
+const row = (...fills: Array<readonly [string, string]>) =>
+  fills.map(([fill, tone]) => [fill, tone]);
 const N = ["normal"] as const;
 
 describe("StageTrack", () => {
@@ -103,10 +107,7 @@ describe("StageTrack", () => {
 
   it("draws an unknown stage as six hollow segments labelled unknown since a time", async () => {
     await using screen = await render(
-      <StageTrack
-        stage={{ kind: "unknown", since: new Date().toISOString(), source: "dispatch-feed" }}
-        size="row"
-      />,
+      <StageTrack stage={{ kind: "unknown", since: AT, source: "dispatch-feed" }} size="row" />,
     );
 
     expect(segments(screen)).toEqual(Array.from({ length: 6 }, () => ["hollow", ...N]));
@@ -137,7 +138,7 @@ describe("StageTrack", () => {
   it("shows unknown since a time, and no stage name, beside an unknown track on hover", async () => {
     await using _screen = await render(
       <StageTrack
-        stage={{ kind: "unknown", since: new Date().toISOString(), source: "dispatch-feed" }}
+        stage={{ kind: "unknown", since: AT, source: "dispatch-feed" }}
         size="row"
         showStepOnHover
       />,
@@ -152,5 +153,39 @@ describe("StageTrack", () => {
     await using screen = await render(<StageTrack stage={known("testing")} size="row" />);
 
     expect(screen.container.querySelectorAll("[data-stage-description]")).toHaveLength(0);
+  });
+});
+
+describe("useCoordinatorNow", () => {
+  const SKEWED = EnvironmentId.make("environment-skewed");
+  const ALIGNED = EnvironmentId.make("environment-aligned");
+  const SKEW_MS = 120_000;
+
+  it("reads the new environment's clock skew on the render that changes environmentId", async () => {
+    toServerClock.mockImplementation((environmentId: string, clientMs: number) =>
+      environmentId === SKEWED ? clientMs - SKEW_MS : clientMs,
+    );
+    const rendered: Array<{ environmentId: string; offsetMs: number }> = [];
+    function Probe(props: { environmentId: EnvironmentId }) {
+      const now = useCoordinatorNow(props.environmentId);
+      rendered.push({ environmentId: props.environmentId, offsetMs: clientMs - now.getTime() });
+      return <span>{props.environmentId}</span>;
+    }
+    const clientMs = Date.parse(AT);
+    vi.setSystemTime(clientMs);
+
+    try {
+      await using screen = await render(<Probe environmentId={SKEWED} />);
+      await screen.rerender(<Probe environmentId={ALIGNED} />);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const skewed = rendered.filter((entry) => entry.environmentId === SKEWED);
+    const aligned = rendered.filter((entry) => entry.environmentId === ALIGNED);
+    expect(skewed.length).toBeGreaterThan(0);
+    expect(aligned.length).toBeGreaterThan(0);
+    for (const entry of skewed) expect(entry.offsetMs).toBeGreaterThanOrEqual(SKEW_MS);
+    for (const entry of aligned) expect(entry.offsetMs).toBeLessThan(SKEW_MS / 2);
   });
 });
