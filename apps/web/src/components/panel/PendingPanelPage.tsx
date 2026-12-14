@@ -67,7 +67,7 @@ export function PendingPanelPage() {
     startedLists.current += 1;
     const list = startedLists.current;
     const result = await listPendingRequests(token);
-    dispatch({ type: "listed", list, result, checking });
+    dispatch({ type: "listed", list, result, checking, at: Date.now() });
   };
 
   const poll = useEffectEvent(() => {
@@ -101,8 +101,14 @@ export function PendingPanelPage() {
       await refresh(item);
       return;
     }
-    dispatch({ type: "outcome", item, outcome, lastStartedList: startedLists.current });
-    await refresh(null);
+    dispatch({
+      type: "outcome",
+      item,
+      outcome,
+      lastStartedList: startedLists.current,
+      at: Date.now(),
+    });
+    if (outcome === "notAnswerable" || outcome === "revoked") await refresh(null);
   };
 
   const items = visibleItems(state);

@@ -112,15 +112,21 @@ export type PanelAnswerOutcome =
   | "revoked"
   | "unknown";
 
+export type PanelDecision = Extract<PendingInboxAnswer, { type: "decision" }>["decision"];
+
+const CONFIRMATION_HOLD_MS = 2_000;
+
 export type PanelCardState =
-  | { readonly status: "sending"; readonly decision: "accept" | "decline" | null }
+  | { readonly status: "sending"; readonly decision: PanelDecision | null }
   | { readonly status: "notSent" }
   | { readonly status: "notAnswerable" }
   | {
       readonly status: "answered" | "answeredInRucode";
       readonly item: PendingInboxItem;
-      /** The last list request started before this label showed; a later list drops it. */
+      /** A list already in flight when the answer settled may still include the request. */
       readonly shownAfterList: number;
+      readonly keepUntil?: number;
+      readonly decision?: PanelDecision;
     };
 
 export interface PanelState {
@@ -145,17 +151,19 @@ export type PanelAction =
       readonly result: PanelListResult;
       /** A request whose answer had an unknown outcome, settled by this list. */
       readonly checking: PendingInboxItem | null;
+      readonly at?: number;
     }
   | {
       readonly type: "sending";
       readonly key: string;
-      readonly decision: "accept" | "decline" | null;
+      readonly decision: PanelDecision | null;
     }
   | {
       readonly type: "outcome";
       readonly item: PendingInboxItem;
       readonly outcome: Exclude<PanelAnswerOutcome, "unknown">;
       readonly lastStartedList: number;
+      readonly at?: number;
     };
 
 function byCreatedAt(left: PendingInboxItem, right: PendingInboxItem): number {
@@ -173,23 +181,48 @@ function withCard(
 
 function applyList(
   state: PanelState,
-  { list, result }: { readonly list: number; readonly result: PanelListResult },
+  { list, result, at = Infinity }: Extract<PanelAction, { type: "listed" }>,
 ): PanelState {
   const items = result.kind === "items" ? result.items.toSorted(byCreatedAt) : state.items;
   const listedKeys = new Set(items.map(panelItemKey));
   const cards = Object.fromEntries(
-    Object.entries(state.cards).filter(([key, card]) =>
-      card.status === "answered" || card.status === "answeredInRucode"
-        ? card.shownAfterList >= list
-        : card.status === "sending" || result.kind !== "items" || listedKeys.has(key),
+    Object.entries(state.cards).filter(
+      ([key, card]) =>
+        result.kind !== "items" ||
+        listedKeys.has(key) ||
+        card.status === "sending" ||
+        ((card.status === "answered" || card.status === "answeredInRucode") &&
+          (card.shownAfterList >= list || at < (card.keepUntil ?? 0))),
     ),
   );
   return { view: result.kind, items, appliedList: list, cards };
 }
 
+function confirmation(
+  state: PanelState,
+  item: PendingInboxItem,
+  status: "answered" | "answeredInRucode",
+  shownAfterList: number,
+  at: number | undefined,
+): PanelCardState {
+  const previous = state.cards[panelItemKey(item)];
+  const decision = previous?.status === "sending" ? previous.decision : null;
+  return {
+    status,
+    item,
+    shownAfterList,
+    ...(at === undefined ? {} : { keepUntil: at + CONFIRMATION_HOLD_MS }),
+    ...(decision === null || status === "answeredInRucode" ? {} : { decision }),
+  };
+}
+
 // Status only moves from pending to a terminal value, so a request missing from a list taken
 // after the post has been answered, by this post or by someone else.
-function settleUnknownOutcome(state: PanelState, item: PendingInboxItem): PanelState {
+function settleUnknownOutcome(
+  state: PanelState,
+  item: PendingInboxItem,
+  at: number | undefined,
+): PanelState {
   const key = panelItemKey(item);
   const gone =
     state.view === "items" && !state.items.some((listed) => panelItemKey(listed) === key);
@@ -198,9 +231,7 @@ function settleUnknownOutcome(state: PanelState, item: PendingInboxItem): PanelS
     cards: withCard(
       state.cards,
       key,
-      gone
-        ? { status: "answered", item, shownAfterList: state.appliedList }
-        : { status: "notSent" },
+      gone ? confirmation(state, item, "answered", state.appliedList, at) : { status: "notSent" },
     ),
   };
 }
@@ -216,11 +247,13 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelState
       const key = panelItemKey(action.item);
       const card: PanelCardState | null =
         action.outcome === "answered" || action.outcome === "alreadyAnswered"
-          ? {
-              status: action.outcome === "answered" ? "answered" : "answeredInRucode",
-              item: action.item,
-              shownAfterList: action.lastStartedList,
-            }
+          ? confirmation(
+              state,
+              action.item,
+              action.outcome === "answered" ? "answered" : "answeredInRucode",
+              action.lastStartedList,
+              action.at,
+            )
           : action.outcome === "notAnswerable"
             ? { status: "notAnswerable" }
             : null;
@@ -228,7 +261,9 @@ export function panelReducer(state: PanelState, action: PanelAction): PanelState
     }
     case "listed": {
       const next = action.list > state.appliedList ? applyList(state, action) : state;
-      return action.checking === null ? next : settleUnknownOutcome(next, action.checking);
+      return action.checking === null
+        ? next
+        : settleUnknownOutcome(next, action.checking, action.at);
     }
   }
 }
