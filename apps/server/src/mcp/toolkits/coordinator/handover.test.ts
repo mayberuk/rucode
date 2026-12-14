@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema } from "effect/ai";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
 import {
@@ -852,4 +853,22 @@ it("declares coordinator_handover for the coordinator only, with parameters that
   expect(() => decode({ note: "n".repeat(6001), when: "now" })).toThrow();
   expect(() => decode({ note: "n", when: "later" })).toThrow();
   expect(() => decode({ cancel: false })).toThrow();
+});
+
+it("advertises coordinator_handover as one object with no top-level anyOf", () => {
+  const advertised = advertisedJsonSchema(coordinatorHandoverTool) as unknown as {
+    type?: string;
+    anyOf?: unknown;
+    properties?: Record<string, unknown>;
+    required?: ReadonlyArray<string>;
+  };
+  expect(advertised.type).toBe("object");
+  expect(advertised.anyOf).toBeUndefined();
+  expect(Object.keys(advertised.properties ?? {}).toSorted()).toEqual([
+    "cancel",
+    "compassPath",
+    "note",
+    "when",
+  ]);
+  expect(advertised.required ?? []).toEqual([]);
 });
