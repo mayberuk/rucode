@@ -321,7 +321,7 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
                 .getThreadShell(threadId)
                 .pipe(Effect.mapError(unavailable));
               if (shell === null || shell.archivedAt !== null) return yield* failure;
-              const sent = yield* send(message, "auto", `${key}:auto`);
+              const sent = yield* send(message, "auto", key);
               return { ...sent, steerFellBack: true };
             }),
         ),
