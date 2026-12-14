@@ -6,7 +6,12 @@ import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
-import { STAGE_LABELS, stageTrackModel, type ShownFact, type TrackFill } from "./coordinatorView.logic";
+import {
+  STAGE_LABELS,
+  stageTrackModel,
+  type ShownFact,
+  type TrackFill,
+} from "./coordinatorView.logic";
 
 const SEGMENT_FILL: Record<TrackFill, string> = {
   past: "bg-foreground/35",
@@ -64,7 +69,7 @@ export function StageTrack({
         aria-label={label}
         data-stage-track={model.stage === null ? "unknown" : "known"}
         className={cn(
-          "inline-flex shrink-0 cursor-default items-center rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70",
+          "inline-flex shrink-0 cursor-default items-center rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
           TRACK_GAP[size],
         )}
       >
@@ -77,7 +82,11 @@ export function StageTrack({
               aria-hidden
               data-fill={fill}
               data-tone={warning ? "warning" : "normal"}
-              className={cn("rounded-[1px]", SEGMENT_SIZE[size], warning ? "bg-warning" : SEGMENT_FILL[fill])}
+              className={cn(
+                "rounded-xs",
+                SEGMENT_SIZE[size],
+                warning ? "bg-warning" : SEGMENT_FILL[fill],
+              )}
             />
           );
         })}

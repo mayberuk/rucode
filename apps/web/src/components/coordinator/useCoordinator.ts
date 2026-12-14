@@ -5,7 +5,7 @@ import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -82,7 +82,7 @@ export function useCoordinatorHome(): CoordinatorHome | null {
 export function useCoordinatorNow(environmentId: EnvironmentId): Date {
   const [clientMs, setClientMs] = useState(() => Date.now());
   // The server offset is applied at render so a new environment never reads the previous one's clock.
-  const now = useMemo(() => serverNow(environmentId, clientMs), [environmentId, clientMs]);
+  const now = serverNow(environmentId, clientMs);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a wall-clock interval that pauses while the document is hidden
   useEffect(() => {
@@ -106,7 +106,7 @@ export function useCoordinatorNow(environmentId: EnvironmentId): Date {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       stop();
     };
-  }, [environmentId]);
+  }, []);
 
   return now;
 }

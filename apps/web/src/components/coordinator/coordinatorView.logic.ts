@@ -153,7 +153,11 @@ export function threadRowValue(
   now: Date,
 ): RowValue {
   const spend = showFact(record.spend, feed, now);
-  if (spend.kind === "known" && spend.value.ceilingUsd !== null && spendTone(spend.value) !== "normal") {
+  if (
+    spend.kind === "known" &&
+    spend.value.ceilingUsd !== null &&
+    spendTone(spend.value) !== "normal"
+  ) {
     return { kind: "spend", usd: spend.value.usd, ceilingUsd: spend.value.ceilingUsd };
   }
 
@@ -250,7 +254,13 @@ export function resolvedDecisionChips(
       default:
         chooser = "default";
     }
-    return { id: decision.id, kind: decision.kind, state: decision.state, chooser, at: decision.at };
+    return {
+      id: decision.id,
+      kind: decision.kind,
+      state: decision.state,
+      chooser,
+      at: decision.at,
+    };
   });
 }
 
@@ -312,9 +322,7 @@ const GROUP_ORDER = [
   "done",
 ] as const satisfies ReadonlyArray<CoordinatorThreadGroup>;
 
-export function groupThreadRecords(
-  records: ReadonlyArray<CoordinatorThreadRecord>,
-): ReadonlyArray<{
+export function groupThreadRecords(records: ReadonlyArray<CoordinatorThreadRecord>): ReadonlyArray<{
   readonly group: CoordinatorThreadGroup;
   readonly records: ReadonlyArray<CoordinatorThreadRecord>;
 }> {
@@ -324,114 +332,154 @@ export function groupThreadRecords(
   })).filter((entry) => entry.records.length > 0);
 }
 
-const STAGE_CONTEXT = "coordinator thread stage";
-
 export const STAGE_LABELS: Record<CoordinatorStage, string | Msg> = {
-  exploring: msg({ context: STAGE_CONTEXT })`Exploring`,
-  planning: msg({ context: STAGE_CONTEXT })`Planning`,
-  building: msg({ context: STAGE_CONTEXT })`Building`,
-  testing: msg({ context: STAGE_CONTEXT })`Testing`,
-  fixing: msg({ context: STAGE_CONTEXT })`Fixing`,
-  "in-review": msg({ context: STAGE_CONTEXT })`In review`,
-  "ready-to-merge": msg({ context: STAGE_CONTEXT })`Ready to merge`,
-  shipping: msg({ context: STAGE_CONTEXT })`Shipping`,
-  blocked: msg({ context: STAGE_CONTEXT })`Blocked`,
-  paused: msg({ context: STAGE_CONTEXT })`Paused`,
-  done: msg({ context: STAGE_CONTEXT })`Done`,
+  exploring: msg({ context: "coordinator thread stage" })`Exploring`,
+  planning: msg({ context: "coordinator thread stage" })`Planning`,
+  building: msg({ context: "coordinator thread stage" })`Building`,
+  testing: msg({ context: "coordinator thread stage" })`Testing`,
+  fixing: msg({ context: "coordinator thread stage" })`Fixing`,
+  "in-review": msg({ context: "coordinator thread stage" })`In review`,
+  "ready-to-merge": msg({ context: "coordinator thread stage" })`Ready to merge`,
+  shipping: msg({ context: "coordinator thread stage" })`Shipping`,
+  blocked: msg({ context: "coordinator thread stage" })`Blocked`,
+  paused: msg({ context: "coordinator thread stage" })`Paused`,
+  done: msg({ context: "coordinator thread stage" })`Done`,
 };
-
-const GROUP_CONTEXT = "coordinator thread group heading";
 
 export const GROUP_LABELS: Record<CoordinatorThreadGroup, string | Msg> = {
-  "needs-you": msg({ context: GROUP_CONTEXT })`Needs you`,
-  watching: msg({ context: GROUP_CONTEXT })`Watching`,
-  "on-track": msg({ context: GROUP_CONTEXT })`On track`,
-  paused: msg({ context: GROUP_CONTEXT })`Paused`,
-  done: msg({ context: GROUP_CONTEXT })`Done`,
+  "needs-you": msg({ context: "coordinator thread group heading" })`Needs you`,
+  watching: msg({ context: "coordinator thread group heading" })`Watching`,
+  "on-track": msg({ context: "coordinator thread group heading" })`On track`,
+  paused: msg({ context: "coordinator thread group heading" })`Paused`,
+  done: msg({ context: "coordinator thread group heading" })`Done`,
 };
-
-const RULE_CONTEXT = "coordinator wake rule name";
 
 export const RULE_LABELS: Record<RuleId, string | Msg> = {
-  "thread-failed": msg({ context: RULE_CONTEXT })`Thread failed`,
-  "usage-limit-hit": msg({ context: RULE_CONTEXT })`Usage limit hit`,
-  "thread-asks-question": msg({ context: RULE_CONTEXT })`Thread asks a question`,
-  "decision-opened": msg({ context: RULE_CONTEXT })`Decision opened`,
-  "machine-overloaded": msg({ context: RULE_CONTEXT })`Machine overloaded`,
-  "process-silent": msg({ context: RULE_CONTEXT })`Process silent`,
-  "idle-nothing-to-wait-on": msg({ context: RULE_CONTEXT })`Idle, nothing to wait on`,
-  "test-run-under-share": msg({ context: RULE_CONTEXT })`Test run under its share`,
-  "pull-request-green-in-grant": msg({ context: RULE_CONTEXT })`Pull request green in grant`,
-  "pause-reached-end": msg({ context: RULE_CONTEXT })`Pause reached its end`,
-  "deadline-passed": msg({ context: RULE_CONTEXT })`Deadline passed`,
-  "routing-drift": msg({ context: RULE_CONTEXT })`Routing drifted from target`,
-  "person-messaged-thread": msg({ context: RULE_CONTEXT })`You messaged a thread`,
-  "person-acted-on-call": msg({ context: RULE_CONTEXT })`You acted on a call`,
-  "watch-due": msg({ context: RULE_CONTEXT })`Watch due`,
-  "friction-flag-opened": msg({ context: RULE_CONTEXT })`Friction flag opened`,
+  "thread-failed": msg({ context: "coordinator wake rule name" })`Thread failed`,
+  "usage-limit-hit": msg({ context: "coordinator wake rule name" })`Usage limit hit`,
+  "thread-asks-question": msg({ context: "coordinator wake rule name" })`Thread asks a question`,
+  "decision-opened": msg({ context: "coordinator wake rule name" })`Decision opened`,
+  "machine-overloaded": msg({ context: "coordinator wake rule name" })`Machine overloaded`,
+  "process-silent": msg({ context: "coordinator wake rule name" })`Process silent`,
+  "idle-nothing-to-wait-on": msg({
+    context: "coordinator wake rule name",
+  })`Idle, nothing to wait on`,
+  "test-run-under-share": msg({ context: "coordinator wake rule name" })`Test run under its share`,
+  "pull-request-green-in-grant": msg({
+    context: "coordinator wake rule name",
+  })`Pull request green in grant`,
+  "pause-reached-end": msg({ context: "coordinator wake rule name" })`Pause reached its end`,
+  "deadline-passed": msg({ context: "coordinator wake rule name" })`Deadline passed`,
+  "routing-drift": msg({ context: "coordinator wake rule name" })`Routing drifted from target`,
+  "person-messaged-thread": msg({ context: "coordinator wake rule name" })`You messaged a thread`,
+  "person-acted-on-call": msg({ context: "coordinator wake rule name" })`You acted on a call`,
+  "watch-due": msg({ context: "coordinator wake rule name" })`Watch due`,
+  "friction-flag-opened": msg({ context: "coordinator wake rule name" })`Friction flag opened`,
 };
-
-const GRANT_CONTEXT = "coordinator grant action, what the coordinator may do";
 
 export const GRANT_ACTION_LABELS: Record<GrantAction, string | Msg> = {
-  merge: msg({ context: GRANT_CONTEXT })`Merge`,
-  publish: msg({ context: GRANT_CONTEXT })`Publish`,
-  "answer-dispatch-decision": msg({ context: GRANT_CONTEXT })`Answer dispatch decisions`,
-  "restart-rucode": msg({ context: GRANT_CONTEXT })`Restart RuCode`,
-  "start-driver": msg({ context: GRANT_CONTEXT })`Start a driver`,
-  "stop-process": msg({ context: GRANT_CONTEXT })`Stop a process`,
-  "raise-spend-ceiling": msg({ context: GRANT_CONTEXT })`Raise a spend ceiling`,
-  "open-draft-pull-request": msg({ context: GRANT_CONTEXT })`Open a draft pull request`,
-  "delete-own-creation": msg({ context: GRANT_CONTEXT })`Delete its own creations`,
-  secrets: msg({ context: GRANT_CONTEXT })`Use secrets`,
-  "merge-outside-grant": msg({ context: GRANT_CONTEXT })`Merge outside the grant`,
-  "post-in-your-name": msg({ context: GRANT_CONTEXT })`Post in your name`,
-  "make-public": msg({ context: GRANT_CONTEXT })`Make something public`,
-  "spend-beyond-limit": msg({ context: GRANT_CONTEXT })`Spend beyond a limit`,
-  "edit-in-overseen-worktree": msg({ context: GRANT_CONTEXT })`Edit in an overseen worktree`,
+  merge: msg({ context: "coordinator grant action, what the coordinator may do" })`Merge`,
+  publish: msg({ context: "coordinator grant action, what the coordinator may do" })`Publish`,
+  "answer-dispatch-decision": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Answer dispatch decisions`,
+  "restart-rucode": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Restart RuCode`,
+  "start-driver": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Start a driver`,
+  "stop-process": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Stop a process`,
+  "raise-spend-ceiling": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Raise a spend ceiling`,
+  "open-draft-pull-request": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Open a draft pull request`,
+  "delete-own-creation": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Delete its own creations`,
+  secrets: msg({ context: "coordinator grant action, what the coordinator may do" })`Use secrets`,
+  "merge-outside-grant": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Merge outside the grant`,
+  "post-in-your-name": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Post in your name`,
+  "make-public": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Make something public`,
+  "spend-beyond-limit": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Spend beyond a limit`,
+  "edit-in-overseen-worktree": msg({
+    context: "coordinator grant action, what the coordinator may do",
+  })`Edit in an overseen worktree`,
 };
-
-const CALL_CONTEXT = "coordinator call status";
 
 export const CALL_STATUS_LABELS: Record<CallStatus, string | Msg> = {
-  "waits-for-you": msg({ context: CALL_CONTEXT })`Waits for you`,
-  "to-review": msg({ context: CALL_CONTEXT })`To review`,
-  logged: msg({ context: CALL_CONTEXT })`Logged`,
-  approved: msg({ context: CALL_CONTEXT })`Approved`,
-  declined: msg({ context: CALL_CONTEXT })`Declined`,
-  kept: msg({ context: CALL_CONTEXT })`Kept`,
-  reversed: msg({ context: CALL_CONTEXT })`Reversed`,
-  superseded: msg({ context: CALL_CONTEXT })`Superseded`,
+  "waits-for-you": msg({ context: "coordinator call status" })`Waits for you`,
+  "to-review": msg({ context: "coordinator call status" })`To review`,
+  logged: msg({ context: "coordinator call status" })`Logged`,
+  approved: msg({ context: "coordinator call status" })`Approved`,
+  declined: msg({ context: "coordinator call status" })`Declined`,
+  kept: msg({ context: "coordinator call status" })`Kept`,
+  reversed: msg({ context: "coordinator call status" })`Reversed`,
+  superseded: msg({ context: "coordinator call status" })`Superseded`,
 };
-
-const EVIDENCE_CONTEXT = "coordinator call evidence source";
 
 export const EVIDENCE_KIND_LABELS: Record<EvidenceSource["kind"], string | Msg> = {
-  repo: msg({ context: EVIDENCE_CONTEXT })`Repo`,
-  "design-decision": msg({ context: EVIDENCE_CONTEXT })`Design decision`,
-  memory: msg({ context: EVIDENCE_CONTEXT })`Memory`,
-  slack: msg({ context: EVIDENCE_CONTEXT })`Slack`,
-  confluence: msg({ context: EVIDENCE_CONTEXT })`Confluence`,
-  jira: msg({ context: EVIDENCE_CONTEXT })`Jira`,
-  "common-sense": msg({ context: EVIDENCE_CONTEXT })`Common sense`,
-  event: msg({ context: EVIDENCE_CONTEXT })`Event`,
-  measurement: msg({ context: EVIDENCE_CONTEXT })`Measurement`,
+  repo: msg({ context: "coordinator call evidence source" })`Repo`,
+  "design-decision": msg({ context: "coordinator call evidence source" })`Design decision`,
+  memory: msg({ context: "coordinator call evidence source" })`Memory`,
+  slack: msg({ context: "coordinator call evidence source" })`Slack`,
+  confluence: msg({ context: "coordinator call evidence source" })`Confluence`,
+  jira: msg({ context: "coordinator call evidence source" })`Jira`,
+  "common-sense": msg({ context: "coordinator call evidence source" })`Common sense`,
+  event: msg({ context: "coordinator call evidence source" })`Event`,
+  measurement: msg({ context: "coordinator call evidence source" })`Measurement`,
 };
 
-const SOURCE_CONTEXT = "coordinator, where a fact came from, used as 'No word from <source> since 13:02'";
-
 export const SOURCE_LABELS: Record<CoordinatorSource, string | Msg> = {
-  "rucode-events": msg({ context: SOURCE_CONTEXT })`RuCode`,
-  "dispatch-feed": msg({ context: SOURCE_CONTEXT })`dispatch`,
-  "dispatch-cli": msg({ context: SOURCE_CONTEXT })`dispatch`,
-  "status-tool": msg({ context: SOURCE_CONTEXT })`the status tool`,
-  coordinator: msg({ context: SOURCE_CONTEXT })`the coordinator`,
-  person: msg({ context: SOURCE_CONTEXT })`you`,
-  referee: msg({ context: SOURCE_CONTEXT })`the referee`,
-  host: msg({ context: SOURCE_CONTEXT })`the host`,
-  "session-file": msg({ context: SOURCE_CONTEXT })`the session file`,
-  assumed: msg({ context: SOURCE_CONTEXT })`an assumption`,
-  "flags-file": msg({ context: SOURCE_CONTEXT })`the flags file`,
-  "usage-pricing": msg({ context: SOURCE_CONTEXT })`usage pricing`,
-  "dead-letters": msg({ context: SOURCE_CONTEXT })`the dead letters`,
+  "rucode-events": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`RuCode`,
+  "dispatch-feed": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`dispatch`,
+  "dispatch-cli": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`dispatch`,
+  "status-tool": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the status tool`,
+  coordinator: msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the coordinator`,
+  person: msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`you`,
+  referee: msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the referee`,
+  host: msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the host`,
+  "session-file": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the session file`,
+  assumed: msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`an assumption`,
+  "flags-file": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the flags file`,
+  "usage-pricing": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`usage pricing`,
+  "dead-letters": msg({
+    context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
+  })`the dead letters`,
 };
