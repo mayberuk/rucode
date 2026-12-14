@@ -51,14 +51,6 @@ const feedAtomFamily = Atom.family((environmentId: EnvironmentId) => {
       }
       const classified = classifyCoordinatorFailure(result.cause);
       if (classified !== "failed") return { kind: "unavailable", reason: classified };
-      const previous = Option.getOrNull(result.previousSuccess);
-      if (previous !== null) {
-        return {
-          kind: "lost",
-          snapshot: previous.value,
-          receivedAt: new Date(previous.timestamp),
-        };
-      }
       return { kind: "failed", detail: formatEnvironmentQueryError(result.cause), retry };
     }
     return { kind: "loading" };

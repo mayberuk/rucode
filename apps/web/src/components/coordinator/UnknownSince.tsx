@@ -28,6 +28,7 @@ export function UnknownSince({
         render={
           <span
             data-unknown-since=""
+            tabIndex={0}
             className="inline-flex items-center gap-1 text-xs text-muted-foreground"
           />
         }
