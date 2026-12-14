@@ -348,8 +348,9 @@ const make = Effect.gen(function* () {
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
-  // A database from before coordinatorSince existed has a coordinator but no stamp; "now" keeps every
-  // thread that already exists protected and counts only later children as agent-launched.
+  // A database from before coordinatorSince existed has a coordinator but no stamp; "now" counts only
+  // later children as agent-launched. It protects only threads that are not already linked: a link
+  // written earlier is trusted before lineage is looked at.
   if (coordinatorThreadId !== null && coordinatorSince === null) {
     const now = yield* nowIso;
     yield* store.putSetting("coordinatorSince", now, now).pipe(Effect.mapError(storeFailed));
