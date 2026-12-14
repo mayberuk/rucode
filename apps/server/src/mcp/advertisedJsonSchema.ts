@@ -44,7 +44,8 @@ const tagOf = (branch: JsonObject, key: string): Json => {
 
 /**
  * One object for a union of objects. A tagged union keeps its tag, listing every value, and
- * requires it; an untagged union requires only what every branch requires.
+ * requires it. An untagged union merges only when no shared property differs between branches,
+ * and requires only what every branch requires; `anyOf` per property would cost more than it saves.
  */
 const mergeObjects = (branches: ReadonlyArray<Json>): JsonObject | undefined => {
   if (branches.length < 2) return undefined;
@@ -69,6 +70,7 @@ const mergeObjects = (branches: ReadonlyArray<Json>): JsonObject | undefined => 
       const seen = properties[name];
       if (seen === undefined) properties[name] = property;
       else if (JSON.stringify(seen) !== JSON.stringify(property)) {
+        if (tag === undefined) return undefined;
         const options = Predicate.isObject(seen) && isBareAnyOf(seen) ? seen.anyOf : [seen];
         if (!options.some((option) => JSON.stringify(option) === JSON.stringify(property)))
           properties[name] = { anyOf: [...options, property] };
