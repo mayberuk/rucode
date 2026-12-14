@@ -44,9 +44,7 @@ const START = "2026-12-13T10:30:00.000Z";
 const coordinator = ThreadId.make("thread:coordinator");
 const launched = ThreadId.make("thread:launched");
 const marked = ThreadId.make("thread:marked");
-const LAUNCHED_WORKTREE = "/work/rucode-launched";
 const LAUNCHED_BRANCH = "feature/launched";
-const MARKED_WORKTREE = "/work/rucode-marked";
 const MARKED_BRANCH = "feature/marked";
 const provider = ProviderInstanceId.make("claudeAgent");
 const person = { kind: "person" } as const;
@@ -149,12 +147,18 @@ const subagentRun = (
   };
 };
 
-const openRun = (): DispatchRunView => ({
+/** Worktrees inside the managed directory, as a real thread's would be. */
+const places = Effect.map(ServerConfig.ServerConfig, (config) => ({
+  launchedWorktree: NodePath.join(config.worktreesDir, "rucode", "launched"),
+  markedWorktree: NodePath.join(config.worktreesDir, "rucode", "marked"),
+}));
+
+const openRun = (dir: string): DispatchRunView => ({
   run: "r-test",
   part: "coord-core",
   initiative: null,
   wave: 1,
-  dir: LAUNCHED_WORKTREE,
+  dir,
   role: "wave-run",
   state: "open",
   phases: { total: 3, passed: 1, failed: 0 },
@@ -170,12 +174,13 @@ const openRun = (): DispatchRunView => ({
 /** One thread the coordinator launched and one the person marked, each in its own worktree. */
 const setup = Effect.gen(function* () {
   yield* TestClock.setTime(Date.parse(START));
+  const { launchedWorktree, markedWorktree } = yield* places;
   const sink = yield* EventSink.EventSinkV2;
   yield* sink.write({
     events: [
       threadCreated(coordinator, null, null),
-      threadCreated(launched, LAUNCHED_WORKTREE, LAUNCHED_BRANCH),
-      threadCreated(marked, MARKED_WORKTREE, MARKED_BRANCH),
+      threadCreated(launched, launchedWorktree, LAUNCHED_BRANCH),
+      threadCreated(marked, markedWorktree, MARKED_BRANCH),
     ],
   });
   const registry = yield* CoordinatorRegistry;
@@ -387,6 +392,8 @@ describe("CoordinatorGrant verdicts", () => {
     () =>
       Effect.gen(function* () {
         const grant = yield* setup;
+        const { launchedWorktree: LAUNCHED_WORKTREE, markedWorktree: MARKED_WORKTREE } =
+          yield* places;
         const allowed = (request: GrantRequest) =>
           Effect.map(grant.check(person, request, false), (verdict) => verdict.allowed);
 
@@ -402,6 +409,7 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("stops owning a launched thread's worktree once its link is released", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
+      const { launchedWorktree: LAUNCHED_WORKTREE } = yield* places;
       const registry = yield* CoordinatorRegistry;
       yield* registry.release(launched);
 
@@ -455,6 +463,7 @@ describe("CoordinatorGrant verdicts", () => {
     () =>
       Effect.gen(function* () {
         const grant = yield* setup;
+        const { launchedWorktree: LAUNCHED_WORKTREE } = yield* places;
         const inside = yield* grant.check(
           person,
           { action: "edit-files", path: `${LAUNCHED_WORKTREE}/src/a.ts` },
@@ -483,6 +492,7 @@ describe("CoordinatorGrant verdicts", () => {
   it.effect("no longer protects a worktree whose link was released", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
+      const { markedWorktree: MARKED_WORKTREE } = yield* places;
       const registry = yield* CoordinatorRegistry;
       yield* registry.release(marked);
       const verdict = yield* grant.check(
@@ -547,7 +557,7 @@ describe("CoordinatorGrant verdicts", () => {
 
       const seeded = (yield* entryFor(grant, "restart-rucode"))[0]!;
       yield* grant.upsert(person, { ...seeded, limits: { requireIdle: "no-run-mid-step" } });
-      yield* store.putDispatchRun({ pid: 41, openedAt: START, view: openRun() });
+      yield* store.putDispatchRun({ pid: 41, openedAt: START, view: openRun("/work/run") });
       const busy = yield* grant.check(person, restart, false);
       assert.deepStrictEqual(busy, {
         allowed: false,
@@ -559,7 +569,7 @@ describe("CoordinatorGrant verdicts", () => {
       yield* store.putDispatchRun({
         pid: 41,
         openedAt: START,
-        view: { ...openRun(), state: "settled", outcome: "passed" },
+        view: { ...openRun("/work/run"), state: "settled", outcome: "passed" },
       });
       assert.isTrue((yield* grant.check(person, restart, false)).allowed);
     }).pipe(Effect.provide(testLayer)),
@@ -745,6 +755,7 @@ describe("CoordinatorGrant creation ledger", () => {
   it.effect("refuses a recorded creation that could make an unrelated path deletable", () =>
     Effect.gen(function* () {
       const grant = yield* setup;
+      const { markedWorktree: MARKED_WORKTREE } = yield* places;
       const home = yield* HostProcess.HomeDirectory;
       const fileSystem = yield* FileSystem.FileSystem;
       const scratch = yield* fileSystem.makeTempDirectoryScoped({ prefix: "coordinator-ledger-" });
@@ -872,18 +883,19 @@ describe("CoordinatorGrant creation ledger", () => {
         assert.strictEqual(yield* failureOf(grant.recordCreation(person, input)), "grant_refused");
         assert.strictEqual((yield* ledger).length, 0);
 
-        yield* registry.release(marked);
         assert.strictEqual(
           yield* failureOf(grant.recordCreation(asMarked, input)),
           "grant_refused",
         );
+        yield* registry.release(launched);
+        assert.strictEqual(yield* failureOf(grant.recordCreation(thread, input)), "grant_refused");
         yield* registry.oversee({
-          threadId: marked,
-          reason: "marked-by-person",
-          createdBy: "person",
+          threadId: launched,
+          reason: "launched-by-coordinator",
+          createdBy: "coordinator",
         });
 
-        const byOverseen = yield* grant.recordCreation(asMarked, input);
+        const byOverseen = yield* grant.recordCreation(thread, input);
         const byCoordinator = yield* grant.recordCreation(asCoordinator, input);
         assert.strictEqual(byCoordinator.id, byOverseen.id);
         assert.strictEqual((yield* ledger).length, 1);
@@ -910,11 +922,189 @@ describe("CoordinatorGrant creation ledger", () => {
       }).pipe(Effect.provide(testLayer), Effect.scoped),
   );
 
+  const addThread = (id: ThreadId, worktreePath: string | null, branch: string | null) =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events: [threadCreated(id, worktreePath, branch)] });
+    });
+
+  const notOwn = {
+    allowed: false,
+    reason: "not-own-creation",
+    entryId: GrantEntryId.make("grant_seed-09-delete-own"),
+    needsCallCard: true,
+  } as const;
+
+  it.effect("refuses to record the branch of a thread the coordinator did not launch", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const plain = ThreadId.make("thread:plain");
+      yield* addThread(plain, null, "feature/plain");
+
+      for (const caller of [asCoordinator, asMarked, thread]) {
+        for (const branch of [MARKED_BRANCH, "feature/plain"]) {
+          assert.strictEqual(
+            yield* failureOf(grant.recordCreation(caller, { kind: "branch", path: branch })),
+            "grant_refused",
+            `${branch} recorded for ${caller.threadId}`,
+          );
+        }
+      }
+      assert.strictEqual((yield* ledger).length, 0);
+      assert.deepStrictEqual(
+        yield* grant.check(person, deleting("branch", MARKED_BRANCH), true),
+        notOwn,
+      );
+      assert.isFalse(yield* grant.isOwnCreation({ kind: "branch", path: MARKED_BRANCH }));
+
+      yield* registry.oversee({ threadId: plain, reason: "marked-by-person", createdBy: "person" });
+      assert.strictEqual(
+        yield* failureOf(
+          grant.recordCreation(asCoordinator, { kind: "branch", path: "feature/plain" }),
+        ),
+        "grant_refused",
+      );
+      const own = yield* grant.recordCreation(asCoordinator, {
+        kind: "branch",
+        path: LAUNCHED_BRANCH,
+      });
+      assert.strictEqual(own.path, LAUNCHED_BRANCH);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses to record a managed-directory worktree of a thread it did not launch", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { launchedWorktree, markedWorktree } = yield* places;
+      const plain = ThreadId.make("thread:plain");
+      const plainWorktree = NodePath.join(config.worktreesDir, "rucode", "plain");
+      yield* addThread(plain, plainWorktree, null);
+      yield* fileSystem.makeDirectory(markedWorktree, { recursive: true });
+      const alias = NodePath.join(config.worktreesDir, "rucode", "alias");
+      yield* fileSystem.symlink(markedWorktree, alias);
+
+      for (const path of [markedWorktree, plainWorktree, `${markedWorktree}/`, alias]) {
+        for (const caller of [asCoordinator, asMarked]) {
+          assert.strictEqual(
+            yield* failureOf(grant.recordCreation(caller, { kind: "worktree", path })),
+            "grant_refused",
+            `${path} recorded for ${caller.threadId}`,
+          );
+        }
+      }
+      assert.strictEqual((yield* ledger).length, 0);
+      assert.deepStrictEqual(
+        yield* grant.check(person, deleting("worktree", markedWorktree), true),
+        notOwn,
+      );
+      assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: alias }));
+
+      const own = yield* grant.recordCreation(thread, { kind: "worktree", path: launchedWorktree });
+      assert.strictEqual(own.path, launchedWorktree);
+    }).pipe(Effect.provide(testLayer), Effect.scoped),
+  );
+
+  it.effect("refuses a record from a dispatch thread, which is the person's own", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const scratch = NodePath.join(NodeOS.tmpdir(), "dispatch-caller");
+      const reasons = ["dispatch-driver", "dispatch-planner", "dispatch-pair"] as const;
+      for (const reason of reasons) {
+        const id = ThreadId.make(`thread:${reason}`);
+        yield* addThread(id, null, null);
+        yield* registry.oversee({ threadId: id, reason, createdBy: "person" });
+        assert.strictEqual(
+          yield* failureOf(
+            grant.recordCreation(
+              { kind: "thread", threadId: id },
+              { kind: "folder", path: scratch },
+            ),
+          ),
+          "grant_refused",
+          reason,
+        );
+        assert.strictEqual(
+          yield* failureOf(
+            grant.completeDeletion(
+              { kind: "thread", threadId: id },
+              { kind: "folder", path: scratch },
+            ),
+          ),
+          "grant_refused",
+          reason,
+        );
+      }
+      assert.strictEqual((yield* ledger).length, 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets an evidence helper record what it made", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const helper = ThreadId.make("thread:helper");
+      yield* addThread(helper, null, null);
+      yield* registry.oversee({
+        threadId: helper,
+        reason: "evidence-helper",
+        createdBy: "coordinator",
+      });
+      const scratch = NodePath.join(NodeOS.tmpdir(), "helper-scratch");
+
+      const made = yield* grant.recordCreation(
+        { kind: "thread", threadId: helper },
+        { kind: "folder", path: scratch },
+      );
+
+      assert.strictEqual(made.path, scratch);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("never owns a protected branch or an unmanaged worktree, even on a launched link", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const registry = yield* CoordinatorRegistry;
+      const home = yield* HostProcess.HomeDirectory;
+      const config = yield* ServerConfig.ServerConfig;
+      const onMain = ThreadId.make("thread:on-main");
+      const outside = ThreadId.make("thread:outside");
+      const inHome = ThreadId.make("thread:in-home");
+      yield* addThread(onMain, NodePath.join(config.worktreesDir, "rucode", "on-main"), "main");
+      yield* addThread(outside, "/work/unmanaged", "feature/unmanaged");
+      yield* addThread(inHome, home, null);
+      for (const threadId of [onMain, outside, inHome]) {
+        yield* registry.oversee({
+          threadId,
+          reason: "launched-by-coordinator",
+          createdBy: "coordinator",
+        });
+      }
+
+      for (const target of [
+        { kind: "branch", path: "main" },
+        { kind: "worktree", path: "/work/unmanaged" },
+        { kind: "worktree", path: home },
+      ] as const) {
+        assert.isFalse(yield* grant.isOwnCreation(target), `${target.kind} ${target.path}`);
+        assert.deepStrictEqual(
+          yield* grant.check(person, { action: "delete", target }, false),
+          notOwn,
+        );
+      }
+      assert.isTrue(yield* grant.isOwnCreation({ kind: "branch", path: "feature/unmanaged" }));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "keeps a person's thread out of the own creations when the coordinator oversees it",
     () =>
       Effect.gen(function* () {
         const grant = yield* setup;
+        const { markedWorktree: MARKED_WORKTREE } = yield* places;
         const registry = yield* CoordinatorRegistry;
 
         const retry = yield* failureOf(

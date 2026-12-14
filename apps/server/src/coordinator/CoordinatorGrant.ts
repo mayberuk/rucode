@@ -234,14 +234,21 @@ const make = Effect.gen(function* () {
     return isStrictlyInside(real, root) && !isProtectedPath(normalizePath(real)) ? canonical : null;
   });
 
-  const isOwnCreation = Effect.fn("CoordinatorGrant.isOwnCreation")(function* (
+  /** Runs on every read as well as on record: a recorded path can later be swapped for a symlink. */
+  const ownable = Effect.fn("CoordinatorGrant.ownable")(function* (
+    kind: CreationTarget["kind"],
+    path: string,
+  ) {
+    return kind === "branch" ? acceptableBranch(path) : (yield* creatablePath(kind, path)) !== null;
+  });
+
+  const matchesCreation = Effect.fn("CoordinatorGrant.matchesCreation")(function* (
     target: CreationTarget,
   ) {
-    if (target.path.trim() === "") return false;
+    const ledger = yield* store
+      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
+      .pipe(Effect.mapError(storeFailed));
     if (target.kind === "branch") {
-      const ledger = yield* store
-        .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
-        .pipe(Effect.mapError(storeFailed));
       if (ledger.some(({ body }) => body.kind === "branch" && body.path === target.path))
         return true;
       const launched = (yield* activeLinks).filter(
@@ -257,19 +264,10 @@ const make = Effect.gen(function* () {
     }
     if (!isAbsolutePath(target.path)) return false;
     const canonical = normalizePath(target.path);
-    if (isProtectedPath(canonical)) return false;
-    const ledger = yield* store
-      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
-      .pipe(Effect.mapError(storeFailed));
-    // A ledger entry is trusted only while its path still resolves to somewhere it could have been made.
     if (
-      ledger.some(
-        ({ body }) => body.kind === target.kind && normalizePath(body.path) === canonical,
-      ) &&
-      (yield* creatablePath(target.kind, canonical)) !== null
-    ) {
+      ledger.some(({ body }) => body.kind === target.kind && normalizePath(body.path) === canonical)
+    )
       return true;
-    }
     if (target.kind !== "worktree") return false;
     const launched = (yield* activeLinks).filter(
       (link) => link.reason === "launched-by-coordinator",
@@ -277,6 +275,13 @@ const make = Effect.gen(function* () {
     return launched.some(
       (link) => link.workdir !== null && normalizePath(link.workdir) === canonical,
     );
+  });
+
+  const isOwnCreation = Effect.fn("CoordinatorGrant.isOwnCreation")(function* (
+    target: CreationTarget,
+  ) {
+    if (target.path.trim() === "") return false;
+    return (yield* matchesCreation(target)) && (yield* ownable(target.kind, target.path));
   });
 
   const gatherFacts = Effect.fn("CoordinatorGrant.gatherFacts")(function* (request: GrantRequest) {
@@ -441,16 +446,41 @@ const make = Effect.gen(function* () {
     const coordinatorThreadId = yield* registry.coordinatorThreadId;
     if (caller.kind === "thread" && coordinatorThreadId !== null) {
       if (caller.threadId === coordinatorThreadId) return;
-      const overseen = (yield* activeLinks).some(
+      // A marked or dispatch thread is the person's own; only what the server launched may record.
+      const ownThread = (yield* activeLinks).some(
         (link) =>
-          link.threadId === caller.threadId && link.overseerThreadId === coordinatorThreadId,
+          link.threadId === caller.threadId &&
+          link.overseerThreadId === coordinatorThreadId &&
+          (link.reason === "launched-by-coordinator" || link.reason === "evidence-helper"),
       );
-      if (overseen) return;
+      if (ownThread) return;
     }
     return yield* new CoordinatorError({
       reason: "grant_refused",
-      detail: "only the coordinator or a thread it oversees records what it created",
+      detail: "only the coordinator or a thread it launched records what it created",
     });
+  });
+
+  const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
+    kind: "branch" | "worktree",
+    path: string,
+  ) {
+    const launchedIds = new Set(
+      (yield* activeLinks)
+        .filter((link) => link.reason === "launched-by-coordinator")
+        .map((link) => link.threadId),
+    );
+    const snapshot = yield* projections.getShellSnapshot().pipe(Effect.mapError(unreadable));
+    const wanted = kind === "worktree" ? normalizePath(yield* realLocation(path)) : path;
+    for (const shell of [...snapshot.threads, ...snapshot.archivedThreads]) {
+      if (launchedIds.has(shell.id)) continue;
+      if (kind === "branch") {
+        if (shell.branch === path) return true;
+      } else if (shell.worktreePath !== null) {
+        if (normalizePath(yield* realLocation(shell.worktreePath)) === wanted) return true;
+      }
+    }
+    return false;
   });
 
   const recordCreation = Effect.fn("CoordinatorGrant.recordCreation")(function* (
@@ -476,6 +506,9 @@ const make = Effect.gen(function* () {
         return yield* refusedPath(`${input.path} is not a ${input.kind} the coordinator can own`);
       }
       recorded = canonical;
+    }
+    if (input.kind !== "folder" && (yield* belongsToPersonThread(input.kind, recorded))) {
+      return yield* refusedPath(`${input.path} belongs to a thread the coordinator did not launch`);
     }
     const ledger = yield* store
       .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
