@@ -39,6 +39,18 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestL
 );
 const testLayer = registryLayer.pipe(Layer.provideMerge(infra));
 
+// A real driver yields while it reads; without a yield here the reads of two builds never interleave.
+const yieldingSegmentReads = Layer.effect(
+  CoordinatorStore.CoordinatorStore,
+  Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+    ...real,
+    listStageSegments: ((input) =>
+      real
+        .listStageSegments(input)
+        .pipe(Effect.tap(() => Effect.yieldNow))) as typeof real.listStageSegments,
+  })),
+);
+
 const threadCreated = (id: ThreadId, worktreePath: string | null) => {
   const now = DateTime.makeUnsafe(START);
   return {
@@ -155,6 +167,29 @@ describe("CoordinatorRegistry stage precedence", () => {
         ],
       );
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("concurrent reads across a stage change leave one open board segment", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* registry.setStage(worker, { stage: "building" });
+      yield* TestClock.adjust("1 minute");
+      yield* registry.reportStatus(worker, report("testing"));
+      yield* TestClock.adjust("46 minutes");
+      // The fresh status-tool stage has expired, so the next read shows a different stage.
+      yield* Effect.all(
+        [registry.records, registry.record(worker), registry.record(worker), registry.records],
+        { concurrency: "unbounded" },
+      );
+
+      const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+      assert.strictEqual(segments.filter((segment) => segment.endedAt === null).length, 1);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(Layer.provideMerge(yieldingSegmentReads), Layer.provideMerge(infra)),
+      ),
+    ),
   );
 
   it.effect("refuses a coordinator stage while a status-tool stage is fresh, for 45 minutes", () =>

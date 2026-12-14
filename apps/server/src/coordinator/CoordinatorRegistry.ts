@@ -390,18 +390,25 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** Every change of the shown stage closes the thread's open board segment and opens the next. */
+  const openStageSegments = (threadId: ThreadId, now: IsoDateTime) =>
+    store
+      .listStageSegments({ threadId, since: now })
+      .pipe(
+        Effect.map((segments) =>
+          segments.filter((segment) => segment.endedAt === null && segment.kind === "stage"),
+        ),
+      );
+
+  /**
+   * Every change of the shown stage closes the thread's open board segment and opens the next.
+   * Call it under `writeLock`: the open segment is read here, so two callers cannot both see none.
+   */
   const syncSegment = Effect.fnUntraced(function* (
     threadId: ThreadId,
     stage: StageValue | null,
-    openSegments: ReadonlyArray<{
-      readonly id: number;
-      readonly threadId: ThreadId;
-      readonly stage: CoordinatorStage | null;
-    }>,
     now: IsoDateTime,
   ) {
-    const open = openSegments.filter((segment) => segment.threadId === threadId).at(-1);
+    const open = (yield* openStageSegments(threadId, now)).at(-1);
     if ((open?.stage ?? null) === (stage?.stage ?? null)) return;
     if (open !== undefined) {
       yield* store.closeStageSegment(open.id, now);
@@ -418,18 +425,10 @@ const make = Effect.gen(function* () {
     }
   }, Effect.mapError(storeFailed));
 
-  const openStageSegments = (now: IsoDateTime) =>
-    store.listStageSegments({ since: now }).pipe(
-      Effect.map((segments) =>
-        segments.filter((segment) => segment.endedAt === null && segment.kind === "stage"),
-      ),
-      Effect.mapError(storeFailed),
-    );
-
   const syncThreadSegment = Effect.fnUntraced(function* (threadId: ThreadId) {
     const now = yield* nowIso;
     const { resolution } = yield* resolveFor(threadId);
-    yield* syncSegment(threadId, resolution.stage.value, yield* openStageSegments(now), now);
+    yield* syncSegment(threadId, resolution.stage.value, now);
     return resolution;
   });
 
@@ -788,7 +787,6 @@ const make = Effect.gen(function* () {
     const sources = [yield* Ref.get(health)];
     const allFacts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
-    const openSegments = yield* openStageSegments(now);
     const records: Array<CoordinatorThreadRecord> = [];
     for (const link of links.values()) {
       if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
@@ -805,7 +803,7 @@ const make = Effect.gen(function* () {
         sources,
         now: nowDate,
       });
-      yield* writeLock.withPermit(syncSegment(link.threadId, built.stage.value, openSegments, now));
+      yield* writeLock.withPermit(syncSegment(link.threadId, built.stage.value, now));
       records.push(built);
     }
     return records.toSorted(
