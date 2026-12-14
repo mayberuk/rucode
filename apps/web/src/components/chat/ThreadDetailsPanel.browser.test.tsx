@@ -1251,19 +1251,27 @@ it.each(coordinatorHomes)(
 it.each([
   ["on the coordinator thread", threadRef.environmentId, true],
   ["off the coordinator thread", otherEnvironment, false],
-] as const)("lists Coordinator in the details menu %s only", async (_name, homeEnvironment, listed) => {
-  using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
-  state.pair = pairOf("running");
-  state.coordinatorHome = { environmentId: homeEnvironment, coordinatorThreadId: threadRef.threadId };
-  await using _screen = await render(fixture.panel());
-  const gauges = page.getByText("Machine load gauges");
-  await expect.element(gauges).toBeVisible();
-  await userEvent.click(gauges, { button: "right" });
-  await expect.element(page.getByRole("menuitemcheckbox", { name: "Machine load" })).toBeVisible();
-  const item = page.getByRole("menuitemcheckbox", { name: "Coordinator" });
-  if (listed) await expect.element(item).toBeChecked();
-  else await expect.element(item).not.toBeInTheDocument();
-});
+] as const)(
+  "lists Coordinator in the details menu %s only",
+  async (_name, homeEnvironment, listed) => {
+    using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
+    state.pair = pairOf("running");
+    state.coordinatorHome = {
+      environmentId: homeEnvironment,
+      coordinatorThreadId: threadRef.threadId,
+    };
+    await using _screen = await render(fixture.panel());
+    const gauges = page.getByText("Machine load gauges");
+    await expect.element(gauges).toBeVisible();
+    await userEvent.click(gauges, { button: "right" });
+    await expect
+      .element(page.getByRole("menuitemcheckbox", { name: "Machine load" }))
+      .toBeVisible();
+    const item = page.getByRole("menuitemcheckbox", { name: "Coordinator" });
+    if (listed) await expect.element(item).toBeChecked();
+    else await expect.element(item).not.toBeInTheDocument();
+  },
+);
 
 it("hides the Coordinator block when the person turns it off from the menu", async () => {
   using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });

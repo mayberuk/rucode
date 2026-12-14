@@ -141,7 +141,10 @@ const publish = (feed: CoordinatorFeed) =>
 
 const renderPanel = (
   feed: CoordinatorFeed,
-  { tab = "threads", density }: { tab?: CoordinatorTab; density?: "full" | "compact" | "essential" } = {},
+  {
+    tab = "threads",
+    density,
+  }: { tab?: CoordinatorTab; density?: "full" | "compact" | "essential" } = {},
 ) => {
   state.feed = feed;
   state.tab = tab;

@@ -283,9 +283,7 @@ describe("thread details items", () => {
       const visibility = resolveThreadDetailsVisibility(noChoices, context);
       expect(visibility.coordinator).toBe(false);
       expect(visibility.environment).toBe(true);
-      expect(listedThreadDetailsItems(context).map((item) => item.id)).not.toContain(
-        "coordinator",
-      );
+      expect(listedThreadDetailsItems(context).map((item) => item.id)).not.toContain("coordinator");
       expect(listedThreadDetailsItems(context)).toHaveLength(THREAD_DETAILS_ITEMS.length - 1);
     });
 
@@ -307,14 +305,18 @@ describe("thread details items", () => {
     });
 
     it("stores its choice on the coordinator thread and refuses to store one elsewhere", () => {
-      expect(setThreadDetailsItem(noChoices, coordinator, false, { isCoordinatorThread: true })).toEqual({
+      expect(
+        setThreadDetailsItem(noChoices, coordinator, false, { isCoordinatorThread: true }),
+      ).toEqual({
         coordinator: false,
       });
       expect(setThreadDetailsItem(noChoices, coordinator, false)).toEqual({ coordinator: false });
-      expect(setThreadDetailsItem(noChoices, coordinator, false, { isCoordinatorThread: false })).toEqual(
-        {},
-      );
-      expect(setThreadDetailsItem(hidden, coordinator, true, { isCoordinatorThread: true })).toEqual({});
+      expect(
+        setThreadDetailsItem(noChoices, coordinator, false, { isCoordinatorThread: false }),
+      ).toEqual({});
+      expect(
+        setThreadDetailsItem(hidden, coordinator, true, { isCoordinatorThread: true }),
+      ).toEqual({});
     });
   });
 });
