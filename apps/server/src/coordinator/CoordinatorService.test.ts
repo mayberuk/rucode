@@ -425,6 +425,37 @@ describe("the snapshot stream", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("holds a change back for the whole second whatever asks for a snapshot meanwhile", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const emitted = yield* Queue.unbounded<CoordinatorSnapshot>();
+      yield* Stream.runForEach(service.subscribe(person), (snapshot) =>
+        Queue.offer(emitted, snapshot),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.yieldNow;
+      yield* Queue.take(emitted);
+
+      yield* retitle("edit");
+      yield* TestClock.adjust("100 millis");
+      const viewed = yield* service.snapshot(person);
+      assert.strictEqual(viewed.threads[0]!.title, "edit");
+      assert.deepStrictEqual(yield* Queue.clear(emitted), []);
+
+      yield* service.setSettings(person, { dailyBudgetUsd: 5 });
+      yield* service.setCoordinatorThread(person, coordinator);
+      yield* service.setFlagStatus(person, { at: "t", summary: "s", status: "fixed" });
+      yield* Effect.yieldNow;
+      assert.deepStrictEqual(yield* Queue.clear(emitted), []);
+
+      yield* TestClock.adjust("2 seconds");
+      const titles = (yield* Queue.clear(emitted)).map((snapshot) =>
+        snapshot.threads.map((thread) => thread.title),
+      );
+      assert.deepStrictEqual(titles, [["edit"]]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("sends the next change as its own snapshot once the second has passed", () =>
     Effect.gen(function* () {
       yield* begin;
@@ -472,9 +503,9 @@ describe("the snapshot stream", () => {
         const first = yield* Queue.take(emitted);
         assert.notStrictEqual(first.threads[0]!.stage.value, null);
 
-        yield* TestClock.adjust("15 seconds");
+        yield* TestClock.adjust("16 seconds");
         yield* Queue.clear(emitted);
-        yield* TestClock.adjust("15 seconds");
+        yield* TestClock.adjust("16 seconds");
 
         const later = yield* Queue.clear(emitted);
         assert.strictEqual(later.length, 1);
@@ -492,8 +523,9 @@ describe("the snapshot stream", () => {
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Effect.yieldNow;
       yield* Queue.take(emitted);
-      // The first machine sample lands one sampling period after the stream opens.
-      yield* TestClock.adjust("15 seconds");
+      // The first machine sample lands one sampling period after the stream opens, and the
+      // sweep that picks it up publishes one window later.
+      yield* TestClock.adjust("16 seconds");
       yield* Queue.clear(emitted);
       yield* TestClock.adjust("60 seconds");
       assert.deepStrictEqual(yield* Queue.clear(emitted), []);

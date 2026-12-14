@@ -784,14 +784,18 @@ const make = Effect.gen(function* () {
 
   const current = yield* SubscriptionRef.make(emptySnapshot(startedAt));
 
-  const refresh = Effect.fn("CoordinatorService.refresh")(function* () {
-    const next = yield* build();
-    const previous = yield* SubscriptionRef.get(current);
-    if (!sameSnapshot(previous, next)) yield* SubscriptionRef.set(current, next);
-  });
+  // Only the first call below and the debounce loop publish, one after the other, so an older
+  // build can never overwrite a newer one and subscribers see at most one snapshot per window.
+  const publish = Effect.fn("CoordinatorService.publish")(
+    function* () {
+      const next = yield* build();
+      const previous = yield* SubscriptionRef.get(current);
+      if (!sameSnapshot(previous, next)) yield* SubscriptionRef.set(current, next);
+    },
+    Effect.ignoreCause({ log: true }),
+  );
 
-  const refreshQuietly = refresh().pipe(Effect.ignoreCause({ log: true }));
-
+  yield* publish();
   yield* Stream.runForEach(
     Stream.merge(Stream.merge(registry.changes, calls.changes), ingest.changes),
     () => touch,
@@ -799,18 +803,18 @@ const make = Effect.gen(function* () {
   yield* Queue.take(dirty).pipe(
     Effect.andThen(Effect.sleep(EMIT_WINDOW)),
     Effect.andThen(Queue.clear(dirty)),
-    Effect.andThen(refreshQuietly),
+    Effect.andThen(publish()),
     Effect.forever,
     Effect.forkScoped({ startImmediately: true }),
   );
-  yield* refreshQuietly.pipe(
-    Effect.repeat(Schedule.spaced(SWEEP_EVERY)),
+  yield* touch.pipe(
+    Effect.delay(SWEEP_EVERY),
+    Effect.forever,
     Effect.forkScoped({ startImmediately: true }),
   );
 
   const view = Effect.fn("CoordinatorService.view")(function* () {
-    yield* refresh();
-    const snapshot = yield* SubscriptionRef.get(current);
+    const snapshot = yield* build();
     const now = yield* DateTime.nowAsDate;
     return { ...snapshot, generatedAt: isoOf(now.getTime()) };
   });
@@ -821,8 +825,7 @@ const make = Effect.gen(function* () {
   const subscribe = (_caller: CoordinatorCaller) =>
     Stream.unwrap(
       Ref.update(reads.subscribers, (count) => count + 1).pipe(
-        Effect.andThen(refresh()),
-        Effect.onError(() => Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
+        Effect.andThen(touch),
         Effect.as(
           SubscriptionRef.changes(current).pipe(
             Stream.ensuring(Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
@@ -938,7 +941,7 @@ const make = Effect.gen(function* () {
     yield* personOnly(caller, "Choosing the coordinator thread");
     yield* registry.setCoordinatorThread(threadId);
     yield* reads.refreshDelegate;
-    yield* refresh();
+    yield* touch;
   });
 
   const setSettings = Effect.fn("CoordinatorService.setSettings")(function* (
@@ -963,7 +966,7 @@ const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(storeFailed));
     yield* reads.refreshSlow;
-    yield* refresh();
+    yield* touch;
   });
 
   const setFlagStatus = Effect.fn("CoordinatorService.setFlagStatus")(function* (
@@ -988,7 +991,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(storeFailed));
     yield* reads.refreshSlow;
-    yield* refresh();
+    yield* touch;
   });
 
   const flags = Effect.fn("CoordinatorService.flags")(function* (
