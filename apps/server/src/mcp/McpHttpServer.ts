@@ -1607,7 +1607,7 @@ export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHa
 
 // The handover's timer and the message tool both call OrchestratorMcpService, which only
 // layerOrchestratorToolkit otherwise provides, so it is provided to both here.
-export const layerCoordinatorToolkit = Layer.mergeAll(
+const layerCoordinatorToolkit = Layer.mergeAll(
   toolkitRegistration(CoordinatorToolkit, CoordinatorHandlers.layer).pipe(
     Layer.provide(CoordinatorHandover.layer),
   ),
