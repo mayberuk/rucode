@@ -193,6 +193,7 @@ const makeHarness = (
         }),
     };
 
+    const compassBytesRead = { value: 0 };
     const fileSystem = FileSystem.layerNoop({
       stat: (path) =>
         (options.directories ?? []).includes(path)
@@ -200,13 +201,21 @@ const makeHarness = (
           : options.files?.[path] !== undefined
             ? Effect.succeed({ type: "File" } as never)
             : Effect.fail(new Error("no such file") as never),
-      readFile: (path) => {
+      open: (path) => {
         const content = options.files?.[path];
-        return content === undefined
-          ? Effect.fail(new Error("no such file") as never)
-          : Effect.succeed(
-              typeof content === "string" ? new TextEncoder().encode(content) : content,
-            );
+        if (content === undefined) return Effect.fail(new Error("no such file") as never);
+        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+        let cursor = 0;
+        return Effect.succeed({
+          read: (buffer: Uint8Array) =>
+            Effect.sync(() => {
+              const count = Math.min(buffer.length, bytes.length - cursor);
+              buffer.set(bytes.subarray(cursor, cursor + count));
+              cursor += count;
+              compassBytesRead.value += count;
+              return count;
+            }),
+        } as never);
       },
     });
 
@@ -243,7 +252,7 @@ const makeHarness = (
       };
     };
 
-    return { as, window, attempts, delivered, reads, armed: handover.armed };
+    return { as, window, attempts, delivered, reads, compassBytesRead, armed: handover.armed };
   });
 
 const scenario = <A, E>(
@@ -655,6 +664,21 @@ it.effect("caps the compass at 12 KB on a character boundary and marks the cut",
   ),
 );
 
+it.effect("reads at most one byte past 12 KB of a very large compass file", () =>
+  scenario(
+    { window: lapseIn(40), files: { "/work/huge.md": new Uint8Array(4 * 1024 * 1024).fill(120) } },
+    (h) =>
+      Effect.gen(function* () {
+        yield* h.as(coordinatorScope).arm({ note: "n", compassPath: "/work/huge.md", when: "now" });
+        expect(h.compassBytesRead.value).toBe(12289);
+        const message = sentText(h.delivered.at(-1));
+        expect(message).toContain("x".repeat(12288));
+        expect(message).not.toContain("x".repeat(12289));
+        expect(message).toContain("Cut at 12 KB");
+      }),
+  ),
+);
+
 it.effect("keeps the handover armed after a failed send and retries once after 60 seconds", () =>
   scenario({ window: lapseIn(40), failSends: 1 }, (h) =>
     Effect.gen(function* () {
@@ -817,7 +841,7 @@ it("counts the 16 KB in bytes, not characters", () => {
   expect(message).toContain(wide("NEW-"));
 });
 
-it("keeps an exchange block of exactly 16 KB and drops one a byte over", () => {
+it("keeps an exchange block of exactly 16 KB uncut and unmarked", () => {
   const prefix = "[2026-12-14T08:00:00.000Z] Biruk:\n";
   const exactly = renderHandoverMessage({
     note: "",
@@ -826,15 +850,96 @@ it("keeps an exchange block of exactly 16 KB and drops one a byte over", () => {
     now: NOW,
   });
   expect(exactly).toContain("x".repeat(16384 - prefix.length));
+  expect(exactly).not.toContain("omitted");
+  expect(exactly).not.toContain("cut at");
+});
 
-  const over = renderHandoverMessage({
+it("keeps the newest exchange cut to 16 KB with a marker when it alone is over the cap", () => {
+  const prefix = "[2026-12-14T08:00:00.000Z] Biruk:\n";
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange("OLD-small", ""), exchange("x".repeat(16385 - prefix.length), "")],
+    now: NOW,
+  });
+  expect(message).not.toContain("OLD-small");
+  expect(message).toContain("[1 earlier exchange omitted; newest exchange cut at 16 KB]");
+  expect(message).toContain(`${prefix}${"x".repeat(16384 - prefix.length)}`);
+  expect(message).not.toContain("x".repeat(16385 - prefix.length));
+
+  const alone = renderHandoverMessage({
     note: "",
     compass: null,
     exchanges: [exchange("x".repeat(16385 - prefix.length), "")],
     now: NOW,
   });
-  expect(over).not.toContain("xxxx");
-  expect(over).not.toContain("Last exchanges");
+  expect(alone).toContain("[newest exchange cut at 16 KB]");
+  expect(alone).not.toContain("omitted");
+  expect(alone).toContain("x".repeat(16384 - prefix.length));
+});
+
+it("cuts an oversized newest exchange on a code point boundary", () => {
+  const prefix = "[2026-12-14T08:00:00.000Z] Biruk:\n";
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange("é".repeat(9000), "")],
+    now: NOW,
+  });
+  // 16384 - 34 prefix bytes = 16350 bytes of two-byte characters: 8175 whole ones.
+  expect(prefix.length).toBe(34);
+  const body = message.slice(message.indexOf(prefix) + prefix.length);
+  expect(body).toBe("é".repeat(8175));
+  expect(message).not.toContain("�");
+  expect(message).toContain("[newest exchange cut at 16 KB]");
+});
+
+it("backs a cut off a split character to the previous boundary", () => {
+  const prefix = "[2026-12-14T08:00:00.000Z] Biruk:\n";
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange(`x${"é".repeat(9000)}`, "")],
+    now: NOW,
+  });
+  // 16350 bytes remain after the prefix: one x, then 8174 whole é (16348 bytes) and a split third byte.
+  const body = message.slice(message.indexOf(prefix) + prefix.length);
+  expect(body).toBe(`x${"é".repeat(8174)}`);
+});
+
+it("counts every dropped earlier exchange in the marker", () => {
+  const big = (label: string) => `${label}${"z".repeat(7000)}`;
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [
+      exchange(big("A-"), ""),
+      exchange(big("B-"), ""),
+      exchange(big("C-"), ""),
+      exchange(big("D-"), ""),
+    ],
+    now: NOW,
+  });
+  expect(message).toContain("[2 earlier exchanges omitted]");
+  expect(message).not.toContain("A-");
+  expect(message).not.toContain("B-");
+  expect(message).toContain(big("C-"));
+  expect(message).toContain(big("D-"));
+  expect(message).not.toContain("cut at");
+});
+
+it("adds no marker when every exchange fits", () => {
+  const message = renderHandoverMessage({
+    note: "",
+    compass: null,
+    exchanges: [exchange("one", "reply"), exchange("two", "")],
+    now: NOW,
+  });
+  expect(message).not.toContain("omitted");
+  expect(message).not.toContain("cut at");
+  expect(message).toContain(
+    "## Last exchanges with Biruk (verbatim)\n[2026-12-14T08:00:00.000Z] Biruk:\none",
+  );
 });
 
 it("declares coordinator_handover for the coordinator only, with parameters that let the handler refuse", () => {

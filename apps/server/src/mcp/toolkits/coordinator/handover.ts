@@ -115,14 +115,30 @@ export function renderHandoverMessage(parts: {
   );
   let first = 0;
   while (
-    first < blocks.length &&
+    first < blocks.length - 1 &&
     byteLength(blocks.slice(first).join("\n\n")) > EXCHANGES_MAX_BYTES
   ) {
     first++;
   }
   const kept = blocks.slice(first);
+  const newest = kept.at(-1);
+  let newestCut = false;
+  if (newest !== undefined && kept.length === 1) {
+    const bytes = new TextEncoder().encode(newest);
+    if (bytes.length > EXCHANGES_MAX_BYTES) {
+      let end = EXCHANGES_MAX_BYTES;
+      while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
+      kept[0] = new TextDecoder().decode(bytes.subarray(0, end));
+      newestCut = true;
+    }
+  }
   if (kept.length > 0) {
-    sections.push(`## Last exchanges with Biruk (verbatim)\n${kept.join("\n\n")}`);
+    const notes = [
+      ...(first > 0 ? [`${first} earlier ${first === 1 ? "exchange" : "exchanges"} omitted`] : []),
+      ...(newestCut ? ["newest exchange cut at 16 KB"] : []),
+    ];
+    const marker = notes.length > 0 ? `[${notes.join("; ")}]\n` : "";
+    sections.push(`## Last exchanges with Biruk (verbatim)\n${marker}${kept.join("\n\n")}`);
   }
   return sections.join("\n\n");
 }
@@ -210,7 +226,20 @@ export const layer = Layer.effect(
       const cannotRead = () => unreadable(`The compass file ${file} cannot be read.`);
       const info = yield* fs.stat(file).pipe(Effect.mapError(cannotRead));
       if (info.type !== "File") return yield* unreadable(`The compass path ${file} is not a file.`);
-      const bytes = yield* fs.readFile(file).pipe(Effect.mapError(cannotRead));
+      const bytes = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* fs.open(file);
+          // One byte past the cap tells a file of exactly the cap from a longer one.
+          const buffer = new Uint8Array(COMPASS_MAX_BYTES + 1);
+          let filled = 0;
+          while (filled < buffer.length) {
+            const count = yield* handle.read(buffer.subarray(filled));
+            if (count === 0) break;
+            filled += count;
+          }
+          return buffer.subarray(0, filled);
+        }),
+      ).pipe(Effect.mapError(cannotRead));
       const truncated = bytes.length > COMPASS_MAX_BYTES;
       let end = Math.min(bytes.length, COMPASS_MAX_BYTES);
       // Back up to a character boundary so the cut never ends in half a character.
