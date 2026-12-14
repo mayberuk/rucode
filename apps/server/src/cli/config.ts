@@ -624,7 +624,7 @@ function panelFrameAncestorOrigin(entry: string): string | undefined {
   if (/[*'"\s?#]/.test(entry) || !URL.canParse(entry)) return undefined;
   const url = new URL(entry);
   return (url.protocol === "http:" || url.protocol === "https:") &&
-    url.hostname !== "" &&
+    /^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(url.hostname) &&
     url.username === "" &&
     url.password === "" &&
     url.pathname === "/"
