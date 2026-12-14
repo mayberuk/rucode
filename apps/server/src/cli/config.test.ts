@@ -589,10 +589,9 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           Effect.map(Result.map((config) => config.panelFrameAncestors)),
           Effect.map(Result.getOrThrow),
         );
-      expect(yield* ancestors(" http://192.168.8.8:8123 , ,https://ha.example:8443, ")).toEqual([
-        "http://192.168.8.8:8123",
-        "https://ha.example:8443",
-      ]);
+      expect(
+        yield* ancestors(" http://192.168.8.8:8123 , ,https://ha.example:8443,http://[::1]:8123, "),
+      ).toEqual(["http://192.168.8.8:8123", "https://ha.example:8443", "http://[::1]:8123"]);
       expect(yield* ancestors(" , ")).toBeUndefined();
       expect(yield* ancestors("http://192.168.8.8:8123/")).toEqual(["http://192.168.8.8:8123"]);
     }),
@@ -611,12 +610,27 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         "ftp://a",
         "http://user@a",
         "a.example",
+        "http://a;sandbox",
+        "http://a%2cb",
       ]) {
         yield* expectPanelRefusal(
           { env: { T3CODE_PANEL_PORT: "3780", T3CODE_PANEL_FRAME_ANCESTORS: bad } },
           bad,
         );
       }
+      yield* expectPanelRefusal(
+        { env: { T3CODE_PANEL_PORT: "3780", T3CODE_PANEL_FRAME_ANCESTORS: "http://a,b" } },
+        "panel frame ancestor b is not an http or https origin",
+      );
+      yield* expectPanelRefusal(
+        {
+          flags: {
+            panelPort: Option.some(3780),
+            panelFrameAncestors: Option.some("http://a%3bb"),
+          },
+        },
+        "http://a%3bb",
+      );
       yield* expectPanelRefusal(
         {
           flags: {
