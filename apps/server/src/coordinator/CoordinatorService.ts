@@ -96,13 +96,13 @@ type WatchInput = Parameters<OrdersApi["watch"]>[0];
 type GatherInput = Parameters<EvidenceApi["gather"]>[1];
 type AttachInput = Parameters<EvidenceApi["attach"]>[1];
 
-export interface CoordinatorSettingsInput {
+interface CoordinatorSettingsInput {
   readonly dailyBudgetUsd?: number;
   readonly routingTarget?: RoutingTarget;
   readonly flagsFilePath?: string | null;
 }
 
-export interface CoordinatorThreadInfo {
+interface CoordinatorThreadInfo {
   readonly title: string;
   readonly parentThreadId: ThreadId | null;
   readonly worktreePath: string | null;
@@ -129,7 +129,7 @@ export class CoordinatorInputs extends Context.Service<
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorInputs") {}
 
-export class CoordinatorReads extends Context.Service<
+class CoordinatorReads extends Context.Service<
   CoordinatorReads,
   {
     /** Starts the sampling loops under the caller's scope. */
