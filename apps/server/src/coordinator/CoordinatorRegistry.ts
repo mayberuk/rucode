@@ -347,6 +347,14 @@ const make = Effect.gen(function* () {
   });
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+  // A database from before coordinatorSince existed has a coordinator but no stamp; "now" keeps every
+  // thread that already exists protected and counts only later children as agent-launched.
+  if (coordinatorThreadId !== null && coordinatorSince === null) {
+    const now = yield* nowIso;
+    yield* store.putSetting("coordinatorSince", now, now).pipe(Effect.mapError(storeFailed));
+    coordinatorSince = now;
+  }
   const emit = (change: RegistryChange) => PubSub.publish(changes, change).pipe(Effect.asVoid);
   const activeLink = (threadId: ThreadId) => {
     const link = links.get(threadId);

@@ -13,6 +13,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -516,6 +517,64 @@ describe("CoordinatorRegistry links", () => {
       assert.strictEqual(yield* registry.coordinatorSince, null);
     }).pipe(Effect.provide(testLayer)),
   );
+
+  describe("coordinatorSince at start-up", () => {
+    const seededLayer = (settings: {
+      readonly threadId: ThreadId | null;
+      readonly since: string | null;
+    }) =>
+      registryLayer.pipe(
+        Layer.provideMerge(
+          Layer.effectDiscard(
+            Effect.gen(function* () {
+              const store = yield* CoordinatorStore.CoordinatorStore;
+              yield* TestClock.setTime(Date.parse(START));
+              yield* store.putSetting("coordinatorThreadId", settings.threadId, START);
+              if (settings.since !== null) {
+                yield* store.putSetting("coordinatorSince", settings.since, START);
+              }
+            }),
+          ),
+        ),
+        Layer.provideMerge(infra),
+      );
+
+    it.effect("stamps a coordinator that predates coordinatorSince with the start-up time", () =>
+      Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        assert.strictEqual(yield* registry.coordinatorSince, START);
+        assert.deepStrictEqual(
+          Option.getOrNull(yield* store.getSetting("coordinatorSince")),
+          START,
+        );
+      }).pipe(Effect.provide(seededLayer({ threadId: coordinator, since: null }))),
+    );
+
+    it.effect("leaves an existing coordinatorSince untouched", () =>
+      Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const earlier = "2026-12-01T09:00:00.000Z";
+        assert.strictEqual(yield* registry.coordinatorSince, earlier);
+        assert.deepStrictEqual(
+          Option.getOrNull(yield* store.getSetting("coordinatorSince")),
+          earlier,
+        );
+      }).pipe(
+        Effect.provide(seededLayer({ threadId: coordinator, since: "2026-12-01T09:00:00.000Z" })),
+      ),
+    );
+
+    it.effect("writes nothing when no coordinator is set", () =>
+      Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        assert.strictEqual(yield* registry.coordinatorSince, null);
+        assert.isTrue(Option.isNone(yield* store.getSetting("coordinatorSince")));
+      }).pipe(Effect.provide(seededLayer({ threadId: null, since: null }))),
+    );
+  });
 
   it.effect("lists only overseen threads, and a released one no longer", () =>
     Effect.gen(function* () {
