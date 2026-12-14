@@ -120,6 +120,7 @@ class Rig extends Context.Service<
     readonly changes: PubSub.PubSub<RegistryChange>;
     readonly ruleEdits: Ref.Ref<ReadonlyArray<string>>;
     readonly grantEdits: Ref.Ref<ReadonlyArray<string>>;
+    readonly grantReads: Ref.Ref<number>;
     readonly reached: Ref.Ref<ReadonlyArray<string>>;
     readonly delegateReads: Ref.Ref<ReadonlyArray<ThreadId | null>>;
     readonly states: Ref.Ref<ReadonlyArray<{ readonly id: RuleId; readonly effect: RuleEffect }>>;
@@ -136,6 +137,7 @@ const rigLayer = Layer.effect(
       changes: yield* PubSub.unbounded<RegistryChange>(),
       ruleEdits: yield* Ref.make<ReadonlyArray<string>>([]),
       grantEdits: yield* Ref.make<ReadonlyArray<string>>([]),
+      grantReads: yield* Ref.make(0),
       reached: yield* Ref.make<ReadonlyArray<string>>([]),
       delegateReads: yield* Ref.make<ReadonlyArray<ThreadId | null>>([]),
       states: yield* Ref.make<ReadonlyArray<{ readonly id: RuleId; readonly effect: RuleEffect }>>([
@@ -232,11 +234,12 @@ const doubles = Layer.unwrap(
         complete: (callId) => reach(`complete:${callId}`),
       }),
       Layer.mock(CoordinatorGrant)({
-        entries: Effect.succeed([]),
+        entries: Ref.update(rig.grantReads, (reads) => reads + 1).pipe(Effect.as([])),
         check: (caller) =>
           reach(`check:${caller.kind === "thread" ? caller.threadId : caller.kind}`),
         recordCreation: (caller) =>
           reach(`recordCreation:${caller.kind === "thread" ? caller.threadId : caller.kind}`),
+        completeDeletion: () => reach("completeDeletion"),
         upsert: (_caller, input) =>
           Ref.update(rig.grantEdits, (edits) => [...edits, `upsert:${input.label}`]).pipe(
             Effect.andThen(Effect.die("unexpected grant upsert")),
@@ -752,6 +755,30 @@ describe("who may call which tool", () => {
         `raise:${coordinator}`,
       ]);
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "rebuilds the snapshot after a grant check, a recorded creation or a finished delete",
+    () =>
+      Effect.gen(function* () {
+        yield* begin;
+        const service = yield* CoordinatorService;
+        const rig = yield* Rig;
+        const builds = Ref.get(rig.grantReads);
+        const target = { kind: "folder", path: "/tmp/x" } as const;
+        const actions = {
+          checkGrant: service.checkGrant(asCoordinator, grantRequest),
+          recordCreation: service.recordCreation(asCoordinator, target),
+          completeDeletion: service.completeDeletion(asCoordinator, target),
+        };
+        for (const [name, action] of Object.entries(actions)) {
+          yield* TestClock.adjust("2 seconds");
+          const before = yield* builds;
+          yield* action;
+          yield* TestClock.adjust("2 seconds");
+          assert.isAbove(yield* builds, before, name);
+        }
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("never lets a caller choose launched-by-coordinator as the reason to oversee", () =>

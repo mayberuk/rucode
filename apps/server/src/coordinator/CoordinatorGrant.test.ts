@@ -410,22 +410,29 @@ describe("CoordinatorGrant verdicts", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("deleting with record counts the use and takes the creation off the ledger", () =>
-    Effect.gen(function* () {
-      const grant = yield* setup;
-      yield* grant.recordCreation(asCoordinator, {
-        kind: "branch",
-        path: "tmp/coordinator-branch",
-      });
-      const request = deleting("branch", "tmp/coordinator-branch");
+  it.effect(
+    "deleting with record counts the use; completing the delete takes it off the ledger",
+    () =>
+      Effect.gen(function* () {
+        const grant = yield* setup;
+        yield* grant.recordCreation(asCoordinator, {
+          kind: "branch",
+          path: "tmp/coordinator-branch",
+        });
+        const request = deleting("branch", "tmp/coordinator-branch");
 
-      assert.strictEqual((yield* grant.check(person, request, true)).allowed, true);
-      assert.strictEqual((yield* entryFor(grant, "delete-own-creation"))[0]!.usedToday, 1);
-      assert.strictEqual((yield* grant.check(person, request, false)).allowed, false);
-      assert.isFalse(
-        yield* grant.isOwnCreation({ kind: "branch", path: "tmp/coordinator-branch" }),
-      );
-    }).pipe(Effect.provide(testLayer)),
+        assert.strictEqual((yield* grant.check(person, request, true)).allowed, true);
+        assert.strictEqual((yield* entryFor(grant, "delete-own-creation"))[0]!.usedToday, 1);
+        assert.strictEqual((yield* grant.check(person, request, false)).allowed, true);
+        yield* grant.completeDeletion(asCoordinator, {
+          kind: "branch",
+          path: "tmp/coordinator-branch",
+        });
+        assert.strictEqual((yield* grant.check(person, request, false)).allowed, false);
+        assert.isFalse(
+          yield* grant.isOwnCreation({ kind: "branch", path: "tmp/coordinator-branch" }),
+        );
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("recording the same creation twice keeps one ledger entry", () =>
@@ -799,6 +806,35 @@ describe("CoordinatorGrant creation ledger", () => {
         entryId: GrantEntryId.make("grant_seed-09-delete-own"),
         needsCallCard: true,
       });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("marks a creation deleted only when the delete is reported done", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const scratch = NodePath.join(NodeOS.tmpdir(), "coordinator-finished");
+      yield* grant.recordCreation(asCoordinator, { kind: "folder", path: scratch });
+
+      assert.isTrue((yield* grant.check(asCoordinator, deleting("folder", scratch), true)).allowed);
+      assert.deepStrictEqual(
+        (yield* ledger).map((record) => [record.status, record.body.deletedAt]),
+        [["live", null]],
+      );
+      assert.isTrue((yield* grant.check(asCoordinator, deleting("folder", scratch), true)).allowed);
+
+      assert.strictEqual(
+        yield* failureOf(grant.completeDeletion(asStranger, { kind: "folder", path: scratch })),
+        "grant_refused",
+      );
+      yield* grant.completeDeletion(asCoordinator, { kind: "folder", path: scratch });
+      assert.deepStrictEqual(
+        (yield* ledger).map((record) => [record.status, record.body.deletedAt]),
+        [["deleted", START]],
+      );
+      assert.strictEqual(
+        (yield* grant.check(asCoordinator, deleting("folder", scratch), true)).allowed,
+        false,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 

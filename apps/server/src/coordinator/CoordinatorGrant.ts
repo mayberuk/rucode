@@ -71,6 +71,11 @@ export class CoordinatorGrant extends Context.Service<
         readonly threadId?: ThreadId;
       },
     ) => Effect.Effect<Creation, CoordinatorError>;
+    /** Same callers as `recordCreation`. Call it once the delete has happened; an allowed check does not mark it. */
+    readonly completeDeletion: (
+      caller: GrantCaller,
+      target: CreationTarget,
+    ) => Effect.Effect<void, CoordinatorError>;
     readonly isOwnCreation: (target: CreationTarget) => Effect.Effect<boolean, CoordinatorError>;
   }
 >()("t3/coordinator/CoordinatorGrant") {}
@@ -374,7 +379,6 @@ const make = Effect.gen(function* () {
     if (record && verdict.allowed) {
       const entry = all.find((candidate) => candidate.id === verdict.entryId);
       if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action);
-      if (request.action === "delete") yield* markCreationDeleted(request.target, yield* nowIso);
     }
     return verdict;
   });
@@ -505,7 +509,15 @@ const make = Effect.gen(function* () {
     return creation;
   });
 
-  return { entries, check, upsert, retire, recordCreation, isOwnCreation };
+  const completeDeletion = Effect.fn("CoordinatorGrant.completeDeletion")(function* (
+    caller: GrantCaller,
+    target: CreationTarget,
+  ) {
+    yield* requireCoordinatorSide(caller);
+    yield* markCreationDeleted(target, yield* nowIso);
+  });
+
+  return { entries, check, upsert, retire, recordCreation, completeDeletion, isOwnCreation };
 });
 
 export const layer = Layer.effect(CoordinatorGrant, make);

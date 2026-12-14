@@ -92,6 +92,7 @@ type GrantCheckInput = {
   readonly record: boolean;
 };
 type CreationInput = Parameters<GrantApi["recordCreation"]>[1];
+type DeletionTarget = Parameters<GrantApi["completeDeletion"]>[1];
 type StandingOrderInput = Parameters<OrdersApi["upsert"]>[1];
 type WatchInput = Parameters<OrdersApi["watch"]>[0];
 type GatherInput = Parameters<EvidenceApi["gather"]>[1];
@@ -259,6 +260,10 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: CreationInput,
     ) => Effect.Effect<Creation, CoordinatorError>;
+    readonly completeDeletion: (
+      caller: CoordinatorCaller,
+      target: DeletionTarget,
+    ) => Effect.Effect<void, CoordinatorError>;
     readonly watch: (
       caller: CoordinatorCaller,
       input: WatchInput,
@@ -348,6 +353,7 @@ export const unavailable: CoordinatorService["Service"] = {
   upsertStandingOrder: refuseUnconfigured,
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
+  completeDeletion: refuseUnconfigured,
   watch: refuseUnconfigured,
   removeWatch: refuseUnconfigured,
   setRuleEffect: refuseUnconfigured,
@@ -1153,7 +1159,7 @@ const make = Effect.gen(function* () {
     input: GrantCheckInput,
   ) {
     yield* coordinatorOnly(caller, "Checking the grant");
-    return yield* grant.check(asGrantCaller(caller), input.request, input.record);
+    return yield* mutating(grant.check(asGrantCaller(caller), input.request, input.record));
   });
 
   const upsertGrantEntry = Effect.fn("CoordinatorService.upsertGrantEntry")(function* (
@@ -1190,7 +1196,14 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
     input: CreationInput,
   ) {
-    return yield* grant.recordCreation(asGrantCaller(caller), input);
+    return yield* mutating(grant.recordCreation(asGrantCaller(caller), input));
+  });
+
+  const completeDeletion = Effect.fn("CoordinatorService.completeDeletion")(function* (
+    caller: CoordinatorCaller,
+    target: DeletionTarget,
+  ) {
+    return yield* mutating(grant.completeDeletion(asGrantCaller(caller), target));
   });
 
   const watch = Effect.fn("CoordinatorService.watch")(function* (
@@ -1279,6 +1292,7 @@ const make = Effect.gen(function* () {
     upsertStandingOrder,
     retireStandingOrder,
     recordCreation,
+    completeDeletion,
     watch,
     removeWatch,
     setRuleEffect,
