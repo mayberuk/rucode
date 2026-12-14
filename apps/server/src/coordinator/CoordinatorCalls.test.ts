@@ -397,7 +397,8 @@ describe("deciding a call", () => {
       const review = yield* raised(calls);
       yield* calls.decide(person, waiting.id, approveMerge);
       yield* calls.decide(person, review.id, { action: "reverse" });
-      yield* TestClock.adjust("1 hour");
+      // The clock starts at 10:30 UTC, already 23:30 in UTC+13, so a longer step crosses local midnight there.
+      yield* TestClock.adjust("1 minute");
 
       const restoredWaiting = yield* calls.decide(person, waiting.id, { action: "undo" });
       const restoredReview = yield* calls.decide(person, review.id, { action: "undo" });
