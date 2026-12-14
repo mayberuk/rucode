@@ -830,7 +830,7 @@ const decodeBuildManifest = Schema.decodeUnknownEffect(
   ),
 );
 
-const loadImmutableBuildAssets = Effect.gen(function* () {
+export const loadImmutableBuildAssets = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const staticDir =
     config.staticDir ?? (config.devUrl ? yield* ServerConfig.resolveStaticDir() : undefined);
@@ -887,26 +887,28 @@ const SPA_FRAME_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
-  function* (immutableBuildAssets: ReadonlySet<string>) {
+/** Framing headers for the desk panel page: none by default, else only the configured origins. */
+export const panelFrameHeaders = (ancestors: ReadonlyArray<string>): Record<string, string> =>
+  ancestors.length === 0
+    ? SPA_FRAME_HEADERS
+    : { "Content-Security-Policy": `frame-ancestors 'self' ${ancestors.join(" ")}` };
+
+// Untraced: the request span of each caller already covers it.
+/**
+ * Serves `requestPath` from the built web app. A missing file answers `index.html` when
+ * `fallbackToIndex` is set, and 404 otherwise.
+ */
+export const staticFileResponse = Effect.fnUntraced(
+  function* (
+    requestPath: string,
+    options: {
+      readonly htmlHeaders: Readonly<Record<string, string>>;
+      readonly fallbackToIndex: boolean;
+      readonly immutableBuildAssets: ReadonlySet<string>;
+    },
+  ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const url = requestUrl(request);
-
-    if (Option.isNone(url)) {
-      return HttpServerResponse.text("Bad Request", { status: 400 });
-    }
-
     const config = yield* ServerConfig.ServerConfig;
-    if (config.devUrl && isDevProxiedPath(url.value.pathname)) {
-      return HttpServerResponse.text("Not Found", { status: 404 });
-    }
-
-    if (config.devUrl && isLoopbackHostname(url.value.hostname)) {
-      return HttpServerResponse.redirect(resolveDevRedirectUrl(config.devUrl, url.value), {
-        status: 302,
-      });
-    }
-
     const staticDir =
       config.staticDir ?? (config.devUrl ? yield* ServerConfig.resolveStaticDir() : undefined);
     if (!staticDir && config.devUrl) {
@@ -925,8 +927,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
     const path = yield* Path.Path;
     const staticRoot = path.resolve(staticDir);
-    const staticRequestPath = url.value.pathname === "/" ? "/index.html" : url.value.pathname;
-    const rawStaticRelativePath = staticRequestPath.replace(/^[/\\]+/, "");
+    const rawStaticRelativePath = requestPath.replace(/^[/\\]+/, "");
     const hasRawLeadingParentSegment = rawStaticRelativePath.startsWith("..");
     const staticRelativePath = path.normalize(rawStaticRelativePath).replace(/^[/\\]+/, "");
     const hasPathTraversalSegment = staticRelativePath.startsWith("..");
@@ -958,6 +959,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
     let opened = yield* openStaticFile(filePath);
     if (!opened) {
+      if (!options.fallbackToIndex) {
+        return HttpServerResponse.text("Not Found", { status: 404 });
+      }
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);
       if (!opened) {
@@ -973,7 +977,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const immutable =
       !isHtml &&
       /^assets\/.+-[\w-]{8}\.[^/]+$/.test(relativePath) &&
-      immutableBuildAssets.has(relativePath);
+      options.immutableBuildAssets.has(relativePath);
     const cacheControl = immutable ? "public, max-age=31536000, immutable" : "no-cache";
     const validators = (info: FileSystem.File.Info) => {
       // Deployments can preserve HTML size and mtime while changing its bundle URLs.
@@ -987,7 +991,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     };
     const headers: Record<string, string> = {
       "Cache-Control": cacheControl,
-      ...(isHtml ? SPA_FRAME_HEADERS : {}),
+      ...(isHtml ? options.htmlHeaders : {}),
       ...validators(fileInfo),
     };
     const etag = headers.ETag;
@@ -1016,7 +1020,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       return HttpServerResponse.uint8Array(bytes, {
         headers: {
           "Cache-Control": cacheControl,
-          ...(isHtml ? SPA_FRAME_HEADERS : {}),
+          ...(isHtml ? options.htmlHeaders : {}),
           ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
         },
         contentType,
@@ -1038,6 +1042,37 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       Effect.succeed(HttpServerResponse.text("Internal Server Error", { status: 500 })),
   }),
 );
+
+const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(function* (
+  immutableBuildAssets: ReadonlySet<string>,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const url = requestUrl(request);
+
+  if (Option.isNone(url)) {
+    return HttpServerResponse.text("Bad Request", { status: 400 });
+  }
+
+  const config = yield* ServerConfig.ServerConfig;
+  if (config.devUrl && isDevProxiedPath(url.value.pathname)) {
+    return HttpServerResponse.text("Not Found", { status: 404 });
+  }
+
+  if (config.devUrl && isLoopbackHostname(url.value.hostname)) {
+    return HttpServerResponse.redirect(resolveDevRedirectUrl(config.devUrl, url.value), {
+      status: 302,
+    });
+  }
+
+  return yield* staticFileResponse(
+    url.value.pathname === "/" ? "/index.html" : url.value.pathname,
+    {
+      htmlHeaders: SPA_FRAME_HEADERS,
+      fallbackToIndex: true,
+      immutableBuildAssets,
+    },
+  );
+});
 
 export const layerStaticAndDevRoute = Layer.unwrap(
   loadImmutableBuildAssets.pipe(
