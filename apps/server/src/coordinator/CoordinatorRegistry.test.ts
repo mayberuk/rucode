@@ -292,29 +292,26 @@ describe("CoordinatorRegistry stage precedence", () => {
       }).pipe(Effect.provide(observedLayer)),
     );
 
-    it.effect(
-      "a read that finds the stage unchanged does not wait for a writer",
-      () =>
-        Effect.gen(function* () {
-          resetProbe();
-          const registry = yield* setup;
-          yield* registry.records;
-          const parked = {
-            reached: yield* Deferred.make<void>(),
-            release: yield* Deferred.make<void>(),
-          };
-          probe.parkedWrite = parked;
-          const writer = yield* Effect.forkChild(registry.setStage(worker, { stage: "building" }));
-          yield* Deferred.await(parked.reached);
-          probe.parkedWrite = null;
+    it.effect("a read that finds the stage unchanged does not wait for a writer", () =>
+      Effect.gen(function* () {
+        resetProbe();
+        const registry = yield* setup;
+        yield* registry.records;
+        const parked = {
+          reached: yield* Deferred.make<void>(),
+          release: yield* Deferred.make<void>(),
+        };
+        probe.parkedWrite = parked;
+        const writer = yield* Effect.forkChild(registry.setStage(worker, { stage: "building" }));
+        yield* Deferred.await(parked.reached);
+        probe.parkedWrite = null;
 
-          const during = yield* registry.records;
+        const during = yield* registry.records;
 
-          yield* Deferred.succeed(parked.release, undefined);
-          yield* Fiber.join(writer);
-          assert.strictEqual(during.length, 1);
-        }).pipe(Effect.provide(observedLayer)),
-      3_000,
+        yield* Deferred.succeed(parked.release, undefined);
+        yield* Fiber.join(writer);
+        assert.strictEqual(during.length, 1);
+      }).pipe(Effect.provide(observedLayer)),
     );
   });
 
