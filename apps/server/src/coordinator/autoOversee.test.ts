@@ -38,8 +38,8 @@ const state = (
 const candidate = (overrides: Partial<OverseeCandidate> = {}): OverseeCandidate => ({
   threadId: child,
   parentThreadId: null,
+  relationshipToParent: null,
   delegatedFromThreadId: null,
-  launchedFromThreadId: null,
   createdBy: "agent",
   createdAt: NOW,
   ...overrides,
@@ -87,13 +87,6 @@ describe("lineageReason", () => {
   it("links a thread delegated from the coordinator", () => {
     assert.strictEqual(
       lineageReason(candidate({ delegatedFromThreadId: coordinator }), state()),
-      "launched-by-coordinator",
-    );
-  });
-
-  it("links a thread forked from a coordinator run", () => {
-    assert.strictEqual(
-      lineageReason(candidate({ launchedFromThreadId: coordinator }), state()),
       "launched-by-coordinator",
     );
   });
@@ -157,9 +150,27 @@ describe("lineageReason ownership", () => {
       lineageReason(candidate({ parentThreadId: other, createdBy: "user" }), state([link(other)])),
       null,
     );
+  });
+
+  it("never counts a fork as launched, whoever its parent is", () => {
+    const fork = { relationshipToParent: "fork", createdBy: "agent" } as const;
     assert.strictEqual(
-      lineageReason(candidate({ launchedFromThreadId: coordinator, createdBy: "user" }), state()),
+      lineageReason(candidate({ ...fork, parentThreadId: other }), state([link(other)])),
       null,
+    );
+    assert.strictEqual(
+      lineageReason(candidate({ ...fork, parentThreadId: coordinator }), state()),
+      null,
+    );
+  });
+
+  it("still counts a subagent of a launched thread created after the coordinator", () => {
+    assert.strictEqual(
+      lineageReason(
+        candidate({ relationshipToParent: "subagent", parentThreadId: other }),
+        state([link(other)]),
+      ),
+      "launched-by-coordinator",
     );
   });
 

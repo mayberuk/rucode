@@ -1359,6 +1359,63 @@ describe("CoordinatorGrant creation ledger", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps an agent-made fork of a launched thread out of reach", () =>
+    Effect.gen(function* () {
+      const { launchedWorktree } = yield* places;
+      const worktree = NodePath.join(NodePath.dirname(launchedWorktree), "agent-fork");
+      yield* refusesPersonShell(
+        [
+          threadCreated(
+            ThreadId.make("thread:agent-fork"),
+            worktree,
+            "feature/agent-fork",
+            launched,
+            {
+              createdBy: "agent",
+              createdAt: "2026-12-13T10:31:00.000Z",
+              relationship: "fork",
+            },
+          ),
+        ],
+        "feature/agent-fork",
+        worktree,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("still owns a subagent of a launched thread created after the coordinator", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const sink = yield* EventSink.EventSinkV2;
+      const { launchedWorktree } = yield* places;
+      const worktree = NodePath.join(NodePath.dirname(launchedWorktree), "grandchild");
+      yield* sink.write({
+        events: [
+          threadCreated(
+            ThreadId.make("thread:grandchild"),
+            worktree,
+            "feature/grandchild",
+            launched,
+            {
+              createdBy: "agent",
+              createdAt: "2026-12-13T10:31:00.000Z",
+            },
+          ),
+        ],
+      });
+      assert.strictEqual(
+        (yield* grant.recordCreation(asCoordinator, { kind: "branch", path: "feature/grandchild" }))
+          .path,
+        "feature/grandchild",
+      );
+      assert.strictEqual(
+        (yield* grant.recordCreation(asCoordinator, { kind: "worktree", path: worktree })).path,
+        worktree,
+      );
+      assert.isTrue(yield* grant.isOwnCreation({ kind: "worktree", path: worktree }));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("still owns a child the coordinator launched after it became coordinator", () =>
     Effect.gen(function* () {
       const grant = yield* setup;

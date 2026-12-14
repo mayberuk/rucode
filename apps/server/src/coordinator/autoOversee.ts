@@ -24,9 +24,8 @@ export function dispatchCommandReason(
 export interface OverseeCandidate {
   readonly threadId: ThreadId;
   readonly parentThreadId: ThreadId | null;
+  readonly relationshipToParent: OrchestrationV2AppThread["lineage"]["relationshipToParent"];
   readonly delegatedFromThreadId: ThreadId | null;
-  /** The thread a run fork was taken from. */
-  readonly launchedFromThreadId: ThreadId | null;
   readonly createdBy: OrchestrationV2Actor;
   readonly createdAt: IsoDateTime;
 }
@@ -34,13 +33,13 @@ export interface OverseeCandidate {
 export const candidateOf = (
   thread: Pick<
     OrchestrationV2AppThread,
-    "id" | "lineage" | "delegatedFrom" | "forkedFrom" | "createdBy" | "createdAt"
+    "id" | "lineage" | "delegatedFrom" | "createdBy" | "createdAt"
   >,
 ): OverseeCandidate => ({
   threadId: thread.id,
   parentThreadId: thread.lineage.parentThreadId,
+  relationshipToParent: thread.lineage.relationshipToParent,
   delegatedFromThreadId: thread.delegatedFrom?.threadId ?? null,
-  launchedFromThreadId: thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : null,
   createdBy: thread.createdBy,
   createdAt: DateTime.formatIso(thread.createdAt),
 });
@@ -63,7 +62,11 @@ const createdByCoordinatorEra = (candidate: OverseeCandidate, state: OverseeStat
   state.coordinatorSince !== null &&
   Date.parse(candidate.createdAt) >= Date.parse(state.coordinatorSince);
 
-/** The lineage triggers: launched by the coordinator or by a thread it launched, or a pair seat. */
+/**
+ * The lineage triggers: launched by the coordinator or by a thread it launched, or a pair seat.
+ * A fork never proves a launch: any caller, the person's own thread or their MCP client, can make
+ * one, and the server cannot tell who asked.
+ */
 export function lineageReason(
   candidate: OverseeCandidate,
   state: OverseeState,
@@ -72,9 +75,8 @@ export function lineageReason(
   if (coordinator === null || candidate.threadId === coordinator) return null;
   const launchers = createdByCoordinatorEra(candidate, state)
     ? [
-        candidate.parentThreadId,
+        candidate.relationshipToParent === "fork" ? null : candidate.parentThreadId,
         candidate.delegatedFromThreadId,
-        candidate.launchedFromThreadId,
       ].filter((id): id is ThreadId => id !== null)
     : [];
   for (const launcher of launchers) {
