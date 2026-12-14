@@ -377,7 +377,13 @@ export const make = Effect.gen(function* () {
         NodeId,
         { taskId: string; providerThreadId: ProviderThreadId; runId: RunId }
       >();
-      if (projection.thread.archivedAt === null && projection.thread.deletedAt === null) {
+      // Only the restart continuation resumes a subagent; with it off, cancel and note it so the
+      // next message tells the agent how to resume it.
+      if (
+        continueAfterRestart &&
+        projection.thread.archivedAt === null &&
+        projection.thread.deletedAt === null
+      ) {
         for (const task of projection.subagents ?? []) {
           const taskId = resumableClaudeSubagentId(task);
           if (taskId === undefined || task.runId === null) continue;
