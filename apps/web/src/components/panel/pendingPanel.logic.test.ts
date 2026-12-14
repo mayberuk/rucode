@@ -247,8 +247,8 @@ describe("panelReducer", () => {
   const newer = questionsItem("newer", [{ id: "q", options: ["a"] }], {
     createdAt: "2026-12-14T18:05:00.000Z",
   });
-  const listed = (list: number, items: ReadonlyArray<PendingInboxItem>) =>
-    ({ type: "listed", list, result: { kind: "items", items }, checking: null }) as const;
+  const listed = (list: number, items: ReadonlyArray<PendingInboxItem>, at = 0) =>
+    ({ type: "listed", list, result: { kind: "items", items }, checking: null, at }) as const;
 
   it("lists oldest first whatever order the list arrives in", () => {
     const state = panelReducer(initialPanelState, listed(1, [newer, older]));
@@ -261,21 +261,28 @@ describe("panelReducer", () => {
     expect(afterStale).toBe(latest);
   });
 
-  it("keeps an answered card through lists started before the answer and drops it at the next", () => {
+  it("drops an answered card only on a list started after the answer and applied after the hold", () => {
     const shown = panelReducer(panelReducer(initialPanelState, listed(1, [older, newer])), {
       type: "outcome",
       item: older,
       outcome: "answered",
       lastStartedList: 2,
+      at: 1_000,
     });
-    const afterInFlight = panelReducer(shown, listed(2, [newer]));
-    expect(visibleItems(afterInFlight).map((item) => item.requestId)).toEqual(["older", "newer"]);
-    expect(afterInFlight.cards).toEqual({
-      [`thread-1\u0000older`]: { status: "answered", item: older, shownAfterList: 2 },
-    });
-    const afterNext = panelReducer(afterInFlight, listed(3, [newer]));
-    expect(visibleItems(afterNext).map((item) => item.requestId)).toEqual(["newer"]);
-    expect(afterNext.cards).toEqual({});
+
+    const inFlight = panelReducer(shown, listed(2, [newer], 3_000));
+    expect(visibleItems(inFlight)).toEqual([older, newer]);
+
+    const beforeHoldEnds = panelReducer(shown, listed(3, [newer], 2_999));
+    expect(visibleItems(beforeHoldEnds)).toEqual([older, newer]);
+
+    const afterStale = panelReducer(beforeHoldEnds, listed(2, [older], 3_000));
+    expect(afterStale).toBe(beforeHoldEnds);
+
+    const afterHoldEnds = panelReducer(afterStale, listed(4, [newer], 3_000));
+    expect(visibleItems(afterHoldEnds)).toEqual([newer]);
+    expect(afterHoldEnds.cards).toEqual({});
+    expect(panelReducer(afterHoldEnds, listed(3, [older, newer], 3_001))).toBe(afterHoldEnds);
   });
 
   it("settles an unknown outcome as answered when the request is gone and as not sent when it is pending", () => {
@@ -287,7 +294,12 @@ describe("panelReducer", () => {
     });
     const gone = panelReducer(sending, { ...listed(2, [newer]), checking: older });
     expect(gone.cards).toEqual({
-      [`thread-1\u0000older`]: { status: "answered", item: older, shownAfterList: 2 },
+      [`thread-1\u0000older`]: {
+        status: "answered",
+        item: older,
+        shownAfterList: 2,
+        keepUntil: 2_000,
+      },
     });
     const pending = panelReducer(sending, { ...listed(2, [older, newer]), checking: older });
     expect(pending.cards).toEqual({ [`thread-1\u0000older`]: { status: "notSent" } });

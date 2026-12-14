@@ -13,6 +13,7 @@ const LIST_PATH = "/api/pending-requests";
 interface WireOption {
   readonly label: string;
   readonly value: string;
+  readonly description?: string;
 }
 
 interface WireQuestion {
@@ -235,30 +236,102 @@ describe("PendingPanelPage", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 
-  it("answers a lone single-choice question with one tap and shows Answered until the next list drops it", async () => {
+  it("keeps a one-tap answer in place until a list arrives after the two-second hold", async () => {
     const item = questionItem("one", [
       { id: "ship", question: "Ship it?", multiSelect: false, options: options("Now", "Later") },
     ]);
+    const next = questionItem(
+      "next",
+      [{ id: "q", question: "Ready?", multiSelect: false, options: options("Yes") }],
+      { createdAt: "2026-12-14T18:05:00.000Z" },
+    );
     using _page = visit(`/panel?look=morning#token=${TOKEN}`);
-    using server = fakeRuCode([item]);
+    using server = fakeRuCode([item, next]);
+    using _timers = fakeTimers();
     await using screen = await render(<PendingPanelPage />);
+    using _visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     await expect.element(screen.getByRole("button", { name: "Later" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Send" }).query()).toBeNull();
-    await expect.element(screen.getByText("Other answer? Use RuCode")).toBeVisible();
+    const card = screen.getByRole("article", { name: "rucode · Thread one" });
+    await expect.element(card.getByText("Other answer? Use RuCode")).toBeVisible();
+    const originalCard = card.element();
+    const followingCard = screen.getByRole("article", { name: "rucode · Thread next" });
+    const followingTop = followingCard.element().getBoundingClientRect().top;
 
     const release = server.hold();
-    await userEvent.click(screen.getByRole("button", { name: "Later" }));
+    vi.setSystemTime(1_000);
+    await clickWithFakeTimers(card.getByRole("button", { name: "Later" }));
 
-    await expect.element(screen.getByText("Answered", { exact: true })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Now" }).query()).toBeNull();
+    await expect.element(card.getByText("Answered", { exact: true })).toBeVisible();
+    expect(card.getByRole("button").elements()).toEqual([]);
+    expect.soft(card.getByRole("status").getByText("Later", { exact: true }).query()).toBeVisible();
+    expect.soft(followingCard.element().getBoundingClientRect().top).toBeCloseTo(followingTop);
     expect(posts(server.calls)).toEqual([
       answerPost(item, { type: "answers", answers: { ship: "later" } }),
     ]);
 
+    server.items = [{ ...next, threadTitle: "Refreshed thread" }];
+    vi.setSystemTime(2_999);
+    await act(() => document.dispatchEvent(new Event("visibilitychange")));
     await release();
-    await expect.element(screen.getByText("Nothing waiting")).toBeVisible();
-    expect(screen.getByRole("article").query()).toBeNull();
+    await expect
+      .element(screen.getByRole("article", { name: "rucode · Refreshed thread" }))
+      .toBeVisible();
+    expect(card.query()).toBe(originalCard);
+    await expect.element(card.getByText("Answered", { exact: true })).toBeVisible();
+
+    vi.setSystemTime(3_000);
+    expect(card.query()).toBe(originalCard);
+    await act(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.element(card).not.toBeInTheDocument();
     expect(posts(server.calls)).toHaveLength(1);
+  });
+
+  it("renders the option description below its label when present", async () => {
+    using _page = visit(`/panel?look=morning#token=${TOKEN}`);
+    using _server = fakeRuCode([
+      questionItem("options", [
+        {
+          id: "q",
+          question: "Where?",
+          multiSelect: false,
+          options: [
+            { label: "Web", value: "web", description: "Open in the browser" },
+            { label: "Mobile", value: "mobile" },
+          ],
+        },
+      ]),
+    ]);
+    await using screen = await render(<PendingPanelPage />);
+    const option = screen.getByRole("button", { name: /^Web/ });
+    const label = option.getByText("Web", { exact: true });
+    const description = option.getByText("Open in the browser", { exact: true });
+    await expect.element(option).toBeVisible();
+    expect(description.query()).toBeVisible();
+    expect(description.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      label.element().getBoundingClientRect().bottom,
+    );
+    await expect.element(screen.getByRole("button", { name: "Mobile", exact: true })).toBeVisible();
+  });
+
+  it("makes all panel buttons at least 66 CSS pixels tall at scale 1.5", async () => {
+    using _page = visit(`/panel?look=morning#token=${TOKEN}`);
+    using _server = fakeRuCode([
+      questionItem("options", [
+        { id: "q", question: "Which checks?", multiSelect: true, options: options("Lint") },
+      ]),
+      approvalItem("approval"),
+    ]);
+    await using screen = await render(<PendingPanelPage />);
+    await expect.element(screen.getByRole("button", { name: "Send" })).toBeVisible();
+    const buttons = screen.getByRole("button").elements();
+    expect(buttons).toHaveLength(4);
+    for (const card of screen.getByRole("article").elements()) {
+      expect(card).toHaveClass("[&_button]:min-h-11");
+    }
+    for (const button of buttons) {
+      expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(66);
+    }
   });
 
   it("toggles multi-select options and posts the selected values as an array on Send", async () => {
@@ -272,14 +345,15 @@ describe("PendingPanelPage", () => {
     ]);
     using _page = visit(`/panel?look=morning#token=${TOKEN}`);
     using server = fakeRuCode([item]);
+    using _timers = fakeTimers();
     await using screen = await render(<PendingPanelPage />);
     const send = screen.getByRole("button", { name: "Send" });
     await expect.element(send).toBeDisabled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Types" }));
-    await userEvent.click(screen.getByRole("button", { name: "Lint" }));
-    await userEvent.click(screen.getByRole("button", { name: "Types" }));
-    await userEvent.click(screen.getByRole("button", { name: "Test" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Types" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Lint" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Types" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Test" }));
     await expect
       .element(screen.getByRole("button", { name: "Lint" }))
       .toHaveAttribute("aria-pressed", "true");
@@ -288,7 +362,8 @@ describe("PendingPanelPage", () => {
       .toHaveAttribute("aria-pressed", "false");
     expect(posts(server.calls)).toEqual([]);
 
-    await userEvent.click(send);
+    await clickWithFakeTimers(send);
+    await act(() => vi.advanceTimersByTime(5_000));
     await expect.element(screen.getByText("Nothing waiting")).toBeVisible();
     expect(posts(server.calls)).toEqual([
       answerPost(item, { type: "answers", answers: { checks: ["lint", "test"] } }),
@@ -307,23 +382,26 @@ describe("PendingPanelPage", () => {
     ]);
     using _page = visit(`/panel?look=morning#token=${TOKEN}`);
     using server = fakeRuCode([item]);
+    using _timers = fakeTimers();
     await using screen = await render(<PendingPanelPage />);
     const send = screen.getByRole("button", { name: "Send" });
+    await expect.element(send).toBeDisabled();
 
-    await userEvent.click(screen.getByRole("button", { name: "Web" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Web" }));
     await expect
       .element(screen.getByRole("button", { name: "Web" }))
       .toHaveAttribute("aria-pressed", "true");
     await expect.element(send).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Mobile" }));
-    await userEvent.click(screen.getByRole("button", { name: "Test" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Mobile" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Test" }));
     await expect
       .element(screen.getByRole("button", { name: "Web" }))
       .toHaveAttribute("aria-pressed", "false");
     await expect.element(send).toBeEnabled();
     expect(posts(server.calls)).toEqual([]);
 
-    await userEvent.click(send);
+    await clickWithFakeTimers(send);
+    await act(() => vi.advanceTimersByTime(5_000));
     await expect.element(screen.getByText("Nothing waiting")).toBeVisible();
     expect(posts(server.calls)).toEqual([
       answerPost(item, { type: "answers", answers: { scope: "mobile", checks: ["test"] } }),
@@ -337,12 +415,26 @@ describe("PendingPanelPage", () => {
     const item = approvalItem("approval");
     using _page = visit(`/panel?look=morning#token=${TOKEN}`);
     using server = fakeRuCode([item]);
+    using _timers = fakeTimers();
     await using screen = await render(<PendingPanelPage />);
-    await expect.element(screen.getByText("Run vp test?")).toBeVisible();
+    const prompt = screen.getByText("Run vp test?");
+    await expect.element(prompt).toBeVisible();
     await expect.element(screen.getByText("Checks the change")).toBeVisible();
+    expect.soft(screen.getByText("Command", { exact: true }).query()).toBeVisible();
+    expect.soft(prompt.element()).toHaveClass("font-mono");
+    expect
+      .soft(
+        screen
+          .getByRole("button")
+          .elements()
+          .map((button) => button.textContent),
+      )
+      .toEqual(["Deny", "Allow"]);
+    expect.soft(screen.getByRole("button", { name: "Allow" }).element()).toHaveClass("bg-popover");
     expect(screen.getByText("Other answer? Use RuCode").query()).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: label }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: label }));
+    await act(() => vi.advanceTimersByTime(5_000));
     await expect.element(screen.getByText("Nothing waiting")).toBeVisible();
     expect(posts(server.calls)).toEqual([answerPost(item, { type: "decision", decision })]);
   });
@@ -392,14 +484,17 @@ describe("PendingPanelPage", () => {
       body: { code: "already_answered", status: "resolved" },
       answers: true,
     };
+    using _timers = fakeTimers();
     await using screen = await render(<PendingPanelPage />);
+    await expect.element(screen.getByRole("button", { name: "B" })).toBeEnabled();
 
     const release = server.hold();
-    await userEvent.click(screen.getByRole("button", { name: "B" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "B" }));
     await expect.element(screen.getByText("Answered in RuCode")).toBeVisible();
     expect(screen.getByRole("button").elements()).toEqual([]);
 
     await release();
+    await act(() => vi.advanceTimersByTime(5_000));
     await expect.element(screen.getByText("Nothing waiting")).toBeVisible();
     expect(screen.getByText("Answered in RuCode").query()).toBeNull();
   });
@@ -432,16 +527,19 @@ describe("PendingPanelPage", () => {
     ]);
     using _page = visit(`/panel?look=morning#token=${TOKEN}`);
     using server = fakeRuCode([item]);
+    using _timers = fakeTimers();
     await using screen = await render(<PendingPanelPage />);
     server.answer = "network-error";
 
-    await userEvent.click(screen.getByRole("button", { name: "B" }));
+    await expect.element(screen.getByRole("button", { name: "B" })).toBeEnabled();
+    await clickWithFakeTimers(screen.getByRole("button", { name: "B" }));
     await expect.element(screen.getByText("Not sent. Tap to try again")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "B" })).toBeEnabled();
     expect(screen.getByText("Answered", { exact: true }).query()).toBeNull();
 
     server.answer = { status: 200, body: { outcome: "answered" }, answers: true };
-    await userEvent.click(screen.getByRole("button", { name: "B" }));
+    await clickWithFakeTimers(screen.getByRole("button", { name: "B" }));
+    await act(() => vi.advanceTimersByTime(5_000));
     await expect.element(screen.getByText("Nothing waiting")).toBeVisible();
     expect(posts(server.calls)).toEqual([
       answerPost(item, { type: "answers", answers: { q: "b" } }),
