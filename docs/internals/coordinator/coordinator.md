@@ -109,7 +109,10 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   an own creation. It also refuses a branch or worktree that any thread the coordinator did not
   launch uses, so a thread the person releases and takes over stops being deletable even when its
   branch is already on the ledger. A thread counts as launched by its link, or by its lineage while
-  the ingest has not linked it yet. Branch names are compared case-insensitively. A person's thread
+  the ingest has not linked it yet; lineage counts only for a thread the person did not create and
+  that was created after its coordinator was set (the server stores that moment, and when it is
+  unknown no lineage counts). A person's fork of a launched thread, and a child of a thread that
+  predates the coordinator, therefore stay the person's. Branch names are compared case-insensitively. A person's thread
   is never deletable by the coordinator, whatever it records.
 - The check only sees requests that a thread routes through RuCode's tools. A provider's own file
   edits (its built-in edit or patch tool) and shell commands it runs itself reach disk without

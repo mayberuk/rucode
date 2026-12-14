@@ -242,7 +242,10 @@ const make = Effect.gen(function* () {
     return isStrictlyInside(real, root) && !isProtectedPath(normalizePath(real)) ? canonical : null;
   });
 
-  /** A shell is the coordinator's while its link says so, or, before the ingest links it, while its lineage does. */
+  /**
+   * A shell is the coordinator's while its link says so, or, before the ingest links it, while its
+   * lineage does and the person did not create it. Anything unclear is the person's.
+   */
   const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
     kind: "branch" | "worktree",
     path: string,
@@ -255,6 +258,7 @@ const make = Effect.gen(function* () {
     );
     const state = {
       coordinatorThreadId: yield* registry.coordinatorThreadId,
+      coordinatorSince: yield* registry.coordinatorSince,
       linkOf: (threadId: ThreadId) => links.get(threadId),
     };
     const launchedByCoordinator = (shell: Parameters<typeof candidateOf>[0]) => {

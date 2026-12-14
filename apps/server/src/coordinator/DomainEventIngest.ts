@@ -35,6 +35,7 @@ import type { RegistryChange } from "./CoordinatorRegistry.ts";
 /** What the ingest asks of the registry, which owns how links and facts are stored. */
 export interface IngestHost {
   readonly coordinatorThreadId: () => ThreadId | null;
+  readonly coordinatorSince: () => IsoDateTime | null;
   readonly linkOf: (threadId: ThreadId) => OverseenLink | undefined;
   readonly isOverseen: (threadId: ThreadId) => boolean;
   readonly autoOversee: (
@@ -139,6 +140,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const overseeState = () => ({
     coordinatorThreadId: host.coordinatorThreadId(),
+    coordinatorSince: host.coordinatorSince(),
     linkOf: host.linkOf,
   });
   const logFailure = (message: string, details: Record<string, unknown>) =>
@@ -146,15 +148,9 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
 
   const seed = Effect.gen(function* () {
     for (const entry of yield* projections.listActiveThreads()) {
-      const reason = lineageReason(
-        {
-          threadId: entry.id,
-          parentThreadId: entry.lineage.parentThreadId,
-          delegatedFromThreadId: entry.delegatedFrom?.threadId ?? null,
-          launchedFromThreadId: null,
-        },
-        overseeState(),
-      );
+      const shell = yield* projections.getThreadShell(entry.id);
+      if (shell === null) continue;
+      const reason = lineageReason(candidateOf(shell), overseeState());
       if (reason !== null) yield* host.autoOversee(entry.id, reason);
     }
   });

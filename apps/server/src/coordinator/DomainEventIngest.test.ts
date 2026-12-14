@@ -60,6 +60,8 @@ const threadCreated = (
   id: ThreadId,
   options: {
     readonly parent?: ThreadId;
+    readonly createdBy?: "user" | "agent";
+    readonly createdAt?: string;
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink>;
     readonly type?: "thread.created" | "thread.metadata-updated";
   } = {},
@@ -70,7 +72,7 @@ const threadCreated = (
     threadId: id,
     occurredAt: at(START),
     payload: {
-      createdBy: "user",
+      createdBy: options.createdBy ?? "user",
       creationSource: "web",
       id,
       projectId: ProjectId.make("project:coordinator"),
@@ -89,7 +91,7 @@ const threadCreated = (
         rootThreadId: options.parent ?? id,
       },
       forkedFrom: null,
-      createdAt: at(START),
+      createdAt: at(options.createdAt ?? START),
       updatedAt: at(START),
       archivedAt: null,
       settledOverride: null,
@@ -645,7 +647,7 @@ describe("cursor", () => {
       yield* write(
         threadCreated(coordinator),
         threadCreated(worker),
-        threadCreated(launched, { parent: coordinator }),
+        threadCreated(launched, { parent: coordinator, createdBy: "agent" }),
         userMessage(worker, "history", "2026-12-13T09:59:00.000Z"),
       );
       const registry = yield* CoordinatorRegistry;
@@ -987,7 +989,7 @@ describe("automatic oversight", () => {
       const child = ThreadId.make("thread:child");
       yield* TestClock.adjust("5 seconds");
       yield* write(
-        threadCreated(child, { parent: coordinator }),
+        threadCreated(child, { parent: coordinator, createdBy: "agent" }),
         userMessage(child, "to-child", "2026-12-13T10:00:06.000Z"),
       );
       assert.deepStrictEqual(
@@ -1007,6 +1009,30 @@ describe("automatic oversight", () => {
         providerKind: "claudeAgent",
         model: "claude-opus-5-5",
       });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a person's fork and a thread older than the coordinator are not overseen", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const fork = ThreadId.make("thread:fork");
+      const older = ThreadId.make("thread:older");
+      yield* write(
+        threadCreated(fork, { parent: coordinator, createdBy: "user" }),
+        threadCreated(older, {
+          parent: coordinator,
+          createdBy: "agent",
+          createdAt: "2026-12-13T09:00:00.000Z",
+        }),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:03.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:03.000Z"),
+      );
+      const linked = (yield* registry.records).map((record) => record.threadId);
+      assert.isFalse(linked.includes(fork));
+      assert.isFalse(linked.includes(older));
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1032,7 +1058,7 @@ describe("automatic oversight", () => {
       const { registry, changes } = yield* started;
       const child = ThreadId.make("thread:child");
       yield* write(
-        threadCreated(child, { parent: coordinator }),
+        threadCreated(child, { parent: coordinator, createdBy: "agent" }),
         userMessage(child, "first", "2026-12-13T10:00:01.000Z"),
       );
       assert.deepStrictEqual(
@@ -1042,7 +1068,11 @@ describe("automatic oversight", () => {
 
       yield* registry.release(child);
       yield* write(
-        threadCreated(child, { parent: coordinator, type: "thread.metadata-updated" }),
+        threadCreated(child, {
+          parent: coordinator,
+          createdBy: "agent",
+          type: "thread.metadata-updated",
+        }),
         commandItem(child, "dp wave gate"),
         userMessage(child, "ignored", "2026-12-13T10:00:02.000Z"),
         userMessage(worker, "sentinel", "2026-12-13T10:00:03.000Z"),

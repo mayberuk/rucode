@@ -13,6 +13,7 @@ const coordinator = ThreadId.make("thread:coordinator");
 const child = ThreadId.make("thread:child");
 const other = ThreadId.make("thread:other");
 const NOW = IsoDateTime.make("2026-12-13T10:00:00.000Z");
+const SINCE = IsoDateTime.make("2026-12-13T08:00:00.000Z");
 
 const link = (threadId: ThreadId, overrides: Partial<OverseenLink> = {}): OverseenLink => ({
   threadId,
@@ -27,8 +28,10 @@ const link = (threadId: ThreadId, overrides: Partial<OverseenLink> = {}): Overse
 const state = (
   links: ReadonlyArray<OverseenLink> = [],
   coordinatorThreadId: ThreadId | null = coordinator,
+  coordinatorSince: IsoDateTime | null = SINCE,
 ): OverseeState => ({
   coordinatorThreadId,
+  coordinatorSince,
   linkOf: (threadId) => links.find((entry) => entry.threadId === threadId),
 });
 
@@ -37,6 +40,8 @@ const candidate = (overrides: Partial<OverseeCandidate> = {}): OverseeCandidate 
   parentThreadId: null,
   delegatedFromThreadId: null,
   launchedFromThreadId: null,
+  createdBy: "agent",
+  createdAt: NOW,
   ...overrides,
 });
 
@@ -143,6 +148,46 @@ describe("lineageReason", () => {
 
   it("links an unrelated thread for no reason", () => {
     assert.strictEqual(lineageReason(candidate({ parentThreadId: other }), state()), null);
+  });
+});
+
+describe("lineageReason ownership", () => {
+  it("leaves the person's own fork of a launched thread to the person", () => {
+    assert.strictEqual(
+      lineageReason(candidate({ parentThreadId: other, createdBy: "user" }), state([link(other)])),
+      null,
+    );
+    assert.strictEqual(
+      lineageReason(candidate({ launchedFromThreadId: coordinator, createdBy: "user" }), state()),
+      null,
+    );
+  });
+
+  it("leaves a thread that predates the coordinator to the person", () => {
+    const before = IsoDateTime.make("2026-12-13T07:59:59.999Z");
+    assert.strictEqual(
+      lineageReason(candidate({ parentThreadId: coordinator, createdAt: before }), state()),
+      null,
+    );
+    assert.strictEqual(
+      lineageReason(candidate({ parentThreadId: coordinator, createdAt: SINCE }), state()),
+      "launched-by-coordinator",
+    );
+  });
+
+  it("counts no lineage while the moment the coordinator was set is unknown", () => {
+    assert.strictEqual(
+      lineageReason(candidate({ parentThreadId: coordinator }), state([], coordinator, null)),
+      null,
+    );
+  });
+
+  it("still links a pair seat whoever created it", () => {
+    const seat = ThreadId.make("thread:dp-pair:coord:1:driver");
+    assert.strictEqual(
+      lineageReason(candidate({ threadId: seat, createdBy: "user" }), state()),
+      "dispatch-pair",
+    );
   });
 });
 

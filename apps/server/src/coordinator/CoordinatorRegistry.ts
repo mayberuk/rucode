@@ -95,6 +95,7 @@ export class CoordinatorRegistry extends Context.Service<
       threadId: ThreadId | null,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly coordinatorThreadId: Effect.Effect<ThreadId | null>;
+    readonly coordinatorSince: Effect.Effect<IsoDateTime | null>;
     readonly reportStatus: (
       threadId: ThreadId,
       report: ReportStatusParameters,
@@ -332,6 +333,9 @@ const make = Effect.gen(function* () {
   let coordinatorThreadId: ThreadId | null = Option.getOrNull(
     yield* store.getSetting("coordinatorThreadId").pipe(Effect.mapError(storeFailed)),
   );
+  let coordinatorSince: IsoDateTime | null = Option.getOrNull(
+    yield* store.getSetting("coordinatorSince").pipe(Effect.mapError(storeFailed)),
+  );
   const writeLock = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<RegistryChange>();
   const health = yield* Ref.make<SourceHealth>({
@@ -506,7 +510,7 @@ const make = Effect.gen(function* () {
         const link = autoLink(
           threadId,
           reason,
-          { coordinatorThreadId, linkOf: (id) => links.get(id) },
+          { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
           yield* nowIso,
         );
         if (link !== null) yield* writeLink(link);
@@ -542,6 +546,7 @@ const make = Effect.gen(function* () {
 
   const host: IngestHost = {
     coordinatorThreadId: () => coordinatorThreadId,
+    coordinatorSince: () => coordinatorSince,
     linkOf: (threadId) => links.get(threadId),
     isOverseen: (threadId) => activeLink(threadId) !== undefined,
     autoOversee,
@@ -941,13 +946,19 @@ const make = Effect.gen(function* () {
     }),
     setCoordinatorThread: Effect.fn("CoordinatorRegistry.setCoordinatorThread")(
       function* (threadId) {
+        const now = yield* nowIso;
+        const since =
+          threadId === null ? null : threadId === coordinatorThreadId ? coordinatorSince : now;
+        yield* store.putSetting("coordinatorSince", since, now).pipe(Effect.mapError(storeFailed));
         yield* store
-          .putSetting("coordinatorThreadId", threadId, yield* nowIso)
+          .putSetting("coordinatorThreadId", threadId, now)
           .pipe(Effect.mapError(storeFailed));
         coordinatorThreadId = threadId;
+        coordinatorSince = since;
       },
     ),
     coordinatorThreadId: Effect.sync(() => coordinatorThreadId),
+    coordinatorSince: Effect.sync(() => coordinatorSince),
     reportStatus: Effect.fn("CoordinatorRegistry.reportStatus")(function* (threadId, report) {
       return yield* writeLock.withPermit(
         Effect.gen(function* () {

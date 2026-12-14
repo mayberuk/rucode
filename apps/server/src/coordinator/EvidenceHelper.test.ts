@@ -69,7 +69,12 @@ const testLayer = callsLayer.pipe(
   ),
 );
 
-const threadCreated = (id: ThreadId, projectId: ProjectId, parent: ThreadId | null = null) => {
+const threadCreated = (
+  id: ThreadId,
+  projectId: ProjectId,
+  parent: ThreadId | null = null,
+  createdBy: "user" | "system" = "user",
+) => {
   const now = DateTime.makeUnsafe(START);
   return {
     type: "thread.created",
@@ -77,7 +82,7 @@ const threadCreated = (id: ThreadId, projectId: ProjectId, parent: ThreadId | nu
     threadId: id,
     occurredAt: now,
     payload: {
-      createdBy: "user",
+      createdBy,
       creationSource: "web",
       id,
       projectId,
@@ -174,7 +179,12 @@ const world = (options: { readonly ingest: boolean }) =>
                     : null;
                   yield* sink.write({
                     events: [
-                      threadCreated(helperId, input.projectId, input.parentThreadId ?? null),
+                      threadCreated(
+                        helperId,
+                        input.projectId,
+                        input.parentThreadId ?? null,
+                        "system",
+                      ),
                     ],
                   });
                   if (linked !== null) yield* Fiber.join(linked);

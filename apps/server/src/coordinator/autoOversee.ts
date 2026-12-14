@@ -1,6 +1,8 @@
+import * as DateTime from "effect/DateTime";
 import {
   isDispatchPairSeatThreadId,
   type IsoDateTime,
+  type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
   type OverseenLink,
   type OverseenReason,
@@ -25,22 +27,41 @@ export interface OverseeCandidate {
   readonly delegatedFromThreadId: ThreadId | null;
   /** The thread a run fork was taken from. */
   readonly launchedFromThreadId: ThreadId | null;
+  readonly createdBy: OrchestrationV2Actor;
+  readonly createdAt: IsoDateTime;
 }
 
 export const candidateOf = (
-  thread: Pick<OrchestrationV2AppThread, "id" | "lineage" | "delegatedFrom" | "forkedFrom">,
+  thread: Pick<
+    OrchestrationV2AppThread,
+    "id" | "lineage" | "delegatedFrom" | "forkedFrom" | "createdBy" | "createdAt"
+  >,
 ): OverseeCandidate => ({
   threadId: thread.id,
   parentThreadId: thread.lineage.parentThreadId,
   delegatedFromThreadId: thread.delegatedFrom?.threadId ?? null,
   launchedFromThreadId: thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : null,
+  createdBy: thread.createdBy,
+  createdAt: DateTime.formatIso(thread.createdAt),
 });
 
 export interface OverseeState {
   readonly coordinatorThreadId: ThreadId | null;
+  /** When that thread became the coordinator; null when unknown, which counts no lineage. */
+  readonly coordinatorSince: IsoDateTime | null;
   /** Released links included: a released thread is never linked again automatically. */
   readonly linkOf: (threadId: ThreadId) => OverseenLink | undefined;
 }
+
+/**
+ * Lineage only proves a launch for a thread the person did not create and that came into being after
+ * its coordinator did: a person's fork of a launched thread, or a child of a thread that predates
+ * the coordinator, has the same lineage and is still the person's.
+ */
+const createdByCoordinatorEra = (candidate: OverseeCandidate, state: OverseeState): boolean =>
+  candidate.createdBy !== "user" &&
+  state.coordinatorSince !== null &&
+  Date.parse(candidate.createdAt) >= Date.parse(state.coordinatorSince);
 
 /** The lineage triggers: launched by the coordinator or by a thread it launched, or a pair seat. */
 export function lineageReason(
@@ -49,11 +70,13 @@ export function lineageReason(
 ): OverseenReason | null {
   const coordinator = state.coordinatorThreadId;
   if (coordinator === null || candidate.threadId === coordinator) return null;
-  const launchers = [
-    candidate.parentThreadId,
-    candidate.delegatedFromThreadId,
-    candidate.launchedFromThreadId,
-  ].filter((id): id is ThreadId => id !== null);
+  const launchers = createdByCoordinatorEra(candidate, state)
+    ? [
+        candidate.parentThreadId,
+        candidate.delegatedFromThreadId,
+        candidate.launchedFromThreadId,
+      ].filter((id): id is ThreadId => id !== null)
+    : [];
   for (const launcher of launchers) {
     if (launcher === coordinator) return "launched-by-coordinator";
     const link = state.linkOf(launcher);

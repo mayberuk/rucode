@@ -73,20 +73,29 @@ const testLayer = grantLayer.pipe(
   Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra))),
 );
 
+interface CreationOptions {
+  readonly createdBy?: "user" | "agent" | "system";
+  readonly createdAt?: string;
+  readonly archived?: boolean;
+  readonly relationship?: "subagent" | "fork";
+}
+
 const threadCreated = (
   id: ThreadId,
   worktreePath: string | null,
   branch: string | null,
   subagentOf: ThreadId | null = null,
+  options: CreationOptions = {},
 ) => {
-  const now = DateTime.makeUnsafe(START);
+  const now = DateTime.makeUnsafe(options.createdAt ?? START);
+  const relationship = options.relationship ?? "subagent";
   return {
     type: "thread.created",
     id: EventId.make(`event:${id}:created`),
     threadId: id,
     occurredAt: now,
     payload: {
-      createdBy: "user",
+      createdBy: options.createdBy ?? "user",
       creationSource: "web",
       id,
       projectId: ProjectId.make("project:coordinator"),
@@ -100,13 +109,13 @@ const threadCreated = (
       activeProviderThreadId: null,
       lineage: {
         parentThreadId: subagentOf,
-        relationshipToParent: subagentOf === null ? null : "subagent",
+        relationshipToParent: subagentOf === null ? null : relationship,
         rootThreadId: subagentOf ?? id,
       },
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,
-      archivedAt: null,
+      archivedAt: options.archived === true ? now : null,
       settledOverride: null,
       settledAt: null,
       lastVisitedAt: null,
@@ -1223,7 +1232,11 @@ describe("CoordinatorGrant creation ledger", () => {
       const fresh = ThreadId.make("thread:fresh");
       const freshWorktree = NodePath.join(NodePath.dirname(launchedWorktree), "fresh");
       yield* sink.write({
-        events: [threadCreated(fresh, freshWorktree, "feature/fresh", coordinator)],
+        events: [
+          threadCreated(fresh, freshWorktree, "feature/fresh", coordinator, {
+            createdBy: "agent",
+          }),
+        ],
       });
 
       const branch = yield* grant.recordCreation(asCoordinator, {
@@ -1246,6 +1259,124 @@ describe("CoordinatorGrant creation ledger", () => {
       yield* registry.release(fresh);
       assert.isFalse(yield* grant.isOwnCreation({ kind: "branch", path: "feature/fresh" }));
       assert.isFalse(yield* grant.isOwnCreation({ kind: "worktree", path: freshWorktree }));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  const refusesPersonShell = (
+    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    branch: string,
+    worktree: string,
+  ) =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const sink = yield* EventSink.EventSinkV2;
+      yield* sink.write({ events });
+      for (const target of [
+        { kind: "branch", path: branch },
+        { kind: "worktree", path: worktree },
+      ] as const) {
+        assert.strictEqual(
+          yield* failureOf(grant.recordCreation(asCoordinator, target)),
+          "grant_refused",
+          target.kind,
+        );
+        yield* store.putRecord({
+          kind: "creation",
+          id: `made_${target.kind}`,
+          status: "live",
+          threadId: null,
+          createdAt: START,
+          updatedAt: START,
+          body: {
+            id: CreationId.make(`made_${target.kind}`),
+            kind: target.kind,
+            path: target.path,
+            threadId: null,
+            createdAt: START,
+            deletedAt: null,
+          },
+        });
+        assert.isFalse(yield* grant.isOwnCreation(target), target.kind);
+        assert.deepStrictEqual(
+          yield* grant.check(person, deleting(target.kind, target.path), false),
+          notOwn,
+          target.kind,
+        );
+      }
+    });
+
+  it.effect("keeps an archived child of a thread that predates the coordinator out of reach", () =>
+    Effect.gen(function* () {
+      const { launchedWorktree } = yield* places;
+      const worktree = NodePath.join(NodePath.dirname(launchedWorktree), "old-child");
+      yield* refusesPersonShell(
+        [
+          threadCreated(
+            ThreadId.make("thread:old-child"),
+            worktree,
+            "feature/old-child",
+            coordinator,
+            {
+              createdBy: "agent",
+              createdAt: "2026-12-12T08:00:00.000Z",
+              archived: true,
+            },
+          ),
+        ],
+        "feature/old-child",
+        worktree,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps the person's own fork of a launched thread out of reach", () =>
+    Effect.gen(function* () {
+      const { launchedWorktree } = yield* places;
+      const worktree = NodePath.join(NodePath.dirname(launchedWorktree), "my-fork");
+      yield* refusesPersonShell(
+        [
+          threadCreated(ThreadId.make("thread:my-fork"), worktree, "feature/my-fork", launched, {
+            createdBy: "user",
+            relationship: "fork",
+          }),
+        ],
+        "feature/my-fork",
+        worktree,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("still owns a child the coordinator launched after it became coordinator", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      const sink = yield* EventSink.EventSinkV2;
+      const { launchedWorktree } = yield* places;
+      const worktree = NodePath.join(NodePath.dirname(launchedWorktree), "new-child");
+      yield* sink.write({
+        events: [
+          threadCreated(
+            ThreadId.make("thread:new-child"),
+            worktree,
+            "feature/new-child",
+            coordinator,
+            {
+              createdBy: "agent",
+              createdAt: "2026-12-13T10:31:00.000Z",
+            },
+          ),
+        ],
+      });
+      assert.strictEqual(
+        (yield* grant.recordCreation(asCoordinator, { kind: "branch", path: "feature/new-child" }))
+          .path,
+        "feature/new-child",
+      );
+      assert.strictEqual(
+        (yield* grant.recordCreation(asCoordinator, { kind: "worktree", path: worktree })).path,
+        worktree,
+      );
+      assert.isTrue(yield* grant.isOwnCreation({ kind: "worktree", path: worktree }));
     }).pipe(Effect.provide(testLayer)),
   );
 });

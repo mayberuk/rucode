@@ -500,6 +500,23 @@ describe("CoordinatorRegistry stage evidence", () => {
 });
 
 describe("CoordinatorRegistry links", () => {
+  it.effect("records when the coordinator was set and keeps it for the same thread", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      assert.strictEqual(yield* registry.coordinatorSince, START);
+
+      yield* TestClock.adjust("1 hour");
+      yield* registry.setCoordinatorThread(coordinator);
+      assert.strictEqual(yield* registry.coordinatorSince, START);
+
+      yield* registry.setCoordinatorThread(worker);
+      assert.strictEqual(yield* registry.coordinatorSince, "2026-12-13T11:00:00.000Z");
+
+      yield* registry.setCoordinatorThread(null);
+      assert.strictEqual(yield* registry.coordinatorSince, null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("lists only overseen threads, and a released one no longer", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

@@ -114,6 +114,7 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 
 const settingSchemas = {
   coordinatorThreadId: Schema.NullOr(ThreadId),
+  coordinatorSince: Schema.NullOr(Schema.String),
   dailyBudgetUsd: Schema.Number,
   routingTarget: Schema.NullOr(RoutingTarget),
   flagsFilePath: Schema.NullOr(Schema.String),
