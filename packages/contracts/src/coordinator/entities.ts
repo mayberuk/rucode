@@ -359,6 +359,12 @@ export const GrantEntry = Schema.Struct({
 });
 export type GrantEntry = typeof GrantEntry.Type;
 
+export const CreationTarget = Schema.Struct({
+  kind: Schema.Literals(["branch", "worktree", "folder"]),
+  path: Schema.String,
+});
+export type CreationTarget = typeof CreationTarget.Type;
+
 export const GrantRequest = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("merge"),
@@ -398,10 +404,7 @@ export const GrantRequest = Schema.Union([
   }),
   Schema.Struct({
     action: Schema.Literal("delete"),
-    target: Schema.Struct({
-      kind: Schema.Literals(["branch", "worktree", "folder"]),
-      path: Schema.String,
-    }),
+    target: CreationTarget,
   }),
   Schema.Struct({ action: Schema.Literal("make-public"), target: Schema.String }),
   Schema.Struct({ action: Schema.Literal("edit-files"), path: Schema.String }),
@@ -553,8 +556,7 @@ export type CoordinatorWatch = typeof CoordinatorWatch.Type;
 
 export const Creation = Schema.Struct({
   id: CreationId,
-  kind: Schema.Literals(["branch", "worktree", "folder"]),
-  path: Schema.String,
+  ...CreationTarget.fields,
   threadId: Schema.NullOr(ThreadId),
   createdAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),

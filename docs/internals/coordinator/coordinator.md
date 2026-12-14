@@ -100,7 +100,7 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   (grant, rule, settings, flag-status and call-decision edits, marking a dead letter read, and
   choosing the coordinator thread)
   are refused for thread callers inside the service, not in the transport. Beside that list sit two
-  other guards: coordinator-only calls admit the person and the coordinator thread, and
+  other guards: person-or-coordinator calls admit the person and the coordinator thread, and
   self-or-coordinator calls (a hold, a status report) also admit a thread acting on itself.
 - `launched-by-coordinator` and `evidence-helper` links are written only by the server, never chosen
   by a caller. Only the coordinator and threads with one of those two links may record a creation or
@@ -119,8 +119,8 @@ A restart that cuts a run short starts a continuation of it. The continuation na
 ## Snapshot pacing
 
 - The snapshot is published at most once per one-second window, by one loop, so subscribers never
-  see a newer snapshot overwritten by an older build. `view()` reads the current snapshot and never
-  publishes.
+  see a newer snapshot overwritten by an older build. `view()` rebuilds the whole snapshot on every
+  call and never publishes it.
 
 ## Flags file
 

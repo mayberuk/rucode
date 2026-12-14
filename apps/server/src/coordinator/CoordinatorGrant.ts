@@ -4,6 +4,7 @@ import {
   GrantEntryId,
   CreationId,
   type Creation,
+  type CreationTarget,
   type GrantAction,
   type GrantEntry,
   type GrantFacts,
@@ -35,8 +36,6 @@ import { GRANT_SEED } from "./grantSeed.ts";
 export type GrantCaller =
   | { readonly kind: "person" }
   | { readonly kind: "thread"; readonly threadId: ThreadId };
-
-type CreationTarget = Extract<GrantRequest, { action: "delete" }>["target"];
 
 type GrantEntryInput = Omit<GrantEntry, "id" | "updatedAt" | "retiredAt" | "usedToday"> & {
   readonly id?: GrantEntryId;

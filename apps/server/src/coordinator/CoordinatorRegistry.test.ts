@@ -50,6 +50,10 @@ const yieldingSegmentReads = Layer.effect(
       real
         .listStageSegments(input)
         .pipe(Effect.tap(() => Effect.yieldNow))) as typeof real.listStageSegments,
+    listOpenStageSegments: (() =>
+      real
+        .listOpenStageSegments()
+        .pipe(Effect.tap(() => Effect.yieldNow))) as typeof real.listOpenStageSegments,
   })),
 );
 
@@ -86,10 +90,13 @@ const observedStore = Layer.effect(
           );
     }) as typeof real.putFact,
     listStageSegments: ((input) => {
-      if (input.threadId === undefined) probe.bulkSegmentReads++;
-      else probe.threadSegmentReads++;
+      if (input.threadId !== undefined) probe.threadSegmentReads++;
       return real.listStageSegments(input);
     }) as typeof real.listStageSegments,
+    listOpenStageSegments: (() => {
+      probe.bulkSegmentReads++;
+      return real.listOpenStageSegments();
+    }) as typeof real.listOpenStageSegments,
   })),
 );
 const observedLayer = registryLayer.pipe(

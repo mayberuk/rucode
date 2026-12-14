@@ -218,6 +218,11 @@ export class CoordinatorStore extends Context.Service<
       readonly threadId?: ThreadId;
       readonly since: IsoDateTime;
     }) => Effect.Effect<ReadonlyArray<StageSegment>, CoordinatorStoreError>;
+    /** Every segment still open, oldest first, read through the partial index on open rows. */
+    readonly listOpenStageSegments: () => Effect.Effect<
+      ReadonlyArray<StageSegment>,
+      CoordinatorStoreError
+    >;
     /** Replaces the row for the same run, wave and pid. */
     readonly putDispatchRun: (run: StoredDispatchRun) => Effect.Effect<void, CoordinatorStoreError>;
     /** Most recent row first. */
@@ -403,6 +408,18 @@ const make = Effect.gen(function* () {
       FROM coordinator_stage_segments
       WHERE ${threadId === null ? sql`1 = 1` : sql`thread_id = ${threadId}`}
         AND (ended_at IS NULL OR ended_at >= ${since})
+      ORDER BY started_at, id
+    `,
+  });
+
+  const openSegmentRows = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: SegmentRow,
+    execute: () => sql`
+      SELECT id AS "id", thread_id AS "threadId", kind AS "kind", stage AS "stage",
+        step AS "step", source AS "source", started_at AS "startedAt", ended_at AS "endedAt"
+      FROM coordinator_stage_segments
+      WHERE ended_at IS NULL
       ORDER BY started_at, id
     `,
   });
@@ -615,6 +632,12 @@ const make = Effect.gen(function* () {
         return yield* segmentRows({ threadId: threadId ?? null, since });
       },
       Effect.mapError(sqlOrDecodeError("listCoordinatorStageSegments")),
+    ),
+    listOpenStageSegments: Effect.fn("CoordinatorStore.listOpenStageSegments")(
+      function* () {
+        return yield* openSegmentRows(undefined);
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorOpenStageSegments")),
     ),
 
     putDispatchRun: Effect.fn("CoordinatorStore.putDispatchRun")(

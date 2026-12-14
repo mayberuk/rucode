@@ -101,7 +101,7 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("135_Coordinator", (i
       }
       for (const [table, columns] of Object.entries(COORDINATOR_INDEXES)) {
         const indexes = yield* sql<{ name: string }>`
-          SELECT name FROM pragma_index_list(${table}) WHERE origin = 'c'
+          SELECT name FROM pragma_index_list(${table}) WHERE origin = 'c' AND partial = 0
         `;
         assert.strictEqual(indexes.length, 1, table);
         const indexed = yield* sql<{ name: string }>`
@@ -113,6 +113,24 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("135_Coordinator", (i
           table,
         );
       }
+
+      const partial = yield* sql<{ name: string; table: string }>`
+        SELECT il.name AS name, m.tbl_name AS "table"
+        FROM sqlite_master m, pragma_index_list(m.tbl_name) il
+        WHERE m.type = 'index' AND m.name = il.name AND il.partial = 1
+          AND m.tbl_name LIKE 'coordinator\\_%' ESCAPE '\\'
+      `;
+      assert.deepEqual(partial, [
+        { name: "coordinator_stage_segments_open", table: "coordinator_stage_segments" },
+      ]);
+      const plan = yield* sql<{ detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT id FROM coordinator_stage_segments WHERE ended_at IS NULL ORDER BY started_at, id
+      `;
+      assert.isTrue(
+        plan.some((row) => row.detail.includes("coordinator_stage_segments_open")),
+        plan.map((row) => row.detail).join("; "),
+      );
 
       assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 135 }), []);
       const recorded = yield* sql<{ name: string }>`

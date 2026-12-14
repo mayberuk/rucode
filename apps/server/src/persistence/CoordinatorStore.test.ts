@@ -548,6 +548,35 @@ test("appends stage segments with distinct ids, closes each once, and lists by t
     );
   }));
 
+test("lists only the open stage segments, across threads, oldest first", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    const t1 = thread("thread-1");
+    const t2 = thread("thread-2");
+    const segment = (threadId: ThreadId, startedAt: string) => ({
+      threadId,
+      kind: "stage" as const,
+      stage: "building" as const,
+      step: null,
+      source: "dispatch-feed" as const,
+      startedAt,
+    });
+    const closed = yield* store.appendStageSegment(segment(t1, T0));
+    const later = yield* store.appendStageSegment(segment(t2, T2));
+    const earlier = yield* store.appendStageSegment(segment(t1, T1));
+    yield* store.closeStageSegment(closed, T1);
+
+    assert.deepEqual(
+      (yield* store.listOpenStageSegments()).map((row) => row.id),
+      [earlier, later],
+    );
+    yield* store.closeStageSegment(earlier, T2);
+    assert.deepEqual(
+      (yield* store.listOpenStageSegments()).map((row) => row.id),
+      [later],
+    );
+  }));
+
 test("replaces a dispatch run by run, wave and pid and filters by state and part", () =>
   Effect.gen(function* () {
     const store = yield* CoordinatorStore;

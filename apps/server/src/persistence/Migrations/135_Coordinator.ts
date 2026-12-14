@@ -52,6 +52,10 @@ export default Effect.gen(function* () {
     CREATE INDEX IF NOT EXISTS coordinator_stage_segments_thread_time
     ON coordinator_stage_segments (thread_id, started_at)
   `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS coordinator_stage_segments_open
+    ON coordinator_stage_segments (thread_id) WHERE ended_at IS NULL
+  `;
 
   yield* sql`
     CREATE TABLE IF NOT EXISTS coordinator_dispatch_runs (

@@ -9,6 +9,7 @@ import {
   CoordinatorStage,
   CoordinatorWatch,
   CreationId,
+  CreationTarget,
   Fact,
   FrictionFlag,
   GrantRequest,
@@ -127,16 +128,12 @@ export type CheckGrantParameters = typeof CheckGrantParameters.Type;
 export const CheckGrantResult = GrantVerdict;
 
 export const RecordCreationParameters = Schema.Struct({
-  kind: Schema.Literals(["branch", "worktree", "folder"]),
-  path: Schema.String,
+  ...CreationTarget.fields,
   threadId: Schema.optionalKey(ThreadId),
 });
 export const RecordCreationResult = Schema.Struct({ id: CreationId });
 
-export const CompleteDeletionParameters = Schema.Struct({
-  kind: Schema.Literals(["branch", "worktree", "folder"]),
-  path: Schema.String,
-});
+export const CompleteDeletionParameters = CreationTarget;
 export const CompleteDeletionResult = NoResult;
 
 export const MarkDeadLetterReadParameters = Schema.Struct({ id: Schema.String });

@@ -407,12 +407,12 @@ const make = Effect.gen(function* () {
       );
 
   /** The stage of each thread's open board segment, in one read. */
-  const openStagesByThread = (now: IsoDateTime) =>
-    store.listStageSegments({ since: now }).pipe(
+  const openStagesByThread = () =>
+    store.listOpenStageSegments().pipe(
       Effect.map((segments) => {
         const open = new Map<ThreadId, StageValue["stage"] | null>();
         for (const segment of segments) {
-          if (segment.endedAt === null && segment.kind === "stage") {
+          if (segment.kind === "stage") {
             open.set(segment.threadId, segment.stage);
           }
         }
@@ -819,11 +819,10 @@ const make = Effect.gen(function* () {
 
   const buildRecords = Effect.fnUntraced(function* (only?: ThreadId) {
     const nowDate = yield* DateTime.nowAsDate;
-    const now = nowDate.toISOString();
     const sources = [yield* Ref.get(health)];
     const allFacts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
-    const open = yield* openStagesByThread(now);
+    const open = yield* openStagesByThread();
     const records: Array<CoordinatorThreadRecord> = [];
     for (const link of links.values()) {
       if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
