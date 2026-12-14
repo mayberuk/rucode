@@ -65,6 +65,7 @@ import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
+import { turnPricingInput } from "./readers/SpendMeter.ts";
 import {
   findFlagsFile,
   flagOverlayKey,
@@ -1432,31 +1433,15 @@ export const inputsLayer = Layer.effect(
           for (const turn of providerTurns) {
             const startedAt =
               turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
-            const tokens = turn.turnTokenUsage;
             if (startedAt === null || startedAt < startOfDay.getTime()) continue;
-            if (tokens === undefined || tokens.usageStatus === "unavailable") continue;
-            const model = tokens.models?.[0] ?? turn.model;
+            const input = turnPricingInput(turn);
+            if (input === null) continue;
             calls++;
-            if (model === undefined) {
+            if (input.model === undefined) {
               unpricedTurns++;
               continue;
             }
-            const inputTokens = tokens.inputTokens ?? 0;
-            const cachedInputTokens = tokens.cachedInputTokens ?? 0;
-            const cacheCreationTokens = tokens.cacheCreationTokens ?? 0;
-            const priced = yield* usage.priceTokens({
-              model,
-              totals: {
-                uncachedInputTokens: Math.max(
-                  0,
-                  inputTokens - cachedInputTokens - cacheCreationTokens,
-                ),
-                cachedInputTokens,
-                cacheCreationTokens,
-                outputTokens: tokens.outputTokens ?? 0,
-                reasoningTokens: tokens.reasoningTokens ?? 0,
-              },
-            });
+            const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
             if (priced.costSource === "unpriced") unpricedTurns++;
             else usd += priced.costUsd;
           }

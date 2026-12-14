@@ -20,6 +20,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer, type CallChange } from "./CoordinatorCalls.ts";
@@ -38,7 +39,7 @@ const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
-const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
+const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestLayer).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       EventStore.layer,

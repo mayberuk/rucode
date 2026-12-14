@@ -26,6 +26,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
@@ -50,7 +51,7 @@ const platform = ServerSettings.ServerSettingsService.layerTest().pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
-const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer).pipe(
+const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestLayer).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       EventStore.layer,

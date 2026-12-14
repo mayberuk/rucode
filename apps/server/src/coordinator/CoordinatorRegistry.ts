@@ -38,10 +38,10 @@ import * as Stream from "effect/Stream";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
-import type { PricedRecord, RateTable } from "../usage/usagePricing.ts";
+import { UsageService } from "../usage/UsageService.ts";
 import { autoLink } from "./autoOversee.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
-import { priceTurns } from "./readers/SpendMeter.ts";
+import { turnPricingInput } from "./readers/SpendMeter.ts";
 
 export type RegistryChange =
   | {
@@ -120,12 +120,6 @@ export class CoordinatorRegistry extends Context.Service<
     readonly sourceHealth: Effect.Effect<SourceHealth>;
   }
 >()("t3/coordinator/CoordinatorRegistry") {}
-
-/** Rates for pricing thread spend; with none, spend reads unknown rather than zero. */
-const CoordinatorRateTable = Context.Reference<Effect.Effect<RateTable>>(
-  "t3/coordinator/CoordinatorRegistry/CoordinatorRateTable",
-  { defaultValue: () => Effect.succeed(new Map()) },
-);
 
 /** A status-tool fact stays valid this long unless the report names its next report time. */
 const STATUS_TOOL_BUDGET_SECONDS = 45 * 60;
@@ -317,7 +311,7 @@ const GROUP_ORDER: ReadonlyArray<CoordinatorThreadGroup> = [
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const rates = yield* CoordinatorRateTable;
+  const usage = yield* UsageService;
   const ingestContext = yield* Effect.context<
     EventSink.EventSinkV2 | ProjectionStore.ProjectionStoreV2 | CoordinatorStore.CoordinatorStore
   >();
@@ -325,6 +319,8 @@ const make = Effect.gen(function* () {
   const storeFailed = (cause: CoordinatorStore.CoordinatorStoreError) =>
     new CoordinatorError({ reason: "store_failed", detail: truncate(cause.message, 500) });
   const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
+    new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
+  const unpriceable = (cause: { readonly message: string }) =>
     new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
   const notFound = (threadId: ThreadId) =>
     new CoordinatorError({ reason: "not_found", detail: `thread ${threadId} is not overseen` });
@@ -496,7 +492,7 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const priceThread = Effect.fnUntraced(function* (threadId: ThreadId, table: RateTable) {
+  const priceThread = Effect.fnUntraced(function* (threadId: ThreadId) {
     const { runs, attempts, providerTurns } = yield* projections.getThreadRecords(threadId, [
       "runs",
       "attempts",
@@ -506,30 +502,21 @@ const make = Effect.gen(function* () {
     const runByAttempt = new Map(
       attempts.map((attempt) => [attempt.id, runsById.get(attempt.runId)]),
     );
-    const priced: Array<PricedRecord> = [];
+    let usd = 0;
+    let unpricedTurns = 0;
     for (const turn of providerTurns) {
-      const usage = turn.turnTokenUsage;
-      if (usage === undefined || usage.usageStatus === "unavailable") continue;
       const run = turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId);
-      const model = usage.models?.[0] ?? turn.model ?? run?.modelSelection.model;
-      if (model === undefined) continue;
-      const inputTokens = usage.inputTokens ?? 0;
-      const cachedInputTokens = usage.cachedInputTokens ?? 0;
-      const cacheCreationTokens = usage.cacheCreationTokens ?? 0;
-      priced.push({
-        model,
-        totals: {
-          uncachedInputTokens: Math.max(0, inputTokens - cachedInputTokens - cacheCreationTokens),
-          cachedInputTokens,
-          cacheCreationTokens,
-          outputTokens: usage.outputTokens ?? 0,
-          reasoningTokens: usage.reasoningTokens ?? 0,
-        },
-        speed: "standard",
-        reportedCostUsd: null,
-      });
+      const input = turnPricingInput(turn, run);
+      if (input === null) continue;
+      if (input.model === undefined) {
+        unpricedTurns++;
+        continue;
+      }
+      const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
+      if (priced.costSource === "unpriced") unpricedTurns++;
+      else usd += priced.costUsd;
     }
-    return priceTurns(priced, table);
+    return { usd, unpricedTurns };
   });
 
   const host: IngestHost = {
@@ -651,19 +638,14 @@ const make = Effect.gen(function* () {
       ),
     recomputeSpend: Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (threadId) {
       const now = yield* nowIso;
-      const table = yield* rates;
-      if (table.size === 0) {
-        yield* putFact(threadId, "spend", null, "usage-pricing", SPEND_BUDGET_SECONDS, now);
-        return;
-      }
-      const driver = yield* priceThread(threadId, table).pipe(Effect.mapError(unreadable));
+      const driver = yield* priceThread(threadId).pipe(Effect.mapError(unpriceable));
       let helpersUsd = 0;
       let unpricedTurns = driver.unpricedTurns;
       const children = yield* projections
         .listAppOwnedChildThreadIds(threadId)
         .pipe(Effect.mapError(unreadable));
       for (const childId of children) {
-        const child = yield* priceThread(childId, table).pipe(Effect.mapError(unreadable));
+        const child = yield* priceThread(childId).pipe(Effect.mapError(unpriceable));
         helpersUsd += child.usd;
         unpricedTurns += child.unpricedTurns;
       }

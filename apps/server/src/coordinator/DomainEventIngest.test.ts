@@ -4,6 +4,8 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  ProviderThreadId,
+  ProviderTurnId,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
@@ -28,6 +30,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { TEST_RATES, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   CoordinatorRegistry,
@@ -45,6 +48,7 @@ const stores = Layer.mergeAll(
   EventStore.layer,
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   CoordinatorStore.layer,
+  usageTestLayer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
 const testLayer = registryLayer.pipe(Layer.provideMerge(infra));
@@ -776,5 +780,55 @@ describe("rucode-events source health", () => {
         ),
       ),
     ),
+  );
+});
+
+describe("thread spend", () => {
+  const turnEvent = (model: string, input: number, output: number) =>
+    ({
+      type: "provider-turn.updated",
+      id: EventId.make(`event:turn:${model}`),
+      threadId: worker,
+      occurredAt: at(START),
+      payload: {
+        id: ProviderTurnId.make(`turn:${model}`),
+        providerThreadId: ProviderThreadId.make("provider-thread:worker"),
+        nodeId: NodeId.make("node:worker"),
+        runAttemptId: null,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "completed",
+        startedAt: at(START),
+        completedAt: at(START),
+        model,
+        turnTokenUsage: {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: input,
+          outputTokens: output,
+        },
+      },
+    }) satisfies OrchestrationV2DomainEvent;
+
+  it.effect("prices a finished provider turn of an overseen thread through the usage service", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* write(
+        turnEvent("model-a", 1_000_000, 200_000),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* Queue.take(changes);
+
+      const spend = (yield* registry.record(worker)).spend.value;
+      const rate = TEST_RATES["model-a"];
+      assert.isNotNull(spend);
+      assert.closeTo(
+        spend?.usd ?? -1,
+        1 * rate.inputCostPerMillionTokens + 0.2 * rate.outputCostPerMillionTokens,
+        1e-9,
+      );
+      assert.strictEqual(spend?.unpricedTurns, 0);
+    }).pipe(Effect.provide(testLayer)),
   );
 });
