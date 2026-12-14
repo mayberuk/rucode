@@ -25,6 +25,8 @@ const JOB_UNIT = /^dp-job-[A-Za-z0-9]+\.scope$/;
 const LOGIN_UID_MIN = 1000;
 const LOGIN_UID_MAX = 65533;
 const STATUS_READ_CONCURRENCY = 32;
+// USER_HZ is fixed at 100 in the Linux userspace ABI; node has no sysconf(_SC_CLK_TCK).
+const CLOCK_TICKS_PER_SECOND = 100;
 
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
@@ -170,16 +172,46 @@ export function parseProcessStatus(status: string): ProcessOwner | null {
   return { uid: Number(uid), rssBytes: rssKb === undefined ? 0 : Number(rssKb) * 1024 };
 }
 
-/** Names logins by user; null unless two or more logins (human uids) own processes. */
+/**
+ * CPU time (user + system, in clock ticks) from a `/proc/<pid>/stat` file; null when unreadable.
+ * The command name sits in parentheses and may itself hold spaces and parentheses, so fields are
+ * counted from the last `)`.
+ */
+export function parseProcessTicks(stat: string): number | null {
+  const close = stat.lastIndexOf(")");
+  if (close === -1) return null;
+  // After the command, state is field 3, so utime (field 14) and stime (field 15) are at 11 and 12.
+  const [utime, stime] = stat
+    .slice(close + 1)
+    .trim()
+    .split(/\s+/)
+    .slice(11, 13);
+  return /^\d+$/.test(utime ?? "") && /^\d+$/.test(stime ?? "")
+    ? Number(utime) + Number(stime)
+    : null;
+}
+
+interface LoginProcess extends ProcessOwner {
+  /** CPU cores the process kept busy over the sampled interval. */
+  readonly cpuCores: number;
+}
+
+/**
+ * Names logins by user; null unless two or more logins (human uids) own processes. A row's
+ * threads are the hardware threads the login kept busy, rounded to whole threads.
+ */
 export function groupByLogin(
-  owners: ReadonlyArray<ProcessOwner>,
+  processes: ReadonlyArray<LoginProcess>,
   names: ReadonlyMap<number, string>,
 ): HostView["groups"] {
-  const byUid = new Map<number, { processes: number; memoryBytes: number }>();
-  for (const { uid, rssBytes } of owners) {
+  const byUid = new Map<number, { cpuCores: number; memoryBytes: number }>();
+  for (const { uid, rssBytes, cpuCores } of processes) {
     if (uid < LOGIN_UID_MIN || uid > LOGIN_UID_MAX) continue;
-    const row = byUid.get(uid) ?? { processes: 0, memoryBytes: 0 };
-    byUid.set(uid, { processes: row.processes + 1, memoryBytes: row.memoryBytes + rssBytes });
+    const row = byUid.get(uid) ?? { cpuCores: 0, memoryBytes: 0 };
+    byUid.set(uid, {
+      cpuCores: row.cpuCores + cpuCores,
+      memoryBytes: row.memoryBytes + rssBytes,
+    });
   }
   if (byUid.size < 2) return null;
   return {
@@ -187,7 +219,7 @@ export function groupByLogin(
     rows: [...byUid]
       .map(([uid, row]) => ({
         label: names.get(uid) ?? String(uid),
-        threads: row.processes,
+        threads: Math.round(row.cpuCores),
         memoryBytes: row.memoryBytes,
       }))
       .toSorted((left, right) => right.memoryBytes - left.memoryBytes),
@@ -291,24 +323,67 @@ const takeCpuSample = Effect.fnUntraced(function* (
   return { at, cores, usage };
 });
 
-const readLogins = Effect.fnUntraced(function* () {
+const listPids = Effect.fnUntraced(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const pids = (yield* fs
+  return (yield* fs
     .readDirectory("/proc")
     .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>))).filter((name) =>
     /^\d+$/.test(name),
   );
-  const owners = (yield* Effect.forEach(
+});
+
+const readProcFile = Effect.fnUntraced(function* <A>(
+  pid: string,
+  file: string,
+  parse: (text: string) => A | null,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readFileString(`/proc/${pid}/${file}`).pipe(
+    Effect.map(parse),
+    Effect.orElseSucceed(() => null),
+  );
+});
+
+/** Every process's CPU ticks, the first of the two reads a login's busy threads are measured from. */
+const readProcessTicks = Effect.fnUntraced(function* () {
+  const at = yield* Clock.currentTimeMillis;
+  const pids = yield* listPids();
+  const ticks = yield* Effect.forEach(pids, (pid) => readProcFile(pid, "stat", parseProcessTicks), {
+    concurrency: STATUS_READ_CONCURRENCY,
+  });
+  return {
+    at,
+    ticks: new Map(pids.map((pid, index) => [pid, ticks[index] ?? null] as const)),
+  };
+});
+
+const readLogins = Effect.fnUntraced(function* (earlier: {
+  readonly at: number;
+  readonly ticks: ReadonlyMap<string, number | null>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const at = yield* Clock.currentTimeMillis;
+  const pids = yield* listPids();
+  const elapsedSeconds = (at - earlier.at) / 1000;
+  const logins = (yield* Effect.forEach(
     pids,
     (pid) =>
-      fs.readFileString(`/proc/${pid}/status`).pipe(
-        Effect.map(parseProcessStatus),
-        Effect.orElseSucceed(() => null),
-      ),
+      Effect.gen(function* () {
+        const owner = yield* readProcFile(pid, "status", parseProcessStatus);
+        if (owner === null) return null;
+        const ticks = yield* readProcFile(pid, "stat", parseProcessTicks);
+        const before = earlier.ticks.get(pid) ?? null;
+        // A process seen once, or whose counter went backwards (a reused pid), has no measured use.
+        const cpuCores =
+          ticks === null || before === null || ticks < before || elapsedSeconds <= 0
+            ? 0
+            : (ticks - before) / CLOCK_TICKS_PER_SECOND / elapsedSeconds;
+        return { ...owner, cpuCores };
+      }),
     { concurrency: STATUS_READ_CONCURRENCY },
-  )).filter((owner) => owner !== null);
+  )).filter((entry) => entry !== null);
   const passwd = yield* fs.readFileString("/etc/passwd").pipe(Effect.orElseSucceed(() => ""));
-  return groupByLogin(owners, parsePasswd(passwd));
+  return groupByLogin(logins, parsePasswd(passwd));
 });
 
 const health = (
@@ -349,11 +424,12 @@ export const sampleMachine: Effect.Effect<
   const parsed = referee._tag === "read" ? parseRefereeJobs(referee.document) : [];
   const cgroups = yield* locateJobCgroups(parsed.flatMap((job) => job.unit ?? []));
   const before = yield* takeCpuSample(platform, cgroups);
+  const processesBefore = platform === "linux" ? yield* readProcessTicks() : null;
   const [snapshot] = yield* Effect.all([hostResources.read, Effect.sleep(CPU_SAMPLE_GAP)], {
     concurrency: 2,
   });
   const after = yield* takeCpuSample(platform, cgroups);
-  const groups = platform === "linux" ? yield* readLogins() : null;
+  const groups = processesBefore === null ? null : yield* readLogins(processesBefore);
 
   const perCore = busyBetween(before.cores, after.cores);
   const sampledAt = yield* nowIso();
