@@ -157,6 +157,32 @@ it.effect("shows coordinator tools only to a non-subagent thread with the matchi
   });
 });
 
+it.effect("shows coordinator tools to a thread the registry marks as not a subagent", () => {
+  const scope = (role: "coordinator" | "overseen"): McpInvocationContext.McpInvocationScope => ({
+    environmentId: EnvironmentId.make("environment-1"),
+    requestNamespace: "provider-session-1",
+    thread: {
+      threadId: ThreadId.make("thread-1"),
+      providerSessionId: "provider-session-1",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      subagent: false,
+    },
+    client: undefined,
+    capabilities: new Set(),
+    issuedAt: 1,
+    coordinatorRole: role,
+  });
+  const coordinatorOnly = (role: "coordinator" | "overseen") =>
+    Effect.sync(() => McpInvocationContext.coordinatorOnly()).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, scope(role)),
+    );
+
+  return Effect.gen(function* () {
+    expect(yield* coordinatorOnly("coordinator")).toBe(true);
+    expect(yield* coordinatorOnly("overseen")).toBe(false);
+  });
+});
+
 it.effect("hides coordinator tools when there is no invocation scope", () =>
   Effect.sync(() => {
     expect(McpInvocationContext.coordinatorOnly()).toBe(false);

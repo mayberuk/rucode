@@ -29,7 +29,14 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { TestClock } from "effect/testing";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
+import {
+  HttpBody,
+  HttpClient,
+  type HttpClientError,
+  HttpClientRequest,
+  HttpRouter,
+  HttpServer,
+} from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ProjectService from "../project/ProjectService.ts";
@@ -1766,44 +1773,104 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+const CoordinatorProbeReading = Schema.Struct({
+  role: Schema.String,
+  sender: Schema.String,
+  visible: Schema.Struct({
+    coordinatorOnly: Schema.Boolean,
+    overseenOnly: Schema.Boolean,
+    coordinatorOrOverseen: Schema.Boolean,
+  }),
+});
+
 const coordinatorProbe = Toolkit.make(
   Tool.make("coordinator_probe", {
     description: "Reports the coordinator role the request's scope carries.",
     parameters: Schema.Struct({ note: Schema.optional(Schema.String) }),
-    success: Schema.Struct({ role: Schema.String }),
+    success: CoordinatorProbeReading,
     failure: OrchestratorMcpFailure,
     failureMode: "return",
     dependencies: [McpInvocationContext.McpInvocationContext],
   }),
 );
 
-const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =>
+const withCoordinatorProbe = <A, E>(
+  withService: boolean,
+  use: (probe: {
+    readonly world: {
+      readonly coordinators: Set<string>;
+      readonly overseen: Map<string, string>;
+    };
+    readonly open: (
+      token: string,
+      extraHeaders?: Record<string, string>,
+    ) => Effect.Effect<
+      Effect.Effect<
+        typeof CoordinatorProbeReading.Type,
+        HttpClientError.HttpClientError | Schema.SchemaError
+      >,
+      HttpClientError.HttpClientError
+    >;
+  }) => Effect.Effect<A, E>,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const scopeFor = (
-        token: string,
-        thread: boolean,
-      ): McpInvocationContext.McpInvocationScope => ({
-        environmentId,
-        requestNamespace: token,
-        thread: thread
-          ? {
-              threadId: ThreadId.make(`thread-${token}`),
-              providerSessionId: token,
-              providerInstanceId: ProviderInstanceId.make("codex"),
-            }
-          : undefined,
-        client: thread ? undefined : { sessionId: token, label: "Claude Code", access: "auto" },
-        capabilities: new Set(),
-        issuedAt: 1,
-      });
+      const outsideTokens = ["outside", "outsideLinked"];
       const scopes = new Map(
-        ["coordinator", "overseen", "both", "other", "outside", "lookupFails"].map((token) => [
+        [
+          "coordinator",
+          "overseen",
+          "both",
+          "other",
+          "plain",
+          "untitled",
+          "coordinatorOverseerFails",
+          "lookupFails",
+          "subagent",
+          "subagentOverseen",
+          ...outsideTokens,
+        ].map((token): [string, McpInvocationContext.McpInvocationScope] => [
           token,
-          scopeFor(token, token !== "outside"),
+          {
+            environmentId,
+            requestNamespace: token,
+            thread: outsideTokens.includes(token)
+              ? undefined
+              : {
+                  threadId: ThreadId.make(`thread-${token}`),
+                  providerSessionId: token,
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                  ...(token.startsWith("subagent") ? { subagent: true } : {}),
+                },
+            client: outsideTokens.includes(token)
+              ? {
+                  sessionId: token,
+                  label: "Claude Code",
+                  access: "auto",
+                  ...(token === "outsideLinked" ? { linked: true } : {}),
+                }
+              : undefined,
+            capabilities: new Set(),
+            issuedAt: 1,
+          },
         ]),
       );
-      const overseer = { threadId: ThreadId.make("thread-coordinator"), title: "Coordinator" };
+      const world = {
+        coordinators: new Set([
+          "thread-coordinator",
+          "thread-both",
+          "thread-coordinatorOverseerFails",
+          "thread-subagent",
+        ]),
+        overseen: new Map([
+          ["thread-overseen", "Coordinator"],
+          ["thread-both", "Coordinator"],
+          ["thread-untitled", ""],
+          ["thread-subagentOverseen", "Coordinator"],
+        ]),
+      };
+      const coordinatorLookupFails = new Set(["thread-lookupFails"]);
+      const overseerLookupFails = new Set(["thread-coordinatorOverseerFails"]);
 
       const serverLayer = (
         coordinator: Layer.Layer<CoordinatorService.CoordinatorService> | null,
@@ -1814,14 +1881,22 @@ const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =
             McpToolAccess.toLayer(coordinatorProbe, {
               coordinator_probe: McpToolAccess.reads((_: { readonly note?: string | undefined }) =>
                 McpInvocationContext.McpInvocationContext.pipe(
-                  Effect.map((scope) => ({ role: scope.coordinatorRole ?? "none" })),
+                  Effect.map((scope) => ({
+                    role: scope.coordinatorRole ?? "none",
+                    sender: scope.client?.senderThread?.threadId ?? "none",
+                    visible: {
+                      coordinatorOnly: McpInvocationContext.coordinatorOnly(),
+                      overseenOnly: McpInvocationContext.overseenOnly(),
+                      coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
+                    },
+                  })),
                 ),
               ),
             }),
           ),
         ).pipe(
           Layer.provide(coordinator ?? Layer.empty),
-          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
             Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -1840,27 +1915,32 @@ const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =
           ),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
-              authenticate: (request) =>
-                Effect.succeed(
-                  request.headers.authorization === "Bearer outside"
-                    ? scopes.get("outside")
-                    : undefined,
-                ),
+              authenticate: (request) => {
+                const scope = scopes.get(
+                  (request.headers.authorization ?? "").replace(/^Bearer /, ""),
+                );
+                return Effect.succeed(scope?.client === undefined ? undefined : scope);
+              },
             }),
           ),
         );
 
       const withCoordinator = Layer.mock(CoordinatorService.CoordinatorService)({
         isCoordinatorThread: (id) =>
-          id === "thread-lookupFails"
+          coordinatorLookupFails.has(id)
             ? Effect.die("lookup failed")
-            : Effect.succeed(id === "thread-coordinator" || id === "thread-both"),
-        overseerOf: (id) =>
-          Effect.succeed(id === "thread-overseen" || id === "thread-both" ? overseer : null),
+            : Effect.succeed(world.coordinators.has(id)),
+        overseerOf: (id) => {
+          if (overseerLookupFails.has(id)) return Effect.die("overseer lookup failed");
+          const title = world.overseen.get(id);
+          return Effect.succeed(
+            title === undefined ? null : { threadId: ThreadId.make("thread-coordinator"), title },
+          );
+        },
       });
 
       const httpClient = yield* HttpClient.HttpClient;
-      const decodeRole = Schema.decodeUnknownEffect(
+      const decodeReading = Schema.decodeUnknownEffect(
         Schema.fromJsonString(
           Schema.Struct({
             result: Schema.Struct({
@@ -1869,11 +1949,15 @@ const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =
           }),
         ),
       );
-      const roleSeenBy = (token: string) =>
+      const decodeProbeText = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(CoordinatorProbeReading),
+      );
+      const open = (token: string, extraHeaders: Record<string, string> = {}) =>
         Effect.gen(function* () {
           const headers = {
             accept: "application/json, text/event-stream",
             authorization: `Bearer ${token}`,
+            ...extraHeaders,
           };
           const initialize = yield* httpClient.post("/mcp", {
             headers,
@@ -1882,34 +1966,42 @@ const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =
               "application/json",
             ),
           });
-          const response = yield* httpClient.post("/mcp", {
-            headers: {
-              ...headers,
-              "mcp-session-id": initialize.headers["mcp-session-id"]!,
-              "mcp-protocol-version": "2025-06-18",
-            },
-            body: HttpBody.text(
-              `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"coordinator_probe","arguments":{}}}`,
-              "application/json",
-            ),
+          const sessionHeaders = {
+            ...headers,
+            "mcp-session-id": initialize.headers["mcp-session-id"]!,
+            "mcp-protocol-version": "2025-06-18",
+          };
+          return Effect.gen(function* () {
+            const response = yield* httpClient.post("/mcp", {
+              headers: sessionHeaders,
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"coordinator_probe","arguments":{}}}`,
+                "application/json",
+              ),
+            });
+            const body = yield* decodeReading(yield* response.text);
+            return yield* decodeProbeText(body.result.content.map((part) => part.text).join(""));
           });
-          const body = yield* decodeRole(yield* response.text);
-          return (
-            JSON.parse(body.result.content.map((part) => part.text).join("")) as {
-              readonly role: string;
-            }
-          ).role;
         });
 
       yield* HttpRouter.serve(serverLayer(withService ? withCoordinator : null), {
         disableListenLog: true,
         disableLogger: true,
       }).pipe(Layer.build);
-      const roles: Record<string, string> = {};
-      for (const token of tokens) roles[token] = yield* roleSeenBy(token);
-      return roles;
+      return yield* use({ world, open });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest));
+
+const rolesSeenOverMcp = (withService: boolean, tokens: ReadonlyArray<string>) =>
+  withCoordinatorProbe(withService, ({ open }) =>
+    Effect.gen(function* () {
+      const roles: Record<string, string> = {};
+      for (const token of tokens) roles[token] = (yield* yield* open(token)).role;
+      return roles;
+    }),
+  );
+
+const allHidden = { coordinatorOnly: false, overseenOnly: false, coordinatorOrOverseen: false };
 
 it.effect("resolves the coordinator role of the calling thread for every /mcp request", () =>
   Effect.gen(function* () {
@@ -1940,6 +2032,99 @@ it.effect("leaves the coordinator role unset when the coordinator service is abs
       overseen: "none",
     });
   }),
+);
+
+it.effect("gives a thread the coordinator role on its next request once it is designated", () =>
+  withCoordinatorProbe(true, ({ world, open }) =>
+    Effect.gen(function* () {
+      const call = yield* open("plain");
+      expect((yield* call).role).toBe("none");
+
+      world.coordinators.add("thread-plain");
+      const designated = yield* call;
+      expect(designated.role).toBe("coordinator");
+      expect(designated.visible).toEqual({
+        coordinatorOnly: true,
+        overseenOnly: false,
+        coordinatorOrOverseen: true,
+      });
+
+      world.coordinators.delete("thread-plain");
+      expect((yield* call).role).toBe("none");
+    }),
+  ),
+);
+
+it.effect("marks a thread overseen on its next request once oversight begins", () =>
+  withCoordinatorProbe(true, ({ world, open }) =>
+    Effect.gen(function* () {
+      const call = yield* open("plain");
+      expect((yield* call).visible).toEqual(allHidden);
+
+      world.overseen.set("thread-plain", "Coordinator");
+      const overseen = yield* call;
+      expect(overseen.role).toBe("overseen");
+      expect(overseen.visible).toEqual({
+        coordinatorOnly: false,
+        overseenOnly: true,
+        coordinatorOrOverseen: true,
+      });
+
+      world.overseen.delete("thread-plain");
+      expect((yield* call).role).toBe("none");
+    }),
+  ),
+);
+
+it.effect("marks a thread overseen when its overseer has an empty title", () =>
+  withCoordinatorProbe(true, ({ open }) =>
+    Effect.gen(function* () {
+      expect((yield* yield* open("untitled")).role).toBe("overseen");
+    }),
+  ),
+);
+
+it.effect("gives the coordinator its role even when the overseer lookup fails", () =>
+  withCoordinatorProbe(true, ({ open }) =>
+    Effect.gen(function* () {
+      const reading = yield* yield* open("coordinatorOverseerFails");
+      expect(reading.role).toBe("coordinator");
+      expect(reading.visible.coordinatorOnly).toBe(true);
+    }),
+  ),
+);
+
+it.effect("gives no role to a linked client that reports a coordinator as its sender thread", () =>
+  withCoordinatorProbe(true, ({ open }) =>
+    Effect.gen(function* () {
+      const call = yield* open("outsideLinked", {
+        [McpInvocationContext.SENDER_THREAD_HEADER]:
+          "environment-elsewhere/thread-coordinator/Coordinator",
+      });
+      expect(yield* call).toEqual({
+        role: "none",
+        sender: "thread-coordinator",
+        visible: allHidden,
+      });
+    }),
+  ),
+);
+
+it.effect("keeps coordinator tools hidden from a subagent on the scope /mcp delivers", () =>
+  withCoordinatorProbe(true, ({ open }) =>
+    Effect.gen(function* () {
+      const subagent = yield* yield* open("subagent");
+      expect(subagent.role).toBe("coordinator");
+      expect(subagent.visible).toEqual(allHidden);
+
+      const overseenSubagent = yield* yield* open("subagentOverseen");
+      expect(overseenSubagent.role).toBe("overseen");
+      expect(overseenSubagent.visible).toEqual(allHidden);
+
+      expect((yield* yield* open("coordinator")).visible.coordinatorOnly).toBe(true);
+      expect((yield* yield* open("overseen")).visible.overseenOnly).toBe(true);
+    }),
+  ),
 );
 
 it.effect(
