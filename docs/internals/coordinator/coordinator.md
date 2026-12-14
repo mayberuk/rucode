@@ -15,6 +15,14 @@ else.
   reader skip events.
 - The first start seeds the cursor at the latest event and skips history. Replaying old events
   would wake the coordinator on news that is no longer news.
+- A failed cursor read is not a first start. Treating it as one would re-seed at the latest event
+  and silently skip everything written since the last save, so the ingest reports the source failed
+  and retries.
+- An event whose handling fails is retried in place, then delivered again from the cursor. After
+  five failures in a row at one sequence it is written to a `dead-letter` record and skipped, so one
+  poison event cannot halt every later one. The source stays failed until that record is marked
+  read; a good event afterwards does not clear it. Spend recomputation is best-effort and never
+  counts toward this.
 - The cursor is saved every 100 events, every 2 seconds, and at shutdown. After a crash, the
   events since the last save are delivered again, so event handling must tolerate a repeat.
 
@@ -82,15 +90,30 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   needs (pending waits, runs mid-step, the creations ledger, overseen worktrees) and checks through
   `CoordinatorService.checkGrant`
   ([CoordinatorGrant.ts](../../../apps/server/src/coordinator/CoordinatorGrant.ts)). Only an allowed
-  check with `record: true` counts as a use, and a delete also marks the creation deleted.
+  check with `record: true` counts as a use. A delete leaves the creation live until the caller
+  reports it done with `completeDeletion`: an allowed check can precede a delete that fails.
 - Every acting tool must call that same check, so tools and the panel cannot disagree. A tool that
   acts without calling it is a bypass. Person-only operations
   (grant, rule, settings, flag-status and call-decision edits, and choosing the coordinator thread)
-  are refused for thread callers inside the service, not in the transport.
+  are refused for thread callers inside the service, not in the transport. Beside that list sit two
+  other guards: coordinator-only calls admit the person and the coordinator thread, and
+  self-or-coordinator calls (a hold, a status report) also admit a thread acting on itself.
+- `launched-by-coordinator` and `evidence-helper` links are written only by the server, never chosen
+  by a caller. Only the coordinator and threads with one of those two links may record a creation or
+  report a deletion done. A branch or worktree that belongs to any thread the coordinator did not
+  launch is refused at record time, and one test (`ownable`) is applied again on every read, so a
+  ledger entry or a launched link on `main` or on an unmanaged path never counts as an own creation.
+  A person's thread is never deletable by the coordinator, whatever it records.
 - The check only sees requests that a thread routes through RuCode's tools. A provider's own file
   edits (its built-in edit or patch tool) and shell commands it runs itself reach disk without
   asking. The rule about editing an overseen worktree is therefore a policy the coordinator follows
   and reports, not a sandbox.
+
+## Snapshot pacing
+
+- The snapshot is published at most once per one-second window, by one loop, so subscribers never
+  see a newer snapshot overwritten by an older build. `view()` reads the current snapshot and never
+  publishes.
 
 ## Flags file
 
@@ -102,4 +125,7 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   ([FlagsReader.ts](../../../apps/server/src/coordinator/readers/FlagsReader.ts)). The overlay only
   applies to lines whose file status is still `open`, so a status written in the file wins.
   Editing a flag's time or summary detaches its overlay.
+- Only the very first start treats the flags already open as old news, and the set it silenced is
+  stored. A later start announces a flag opened while the server was down and does not repeat the
+  silenced ones.
 - Malformed lines are counted and skipped; one bad line does not hide the rest.
