@@ -18,6 +18,8 @@ import {
   CoordinatorStage,
   CompleteDeletionParameters,
   CompleteDeletionResult,
+  MarkDeadLetterReadParameters,
+  MarkDeadLetterReadResult,
   CoordinatorThreadRecord,
   Creation,
   Fact,
@@ -518,6 +520,14 @@ describe("coordinator contracts", () => {
       assert.isTrue(refuses(CompleteDeletionParameters, { kind: "repository", path: "/work/a" }));
       assert.isTrue(refuses(CompleteDeletionParameters, { kind: "branch" }));
       assert.deepStrictEqual(roundTrip(CompleteDeletionResult, {}), {});
+    });
+
+    it("names the dead letter to mark read, and returns nothing", () => {
+      assert.deepStrictEqual(roundTrip(MarkDeadLetterReadParameters, { id: "dead_41" }), {
+        id: "dead_41",
+      });
+      assert.isTrue(refuses(MarkDeadLetterReadParameters, {}));
+      assert.deepStrictEqual(roundTrip(MarkDeadLetterReadResult, {}), {});
     });
 
     it("refuses a routing share above 1 and a hold reason over 200 characters", () => {

@@ -264,6 +264,11 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       target: DeletionTarget,
     ) => Effect.Effect<void, CoordinatorError>;
+    /** Person only. Clears the failed `dead-letters` source entry once no unread letter is left. */
+    readonly markDeadLetterRead: (
+      caller: CoordinatorCaller,
+      id: string,
+    ) => Effect.Effect<void, CoordinatorError>;
     readonly watch: (
       caller: CoordinatorCaller,
       input: WatchInput,
@@ -354,6 +359,7 @@ export const unavailable: CoordinatorService["Service"] = {
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
   completeDeletion: refuseUnconfigured,
+  markDeadLetterRead: refuseUnconfigured,
   watch: refuseUnconfigured,
   removeWatch: refuseUnconfigured,
   setRuleEffect: refuseUnconfigured,
@@ -697,15 +703,40 @@ const make = Effect.gen(function* () {
       ? Effect.void
       : personOrCoordinator(caller, what);
 
+  /** No fact names this source, so a failure here reaches the panel and blinds nothing; its budget is unused. */
+  const deadLetterHealth = store
+    .listRecords({ kind: "dead-letter", status: "unread", limit: 1 })
+    .pipe(
+      Effect.map(([letter]): SourceHealth =>
+        letter === undefined
+          ? { source: "dead-letters", state: "live", lastHeardAt: null, budgetSeconds: 0 }
+          : {
+              source: "dead-letters",
+              state: "failed",
+              lastHeardAt: letter.body.at,
+              budgetSeconds: 0,
+              detail: letter.body.summary,
+            },
+      ),
+      Effect.orElseSucceed((): SourceHealth => ({
+        source: "dead-letters",
+        state: "failed",
+        lastHeardAt: null,
+        budgetSeconds: 0,
+        detail: "The dead letters cannot be read.",
+      })),
+    );
+
   const build = Effect.fn("CoordinatorService.build")(function* () {
     const now = yield* DateTime.nowAsDate;
     const generatedAt = isoOf(now.getTime());
-    const [registrySource, feedSource, readSources] = yield* Effect.all([
+    const [registrySource, feedSource, readSources, deadLetterSource] = yield* Effect.all([
       registry.sourceHealth,
       ingest.health,
       reads.sources,
+      deadLetterHealth,
     ]);
-    const sources = [registrySource, feedSource, ...readSources];
+    const sources = [registrySource, feedSource, ...readSources, deadLetterSource];
 
     const open = yield* calls.open;
     const waitingByThread = new Map<ThreadId, number>();
@@ -1208,6 +1239,22 @@ const make = Effect.gen(function* () {
     return yield* mutating(grant.completeDeletion(asGrantCaller(caller), target));
   });
 
+  const markDeadLetterRead = Effect.fn("CoordinatorService.markDeadLetterRead")(function* (
+    caller: CoordinatorCaller,
+    id: string,
+  ) {
+    yield* personOnly(caller, "Reading a dead letter");
+    const existing = yield* store.getRecord("dead-letter", id).pipe(Effect.mapError(storeFailed));
+    if (Option.isNone(existing)) {
+      return yield* new CoordinatorError({ reason: "not_found", detail: `no dead letter ${id}` });
+    }
+    if (existing.value.status !== "unread") return;
+    yield* store
+      .putRecord({ ...existing.value, status: "read", updatedAt: yield* nowIso })
+      .pipe(Effect.mapError(storeFailed));
+    yield* touch;
+  });
+
   const watch = Effect.fn("CoordinatorService.watch")(function* (
     caller: CoordinatorCaller,
     input: WatchInput,
@@ -1295,6 +1342,7 @@ const make = Effect.gen(function* () {
     retireStandingOrder,
     recordCreation,
     completeDeletion,
+    markDeadLetterRead,
     watch,
     removeWatch,
     setRuleEffect,

@@ -349,6 +349,15 @@ const make = Effect.gen(function* () {
     return link !== undefined && link.releasedAt === null ? link : undefined;
   };
 
+  const writeFact = <K extends FactKey>(
+    threadId: ThreadId,
+    key: K,
+    value: FactValue<K>,
+    source: CoordinatorSource,
+    budgetSeconds: number | null,
+    observedAt: IsoDateTime,
+  ) => store.putFact({ threadId, factKey: key, value, source, observedAt, budgetSeconds });
+
   const putFact = <K extends FactKey>(
     threadId: ThreadId,
     key: K,
@@ -357,9 +366,9 @@ const make = Effect.gen(function* () {
     budgetSeconds: number | null,
     observedAt: IsoDateTime,
   ) =>
-    store
-      .putFact({ threadId, factKey: key, value, source, observedAt, budgetSeconds })
-      .pipe(Effect.mapError(storeFailed));
+    writeFact(threadId, key, value, source, budgetSeconds, observedAt).pipe(
+      Effect.mapError(storeFailed),
+    );
 
   const factsOf = (threadId: ThreadId) =>
     store.getFacts(threadId).pipe(
@@ -620,22 +629,36 @@ const make = Effect.gen(function* () {
     ),
     recordFailure: Effect.fn("CoordinatorRegistry.recordFailure")(function* (threadId, failure) {
       const now = yield* nowIso;
-      yield* putFact(threadId, "failure", { ...failure, at: now }, "rucode-events", null, now);
-      if (failure.errorClass === "usage_limit") {
-        yield* putFact(
-          threadId,
-          "waitingOn",
-          {
-            kind: "usage-limit",
-            label: "usage limit",
-            since: now,
-            ...(failure.resetAt === undefined ? {} : { resetAt: failure.resetAt }),
-          },
-          "rucode-events",
-          null,
-          now,
-        );
-      }
+      // One transaction, so a failed waitingOn write cannot leave the failure half recorded.
+      yield* store
+        .inTransaction(
+          Effect.gen(function* () {
+            yield* writeFact(
+              threadId,
+              "failure",
+              { ...failure, at: now },
+              "rucode-events",
+              null,
+              now,
+            );
+            if (failure.errorClass === "usage_limit") {
+              yield* writeFact(
+                threadId,
+                "waitingOn",
+                {
+                  kind: "usage-limit",
+                  label: "usage limit",
+                  since: now,
+                  ...(failure.resetAt === undefined ? {} : { resetAt: failure.resetAt }),
+                },
+                "rucode-events",
+                null,
+                now,
+              );
+            }
+          }),
+        )
+        .pipe(Effect.mapError(storeFailed));
       yield* emit({ kind: "record-changed", threadId });
     }),
     clearFailure: Effect.fn("CoordinatorRegistry.clearFailure")(function* (threadId) {

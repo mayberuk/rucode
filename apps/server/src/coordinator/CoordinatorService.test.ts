@@ -978,6 +978,92 @@ describe("the dispatch delegate registration", () => {
   );
 });
 
+describe("the dead letters", () => {
+  const letterId = "dead_41";
+  const seedLetter = Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* store.putRecord({
+      kind: "dead-letter",
+      id: letterId,
+      status: "unread",
+      threadId: worker,
+      createdAt: at(0),
+      updatedAt: at(0),
+      body: {
+        sequence: 41,
+        type: "runtime-request.updated",
+        cause: "disk full",
+        summary: "event 41 (runtime-request.updated) was skipped after 5 failures",
+        at: at(0),
+      },
+    });
+    return store;
+  });
+  const deadLetterSource = (snapshot: CoordinatorSnapshot) =>
+    snapshot.sources.find((source) => source.source === "dead-letters");
+
+  it.effect("shows an unread one as its own failed source and leaves every fact readable", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* seedLetter;
+      const service = yield* CoordinatorService;
+
+      const snapshot = yield* service.snapshot(person);
+
+      assert.strictEqual(deadLetterSource(snapshot)?.state, "failed");
+      assert.include(deadLetterSource(snapshot)?.detail ?? "", "event 41");
+      assert.strictEqual(
+        snapshot.sources.find((source) => source.source === "rucode-events")?.state,
+        "live",
+      );
+      assert.deepStrictEqual(snapshot.threads[0]!.helpers.value, { claude: 0, codex: 0 });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("shows the source as live once the person marks the letter read", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const store = yield* seedLetter;
+      const service = yield* CoordinatorService;
+      assert.strictEqual(deadLetterSource(yield* service.snapshot(person))?.state, "failed");
+
+      yield* service.markDeadLetterRead(person, letterId);
+      yield* service.markDeadLetterRead(person, letterId);
+
+      assert.strictEqual(deadLetterSource(yield* service.snapshot(person))?.state, "live");
+      assert.strictEqual(
+        (yield* store.listRecords({ kind: "dead-letter", limit: 10 }))[0]?.status,
+        "read",
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets only the person mark one read, and names a letter that is not there", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const store = yield* seedLetter;
+      const service = yield* CoordinatorService;
+      const asCoordinator = { kind: "thread", threadId: coordinator } as const;
+
+      for (const caller of [asCoordinator, helper]) {
+        assert.strictEqual(
+          yield* refusalOf(service.markDeadLetterRead(caller, letterId)),
+          "grant_refused",
+          caller.threadId,
+        );
+      }
+      assert.strictEqual(
+        (yield* store.listRecords({ kind: "dead-letter", status: "unread", limit: 10 })).length,
+        1,
+      );
+      assert.strictEqual(
+        yield* refusalOf(service.markDeadLetterRead(person, "dead_999")),
+        "not_found",
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
 describe("when the coordinator is not running", () => {
   it.effect("fails every call with not_configured and reports no coordinator thread", () =>
     Effect.gen(function* () {

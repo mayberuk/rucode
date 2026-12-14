@@ -844,7 +844,7 @@ describe("an event that always fails", () => {
     ),
   );
 
-  it.effect("keeps the source failed after a good event, until the record is marked read", () =>
+  it.effect("leaves the source live, so a later fact on an overseen thread reads as known", () =>
     Effect.gen(function* () {
       factFault.failing = false;
       const registry = yield* prepare;
@@ -859,20 +859,17 @@ describe("an event that always fails", () => {
       for (let cycle = 0; cycle < 5; cycle++) yield* TestClock.adjust(FAILURE_CYCLE);
       yield* Queue.take(changes);
       factFault.failing = false;
+      assert.strictEqual(
+        (yield* store.listRecords({ kind: "dead-letter", status: "unread", limit: 10 })).length,
+        1,
+      );
 
-      const skipped = yield* registry.sourceHealth;
-      assert.strictEqual(skipped.state, "failed");
-      assert.include(skipped.detail ?? "", "skipped");
-
-      yield* write(userMessage(worker, "good", "2026-12-13T10:01:00.000Z"));
+      yield* write(pullRequestEvent(worker, pullRequestLink("open")));
       yield* Queue.take(changes);
       yield* TestClock.adjust("31 seconds");
-      assert.strictEqual((yield* registry.sourceHealth).state, "failed");
 
-      const [letter] = yield* store.listRecords({ kind: "dead-letter", limit: 10 });
-      yield* store.putRecord({ ...letter!, status: "read" });
-      yield* TestClock.adjust("31 seconds");
       assert.strictEqual((yield* registry.sourceHealth).state, "live");
+      assert.strictEqual((yield* registry.record(worker)).pullRequests.value?.length, 1);
     }).pipe(
       Effect.provide(
         registryLayer.pipe(
@@ -904,6 +901,78 @@ describe("an event that always fails", () => {
       Effect.provide(
         registryLayer.pipe(
           Layer.provideMerge(failingFactKey({ times: Number.POSITIVE_INFINITY, key: "spend" })),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+});
+
+const usageLimitItem = (threadId: ThreadId, runId: RunId, nodeId: NodeId) =>
+  ({
+    type: "turn-item.updated",
+    id: EventId.make(`event:limit:${runId}`),
+    threadId,
+    occurredAt: at(START),
+    payload: {
+      id: TurnItemId.make(`item:limit:${runId}`),
+      threadId,
+      runId,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "failed",
+      title: "Usage limit reached",
+      startedAt: at(START),
+      completedAt: at(START),
+      updatedAt: at(START),
+      type: "error",
+      failure: {
+        class: "usage_limit",
+        message: "Plan limit reached.",
+        resetAt: "2026-12-14T10:00:00.000Z",
+        code: null,
+        retryable: null,
+      },
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+describe("recording a run failure", () => {
+  it.effect("keeps nothing of it when the usage-limit wait cannot be written", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const root = NodeId.make("node:limited");
+      const limited = { ...run(worker, "run:limited", 1, "failed"), rootNodeId: root };
+
+      yield* write(
+        runEvent("run.created", { ...limited, status: "running" }),
+        usageLimitItem(worker, limited.id, root),
+        runEvent("run.updated", limited),
+        userMessage(worker, "after-limit", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* Queue.take(changes);
+      yield* TestClock.adjust("91 seconds");
+      yield* write(userMessage(worker, "sentinel", "2026-12-13T10:01:31.000Z"));
+      yield* Queue.take(changes);
+
+      assert.strictEqual(
+        (yield* projections.getThreadShell(worker))?.lastErrorClass,
+        "usage_limit",
+      );
+      const keys = (yield* store.getFacts(worker)).map((row) => row.factKey);
+      assert.notInclude(keys, "failure");
+      assert.notInclude(keys, "waitingOn");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactKey({ times: Number.POSITIVE_INFINITY, key: "waitingOn" })),
           Layer.provideMerge(infra),
         ),
       ),

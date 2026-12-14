@@ -43,6 +43,7 @@ export const CoordinatorSource = Schema.Literals([
   "assumed",
   "flags-file",
   "usage-pricing",
+  "dead-letters",
 ]);
 export type CoordinatorSource = typeof CoordinatorSource.Type;
 

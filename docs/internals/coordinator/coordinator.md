@@ -20,9 +20,12 @@ else.
   and retries.
 - An event whose handling fails is retried in place, then delivered again from the cursor. After
   five failures in a row at one sequence it is written to a `dead-letter` record and skipped, so one
-  poison event cannot halt every later one. The source stays failed until that record is marked
-  read; a good event afterwards does not clear it. Spend recomputation is best-effort and never
-  counts toward this.
+  poison event cannot halt every later one. A store fault that lasts about two minutes therefore
+  loses that event, and the record says which. The `rucode-events` source stays live, so every
+  fact read from it stays readable. The snapshot lists unread records as their own `dead-letters`
+  source, failed until the person clears them with `markDeadLetterRead`. No fact names that source,
+  so a failure there blinds nothing. Spend recomputation is best-effort and never counts toward
+  this.
 - The cursor is saved every 100 events, every 2 seconds, and at shutdown. After a crash, the
   events since the last save are delivered again, so event handling must tolerate a repeat.
 
@@ -94,7 +97,8 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   reports it done with `completeDeletion`: an allowed check can precede a delete that fails.
 - Every acting tool must call that same check, so tools and the panel cannot disagree. A tool that
   acts without calling it is a bypass. Person-only operations
-  (grant, rule, settings, flag-status and call-decision edits, and choosing the coordinator thread)
+  (grant, rule, settings, flag-status and call-decision edits, marking a dead letter read, and
+  choosing the coordinator thread)
   are refused for thread callers inside the service, not in the transport. Beside that list sit two
   other guards: coordinator-only calls admit the person and the coordinator thread, and
   self-or-coordinator calls (a hold, a status report) also admit a thread acting on itself.

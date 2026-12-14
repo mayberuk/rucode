@@ -175,19 +175,6 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     ...(detail === undefined ? {} : { detail: oneLine(detail) }),
   });
 
-  // A skipped event stays loud: live and silent readings give way to failed until its dead-letter
-  // record is marked read, so one good event afterwards does not make the source look healthy.
-  const publish = (health: SourceHealth) =>
-    health.state === "failed"
-      ? host.setHealth(health)
-      : store.listRecords({ kind: "dead-letter", status: "unread", limit: 1 }).pipe(
-          Effect.map(([letter]) => letter?.body.summary ?? null),
-          Effect.orElseSucceed(() => null),
-          Effect.flatMap((summary) =>
-            host.setHealth(summary === null ? health : healthOf("failed", summary)),
-          ),
-        );
-
   // A failed cursor read is not a missing cursor: treating it as one would re-seed at the latest
   // sequence and skip every event written since the last save.
   const settle = Effect.gen(function* () {
@@ -206,7 +193,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     processedAtLastCheck = processed;
     settled = true;
     streamError = null;
-    yield* publish(healthOf("live"));
+    yield* host.setHealth(healthOf("live"));
   });
 
   const failSettling = Effect.fnUntraced(function* (error: { readonly message: string }) {
@@ -451,8 +438,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
   });
 
-  // A failing event stops the stream and is delivered again from `processed`; only the fifth
-  // failure in a row at one sequence skips it, so a transient fault never loses an event.
+  // A failing event stops the stream and is delivered again from `processed`. The fifth failure in a
+  // row at one sequence skips it, so a fault lasting about two minutes loses that event.
   let failing = { sequence: -1, count: 0 };
 
   const deadLetter = Effect.fnUntraced(function* (
@@ -483,7 +470,6 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       type: stored.event.type,
       cause,
     });
-    yield* host.setHealth(healthOf("failed", summary));
   });
 
   const process = (stored: OrchestrationV2StoredEvent) =>
@@ -536,11 +522,11 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     if (processed >= latest.value || processed > processedAtLastCheck) {
       lastProgressAt = now;
       processedAtLastCheck = processed;
-      return yield* publish(healthOf("live"));
+      return yield* host.setHealth(healthOf("live"));
     }
     processedAtLastCheck = processed;
     const stalled = now.getTime() - lastProgressAt.getTime() >= SOURCE_BUDGET_SECONDS * 1000;
-    yield* publish(
+    yield* host.setHealth(
       stalled
         ? healthOf(
             "silent",

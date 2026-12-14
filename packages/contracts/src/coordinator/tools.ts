@@ -139,6 +139,9 @@ export const CompleteDeletionParameters = Schema.Struct({
 });
 export const CompleteDeletionResult = NoResult;
 
+export const MarkDeadLetterReadParameters = Schema.Struct({ id: Schema.String });
+export const MarkDeadLetterReadResult = NoResult;
+
 export const WatchParameters = Schema.Struct({
   label: Text(80),
   condition: Text(200),
