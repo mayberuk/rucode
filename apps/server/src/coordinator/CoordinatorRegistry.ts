@@ -122,7 +122,7 @@ export class CoordinatorRegistry extends Context.Service<
 >()("t3/coordinator/CoordinatorRegistry") {}
 
 /** Rates for pricing thread spend; with none, spend reads unknown rather than zero. */
-export const CoordinatorRateTable = Context.Reference<Effect.Effect<RateTable>>(
+const CoordinatorRateTable = Context.Reference<Effect.Effect<RateTable>>(
   "t3/coordinator/CoordinatorRegistry/CoordinatorRateTable",
   { defaultValue: () => Effect.succeed(new Map()) },
 );
