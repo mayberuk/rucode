@@ -115,6 +115,8 @@ function workerLayer(read: Effect.Effect<LaunchFenceHold | null>, calls: string[
     runtimeRequests: [],
     turnItems: [],
     attempts: [],
+    providerThreads: [],
+    subagents: [],
   } as unknown as OrchestrationV2ThreadProjection;
   const executor = EffectWorker.layerExecutor.pipe(
     Layer.provide(
