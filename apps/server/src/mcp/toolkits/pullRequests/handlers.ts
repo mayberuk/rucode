@@ -8,6 +8,7 @@ import {
   type PullRequestReviewCommentDraft,
   type PullRequestCheck,
   type PullRequestReviewThread,
+  type GrantRequest,
   type OrchestrationProjectShell,
   type PullRequestState,
   type PullRequestWatchUntil,
@@ -35,6 +36,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { CoordinatorService } from "../../../coordinator/CoordinatorService.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -402,6 +404,7 @@ const make = Effect.gen(function* () {
   const forgeProviders = yield* Effect.serviceOption(
     SourceControlProviderRegistry.SourceControlProviderRegistry,
   );
+  const coordinator = yield* Effect.serviceOption(CoordinatorService);
   const environment = yield* HostProcess.Environment;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -614,6 +617,35 @@ const make = Effect.gen(function* () {
 
     return yield* new PullRequestForgeError({
       detail: `This PR would open on ${target}. This thread's own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
+    });
+  });
+
+  // A request of undefined means no repository identity to check against, which no grant covers.
+  const requireGrant = Effect.fn("PullRequestsToolkit.requireGrant")(function* (
+    threadId: ThreadId,
+    request: GrantRequest | undefined,
+  ) {
+    if (Option.isNone(coordinator)) return;
+    if (!(yield* coordinator.value.isCoordinatorThread(threadId))) return;
+    if (request === undefined) {
+      return yield* new PullRequestForgeError({
+        detail: "outside_grant: this project has no repository identity to check the grant against",
+      });
+    }
+    const verdict = yield* coordinator.value
+      .checkGrant({ kind: "thread", threadId }, { request, record: true })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new PullRequestForgeError({
+              detail: `outside_grant: the grant could not be checked (${error.message})`,
+              cause: error,
+            }),
+        ),
+      );
+    if (verdict.allowed) return;
+    return yield* new PullRequestForgeError({
+      detail: `outside_grant: ${verdict.reason}${verdict.needsCallCard ? "; raise a call card for Biruk instead" : ""}`,
     });
   });
 
@@ -1382,6 +1414,16 @@ const make = Effect.gen(function* () {
         }
         const cwd = yield* pullRequestCwd(thread, project);
         const validated = yield* requirePullRequestRepository(cwd, input);
+        yield* requireGrant(
+          thread.id,
+          validated === undefined
+            ? undefined
+            : {
+                action: "open-pull-request",
+                repository: validated.key,
+                draft: input.draft === true,
+              },
+        );
         const create = Effect.fnUntraced(function* (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1649,7 +1691,12 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
+        const { thread, target, ref } = yield* locate(input);
+        yield* requireGrant(thread.id, {
+          action: "merge",
+          repository: `${target.host}/${target.repository}`.toLowerCase(),
+          pullRequest: target.number,
+        });
         const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
         yield* pullRequests
           .runAction({
