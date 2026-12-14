@@ -42,8 +42,11 @@ const tagOf = (branch: JsonObject, key: string): Json => {
     : undefined;
 };
 
-/** One object for a tagged union of objects: each property once, the tag listing every value. */
-const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefined => {
+/**
+ * One object for a union of objects. A tagged union keeps its tag, listing every value, and
+ * requires it; an untagged union requires only what every branch requires.
+ */
+const mergeObjects = (branches: ReadonlyArray<Json>): JsonObject | undefined => {
   if (branches.length < 2) return undefined;
   const objects = branches.filter(
     (branch): branch is JsonObject & { properties: JsonObject } =>
@@ -56,10 +59,10 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
     const values = objects.map((object) => tagOf(object, key));
     return values.every((value) => value !== undefined) && new Set(values).size === values.length;
   });
-  if (tag === undefined) return undefined;
-  const properties: JsonObject = {
-    [tag]: { type: "string", enum: objects.map((object) => tagOf(object, tag)) },
-  };
+  const properties: JsonObject =
+    tag === undefined
+      ? {}
+      : { [tag]: { type: "string", enum: objects.map((object) => tagOf(object, tag)) } };
   for (const object of objects) {
     for (const [name, property] of Object.entries(object.properties)) {
       if (name === tag) continue;
@@ -78,7 +81,11 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
   const requiredByAll = first.filter(
     (name) => name !== tag && others.every((required) => required.includes(name)),
   );
-  return { type: "object", properties, required: [tag, ...requiredByAll] };
+  return {
+    type: "object",
+    properties,
+    required: tag === undefined ? requiredByAll : [tag, ...requiredByAll],
+  };
 };
 
 const isObjectMap = (branch: Json): branch is JsonObject =>
@@ -136,7 +143,7 @@ const compact = (
     const only =
       branches.length === 1
         ? branches[0]
-        : (mergeTaggedObjects(branches) ?? preferObjectMapOverItemArray(branches));
+        : (mergeObjects(branches) ?? preferObjectMapOverItemArray(branches));
     result = Predicate.isObject(only) ? { ...only, ...rest } : { ...rest, anyOf: branches };
   }
   return result;
@@ -144,7 +151,7 @@ const compact = (
 
 /**
  * The input schema T3 advertises for a tool, without JSON noise every thread pays for. Optional
- * properties lose their `null` branch unless annotated `advertiseNull`. Tagged unions become one
+ * properties lose their `null` branch unless annotated `advertiseNull`. Unions of objects become one
  * object, array-or-object maps the object map. Decoding still uses the full schema.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) => {
