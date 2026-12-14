@@ -17,12 +17,12 @@ import {
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 
-import { act, render, type Screen } from "../../../test/render";
+import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { RELEASE_UNCONFIRMED_AFTER_MS } from "./CoordinatorThreadRow";
 import { CoordinatorThreadsTab } from "./CoordinatorThreadsTab";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
@@ -166,8 +166,12 @@ const lost = (snap: CoordinatorSnapshot): CoordinatorFeed => ({
   receivedAt: NOW,
 });
 
-const renderTab = (feed: CoordinatorFeed) => {
+const renderTab = (
+  feed: CoordinatorFeed,
+  release: unknown = vi.fn(() => Promise.resolve(AsyncResult.success({}))),
+) => {
   state.feed = feed;
+  state.release = release;
   return render(<CoordinatorThreadsTab environmentId={ENV} />);
 };
 
@@ -192,11 +196,6 @@ const focusLikeKeyboard = async (element: HTMLElement | null | undefined) => {
   element?.focus();
 };
 const expand = (title: string) => page.getByRole("button", { name: title, exact: true }).click();
-
-beforeEach(() => {
-  state.release = vi.fn(() => Promise.resolve(AsyncResult.success({})));
-  return () => vi.restoreAllMocks();
-});
 
 describe("CoordinatorThreadsTab grouping", () => {
   const records = [
@@ -979,6 +978,7 @@ describe("CoordinatorThreadsTab actions", () => {
     const addThreadContexts = vi
       .spyOn(useComposerDraftStore.getState(), "addThreadContexts")
       .mockImplementation(() => {});
+    using _restore = { [Symbol.dispose]: () => addThreadContexts.mockRestore() };
     await using _screen = await renderTab(live(snapshot([thread("thread-a", "Duet front door")])));
 
     await page.getByRole("button", { name: "Duet front door", exact: true }).hover();
@@ -1088,14 +1088,14 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
   });
 
   it("keeps the row and shows the server detail when the release fails", async () => {
-    state.release = vi.fn(() =>
+    const release = vi.fn(() =>
       Promise.resolve(
         AsyncResult.failure(
           Cause.fail(new CoordinatorError({ reason: "store_failed", detail: "disk is full" })),
         ),
       ),
     );
-    await using screen = await renderTab(live(personLinked()));
+    await using screen = await renderTab(live(personLinked()), release);
     await expand("Duet front door");
 
     await page.getByRole("button", { name: "Stop coordinating" }).click();
@@ -1108,20 +1108,18 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
 
   const overdue = async (screen: Screen) => {
     const stop = page.getByRole("button", { name: "Stop coordinating" }).element() as HTMLElement;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      await act(() => stop.click());
-      await act(() => vi.advanceTimersByTime(RELEASE_UNCONFIRMED_AFTER_MS - 1));
-      expect(screen.container.querySelector("[data-release-status]")).toBeNull();
-      await act(() => vi.advanceTimersByTime(1));
-    } finally {
-      vi.useRealTimers();
-    }
+    using _timers = fakeTimers();
+    await act(() => stop.click());
+    await act(() => vi.advanceTimersByTime(RELEASE_UNCONFIRMED_AFTER_MS - 1));
+    expect(screen.container.querySelector("[data-release-status]")).toBeNull();
+    await act(() => vi.advanceTimersByTime(1));
   };
 
   it("shows Not confirmed with Retry once the reply is overdue, and Retry releases again", async () => {
-    state.release = vi.fn(() => new Promise(() => {}));
-    await using screen = await renderTab(live(personLinked()));
+    await using screen = await renderTab(
+      live(personLinked()),
+      vi.fn(() => new Promise(() => {})),
+    );
     await expand("Duet front door");
 
     await overdue(screen);
@@ -1137,8 +1135,10 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
   });
 
   it("keeps Not confirmed until the next snapshot settles it", async () => {
-    state.release = vi.fn(() => new Promise(() => {}));
-    await using screen = await renderTab(live(personLinked()));
+    await using screen = await renderTab(
+      live(personLinked()),
+      vi.fn(() => new Promise(() => {})),
+    );
     await expand("Duet front door");
     await overdue(screen);
     await expect.element(page.getByText("Not confirmed")).toBeVisible();
