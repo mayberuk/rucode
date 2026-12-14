@@ -28,14 +28,14 @@ import {
 } from "../../threadAccess.ts";
 import { coordinatorService, requireRole } from "./callerRole.ts";
 
-export const CoordinatorMessageKind = Schema.Literals([
+const CoordinatorMessageKind = Schema.Literals([
   "answer",
   "directive",
   "heads-up",
   "stop",
   "pause",
 ]);
-export type CoordinatorMessageKind = typeof CoordinatorMessageKind.Type;
+type CoordinatorMessageKind = typeof CoordinatorMessageKind.Type;
 
 export const CoordinatorMessageInput = Schema.Struct({
   threadId: ThreadId,
