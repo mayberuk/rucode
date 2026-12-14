@@ -41,6 +41,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as CoordinatorTurnContext from "../mcp/toolkits/coordinator/turnContext.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2298,6 +2299,7 @@ export const layer: Layer.Layer<
         const appContext = [
           ...(yield* McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId)),
           ...(yield* ThreadFacts.forProvider(serverSettings, input.appThread)),
+          ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId)),
         ];
         const turnInput = {
           appThread: input.appThread,

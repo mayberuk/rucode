@@ -61,6 +61,7 @@ import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import * as CoordinatorTurnContext from "../mcp/toolkits/coordinator/turnContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
@@ -1002,6 +1003,28 @@ it.effect.each([
         assert.deepEqual(appContext, expected);
       }
     }).pipe(Effect.provide(layerAppContextTest(threadFactsEnabled, withMcpNote))),
+);
+
+it.effect(
+  "passes the coordinator context entry after the thread facts when the hook provides it",
+  () => {
+    const coordinatorEntry = {
+      key: "rucode_coordinator",
+      text: "Your overseer is Coordinator.",
+    };
+    return Effect.gen(function* () {
+      const appContext = yield* startRootRunWithAppContext(appThreadWithFacts);
+      assert.deepEqual(appContext, [mcpAppContextEntry, threadFactsEntry, coordinatorEntry]);
+    }).pipe(
+      Effect.provideService(CoordinatorTurnContext.CoordinatorTurnContext, {
+        provider: (threadId) =>
+          threadId === appThreadWithFacts.id
+            ? Effect.succeed([coordinatorEntry])
+            : Effect.die(`unexpected thread ${threadId}`),
+      }),
+      Effect.provide(layerAppContextTest(true)),
+    );
+  },
 );
 
 it.effect(
