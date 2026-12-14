@@ -40,7 +40,12 @@ export function ThreadDetailsItemsMenuItems({
             checked={visibility[item.id]}
             onCheckedChange={(checked) =>
               updateClientSettings({
-                threadDetailsItems: setThreadDetailsItem(getClientSettings(), item, checked, context),
+                threadDetailsItems: setThreadDetailsItem(
+                  getClientSettings(),
+                  item,
+                  checked,
+                  context,
+                ),
               })
             }
           >
