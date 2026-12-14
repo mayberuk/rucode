@@ -32,9 +32,13 @@ type BootResult = {
   backgroundColor: string;
   bootVariables: Record<string, string>;
   metaContent: string | null;
+  storageReads: number;
+  storageWrites: number;
 };
 
 function runBootScript(options: {
+  pathname?: string;
+  search?: string;
   storage?: Record<string, string>;
   storageThrows?: boolean;
   prefersDark: boolean;
@@ -70,13 +74,16 @@ function runBootScript(options: {
     documentElement,
     querySelectorAll: (selector: string) => (selector === 'meta[name="theme-color"]' ? [meta] : []),
   };
+  const localStorage = {
+    getItem: vi.fn((key: string): string | null => {
+      if (options.storageThrows) throw new Error("storage blocked");
+      return options.storage?.[key] ?? null;
+    }),
+    setItem: vi.fn(),
+  };
   const fakeWindow = {
-    localStorage: {
-      getItem: (key: string): string | null => {
-        if (options.storageThrows) throw new Error("storage blocked");
-        return options.storage?.[key] ?? null;
-      },
-    },
+    location: { pathname: options.pathname ?? "/", search: options.search ?? "" },
+    localStorage,
     matchMedia: () => ({ matches: options.prefersDark }),
   };
 
@@ -94,6 +101,8 @@ function runBootScript(options: {
     backgroundColor: documentElement.style.backgroundColor,
     bootVariables,
     metaContent: meta.content,
+    storageReads: localStorage.getItem.mock.calls.length,
+    storageWrites: localStorage.setItem.mock.calls.length,
   };
 }
 
@@ -199,6 +208,40 @@ describe("index.html boot script", () => {
     expect(boot.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
   });
 
+  it.each([
+    { search: "?look=dusk", prefersDark: false, mode: "dark" },
+    { search: "?look=morning", prefersDark: true, mode: "light" },
+    { search: "?look=unknown", prefersDark: true, mode: "light" },
+    { search: "", prefersDark: true, mode: "dark" },
+    { search: "", prefersDark: false, mode: "light" },
+  ] as const)(
+    "paints /panel$search in Ember $mode (system dark: $prefersDark) without using storage",
+    ({ search, prefersDark, mode }) => {
+      const boot = runBootScript({
+        pathname: "/panel",
+        search,
+        storage: {
+          [THEME_STORAGE_KEY]: GROVE_THEME.id,
+          [THEME_APPEARANCE_MODE_STORAGE_KEY]: "light",
+        },
+        prefersDark,
+      });
+      const colors = getThemeColorsForMode(EMBER_THEME, mode)!;
+
+      expect(boot.themeId).toBe(EMBER_THEME.id);
+      expect(boot.isDark).toBe(mode === "dark");
+      expect(boot.bootVariables).toMatchObject({
+        "--boot-background": colors.canvas,
+        "--boot-foreground": colors.text,
+        "--boot-accent": colors.accent,
+      });
+      expect(boot.backgroundColor).toBe(colors.chrome);
+      expect(boot.metaContent).toBe(colors.chrome);
+      expect(boot.storageReads).toBe(0);
+      expect(boot.storageWrites).toBe(0);
+    },
+  );
+
   it("keeps every built-in boot splash in sync with the real palettes", () => {
     for (const theme of [T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
       expect(theme.appearance).toBe("light");
@@ -206,6 +249,8 @@ describe("index.html boot script", () => {
         const colors = getThemeColorsForMode(theme, mode);
         expect(colors).not.toBeNull();
         const boot = runBootScript({
+          pathname: "/settings",
+          search: "?look=dusk",
           storage: {
             [THEME_STORAGE_KEY]: theme.id,
             [THEME_APPEARANCE_MODE_STORAGE_KEY]: mode,
