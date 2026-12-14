@@ -43,12 +43,6 @@ export function cardMode(item: PendingInboxItem): PanelCardMode {
   if (!item.answerable) return "answer-in-rucode";
   const { prompt } = item;
   if (prompt.type === "approval") return "approval";
-  if (
-    prompt.questions.length === 0 ||
-    prompt.questions.some((question) => question.options.length === 0)
-  ) {
-    return "answer-in-rucode";
-  }
   const [only] = prompt.questions;
   return prompt.questions.length === 1 && only && !only.multiSelect ? "one-tap" : "select-and-send";
 }
