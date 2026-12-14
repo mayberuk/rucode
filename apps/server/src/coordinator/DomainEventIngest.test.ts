@@ -22,6 +22,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -31,6 +32,7 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { TEST_RATES, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   CoordinatorRegistry,
@@ -252,6 +254,47 @@ const personMessage = (threadId: ThreadId, at: string): RegistryChange => ({
   threadId,
   at,
 });
+
+const unavailable = (operation: string) =>
+  new PersistenceSqlError({ operation, detail: "disk full" });
+
+const failingCursorRead = (budget: { cursorReads: number }) =>
+  Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+      ...real,
+      getCursor: ((name) =>
+        budget.cursorReads-- > 0
+          ? Effect.fail(unavailable("getCursor"))
+          : real.getCursor(name)) as typeof real.getCursor,
+    })),
+  );
+
+const failingFactWrites = (fault: { failing: boolean }) =>
+  Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+      ...real,
+      putFact: ((fact) =>
+        fault.failing
+          ? Effect.fail(unavailable("putFact"))
+          : real.putFact(fact)) as typeof real.putFact,
+    })),
+  );
+
+const failingLatestSequence = (budget: { latestSequenceReads: number }) =>
+  Layer.effect(
+    EventSink.EventSinkV2,
+    Effect.map(EventSink.EventSinkV2, (real) => ({
+      ...real,
+      latestSequence: ((input) =>
+        budget.latestSequenceReads-- > 0
+          ? Effect.fail(new EventSink.EventSinkStreamError({}))
+          : real.latestSequence(input)) as typeof real.latestSequence,
+    })),
+  );
+
+const factFault = { failing: false };
 
 /** The coordinator and an overseen worker exist; the ingest is not started yet. */
 const prepare = Effect.gen(function* () {
@@ -536,6 +579,129 @@ describe("cursor", () => {
         releasedAt: null,
       });
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed cursor read keeps the saved cursor and retries instead of re-seeding", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(START));
+      yield* write(threadCreated(coordinator), threadCreated(worker));
+      const failures = { cursorReads: 0 };
+      const startIngest = (firstStart: boolean) =>
+        Effect.gen(function* () {
+          const context = yield* Layer.build(
+            registryLayer.pipe(Layer.provideMerge(failingCursorRead(failures))),
+          );
+          const registry = Context.get(context, CoordinatorRegistry);
+          if (firstStart) {
+            yield* registry.setCoordinatorThread(coordinator);
+            yield* registry.oversee({
+              threadId: worker,
+              reason: "marked-by-person",
+              createdBy: "person",
+            });
+          }
+          const changes = yield* watchChanges(registry);
+          yield* registry.start();
+          return { registry, changes };
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { changes } = yield* startIngest(true);
+          yield* write(userMessage(worker, "m1", "2026-12-13T10:00:01.000Z"));
+          yield* Queue.take(changes);
+          yield* TestClock.adjust("2 seconds");
+        }),
+      );
+      yield* write(userMessage(worker, "m2", "2026-12-13T10:00:02.000Z"));
+
+      failures.cursorReads = 1;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { registry, changes } = yield* startIngest(false);
+          assert.strictEqual((yield* registry.sourceHealth).state, "failed");
+          yield* TestClock.adjust("30 seconds");
+          yield* write(userMessage(worker, "m3", "2026-12-13T10:00:33.000Z"));
+          assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+            personMessage(worker, "2026-12-13T10:00:02.000Z"),
+            personMessage(worker, "2026-12-13T10:00:33.000Z"),
+          ]);
+          assert.strictEqual((yield* registry.sourceHealth).state, "live");
+        }),
+      );
+    }).pipe(Effect.provide(infra)),
+  );
+
+  it.effect("a failed read of the latest sequence is retried, not taken as an empty log", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(START));
+      yield* write(
+        threadCreated(coordinator),
+        threadCreated(worker),
+        userMessage(worker, "history", "2026-12-13T09:59:00.000Z"),
+      );
+      const failures = { latestSequenceReads: 1 };
+      const context = yield* Layer.build(
+        registryLayer.pipe(Layer.provideMerge(failingLatestSequence(failures))),
+      );
+      const registry = Context.get(context, CoordinatorRegistry);
+      yield* registry.setCoordinatorThread(coordinator);
+      yield* registry.oversee({
+        threadId: worker,
+        reason: "marked-by-person",
+        createdBy: "person",
+      });
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      assert.strictEqual((yield* registry.sourceHealth).state, "failed");
+
+      yield* TestClock.adjust("30 seconds");
+      yield* write(userMessage(worker, "live", "2026-12-13T10:00:31.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:31.000Z"),
+      );
+    }).pipe(Effect.provide(infra)),
+  );
+});
+
+describe("an event the handlers cannot process", () => {
+  it.effect("stays unprocessed, with the cursor before it, until the fault clears", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      const before = yield* sink.latestSequence();
+      factFault.failing = true;
+
+      yield* write(
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* TestClock.adjust("5 seconds");
+
+      const health = yield* registry.sourceHealth;
+      assert.strictEqual(health.state, "failed");
+      assert.include(health.detail ?? "", `event ${before + 1}`);
+      assert.strictEqual(yield* Queue.size(changes), 0);
+      assert.deepStrictEqual(yield* store.getCursor("domain-events"), Option.some(before));
+
+      factFault.failing = false;
+      yield* TestClock.adjust("30 seconds");
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+        { kind: "thread-needs-input", threadId: worker },
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      ]);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactWrites(factFault)),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
   );
 });
 

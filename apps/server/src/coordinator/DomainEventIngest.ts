@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -90,6 +91,8 @@ const CURSOR_SAVE_INTERVAL = Duration.seconds(2);
 const CURSOR_SAVE_EVENTS = 100;
 const HEALTH_CHECK_INTERVAL = Duration.seconds(30);
 const STREAM_RETRY_DELAY = Duration.seconds(30);
+const HANDLER_RETRIES = 2;
+const HANDLER_BACKOFF = Duration.millis(500);
 const SOURCE_BUDGET_SECONDS = 120;
 const DETAIL_MAX = 200;
 
@@ -160,26 +163,50 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
   });
 
-  const saved = yield* store.getCursor("domain-events").pipe(
-    Effect.tapError((error) =>
-      Effect.logWarning("reading the coordinator event cursor failed", { error }),
-    ),
-    Effect.orElseSucceed(() => Option.none<number>()),
-  );
-  let processed: number;
-  if (Option.isSome(saved)) {
-    processed = saved.value;
-  } else {
-    // The first start shows what is happening now; replaying history would wake on old news.
-    processed = yield* sink.latestSequence().pipe(Effect.orElseSucceed(() => 0));
-    yield* seed.pipe(logFailure("seeding coordinator links failed", {}));
-    yield* store
-      .putCursor("domain-events", processed, yield* nowIso)
-      .pipe(logFailure("saving the coordinator event cursor failed", {}));
-  }
-
-  let savedSequence = processed;
+  let processed = 0;
+  let savedSequence = 0;
   let unsavedEvents = 0;
+  let settled = false;
+  let streamError: string | null = null;
+  let lastProgressAt = yield* DateTime.nowAsDate;
+  let processedAtLastCheck = 0;
+
+  const healthOf = (state: SourceHealth["state"], detail?: string): SourceHealth => ({
+    source: "rucode-events",
+    state,
+    lastHeardAt: lastProgressAt.toISOString(),
+    budgetSeconds: SOURCE_BUDGET_SECONDS,
+    ...(detail === undefined ? {} : { detail: oneLine(detail) }),
+  });
+
+  // A failed cursor read is not a missing cursor: treating it as one would re-seed at the latest
+  // sequence and skip every event written since the last save.
+  const settle = Effect.gen(function* () {
+    const saved = yield* store.getCursor("domain-events");
+    if (Option.isSome(saved)) {
+      processed = saved.value;
+    } else {
+      // The first start shows what is happening now; replaying history would wake on old news.
+      processed = yield* sink.latestSequence();
+      yield* seed.pipe(logFailure("seeding coordinator links failed", {}));
+      yield* store
+        .putCursor("domain-events", processed, yield* nowIso)
+        .pipe(logFailure("saving the coordinator event cursor failed", {}));
+    }
+    savedSequence = processed;
+    processedAtLastCheck = processed;
+    settled = true;
+    streamError = null;
+    yield* host.setHealth(healthOf("live"));
+  });
+
+  const failSettling = Effect.fnUntraced(function* (error: { readonly message: string }) {
+    streamError = error.message;
+    yield* host.setHealth(healthOf("failed", error.message));
+    yield* Effect.logWarning("settling the coordinator event cursor failed", { error });
+  });
+  yield* settle.pipe(Effect.catch(failSettling));
+
   const lastHeard = new Map<ThreadId, IsoDateTime>();
   const saveCursor = Effect.gen(function* () {
     const through = processed;
@@ -196,6 +223,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const pendingFailures = new Map<RunId, ThreadId>();
   const cutRuns = new Set<RunId>();
   const askedRequests = new Set<RuntimeRequestId>();
+  // These sets are filled only after an event's effects succeed, so a retried event is not
+  // mistaken for one already handled.
   const seenMessages = new Set<MessageId>();
   const idleGeneration = new Map<ThreadId, number>();
 
@@ -261,8 +290,9 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
     // A run cancelled before it started was never cut short.
     if (CUT_STATUSES.has(run.status) && run.startedAt !== null && !cutRuns.has(run.id)) {
+      const exhausted = yield* chainExhausted(run);
       cutRuns.add(run.id);
-      if (yield* chainExhausted(run)) {
+      if (exhausted) {
         yield* reportFailure(run.threadId, run.id);
         return;
       }
@@ -340,8 +370,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         if (request.kind !== "user_input" || !host.isOverseen(event.threadId)) return;
         if (request.status !== "pending") return yield* host.clearWaitingOnPerson(event.threadId);
         if (askedRequests.has(request.id)) return;
-        askedRequests.add(request.id);
         yield* host.setWaitingOnPerson(event.threadId, DateTime.formatIso(request.createdAt));
+        askedRequests.add(request.id);
         return yield* host.emit({ kind: "thread-needs-input", threadId: event.threadId });
       }
       case "message.updated": {
@@ -354,9 +384,9 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         ) {
           return;
         }
-        seenMessages.add(message.id);
         const reason = dispatchCommandReason(message.text);
         if (reason !== null) yield* host.autoOversee(event.threadId, reason);
+        seenMessages.add(message.id);
         if (
           host.isOverseen(event.threadId) &&
           (message.creationSource === "web" || message.creationSource === "mobile")
@@ -406,12 +436,27 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
   });
 
+  // A handler that keeps failing stops the stream rather than being skipped: the follow loop
+  // restarts from `processed`, so the event is delivered again and the cursor never passes it.
   const process = (stored: OrchestrationV2StoredEvent) =>
     handle(stored.event).pipe(
-      logFailure("coordinator event handling failed", {
-        sequence: stored.sequence,
-        type: stored.event.type,
+      Effect.retry({
+        times: HANDLER_RETRIES,
+        schedule: Schedule.exponential(HANDLER_BACKOFF),
       }),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("coordinator event handling failed", {
+          sequence: stored.sequence,
+          type: stored.event.type,
+          cause,
+        }).pipe(
+          Effect.andThen(
+            Effect.fail({
+              message: `handling event ${stored.sequence} (${stored.event.type}) failed`,
+            }),
+          ),
+        ),
+      ),
       Effect.andThen(
         Effect.suspend(() => {
           processed = Math.max(processed, stored.sequence);
@@ -420,18 +465,6 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         }),
       ),
     );
-
-  let streamError: string | null = null;
-  let lastProgressAt = yield* DateTime.nowAsDate;
-  let processedAtLastCheck = processed;
-
-  const healthOf = (state: SourceHealth["state"], detail?: string): SourceHealth => ({
-    source: "rucode-events",
-    state,
-    lastHeardAt: lastProgressAt.toISOString(),
-    budgetSeconds: SOURCE_BUDGET_SECONDS,
-    ...(detail === undefined ? {} : { detail: oneLine(detail) }),
-  });
 
   const checkHealth = Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -457,10 +490,14 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     );
   });
 
-  yield* host.setHealth(healthOf("live"));
-
   const follow: Effect.Effect<void> = Effect.suspend(() =>
-    Stream.runForEach(sink.stream({ afterSequence: processed, bounded: false }), process),
+    (settled ? Effect.void : settle).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          Stream.runForEach(sink.stream({ afterSequence: processed, bounded: false }), process),
+        ),
+      ),
+    ),
   ).pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
