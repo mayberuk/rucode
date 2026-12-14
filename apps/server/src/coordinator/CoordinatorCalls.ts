@@ -286,6 +286,7 @@ const make = Effect.gen(function* () {
           ...call,
           status: call.previousStatus,
           chosen: call.previousStatus === "waits-for-you" ? null : call.chosen,
+          actedAt: call.previousStatus === "waits-for-you" ? null : call.actedAt,
           previousStatus: null,
           reviewedAt: null,
         });

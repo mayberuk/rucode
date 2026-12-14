@@ -850,7 +850,7 @@ describe("the dispatch delegate registration", () => {
         const { text } = yield* service.handoverContext(person);
         const line = text.split("\n").filter((entry) => entry.startsWith("Dispatch delegate"));
         assert.deepStrictEqual(line, [
-          "Dispatch delegate registration: this thread is not registered, so dispatch decisions that need a person will wait for Biruk until he registers it.",
+          "Dispatch delegate registration: this thread is not registered, so dispatch decisions that need a person will wait for the person until they register it.",
         ]);
       }).pipe(Effect.provide(testLayer)),
   );

@@ -422,6 +422,21 @@ describe("deciding a call", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("clears actedAt when undoing an approval that was already carried out", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const waiting = yield* raised(calls, { grantRequest: null });
+      yield* calls.decide(person, waiting.id, approveMerge);
+      const applied = yield* calls.complete(waiting.id, { done: "applied", note: "merged" });
+      assert.strictEqual(applied.actedAt, START);
+
+      const restored = yield* calls.decide(person, waiting.id, { action: "undo" });
+
+      assert.strictEqual(restored.status, "waits-for-you");
+      assert.strictEqual(restored.actedAt, null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("refuses to undo a decision made on an earlier day", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;

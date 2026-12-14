@@ -593,14 +593,17 @@ const makeReads = Effect.gen(function* () {
 
   const start = Effect.fn("CoordinatorReads.start")(function* () {
     yield* sampleIfWatched.pipe(
+      Effect.ignoreCause({ log: true }),
       Effect.repeat(Schedule.spaced(MACHINE_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* refreshSlow.pipe(
+      Effect.ignoreCause({ log: true }),
       Effect.repeat(Schedule.spaced(SLOW_READS_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
     yield* refreshDelegate.pipe(
+      Effect.ignoreCause({ log: true }),
       Effect.repeat(Schedule.spaced(DELEGATE_EVERY)),
       Effect.forkScoped({ startImmediately: true }),
     );
@@ -819,6 +822,7 @@ const make = Effect.gen(function* () {
     Stream.unwrap(
       Ref.update(reads.subscribers, (count) => count + 1).pipe(
         Effect.andThen(refresh()),
+        Effect.onError(() => Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
         Effect.as(
           SubscriptionRef.changes(current).pipe(
             Stream.ensuring(Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
@@ -876,7 +880,7 @@ const make = Effect.gen(function* () {
       case "registered":
         return "Dispatch delegate registration: this thread is registered, so dispatch decisions that need a person can come to you.";
       case "not-registered":
-        return "Dispatch delegate registration: this thread is not registered, so dispatch decisions that need a person will wait for Biruk until he registers it.";
+        return "Dispatch delegate registration: this thread is not registered, so dispatch decisions that need a person will wait for the person until they register it.";
       case "no-coordinator":
         return "Dispatch delegate registration: no coordinator thread is set.";
     }
