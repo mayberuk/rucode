@@ -23,6 +23,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -983,8 +984,43 @@ describe("clock-driven rules", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a flag already open at the first read never fires", () =>
+  const flagKey = `${flag.at}\u0000${flag.summary}`;
+
+  it.effect("a flag already open at the first start never fires, and is remembered as seen", () =>
     Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const { rig } = yield* begin;
+      yield* Ref.set(rig.flags, [flag]);
+      yield* ticks(3);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:31")]);
+      assert.deepStrictEqual(yield* store.getSetting("flagsSeeded"), Option.some([flagKey]));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("after a restart, a flag that opened while the server was down fires once", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting("flagsSeeded", [], "2026-12-13T10:00:00.000Z");
+      const { rig } = yield* begin;
+      yield* Ref.set(rig.flags, [flag]);
+      yield* ticks(3);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- host: web: sidebar flickers [friction-flag-opened; flags-file at 10:30Z]",
+        SENTINEL_LINE("10:31"),
+      ]);
+
+      yield* ticks(3);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:33")]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("after a restart, a flag that was open at the first start stays silent", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting("flagsSeeded", [flagKey], "2026-12-13T10:00:00.000Z");
       const { rig } = yield* begin;
       yield* Ref.set(rig.flags, [flag]);
       yield* ticks(3);

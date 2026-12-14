@@ -117,6 +117,8 @@ const settingSchemas = {
   dailyBudgetUsd: Schema.Number,
   routingTarget: Schema.NullOr(RoutingTarget),
   flagsFilePath: Schema.NullOr(Schema.String),
+  /** The flags that were open at the first start; their presence also says that start has happened. */
+  flagsSeeded: Schema.Array(Schema.String),
 } as const;
 
 type CoordinatorSettingKey = keyof typeof settingSchemas;

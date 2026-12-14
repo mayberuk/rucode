@@ -528,7 +528,8 @@ const make = Effect.gen(function* () {
     for (const id of underShareSince.keys()) if (!present.has(id)) underShareSince.delete(id);
   });
 
-  // Flags already open when the first read lands are old news; only later ones wake the person.
+  // Flags open at the very first start are old news and never fire. The set is stored: a later
+  // start must not silence flags opened while the server was down, nor re-announce these.
   let alreadyOpen: ReadonlySet<string> | null = null;
   const flagKey = (flag: FrictionFlag) => `${flag.at}\u0000${flag.summary}`;
 
@@ -536,8 +537,15 @@ const make = Effect.gen(function* () {
     const flags = yield* inputs.flags;
     if (flags === null) return;
     if (alreadyOpen === null) {
-      alreadyOpen = new Set(flags.filter((flag) => flag.status === "open").map(flagKey));
-      return;
+      const seeded = yield* store.getSetting("flagsSeeded").pipe(Effect.mapError(storeFailed));
+      if (Option.isSome(seeded)) {
+        alreadyOpen = new Set(seeded.value);
+      } else {
+        const open = flags.filter((flag) => flag.status === "open").map(flagKey);
+        yield* store.putSetting("flagsSeeded", open, now).pipe(Effect.mapError(storeFailed));
+        alreadyOpen = new Set(open);
+        return;
+      }
     }
     for (const flag of flags) {
       if (flag.status !== "open" || alreadyOpen.has(flagKey(flag))) continue;
