@@ -133,6 +133,12 @@ export const RecordCreationParameters = Schema.Struct({
 });
 export const RecordCreationResult = Schema.Struct({ id: CreationId });
 
+export const CompleteDeletionParameters = Schema.Struct({
+  kind: Schema.Literals(["branch", "worktree", "folder"]),
+  path: Schema.String,
+});
+export const CompleteDeletionResult = NoResult;
+
 export const WatchParameters = Schema.Struct({
   label: Text(80),
   condition: Text(200),

@@ -16,6 +16,8 @@ import {
   CoordinatorSetSettingsInput,
   CoordinatorSnapshot,
   CoordinatorStage,
+  CompleteDeletionParameters,
+  CompleteDeletionResult,
   CoordinatorThreadRecord,
   Creation,
   Fact,
@@ -506,6 +508,16 @@ describe("coordinator contracts", () => {
       assert.isTrue(
         refuses(RaiseCallParameters, { ...draft, grantRequest: { action: "format-disk" } }),
       );
+    });
+
+    it("takes the same kinds to complete a deletion as to record a creation", () => {
+      assert.deepStrictEqual(
+        roundTrip(CompleteDeletionParameters, { kind: "worktree", path: "/work/a" }),
+        { kind: "worktree", path: "/work/a" },
+      );
+      assert.isTrue(refuses(CompleteDeletionParameters, { kind: "repository", path: "/work/a" }));
+      assert.isTrue(refuses(CompleteDeletionParameters, { kind: "branch" }));
+      assert.deepStrictEqual(roundTrip(CompleteDeletionResult, {}), {});
     });
 
     it("refuses a routing share above 1 and a hold reason over 200 characters", () => {
