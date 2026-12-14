@@ -12336,8 +12336,8 @@ export interface PendingRuntimeRequestCard {
 
 /**
  * Every pending question or approval on a live thread with its prompt card, oldest first, and the
- * pending requests left out because no card names them. A function, not a store method, so the
- * store's many hand-written test doubles need not grow.
+ * pending requests left out because their request or card could not be read. Kept outside the store
+ * interface so its test doubles need no extra method.
  */
 export const listPendingRuntimeRequestCards = Effect.fn(
   "ProjectionStore.listPendingRuntimeRequestCards",
@@ -12365,7 +12365,9 @@ export const listPendingRuntimeRequestCards = Effect.fn(
       LEFT JOIN orchestration_v2_projection_turn_items AS item
         ON item.node_id = request.node_id
         AND item.type IN ('approval_request', 'user_input_request')
-        AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
+        AND CASE WHEN json_valid(item.payload_json)
+          THEN json_extract(item.payload_json, '$.requestId')
+        END = request.runtime_request_id
         AND item.thread_id = request.thread_id
       WHERE request.status = 'pending'
         AND ${sql.in("request.kind", ["user_input", ...ProviderRequestKind.literals])}
@@ -12383,23 +12385,23 @@ export const listPendingRuntimeRequestCards = Effect.fn(
   for (const row of rows) {
     if (seen.has(row.runtime_request_id)) continue;
     seen.add(row.runtime_request_id);
-    const threadId = ThreadId.make(row.thread_id);
-    const item =
+    const decoded =
       row.item_json === null
         ? undefined
-        : yield* decodeTurnItemPayload(row.item_json).pipe(
-            Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-          );
-    if (item?.type !== "user_input_request" && item?.type !== "approval_request") {
-      withoutCard.push({ threadId, requestId: RuntimeRequestId.make(row.runtime_request_id) });
+        : yield* Effect.all({
+            item: decodeTurnItemPayload(row.item_json),
+            request: decodeRuntimeRequestPayload(row.request_json),
+          }).pipe(Effect.orElseSucceed(() => undefined));
+    if (decoded?.item.type !== "user_input_request" && decoded?.item.type !== "approval_request") {
+      withoutCard.push({
+        threadId: ThreadId.make(row.thread_id),
+        requestId: RuntimeRequestId.make(row.runtime_request_id),
+      });
       continue;
     }
-    const request = yield* decodeRuntimeRequestPayload(row.request_json).pipe(
-      Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-    );
     cards.push({
-      request,
-      item,
+      request: decoded.request,
+      item: decoded.item,
       threadTitle: row.thread_title,
       projectName: row.project_name ?? "",
     });

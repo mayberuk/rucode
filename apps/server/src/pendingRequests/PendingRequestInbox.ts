@@ -62,7 +62,8 @@ function refusal(
   if (prompt.type === "approval") {
     return prompt.requestKind === "mcp-elicitation" ? "typed_answer_needed" : undefined;
   }
-  return prompt.questions.some((question) => question.options.length === 0)
+  return prompt.questions.length === 0 ||
+    prompt.questions.some((question) => question.options.length === 0)
     ? "typed_answer_needed"
     : undefined;
 }
