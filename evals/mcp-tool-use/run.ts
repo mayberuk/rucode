@@ -52,7 +52,14 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  COORDINATOR_APP_CONTEXT_KEY,
+  COORDINATOR_ROLE_INSTRUCTIONS,
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+  RUCODE_FLAG_INSTRUCTION,
+  byteLength,
+  coordinatorContextText,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -65,6 +72,7 @@ import {
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
+import { CoordinatorToolkit } from "../../apps/server/src/mcp/toolkits/coordinator/tools.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -350,6 +358,8 @@ const McpToolUseWorld = Schema.StructWithRest(
   Rest,
 );
 
+const CoordinatorRole = Schema.Literals(["coordinator", "overseen"]);
+
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
@@ -367,6 +377,13 @@ export const McpToolUseCase = Schema.Struct({
     linkedEnvironments: Schema.optional(Schema.Boolean),
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
+    /**
+     * The thread is the coordinator or one it oversees: T3 lists the coordinator tools for that
+     * role and puts the role's `rucode_coordinator` context entry in the first user turn.
+     */
+    coordinatorRole: Schema.optional(CoordinatorRole),
+    /** For `overseen`: the text coord-core gives the thread at turn start, before T3's flag line. */
+    coordinatorContext: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -513,6 +530,7 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 // description, and schema through unchanged.
 const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
+  CoordinatorToolkit,
   ThreadToolkit,
   AttachmentToolkit,
   ProjectToolkit,
@@ -589,6 +607,10 @@ const hiddenWhileLinksOff = enabledWhen(McpInvocationContext.hiddenWhileLinksOff
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
+// The coordinator tools show only to the coordinator thread or a thread it oversees.
+const coordinatorOnly = enabledWhen(McpInvocationContext.coordinatorOnly);
+const overseenOnly = enabledWhen(McpInvocationContext.overseenOnly);
+const coordinatorOrOverseen = enabledWhen(McpInvocationContext.coordinatorOrOverseen);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -603,7 +625,9 @@ const forgeToolNames = new Set(
 /** T3's text for an arm: `raw` drops the PR linking block that names T3's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
+/** With no role every coordinator tool is hidden, so existing cases see the tools they always did. */
 const visibleT3Tools = (options: {
+  readonly role?: typeof CoordinatorRole.Type | undefined;
   readonly subagent?: boolean;
   readonly links?: boolean;
   readonly forge?: boolean;
@@ -616,6 +640,9 @@ const visibleT3Tools = (options: {
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
       ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+      !(coordinatorOnly.has(tool.name) && options.role !== "coordinator") &&
+      !(overseenOnly.has(tool.name) && options.role !== "overseen") &&
+      !(coordinatorOrOverseen.has(tool.name) && options.role === undefined) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
   );
 
@@ -747,6 +774,7 @@ export const buildBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
+    readonly role?: typeof CoordinatorRole.Type | undefined;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -848,6 +876,7 @@ const buildCodexBase = (
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly arm?: Arm;
+    readonly role?: typeof CoordinatorRole.Type | undefined;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -1222,6 +1251,24 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
   return { type: "tool_result", tool_use_id: id, content };
 };
 
+/**
+ * The `rucode_coordinator` entry T3 adds to the first user turn of a coordinator or overseen thread,
+ * in the wrapper ClaudeAdapterV2 gives every app context entry. An overseen thread's entry ends
+ * with T3's friction line, which is kept whole when the case's text is cut.
+ */
+const coordinatorContextEntry = ({ id, setup }: McpToolUseCase) => {
+  const { coordinatorRole, coordinatorContext } = setup;
+  if (coordinatorRole === undefined) return undefined;
+  if (coordinatorRole === "overseen" && coordinatorContext === undefined) {
+    throw new Error(`${id}: an overseen case needs coordinatorContext.`);
+  }
+  const body =
+    coordinatorRole === "coordinator"
+      ? coordinatorContextText(COORDINATOR_ROLE_INSTRUCTIONS)
+      : `${coordinatorContextText(coordinatorContext ?? "", byteLength(RUCODE_FLAG_INSTRUCTION) + 1)}\n${RUCODE_FLAG_INSTRUCTION}`;
+  return `<external_${COORDINATOR_APP_CONTEXT_KEY}>${body}</external_${COORDINATOR_APP_CONTEXT_KEY}>`;
+};
+
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
 export const buildMessages = (sample: Sample) => {
   const { testCase, base, tools } = sample;
@@ -1254,6 +1301,8 @@ export const buildMessages = (sample: Sample) => {
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
+  const coordinatorEntry = coordinatorContextEntry(testCase);
+  if (coordinatorEntry !== undefined) push("user", text(coordinatorEntry));
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
   for (const turn of priorTurns) {
@@ -3380,6 +3429,7 @@ const main = Effect.gen(function* () {
     links: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
+    coordinatorRole?: typeof CoordinatorRole.Type,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3395,6 +3445,7 @@ const main = Effect.gen(function* () {
               browserAccess,
               agentFeedback,
               arm: flags.arm,
+              role: coordinatorRole,
             }),
           ),
         )
@@ -3411,6 +3462,7 @@ const main = Effect.gen(function* () {
               browserAccess,
               agentFeedback,
               arm: flags.arm,
+              role: coordinatorRole,
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
@@ -3421,20 +3473,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.coordinatorRole ?? ""}`;
   const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>([["top:true:true:false:true:off", base]]);
+  const bases = new Map<string, Base>([["top:true:true:false:true:off:", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge, feedback] = key.split(":") as [
-      McpToolUseCase["setup"]["role"],
-      string,
-      string,
-      string,
-      string,
-      string,
-    ];
+    const [role = "top", device, browser, links, forge, feedback, coordinatorRole] = key.split(
+      ":",
+    ) as [McpToolUseCase["setup"]["role"], string, string, string, string, string, string];
     bases.set(
       key,
       yield* buildFor(
@@ -3444,6 +3491,7 @@ const main = Effect.gen(function* () {
         links === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
+        coordinatorRole === "" ? undefined : (coordinatorRole as typeof CoordinatorRole.Type),
       ),
     );
   }
