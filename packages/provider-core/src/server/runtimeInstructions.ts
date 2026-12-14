@@ -106,6 +106,7 @@ export function buildWorkspaceInstructions(
   );
 }
 
+/** @public */
 export const COORDINATOR_APP_CONTEXT_KEY = "rucode_coordinator";
 
 // Codex truncates context entries over 4,000 bytes; this leaves headroom under that.
