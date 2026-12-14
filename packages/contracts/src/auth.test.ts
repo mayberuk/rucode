@@ -16,22 +16,23 @@ import {
 } from "./auth.ts";
 import { EnvironmentAuthInvalidError } from "./environmentHttp.ts";
 
+const decodeAuthEnvironmentScopes = Schema.decodeSync(AuthEnvironmentScopes);
+const decodeAuthGrantScopes = Schema.decodeSync(AuthGrantScopes);
+const decodeUnknownAuthEnvironmentScope = Schema.decodeUnknownSync(AuthEnvironmentScope);
+const decodeUnknownAuthGrantScope = Schema.decodeUnknownSync(AuthGrantScope);
+
 describe("authorization grants", () => {
   it("accepts the explicit answer-only scope in credentials and CLI grant choices", () => {
-    expect(Schema.decodeSync(AuthEnvironmentScopes)(["requests:answer"])).toEqual([
-      "requests:answer",
-    ]);
-    expect(Schema.decodeSync(AuthGrantScopes)(["requests:answer"])).toEqual([
-      "requests:answer",
-    ]);
+    expect(decodeAuthEnvironmentScopes(["requests:answer"])).toEqual(["requests:answer"]);
+    expect(decodeAuthGrantScopes(["requests:answer"])).toEqual(["requests:answer"]);
     expect(AuthGrantScope.literals).toContain("requests:answer");
   });
 
   it.each(["requests:*", "", null, undefined])(
     "rejects invalid environment and grant scopes %j",
     (scope) => {
-      expect(() => Schema.decodeUnknownSync(AuthEnvironmentScope)(scope)).toThrow();
-      expect(() => Schema.decodeUnknownSync(AuthGrantScope)(scope)).toThrow();
+      expect(() => decodeUnknownAuthEnvironmentScope(scope)).toThrow();
+      expect(() => decodeUnknownAuthGrantScope(scope)).toThrow();
     },
   );
 
@@ -64,19 +65,17 @@ describe("authorization grants", () => {
   it.each(["orchestration:read", "orchestration:operate"] as const)(
     "does not infer the answer-only scope from legacy %s",
     (scope) => {
-      expect(
-        sessionGrantsScope({ authenticated: true, scopes: [scope] }, "requests:answer"),
-      ).toBe(false);
+      expect(sessionGrantsScope({ authenticated: true, scopes: [scope] }, "requests:answer")).toBe(
+        false,
+      );
     },
   );
 
   it("decodes legacy review credentials without offering them in new grants", () => {
-    const decodeAuthEnvironmentScopes = Schema.decodeSync(AuthEnvironmentScopes);
-
     expect(decodeAuthEnvironmentScopes(["review:write"])).toEqual(["review:write"]);
-    const decodeAuthGrantScopes = Schema.decodeUnknownSync(AuthGrantScopes);
+    const decodeUnknownAuthGrantScopes = Schema.decodeUnknownSync(AuthGrantScopes);
 
-    expect(() => decodeAuthGrantScopes(["review:write"])).toThrow();
+    expect(() => decodeUnknownAuthGrantScopes(["review:write"])).toThrow();
     expect(AuthStandardClientScopes).not.toContain("review:write");
   });
 

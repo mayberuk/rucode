@@ -15,6 +15,11 @@ import {
 const answerCodec = Schema.toCodecJson(PendingInboxAnswer);
 const decodeAnswer = Schema.decodeUnknownSync(answerCodec);
 const encodeAnswer = Schema.encodeSync(answerCodec);
+const decodeAnswered = Schema.decodeSync(PendingInboxAnswered);
+const decodeUnknownAnswered = Schema.decodeUnknownSync(PendingInboxAnswered);
+const decodeUnknownList = Schema.decodeUnknownSync(PendingInboxList);
+const decodeAlreadyAnsweredError = Schema.decodeUnknownSync(PendingInboxAlreadyAnsweredError);
+const decodeNotAnswerableError = Schema.decodeUnknownSync(PendingInboxNotAnswerableError);
 
 describe("pending inbox answers", () => {
   it.each([
@@ -57,10 +62,10 @@ describe("pending inbox answers", () => {
   });
 
   it("decodes the exact success response", () => {
-    expect(Schema.decodeSync(PendingInboxAnswered)({ outcome: "answered" })).toEqual({
+    expect(decodeAnswered({ outcome: "answered" })).toEqual({
       outcome: "answered",
     });
-    expect(() => Schema.decodeUnknownSync(PendingInboxAnswered)({ outcome: "pending" })).toThrow();
+    expect(() => decodeUnknownAnswered({ outcome: "pending" })).toThrow();
   });
 });
 
@@ -158,7 +163,7 @@ describe("pending inbox items", () => {
   );
 
   it("refuses a list with no items field", () => {
-    expect(() => Schema.decodeUnknownSync(PendingInboxList)({})).toThrow();
+    expect(() => decodeUnknownList({})).toThrow();
   });
 });
 
@@ -178,7 +183,7 @@ describe("pending inbox errors", () => {
 
   it("refuses pending as an already answered status", () => {
     expect(() =>
-      Schema.decodeUnknownSync(PendingInboxAlreadyAnsweredError)({
+      decodeAlreadyAnsweredError({
         code: "already_answered",
         status: "pending",
       }),
@@ -208,7 +213,7 @@ describe("pending inbox errors", () => {
 
   it("refuses an unknown not answerable reason", () => {
     expect(() =>
-      Schema.decodeUnknownSync(PendingInboxNotAnswerableError)({
+      decodeNotAnswerableError({
         code: "not_answerable",
         reason: "resolved",
       }),
