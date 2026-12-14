@@ -150,14 +150,22 @@ describe("cardMode", () => {
       "answer-in-rucode",
     ],
     [
-      "a question with no options",
-      questionsItem("r", [
-        { id: "q1", options: ["a"] },
-        { id: "q2", options: [] },
-      ]),
+      "an unanswerable request with an option-less question",
+      questionsItem(
+        "r",
+        [
+          { id: "q1", options: ["a"] },
+          { id: "q2", options: [] },
+        ],
+        { answerable: false },
+      ),
       "answer-in-rucode",
     ],
-    ["no questions", questionsItem("r", []), "answer-in-rucode"],
+    [
+      "an unanswerable request with no questions",
+      questionsItem("r", [], { answerable: false }),
+      "answer-in-rucode",
+    ],
   ])("%s is %s", (_name, item, expected) => {
     expect(cardMode(item)).toBe(expected);
   });
