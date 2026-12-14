@@ -1240,6 +1240,7 @@ class EnvironmentLaunchFenceHttpApi extends HttpApiGroup.make("launchFence").add
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+/** @public */
 export class EnvironmentPendingRequestsHttpApi extends HttpApiGroup.make("pendingRequests")
   .add(
     HttpApiEndpoint.get("list", "/api/pending-requests", {
