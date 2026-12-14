@@ -199,6 +199,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.coordinatorSetHold]: "coordinator",
   [WS_METHODS.coordinatorSetSettings]: "coordinator",
   [WS_METHODS.coordinatorSetFlagStatus]: "coordinator",
+  [WS_METHODS.coordinatorMarkDeadLetterRead]: "coordinator",
   [WS_METHODS.cliSessionsTakeOver]: "cliSessions",
   [WS_METHODS.cliSessionsContinueInTerminal]: "cliSessions",
   [WS_METHODS.agentFeedbackAnswerRequest]: "agentFeedback",

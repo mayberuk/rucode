@@ -47,6 +47,7 @@ export const COORDINATOR_WS_METHODS = {
   coordinatorSetHold: "coordinator.setHold",
   coordinatorSetSettings: "coordinator.setSettings",
   coordinatorSetFlagStatus: "coordinator.setFlagStatus",
+  coordinatorMarkDeadLetterRead: "coordinator.markDeadLetterRead",
 } as const;
 
 export const COORDINATOR_RPC_SCOPES = {
@@ -69,6 +70,7 @@ export const COORDINATOR_RPC_SCOPES = {
   [COORDINATOR_WS_METHODS.coordinatorSetHold]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorSetSettings]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorSetFlagStatus]: AuthOrchestrationOperateScope,
+  [COORDINATOR_WS_METHODS.coordinatorMarkDeadLetterRead]: AuthOrchestrationOperateScope,
 } as const;
 
 const NoFields = Schema.Struct({});
@@ -149,6 +151,7 @@ export const CoordinatorSetFlagStatusInput = Schema.Struct({
   summary: Schema.String,
   status: Schema.Literals(["fixed", "wontfix", "open"]),
 });
+export const CoordinatorMarkDeadLetterReadInput = Schema.Struct({ id: Schema.String });
 
 const CoordinatorSubscribeRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorSubscribe, {
   payload: NoFields,
@@ -250,6 +253,11 @@ const CoordinatorSetFlagStatusRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorS
   error,
 });
 
+const CoordinatorMarkDeadLetterReadRpc = Rpc.make(
+  COORDINATOR_WS_METHODS.coordinatorMarkDeadLetterRead,
+  { payload: CoordinatorMarkDeadLetterReadInput, success: NoFields, error },
+);
+
 export const CoordinatorRpcs = [
   CoordinatorSubscribeRpc,
   CoordinatorGetBoardRpc,
@@ -270,4 +278,5 @@ export const CoordinatorRpcs = [
   CoordinatorSetHoldRpc,
   CoordinatorSetSettingsRpc,
   CoordinatorSetFlagStatusRpc,
+  CoordinatorMarkDeadLetterReadRpc,
 ] as const;

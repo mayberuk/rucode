@@ -1012,11 +1012,32 @@ describe("the dead letters", () => {
 
       assert.strictEqual(deadLetterSource(snapshot)?.state, "failed");
       assert.include(deadLetterSource(snapshot)?.detail ?? "", "event 41");
+      assert.include(deadLetterSource(snapshot)?.detail ?? "", `1 unread, latest ${letterId}`);
       assert.strictEqual(
         snapshot.sources.find((source) => source.source === "rucode-events")?.state,
         "live",
       );
       assert.deepStrictEqual(snapshot.threads[0]!.helpers.value, { claude: 0, codex: 0 });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("counts every unread letter and names the latest one's record", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const store = yield* seedLetter;
+      const [first] = yield* store.listRecords({ kind: "dead-letter", limit: 1 });
+      yield* store.putRecord({
+        ...first!,
+        id: "dead_42",
+        createdAt: at(1),
+        updatedAt: at(1),
+        body: { ...first!.body, sequence: 42, at: at(1) },
+      });
+      const service = yield* CoordinatorService;
+
+      const detail = deadLetterSource(yield* service.snapshot(person))?.detail ?? "";
+
+      assert.include(detail, "2 unread, latest dead_42");
     }).pipe(Effect.provide(testLayer)),
   );
 

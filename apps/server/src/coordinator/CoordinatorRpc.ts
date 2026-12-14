@@ -4,6 +4,7 @@ import {
   type CoordinatorGetBoardInput,
   type CoordinatorListCallsInput,
   type CoordinatorListWakesInput,
+  type CoordinatorMarkDeadLetterReadInput,
   type CoordinatorRemoveWatchInput,
   type CoordinatorRetireGrantEntryInput,
   type CoordinatorRetireStandingOrderInput,
@@ -73,4 +74,7 @@ export const makeHandlers = (service: CoordinatorService["Service"]) => ({
     service.setSettings(person, input).pipe(Effect.as({})),
   [WS_METHODS.coordinatorSetFlagStatus]: (input: typeof CoordinatorSetFlagStatusInput.Type) =>
     service.setFlagStatus(person, input).pipe(Effect.as({})),
+  [WS_METHODS.coordinatorMarkDeadLetterRead]: (
+    input: typeof CoordinatorMarkDeadLetterReadInput.Type,
+  ) => service.markDeadLetterRead(person, input.id).pipe(Effect.as({})),
 });

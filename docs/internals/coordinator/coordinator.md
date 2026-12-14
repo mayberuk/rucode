@@ -23,7 +23,7 @@ else.
   poison event cannot halt every later one. A store fault that lasts about two minutes therefore
   loses that event, and the record says which. The `rucode-events` source stays live, so every
   fact read from it stays readable. The snapshot lists unread records as their own `dead-letters`
-  source, failed until the person clears them with `markDeadLetterRead`. No fact names that source,
+  source, failed until the person clears them with the `coordinator.markDeadLetterRead` RPC; its detail names the latest record and the unread count. No fact names that source,
   so a failure there blinds nothing. Spend recomputation is best-effort and never counts toward
   this.
 - The cursor is saved every 100 events, every 2 seconds, and at shutdown. After a crash, the

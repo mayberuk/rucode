@@ -404,6 +404,11 @@ const MACHINE_EVERY = "15 seconds";
 const SLOW_READS_EVERY = "60 seconds";
 const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
+const DEAD_LETTER_COUNT_LIMIT = 100;
+/** SourceHealth.detail is at most 200 characters. */
+const DETAIL_MAX = 200;
+const fitDetail = (text: string) =>
+  text.length <= DETAIL_MAX ? text : `${text.slice(0, DETAIL_MAX - 1)}…`;
 const OPEN_CALL_CAP = 50;
 const LATEST_FLAGS = 5;
 const DEFAULT_DAILY_BUDGET_USD = 50;
@@ -705,19 +710,22 @@ const make = Effect.gen(function* () {
 
   /** No fact names this source, so a failure here reaches the panel and blinds nothing; its budget is unused. */
   const deadLetterHealth = store
-    .listRecords({ kind: "dead-letter", status: "unread", limit: 1 })
+    .listRecords({ kind: "dead-letter", status: "unread", limit: DEAD_LETTER_COUNT_LIMIT })
     .pipe(
-      Effect.map(([letter]): SourceHealth =>
-        letter === undefined
-          ? { source: "dead-letters", state: "live", lastHeardAt: null, budgetSeconds: 0 }
-          : {
-              source: "dead-letters",
-              state: "failed",
-              lastHeardAt: letter.body.at,
-              budgetSeconds: 0,
-              detail: letter.body.summary,
-            },
-      ),
+      Effect.map(([letter, ...rest]): SourceHealth => {
+        if (letter === undefined) {
+          return { source: "dead-letters", state: "live", lastHeardAt: null, budgetSeconds: 0 };
+        }
+        const unread = rest.length + 1;
+        const count = unread === DEAD_LETTER_COUNT_LIMIT ? `${unread}+` : `${unread}`;
+        return {
+          source: "dead-letters",
+          state: "failed",
+          lastHeardAt: letter.body.at,
+          budgetSeconds: 0,
+          detail: fitDetail(`${count} unread, latest ${letter.id}: ${letter.body.summary}`),
+        };
+      }),
       Effect.orElseSucceed((): SourceHealth => ({
         source: "dead-letters",
         state: "failed",

@@ -51,6 +51,7 @@ const coordinatorMethods = [
   WS_METHODS.coordinatorSetHold,
   WS_METHODS.coordinatorSetSettings,
   WS_METHODS.coordinatorSetFlagStatus,
+  WS_METHODS.coordinatorMarkDeadLetterRead,
 ] as const;
 
 const at = "2026-12-13T10:30:00.000Z" as const;
@@ -211,6 +212,7 @@ const makeRig = Effect.gen(function* () {
     setHold: (caller, input) => note(`setHold ${JSON.stringify(input)}`, caller),
     setSettings: (caller, input) => note(`setSettings ${JSON.stringify(input)}`, caller),
     setFlagStatus: (caller, input) => note(`setFlagStatus ${JSON.stringify(input)}`, caller),
+    markDeadLetterRead: (caller, id) => note(`markDeadLetterRead ${id}`, caller),
   };
   const handlers = group.toLayer(makeHandlers(service));
   const clientWith = (
@@ -328,6 +330,9 @@ it.effect(
           summary: "s",
           status: "fixed",
         }),
+        [WS_METHODS.coordinatorMarkDeadLetterRead]: reader[
+          WS_METHODS.coordinatorMarkDeadLetterRead
+        ]({ id: "dead_41" }),
       };
       for (const [method, attempt] of Object.entries(attempts)) {
         expect({ method, error: yield* Effect.flip(attempt) }).toMatchObject({
@@ -443,6 +448,9 @@ it.effect(
           status: "fixed",
         }),
       ).toEqual({});
+      expect(yield* operator[WS_METHODS.coordinatorMarkDeadLetterRead]({ id: "dead_41" })).toEqual(
+        {},
+      );
       expect(yield* Ref.get(seen)).toEqual([
         "setCoordinatorThread null@person",
         `oversee ${worker} default@person`,
@@ -457,6 +465,7 @@ it.effect(
         `removeWatch ${watchId}@person`,
         'setSettings {"dailyBudgetUsd":5}@person',
         'setFlagStatus {"at":"t","summary":"s","status":"fixed"}@person',
+        "markDeadLetterRead dead_41@person",
       ]);
     }),
 );

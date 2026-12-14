@@ -586,16 +586,21 @@ describe("coordinator contracts", () => {
       ["coordinatorSetHold", "coordinator.setHold", AuthOrchestrationOperateScope],
       ["coordinatorSetSettings", "coordinator.setSettings", AuthOrchestrationOperateScope],
       ["coordinatorSetFlagStatus", "coordinator.setFlagStatus", AuthOrchestrationOperateScope],
+      [
+        "coordinatorMarkDeadLetterRead",
+        "coordinator.markDeadLetterRead",
+        AuthOrchestrationOperateScope,
+      ],
     ] as const;
 
-    it("names the 19 methods", () => {
+    it("names the 20 methods", () => {
       assert.deepStrictEqual(
         entriesOf(COORDINATOR_WS_METHODS),
         expected.map(([key, method]): [string, string] => [key, method]),
       );
     });
 
-    it("defines the 19 rpcs in table order, and only the subscription streams", () => {
+    it("defines the 20 rpcs in table order, and only the subscription streams", () => {
       assert.deepStrictEqual(
         CoordinatorRpcs.map((rpc) => rpc._tag),
         expected.map(([, method]) => method),
