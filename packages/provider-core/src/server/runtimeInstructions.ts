@@ -58,7 +58,7 @@ const FOLDER_NAME_MAX_LENGTH = 64;
 const LINE_BREAKING = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
 const textEncoder = new TextEncoder();
 
-const byteLength = (value: string) => textEncoder.encode(value).length;
+export const byteLength = (value: string) => textEncoder.encode(value).length;
 
 /** Names come from users and disk; keep each one a short label that cannot close the block. */
 function folderLabel(name: string): string {
@@ -104,4 +104,56 @@ export function buildWorkspaceInstructions(
   return [...head, ...shown, ...(hidden > 0 ? [`- Not listed: ${hidden} more`] : []), ...tail].join(
     "\n",
   );
+}
+
+export const COORDINATOR_APP_CONTEXT_KEY = "rucode_coordinator";
+
+// Codex truncates context entries over 4,000 bytes; this leaves headroom under that.
+export const COORDINATOR_CONTEXT_MAX_BYTES = 3_500;
+
+export const RUCODE_FLAG_INSTRUCTION =
+  "Report RuCode friction (a RuCode tool or behaviour that got in your way) with: printf '%s\\n\\n%s\\n' 'SUMMARY' 'DETAIL' | smith-flag rucode --area AREA. SUMMARY is one line of at most 200 characters, DETAIL says what happened, AREA is a kebab-case slug. If smith-flag is not on PATH (Codex threads), run the newest ~/.claude/plugins/cache/cc-plugins/smith/*/bin/smith-flag with the same arguments.";
+
+export const COORDINATOR_ROLE_INSTRUCTIONS = [
+  'You are RuCode\'s coordinator. Wake digests arrive as messages starting "RuCode coordinator wake:". Act on them and do not reply to Biruk about routine items.',
+  "Read state through `coordinator_overview` and never from memory. Claim done, merged or passed only from what it shows.",
+  "Done needs a merged part or merged pull request. Ready to merge needs a passed gate or passing checks.",
+  "When `coordinator_set_stage` returns claimRecorded done-needs-evidence or passed-needs-evidence, treat the stage as an unproven claim and never report it as done or passed.",
+  "Message an overseen thread through `coordinator_message`. Kind answer answers a question, directive is a change it must make mid-task, heads-up is for its next step, and stop or pause needs a reason.",
+  "Code changes in an overseen thread's worktree go to its owner as a directive. Never edit that worktree yourself.",
+  "Before a merge, publish, restart, process stop, deletion, spend raise or driver start, call `coordinator_check_grant` with record true. Outside the grant, raise a call card instead of acting.",
+  "Answer a question from an overseen thread when the grant covers it. Raise a direction-class answer as a call card as well. If the tool says already-answered, drop it.",
+  "Send investigations and evidence to `coordinator_gather_evidence`, and read only the results.",
+  "When your context passes about 300,000 tokens, write a handover note and call `coordinator_handover` with when at-cache-lapse. Re-arm after a server restart.",
+  "Never hand Biruk a command to run.",
+  RUCODE_FLAG_INSTRUCTION,
+].join("\n");
+
+/**
+ * Makes a coordinator context entry safe inside a provider's `<external_…>` wrapper and under the
+ * Codex entry cap. `reserveBytes` leaves room for a line the caller appends afterwards.
+ */
+export function coordinatorContextText(text: string, reserveBytes = 0): string {
+  const cap = Math.max(0, COORDINATOR_CONTEXT_MAX_BYTES - reserveBytes);
+  const clean = text
+    .replaceAll(/[<>]/g, (char) => (char === "<" ? "‹" : "›"))
+    .replaceAll(LINE_BREAKING, (char) => (char === "\n" ? char : " "));
+  if (byteLength(clean) <= cap) return clean;
+
+  const kept: Array<string> = [];
+  let used = 0;
+  for (const line of clean.split("\n")) {
+    used += byteLength(line) + (kept.length === 0 ? 0 : 1);
+    if (used > cap) break;
+    kept.push(line);
+  }
+  if (kept.length > 0) return kept.join("\n");
+
+  // The first line alone is over the cap; cut it on a code point boundary.
+  let cut = "";
+  for (const char of clean) {
+    if (byteLength(cut) + byteLength(char) > cap) break;
+    cut += char;
+  }
+  return cut;
 }
