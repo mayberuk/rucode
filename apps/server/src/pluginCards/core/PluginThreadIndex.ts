@@ -36,6 +36,8 @@ export class PluginThreadIndex extends Context.Service<
     readonly threadForClaudeSession: (sessionId: string) => Effect.Effect<ThreadId | null>;
     /** Non-archived threads whose effective working directory equals `dir`. */
     readonly threadsForDir: (dir: string) => Effect.Effect<ReadonlyArray<ThreadId>>;
+    /** Every directory with a non-archived thread, in one read; keys are resolved paths. */
+    readonly threadsByDir: Effect.Effect<ReadonlyMap<string, ReadonlyArray<ThreadId>>>;
     /** Null off Linux, or when the process names no existing thread. */
     readonly threadForPid: (pid: number) => Effect.Effect<ThreadId | null>;
     readonly claudeTranscript: (
@@ -151,6 +153,22 @@ export const make = Effect.fn("PluginThreadIndex.make")(function* (options?: {
       return effective !== null && path.resolve(effective) === target ? [entry.threadId] : [];
     });
   });
+
+  const threadsByDir = readDirectories.pipe(
+    Effect.map((entries) => {
+      const byDir = new Map<string, Array<ThreadId>>();
+      for (const entry of entries) {
+        const effective = entry.worktreePath ?? entry.projectRoot;
+        if (effective === null) continue;
+        const key = path.resolve(effective);
+        const threads = byDir.get(key);
+        if (threads === undefined) byDir.set(key, [entry.threadId]);
+        else threads.push(entry.threadId);
+      }
+      return byDir;
+    }),
+    Effect.withSpan("PluginThreadIndex.threadsByDir"),
+  );
 
   const checkouts = readDirectories.pipe(
     Effect.map((entries) => {
@@ -304,6 +322,7 @@ export const make = Effect.fn("PluginThreadIndex.make")(function* (options?: {
   return PluginThreadIndex.of({
     threadForClaudeSession,
     threadsForDir,
+    threadsByDir,
     threadForPid,
     claudeTranscript,
     checkouts,

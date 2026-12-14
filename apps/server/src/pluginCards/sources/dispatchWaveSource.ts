@@ -1,11 +1,14 @@
-import type { DispatchVerifyCardData } from "@t3tools/contracts";
+import type { DispatchVerifyCardData, PluginCard, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import type {
   PluginCardRef,
@@ -13,6 +16,10 @@ import type {
   PluginCardSourceFactory,
   RecognizableCommand,
 } from "../core/PluginCardSource.ts";
+import { procStatStartTime } from "../../cliSessions/registryEntry.ts";
+import { PluginThreadIndex } from "../core/PluginThreadIndex.ts";
+import { type RunFeedCursor, readRunFeed, runFeedPath } from "../dispatch/runFeed.ts";
+import { type RunOpenedRow, mapRunToThread } from "../dispatch/threadMapping.ts";
 import {
   DispatchLiveSnapshot,
   DispatchVerifyEvidence,
@@ -40,6 +47,12 @@ const DP_TIMEOUT = Duration.seconds(15);
 /** Under the debounce, so a refresh that follows a change never reuses the previous refresh's snapshot. */
 const SNAPSHOT_TTL = Duration.millis(750);
 const MAX_CACHED_DIRS = 128;
+/** `threadForPid` reports a failed database read as no thread, so a miss on a live run is retried. */
+const UNMAPPED_RETRY_MS = 30_000;
+/** The kernel's USER_HZ, which `/proc/<pid>/stat` start times are counted in. */
+const CLOCK_TICKS_PER_SECOND = 100;
+/** The row's time has whole-second resolution and is written after the process starts. */
+const PID_REUSE_SLACK_MS = 5_000;
 const MAX_GATE_LOG_BYTES = 256 * 1024;
 const WAVE_VERBS = new Set(["run", "gate", "wait", "settle", "status"]);
 const LAUNCH_LINE = /^dp: wave (\d+) (run|gate) launched \(pid \d+\)/gm;
@@ -152,11 +165,20 @@ const taskOf = (specPath: string, fallback: string) => {
   return name === "" ? fallback : name;
 };
 
+type RunIdentity = Pick<RunOpenedRow, "dir" | "part" | "wave" | "run">;
+
+const openedKey = (row: RunIdentity) => `${row.dir}#${row.part}#${row.wave}`;
+const runIdKey = (row: RunIdentity) => `${openedKey(row)}#${row.run}`;
+
 export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* () {
   const path = yield* Path.Path;
+  const feedPath = runFeedPath(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
+  const feedDir = path.dirname(feedPath);
+  const feedName = path.basename(feedPath);
   const watcher = yield* makeDirectoryWatcher({
     debounce: CHANGE_DEBOUNCE,
-    accept: (_dir, fileName) => WATCHED_FILE.test(fileName),
+    accept: (dir, fileName) =>
+      WATCHED_FILE.test(fileName) || (dir === feedDir && fileName === feedName),
   });
   const stamp = yield* makeUpdatedAtStamper;
 
@@ -328,6 +350,140 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return { kind: VERIFY_KIND, updatedAt, actions, data } as const;
   });
 
+  const feedReader = yield* Semaphore.make(1);
+  let feedCursor: RunFeedCursor | null = null;
+  const openedRuns = new Map<string, RunOpenedRow>();
+  /** The launching process's environment goes when it exits, so a thread found through it is kept. */
+  const rememberedThreads = new Map<string, ThreadId>();
+  /**
+   * Runs whose process names no thread, by the time to look again; Infinity once the run is over.
+   * A run-opened row for the same run (dp resumes a run under its old id) clears the entry.
+   */
+  const unmappedRuns = new Map<string, number>();
+
+  /** One reader at a time: each read moves the cursor the next one starts from. */
+  const readOpenedRuns = feedReader.withPermits(1)(
+    Effect.gen(function* () {
+      const feed = yield* readRunFeed(feedPath, feedCursor);
+      feedCursor = feed.cursor;
+      for (const row of feed.rows) {
+        if (row.event === "run-settled") {
+          if (openedRuns.get(openedKey(row))?.run === row.run) {
+            unmappedRuns.set(runIdKey(row), Number.POSITIVE_INFINITY);
+          }
+          continue;
+        }
+        if (row.event !== "run-opened") continue;
+        const previous = openedRuns.get(openedKey(row));
+        if (previous !== undefined && previous.run !== row.run) {
+          rememberedThreads.delete(runIdKey(previous));
+          unmappedRuns.delete(runIdKey(previous));
+        }
+        unmappedRuns.delete(runIdKey(row));
+        openedRuns.set(openedKey(row), row);
+      }
+      return [...openedRuns.values()];
+    }),
+  );
+
+  const isFinished = Effect.fnUntraced(function* (row: RunOpenedRow) {
+    const snapshot = yield* Cache.get(snapshots, row.dir);
+    const entry = snapshot === null ? null : findPart(snapshot, row.part, row.wave);
+    return entry !== null && (entry.runId !== row.run || !entry.alive);
+  });
+
+  /** Unknown off Linux; a process that started after the run opened is a reused pid. */
+  const processOfRun = Effect.fnUntraced(function* (row: RunOpenedRow) {
+    const fs = yield* FileSystem.FileSystem;
+    const system = yield* fs.readFileString("/proc/stat").pipe(Effect.option);
+    if (Option.isNone(system)) return "unknown";
+    const stat = yield* fs.readFileString(`/proc/${row.pid}/stat`).pipe(Effect.option);
+    if (Option.isNone(stat)) return "gone";
+    const bootSeconds = /^btime (\d+)$/m.exec(system.value)?.[1];
+    const startTicks = procStatStartTime(stat.value);
+    const openedMs = Date.parse(row.ts);
+    if (bootSeconds === undefined || startTicks === null || !Number.isFinite(openedMs)) {
+      return "unknown";
+    }
+    const startedMs = (Number(bootSeconds) + Number(startTicks) / CLOCK_TICKS_PER_SECOND) * 1000;
+    return startedMs > openedMs + PID_REUSE_SLACK_MS ? "reused" : "running";
+  });
+
+  const threadOfRun = Effect.fnUntraced(function* (
+    row: RunOpenedRow,
+    dirThreads: Effect.Effect<ReadonlyMap<string, ReadonlyArray<ThreadId>>>,
+    index: PluginThreadIndex["Service"],
+  ) {
+    const key = runIdKey(row);
+    const known = rememberedThreads.get(key);
+    if (known !== undefined) return known;
+    const retryAt = unmappedRuns.get(key);
+    const now = yield* Clock.currentTimeMillis;
+    if (retryAt === undefined || now >= retryAt) {
+      const process = yield* processOfRun(row);
+      const over = process === "gone" || process === "reused" || (yield* isFinished(row));
+      const mapped = over ? null : yield* mapRunToThread(row, index);
+      if (mapped !== null) {
+        unmappedRuns.delete(key);
+        rememberedThreads.set(key, mapped);
+        return mapped;
+      }
+      unmappedRuns.set(key, over ? Number.POSITIVE_INFINITY : now + UNMAPPED_RETRY_MS);
+      if (!over && retryAt === undefined) {
+        yield* Effect.logDebug("dispatch run has no thread through its process", {
+          run: row.run,
+          pid: row.pid,
+          part: row.part,
+          wave: row.wave,
+          dir: row.dir,
+        });
+      }
+    }
+    // Two threads sharing a checkout prove nothing, and a lone thread may not be the only one later.
+    const threads = (yield* dirThreads).get(path.resolve(row.dir)) ?? [];
+    return threads.length === 1 ? threads[0]! : null;
+  });
+
+  const cardsForThread = Effect.fn("PluginCards.dispatchWave.cardsForThread")(function* (
+    threadId: ThreadId,
+  ) {
+    yield* watcher.watchWhenPresent(feedDir);
+    const index = yield* PluginThreadIndex;
+    const rows = yield* readOpenedRuns;
+    const dirThreads = yield* Effect.cached(index.threadsByDir);
+    const cards = new Map<string, PluginCard>();
+    for (const row of rows) {
+      if ((yield* threadOfRun(row, dirThreads, index)) !== threadId) continue;
+      yield* watcher.watch(path.join(row.dir, ".claude", "work"));
+      const runKey = runRef(row.dir, row.part, String(row.wave)).key;
+      const resolved = yield* resolveRun(runKey);
+      if (resolved === null) continue;
+      const runId = `${RUN_KIND}:${runKey}`;
+      cards.set(runId, {
+        ...resolved,
+        id: runId,
+        threadId,
+        placement: { type: "time", at: row.ts },
+      });
+
+      const snapshot = yield* Cache.get(snapshots, row.dir);
+      const gate =
+        snapshot === null ? null : (findPart(snapshot, row.part, row.wave)?.gate ?? null);
+      if (gate === null) continue;
+      const verifyKey = verifyRef(row.dir, row.part).key;
+      const verify = yield* resolveVerify(verifyKey);
+      if (verify === null) continue;
+      const verifyId = `${VERIFY_KIND}:${verifyKey}`;
+      cards.set(verifyId, {
+        ...verify,
+        id: verifyId,
+        threadId,
+        placement: { type: "time", at: gate.startedAt ? gate.startedAt : row.ts },
+      });
+    }
+    return [...cards.values()];
+  });
+
   const resolve: PluginCardSource["resolve"] = (ref) =>
     ref.kind === RUN_KIND
       ? resolveRun(ref.key)
@@ -339,6 +495,7 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     id: "dispatch-wave",
     recognize,
     resolve,
+    cardsForThread,
     changes: watcher.changes,
   } satisfies PluginCardSource;
 });

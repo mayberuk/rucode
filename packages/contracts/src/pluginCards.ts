@@ -275,6 +275,37 @@ export const DispatchVerifyCard = Schema.Struct({
 });
 export type DispatchVerifyCard = typeof DispatchVerifyCard.Type;
 
+export const PluginAgentRole = Schema.Literals([
+  "driver",
+  "supervisor",
+  "executor",
+  "reviewer",
+  "fixer",
+  "judge",
+  "other",
+]);
+export type PluginAgentRole = typeof PluginAgentRole.Type;
+
+export const DispatchRunChild = Schema.Struct({
+  id: Schema.String,
+  phase: Schema.String,
+  attempt: Schema.Number,
+  role: PluginAgentRole,
+  engine: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+  state: PluginStepState,
+  startedAt: Schema.NullOr(IsoDateTime),
+  settledAt: Schema.NullOr(IsoDateTime),
+  costUsd: Schema.NullOr(Schema.Number),
+  activity: Schema.NullOr(Schema.String),
+  turns: Schema.NullOr(Schema.Number),
+  transcriptPath: Schema.NullOr(Schema.String),
+});
+export type DispatchRunChild = typeof DispatchRunChild.Type;
+
+/** A phase lists at most this many children, the newest; the rest are only counted. */
+export const DISPATCH_RUN_CHILDREN_PER_PHASE = 6;
+
 export const DispatchRunProgressCardData = Schema.Struct({
   runId: Schema.String,
   dir: Schema.String,
@@ -296,6 +327,10 @@ export const DispatchRunProgressCardData = Schema.Struct({
   startedAt: IsoDateTime,
   settledAt: Schema.NullOr(IsoDateTime),
   costUsd: Schema.NullOr(Schema.Number),
+  /** Grouped by phase, oldest first within a phase. */
+  children: Schema.optionalKey(Schema.Array(DispatchRunChild)),
+  /** Children left out of `children` per phase id, because the phase has more than the cap. */
+  childrenHidden: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
 });
 export type DispatchRunProgressCardData = typeof DispatchRunProgressCardData.Type;
 export const DispatchRunProgressCard = Schema.Struct({
@@ -482,17 +517,6 @@ export const PluginThreadCards = Schema.Struct({
   cards: Schema.Array(PluginCard),
 });
 export type PluginThreadCards = typeof PluginThreadCards.Type;
-
-export const PluginAgentRole = Schema.Literals([
-  "driver",
-  "supervisor",
-  "executor",
-  "reviewer",
-  "fixer",
-  "judge",
-  "other",
-]);
-export type PluginAgentRole = typeof PluginAgentRole.Type;
 
 export const PluginAgentRun = Schema.Struct({
   engine: Schema.NullOr(Schema.String),

@@ -3,9 +3,7 @@
   "repos": [
     {
       "root": "/work/demo",
-      "worktrees": [
-        "/work/demo-api"
-      ]
+      "worktrees": ["/work/demo-api"]
     }
   ],
   "orchestratorSession": "demo-session",

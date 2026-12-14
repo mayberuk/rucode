@@ -956,8 +956,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const [invocation] = invocations.slice(-1);
       const runner = yield* ProcessRunner.ProcessRunner.pipe(Effect.provide(ProcessRunner.layer));
       const hostEnvironment = yield* HostProcess.Environment;
+      // macOS's /bin/sh is bash, whose `set -m` works without a terminal; Debian's dash refuses it and
+      // leaves the waiter in the killed group.
       yield* runner.run({
-        command: invocation!.command,
+        command: "bash",
         args: invocation!.args,
         env: { PATH: `${bin}:${hostEnvironment.PATH}` },
       });

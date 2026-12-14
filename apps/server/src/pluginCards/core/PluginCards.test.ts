@@ -1426,6 +1426,7 @@ const makeBoardServiceWithRuns = Effect.fnUntraced(function* (
           PluginThreadIndex.PluginThreadIndex.of({
             threadForClaudeSession: () => Effect.succeed(null),
             threadsForDir: () => Effect.succeed([]),
+            threadsByDir: Effect.succeed(new Map()),
             threadForPid: () => Effect.succeed(null),
             claudeTranscript: () => Effect.succeed(null),
             decisionLookup: Effect.succeed({

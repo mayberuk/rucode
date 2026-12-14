@@ -24109,6 +24109,13 @@
   "9e5f4d4e3de9e6ca": "Aprovada",
   "7017d86330d972c5": "Abortada",
   "fe3f31c14de7c45b": ["tentativa ", ["attempt"]],
+  "2fcd5356fcaa4ec1": [
+    [
+      "hidden",
+      "plural",
+      { "one": [["hidden"], " agente anterior"], "other": [["hidden"], " agentes anteriores"] }
+    ]
+  ],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Fazer push",
   "0818d9b33318930d": "Fazendo push",
@@ -25686,5 +25693,9 @@
     " em andamento · ",
     ["queued"],
     " na fila"
+  ],
+  "69a5068c3ee69fa6": "Não está respondendo",
+  "daea8cd2fee579dd": [
+    ["turns", "plural", { "one": [["turns"], " turno"], "other": [["turns"], " turnos"] }]
   ]
 }

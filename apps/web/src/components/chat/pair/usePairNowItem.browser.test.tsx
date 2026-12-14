@@ -3,9 +3,11 @@ import "~/index.css";
 import {
   EnvironmentId,
   ThreadId,
+  type DispatchDecisionCard,
   type DispatchPair,
   type DispatchPairAttention,
   type DispatchPairSeat,
+  type PluginThreadCards,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -27,12 +29,20 @@ const NOW = new Date(2026, 11, 4, 16, 0);
 
 const state = vi.hoisted(() => ({
   permissionAtoms: Object.fromEntries(
-    ["setSupervision", "checkIn", "stop", "settle", "raiseCeiling", "answerDecision"].map(
-      (label) => [label, Symbol(label)],
-    ),
+    [
+      "setSupervision",
+      "checkIn",
+      "stop",
+      "settle",
+      "raiseCeiling",
+      "answerDecision",
+      "giveInstruction",
+      "answerPluginDecision",
+    ].map((label) => [label, Symbol(label)]),
   ) as Record<string, symbol>,
   denied: new Set<string>(),
   found: null as unknown,
+  cards: null as PluginThreadCards | null,
   shells: new Map<string, unknown>(),
   commands: {} as Record<string, (input: unknown) => Promise<unknown>>,
   navigate: (_target: unknown) => {},
@@ -51,10 +61,20 @@ vi.mock("./pairState", () => {
       settle: command("settle"),
       raiseCeiling: command("raiseCeiling"),
       answerDecision: command("answerDecision"),
+      giveInstruction: command("giveInstruction"),
     },
     usePairForThread: () => state.found,
   };
 });
+vi.mock("~/pluginCards/core/usePluginCards", () => ({
+  usePluginThreadCards: (threadRef: unknown) => (threadRef === null ? null : state.cards),
+}));
+vi.mock("~/rpc/pluginCards", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/pluginCards")>()),
+  answerPluginDecision: {
+    permissionAtom: () => state.permissionAtoms.answerPluginDecision,
+  },
+}));
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand:
     (command: { label: string }) =>
@@ -178,6 +198,46 @@ function pair(overrides: PairOverrides = {}): DispatchPair {
   };
 }
 
+function decisionCard(
+  decisionId: string,
+  state: DispatchDecisionCard["data"]["state"],
+): DispatchDecisionCard {
+  return {
+    id: `dispatch.decision:/work/notes-ux#${decisionId}`,
+    threadId: planner,
+    kind: "dispatch.decision",
+    placement: { type: "time", at: "2026-12-04T15:50:00Z" },
+    updatedAt: "2026-12-04T15:50:00Z",
+    actions: [],
+    data: {
+      decisionId,
+      dir: "/work/notes-ux",
+      decisionKind: "scope",
+      question: "Keep the old notes table?",
+      options: [
+        { key: "keep", label: "Keep it", recommended: false },
+        { key: "drop", label: "Drop it", recommended: true },
+      ],
+      defaultKey: null,
+      state,
+      choice: null,
+      chosenBy: null,
+      chosenVia: null,
+      raisedAt: "2026-12-04T15:50:00Z",
+      applyAfter: null,
+      resolvedAt: null,
+      needsPerson: true,
+      protection: null,
+      initiative: "notes-ux",
+      part: "ui",
+      wave: 2,
+      phase: null,
+      answerable: "yes",
+      answer: null,
+    },
+  };
+}
+
 function Host() {
   const item = usePairNowItem(environmentId, planner);
   if (item === null) return <p data-empty="" />;
@@ -194,6 +254,7 @@ let calls: Array<{ readonly command: string; readonly input: unknown }> = [];
 
 function resetState() {
   state.found = null;
+  state.cards = null;
   state.denied.clear();
   state.shells = new Map();
   calls = [];
@@ -521,6 +582,91 @@ describe("usePairNowItem on a connection that may not change dispatch", () => {
     expect(buttons.map((button) => button.textContent)).toEqual(["Drop it", "Keep it"]);
     expect(buttons.every((button) => button.disabled)).toBe(true);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("usePairNowItem when the thread's cards carry the decision", () => {
+  const withDecision = (overrides: Partial<DispatchPair> = {}) =>
+    pair({
+      decisions: [
+        {
+          id: "d7",
+          question: "Keep the old notes table?",
+          options: [
+            { key: "keep", label: "Keep it" },
+            { key: "drop", label: "Drop it" },
+          ],
+          needsPerson: true,
+          recommended: "drop",
+          raisedAt: localTime(15, 50),
+        },
+      ],
+      ...overrides,
+    });
+  const snapshot = (...cards: Array<DispatchDecisionCard>): PluginThreadCards => ({
+    threadId: planner,
+    cards,
+  });
+
+  it("drops the line when an open card is in the composer panel", async () => {
+    resetState();
+    state.cards = snapshot(decisionCard("d7", "open"));
+    await using screen = await renderLine(withDecision());
+    expect(screen.container.querySelector("[data-empty]")).not.toBeNull();
+    expect(page.getByRole("button", { name: "Keep it" }).query()).toBeNull();
+  });
+
+  it("shows the next attention item instead of the dropped decision", async () => {
+    resetState();
+    state.cards = snapshot(decisionCard("d7", "open"));
+    await using screen = await renderLine(
+      withDecision({ attention: [attention("gate-failing", { part: "notes-ux-attach" })] }),
+    );
+    expect(text(screen, "title")).toBe("Driver stuck on notes-ux-attach");
+  });
+
+  it("offers no options for a decision whose card is answered", async () => {
+    resetState();
+    state.cards = snapshot(decisionCard("d7", "answered"));
+    await using screen = await renderLine(withDecision());
+    expect(screen.container.querySelector("[data-empty]")).not.toBeNull();
+    expect(page.getByRole("button", { name: "Drop it" }).query()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps the decision on the line when the person cannot answer an open card", async () => {
+    resetState();
+    state.denied.add("answerPluginDecision");
+    state.cards = snapshot(decisionCard("d7", "open"));
+    await using screen = await renderLine(withDecision());
+    expect(text(screen, "title")).toBe("Keep the old notes table?");
+    expect(text(screen, "actions")).toBe("Drop itKeep it");
+  });
+
+  it("keeps the decision while the snapshot is unavailable, then drops it once the open card arrives", async () => {
+    resetState();
+    await using screen = await renderLine(withDecision());
+    expect(text(screen, "title")).toBe("Keep the old notes table?");
+
+    state.cards = snapshot(decisionCard("d7", "open"));
+    await screen.rerender(<Host />);
+    expect(screen.container.querySelector("[data-empty]")).not.toBeNull();
+  });
+
+  it("keeps the decision when the thread holds a card for a different decision only", async () => {
+    resetState();
+    state.cards = snapshot(decisionCard("d9", "open"));
+    await using screen = await renderLine(withDecision());
+    expect(text(screen, "title")).toBe("Keep the old notes table?");
+    expect(text(screen, "actions")).toBe("Drop itKeep it");
+  });
+
+  it("shows no decision text on the line for a pair with no open decision", async () => {
+    resetState();
+    state.cards = snapshot(decisionCard("d7", "open"));
+    await using screen = await renderLine(pair());
+    expect(screen.container.querySelector("[data-empty]")).not.toBeNull();
+    expect(screen.container.textContent).not.toContain("Keep the old notes table?");
   });
 });
 
