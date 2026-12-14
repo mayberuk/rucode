@@ -44,6 +44,7 @@ const RuleFire = Schema.Struct({
   at: IsoDateTime,
   threadId: Schema.NullOr(ThreadId),
   summary: Schema.String,
+  source: Schema.optionalKey(CoordinatorSource),
 });
 
 const RuleStateBody = Schema.Struct({

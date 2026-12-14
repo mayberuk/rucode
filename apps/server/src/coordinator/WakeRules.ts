@@ -234,6 +234,7 @@ const make = Effect.gen(function* () {
               at: now,
               threadId: input.threadId,
               summary: truncate(`${input.threadTitle ?? "host"}: ${text}`, SUMMARY_MAX),
+              source: input.source,
             },
           });
           yield* putRuleState({ ...state, lastFiredAt: now }, now);

@@ -387,6 +387,65 @@ describe("run failures and restart continuations", () => {
   );
 });
 
+describe("failures of children of overseen threads", () => {
+  it.effect("a failed child of an overseen thread is reported failed at 90 s", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const child = ThreadId.make("thread:child");
+      yield* write(
+        threadCreated(child, { parent: worker }),
+        runEvent("run.created", run(child, "run:child", 1, "running")),
+        runEvent("run.updated", run(child, "run:child", 1, "failed")),
+        userMessage(worker, "after-failure", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+
+      yield* TestClock.adjust("89 seconds");
+      yield* write(userMessage(worker, "at-89", "2026-12-13T10:01:29.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:29.000Z"),
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-failed",
+        threadId: child,
+        runId: RunId.make("run:child"),
+        errorClass: null,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed child of a thread nobody oversees reports nothing", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const stranger = ThreadId.make("thread:stranger");
+      const strangerChild = ThreadId.make("thread:stranger-child");
+      yield* write(
+        threadCreated(stranger),
+        threadCreated(strangerChild, { parent: stranger }),
+        runEvent("run.created", run(strangerChild, "run:stranger-child", 1, "running")),
+        runEvent("run.updated", run(strangerChild, "run:stranger-child", 1, "failed")),
+        userMessage(worker, "after-failure", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      yield* TestClock.adjust("91 seconds");
+      yield* write(userMessage(worker, "sentinel", "2026-12-13T10:01:31.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:31.000Z"),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
 describe("cursor", () => {
   it.effect("a restart resumes from the saved cursor and processes each later event once", () =>
     Effect.gen(function* () {

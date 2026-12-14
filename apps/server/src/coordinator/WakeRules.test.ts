@@ -413,6 +413,28 @@ describe("thread failures", () => {
   );
 });
 
+describe("stored fires", () => {
+  it.effect("a fired rule is stored with the source its digest line cites", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* publish({ kind: "hold-ended", threadId: worker });
+      yield* publish({
+        kind: "thread-run-failed",
+        threadId: worker,
+        runId: RunId.make("run:stored"),
+        errorClass: null,
+      });
+      yield* nextMessage;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const stored = yield* store.listRecords({ kind: "rule-fire", limit: 10 });
+      assert.deepStrictEqual(stored.map(({ body }) => [body.ruleId, body.source]).toSorted(), [
+        ["pause-reached-end", "coordinator"],
+        ["thread-failed", "rucode-events"],
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
 describe("holds, snoozes and effects", () => {
   it.effect("a held thread fires only pause-reached-end, which shows in the panel only", () =>
     Effect.gen(function* () {

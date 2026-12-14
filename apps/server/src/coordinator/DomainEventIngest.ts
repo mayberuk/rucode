@@ -207,8 +207,14 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     const resetAt =
       errorClass === "usage_limit" ? (shell?.usageLimitResetAt ?? undefined) : undefined;
     const failure = { runId, errorClass, ...(resetAt === undefined ? {} : { resetAt }) };
-    yield* host.recordFailure(threadId, failure);
+    if (host.isOverseen(threadId)) yield* host.recordFailure(threadId, failure);
     yield* host.emit({ kind: "thread-run-failed", threadId, ...failure });
+  });
+
+  const hasOverseenParent = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const thread = yield* projections.findThread(threadId);
+    const parent = thread?.lineage.parentThreadId ?? null;
+    return parent !== null && host.isOverseen(parent);
   });
 
   const chainExhausted = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
@@ -239,7 +245,14 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         continuationRunId: run.id,
       });
     }
-    if (!host.isOverseen(run.threadId)) return;
+    // A failed child of an overseen thread is reported without being overseen itself; the
+    // child-failure rule names its parent, and it keeps no facts of its own.
+    if (
+      !host.isOverseen(run.threadId) &&
+      !(CUT_STATUSES.has(run.status) && (yield* hasOverseenParent(run.threadId)))
+    ) {
+      return;
+    }
 
     if (ACTIVE_STATUSES.has(run.status)) {
       idleGeneration.set(run.threadId, (idleGeneration.get(run.threadId) ?? 0) + 1);

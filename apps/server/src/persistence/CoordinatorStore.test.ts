@@ -227,6 +227,7 @@ test("round-trips a record of every kind equal to the one written", () =>
       at: T1,
       threadId: null,
       summary: "deadline passed for coord-core",
+      source: "status-tool",
     });
     yield* roundTripsRecord("rule-state", {
       id: "routing-drift",
@@ -240,6 +241,23 @@ test("round-trips a record of every kind equal to the one written", () =>
       summary: "Tool output cut off",
       status: "fixed",
     });
+  }));
+
+test("reads a rule fire stored before fires carried a source", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    const old: CoordinatorRecordBody<"rule-fire"> = {
+      ruleId: "deadline-passed",
+      at: T1,
+      threadId: null,
+      summary: "old fire",
+    };
+    yield* rawRecord("rule-fire", "fire-old", JSON.stringify(old));
+
+    assert.deepEqual(
+      Option.map(yield* store.getRecord("rule-fire", "fire-old"), (stored) => stored.body),
+      Option.some(old),
+    );
   }));
 
 test("keeps records of different kinds with the same id apart and replaces one of the same kind", () =>
