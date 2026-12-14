@@ -3,11 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isDefaultThreadDetailsVisibility,
+  listedThreadDetailsItems,
   moveThreadDetailsBlock,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
   setThreadDetailsItem,
+  THREAD_DETAILS_BLOCKS,
   THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
@@ -116,6 +118,7 @@ describe("thread details items", () => {
 
   describe("Machine load", () => {
     const defaultVisibility = {
+      coordinator: true,
       environment: true,
       openIn: true,
       scripts: true,
@@ -190,6 +193,7 @@ describe("thread details items", () => {
         threadDetailsOrder: ["relationships", "retired", "environment", "branch", "relationships"],
       }),
     ).toEqual([
+      "coordinator",
       "relationships",
       "initiative",
       "tasks",
@@ -211,6 +215,7 @@ describe("thread details items", () => {
   it("saves an order equal to the default as empty", () => {
     const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
     expect(order).toEqual([
+      "coordinator",
       "environment",
       "openIn",
       "scripts",
@@ -239,10 +244,77 @@ describe("thread details items", () => {
         "usageMeter",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 3)).toEqual([
+    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 4)).toEqual([
+      "coordinator",
       "openIn",
       "environment",
       "scripts",
     ]);
+  });
+
+  describe("Coordinator", () => {
+    const coordinator = THREAD_DETAILS_ITEMS.find((item) => item.id === "coordinator")!;
+    const hidden = { ...noChoices, threadDetailsItems: { coordinator: false } };
+
+    it("is an item that is on by default and a block outside any group, shown first", () => {
+      expect(mFallback(coordinator.label)).toBe("Coordinator");
+      expect(coordinator.defaultVisible).toBe(true);
+      expect(THREAD_DETAILS_ITEMS[0]).toBe(coordinator);
+      expect(THREAD_DETAILS_BLOCKS[0]).toMatchObject({ id: "coordinator", group: null });
+    });
+
+    it("resolves every item, the coordinator one included, when no context is given", () => {
+      expect(resolveThreadDetailsVisibility(noChoices).coordinator).toBe(true);
+      expect(resolveThreadDetailsVisibility(hidden).coordinator).toBe(false);
+      expect(listedThreadDetailsItems().map((item) => item.id)).toEqual(
+        THREAD_DETAILS_ITEMS.map((item) => item.id),
+      );
+    });
+
+    it("shows it on the coordinator thread unless it was turned off", () => {
+      const context = { isCoordinatorThread: true };
+      expect(resolveThreadDetailsVisibility(noChoices, context).coordinator).toBe(true);
+      expect(resolveThreadDetailsVisibility(hidden, context).coordinator).toBe(false);
+      expect(listedThreadDetailsItems(context)).toContain(coordinator);
+    });
+
+    it("hides it, and leaves it out of the list, on any other thread", () => {
+      const context = { isCoordinatorThread: false };
+      const visibility = resolveThreadDetailsVisibility(noChoices, context);
+      expect(visibility.coordinator).toBe(false);
+      expect(visibility.environment).toBe(true);
+      expect(listedThreadDetailsItems(context).map((item) => item.id)).not.toContain(
+        "coordinator",
+      );
+      expect(listedThreadDetailsItems(context)).toHaveLength(THREAD_DETAILS_ITEMS.length - 1);
+    });
+
+    it("does not count the hidden coordinator item as a change from the default", () => {
+      const context = { isCoordinatorThread: false };
+      const visibility = resolveThreadDetailsVisibility(noChoices, context);
+      expect(isDefaultThreadDetailsVisibility(visibility, context)).toBe(true);
+      expect(isDefaultThreadDetailsVisibility(visibility)).toBe(false);
+      expect(isDefaultThreadDetailsVisibility({ ...visibility, servers: false }, context)).toBe(
+        false,
+      );
+    });
+
+    it("counts the coordinator item turned off as a change on the coordinator thread", () => {
+      const context = { isCoordinatorThread: true };
+      expect(
+        isDefaultThreadDetailsVisibility(resolveThreadDetailsVisibility(hidden, context), context),
+      ).toBe(false);
+    });
+
+    it("stores its choice on the coordinator thread and refuses to store one elsewhere", () => {
+      expect(setThreadDetailsItem(noChoices, coordinator, false, { isCoordinatorThread: true })).toEqual({
+        coordinator: false,
+      });
+      expect(setThreadDetailsItem(noChoices, coordinator, false)).toEqual({ coordinator: false });
+      expect(setThreadDetailsItem(noChoices, coordinator, false, { isCoordinatorThread: false })).toEqual(
+        {},
+      );
+      expect(setThreadDetailsItem(hidden, coordinator, true, { isCoordinatorThread: true })).toEqual({});
+    });
   });
 });

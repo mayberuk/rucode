@@ -42,6 +42,7 @@ const state = vi.hoisted(() => {
     connectionPhase: "connected",
     relationshipShells: [] as OrchestrationV2ThreadShell[],
     pair: null as { pair: { lifecycle: string; seats: [] }; role: string } | null,
+    coordinatorHome: null as { environmentId: string; coordinatorThreadId: string } | null,
     refresh: vi.fn(),
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -68,6 +69,15 @@ vi.mock(import("./pair/pairState"), async (importOriginal) => {
 // Its gauges need a live host sample; this file asks only whether the panel shows the block.
 vi.mock(import("./ThreadDetailsMachineLoad"), () => ({
   ThreadDetailsMachineLoad: () => <p>Machine load gauges</p>,
+}));
+
+vi.mock(import("../coordinator/CoordinatorPanel"), () => ({
+  CoordinatorPanel: () => <p>Coordinator panel</p>,
+}));
+
+vi.mock(import("../coordinator/useCoordinator"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useCoordinatorHome: (() => state.coordinatorHome) as never,
 }));
 
 vi.mock(import("~/state/environments"), async (importOriginal) => {
@@ -298,6 +308,7 @@ function setup(input: {
   state.hasServerThread = input.hasServerThread ?? true;
   state.relationshipShells = [];
   state.pair = null;
+  state.coordinatorHome = null;
   state.statusAtom = input.repo
     ? Atom.make(
         AsyncResult.success({
@@ -1205,4 +1216,66 @@ it("names the Changes row's line counts in words for screen readers", async () =
 
   const changes = page.getByRole("button", { name: /^Changes/ });
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
+});
+
+const otherEnvironment = EnvironmentId.make("other");
+const coordinatorHomes = [
+  ["is the coordinator thread", threadRef.environmentId, threadRef.threadId, true],
+  ["is not the coordinator thread", threadRef.environmentId, ThreadId.make("other-thread"), false],
+  ["has the coordinator's id in another environment", otherEnvironment, threadRef.threadId, false],
+  ["has no coordinator set", null, null, false],
+] as const;
+
+const coordinatorPanel = () => page.getByText("Coordinator panel");
+
+it.each(coordinatorHomes)(
+  "shows the Coordinator block first only when the thread %s",
+  async (_name, homeEnvironment, homeThread, shown) => {
+    using fixture = setupInitiative();
+    state.coordinatorHome =
+      homeEnvironment && homeThread
+        ? { environmentId: homeEnvironment, coordinatorThreadId: homeThread }
+        : null;
+    await using _screen = await render(fixture.panel());
+    await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+    expect(shownBlockIds().includes("coordinator")).toBe(shown);
+    if (shown) {
+      await expect.element(coordinatorPanel()).toBeVisible();
+      expect(shownBlockIds()[0]).toBe("coordinator");
+    } else {
+      await expect.element(coordinatorPanel()).not.toBeInTheDocument();
+    }
+  },
+);
+
+it.each([
+  ["on the coordinator thread", threadRef.environmentId, true],
+  ["off the coordinator thread", otherEnvironment, false],
+] as const)("lists Coordinator in the details menu %s only", async (_name, homeEnvironment, listed) => {
+  using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
+  state.pair = pairOf("running");
+  state.coordinatorHome = { environmentId: homeEnvironment, coordinatorThreadId: threadRef.threadId };
+  await using _screen = await render(fixture.panel());
+  const gauges = page.getByText("Machine load gauges");
+  await expect.element(gauges).toBeVisible();
+  await userEvent.click(gauges, { button: "right" });
+  await expect.element(page.getByRole("menuitemcheckbox", { name: "Machine load" })).toBeVisible();
+  const item = page.getByRole("menuitemcheckbox", { name: "Coordinator" });
+  if (listed) await expect.element(item).toBeChecked();
+  else await expect.element(item).not.toBeInTheDocument();
+});
+
+it("hides the Coordinator block when the person turns it off from the menu", async () => {
+  using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
+  state.pair = pairOf("running");
+  state.coordinatorHome = {
+    environmentId: threadRef.environmentId,
+    coordinatorThreadId: threadRef.threadId,
+  };
+  await using _screen = await render(fixture.panel());
+  await expect.element(coordinatorPanel()).toBeVisible();
+  await userEvent.click(page.getByText("Machine load gauges"), { button: "right" });
+  await page.getByRole("menuitemcheckbox", { name: "Coordinator" }).click();
+  await expect.element(coordinatorPanel()).not.toBeInTheDocument();
+  expect(getClientSettings().threadDetailsItems.coordinator).toBe(false);
 });

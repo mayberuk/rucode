@@ -8,16 +8,24 @@ import { MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } 
 import {
   isDefaultThreadDetailsOrder,
   isDefaultThreadDetailsVisibility,
+  listedThreadDetailsItems,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
   setThreadDetailsItem,
-  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
-export function ThreadDetailsItemsMenuItems() {
-  const visibility = useClientSettings(resolveThreadDetailsVisibility);
+export function ThreadDetailsItemsMenuItems({
+  isCoordinatorThread,
+}: {
+  /** Left out, every item is listed, as in Settings. */
+  readonly isCoordinatorThread?: boolean;
+}) {
+  const context = isCoordinatorThread === undefined ? undefined : { isCoordinatorThread };
+  const visibility = useClientSettings((settings) =>
+    resolveThreadDetailsVisibility(settings, context),
+  );
   const order = useClientSettings(resolveThreadDetailsOrder);
   const m = useMessages();
   return (
@@ -26,13 +34,13 @@ export function ThreadDetailsItemsMenuItems() {
         <MenuGroupLabel>
           <T>Show in thread details</T>
         </MenuGroupLabel>
-        {THREAD_DETAILS_ITEMS.map((item) => (
+        {listedThreadDetailsItems(context).map((item) => (
           <MenuCheckboxItem
             key={item.id}
             checked={visibility[item.id]}
             onCheckedChange={(checked) =>
               updateClientSettings({
-                threadDetailsItems: setThreadDetailsItem(getClientSettings(), item, checked),
+                threadDetailsItems: setThreadDetailsItem(getClientSettings(), item, checked, context),
               })
             }
           >
@@ -43,7 +51,8 @@ export function ThreadDetailsItemsMenuItems() {
       <MenuSeparator />
       <MenuItem
         disabled={
-          isDefaultThreadDetailsVisibility(visibility) && isDefaultThreadDetailsOrder(order)
+          isDefaultThreadDetailsVisibility(visibility, context) &&
+          isDefaultThreadDetailsOrder(order)
         }
         onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
       >

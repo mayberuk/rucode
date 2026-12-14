@@ -4,6 +4,7 @@ import { msg } from "gt-react";
 
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_ITEMS = [
+  { id: "coordinator", label: msg("Coordinator"), defaultVisible: true },
   { id: "environment", label: msg("Environment and worktree"), defaultVisible: true },
   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
@@ -55,15 +56,30 @@ function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSett
   return item.defaultVisible;
 }
 
+/** Without a context every item is listed; the coordinator item exists only on the coordinator thread. */
+export interface ThreadDetailsItemContext {
+  readonly isCoordinatorThread: boolean;
+}
+
+const isListed = (item: ThreadDetailsItem, context?: ThreadDetailsItemContext) =>
+  item.id !== "coordinator" || context === undefined || context.isCoordinatorThread;
+
 export function resolveThreadDetailsVisibility(
   settings: ThreadDetailsItemSettings,
+  context?: ThreadDetailsItemContext,
 ): ThreadDetailsVisibility {
   return Object.fromEntries(
     THREAD_DETAILS_ITEMS.map((item) => [
       item.id,
-      settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings),
+      isListed(item, context) &&
+        (settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings)),
     ]),
   ) as Record<ThreadDetailsItemId, boolean>;
+}
+
+/** The items the menu offers and the settings row counts. */
+export function listedThreadDetailsItems(context?: ThreadDetailsItemContext) {
+  return THREAD_DETAILS_ITEMS.filter((item) => isListed(item, context));
 }
 
 /** Stores only choices that differ from the default, so a later default change reaches everyone else. */
@@ -71,7 +87,9 @@ export function setThreadDetailsItem(
   settings: ThreadDetailsItemSettings,
   item: ThreadDetailsItem,
   visible: boolean,
+  context?: ThreadDetailsItemContext,
 ): ClientSettings["threadDetailsItems"] {
+  if (!isListed(item, context)) return settings.threadDetailsItems;
   const { [item.id]: _previous, ...rest } = settings.threadDetailsItems;
   const next = visible === defaultVisible(item, settings) ? rest : { ...rest, [item.id]: visible };
   return item.id === "gitActions" && rest.repositories === undefined
@@ -79,13 +97,19 @@ export function setThreadDetailsItem(
     : next;
 }
 
-export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibility) {
-  return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
+export function isDefaultThreadDetailsVisibility(
+  visibility: ThreadDetailsVisibility,
+  context?: ThreadDetailsItemContext,
+) {
+  return listedThreadDetailsItems(context).every(
+    (item) => visibility[item.id] === item.defaultVisible,
+  );
 }
 
 // The card's movable blocks. A block in a group shares one section with group neighbors next to it.
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_BLOCKS = [
+  { id: "coordinator", group: null, label: msg("Coordinator") },
   { id: "environment", group: "workspace", label: msg("Environment and worktree") },
   { id: "openIn", group: "workspace", label: msg("Open in editor") },
   { id: "scripts", group: "workspace", label: msg("Project scripts") },
