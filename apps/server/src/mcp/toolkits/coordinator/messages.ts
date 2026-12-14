@@ -108,9 +108,16 @@ const PREFIX = {
   "heads-up": "Coordinator heads-up (for your next step):",
 } as const;
 
-/** `Hold.reason` allows 200 characters, fewer than a message reason's 280. */
+/** `Hold.reason` allows 200 UTF-16 code units, fewer than a message reason's 280. */
 const HOLD_REASON_MAX = 200;
 const RECENT_PERSON_MESSAGES = 50;
+
+const truncateToCodeUnits = (text: string, max: number) => {
+  if (text.length <= max) return text;
+  const lastUnit = text.charCodeAt(max - 1);
+  const end = lastUnit >= 0xd800 && lastUnit <= 0xdbff ? max - 1 : max;
+  return text.slice(0, end);
+};
 
 const missing = (kind: CoordinatorMessageKind, field: string) =>
   new CoordinatorError({ reason: "call_card_invalid", detail: `${kind} needs ${field}` });
@@ -348,7 +355,7 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
       yield* service.setHold(caller, {
         threadId,
         until: message.until,
-        reason: Array.from(message.reason).slice(0, HOLD_REASON_MAX).join(""),
+        reason: truncateToCodeUnits(message.reason, HOLD_REASON_MAX),
       });
       return result("paused", interrupted.runId);
     }
