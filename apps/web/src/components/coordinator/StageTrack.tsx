@@ -1,18 +1,14 @@
 import type { StageValue } from "@t3tools/contracts";
+import { stageTrackPosition } from "@t3tools/shared/coordinator";
 import { useGT, useMessages } from "gt-react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
-import {
-  STAGE_LABELS,
-  stageTrackModel,
-  type ShownFact,
-  type TrackSegment,
-} from "./coordinatorView.logic";
+import { STAGE_LABELS, stageTrackModel, type ShownFact, type TrackFill } from "./coordinatorView.logic";
 
-const SEGMENT_FILL: Record<TrackSegment["fill"], string> = {
+const SEGMENT_FILL: Record<TrackFill, string> = {
   past: "bg-foreground/35",
   current: "bg-foreground",
   future: "bg-foreground/12",
@@ -35,26 +31,29 @@ export function StageTrack({
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const model = stageTrackModel(stage);
-
-  const unknownSince =
-    model.kind === "unknown"
-      ? formatDayAwareTimestamp(model.since, timestampFormat, undefined, undefined, m)
-      : null;
-  const stageName = model.kind === "known" ? m(STAGE_LABELS[model.stage]) : null;
+  const warnsCurrent = model.overlay === "blocked" || model.overlay === "fixing";
 
   let label: string;
   let description: string;
-  if (model.kind === "unknown") {
-    label = gt`Stage unknown since ${{ time: unknownSince }}`;
-    description = gt`unknown since ${{ time: unknownSince }}`;
+  if (model.stage === null) {
+    const time = formatDayAwareTimestamp(
+      model.unknownSince ?? "",
+      timestampFormat,
+      undefined,
+      undefined,
+      m,
+    );
+    label = gt`Stage unknown since ${{ time }}`;
+    description = gt`unknown since ${{ time }}`;
   } else {
-    const position = model.position;
-    const of = model.of;
+    const stageName = m(STAGE_LABELS[model.stage]);
+    const { index, of } = stageTrackPosition(model.stage);
+    const position = index + 1;
     label =
       model.step === null
         ? gt`${{ stage: stageName }}, stage ${{ position }} of ${{ of }}`
         : gt`${{ stage: stageName }}, ${{ step: model.step }}, stage ${{ position }} of ${{ of }}`;
-    description = model.step === null ? (stageName ?? "") : `${stageName} · ${model.step}`;
+    description = model.step === null ? stageName : `${stageName} · ${model.step}`;
   }
 
   return (
@@ -63,28 +62,25 @@ export function StageTrack({
         role="img"
         tabIndex={0}
         aria-label={label}
-        data-stage-track={model.kind}
+        data-stage-track={model.stage === null ? "unknown" : "known"}
         className={cn(
           "inline-flex shrink-0 cursor-default items-center rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70",
           TRACK_GAP[size],
         )}
       >
-        {model.segments.map((segment, index) => (
-          <span
-            // oxlint-disable-next-line react/no-array-index-key -- six fixed positions on a track
-            key={index}
-            aria-hidden
-            data-fill={segment.fill}
-            data-tone={segment.tone}
-            className={cn(
-              "rounded-[1px]",
-              SEGMENT_SIZE[size],
-              segment.tone === "warning" && segment.fill === "current"
-                ? "bg-warning"
-                : SEGMENT_FILL[segment.fill],
-            )}
-          />
-        ))}
+        {model.segments.map((fill, index) => {
+          const warning = warnsCurrent && fill === "current";
+          return (
+            <span
+              // oxlint-disable-next-line react/no-array-index-key -- six fixed positions on a track
+              key={index}
+              aria-hidden
+              data-fill={fill}
+              data-tone={warning ? "warning" : "normal"}
+              className={cn("rounded-[1px]", SEGMENT_SIZE[size], warning ? "bg-warning" : SEGMENT_FILL[fill])}
+            />
+          );
+        })}
       </span>
       {showStepOnHover ? (
         <span

@@ -5,7 +5,7 @@ import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -69,14 +69,18 @@ export function useCoordinatorFeed(environmentId: EnvironmentId | null): Coordin
   return useAtomValue(environmentId === null ? idleFeedAtom : feedAtomFamily(environmentId));
 }
 
-/** Lives for the session so the remembered coordinator thread outlives a feed that is loading again. */
+/**
+ * Lives for the session so the remembered coordinator thread outlives a feed that is loading again.
+ * A remembered environment stays in the list after its socket drops, so its feed can show as lost.
+ */
 const homeAtom = Atom.make((get) => {
-  const feeds = get(environmentSummaries.connectedEnvironmentIdsAtom).map((environmentId) => ({
-    environmentId,
-    feed: get(feedAtomFamily(environmentId)),
-  }));
   const previous = Option.getOrNull(get.self<ReturnType<typeof chooseCoordinatorHome>>());
-  return chooseCoordinatorHome(feeds, previous?.remembered ?? new Map());
+  const remembered = previous?.remembered ?? new Map();
+  const connected = new Set(get(environmentSummaries.connectedEnvironmentIdsAtom));
+  const feeds = get(environmentSummaries.environmentIdsAtom)
+    .filter((environmentId) => connected.has(environmentId) || remembered.has(environmentId))
+    .map((environmentId) => ({ environmentId, feed: get(feedAtomFamily(environmentId)) }));
+  return chooseCoordinatorHome(feeds, remembered);
 }).pipe(Atom.keepAlive, Atom.withLabel("coordinator:home"));
 
 export function useCoordinatorHome(): CoordinatorHome | null {
@@ -84,11 +88,13 @@ export function useCoordinatorHome(): CoordinatorHome | null {
 }
 
 export function useCoordinatorNow(environmentId: EnvironmentId): Date {
-  const [now, setNow] = useState(() => serverNow(environmentId, Date.now()));
+  const [clientMs, setClientMs] = useState(() => Date.now());
+  // The server offset is applied at render so a new environment never reads the previous one's clock.
+  const now = useMemo(() => serverNow(environmentId, clientMs), [environmentId, clientMs]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a wall-clock interval that pauses while the document is hidden
   useEffect(() => {
-    const tick = () => setNow(serverNow(environmentId, Date.now()));
+    const tick = () => setClientMs(Date.now());
     let timer: ReturnType<typeof setInterval> | undefined;
     const start = () => {
       if (timer !== undefined) return;

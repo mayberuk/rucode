@@ -85,12 +85,15 @@ export function classifyCoordinatorFailure(
   return "failed";
 }
 
+/**
+ * A lost feed answers unknown for every fact. Marking the snapshot's sources silent is not enough:
+ * the server reports health for only some sources, and `readFact` leaves the rest unconstrained.
+ */
 export function showFact<A>(fact: Fact<A>, feed: SettledFeed, now: Date): ShownFact<A> {
-  const sources =
-    feed.kind === "live"
-      ? feed.snapshot.sources
-      : feed.snapshot.sources.map((source) => ({ ...source, state: "silent" as const }));
-  const reading = readFact(fact, sources, now);
+  if (feed.kind === "lost") {
+    return { kind: "unknown", since: fact.observedAt, source: fact.source };
+  }
+  const reading = readFact(fact, feed.snapshot.sources, now);
   return reading.kind === "known"
     ? reading
     : { kind: "unknown", since: reading.since, source: fact.source };
@@ -129,7 +132,7 @@ export function loadTone(used: number, total: number): Tone {
   return "normal";
 }
 
-export function spendTone(spend: Spend): Tone {
+export function spendTone(spend: Spend): "normal" | "warning" {
   if (spend.ceilingUsd === null || spend.ceilingUsd <= 0) return "normal";
   return spend.usd / spend.ceilingUsd >= 0.85 ? "warning" : "normal";
 }
@@ -138,13 +141,8 @@ export type RowValue =
   | { readonly kind: "spend"; readonly usd: number; readonly ceilingUsd: number }
   | { readonly kind: "waiting-on-you"; readonly since: string }
   | { readonly kind: "no-word"; readonly since: string }
-  | { readonly kind: "until"; readonly until: string }
-  | {
-      readonly kind: "due";
-      readonly at: string;
-      readonly label: string;
-      readonly estimate: boolean;
-    }
+  | { readonly kind: "until"; readonly at: string }
+  | { readonly kind: "due"; readonly at: string; readonly estimate: boolean }
   | { readonly kind: "checks-green"; readonly pullRequest: number }
   | { readonly kind: "none" };
 
@@ -174,7 +172,7 @@ export function threadRowValue(
   }
 
   if (record.hold !== null && Date.parse(record.hold.until) > now.getTime()) {
-    return { kind: "until", until: record.hold.until };
+    return { kind: "until", at: record.hold.until };
   }
 
   const nextExpected = showFact(record.nextExpected, feed, now);
@@ -182,7 +180,6 @@ export function threadRowValue(
     return {
       kind: "due",
       at: nextExpected.value.dueAt,
-      label: nextExpected.value.label,
       estimate: nextExpected.value.basis === "coordinator",
     };
   }
@@ -258,78 +255,52 @@ export function resolvedDecisionChips(
 }
 
 export type DelegateChip =
-  | { readonly kind: "registered"; readonly threadId: ThreadId | null }
-  | { readonly kind: "not-registered"; readonly reason: string | null }
-  | { readonly kind: "no-coordinator" }
+  | {
+      readonly kind: "registered" | "not-registered" | "no-coordinator";
+      readonly reason: string | null;
+    }
   | { readonly kind: "unknown"; readonly since: string; readonly source: CoordinatorSource };
 
 export function delegateChip(feed: SettledFeed, now: Date): DelegateChip {
   const delegate = showFact(feed.snapshot.delegate, feed, now);
   if (delegate.kind === "unknown") return delegate;
-  switch (delegate.value.state) {
-    case "registered":
-      return { kind: "registered", threadId: delegate.value.threadId };
-    case "not-registered":
-      return { kind: "not-registered", reason: delegate.value.reason };
-    case "no-coordinator":
-      return { kind: "no-coordinator" };
-  }
+  return { kind: delegate.value.state, reason: delegate.value.reason };
 }
 
-type TrackOverlay = ReturnType<typeof stageTrackPosition>["overlay"];
+export type TrackFill = "past" | "current" | "future" | "hollow";
 
-export interface TrackSegment {
-  readonly fill: "past" | "current" | "future" | "hollow";
-  readonly tone: "normal" | "warning";
+export interface StageTrackModel {
+  readonly segments: ReadonlyArray<TrackFill>;
+  readonly overlay: ReturnType<typeof stageTrackPosition>["overlay"];
+  readonly stage: CoordinatorStage | null;
+  readonly step: string | null;
+  readonly unknownSince: string | null;
 }
-
-export type StageTrackModel =
-  | {
-      readonly kind: "known";
-      readonly segments: ReadonlyArray<TrackSegment>;
-      readonly stage: CoordinatorStage;
-      readonly step: string | null;
-      readonly position: number;
-      readonly of: 6;
-      readonly overlay: TrackOverlay;
-    }
-  | {
-      readonly kind: "unknown";
-      readonly segments: ReadonlyArray<TrackSegment>;
-      readonly since: string;
-      readonly source: CoordinatorSource;
-    };
 
 const TRACK_SEGMENTS = 6;
 
 export function stageTrackModel(stage: ShownFact<StageValue>): StageTrackModel {
   if (stage.kind === "unknown") {
     return {
-      kind: "unknown",
-      segments: Array.from({ length: TRACK_SEGMENTS }, () => ({ fill: "hollow", tone: "normal" })),
-      since: stage.since,
-      source: stage.source,
+      segments: Array.from({ length: TRACK_SEGMENTS }, () => "hollow"),
+      overlay: null,
+      stage: null,
+      step: null,
+      unknownSince: stage.since,
     };
   }
-  const { index, of, overlay } = stageTrackPosition(stage.value.stage);
-  const segments = Array.from({ length: TRACK_SEGMENTS }, (_, position): TrackSegment => {
-    if (overlay === "done") return { fill: "past", tone: "normal" };
-    if (position < index) return { fill: "past", tone: "normal" };
-    if (position > index) return { fill: "future", tone: "normal" };
-    if (overlay === "paused") return { fill: "hollow", tone: "normal" };
-    return {
-      fill: "current",
-      tone: overlay === "blocked" || overlay === "fixing" ? "warning" : "normal",
-    };
+  const { index, overlay } = stageTrackPosition(stage.value.stage);
+  const segments = Array.from({ length: TRACK_SEGMENTS }, (_, position): TrackFill => {
+    if (overlay === "done" || position < index) return "past";
+    if (position > index) return "future";
+    return overlay === "paused" ? "hollow" : "current";
   });
   return {
-    kind: "known",
     segments,
+    overlay,
     stage: stage.value.stage,
     step: stage.value.step,
-    position: index + 1,
-    of,
-    overlay,
+    unknownSince: null,
   };
 }
 
