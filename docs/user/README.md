@@ -61,6 +61,7 @@ RuCode is an open-source control plane for coding agents. It gives the coding ag
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.
 - [The Board and dispatch runs](./dispatch-runs.md) — Triaging initiatives across machines on the Board, closing or dropping them, and watching and steering a dispatch run.
 - [Dispatch pairs](./dispatch-pairs.md) — Starting a driver and supervisor pair from a chat, picking its machine, and controlling it from the pair card.
+- [The coordinator](./coordinator.md) — Making a coordinator, coordinating threads, reading "unknown since", reviewing its calls, and the board.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
