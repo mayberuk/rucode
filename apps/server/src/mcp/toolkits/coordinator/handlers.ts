@@ -13,6 +13,7 @@ import {
 import { CoordinatorToolkit } from "./tools.ts";
 
 type Service = CoordinatorService.CoordinatorService["Service"];
+type ThreadCaller = Extract<CoordinatorService.CoordinatorCaller, { readonly kind: "thread" }>;
 
 // The role predicates are not thread-only predicates, so `actsAsCaller` would refuse this toolkit
 // at build time; `requireRole` supplies the thread requirement instead.
@@ -20,7 +21,7 @@ const handler = <P, A, R>(
   role: CoordinatorToolRole,
   run: (
     service: Service,
-    caller: CoordinatorService.CoordinatorCaller,
+    caller: ThreadCaller,
     input: P,
   ) => Effect.Effect<A, CoordinatorError, R>,
 ) =>

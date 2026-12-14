@@ -63,7 +63,7 @@ const visibleTo = <T extends Tool.Any>(
     .annotate(Tool.Readonly, readonly)
     .annotate(Tool.Destructive, false)
     .annotate(Tool.OpenWorld, false)
-    .annotate(McpSchema.EnabledWhen, visible);
+    .annotate(McpSchema.EnabledWhen, visible) as T;
 
 const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
