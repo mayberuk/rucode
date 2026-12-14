@@ -222,7 +222,9 @@ function BoardFrame({
             <WorkspaceBreadcrumbItem>{gt`Coordinator`}</WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
             <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">{gt`Board`}</h1>
+              <h1 className="truncate">{gt({
+                context: "the coordinator board page title",
+              })`Board`}</h1>
             </WorkspaceBreadcrumbItem>
             {sinceChip === null ? null : (
               <li className="flex shrink-0 items-center">
