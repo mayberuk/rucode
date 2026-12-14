@@ -132,11 +132,11 @@ describe("CoordinatorHostLine", () => {
       />,
     );
 
-    expect(meter(screen, "load")).toHaveTextContent("load 18/32");
-    expect(meter(screen, "memory")).toHaveTextContent("mem 41/60G");
-    expect(meter(screen, "disk")).toHaveTextContent("disk 81%");
+    expect(meter(screen, "load")).toMatchTextContent("load 18/32");
+    expect(meter(screen, "memory")).toMatchTextContent("mem 41/60G");
+    expect(meter(screen, "disk")).toMatchTextContent("disk 81%");
     const coordinatorSpend = screen.container.querySelector("[data-coordinator-spend]");
-    expect(coordinatorSpend).toHaveTextContent("$31 / $50");
+    expect(coordinatorSpend).toMatchTextContent("$31 / $50");
     expect(coordinatorSpend).toHaveAttribute("data-tone", "normal");
   });
 
@@ -148,18 +148,22 @@ describe("CoordinatorHostLine", () => {
   ] as const)("tones load at %i of 100 cores busy as %s", async (busy, tone) => {
     await using screen = await render(
       <CoordinatorHostLine
-        feed={feedOf({ host: fact(hostView({ cores: { total: 100, busy, perCore: [] } }), "host") })}
+        feed={feedOf({
+          host: fact(hostView({ cores: { total: 100, busy, perCore: [] } }), "host"),
+        })}
         now={NOW}
       />,
     );
 
-    expect(meter(screen, "load")).toHaveTextContent(`load ${busy}/100`);
+    expect(meter(screen, "load")).toMatchTextContent(`load ${busy}/100`);
     expect(meter(screen, "load")).toHaveAttribute("data-tone", tone);
     const value = meter(screen, "load").lastElementChild;
     expect(value).toHaveClass(
-      { normal: "text-foreground/80", warning: "text-warning-foreground", critical: "text-error-foreground" }[
-        tone
-      ],
+      {
+        normal: "text-foreground/80",
+        warning: "text-warning-foreground",
+        critical: "text-error-foreground",
+      }[tone],
     );
   });
 
@@ -182,7 +186,7 @@ describe("CoordinatorHostLine", () => {
       />,
     );
 
-    expect(meter(screen, "memory")).toHaveTextContent(`mem ${usedGiB}/60G`);
+    expect(meter(screen, "memory")).toMatchTextContent(`mem ${usedGiB}/60G`);
     expect(meter(screen, "memory")).toHaveAttribute("data-tone", tone);
   });
 
@@ -198,18 +202,21 @@ describe("CoordinatorHostLine", () => {
     );
 
     const coordinatorSpend = screen.container.querySelector("[data-coordinator-spend]");
-    expect(coordinatorSpend).toHaveTextContent(`$${usd} / $100`);
+    expect(coordinatorSpend).toMatchTextContent(`$${usd} / $100`);
     expect(coordinatorSpend).toHaveAttribute("data-tone", tone);
   });
 
   it("shows since a time instead of the meters when the host fact is unknown", async () => {
     await using screen = await render(
-      <CoordinatorHostLine feed={feedOf({ host: fact(null, "host", local(13, 2)) })} now={NOW} />,
+      <CoordinatorHostLine
+        feed={feedOf({ host: fact<HostView>(null, "host", local(13, 2)) })}
+        now={NOW}
+      />,
     );
 
     await expect.element(page.getByText("since 13:02")).toBeVisible();
     expect(screen.container.querySelectorAll("[data-host-meter]")).toHaveLength(0);
-    expect(screen.container).not.toHaveTextContent("load");
+    expect(screen.container).not.toMatchTextContent("load");
   });
 
   it("shows since a time instead of the meters when the host fact is past its budget", async () => {
@@ -222,7 +229,7 @@ describe("CoordinatorHostLine", () => {
 
     await expect.element(page.getByText("since 13:02")).toBeVisible();
     expect(screen.container.querySelectorAll("[data-host-meter]")).toHaveLength(0);
-    expect(screen.container).not.toHaveTextContent("18/32");
+    expect(screen.container).not.toMatchTextContent("18/32");
   });
 
   it("shows since a time for the host and the spend when the feed is lost", async () => {
@@ -241,8 +248,8 @@ describe("CoordinatorHostLine", () => {
 
     await expect.element(page.getByText("since 13:02")).toBeVisible();
     await expect.element(page.getByText("since 13:05")).toBeVisible();
-    expect(screen.container).not.toHaveTextContent("18/32");
-    expect(screen.container).not.toHaveTextContent("$31");
+    expect(screen.container).not.toMatchTextContent("18/32");
+    expect(screen.container).not.toMatchTextContent("$31");
   });
 
   it("expands to a jobs table with each job's share and how much of it is used", async () => {
@@ -271,7 +278,7 @@ describe("CoordinatorHostLine", () => {
     await page.getByRole("button", { name: /devbox/ }).click();
 
     const rows = Array.from(
-      screen.container.querySelectorAll<HTMLElement>("[data-host-job]"),
+      screen.container.querySelectorAll<HTMLTableRowElement>("[data-host-job]"),
       (row) => Array.from(row.cells, (cell) => cell.textContent),
     );
     expect(rows).toEqual([

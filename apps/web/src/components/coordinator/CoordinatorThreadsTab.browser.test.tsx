@@ -186,6 +186,11 @@ const detail = (screen: Screen, id: string, label: string) => {
 };
 const detailLabels = (screen: Screen, id: string) =>
   Array.from(rowOf(screen, id).querySelectorAll("dt"), (dt) => dt.textContent);
+// A programmatic focus only matches :focus-visible, and so only opens a tooltip, after a key press.
+const focusLikeKeyboard = async (element: HTMLElement | null | undefined) => {
+  await userEvent.keyboard("{Shift}");
+  element?.focus();
+};
 const expand = (title: string) => page.getByRole("button", { name: title, exact: true }).click();
 
 beforeEach(() => {
@@ -277,7 +282,7 @@ describe("CoordinatorThreadsTab grouping", () => {
       .element(page.getByRole("button", { name: "Dispatch wave 2", exact: true }))
       .toBeVisible();
     expect(row.querySelectorAll("[data-stage-track]")).toHaveLength(1);
-    expect(row.querySelector("[data-stage-label]")).toHaveTextContent("Building");
+    expect(row.querySelector("[data-stage-label]")).toMatchTextContent("Building");
   });
 });
 
@@ -342,7 +347,11 @@ describe("CoordinatorThreadsTab row value", () => {
     {
       kind: "estimated due",
       overrides: {
-        nextExpected: fact({ label: "Done about then", dueAt: local(14, 45), basis: "coordinator" }),
+        nextExpected: fact({
+          label: "Done about then",
+          dueAt: local(14, 45),
+          basis: "coordinator",
+        }),
       },
       text: "~14:45",
       tooltip: "Done about then",
@@ -426,11 +435,11 @@ describe("CoordinatorThreadsTab stage", () => {
 
     const row = rowOf(screen, "thread-a");
     await expect.element(page.getByRole("img", { name: "Testing, stage 3 of 6" })).toBeVisible();
-    expect(row.querySelector("[data-stage-label]")).toHaveTextContent("Testing");
+    expect(row.querySelector("[data-stage-label]")).toMatchTextContent("Testing");
     const chip = row.querySelector<HTMLElement>('[data-stage-claim="done"]');
-    expect(chip).toHaveTextContent("Done? no merge");
+    expect(chip).toMatchTextContent("Done? no merge");
 
-    chip?.focus();
+    await focusLikeKeyboard(chip);
     await expect
       .element(
         page.getByText(
@@ -461,8 +470,8 @@ describe("CoordinatorThreadsTab stage", () => {
     const chip = rowOf(screen, "thread-a").querySelector<HTMLElement>(
       '[data-stage-claim="ready-to-merge"]',
     );
-    expect(chip).toHaveTextContent("Ready? no pass");
-    chip?.focus();
+    expect(chip).toMatchTextContent("Ready? no pass");
+    await focusLikeKeyboard(chip);
     await expect
       .element(
         page.getByText(
@@ -491,12 +500,12 @@ describe("CoordinatorThreadsTab stage", () => {
 
     const row = rowOf(screen, "thread-a");
     expect(row.querySelector("[data-stage-track]")).toHaveAttribute("data-stage-track", "unknown");
-    expect(Array.from(row.querySelectorAll<HTMLElement>("[data-fill]"), (s) => s.dataset.fill)).toEqual(
-      ["hollow", "hollow", "hollow", "hollow", "hollow", "hollow"],
-    );
+    expect(
+      Array.from(row.querySelectorAll<HTMLElement>("[data-fill]"), (s) => s.dataset.fill),
+    ).toEqual(["hollow", "hollow", "hollow", "hollow", "hollow", "hollow"]);
     expect(row.querySelector("[data-stage-label]")).toBeNull();
-    expect(row).toHaveTextContent("since 13:02");
-    expect(row).not.toHaveTextContent("Testing");
+    expect(row).toMatchTextContent("since 13:02");
+    expect(row).not.toMatchTextContent("Testing");
   });
 });
 
@@ -516,11 +525,46 @@ describe("CoordinatorThreadsTab expanded row", () => {
     gate: null,
     openDecisions: [],
     resolvedDecisions: [
-      { id: "d1", kind: "scope", state: "answered", chosenBy: "person", chosenVia: null, at: local(10, 0) },
-      { id: "d2", kind: "naming", state: "defaulted", chosenBy: "default", chosenVia: null, at: local(11, 0) },
-      { id: "d3", kind: "retry", state: "answered", chosenBy: "delegate", chosenVia: "delegate:thread-coordinator", at: local(13, 40) },
-      { id: "d4", kind: "split", state: "answered", chosenBy: "delegate", chosenVia: "delegate:thread-other", at: local(12, 0) },
-      { id: "d5", kind: "order", state: "superseded", chosenBy: "person", chosenVia: null, at: local(9, 0) },
+      {
+        id: "d1",
+        kind: "scope",
+        state: "answered",
+        chosenBy: "person",
+        chosenVia: null,
+        at: local(10, 0),
+      },
+      {
+        id: "d2",
+        kind: "naming",
+        state: "defaulted",
+        chosenBy: "default",
+        chosenVia: null,
+        at: local(11, 0),
+      },
+      {
+        id: "d3",
+        kind: "retry",
+        state: "answered",
+        chosenBy: "delegate",
+        chosenVia: "delegate:thread-coordinator",
+        at: local(13, 40),
+      },
+      {
+        id: "d4",
+        kind: "split",
+        state: "answered",
+        chosenBy: "delegate",
+        chosenVia: "delegate:thread-other",
+        at: local(12, 0),
+      },
+      {
+        id: "d5",
+        kind: "order",
+        state: "superseded",
+        chosenBy: "person",
+        chosenVia: null,
+        at: local(9, 0),
+      },
     ],
     silenceConfirmed: null,
   };
@@ -565,20 +609,24 @@ describe("CoordinatorThreadsTab expanded row", () => {
     ]);
     expect(detail(screen, "thread-rich", "Project")?.textContent).toBe("reviewdesk");
     expect(detail(screen, "thread-rich", "Why yours")?.textContent).toBe("Approve the base");
-    expect(detail(screen, "thread-rich", "Driver")).toHaveTextContent("gpt-5.5");
+    expect(detail(screen, "thread-rich", "Driver")).toMatchTextContent("gpt-5.5");
     expect(detail(screen, "thread-rich", "Spend")?.textContent).toBe("$64 of $230");
     expect(detail(screen, "thread-rich", "Status")?.textContent).toBe(
       "Fixing the flaky retry test",
     );
     expect(detail(screen, "thread-rich", "Last heard")?.textContent).toBe("13:02");
-    expect(detail(screen, "thread-rich", "Next expected")?.textContent).toBe("Installed · by 16:00");
+    expect(detail(screen, "thread-rich", "Next expected")?.textContent).toBe(
+      "Installed · by 16:00",
+    );
   });
 
   it("shows the spend split between driver and helpers in the spend tooltip", async () => {
     await using screen = await renderTab(live(snapshot([rich])));
     await expand("Recall installer");
 
-    detail(screen, "thread-rich", "Spend")?.querySelector<HTMLElement>("[data-spend]")?.focus();
+    await focusLikeKeyboard(
+      detail(screen, "thread-rich", "Spend")?.querySelector<HTMLElement>("[data-spend]"),
+    );
 
     await expect.element(page.getByText("Driver $50 · helpers $14")).toBeVisible();
   });
@@ -597,7 +645,10 @@ describe("CoordinatorThreadsTab expanded row", () => {
     const progress = detail(screen, "thread-rich", "Progress");
     expect(progress?.textContent).toBe("3 of 5 fixes");
     expect(
-      Array.from(progress?.querySelectorAll<HTMLElement>("[data-pip]") ?? [], (pip) => pip.dataset.pip),
+      Array.from(
+        progress?.querySelectorAll<HTMLElement>("[data-pip]") ?? [],
+        (pip) => pip.dataset.pip,
+      ),
     ).toEqual(["on", "on", "on", "off", "off"]);
     expect(progress?.querySelectorAll("[data-cell]")).toHaveLength(0);
   });
@@ -634,7 +685,7 @@ describe("CoordinatorThreadsTab expanded row", () => {
         (monogram) => monogram.dataset.monogram,
       ),
     ).toEqual(["X", "X", "C"]);
-    expect(helpers).toHaveTextContent("2 Codex, 1 Claude");
+    expect(helpers).toMatchTextContent("2 Codex, 1 Claude");
   });
 
   it("shows the newest three resolved decisions with who chose each, then the rest as a count", async () => {
@@ -653,16 +704,24 @@ describe("CoordinatorThreadsTab expanded row", () => {
       ["d4", "agent", "split"],
       ["d2", "default", "naming"],
     ]);
-    expect(decisions).toHaveTextContent("+2");
+    expect(decisions).toMatchTextContent("+2");
 
-    decisions?.querySelector<HTMLElement>('[data-decision="d3"]')?.focus();
+    await focusLikeKeyboard(decisions?.querySelector<HTMLElement>('[data-decision="d3"]'));
     await expect.element(page.getByText("Answered by the coordinator at 13:40")).toBeVisible();
   });
 
   it.each([
-    ["Driver", { provider: stale({ providerKind: "codex", model: "gpt-5.5" }, local(13, 2)) }, "since 13:02"],
+    [
+      "Driver",
+      { provider: stale({ providerKind: "codex", model: "gpt-5.5" }, local(13, 2)) },
+      "since 13:02",
+    ],
     ["Helpers", { helpers: stale({ claude: 1, codex: 2 }, local(13, 3)) }, "since 13:03"],
-    ["Progress", { progress: stale([{ kind: "fixes" as const, done: 3, total: 5 }], local(13, 4)) }, "since 13:04"],
+    [
+      "Progress",
+      { progress: stale([{ kind: "fixes" as const, done: 3, total: 5 }], local(13, 4)) },
+      "since 13:04",
+    ],
   ] as const)("shows %s past its budget as since a time", async (label, overrides, since) => {
     await using screen = await renderTab(
       live(snapshot([thread("thread-a", "Silent sources", overrides)])),
@@ -670,8 +729,8 @@ describe("CoordinatorThreadsTab expanded row", () => {
     await expand("Silent sources");
 
     const value = detail(screen, "thread-a", label);
-    expect(value?.querySelector("[data-unknown-since]")).toHaveTextContent(since);
-    expect(value).not.toHaveTextContent(/gpt-5\.5|Codex|of 5/);
+    expect(value?.querySelector("[data-unknown-since]")).toMatchTextContent(since);
+    expect(value).not.toMatchTextContent(/gpt-5\.5|Codex|of 5/);
   });
 
   it("collapses again on Enter", async () => {
@@ -729,9 +788,30 @@ describe("CoordinatorThreadsTab pull requests", () => {
       }),
     );
     expect(chips).toEqual([
-      { number: "212", state: "open", href: "https://example.test/pull/212", text: "#212Change 212", checks: "Checks passing", muted: false },
-      { number: "200", state: "merged", href: "https://example.test/pull/200", text: "#200Change 200", checks: null, muted: true },
-      { number: "199", state: "closed", href: "https://example.test/pull/199", text: "#199Change 199", checks: null, muted: true },
+      {
+        number: "212",
+        state: "open",
+        href: "https://example.test/pull/212",
+        text: "#212Change 212",
+        checks: "Checks passing",
+        muted: false,
+      },
+      {
+        number: "200",
+        state: "merged",
+        href: "https://example.test/pull/200",
+        text: "#200Change 200",
+        checks: null,
+        muted: true,
+      },
+      {
+        number: "199",
+        state: "closed",
+        href: "https://example.test/pull/199",
+        text: "#199Change 199",
+        checks: null,
+        muted: true,
+      },
     ]);
   });
 
@@ -741,7 +821,13 @@ describe("CoordinatorThreadsTab pull requests", () => {
     ["unknown", "Checks unknown"],
   ] as const)("marks open checks %s as %s", async (checks, label) => {
     await using screen = await renderTab(
-      live(snapshot([thread("thread-a", "Session store", { pullRequests: fact([pullRequest(212, "open", checks)]) })])),
+      live(
+        snapshot([
+          thread("thread-a", "Session store", {
+            pullRequests: fact([pullRequest(212, "open", checks)]),
+          }),
+        ]),
+      ),
     );
 
     expect(
@@ -761,8 +847,10 @@ describe("CoordinatorThreadsTab pull requests", () => {
     );
 
     const row = rowOf(screen, "thread-a");
-    expect(row.querySelectorAll("[data-pull-requests=unknown] [data-unknown-since]")).toHaveLength(1);
-    expect(row.querySelector("[data-pull-requests=unknown]")).toHaveTextContent("since 13:02");
+    expect(row.querySelectorAll("[data-pull-requests=unknown] [data-unknown-since]")).toHaveLength(
+      1,
+    );
+    expect(row.querySelector("[data-pull-requests=unknown]")).toMatchTextContent("since 13:02");
     expect(row.querySelectorAll("[data-pull-request]")).toHaveLength(0);
   });
 });
@@ -813,7 +901,7 @@ describe("CoordinatorThreadsTab states", () => {
       ),
     );
 
-    expect(screen.container.querySelector("[data-calm-line]")).toHaveTextContent(
+    expect(screen.container.querySelector("[data-calm-line]")).toMatchTextContent(
       "Nothing needs you· 2 on track",
     );
   });
@@ -822,7 +910,12 @@ describe("CoordinatorThreadsTab states", () => {
     "shows no calm line while a thread is in %s",
     async (group) => {
       await using screen = await renderTab(
-        live(snapshot([thread("thread-a", "Dispatch wave 2"), thread("thread-b", "Gateway", { group })])),
+        live(
+          snapshot([
+            thread("thread-a", "Dispatch wave 2"),
+            thread("thread-b", "Gateway", { group }),
+          ]),
+        ),
       );
 
       expect(screen.container.querySelector("[data-calm-line]")).toBeNull();
@@ -834,12 +927,24 @@ describe("CoordinatorThreadsTab states", () => {
       lost(
         snapshot([
           thread("thread-a", "Dispatch wave 2", {
-            stage: fact({ stage: "building", step: null, stageSource: "dispatch" }, "dispatch-feed", local(13, 30)),
+            stage: fact(
+              { stage: "building", step: null, stageSource: "dispatch" },
+              "dispatch-feed",
+              local(13, 30),
+            ),
             lastHeardAt: local(13, 20),
           }),
           thread("thread-b", "Recall installer", {
-            stage: fact({ stage: "testing", step: null, stageSource: "dispatch" }, "dispatch-feed", local(13, 31)),
-            provider: fact({ providerKind: "codex", model: "gpt-5.5" }, "rucode-events", local(13, 32)),
+            stage: fact(
+              { stage: "testing", step: null, stageSource: "dispatch" },
+              "dispatch-feed",
+              local(13, 31),
+            ),
+            provider: fact(
+              { providerKind: "codex", model: "gpt-5.5" },
+              "rucode-events",
+              local(13, 32),
+            ),
             lastHeardAt: local(13, 20),
           }),
         ]),
@@ -853,16 +958,19 @@ describe("CoordinatorThreadsTab states", () => {
       ),
     ).toEqual(["unknown", "unknown"]);
     expect(
-      Array.from(screen.container.querySelectorAll<HTMLElement>("[data-fill]"), (s) => s.dataset.fill),
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>("[data-fill]"),
+        (s) => s.dataset.fill,
+      ),
     ).toEqual(Array.from({ length: 12 }, () => "hollow"));
-    expect(rowOf(screen, "thread-a")).toHaveTextContent("since 13:30");
-    expect(rowOf(screen, "thread-b")).toHaveTextContent("since 13:31");
-    expect(screen.container).not.toHaveTextContent(/Building|Testing/);
+    expect(rowOf(screen, "thread-a")).toMatchTextContent("since 13:30");
+    expect(rowOf(screen, "thread-b")).toMatchTextContent("since 13:31");
+    expect(screen.container).not.toMatchTextContent(/Building|Testing/);
     expect(valueOf(screen, "thread-a")?.textContent).toBe("28m");
 
     await expand("Recall installer");
     expect(detail(screen, "thread-b", "Driver")?.textContent).toBe("since 13:32");
-    expect(screen.container).not.toHaveTextContent("gpt-5.5");
+    expect(screen.container).not.toMatchTextContent("gpt-5.5");
   });
 });
 
@@ -900,9 +1008,7 @@ describe("CoordinatorThreadsTab actions", () => {
     await page.getByRole("button", { name: "Duet front door", exact: true }).hover();
     await page.getByRole("button", { name: "Open Duet front door" }).click();
 
-    await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/thread-a`),
-    );
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(`/${ENV}/thread-a`));
   });
 
   it("hides the row value while the row is hovered", async () => {
@@ -961,7 +1067,9 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
       );
       await expand("Duet front door");
 
-      await expect.element(page.getByRole("button", { name: "Stop coordinating" })).not.toBeInTheDocument();
+      await expect
+        .element(page.getByRole("button", { name: "Stop coordinating" }))
+        .not.toBeInTheDocument();
     },
   );
 
@@ -992,8 +1100,10 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
 
     await page.getByRole("button", { name: "Stop coordinating" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent(/disk is full/);
-    expect(rowOf(screen, "thread-a").querySelector('[data-release-status="failed"]')).not.toBeNull();
+    await expect.element(page.getByRole("alert")).toMatchTextContent(/disk is full/);
+    expect(
+      rowOf(screen, "thread-a").querySelector('[data-release-status="failed"]'),
+    ).not.toBeNull();
   });
 
   const overdue = async (screen: Screen) => {
