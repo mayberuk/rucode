@@ -584,6 +584,19 @@ const make = Effect.gen(function* () {
       yield* emit({ kind: "record-changed", threadId });
       return entry;
     }),
+    replacePullRequests: Effect.fn("CoordinatorRegistry.replacePullRequests")(
+      function* (threadId, links, observedAt) {
+        yield* putFact(
+          threadId,
+          "pullRequests",
+          links.filter((link) => link.source !== "stack-dismissed").map(pullRequestFact),
+          "rucode-events",
+          null,
+          observedAt,
+        );
+        yield* emit({ kind: "record-changed", threadId });
+      },
+    ),
     setWaitingOnPerson: Effect.fn("CoordinatorRegistry.setWaitingOnPerson")(
       function* (threadId, since) {
         yield* putFact(

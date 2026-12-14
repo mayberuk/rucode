@@ -52,6 +52,11 @@ export interface IngestHost {
     threadId: ThreadId,
     link: ThreadPullRequestLink,
   ) => Effect.Effect<CoordinatorPullRequest, CoordinatorError>;
+  readonly replacePullRequests: (
+    threadId: ThreadId,
+    links: ReadonlyArray<ThreadPullRequestLink>,
+    observedAt: IsoDateTime,
+  ) => Effect.Effect<void, CoordinatorError>;
   readonly setWaitingOnPerson: (
     threadId: ThreadId,
     since: IsoDateTime,
@@ -298,6 +303,13 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         host.isOverseen(thread.id)
       ) {
         yield* host.setProvider(thread.id, thread);
+      }
+      if (event.type === "thread.pull-request-synced" && host.isOverseen(thread.id)) {
+        yield* host.replacePullRequests(
+          thread.id,
+          thread.pullRequests ?? [],
+          DateTime.formatIso(event.occurredAt),
+        );
       }
       return;
     }
