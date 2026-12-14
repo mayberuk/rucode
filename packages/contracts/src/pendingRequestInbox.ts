@@ -54,7 +54,10 @@ export type PendingInboxList = typeof PendingInboxList.Type;
 export const PendingInboxAnswer = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("answers"),
-    answers: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+    answers: Schema.Record(
+      Schema.String,
+      Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+    ),
     decision: Schema.optionalKey(Schema.Never),
   }),
   Schema.Struct({
@@ -82,10 +85,7 @@ export class PendingInboxAlreadyAnsweredError extends Schema.Error<PendingInboxA
 
 export class PendingInboxNotFoundError extends Schema.Error<PendingInboxNotFoundError>(
   "PendingInboxNotFoundError",
-)(
-  { code: Schema.Literal("not_found") },
-  { httpApiStatus: 404 },
-) {}
+)({ code: Schema.Literal("not_found") }, { httpApiStatus: 404 }) {}
 
 export class PendingInboxNotAnswerableError extends Schema.Error<PendingInboxNotAnswerableError>(
   "PendingInboxNotAnswerableError",
