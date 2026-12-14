@@ -211,9 +211,12 @@ const make = Effect.gen(function* () {
       case "restart-rucode": {
         const records = yield* registry.records;
         // Subagents come from the projection: the registry's helper counts are lifetime totals.
-        const subagents = yield* projections
+        const subagentIds = yield* projections
           .listActiveSubagentThreadIds()
           .pipe(Effect.mapError(unreadable));
+        const subagentShells = yield* Effect.forEach(subagentIds, (threadId) =>
+          projections.getThreadShell(threadId).pipe(Effect.mapError(unreadable)),
+        );
         const runs = yield* store
           .listDispatchRuns({ state: "open" })
           .pipe(Effect.mapError(storeFailed));
@@ -223,7 +226,7 @@ const make = Effect.gen(function* () {
             const kind = record.waitingOn.value?.kind;
             return kind === "background-work" || kind === "thread";
           }).length,
-          pendingSubagents: subagents.length,
+          pendingSubagents: subagentShells.filter((shell) => shell?.activeRunId != null).length,
           runsMidStep: runs.length,
         };
       }
