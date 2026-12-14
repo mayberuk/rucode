@@ -1,0 +1,444 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import {
+  CoordinatorCallId,
+  CoordinatorError,
+  type CallDecision,
+  type CallDraft,
+  type CallStatus,
+  type CallSummary,
+  type CoordinatorCall,
+  type IsoDateTime,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { lintCallCard } from "@t3tools/shared/coordinator";
+import * as NodeCrypto from "node:crypto";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import {
+  CoordinatorGrant,
+  nowIso,
+  startOfLocalDay,
+  storeFailed,
+  truncate,
+  type GrantCaller,
+} from "./CoordinatorGrant.ts";
+
+/** What the wake rules and the panel react to. */
+export type CallChange =
+  | {
+      readonly kind: "person-acted-on-call";
+      readonly callId: CoordinatorCallId;
+      readonly threadId: ThreadId | null;
+      readonly action: "approve" | "reverse" | "ask-why";
+    }
+  | { readonly kind: "call-changed"; readonly callId: CoordinatorCallId };
+
+export type CompleteCall =
+  | { readonly done: "reversed" | "applied"; readonly note: string }
+  | { readonly answerWhy: string };
+
+export interface CallListFilter {
+  readonly status?: CallStatus;
+  readonly before?: IsoDateTime;
+  readonly limit: number;
+}
+
+export class CoordinatorCalls extends Context.Service<
+  CoordinatorCalls,
+  {
+    /** `mayAct` is false only while the call waits for the person. */
+    readonly raise: (
+      draft: CallDraft,
+    ) => Effect.Effect<
+      { readonly call: CoordinatorCall; readonly mayAct: boolean },
+      CoordinatorError
+    >;
+    /** Person only. */
+    readonly decide: (
+      caller: GrantCaller,
+      callId: CoordinatorCallId,
+      decision: CallDecision,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    /** Person only. */
+    readonly askWhy: (
+      caller: GrantCaller,
+      callId: CoordinatorCallId,
+      question: string,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    /** `note` is accepted for the coordinator's own log; the call has no field to keep it in. */
+    readonly complete: (
+      callId: CoordinatorCallId,
+      input: CompleteCall,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    readonly list: (
+      filter: CallListFilter,
+    ) => Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
+    /** Waits-for-you first, then to-review, newest first within each. */
+    readonly open: Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
+    /** Calls the person decided on today, newest decision first. */
+    readonly reviewedToday: Effect.Effect<ReadonlyArray<CallSummary>, CoordinatorError>;
+    readonly implementationToday: Effect.Effect<ReadonlyArray<CallSummary>, CoordinatorError>;
+    /** Marks waiting calls linked to a dispatch decision that was answered elsewhere. */
+    readonly supersedeForDecision: (
+      dir: string,
+      decisionId: string,
+    ) => Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
+    readonly changes: Stream.Stream<CallChange>;
+  }
+>()("t3/coordinator/CoordinatorCalls") {}
+
+const OPEN_LIMIT = 50;
+const SCAN_LIMIT = 500;
+const REVIEWED_STATUSES: ReadonlyArray<CallStatus> = ["approved", "declined", "kept", "reversed"];
+const UNDOABLE: ReadonlyArray<CallStatus> = REVIEWED_STATUSES;
+
+const refused = (detail: string) =>
+  new CoordinatorError({ reason: "call_transition_refused", detail });
+
+const make = Effect.gen(function* () {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const grant = yield* CoordinatorGrant;
+  const changes = yield* PubSub.unbounded<CallChange>();
+  const emit = (change: CallChange) => PubSub.publish(changes, change).pipe(Effect.asVoid);
+
+  const requirePerson = (caller: GrantCaller) =>
+    caller.kind === "person"
+      ? Effect.void
+      : Effect.fail(
+          new CoordinatorError({
+            reason: "grant_refused",
+            detail: "only the person decides calls",
+          }),
+        );
+
+  const save = (call: CoordinatorCall, createdAt: IsoDateTime, updatedAt: IsoDateTime) =>
+    store
+      .putRecord({
+        kind: "call",
+        id: call.id,
+        status: call.status,
+        threadId: call.threadId,
+        createdAt,
+        updatedAt,
+        body: call,
+      })
+      .pipe(Effect.mapError(storeFailed));
+
+  const load = Effect.fn("CoordinatorCalls.load")(function* (callId: CoordinatorCallId) {
+    const found = yield* store.getRecord("call", callId).pipe(Effect.mapError(storeFailed));
+    if (Option.isNone(found)) {
+      return yield* new CoordinatorError({ reason: "not_found", detail: `no call ${callId}` });
+    }
+    return found.value;
+  });
+
+  const listBy = (input: Omit<Parameters<typeof store.listRecords>[0], "kind">) =>
+    store.listRecords({ ...input, kind: "call" }).pipe(
+      Effect.map((records) => records.map((record) => record.body)),
+      Effect.mapError(storeFailed),
+    );
+
+  /** Runs `step` on the stored call inside one transaction so two decisions cannot interleave. */
+  const modify = (
+    callId: CoordinatorCallId,
+    step: (
+      call: CoordinatorCall,
+      now: IsoDateTime,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>,
+  ) =>
+    store
+      .inTransaction(
+        Effect.gen(function* () {
+          const record = yield* load(callId);
+          const now = yield* nowIso;
+          const next = yield* step(record.body, now);
+          yield* save(next, record.createdAt, now);
+          return next;
+        }),
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "CoordinatorError" ? error : storeFailed(error),
+        ),
+      );
+
+  const raise = Effect.fn("CoordinatorCalls.raise")(function* (draft: CallDraft) {
+    const issues = lintCallCard(draft);
+    if (issues.length > 0) {
+      return yield* new CoordinatorError({
+        reason: "call_card_invalid",
+        detail: truncate(
+          issues.map(({ field, problem }) => `${field}: ${problem}`).join("\n"),
+          1000,
+        ),
+      });
+    }
+    const now = yield* nowIso;
+    const caller: GrantCaller =
+      draft.threadId === null ? { kind: "person" } : { kind: "thread", threadId: draft.threadId };
+    const reversibleDirection = draft.class === "direction" && draft.reverse.reversible;
+
+    let outsideGrant = false;
+    let grantEntryId: CoordinatorCall["grantEntryId"] = null;
+    let acted = draft.class === "implementation";
+    if (draft.class === "direction") {
+      if (draft.grantRequest === null) {
+        outsideGrant = true;
+      } else {
+        // Only a call that will be acted on at once counts as a use of the grant.
+        const verdict = yield* grant.check(caller, draft.grantRequest, reversibleDirection);
+        outsideGrant = !verdict.allowed;
+        grantEntryId = verdict.entryId;
+        acted = reversibleDirection && verdict.allowed;
+      }
+    }
+
+    const status: CallStatus =
+      draft.class === "implementation" ? "logged" : acted ? "to-review" : "waits-for-you";
+    const call: CoordinatorCall = {
+      id: CoordinatorCallId.make(`call_${NodeCrypto.randomUUID()}`),
+      createdAt: now,
+      threadId: draft.threadId,
+      class: draft.class,
+      status,
+      question: draft.question,
+      options: draft.options,
+      recommended: draft.recommended,
+      chosen: status === "waits-for-you" ? null : (draft.chosen ?? draft.recommended),
+      why: draft.why,
+      rejected: draft.rejected,
+      reverse: draft.reverse,
+      evidence: draft.evidence,
+      evidenceNote: draft.evidenceNote,
+      grantEntryId,
+      outsideGrant,
+      comparison: draft.comparison,
+      actedAt: status === "waits-for-you" ? null : now,
+      reviewedAt: null,
+      previousStatus: null,
+      askWhy: [],
+      dispatchDecision: draft.dispatchDecision,
+      helperThreadId: null,
+    };
+    yield* save(call, now, now);
+    yield* emit({ kind: "call-changed", callId: call.id });
+    return { call, mayAct: status !== "waits-for-you" };
+  });
+
+  const sameLocalDay = (at: IsoDateTime, now: Date) =>
+    startOfLocalDay(DateTime.toDate(DateTime.makeUnsafe(at))).getTime() ===
+    startOfLocalDay(now).getTime();
+
+  const transition = (
+    call: CoordinatorCall,
+    decision: CallDecision,
+    now: Date,
+  ): Effect.Effect<CoordinatorCall, CoordinatorError> => {
+    const at = now.toISOString();
+    const decided = (status: CallStatus, chosen: string | null): CoordinatorCall => ({
+      ...call,
+      status,
+      chosen,
+      previousStatus: call.status,
+      reviewedAt: at,
+    });
+    switch (decision.action) {
+      case "approve":
+        if (call.status !== "waits-for-you")
+          return Effect.fail(refused(`${call.status} cannot be approved`));
+        if (!call.options.some((option) => option.key === decision.option)) {
+          return Effect.fail(refused(`${decision.option} is not an option of this call`));
+        }
+        return Effect.succeed(decided("approved", decision.option));
+      case "not-now":
+        return call.status === "waits-for-you"
+          ? Effect.succeed(decided("declined", null))
+          : Effect.fail(refused(`${call.status} cannot be declined`));
+      case "keep":
+        return call.status === "to-review"
+          ? Effect.succeed(decided("kept", call.chosen))
+          : Effect.fail(refused(`${call.status} cannot be kept`));
+      case "reverse":
+        return call.status === "to-review"
+          ? Effect.succeed(decided("reversed", call.chosen))
+          : Effect.fail(refused(`${call.status} cannot be reversed`));
+      case "undo": {
+        if (
+          !UNDOABLE.includes(call.status) ||
+          call.previousStatus === null ||
+          call.reviewedAt === null
+        ) {
+          return Effect.fail(refused(`${call.status} cannot be undone`));
+        }
+        if (!sameLocalDay(call.reviewedAt, now)) {
+          return Effect.fail(refused("a decision can be undone only on the day it was made"));
+        }
+        return Effect.succeed({
+          ...call,
+          status: call.previousStatus,
+          chosen: call.previousStatus === "waits-for-you" ? null : call.chosen,
+          previousStatus: null,
+          reviewedAt: null,
+        });
+      }
+    }
+  };
+
+  const decide = Effect.fn("CoordinatorCalls.decide")(function* (
+    caller: GrantCaller,
+    callId: CoordinatorCallId,
+    decision: CallDecision,
+  ) {
+    yield* requirePerson(caller);
+    const call = yield* modify(callId, (current) =>
+      Effect.flatMap(DateTime.nowAsDate, (now) => transition(current, decision, now)),
+    );
+    yield* emit({ kind: "call-changed", callId });
+    if (decision.action === "approve" || decision.action === "reverse") {
+      yield* emit({
+        kind: "person-acted-on-call",
+        callId,
+        threadId: call.threadId,
+        action: decision.action,
+      });
+    }
+    return call;
+  });
+
+  const askWhy = Effect.fn("CoordinatorCalls.askWhy")(function* (
+    caller: GrantCaller,
+    callId: CoordinatorCallId,
+    question: string,
+  ) {
+    yield* requirePerson(caller);
+    const call = yield* modify(callId, (current, now) =>
+      Effect.succeed({
+        ...current,
+        askWhy: [...current.askWhy, { at: now, question, answer: null, answeredAt: null }],
+      }),
+    );
+    yield* emit({ kind: "call-changed", callId });
+    yield* emit({
+      kind: "person-acted-on-call",
+      callId,
+      threadId: call.threadId,
+      action: "ask-why",
+    });
+    return call;
+  });
+
+  const complete = Effect.fn("CoordinatorCalls.complete")(function* (
+    callId: CoordinatorCallId,
+    input: CompleteCall,
+  ) {
+    const call = yield* modify(callId, (current, now) => {
+      if ("answerWhy" in input) {
+        const index = current.askWhy.findIndex((entry) => entry.answer === null);
+        if (index < 0) return Effect.fail(refused("no question is waiting for an answer"));
+        return Effect.succeed({
+          ...current,
+          askWhy: current.askWhy.map((entry, at) =>
+            at === index ? { ...entry, answer: input.answerWhy, answeredAt: now } : entry,
+          ),
+        });
+      }
+      if (input.done === "reversed") {
+        return current.status === "reversed"
+          ? Effect.succeed(current)
+          : Effect.fail(refused(`${current.status} was not reversed`));
+      }
+      return current.status === "approved"
+        ? Effect.succeed({ ...current, actedAt: current.actedAt ?? now })
+        : Effect.fail(refused(`${current.status} was not approved`));
+    });
+    yield* emit({ kind: "call-changed", callId });
+    return call;
+  });
+
+  const list = (filter: CallListFilter) =>
+    listBy({
+      ...(filter.status === undefined ? {} : { status: filter.status }),
+      ...(filter.before === undefined ? {} : { createdBefore: filter.before }),
+      limit: Math.min(filter.limit, 100),
+    });
+
+  const open = Effect.gen(function* () {
+    const waiting = yield* listBy({ status: "waits-for-you", limit: OPEN_LIMIT });
+    const review = yield* listBy({ status: "to-review", limit: OPEN_LIMIT });
+    return [...waiting, ...review].slice(0, OPEN_LIMIT);
+  });
+
+  const summary = (call: CoordinatorCall, at: IsoDateTime): CallSummary => ({
+    id: call.id,
+    question: call.question,
+    status: call.status,
+    at,
+    threadId: call.threadId,
+  });
+
+  const reviewedToday = Effect.gen(function* () {
+    const dayStart = startOfLocalDay(yield* DateTime.nowAsDate).toISOString();
+    const reviewed = yield* Effect.forEach(REVIEWED_STATUSES, (status) =>
+      listBy({ status, limit: SCAN_LIMIT }),
+    );
+    return reviewed
+      .flat()
+      .flatMap((call) =>
+        call.reviewedAt !== null && call.reviewedAt >= dayStart
+          ? [summary(call, call.reviewedAt)]
+          : [],
+      )
+      .toSorted((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : 0));
+  });
+
+  const implementationToday = Effect.gen(function* () {
+    const dayStart = startOfLocalDay(yield* DateTime.nowAsDate).toISOString();
+    const logged = yield* listBy({ status: "logged", createdFrom: dayStart, limit: SCAN_LIMIT });
+    return logged.map((call) => summary(call, call.createdAt));
+  });
+
+  const supersedeForDecision = Effect.fn("CoordinatorCalls.supersedeForDecision")(function* (
+    dir: string,
+    decisionId: string,
+  ) {
+    const waiting = yield* listBy({ status: "waits-for-you", limit: SCAN_LIMIT });
+    const linked = waiting.filter(
+      (call) => call.dispatchDecision?.dir === dir && call.dispatchDecision.id === decisionId,
+    );
+    const superseded: CoordinatorCall[] = [];
+    for (const { id } of linked) {
+      const call = yield* modify(id, (current) =>
+        Effect.succeed(
+          current.status === "waits-for-you"
+            ? { ...current, status: "superseded" as const, previousStatus: current.status }
+            : current,
+        ),
+      );
+      superseded.push(call);
+      yield* emit({ kind: "call-changed", callId: id });
+    }
+    return superseded;
+  });
+
+  return {
+    raise,
+    decide,
+    askWhy,
+    complete,
+    list,
+    open,
+    reviewedToday,
+    implementationToday,
+    supersedeForDecision,
+    changes: Stream.fromPubSub(changes),
+  };
+});
+
+export const layer = Layer.effect(CoordinatorCalls, make);
