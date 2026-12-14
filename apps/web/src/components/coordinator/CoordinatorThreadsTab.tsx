@@ -101,13 +101,7 @@ function ThreadGroup({
         {holdEnd === null ? null : (
           <span className="ms-auto text-2xs font-normal text-muted-foreground tabular-nums">
             {gt`until ${{
-              time: formatDayAwareTimestamp(
-                holdEnd,
-                timestampFormat,
-                now.getTime(),
-                undefined,
-                m,
-              ),
+              time: formatDayAwareTimestamp(holdEnd, timestampFormat, now.getTime(), undefined, m),
             }}`}
           </span>
         )}
@@ -136,7 +130,7 @@ function EmptyThreads() {
   return (
     <div className="flex flex-col items-center px-6 pt-8 pb-6 text-center">
       <ListTreeIcon aria-hidden className="size-4 text-icon-muted" />
-      <p className="mt-2 text-[13px] font-medium text-foreground/80">{gt`Nothing to oversee yet`}</p>
+      <p className="mt-2 text-sm font-medium text-foreground/80">{gt`Nothing to oversee yet`}</p>
       <p className="mt-1 text-xs text-muted-foreground">
         {gt`A thread joins when the coordinator starts it, dispatch runs it, or you coordinate it from its menu.`}
       </p>
@@ -194,7 +188,11 @@ function SettledThreads({
 }
 
 /** The coordinator's overseen threads, grouped by how much each needs a look. */
-export function CoordinatorThreadsTab({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function CoordinatorThreadsTab({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
   const feed = useCoordinatorFeed(environmentId);
   if (feed.kind === "loading") return <LoadingRows />;
   if (feed.kind !== "live" && feed.kind !== "lost") return null;

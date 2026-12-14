@@ -18,9 +18,6 @@ import {
   CircleDotIcon,
   CircleXIcon,
   ClockIcon,
-  GitMergeIcon,
-  GitPullRequestClosedIcon,
-  GitPullRequestIcon,
   MessageCircleQuestionIcon,
   OrbitIcon,
   SignalZeroIcon,
@@ -39,6 +36,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -203,9 +201,9 @@ function StageClaim({ claim, now }: { readonly claim: StageClaimChip; readonly n
 }
 
 const PULL_REQUEST_ICON = {
-  open: GitPullRequestIcon,
-  merged: GitMergeIcon,
-  closed: GitPullRequestClosedIcon,
+  open: PullRequestGlyph.pullRequest,
+  merged: PullRequestGlyph.merged,
+  closed: PullRequestGlyph.closed,
 } as const;
 
 function ChecksIcon({ checks }: { readonly checks: CoordinatorPullRequest["checks"] }) {
@@ -273,7 +271,6 @@ function ProgressMarks({ mark }: { readonly mark: ProgressMark }) {
       <span aria-hidden className={cn("inline-flex items-center", pips ? "gap-0.75" : "gap-px")}>
         {Array.from({ length: total }, (_, index) => (
           <span
-            // oxlint-disable-next-line react/no-array-index-key -- positions on a fixed-length meter
             key={index}
             data-pip={pips ? (index < done ? "on" : "off") : undefined}
             data-cell={pips ? undefined : index < done ? "on" : "off"}
@@ -541,7 +538,11 @@ function ThreadDetails({ record, feed, now, environmentId }: RowProps) {
   );
 }
 
-function useRelease(record: CoordinatorThreadRecord, feed: SettledFeed, environmentId: EnvironmentId) {
+function useRelease(
+  record: CoordinatorThreadRecord,
+  feed: SettledFeed,
+  environmentId: EnvironmentId,
+) {
   const release = useAtomCommand(releaseThread, { reportFailure: false });
   const [state, setState] = useState<ReleaseState>({ kind: "idle" });
   const attempt = useRef(0);
@@ -650,7 +651,7 @@ export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowPr
     "aria-controls": expanded ? detailsId : undefined,
     onClick: () => setExpanded((open) => !open),
     className: cn(
-      "min-w-0 text-start text-[13px] leading-5 font-medium text-pretty outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
+      "min-w-0 text-start text-sm leading-5 font-medium text-pretty outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
       dim ? "text-foreground/60" : "text-foreground/80",
     ),
   } as const;
@@ -769,4 +770,3 @@ export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowPr
     </div>
   );
 }
-

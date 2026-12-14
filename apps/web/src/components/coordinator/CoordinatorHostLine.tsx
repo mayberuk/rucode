@@ -219,7 +219,9 @@ function ModelMixLine({ mix }: { readonly mix: ModelMix }) {
         )}
       </span>
       <span className="shrink-0 whitespace-nowrap text-foreground/80 tabular-nums">
-        {target === null ? gt`Codex ${{ codex }}%` : gt`Codex ${{ codex }}% · target ${{ target }}%`}
+        {target === null
+          ? gt`Codex ${{ codex }}%`
+          : gt`Codex ${{ codex }}% · target ${{ target }}%`}
       </span>
     </span>
   );
@@ -260,9 +262,7 @@ export function CoordinatorHostLine({
 
   return (
     <Collapsible data-coordinator-host-line="">
-      <CollapsibleTrigger
-        className="group/host flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
+      <CollapsibleTrigger className="group/host flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <Tooltip>
           <TooltipTrigger delay={200} render={<span className="inline-flex shrink-0" />}>
             <ServerIcon aria-hidden className="size-3.5 text-icon-muted" />
