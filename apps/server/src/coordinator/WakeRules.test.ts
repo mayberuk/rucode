@@ -955,18 +955,21 @@ describe("clock-driven rules", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("an open friction flag fires once; a fixed one never does", () =>
+  const flag: FrictionFlag = {
+    at: "2026-12-13T09:00:00Z",
+    by: "smith",
+    area: "web",
+    summary: "sidebar flickers",
+    detail: "on every thread switch",
+    status: "open",
+    statusSource: "file",
+  };
+
+  it.effect("a flag opened after the first read fires once; a fixed one never does", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
-      const flag: FrictionFlag = {
-        at: "2026-12-13T09:00:00Z",
-        by: "smith",
-        area: "web",
-        summary: "sidebar flickers",
-        detail: "on every thread switch",
-        status: "open",
-        statusSource: "file",
-      };
+      yield* Ref.set(rig.flags, []);
+      yield* ticks(1);
       yield* Ref.set(rig.flags, [
         flag,
         { ...flag, summary: "old crash", status: "fixed", statusSource: "overlay" },
@@ -974,9 +977,19 @@ describe("clock-driven rules", () => {
       yield* ticks(3);
       yield* sentinel;
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-        "- host: web: sidebar flickers [friction-flag-opened; flags-file at 10:30Z]",
-        SENTINEL_LINE("10:31"),
+        "- host: web: sidebar flickers [friction-flag-opened; flags-file at 10:31Z]",
+        SENTINEL_LINE("10:32"),
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a flag already open at the first read never fires", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* Ref.set(rig.flags, [flag]);
+      yield* ticks(3);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:31")]);
     }).pipe(Effect.provide(testLayer)),
   );
 

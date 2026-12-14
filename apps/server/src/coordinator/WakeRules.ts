@@ -528,11 +528,19 @@ const make = Effect.gen(function* () {
     for (const id of underShareSince.keys()) if (!present.has(id)) underShareSince.delete(id);
   });
 
+  // Flags already open when the first read lands are old news; only later ones wake the person.
+  let alreadyOpen: ReadonlySet<string> | null = null;
+  const flagKey = (flag: FrictionFlag) => `${flag.at}\u0000${flag.summary}`;
+
   const checkFlags = Effect.fnUntraced(function* (now: IsoDateTime) {
     const flags = yield* inputs.flags;
     if (flags === null) return;
+    if (alreadyOpen === null) {
+      alreadyOpen = new Set(flags.filter((flag) => flag.status === "open").map(flagKey));
+      return;
+    }
     for (const flag of flags) {
-      if (flag.status !== "open") continue;
+      if (flag.status !== "open" || alreadyOpen.has(flagKey(flag))) continue;
       yield* fire({
         ruleId: "friction-flag-opened",
         threadId: null,
@@ -541,7 +549,7 @@ const make = Effect.gen(function* () {
         text: `${flag.area}: ${flag.summary}`,
         source: "flags-file",
         observedAt: now,
-        onceKey: `${flag.at}\u0000${flag.summary}`,
+        onceKey: flagKey(flag),
       });
     }
   });
