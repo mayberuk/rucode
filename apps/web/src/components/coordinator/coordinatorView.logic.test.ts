@@ -598,7 +598,12 @@ describe("stageClaimChip", () => {
 describe("resolvedDecisionChips", () => {
   const at = secondsAgo(60);
   const run = (
-    decisions: ReadonlyArray<{ id: string; chosenBy: string; chosenVia: string | null }>,
+    decisions: ReadonlyArray<{
+      id: string;
+      chosenBy: string;
+      chosenVia: string | null;
+      state?: "answered" | "defaulted" | "superseded";
+    }>,
   ): DispatchRunView => ({
     run: "run-1",
     part: "part-1",
@@ -616,7 +621,7 @@ describe("resolvedDecisionChips", () => {
     resolvedDecisions: decisions.map((decision) => ({
       id: decision.id,
       kind: "scope",
-      state: "answered" as const,
+      state: decision.state ?? ("answered" as const),
       chosenBy: decision.chosenBy,
       chosenVia: decision.chosenVia,
       at,
@@ -667,6 +672,15 @@ describe("resolvedDecisionChips", () => {
         COORDINATOR,
       ),
     ).toEqual([{ id: "a", kind: "scope", state: "answered", chooser: "person", at }]);
+  });
+
+  it("carries a defaulted decision's state and shows its chooser as a default", () => {
+    expect(
+      resolvedDecisionChips(
+        known(run([{ id: "a", chosenBy: "referee", chosenVia: null, state: "defaulted" }])),
+        COORDINATOR,
+      ),
+    ).toEqual([{ id: "a", kind: "scope", state: "defaulted", chooser: "default", at }]);
   });
 
   it("shows no chips for an unknown run fact or a thread with no run", () => {

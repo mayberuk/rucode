@@ -1,16 +1,37 @@
 import "~/index.css";
 
-import { EnvironmentId, type CoordinatorStage, type StageValue } from "@t3tools/contracts";
+import {
+  CoordinatorError,
+  EnvironmentId,
+  ThreadId,
+  type CoordinatorSnapshot,
+  type CoordinatorStage,
+  type StageValue,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render, type Screen } from "../../../test/render";
 import type { ShownFact } from "./coordinatorView.logic";
 import { StageTrack } from "./StageTrack";
-import { useCoordinatorNow } from "./useCoordinator";
+import { UnknownSince } from "./UnknownSince";
+import { useCoordinatorFeed, useCoordinatorNow, type CoordinatorFeed } from "./useCoordinator";
 
 const toServerClock = vi.hoisted(() => vi.fn());
 vi.mock("@t3tools/client-runtime/clock", () => ({ toServerClock }));
+
+const subscription = vi.hoisted(() => ({
+  result: null as unknown as AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>,
+}));
+vi.mock("../../rpc/coordinator", async () => {
+  const { Atom: ReactiveAtom } = await import("effect/reactivity");
+  return {
+    coordinatorSnapshotAtomFamily: () => ReactiveAtom.make(() => subscription.result),
+  };
+});
 
 const AT = "2026-12-14T12:00:00.000Z";
 
@@ -187,5 +208,67 @@ describe("useCoordinatorNow", () => {
     expect(aligned.length).toBeGreaterThan(0);
     for (const entry of skewed) expect(entry.offsetMs).toBeGreaterThanOrEqual(SKEW_MS);
     for (const entry of aligned) expect(entry.offsetMs).toBeLessThan(SKEW_MS / 2);
+  });
+});
+
+describe("useCoordinatorFeed", () => {
+  const EMPTY_FACT = {
+    value: null,
+    source: "rucode-events",
+    observedAt: AT,
+    budgetSeconds: 60,
+  } as const;
+  const SNAPSHOT: CoordinatorSnapshot = {
+    generatedAt: AT,
+    coordinatorThreadId: ThreadId.make("thread-coordinator"),
+    sources: [],
+    threads: [],
+    calls: {
+      open: [],
+      reviewedToday: [],
+      implementationToday: [],
+      counts: { waitsForYou: 0, toReview: 0 },
+    },
+    rules: [],
+    cacheWindow: EMPTY_FACT,
+    nextBatchAt: null,
+    pendingBatch: 0,
+    watches: [],
+    grant: [],
+    standingOrders: [],
+    host: EMPTY_FACT,
+    spend: EMPTY_FACT,
+    modelMix: EMPTY_FACT,
+    flags: { open: 0, latest: [] },
+    lastWake: null,
+    delegate: EMPTY_FACT,
+  };
+
+  it("reports failed with the error detail and a retry when the subscription fails after a snapshot", async () => {
+    subscription.result = AsyncResult.failure(
+      Cause.fail(new CoordinatorError({ reason: "store_failed", detail: "disk is full" })),
+      { previousSuccess: Option.some(AsyncResult.success(SNAPSHOT)) },
+    );
+    let feed: CoordinatorFeed | null = null;
+    function Probe() {
+      feed = useCoordinatorFeed(EnvironmentId.make("environment-failing"));
+      return null;
+    }
+
+    await using _screen = await render(<Probe />);
+
+    expect(feed).toMatchObject({ kind: "failed", detail: expect.stringContaining("disk is full") });
+    expect(feed).toHaveProperty("retry", expect.any(Function));
+  });
+});
+
+describe("UnknownSince", () => {
+  it("is reachable by Tab and shows the source and time on focus", async () => {
+    await using screen = await render(<UnknownSince since={AT} source="dispatch-feed" />);
+
+    await userEvent.tab();
+
+    expect(document.activeElement).toBe(screen.container.querySelector("[data-unknown-since]"));
+    await expect.element(page.getByText(/^No word from .+ since \d{1,2}:\d{2}/)).toBeVisible();
   });
 });
