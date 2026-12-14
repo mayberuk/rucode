@@ -1,11 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   CoordinatorError,
   EnvironmentId,
+  MessageId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type CoordinatorErrorReason,
+  type OrchestratorMcpThreadSendInput,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -17,7 +21,9 @@ import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts"
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as CoordinatorHandlers from "./handlers.ts";
+import * as CoordinatorHandover from "./handover.ts";
 import { CoordinatorToolkit } from "./tools.ts";
 
 type Service = CoordinatorService.CoordinatorService["Service"];
@@ -44,7 +50,7 @@ const threadScope = (
   },
   client: undefined,
   issuedAt: 0,
-  capabilities: new Set(),
+  capabilities: new Set(["orchestration"]),
   ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
 });
 
@@ -106,10 +112,19 @@ const METHODS = [
   "flags",
 ] as const;
 
+const sendResult = (input: OrchestratorMcpThreadSendInput) => ({
+  threadId: input.threadId,
+  messageId: MessageId.make("message:sent"),
+  runId: RunId.make(`run:${input.mode}`),
+  status: "running" as const,
+  delivery: input.mode === "steer" ? ("steered" as const) : ("started" as const),
+});
+
 // Every data method records its arguments and, unless a test scripts it, fails with `reached`, so
 // "the role was accepted and the service was called" is observable without building large results.
 const makeHarness = (script: Script = {}) => {
   const calls: Array<Call> = [];
+  const sends: Array<OrchestratorMcpThreadSendInput> = [];
   const methods: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {
     isCoordinatorThread: (threadId) => Effect.succeed(threadId === coordinatorThread),
     overseerOf: (threadId) =>
@@ -130,21 +145,31 @@ const makeHarness = (script: Script = {}) => {
     CoordinatorService.CoordinatorService,
     methods as unknown as Service,
   );
+  const orchestrator = Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+    sendToThread: (_scope, input) => {
+      sends.push(input);
+      return Effect.succeed(sendResult(input));
+    },
+    readThread: () => Effect.succeed({ items: [], earlierPosition: null } as never),
+  });
   const toolkit = McpHttpServer.toolkitRegistration(
     CoordinatorToolkit,
     CoordinatorHandlers.layer,
   ).pipe(
+    Layer.provide(CoordinatorHandover.layer),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(NodeCrypto.layer),
+    Layer.provide(orchestrator),
+    Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
     Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
   );
-  return { calls, layer: toolkit.pipe(Layer.provide(service)) };
+  return { calls, sends, layer: toolkit.pipe(Layer.provide(service)) };
 };
 
 const withHarness = <A, E>(
   script: Script,
   body: (harness: {
     readonly calls: ReadonlyArray<Call>;
+    readonly sends: ReadonlyArray<OrchestratorMcpThreadSendInput>;
   }) => Effect.Effect<A, E, McpServer.McpServer>,
 ) =>
   Effect.suspend(() => {
@@ -204,6 +229,9 @@ const draft = {
   grantRequest: null,
 } as const;
 
+// These two do not fail with the service's error on a bare call, so they have their own tests.
+type NewToolName = "coordinator_message" | "coordinator_handover";
+
 const minimalArgs = {
   coordinator_report_status: { update: "Tests green.", needs: "nothing" },
   coordinator_overview: {},
@@ -224,7 +252,7 @@ const minimalArgs = {
   coordinator_attach_evidence: { items: [], noWorkToolEvidence: true },
   coordinator_machine: {},
   coordinator_flags: {},
-} satisfies Record<keyof typeof CoordinatorToolkit.tools, unknown>;
+} satisfies Record<Exclude<keyof typeof CoordinatorToolkit.tools, NewToolName>, unknown>;
 
 const toolNames = Object.keys(minimalArgs) as ReadonlyArray<keyof typeof minimalArgs>;
 
@@ -244,7 +272,7 @@ const refusalDetail = (name: string) =>
       ? "only the coordinator thread or a thread the coordinator oversees may call this"
       : "only the coordinator thread may call this";
 
-it("registers exactly the 19 coordinator tools, without message or handover", () => {
+it("registers exactly the 21 coordinator tools", () => {
   expect(Object.keys(CoordinatorToolkit.tools).sort()).toEqual(
     [
       "coordinator_report_status",
@@ -266,6 +294,8 @@ it("registers exactly the 19 coordinator tools, without message or handover", ()
       "coordinator_attach_evidence",
       "coordinator_machine",
       "coordinator_flags",
+      "coordinator_message",
+      "coordinator_handover",
     ].sort(),
   );
 });
@@ -553,8 +583,10 @@ it.effect("fails every tool as not configured when the coordinator service is ab
   ).pipe(
     Effect.provide(
       McpHttpServer.toolkitRegistration(CoordinatorToolkit, CoordinatorHandlers.layer).pipe(
+        Layer.provide(CoordinatorHandover.layer),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provide(NodeCrypto.layer),
+        Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+        Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
       ),
     ),
@@ -570,9 +602,10 @@ it.effect("lists only the tools the caller's role allows", () =>
       "coordinator_report_status",
       "coordinator_set_hold",
     ]);
-    expect(yield* visibleTools(callers.coordinator)).toEqual(
-      everything.filter((name) => !overseenTools.has(name)),
-    );
+    const forCoordinator = yield* visibleTools(callers.coordinator);
+    expect(forCoordinator).toEqual(everything.filter((name) => !overseenTools.has(name)));
+    expect(forCoordinator).toContain("coordinator_message");
+    expect(forCoordinator).toContain("coordinator_handover");
     expect(yield* visibleTools(callers.stranger)).toEqual([]);
     expect(yield* visibleTools(callers.coordinatorSubagent)).toEqual([]);
     expect(yield* visibleTools(callers.outsideClient)).toEqual([]);
@@ -707,5 +740,134 @@ it.effect("shapes the plain results the tools wrap around the service's answer",
           ["completeCall", caller, "call_3", { done: "applied", note: "merged" }],
         ]);
       }),
+  ),
+);
+
+const overseenRecord = (threadId: ThreadId, overseerThreadId: ThreadId) => ({
+  threadId,
+  link: { threadId, overseerThreadId, releasedAt: null },
+});
+
+const directive = {
+  threadId: overseenThread,
+  kind: "directive",
+  text: "Rebase now.",
+} as const;
+
+it.effect("steers an overseen thread when the coordinator sends a directive over MCP", () =>
+  withHarness(
+    {
+      snapshot: () =>
+        Effect.succeed({ threads: [overseenRecord(overseenThread, coordinatorThread)] }),
+    },
+    ({ calls, sends }) =>
+      Effect.gen(function* () {
+        const result = yield* call("coordinator_message", directive, callers.coordinator);
+        expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+        expect(result.structuredContent).toStrictEqual({
+          kind: "directive",
+          delivery: "steered",
+          runId: "run:steer",
+          steerFellBack: false,
+        });
+        expect(sends).toHaveLength(1);
+        expect(sends[0]).toMatchObject({
+          threadId: overseenThread,
+          mode: "steer",
+          message: "Coordinator directive (act on it now, then carry on):\nRebase now.",
+        });
+        expect(calls).toStrictEqual([
+          ["snapshot", { kind: "thread", threadId: coordinatorThread }],
+        ]);
+      }),
+  ),
+);
+
+it.effect("refuses a message to a thread the coordinator does not oversee", () =>
+  withHarness(
+    {
+      snapshot: () => Effect.succeed({ threads: [overseenRecord(overseenThread, strangerThread)] }),
+    },
+    ({ sends }) =>
+      Effect.gen(function* () {
+        const result = yield* call("coordinator_message", directive, callers.coordinator);
+        expect(declaredFailure(result)).toMatchObject({
+          reason: "not_found",
+          detail: "not-overseen",
+        });
+        expect(sends).toEqual([]);
+      }),
+  ),
+);
+
+it.effect("refuses a message and a handover from a caller that is not the coordinator", () =>
+  Effect.forEach(
+    [
+      ["coordinator_message", directive],
+      ["coordinator_handover", { note: "Carry on.", when: "now" }],
+    ] as const,
+    ([name, args]) =>
+      withHarness({}, ({ calls, sends }) =>
+        Effect.gen(function* () {
+          for (const scope of [
+            threadScope(strangerThread, "coordinator"),
+            threadScope(overseenThread, "coordinator"),
+          ]) {
+            const result = yield* call(name, args, scope);
+            expect(declaredFailure(result), name).toMatchObject({
+              reason: "grant_refused",
+              detail: "only the coordinator thread may call this",
+            });
+          }
+          for (const scope of [callers.overseen, callers.stranger, callers.coordinatorSubagent]) {
+            const error = yield* Effect.flip(call(name, args, scope));
+            expect(error.message, name).toBe(notFound(name));
+          }
+          expect(calls, name).toEqual([]);
+          expect(sends, name).toEqual([]);
+        }),
+      ),
+    { discard: true },
+  ),
+);
+
+it.effect("sends one fresh-context message into the coordinator's own thread on handover now", () =>
+  withHarness({}, ({ sends }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 0, 2, 3, 4, 5));
+      const result = yield* call(
+        "coordinator_handover",
+        { note: "Merge the two open parts first.", when: "now" },
+        callers.coordinator,
+      );
+      expect(result.isError).toBeFalsy();
+      expect(result.structuredContent).toStrictEqual({
+        armed: false,
+        sendAt: "2026-01-02T03:04:05.000Z",
+        sentMessageId: "message:sent",
+      });
+      expect(sends).toHaveLength(1);
+      expect(sends[0]).toMatchObject({
+        threadId: coordinatorThread,
+        freshContext: true,
+        mode: "queue",
+      });
+      expect(sends[0]?.message).toContain("Merge the two open parts first.");
+      expect(sends[0]?.message).toContain("coordinator_handover_context");
+    }),
+  ),
+);
+
+it.effect("drops an armed handover on cancel without sending anything", () =>
+  withHarness({}, ({ sends }) =>
+    Effect.gen(function* () {
+      const result = yield* call("coordinator_handover", { cancel: true }, callers.coordinator);
+      expect(result.structuredContent).toStrictEqual({
+        armed: false,
+        sendAt: null,
+        sentMessageId: null,
+      });
+      expect(sends).toEqual([]);
+    }),
   ),
 );

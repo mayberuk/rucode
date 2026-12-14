@@ -42,6 +42,8 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { coordinatorHandoverTool } from "./handover.ts";
+import { coordinatorMessageTool } from "./messages.ts";
 
 const shared = {
   failure: Schema.Union([CoordinatorError, OrchestratorMcpFailure]),
@@ -330,4 +332,6 @@ export const CoordinatorToolkit = Toolkit.make(
   AttachEvidenceTool,
   MachineTool,
   FlagsTool,
+  coordinatorMessageTool,
+  coordinatorHandoverTool,
 );

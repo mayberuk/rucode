@@ -125,6 +125,10 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import * as CoordinatorHandlers from "./toolkits/coordinator/handlers.ts";
+import * as CoordinatorHandover from "./toolkits/coordinator/handover.ts";
+import * as CoordinatorTurnContext from "./toolkits/coordinator/turnContext.ts";
+import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1601,6 +1605,15 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
+// The handover's timer and the message tool both call OrchestratorMcpService, which only
+// layerOrchestratorToolkit otherwise provides, so it is provided to both here.
+export const layerCoordinatorToolkit = Layer.mergeAll(
+  toolkitRegistration(CoordinatorToolkit, CoordinatorHandlers.layer).pipe(
+    Layer.provide(CoordinatorHandover.layer),
+  ),
+  CoordinatorTurnContext.layerInstall,
+).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1710,6 +1723,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerCoordinatorToolkit,
 );
 
 const enabledWhenFallbackClient = {

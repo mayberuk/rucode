@@ -1,6 +1,7 @@
 import { CoordinatorError } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -10,6 +11,8 @@ import {
   requireRole,
   type CoordinatorToolRole,
 } from "./callerRole.ts";
+import { CoordinatorHandover, type CoordinatorHandoverInput } from "./handover.ts";
+import { sendCoordinatorMessage, type CoordinatorMessageInput } from "./messages.ts";
 import { CoordinatorToolkit } from "./tools.ts";
 
 type Service = CoordinatorService.CoordinatorService["Service"];
@@ -109,6 +112,27 @@ const handlers = {
   coordinator_flags: handler("coordinator", (service, caller, input) =>
     Effect.map(service.flags(caller, input), (flags) => ({ flags })),
   ),
-} satisfies McpToolAccess.Handlers<typeof CoordinatorToolkit.tools>;
+} satisfies Omit<
+  McpToolAccess.Handlers<typeof CoordinatorToolkit.tools>,
+  "coordinator_message" | "coordinator_handover"
+>;
 
-export const layer = McpToolAccess.toLayer(CoordinatorToolkit, handlers);
+export const layer = McpToolAccess.toLayer(
+  CoordinatorToolkit,
+  Effect.gen(function* () {
+    const handover = yield* CoordinatorHandover;
+    // The message tool declares no SecureRandom dependency, so the server's is taken here.
+    const random = yield* SecureRandom.SecureRandom;
+    return {
+      ...handlers,
+      coordinator_message: McpToolAccess.writesWithCapability((input: CoordinatorMessageInput) =>
+        sendCoordinatorMessage(input).pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random),
+        ),
+      ),
+      coordinator_handover: McpToolAccess.writesWithCapability((input: CoordinatorHandoverInput) =>
+        "cancel" in input ? handover.cancel() : handover.arm(input),
+      ),
+    } satisfies McpToolAccess.Handlers<typeof CoordinatorToolkit.tools>;
+  }),
+);
