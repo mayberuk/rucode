@@ -50,6 +50,7 @@ const index = Layer.succeed(
   PluginThreadIndex.of({
     threadForClaudeSession: (sessionId) => Effect.succeed(threadsBySession.get(sessionId) ?? null),
     threadsForDir: () => Effect.succeed([]),
+    threadsByDir: Effect.succeed(new Map()),
     threadForPid: () => Effect.succeed(null),
     claudeTranscript: () => Effect.succeed(null),
     decisionLookup: Effect.succeed({

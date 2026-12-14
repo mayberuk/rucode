@@ -71,7 +71,6 @@ export function PairCard(props: {
     supervisor: pairSeatThreadState(supervisorShell),
   });
   const shells = { driver: driverShell, supervisor: supervisorShell };
-  const decision = pair.decisions.find((candidate) => candidate.needsPerson) ?? null;
   const tone = pairSpendTone(pair);
   const elapsedMs = pairElapsedMs(pair, toServerClock(environmentId, nowMs));
   const { wave, wavesTotal, partsMerged, partsTotal } = pair.progress;
@@ -166,9 +165,7 @@ export function PairCard(props: {
                   environmentId={environmentId}
                   plannerThreadId={pair.parentThreadId}
                   view={view}
-                  detail={
-                    view.status === "decision" && decision !== null ? decision.question : view.step
-                  }
+                  detail={view.step}
                   providerInstanceId={shells[view.role]?.modelSelection.instanceId ?? null}
                   machine={machine}
                 />

@@ -146,6 +146,7 @@ const setup = Effect.fn("RunsSourceTest.setup")(function* (dpStatus = ready("ok"
             return threads.get(sessionId) ?? null;
           }),
         threadsForDir: () => Effect.succeed([]),
+        threadsByDir: Effect.succeed(new Map()),
         threadForPid: () => Effect.succeed(null),
         claudeTranscript: () => Effect.succeed(null),
         decisionLookup: Effect.succeed({

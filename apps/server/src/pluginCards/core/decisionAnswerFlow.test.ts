@@ -165,6 +165,7 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
     };
     const index = Layer.succeed(PluginThreadIndex, {
       ...lookup,
+      threadsByDir: Effect.succeed(new Map()),
       threadForPid: () => Effect.succeed(null),
       claudeTranscript: (threadId) =>
         Effect.succeed(

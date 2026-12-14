@@ -177,6 +177,7 @@ const withSource = <A, E, R>(
       threadForClaudeSession: (session) =>
         Effect.succeed(session === "orchestrator-session" ? THREAD_ORCHESTRATOR : null),
       threadsForDir: (dir) => Effect.succeed(fixture.dirThreads.get(dir) ?? []),
+      threadsByDir: Effect.succeed(new Map()),
       threadForPid: (pid) => Effect.succeed(fixture.pidThreads.get(pid) ?? null),
       claudeTranscript: () => Effect.succeed(null),
       decisionLookup: Effect.succeed({

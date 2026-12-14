@@ -1,10 +1,16 @@
-import type {
-  DispatchRunProgressCardData,
-  DispatchVerifyCardData,
-  PluginCheckState,
-  PluginStepState,
+import {
+  DISPATCH_RUN_CHILDREN_PER_PHASE,
+  type DispatchRunChild,
+  type DispatchRunProgressCardData,
+  type DispatchVerifyCardData,
+  type PluginCheckState,
+  type PluginStepState,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { agentRole } from "../live/initiativeAgents.ts";
 
 const LiveChild = Schema.Struct({
   id: Schema.String,
@@ -20,6 +26,10 @@ const LiveChild = Schema.Struct({
   sessionId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   started: Schema.optionalKey(Schema.NullOr(Schema.String)),
   alive: Schema.optionalKey(Schema.Boolean),
+  activity: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  livePath: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  turns: Schema.optionalKey(Schema.Number),
+  settled: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const LiveGate = Schema.Struct({
@@ -125,11 +135,8 @@ export const executorFor = (part: DispatchLivePart, phaseId: string) => {
 
 export const phaseState = (
   executor: DispatchLivePart["children"][number] | null,
-): PluginStepState => {
-  if (executor === null) return "pending";
-  if (executor.disposition === "") return executor.stale ? "stale" : "running";
-  return PASSED_DISPOSITIONS.has(executor.disposition) ? "done" : "failed";
-};
+  runAlive: boolean,
+): PluginStepState => (executor === null ? "pending" : childState(executor, runAlive));
 
 export function findPart(
   snapshot: DispatchLiveSnapshot,
@@ -145,6 +152,87 @@ export function findPart(
   }
   return found;
 }
+
+const orNull = (value: string | null | undefined) =>
+  value === undefined || value === null || value === "" ? null : value;
+
+/** Go marshals an unset time as year 1; that is "never", not a timestamp. */
+const isoOrNull = (value: string | null | undefined): string | null => {
+  const parsed = DateTime.make(value ?? "");
+  return Option.isNone(parsed) || DateTime.toEpochMillis(parsed.value) <= 0
+    ? null
+    : DateTime.formatIso(parsed.value);
+};
+
+const oneLine = (text: string | null | undefined) => {
+  const line = (text ?? "").trim().split(/\r?\n/, 1)[0]!.trim();
+  return line === "" ? null : summaryOf(line);
+};
+
+/**
+ * A settled child with no disposition is dp's window before it records the outcome: running while
+ * the run lives, and not responding if the run died inside that window.
+ */
+const childState = (child: DispatchLiveChild, runAlive: boolean): PluginStepState => {
+  if (child.disposition !== "") {
+    return PASSED_DISPOSITIONS.has(child.disposition) ? "done" : "failed";
+  }
+  if (child.state === "settled") return runAlive ? "running" : "stale";
+  if (child.state !== "running") return "pending";
+  return child.alive === false || child.stale ? "stale" : "running";
+};
+
+const toRunChildren = (
+  entry: DispatchLivePart,
+  phaseIds: ReadonlyArray<string>,
+): {
+  readonly children: ReadonlyArray<DispatchRunChild>;
+  readonly hidden: Readonly<Record<string, number>>;
+} => {
+  const sorted = entry.children
+    .filter((child) => phaseIds.includes(child.phase))
+    .map((child) => ({ child, startedAt: isoOrNull(child.started) }))
+    .toSorted(
+      (left, right) =>
+        phaseIds.indexOf(left.child.phase) - phaseIds.indexOf(right.child.phase) ||
+        (left.startedAt === null ? Infinity : Date.parse(left.startedAt)) -
+          (right.startedAt === null ? Infinity : Date.parse(right.startedAt)) ||
+        left.child.attempt - right.child.attempt,
+    );
+  const perPhase = new Map<string, number>();
+  for (const { child } of sorted) perPhase.set(child.phase, (perPhase.get(child.phase) ?? 0) + 1);
+  const hidden: Record<string, number> = {};
+  const seen = new Map<string, number>();
+  const kept = sorted.filter(({ child }) => {
+    const total = perPhase.get(child.phase)!;
+    const index = seen.get(child.phase) ?? 0;
+    seen.set(child.phase, index + 1);
+    const skipped = Math.max(0, total - DISPATCH_RUN_CHILDREN_PER_PHASE);
+    if (index < skipped) {
+      hidden[child.phase] = skipped;
+      return false;
+    }
+    return true;
+  });
+  return {
+    hidden,
+    children: kept.map(({ child, startedAt }) => ({
+      id: child.id,
+      phase: child.phase,
+      attempt: child.attempt,
+      role: agentRole(child.kind),
+      engine: orNull(child.engine),
+      model: orNull(child.model),
+      state: childState(child, entry.alive),
+      startedAt,
+      settledAt: isoOrNull(child.settled),
+      costUsd: child.costUsd,
+      activity: oneLine(child.activity),
+      turns: child.turns === undefined || child.turns === 0 ? null : child.turns,
+      transcriptPath: orNull(child.livePath),
+    })),
+  };
+};
 
 export function toRunProgressData(
   snapshot: DispatchLiveSnapshot,
@@ -162,7 +250,7 @@ export function toRunProgressData(
       return {
         id: phase.id,
         name: phase.name,
-        state: phaseState(executor),
+        state: phaseState(executor, entry.alive),
         attempt: executor !== null && executor.attempt > 1 ? executor.attempt : null,
       };
     });
@@ -175,6 +263,10 @@ export function toRunProgressData(
         : "failed"
       : runReported;
   const outcome = RUN_OUTCOMES[reported] ?? "aborted";
+  const { children, hidden } = toRunChildren(
+    entry,
+    phases.map((phase) => phase.id),
+  );
   const costs = entry.children.flatMap((child) => (child.costUsd === null ? [] : [child.costUsd]));
 
   return {
@@ -191,6 +283,8 @@ export function toRunProgressData(
     startedAt: entry.runStartedAt,
     settledAt: run?.endedAt ?? null,
     costUsd: costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0),
+    children,
+    ...(Object.keys(hidden).length === 0 ? {} : { childrenHidden: hidden }),
   };
 }
 

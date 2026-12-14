@@ -166,6 +166,7 @@ const setup = Effect.fnUntraced(function* (options?: {
         return { ...lookup, checkouts: [checkoutA, checkoutB] };
       }),
       decisionMappingChanges: Stream.empty,
+      threadsByDir: Effect.succeed(new Map()),
       threadForPid: (pid: number) => Effect.succeed(options?.pids?.[pid] ?? null),
       claudeTranscript: (threadId) =>
         Effect.succeed(
