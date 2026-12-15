@@ -341,6 +341,19 @@ describe("evaluateGuards", () => {
     expect(evaluate(target, target)).toEqual([]);
   });
 
+  it("reports a new .only elsewhere in the file when a .skip is removed", () => {
+    const extraCase = 'test("another case", () => {});\n';
+    const base = PLAIN + OTHER_CASE.replace("test", "test.skip") + extraCase;
+    const target = PLAIN + OTHER_CASE + extraCase.replace("test", "test.only");
+    expect(evaluate(base, target)).toEqual([
+      {
+        guard: GUARD,
+        problem: "newly-skipped",
+        detail: "file has more .only tokens (0 → 1)",
+      },
+    ]);
+  });
+
   it("counts skip-family tokens across the file and compares totals", () => {
     const base = PLAIN + OTHER_CASE.replace("test", "test.skip");
     expect(evaluate(base, PLAIN + OTHER_CASE.replace("test", "test.todo"))).toEqual([]);
@@ -451,12 +464,13 @@ describe("guards.ts check", () => {
     using repo = createRepo();
     const { base } = startFork(repo, OTHER_CASE);
     repo.git("merge", "--no-ff", "--no-edit", "upstream");
-    expect(repo.cli(["check", "--base", base])).toEqual({
+    const missing = {
       status: 3,
       stdout: `${FILE} › ${TITLE}: title-missing — test title is missing\n1 of 1 guarded case(s) need attention\n`,
       stderr: "",
-    });
-    expect(repo.cli(["check"]).status).toBe(2);
+    };
+    expect(repo.cli(["check", "--base", base])).toEqual(missing);
+    expect(repo.cli(["check"])).toEqual(missing);
     repo.commit("Restore the guarded case", { [FILE]: PLAIN + OTHER_CASE });
     expect(repo.cli(["check", "--base", base])).toEqual({
       status: 0,
