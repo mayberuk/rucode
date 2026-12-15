@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { makeThreadFixture } from "../../test-fixtures";
-import { act, render, type Screen } from "../../../test/render";
+import { act, render as renderAt, type Screen } from "../../../test/render";
 import type { CoordinatorFeed } from "../coordinator/coordinatorView.logic";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import {
@@ -25,6 +25,12 @@ import {
 
 const local = (hours: number, minutes: number) =>
   new Date(2026, 11, 14, hours, minutes).toISOString();
+
+// Pinned so day-aware timestamps do not read "yesterday at" once the real date passes the fixtures' day.
+const render: typeof renderAt = (ui, options) => {
+  vi.setSystemTime(new Date(local(13, 48)));
+  return renderAt(ui, options);
+};
 const ENV = EnvironmentId.make("environment-devbox");
 const OTHER_ENV = EnvironmentId.make("environment-laptop");
 const COORDINATOR = ThreadId.make("thread-coordinator");
