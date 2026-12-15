@@ -1,0 +1,153 @@
+version = 1
+
+[defaults]
+guard = "write"
+
+# About 2,000 fixture literals (URL strings, /tmp/ strings) are never bound or written.
+[lint]
+gate = "report"
+
+[resources.web-browser-api]
+ports = 1
+
+# A shard starts with an empty environment (airspace passes only its own
+# variables), so each run line restores HOME and the PATH to mise and cargo.
+# Concurrent shards re-extracting electron/dist race; once it is intact the
+# desktop globalSetup is a no-op.
+[steps.electron-runtime]
+dir = "apps/desktop"
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; mise exec -- node scripts/ensure-electron-runtime.mjs"
+threads = 1
+
+# GIT_CONFIG_GLOBAL: a developer's own git config (commit signing) breaks tests
+# that commit; CI has none.
+# Vitest steps run with a short TMPDIR outside any dot directory: airspace's own
+# per-shard TMPDIR is about 95 characters under ~/.local/state, which overflows
+# the 107-byte Unix socket path limit and trips tests that skip hidden directories.
+[steps.server]
+dir = "apps/server"
+units = [
+  "src/**/*.test.ts",
+  "scripts/**/*.test.ts",
+  "integration/**/*.test.ts",
+]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.web]
+dir = "apps/web"
+units = ["src/**/*.test.{ts,tsx}"]
+uses = ["web-browser-api"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.desktop]
+dir = "apps/desktop"
+units = [
+  "src/**/*.test.ts",
+  "scripts/*.test.mjs",
+  "gnome-extension/*.test.js",
+]
+needs = ["electron-runtime"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.mobile]
+dir = "apps/mobile"
+units = [
+  "src/**/*.test.{ts,tsx,mjs}",
+  "app.config.test.ts",
+  "modules/**/*.test.ts",
+  "scripts/**/*.test.ts",
+]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.mobile-nitro]
+dir = "apps/mobile-nitro"
+units = ["src/**/*.test.ts", "scripts/**/*.test.ts"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.client-runtime]
+dir = "packages/client-runtime"
+units = ["src/**/*.test.ts"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.marketing]
+dir = "apps/marketing"
+units = ["src/**/*.test.ts"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+# Packages that borrow the root vitest config. Globs cannot negate, so the
+# character classes skip packages/client-runtime (own step) while still
+# matching any package added later; the root project excludes apps/mobile-nitro.
+[steps.packages]
+dir = "."
+units = [
+  "packages/[!c]*/src/**/*.test.ts",
+  "packages/c[!l]*/src/**/*.test.ts",
+  "infra/*/src/**/*.test.ts",
+  "scripts/**/*.test.ts",
+  "evals/**/*.test.ts",
+  "oxlint-plugin-t3code/**/*.test.ts",
+  "native/kde-snap-shot/src/*.test.ts",
+]
+needs = ["electron-runtime"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+
+[steps.rust-resource-monitor]
+dir = "."
+threads = "2..8"
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; cargo test --locked -j {threads} --manifest-path native/resource-monitor/Cargo.toml -- --test-threads {threads}"
+
+[steps.rust-kde-snap-shot]
+dir = "."
+threads = "2..8"
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; cargo test --locked -j {threads} --manifest-path native/kde-snap-shot/Cargo.toml -- --test-threads {threads}"
+
+[steps.rust-hyprland-snap-shot]
+dir = "."
+threads = "2..8"
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; cargo test --locked -j {threads} --manifest-path native/hyprland-snap-shot/Cargo.toml -- --test-threads {threads}"
+
+# The changed-only checks keep their scope and take only airspace's concurrency.
+[steps.check-changed-unit]
+dir = "."
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; mise exec -- vp run check:changed --concurrency {threads}"
+
+[steps.check-changed-precheck]
+dir = "."
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; mise exec -- vp run check:changed --concurrency {threads}"
+
+[gates]
+default = [
+  "server",
+  "web",
+  "desktop",
+  "mobile",
+  "mobile-nitro",
+  "client-runtime",
+  "marketing",
+  "packages",
+  "rust-resource-monitor",
+  "rust-kde-snap-shot",
+  "rust-hyprland-snap-shot",
+]
+unit = ["check-changed-unit"]
+precheck = ["check-changed-precheck"]
