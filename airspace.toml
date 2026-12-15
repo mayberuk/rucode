@@ -26,11 +26,7 @@ threads = 1
 # the 107-byte Unix socket path limit and trips tests that skip hidden directories.
 [steps.server]
 dir = "apps/server"
-units = [
-  "src/**/*.test.ts",
-  "scripts/**/*.test.ts",
-  "integration/**/*.test.ts",
-]
+units = ["src/**/*.test.ts", "scripts/**/*.test.ts", "integration/**/*.test.ts"]
 threads = "2..8"
 env = { GIT_CONFIG_GLOBAL = "/dev/null" }
 run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
@@ -45,11 +41,7 @@ run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$
 
 [steps.desktop]
 dir = "apps/desktop"
-units = [
-  "src/**/*.test.ts",
-  "scripts/*.test.mjs",
-  "gnome-extension/*.test.js",
-]
+units = ["src/**/*.test.ts", "scripts/*.test.mjs", "gnome-extension/*.test.js"]
 needs = ["electron-runtime"]
 threads = "2..8"
 env = { GIT_CONFIG_GLOBAL = "/dev/null" }
