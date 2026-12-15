@@ -152,6 +152,7 @@ import * as RefereeReader from "./referee/RefereeReader.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as Iter8SessionKeepAlive from "./iter8/Iter8SessionKeepAlive.ts";
 import * as JarvisCli from "./jarvis/JarvisCli.ts";
+import { CoordinatorLive } from "./coordinator/CoordinatorLive.ts";
 import * as JarvisToday from "./jarvis/JarvisToday.ts";
 import * as ClaudeSessionRegistry from "./cliSessions/ClaudeSessionRegistry.ts";
 import * as CliSessionHandOff from "./cliSessions/CliSessionHandOff.ts";
@@ -885,6 +886,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Iter8Review.layer,
   // Its morning task and launches need the orchestration runtime merged in below.
   layerJarvisToday,
+  // Starts the coordinator's ingest, wake rules and scheduler; they read threads and launch through the runtime merged in below.
+  CoordinatorLive.pipe(
+    Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+  ),
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

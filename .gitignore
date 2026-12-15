@@ -51,3 +51,6 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# Written by agents running in a coordinator-overseen thread; each machine keeps its own.
+docs/operations/friction-flags.jsonl

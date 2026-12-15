@@ -1,0 +1,356 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
+
+import {
+  CommandId,
+  CoordinatorError,
+  MessageId,
+  ProviderDriverKind,
+  WakeId,
+  type CacheWindow,
+  type Fact,
+  type IsoDateTime,
+  type ThreadId,
+  type WakeDigest,
+  type WakeItem,
+} from "@t3tools/contracts";
+import { nextFlushAt } from "@t3tools/shared/coordinator";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { storeFailed } from "./CoordinatorGrant.ts";
+import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { readCacheWindow } from "./readers/CacheWindowReader.ts";
+import { mergeWakeItems, renderDigest } from "./wakeDigest.ts";
+
+export class WakeDeliveryError extends Schema.TaggedError<WakeDeliveryError>()(
+  "WakeDeliveryError",
+  { detail: Schema.String },
+) {}
+
+/** Puts one digest in front of the coordinator thread as a server-created message. */
+export class WakeDelivery extends Context.Service<
+  WakeDelivery,
+  {
+    readonly deliver: (input: {
+      readonly threadId: ThreadId;
+      readonly messageId: MessageId;
+      readonly text: string;
+    }) => Effect.Effect<void, WakeDeliveryError>;
+  }
+>()("t3/coordinator/WakeScheduler/WakeDelivery") {}
+
+export const deliveryLayer = Layer.effect(
+  WakeDelivery,
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    return WakeDelivery.of({
+      deliver: Effect.fn("WakeDelivery.deliver")(function* ({ threadId, messageId, text }) {
+        yield* threads
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`coordinator-wake:${messageId}`),
+            threadId,
+            messageId,
+            text,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "server",
+          })
+          .pipe(Effect.mapError((error) => new WakeDeliveryError({ detail: error.message })));
+      }),
+    });
+  }),
+);
+
+export class CacheWindowSource extends Context.Service<
+  CacheWindowSource,
+  { readonly read: (coordinatorThreadId: ThreadId) => Effect.Effect<Fact<CacheWindow>> }
+>()("t3/coordinator/WakeScheduler/CacheWindowSource") {}
+
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+const CACHE_WINDOW_BUDGET_SECONDS = 6 * 60 * 60;
+
+export const cacheWindowLayer = Layer.effect(
+  CacheWindowSource,
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    const configured = yield* Config.String("CLAUDE_CONFIG_DIR").pipe(Config.option, Effect.orDie);
+    const claudeHome = Option.match(
+      Option.filter(configured, (dir) => dir.trim() !== ""),
+      {
+        onNone: () => path.join(home, ".claude"),
+        onSome: (dir) => path.resolve(dir.trim()),
+      },
+    );
+    const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+
+    const sessionOf = Effect.fn("CacheWindowSource.sessionOf")(
+      function* (threadId: ThreadId) {
+        const shell = yield* projections.getThreadShell(threadId);
+        if (shell === null || shell.activeProviderThreadId === null) return null;
+        const { providerThreads } = yield* projections.getThreadRecords(threadId, [
+          "providerThreads",
+        ]);
+        const providerThread = providerThreads.find(
+          (candidate) => candidate.id === shell.activeProviderThreadId,
+        );
+        const sessionId = providerThread?.nativeThreadRef?.nativeId;
+        return providerThread?.driver === CLAUDE_DRIVER && typeof sessionId === "string"
+          ? sessionId
+          : null;
+      },
+      Effect.orElseSucceed(() => null),
+    );
+
+    return CacheWindowSource.of({
+      read: Effect.fn("CacheWindowSource.read")(function* (threadId) {
+        const sessionId = yield* sessionOf(threadId);
+        if (sessionId !== null) {
+          return yield* readCacheWindow({ claudeHome, sessionId }).pipe(Effect.provide(services));
+        }
+        // A non-Claude coordinator has no session file; the short window costs at most an extra wake.
+        const now = yield* nowIso;
+        return {
+          value: { windowSeconds: 300, lastModelCallAt: null, lapsesAt: null },
+          source: "assumed",
+          observedAt: now,
+          budgetSeconds: CACHE_WINDOW_BUDGET_SECONDS,
+        } satisfies Fact<CacheWindow>;
+      }),
+    });
+  }),
+);
+
+export class WakeScheduler extends Context.Service<
+  WakeScheduler,
+  {
+    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
+    /** Adds one fire to the pending batch; an urgent fire flushes the whole batch with it. */
+    readonly enqueue: (item: WakeItem, urgent: boolean) => Effect.Effect<void, CoordinatorError>;
+    /** One item per rule and thread. */
+    readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
+    readonly nextBatchAt: Effect.Effect<IsoDateTime | null>;
+    /** The window last read for planning, null until a batch was planned. */
+    readonly cacheWindow: Effect.Effect<Fact<CacheWindow> | null>;
+    readonly lastWake: Effect.Effect<WakeDigest | null>;
+    /** Delivered wakes, newest first. */
+    readonly listWakes: (
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<WakeDigest>, CoordinatorError>;
+  }
+>()("t3/coordinator/WakeScheduler") {}
+
+/** The batch survives a restart in one record under this id. */
+const PENDING_ID = WakeId.make("wake_pending");
+/** Without it a failing delivery with an urgent item or a lapsed cache would retry in a hot loop. */
+const RETRY_AFTER_FAILURE = Duration.seconds(30);
+/** How often a batch held for want of a coordinator thread looks for one. */
+const NO_COORDINATOR_RECHECK = Duration.seconds(60);
+const ASSUMED_WINDOW: CacheWindow = { windowSeconds: 300, lastModelCallAt: null, lapsesAt: null };
+
+const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+
+const make = Effect.gen(function* () {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const registry = yield* CoordinatorRegistry;
+  const delivery = yield* WakeDelivery;
+  const windows = yield* CacheWindowSource;
+  const lock = yield* Semaphore.make(1);
+  const signal = yield* Queue.sliding<void>(1);
+
+  const listWakes = (limit: number) =>
+    store.listRecords({ kind: "wake", status: "delivered", limit }).pipe(
+      Effect.map((records) => records.map((record) => record.body)),
+      Effect.mapError(storeFailed),
+    );
+
+  const saved = yield* store.getRecord("wake", PENDING_ID).pipe(Effect.mapError(storeFailed));
+  const restored = Option.filter(saved, (record) => record.status === "pending");
+  let pending: ReadonlyArray<WakeItem> = Option.match(restored, {
+    onNone: () => [],
+    onSome: (record) => record.body.items,
+  });
+  let pendingSince: IsoDateTime | null = Option.match(restored, {
+    onNone: () => null,
+    onSome: (record) => record.body.since,
+  });
+  let urgent = Option.match(restored, {
+    onNone: () => false,
+    onSome: (record) => record.body.reason === "urgent",
+  });
+  let retryAt: number | null = null;
+  let nextAt: number | null = null;
+  let window: Fact<CacheWindow> | null = null;
+  let lastWake: WakeDigest | null = (yield* listWakes(1))[0] ?? null;
+
+  const persistPending = Effect.gen(function* () {
+    const now = yield* nowIso;
+    const since = pendingSince ?? now;
+    yield* store
+      .putRecord({
+        kind: "wake",
+        id: PENDING_ID,
+        status: pending.length === 0 ? "empty" : "pending",
+        threadId: null,
+        createdAt: since,
+        updatedAt: now,
+        body: {
+          id: PENDING_ID,
+          createdAt: since,
+          since,
+          reason: urgent ? "urgent" : "cache-window",
+          items: pending,
+          text: "",
+          messageId: null,
+        },
+      })
+      .pipe(Effect.mapError(storeFailed));
+  });
+
+  const plan = Effect.gen(function* () {
+    nextAt = null;
+    if (pending.length === 0) return;
+    const coordinator = yield* registry.coordinatorThreadId;
+    if (coordinator === null) return;
+    window = yield* windows.read(coordinator);
+    const at = nextFlushAt({
+      pending: pending.length,
+      urgent,
+      window: window.value ?? ASSUMED_WINDOW,
+      now: yield* DateTime.nowAsDate,
+    });
+    nextAt = at === null ? null : Math.max(at.getTime(), retryAt ?? 0);
+  });
+
+  const flush = Effect.gen(function* () {
+    const coordinator = yield* registry.coordinatorThreadId;
+    if (coordinator === null || pending.length === 0) return;
+    const startedMs = yield* Clock.currentTimeMillis;
+    const createdAt = isoOf(startedMs);
+    const id = WakeId.make(`wake_${NodeCrypto.randomUUID()}`);
+    const reason = urgent ? "urgent" : "cache-window";
+    const since = pendingSince ?? createdAt;
+    const items = pending;
+    const text = renderDigest(items, since, reason);
+    const messageId = MessageId.make(`message:coordinator-wake:${id}`);
+    const delivered = yield* delivery.deliver({ threadId: coordinator, messageId, text }).pipe(
+      Effect.as(true),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("coordinator wake delivery failed", { wakeId: id, cause }).pipe(
+              Effect.as(false),
+            ),
+      ),
+    );
+    if (!delivered) {
+      retryAt = startedMs + Duration.toMillis(RETRY_AFTER_FAILURE);
+      return;
+    }
+    const digest: WakeDigest = { id, createdAt, since, reason, items, text, messageId };
+    lastWake = digest;
+    pending = [];
+    pendingSince = null;
+    urgent = false;
+    retryAt = null;
+    // The message is out, so a failed write must not put the batch back and send it twice.
+    yield* store
+      .putRecord({
+        kind: "wake",
+        id,
+        status: "delivered",
+        threadId: coordinator,
+        createdAt,
+        updatedAt: createdAt,
+        body: digest,
+      })
+      .pipe(
+        Effect.mapError(storeFailed),
+        Effect.andThen(persistPending),
+        Effect.catch((error) =>
+          Effect.logWarning("recording a coordinator wake failed", { error }),
+        ),
+      );
+  });
+
+  const step = Effect.gen(function* () {
+    const wait = yield* lock.withPermit(
+      Effect.gen(function* () {
+        yield* plan;
+        if (nextAt !== null && nextAt <= (yield* Clock.currentTimeMillis)) {
+          yield* flush;
+          yield* plan;
+        }
+        if (nextAt !== null) {
+          return Duration.millis(Math.max(0, nextAt - (yield* Clock.currentTimeMillis)));
+        }
+        return pending.length > 0 ? NO_COORDINATOR_RECHECK : null;
+      }),
+    );
+    yield* wait === null
+      ? Queue.take(signal)
+      : Queue.take(signal).pipe(
+          Effect.timeoutOrElse({ duration: wait, orElse: () => Effect.void }),
+        );
+  });
+
+  const loop = step.pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logWarning("coordinator wake scheduling failed", { cause }).pipe(
+            Effect.andThen(Effect.sleep(RETRY_AFTER_FAILURE)),
+          ),
+    ),
+    Effect.forever,
+  );
+
+  return WakeScheduler.of({
+    start: Effect.fn("WakeScheduler.start")(function* () {
+      yield* Effect.forkScoped(loop, { startImmediately: true });
+    }),
+    enqueue: Effect.fn("WakeScheduler.enqueue")(function* (item, isUrgent) {
+      yield* lock.withPermit(
+        Effect.gen(function* () {
+          pending = mergeWakeItems([...pending, item]);
+          pendingSince ??= yield* nowIso;
+          urgent ||= isUrgent;
+          // A new urgent fire is the next flush, so it also retries a failed one.
+          if (isUrgent) retryAt = null;
+          yield* persistPending;
+          yield* plan;
+        }),
+      );
+      yield* Queue.offer(signal, undefined);
+    }),
+    pending: Effect.sync(() => pending),
+    nextBatchAt: Effect.sync(() => (nextAt === null ? null : isoOf(nextAt))),
+    cacheWindow: Effect.sync(() => window),
+    lastWake: Effect.sync(() => lastWake),
+    listWakes,
+  });
+});
+
+export const layer = Layer.effect(WakeScheduler, make);

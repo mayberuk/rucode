@@ -1,0 +1,552 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  CommandId,
+  MessageId,
+  ProviderDriverKind,
+  ProviderThreadId,
+  ThreadId,
+  type CacheWindow,
+  type Fact,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2ThreadShell,
+  type WakeItem,
+} from "@t3tools/contracts";
+import { assert, describe, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import {
+  CacheWindowSource,
+  WakeDelivery,
+  WakeDeliveryError,
+  WakeScheduler,
+  cacheWindowLayer,
+  deliveryLayer,
+  layer as schedulerLayer,
+} from "./WakeScheduler.ts";
+
+const START = Date.parse("2026-12-13T10:30:00.000Z");
+const at = (seconds: number) => DateTime.formatIso(DateTime.makeUnsafe(START + seconds * 1000));
+const coordinator = ThreadId.make("thread:coordinator");
+const worker = ThreadId.make("thread:worker");
+const docs = ThreadId.make("thread:docs");
+
+interface Sent {
+  readonly threadId: ThreadId;
+  readonly messageId: MessageId;
+  readonly text: string;
+}
+
+class Rig extends Context.Service<
+  Rig,
+  {
+    readonly coordinator: Ref.Ref<ThreadId | null>;
+    readonly window: Ref.Ref<CacheWindow>;
+    readonly failures: Ref.Ref<number>;
+    readonly attempts: Queue.Queue<Sent>;
+    readonly sent: Queue.Queue<Sent>;
+  }
+>()("t3/coordinator/WakeScheduler.test/Rig") {}
+
+const window = (windowSeconds: 300 | 3600, lapsesInSeconds: number): CacheWindow => ({
+  windowSeconds,
+  lastModelCallAt: at(lapsesInSeconds - windowSeconds),
+  lapsesAt: at(lapsesInSeconds),
+});
+
+const rigLayer = Layer.effect(
+  Rig,
+  Effect.gen(function* () {
+    return Rig.of({
+      coordinator: yield* Ref.make<ThreadId | null>(coordinator),
+      window: yield* Ref.make(window(3600, 40 * 60)),
+      failures: yield* Ref.make(0),
+      attempts: yield* Queue.unbounded<Sent>(),
+      sent: yield* Queue.unbounded<Sent>(),
+    });
+  }),
+);
+
+const doubles = Layer.unwrap(
+  Effect.gen(function* () {
+    const rig = yield* Rig;
+    return Layer.mergeAll(
+      Layer.mock(CoordinatorRegistry)({ coordinatorThreadId: Ref.get(rig.coordinator) }),
+      Layer.succeed(
+        CacheWindowSource,
+        CacheWindowSource.of({
+          read: (threadId) =>
+            Effect.gen(function* () {
+              if (threadId !== (yield* Ref.get(rig.coordinator))) {
+                return yield* Effect.die(`window read for ${threadId}`);
+              }
+              return {
+                value: yield* Ref.get(rig.window),
+                source: "session-file",
+                observedAt: at(0),
+                budgetSeconds: 6 * 3600,
+              } satisfies Fact<CacheWindow>;
+            }),
+        }),
+      ),
+      Layer.succeed(
+        WakeDelivery,
+        WakeDelivery.of({
+          deliver: (input) =>
+            Effect.gen(function* () {
+              yield* Queue.offer(rig.attempts, input);
+              const failures = yield* Ref.get(rig.failures);
+              if (failures > 0) {
+                yield* Ref.set(rig.failures, failures - 1);
+                return yield* new WakeDeliveryError({ detail: "the thread is busy" });
+              }
+              yield* Queue.offer(rig.sent, input);
+            }),
+        }),
+      ),
+    );
+  }),
+);
+
+const infra = Layer.mergeAll(doubles, CoordinatorStore.layer).pipe(
+  Layer.provideMerge(rigLayer),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+);
+const testLayer = schedulerLayer.pipe(Layer.provideMerge(infra));
+
+const item = (overrides: Partial<WakeItem> = {}): WakeItem => ({
+  ruleId: "deadline-passed",
+  threadId: worker,
+  threadTitle: "Fix the sidebar",
+  fact: { kind: "deadline", text: "review was due" },
+  source: "status-tool",
+  observedAt: at(0),
+  count: 1,
+  ...overrides,
+});
+const deadline = item();
+const idle = item({
+  ruleId: "idle-nothing-to-wait-on",
+  threadId: docs,
+  threadTitle: "Write the docs",
+  fact: { kind: "idle", text: "idle with nothing to wait on" },
+  source: "rucode-events",
+});
+const drift = item({
+  ruleId: "routing-drift",
+  threadId: null,
+  threadTitle: null,
+  fact: { kind: "model-mix", text: "Codex took 20% against a 50% target" },
+  source: "usage-pricing",
+});
+const failed = item({
+  ruleId: "thread-failed",
+  threadId: docs,
+  threadTitle: "Write the docs",
+  fact: { kind: "run-failed", text: "its run failed" },
+  source: "rucode-events",
+});
+
+const DEADLINE_LINE = "- Fix the sidebar: review was due [deadline-passed; status-tool at 10:30Z]";
+const IDLE_LINE =
+  "- Write the docs: idle with nothing to wait on [idle-nothing-to-wait-on; rucode-events at 10:30Z]";
+const DRIFT_LINE =
+  "- host: Codex took 20% against a 50% target [routing-drift; usage-pricing at 10:30Z]";
+const FAILED_LINE = "- Write the docs: its run failed [thread-failed; rucode-events at 10:30Z]";
+
+const begin = Effect.gen(function* () {
+  yield* TestClock.setTime(START);
+  const scheduler = yield* WakeScheduler;
+  yield* scheduler.start();
+  return { scheduler, rig: yield* Rig };
+});
+
+const expectSent = (sent: Sent, wakeId: string, lines: ReadonlyArray<string>) => {
+  assert.deepStrictEqual(sent, {
+    threadId: coordinator,
+    messageId: MessageId.make(`message:coordinator-wake:${wakeId}`),
+    text: lines.join("\n"),
+  });
+};
+
+describe("pacing a batch to the cache window", () => {
+  it.effect("with a one-hour window, batch fires go out together 60 s before it lapses", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(deadline, false);
+      yield* scheduler.enqueue(idle, false);
+      yield* scheduler.enqueue(drift, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(40 * 60 - 60));
+
+      yield* TestClock.adjust("2339 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* TestClock.adjust("1 second");
+      const sent = yield* Queue.take(rig.sent);
+
+      const wake = yield* scheduler.lastWake;
+      assert.isNotNull(wake);
+      assert.match(wake!.id, /^wake_.+/);
+      expectSent(sent, wake!.id, [
+        "RuCode coordinator wake: 3 items since 10:30Z (cache-window)",
+        DEADLINE_LINE,
+        IDLE_LINE,
+        DRIFT_LINE,
+      ]);
+      assert.deepStrictEqual(wake, {
+        id: wake!.id,
+        createdAt: at(39 * 60),
+        since: at(0),
+        reason: "cache-window",
+        items: [deadline, idle, drift],
+        text: sent.text,
+        messageId: sent.messageId,
+      });
+      assert.deepStrictEqual(yield* scheduler.listWakes(10), [wake!]);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(yield* scheduler.nextBatchAt, null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("with a five-minute window, the batch goes out 30 s before it lapses", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* Ref.set(rig.window, window(300, 4 * 60));
+      yield* scheduler.enqueue(deadline, false);
+      assert.strictEqual(yield* scheduler.nextBatchAt, at(4 * 60 - 30));
+
+      yield* TestClock.adjust("209 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* TestClock.adjust("1 second");
+      const sent = yield* Queue.take(rig.sent);
+      const wake = yield* scheduler.lastWake;
+      expectSent(sent, wake!.id, [
+        "RuCode coordinator wake: 1 items since 10:30Z (cache-window)",
+        DEADLINE_LINE,
+      ]);
+      assert.strictEqual(wake!.createdAt, at(3 * 60 + 30));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an urgent fire sends the whole batch with it at once, in one message", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(deadline, false);
+      yield* scheduler.enqueue(idle, false);
+      yield* scheduler.enqueue(drift, false);
+      yield* scheduler.enqueue(failed, true);
+      const sent = yield* Queue.take(rig.sent);
+      const wake = yield* scheduler.lastWake;
+      expectSent(sent, wake!.id, [
+        "RuCode coordinator wake: 4 items since 10:30Z (urgent)",
+        DEADLINE_LINE,
+        IDLE_LINE,
+        DRIFT_LINE,
+        FAILED_LINE,
+      ]);
+      assert.strictEqual(wake!.createdAt, at(0));
+
+      yield* TestClock.adjust("2 hours");
+      assert.strictEqual(yield* Queue.size(rig.attempts), 1);
+      assert.strictEqual((yield* scheduler.listWakes(10)).length, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an empty batch never wakes the coordinator", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* TestClock.adjust("3 hours");
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+      assert.strictEqual(yield* scheduler.nextBatchAt, null);
+      assert.deepStrictEqual(yield* scheduler.listWakes(10), []);
+      assert.strictEqual(yield* scheduler.lastWake, null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("two fires of one rule on one thread wait as one item and go out with a count", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(deadline, false);
+      yield* TestClock.adjust("1 minute");
+      const later = { ...deadline, observedAt: at(60) };
+      yield* scheduler.enqueue(later, false);
+      assert.deepStrictEqual(yield* scheduler.pending, [{ ...later, count: 2 }]);
+
+      yield* scheduler.enqueue(failed, true);
+      const sent = yield* Queue.take(rig.sent);
+      expectSent(sent, (yield* scheduler.lastWake)!.id, [
+        "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
+        "- Fix the sidebar: review was due (2 times) [deadline-passed; status-tool at 10:31Z]",
+        FAILED_LINE,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("delivering a digest", () => {
+  it.effect("with no coordinator thread set, keeps the batch and delivers nothing", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* Ref.set(rig.coordinator, null);
+      yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("5 minutes");
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+      assert.deepStrictEqual(yield* scheduler.pending, [failed]);
+      assert.strictEqual(yield* scheduler.nextBatchAt, null);
+
+      yield* Ref.set(rig.coordinator, coordinator);
+      yield* TestClock.adjust("1 minute");
+      const sent = yield* Queue.take(rig.sent);
+      expectSent(sent, (yield* scheduler.lastWake)!.id, [
+        "RuCode coordinator wake: 1 items since 10:30Z (urgent)",
+        FAILED_LINE,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a batch fire after a held urgent one leaves the batch urgent", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* Ref.set(rig.coordinator, null);
+      yield* scheduler.enqueue(failed, true);
+      yield* scheduler.enqueue(deadline, false);
+      yield* Ref.set(rig.coordinator, coordinator);
+      yield* TestClock.adjust("1 minute");
+      const sent = yield* Queue.take(rig.sent);
+      expectSent(sent, (yield* scheduler.lastWake)!.id, [
+        "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
+        FAILED_LINE,
+        DEADLINE_LINE,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed delivery keeps its items and sends them with the next urgent flush", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* Ref.set(rig.failures, 1);
+      yield* scheduler.enqueue(failed, true);
+      const attempt = yield* Queue.take(rig.attempts);
+      assert.strictEqual(
+        attempt.text,
+        ["RuCode coordinator wake: 1 items since 10:30Z (urgent)", FAILED_LINE].join("\n"),
+      );
+      assert.deepStrictEqual(yield* scheduler.pending, [failed]);
+      assert.deepStrictEqual(yield* scheduler.listWakes(10), []);
+      assert.strictEqual(yield* scheduler.lastWake, null);
+
+      const question = item({
+        ruleId: "thread-asks-question",
+        fact: { kind: "question", text: "is waiting for an answer" },
+        source: "rucode-events",
+      });
+      yield* scheduler.enqueue(question, true);
+      const sent = yield* Queue.take(rig.sent);
+      const wake = yield* scheduler.lastWake;
+      expectSent(sent, wake!.id, [
+        "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
+        FAILED_LINE,
+        "- Fix the sidebar: is waiting for an answer [thread-asks-question; rucode-events at 10:30Z]",
+      ]);
+      assert.notStrictEqual(sent.messageId, attempt.messageId);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed delivery is retried 30 s later even with no new fire", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* Ref.set(rig.failures, 1);
+      yield* scheduler.enqueue(failed, true);
+      yield* Queue.take(rig.attempts);
+
+      yield* TestClock.adjust("29 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* TestClock.adjust("1 second");
+      yield* Queue.take(rig.sent);
+      assert.strictEqual((yield* scheduler.lastWake)!.createdAt, at(30));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a pending batch survives a restart of the scheduler", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const rig = yield* Rig;
+      yield* Ref.set(rig.coordinator, null);
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.enqueue(deadline, false);
+        yield* scheduler.enqueue(failed, true);
+      }).pipe(Effect.provide(schedulerLayer));
+
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        assert.deepStrictEqual(yield* scheduler.pending, [deadline, failed]);
+        yield* Ref.set(rig.coordinator, coordinator);
+        yield* scheduler.start();
+        const sent = yield* Queue.take(rig.sent);
+        expectSent(sent, (yield* scheduler.lastWake)!.id, [
+          "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
+          DEADLINE_LINE,
+          FAILED_LINE,
+        ]);
+      }).pipe(Effect.provide(schedulerLayer));
+    }).pipe(Effect.provide(infra)),
+  );
+});
+
+describe("the thread delivery", () => {
+  const capture = Effect.gen(function* () {
+    const commands = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+    const failing = yield* Ref.make(false);
+    const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+      dispatch: (command) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(commands, command);
+          if (yield* Ref.get(failing)) {
+            return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+              commandId: command.commandId,
+              commandType: command.type,
+              detail: "the store is closed",
+            });
+          }
+          return yield* Effect.die("the dispatch result is not read");
+        }),
+    });
+    return { commands, failing, layer: deliveryLayer.pipe(Layer.provide(threads)) };
+  });
+
+  it.effect("queues one server-created message after any active turn", () =>
+    Effect.gen(function* () {
+      const { commands, layer } = yield* capture;
+      const messageId = MessageId.make("message:coordinator-wake:wake_1");
+      yield* Effect.flatMap(WakeDelivery, (delivery) =>
+        delivery.deliver({ threadId: coordinator, messageId, text: "digest" }),
+      ).pipe(Effect.provide(layer), Effect.exit);
+      assert.deepStrictEqual(yield* Queue.take(commands), {
+        type: "message.dispatch",
+        commandId: CommandId.make("coordinator-wake:message:coordinator-wake:wake_1"),
+        threadId: coordinator,
+        messageId,
+        text: "digest",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      } satisfies OrchestrationV2ServerCommand);
+    }),
+  );
+
+  it.effect("reports a refused dispatch as a delivery failure", () =>
+    Effect.gen(function* () {
+      const { failing, layer } = yield* capture;
+      yield* Ref.set(failing, true);
+      const result = yield* Effect.flatMap(WakeDelivery, (delivery) =>
+        delivery.deliver({
+          threadId: coordinator,
+          messageId: MessageId.make("message:coordinator-wake:wake_2"),
+          text: "digest",
+        }),
+      ).pipe(Effect.provide(layer), Effect.result);
+      assert.isTrue(Result.isFailure(result));
+      if (Result.isFailure(result)) {
+        assert.strictEqual(result.failure._tag, "WakeDeliveryError");
+      }
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("the cache window source", (it) => {
+  const SESSION = "6e67a33e-c729-44db-9a4b-1d3d611dd8df";
+  const providerThreadId = ProviderThreadId.make("provider-thread:coordinator");
+
+  const sourceFor = (driver: string, claudeHome: string) =>
+    cacheWindowLayer.pipe(
+      Layer.provide(
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: (threadId) =>
+            threadId === coordinator
+              ? Effect.succeed({
+                  activeProviderThreadId: providerThreadId,
+                } as unknown as OrchestrationV2ThreadShell)
+              : Effect.die(`shell read for ${threadId}`),
+          getThreadRecords: (threadId, fields) =>
+            threadId === coordinator && fields.join() === "providerThreads"
+              ? Effect.succeed({
+                  providerThreads: [
+                    {
+                      id: providerThreadId,
+                      driver: ProviderDriverKind.make(driver),
+                      nativeThreadRef: { nativeId: SESSION },
+                    },
+                  ],
+                } as never)
+              : Effect.die(`records read for ${threadId}`),
+        }),
+      ),
+      Layer.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { CLAUDE_CONFIG_DIR: claudeHome } })),
+      ),
+    );
+
+  it.effect("reads the coordinator's own Claude session file under CLAUDE_CONFIG_DIR", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const claudeHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wake-claude-" });
+      const dir = path.join(claudeHome, "projects", "rucode");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(dir, `${SESSION}.jsonl`),
+        `${JSON.stringify({
+          type: "assistant",
+          timestamp: "2026-12-13T10:10:00.000Z",
+          message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 500 } } },
+        })}\n`,
+      );
+      const fact = yield* Effect.flatMap(CacheWindowSource, (source) =>
+        source.read(coordinator),
+      ).pipe(Effect.provide(sourceFor("claudeAgent", claudeHome)));
+      assert.deepStrictEqual(fact, {
+        value: {
+          windowSeconds: 3600,
+          lastModelCallAt: "2026-12-13T10:10:00.000Z",
+          lapsesAt: "2026-12-13T11:10:00.000Z",
+        },
+        source: "session-file",
+        observedAt: at(0),
+        budgetSeconds: 6 * 3600,
+      });
+    }),
+  );
+
+  it.effect("assumes a five-minute window for a coordinator on another provider", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const fact = yield* Effect.flatMap(CacheWindowSource, (source) =>
+        source.read(coordinator),
+      ).pipe(Effect.provide(sourceFor("codex", "/nonexistent")));
+      assert.deepStrictEqual(fact, {
+        value: { windowSeconds: 300, lastModelCallAt: null, lapsesAt: null },
+        source: "assumed",
+        observedAt: at(0),
+        budgetSeconds: 6 * 3600,
+      });
+    }),
+  );
+});

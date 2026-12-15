@@ -1,0 +1,563 @@
+import type {
+  CoordinatorError,
+  CoordinatorPullRequest,
+  IsoDateTime,
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderFailureClass,
+  OrchestrationV2Run,
+  OrchestrationV2StoredEvent,
+  OverseenLink,
+  OverseenReason,
+  RunId,
+  RuntimeRequestId,
+  SourceHealth,
+  ThreadId,
+  ThreadPullRequestLink,
+  MessageId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { forkParked } from "../serverActivation.ts";
+import { candidateOf, dispatchCommandReason, lineageReason } from "./autoOversee.ts";
+import type { RegistryChange } from "./CoordinatorRegistry.ts";
+
+/** What the ingest asks of the registry, which owns how links and facts are stored. */
+export interface IngestHost {
+  readonly coordinatorThreadId: () => ThreadId | null;
+  readonly coordinatorSince: () => IsoDateTime | null;
+  readonly linkOf: (threadId: ThreadId) => OverseenLink | undefined;
+  readonly isOverseen: (threadId: ThreadId) => boolean;
+  readonly autoOversee: (
+    threadId: ThreadId,
+    reason: OverseenReason,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly emit: (change: RegistryChange) => Effect.Effect<void>;
+  readonly setProvider: (
+    threadId: ThreadId,
+    thread: OrchestrationV2AppThread,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly countHelper: (
+    parentThreadId: ThreadId,
+    child: OrchestrationV2AppThread,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly setPullRequest: (
+    threadId: ThreadId,
+    link: ThreadPullRequestLink,
+  ) => Effect.Effect<CoordinatorPullRequest, CoordinatorError>;
+  readonly replacePullRequests: (
+    threadId: ThreadId,
+    links: ReadonlyArray<ThreadPullRequestLink>,
+    observedAt: IsoDateTime,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly setWaitingOnPerson: (
+    threadId: ThreadId,
+    since: IsoDateTime,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly clearWaitingOnPerson: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+  readonly recordFailure: (
+    threadId: ThreadId,
+    failure: {
+      readonly runId: RunId;
+      readonly errorClass: OrchestrationV2ProviderFailureClass | null;
+      readonly resetAt?: IsoDateTime;
+    },
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly clearFailure: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+  readonly setLastHeard: (
+    threadId: ThreadId,
+    at: IsoDateTime,
+  ) => Effect.Effect<void, CoordinatorError>;
+  readonly recomputeSpend: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+  readonly setHealth: (health: SourceHealth) => Effect.Effect<void>;
+}
+
+/** RestartContinuation gives up on a run after this many restart continuations in a row. */
+const MAX_CONTINUATION_CHAIN = 3;
+/** Same value as CONTINUATION_LOOP_WINDOW_MS in RestartContinuation.ts. */
+const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
+/** A continuation is created right after startup recovery; this leaves room for a slow start. */
+const CONTINUATION_WINDOW = Duration.seconds(90);
+const IDLE_AFTER = Duration.minutes(10);
+const CURSOR_SAVE_INTERVAL = Duration.seconds(2);
+const CURSOR_SAVE_EVENTS = 100;
+const HEALTH_CHECK_INTERVAL = Duration.seconds(30);
+const STREAM_RETRY_DELAY = Duration.seconds(30);
+const HANDLER_RETRIES = 2;
+const HANDLER_BACKOFF = Duration.millis(500);
+/** An event whose handling failed this many times in a row is dead-lettered and skipped. */
+const DEAD_LETTER_AFTER = 5;
+const SOURCE_BUDGET_SECONDS = 120;
+const DETAIL_MAX = 200;
+
+const CUT_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
+  "failed",
+  "interrupted",
+  "cancelled",
+]);
+const ACTIVE_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
+  "preparing",
+  "starting",
+  "running",
+]);
+const TERMINAL_TURN_STATUSES = new Set(["completed", "failed", "interrupted", "cancelled"]);
+
+const oneLine = (text: string) => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= DETAIL_MAX ? line : `${line.slice(0, DETAIL_MAX - 1)}…`;
+};
+
+const hasAppThreadPayload = (
+  event: OrchestrationV2DomainEvent,
+): event is Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }> =>
+  event.type.startsWith("thread.") &&
+  event.type !== "thread.pull-request-link-updated" &&
+  event.type !== "thread.visit-recorded";
+
+/**
+ * Follows the domain event log from the saved cursor (catch-up, then live, with no gap) and turns
+ * events into registry facts and changes. The cursor is settled before this returns, so an event
+ * written afterwards is never skipped; the loops run until the scope closes, which saves the cursor.
+ */
+export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function* (
+  host: IngestHost,
+) {
+  const sink = yield* EventSink.EventSinkV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const scope = yield* Scope.Scope;
+
+  const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+  const overseeState = () => ({
+    coordinatorThreadId: host.coordinatorThreadId(),
+    coordinatorSince: host.coordinatorSince(),
+    linkOf: host.linkOf,
+  });
+  const logFailure = (message: string, details: Record<string, unknown>) =>
+    Effect.catchCause((cause) => Effect.logWarning(message, { ...details, cause }));
+
+  const seed = Effect.gen(function* () {
+    for (const entry of yield* projections.listActiveThreads()) {
+      const shell = yield* projections.getThreadShell(entry.id);
+      if (shell === null) continue;
+      const reason = lineageReason(candidateOf(shell), overseeState());
+      if (reason !== null) yield* host.autoOversee(entry.id, reason);
+    }
+  });
+
+  let processed = 0;
+  let savedSequence = 0;
+  let unsavedEvents = 0;
+  let settled = false;
+  let streamError: string | null = null;
+  let lastProgressAt = yield* DateTime.nowAsDate;
+  let processedAtLastCheck = 0;
+
+  const healthOf = (state: SourceHealth["state"], detail?: string): SourceHealth => ({
+    source: "rucode-events",
+    state,
+    lastHeardAt: lastProgressAt.toISOString(),
+    budgetSeconds: SOURCE_BUDGET_SECONDS,
+    ...(detail === undefined ? {} : { detail: oneLine(detail) }),
+  });
+
+  // A failed cursor read is not a missing cursor: treating it as one would re-seed at the latest
+  // sequence and skip every event written since the last save.
+  const settle = Effect.gen(function* () {
+    const saved = yield* store.getCursor("domain-events");
+    if (Option.isSome(saved)) {
+      processed = saved.value;
+    } else {
+      // The first start shows what is happening now; replaying history would wake on old news.
+      processed = yield* sink.latestSequence();
+      yield* seed.pipe(logFailure("seeding coordinator links failed", {}));
+      yield* store
+        .putCursor("domain-events", processed, yield* nowIso)
+        .pipe(logFailure("saving the coordinator event cursor failed", {}));
+    }
+    savedSequence = processed;
+    processedAtLastCheck = processed;
+    settled = true;
+    streamError = null;
+    yield* host.setHealth(healthOf("live"));
+  });
+
+  const failSettling = Effect.fnUntraced(function* (error: { readonly message: string }) {
+    streamError = error.message;
+    yield* host.setHealth(healthOf("failed", error.message));
+    yield* Effect.logWarning("settling the coordinator event cursor failed", { error });
+  });
+  yield* settle.pipe(Effect.catch(failSettling));
+
+  const lastHeard = new Map<ThreadId, IsoDateTime>();
+  const saveCursor = Effect.gen(function* () {
+    const through = processed;
+    const heard = [...lastHeard];
+    lastHeard.clear();
+    for (const [threadId, at] of heard) yield* host.setLastHeard(threadId, at);
+    if (through <= savedSequence) return;
+    yield* store.putCursor("domain-events", through, yield* nowIso);
+    savedSequence = through;
+    unsavedEvents = 0;
+  }).pipe(logFailure("saving the coordinator event cursor failed", {}));
+  yield* Effect.addFinalizer(() => saveCursor);
+
+  const pendingFailures = new Map<RunId, ThreadId>();
+  const cutRuns = new Set<RunId>();
+  const askedRequests = new Set<RuntimeRequestId>();
+  // These sets are filled only after an event's effects succeed, so a retried event is not
+  // mistaken for one already handled.
+  const seenMessages = new Set<MessageId>();
+  const idleGeneration = new Map<ThreadId, number>();
+
+  const reportFailure = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
+    const shell = yield* projections
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const errorClass = shell?.lastErrorClass ?? null;
+    const resetAt =
+      errorClass === "usage_limit" ? (shell?.usageLimitResetAt ?? undefined) : undefined;
+    const failure = { runId, errorClass, ...(resetAt === undefined ? {} : { resetAt }) };
+    if (host.isOverseen(threadId)) yield* host.recordFailure(threadId, failure);
+    yield* host.emit({ kind: "thread-run-failed", threadId, ...failure });
+  });
+
+  const hasOverseenParent = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const thread = yield* projections.findThread(threadId);
+    const parent = thread?.lineage.parentThreadId ?? null;
+    return parent !== null && host.isOverseen(parent);
+  });
+
+  const chainExhausted = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    const { runs } = yield* projections.getThreadRecords(run.threadId, ["runs"]);
+    const byId = new Map(runs.map((candidate) => [candidate.id, candidate]));
+    const loopWindowStart =
+      DateTime.toEpochMillis(run.completedAt ?? run.requestedAt) - CONTINUATION_LOOP_WINDOW_MS;
+    let length = 0;
+    let current: OrchestrationV2Run | undefined = run;
+    while (current?.restartContinuationOfRunId !== undefined && length < MAX_CONTINUATION_CHAIN) {
+      if (DateTime.toEpochMillis(current.requestedAt) < loopWindowStart) break;
+      length += 1;
+      current = byId.get(current.restartContinuationOfRunId);
+    }
+    return length >= MAX_CONTINUATION_CHAIN;
+  });
+
+  const later = (delay: Duration.Duration, effect: Effect.Effect<void>) =>
+    Effect.sleep(delay).pipe(Effect.andThen(effect), Effect.forkIn(scope), Effect.asVoid);
+
+  const onRun = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
+    const continued = run.restartContinuationOfRunId;
+    if (continued !== undefined && pendingFailures.delete(continued)) {
+      yield* host.emit({
+        kind: "thread-run-continued",
+        threadId: run.threadId,
+        runId: continued,
+        continuationRunId: run.id,
+      });
+    }
+    // A failed child of an overseen thread is reported without being overseen itself; the
+    // child-failure rule names its parent, and it keeps no facts of its own.
+    if (
+      !host.isOverseen(run.threadId) &&
+      !(CUT_STATUSES.has(run.status) && (yield* hasOverseenParent(run.threadId)))
+    ) {
+      return;
+    }
+
+    if (ACTIVE_STATUSES.has(run.status)) {
+      idleGeneration.set(run.threadId, (idleGeneration.get(run.threadId) ?? 0) + 1);
+      yield* host.clearFailure(run.threadId);
+      return;
+    }
+    // A run cancelled before it started was never cut short.
+    if (CUT_STATUSES.has(run.status) && run.startedAt !== null && !cutRuns.has(run.id)) {
+      const exhausted = yield* chainExhausted(run);
+      if (exhausted) {
+        yield* reportFailure(run.threadId, run.id);
+        cutRuns.add(run.id);
+        return;
+      }
+      pendingFailures.set(run.id, run.threadId);
+      yield* later(
+        CONTINUATION_WINDOW,
+        Effect.suspend(() =>
+          pendingFailures.delete(run.id) ? reportFailure(run.threadId, run.id) : Effect.void,
+        ).pipe(logFailure("reporting a failed run failed", { runId: run.id })),
+      );
+      cutRuns.add(run.id);
+      return;
+    }
+    if (run.status === "completed") {
+      const shell = yield* projections.getThreadShell(run.threadId);
+      if (
+        shell === null ||
+        shell.activeRunId !== null ||
+        (shell.pendingBackgroundTasks?.length ?? 0) > 0
+      ) {
+        return;
+      }
+      const generation = (idleGeneration.get(run.threadId) ?? 0) + 1;
+      idleGeneration.set(run.threadId, generation);
+      const since = DateTime.formatIso(run.completedAt ?? (yield* DateTime.now));
+      yield* later(
+        IDLE_AFTER,
+        Effect.suspend(() =>
+          idleGeneration.get(run.threadId) === generation
+            ? host.emit({ kind: "thread-idle", threadId: run.threadId, since })
+            : Effect.void,
+        ),
+      );
+    }
+  });
+
+  const handle = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+    if (host.isOverseen(event.threadId)) {
+      lastHeard.set(event.threadId, DateTime.formatIso(event.occurredAt));
+    }
+    if (hasAppThreadPayload(event)) {
+      const thread = event.payload;
+      const reason = lineageReason(candidateOf(thread), overseeState());
+      if (reason !== null) yield* host.autoOversee(thread.id, reason);
+      const parent = thread.lineage.parentThreadId;
+      if (
+        event.type === "thread.created" &&
+        thread.lineage.relationshipToParent === "subagent" &&
+        parent !== null &&
+        host.isOverseen(parent)
+      ) {
+        yield* host.countHelper(parent, thread);
+      }
+      if (
+        (event.type === "thread.model-selection-updated" ||
+          event.type === "thread.provider-switched") &&
+        host.isOverseen(thread.id)
+      ) {
+        yield* host.setProvider(thread.id, thread);
+      }
+      if (event.type === "thread.pull-request-synced" && host.isOverseen(thread.id)) {
+        yield* host.replacePullRequests(
+          thread.id,
+          thread.pullRequests ?? [],
+          DateTime.formatIso(event.occurredAt),
+        );
+      }
+      return;
+    }
+    switch (event.type) {
+      case "run.created":
+      case "run.updated":
+        return yield* onRun(event.payload);
+      case "runtime-request.updated": {
+        const request = event.payload;
+        if (request.kind !== "user_input" || !host.isOverseen(event.threadId)) return;
+        if (request.status !== "pending") return yield* host.clearWaitingOnPerson(event.threadId);
+        if (askedRequests.has(request.id)) return;
+        yield* host.setWaitingOnPerson(event.threadId, DateTime.formatIso(request.createdAt));
+        askedRequests.add(request.id);
+        return yield* host.emit({ kind: "thread-needs-input", threadId: event.threadId });
+      }
+      case "message.updated": {
+        const message = event.payload;
+        if (
+          message.role !== "user" ||
+          message.createdBy !== "user" ||
+          message.streaming ||
+          seenMessages.has(message.id)
+        ) {
+          return;
+        }
+        const reason = dispatchCommandReason(message.text);
+        if (reason !== null) yield* host.autoOversee(event.threadId, reason);
+        seenMessages.add(message.id);
+        if (
+          host.isOverseen(event.threadId) &&
+          (message.creationSource === "web" || message.creationSource === "mobile")
+        ) {
+          yield* host.emit({
+            kind: "person-message",
+            threadId: event.threadId,
+            at: DateTime.formatIso(message.createdAt),
+          });
+        }
+        return;
+      }
+      case "turn-item.updated": {
+        const item = event.payload;
+        const text =
+          item.type === "command_execution"
+            ? item.input
+            : item.type === "user_message" && item.createdBy === "user"
+              ? item.text
+              : null;
+        const reason = text === null ? null : dispatchCommandReason(text);
+        if (reason !== null) yield* host.autoOversee(event.threadId, reason);
+        return;
+      }
+      case "thread.pull-request-link-updated": {
+        if (!host.isOverseen(event.threadId)) return;
+        const pullRequest = yield* host.setPullRequest(event.threadId, event.payload);
+        return yield* host.emit({
+          kind: "pull-request-checks",
+          threadId: event.threadId,
+          number: pullRequest.number,
+          repository: pullRequest.repository,
+          checks: pullRequest.checks,
+        });
+      }
+      case "provider-turn.updated": {
+        const turn = event.payload;
+        if (turn.turnTokenUsage === undefined || !TERMINAL_TURN_STATUSES.has(turn.status)) return;
+        // Spend is recomputed from the turns on every later event, so a failure here must not hold up the log.
+        const recompute = (threadId: ThreadId) =>
+          host
+            .recomputeSpend(threadId)
+            .pipe(logFailure("recomputing the spend of a thread failed", { threadId }));
+        if (host.isOverseen(event.threadId)) yield* recompute(event.threadId);
+        const thread = yield* projections.findThread(event.threadId);
+        const parent = thread?.lineage.parentThreadId ?? null;
+        if (parent !== null && host.isOverseen(parent)) yield* recompute(parent);
+        return;
+      }
+      default:
+        return;
+    }
+  });
+
+  // A failing event stops the stream and is delivered again from `processed`. The fifth failure in a
+  // row at one sequence skips it, so a fault lasting about two minutes loses that event.
+  let failing = { sequence: -1, count: 0 };
+
+  const deadLetter = Effect.fnUntraced(function* (
+    stored: OrchestrationV2StoredEvent,
+    cause: Cause.Cause<unknown>,
+  ) {
+    const now = yield* nowIso;
+    const summary = oneLine(
+      `event ${stored.sequence} (${stored.event.type}) was skipped after ${DEAD_LETTER_AFTER} failures`,
+    );
+    yield* store.putRecord({
+      kind: "dead-letter",
+      id: `dead_${stored.sequence}`,
+      status: "unread",
+      threadId: stored.event.threadId,
+      createdAt: now,
+      updatedAt: now,
+      body: {
+        sequence: stored.sequence,
+        type: stored.event.type,
+        cause: Cause.pretty(cause).slice(0, 2_000),
+        summary,
+        at: now,
+      },
+    });
+    yield* Effect.logError("coordinator event skipped after repeated failures", {
+      sequence: stored.sequence,
+      type: stored.event.type,
+      cause,
+    });
+  });
+
+  const process = (stored: OrchestrationV2StoredEvent) =>
+    handle(stored.event).pipe(
+      Effect.retry({
+        times: HANDLER_RETRIES,
+        schedule: Schedule.exponential(HANDLER_BACKOFF),
+      }),
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          failing = {
+            sequence: stored.sequence,
+            count: failing.sequence === stored.sequence ? failing.count + 1 : 1,
+          };
+          if (failing.count < DEAD_LETTER_AFTER) {
+            yield* Effect.logWarning("coordinator event handling failed", {
+              sequence: stored.sequence,
+              type: stored.event.type,
+              failures: failing.count,
+              cause,
+            });
+            return yield* Effect.fail({
+              message: `handling event ${stored.sequence} (${stored.event.type}) failed`,
+            });
+          }
+          yield* deadLetter(stored, cause).pipe(
+            Effect.mapError((error) => ({
+              message: `could not dead-letter event ${stored.sequence}: ${error.message}`,
+            })),
+          );
+          failing = { sequence: -1, count: 0 };
+        }),
+      ),
+      Effect.andThen(
+        Effect.suspend(() => {
+          processed = Math.max(processed, stored.sequence);
+          unsavedEvents += 1;
+          return unsavedEvents >= CURSOR_SAVE_EVENTS ? saveCursor : Effect.void;
+        }),
+      ),
+    );
+
+  const checkHealth = Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    if (streamError !== null) return yield* host.setHealth(healthOf("failed", streamError));
+    const latest = yield* sink.latestSequence().pipe(Effect.option);
+    if (latest._tag === "None") {
+      return yield* host.setHealth(healthOf("failed", "could not read the latest event sequence"));
+    }
+    if (processed >= latest.value || processed > processedAtLastCheck) {
+      lastProgressAt = now;
+      processedAtLastCheck = processed;
+      return yield* host.setHealth(healthOf("live"));
+    }
+    processedAtLastCheck = processed;
+    const stalled = now.getTime() - lastProgressAt.getTime() >= SOURCE_BUDGET_SECONDS * 1000;
+    yield* host.setHealth(
+      stalled
+        ? healthOf(
+            "silent",
+            `${latest.value - processed} events behind since ${lastProgressAt.toISOString()}`,
+          )
+        : healthOf("live"),
+    );
+  });
+
+  const follow: Effect.Effect<void> = Effect.suspend(() =>
+    (settled ? Effect.void : settle).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          Stream.runForEach(sink.stream({ afterSequence: processed, bounded: false }), process),
+        ),
+      ),
+    ),
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        streamError = error.message;
+        yield* host.setHealth(healthOf("failed", error.message));
+        yield* Effect.logWarning("coordinator domain event stream failed", { error });
+        yield* Effect.sleep(STREAM_RETRY_DELAY);
+        streamError = null;
+      }),
+    ),
+    Effect.forever,
+  );
+
+  yield* forkParked(follow);
+  yield* forkParked(
+    Effect.sleep(CURSOR_SAVE_INTERVAL).pipe(Effect.andThen(saveCursor), Effect.forever),
+  );
+  yield* forkParked(
+    Effect.sleep(HEALTH_CHECK_INTERVAL).pipe(Effect.andThen(checkHealth), Effect.forever),
+  );
+});

@@ -1,0 +1,394 @@
+import { StandingOrderId, ThreadId, WatchId, type IsoDateTime } from "@t3tools/contracts";
+import { assert, describe, it } from "@effect/vitest";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { StandingOrders, layer as ordersLayer } from "./StandingOrders.ts";
+
+const START = "2026-12-13T10:30:00.000Z";
+const overseer = { threadId: ThreadId.make("thread:coordinator"), title: "Coordinator" };
+const worker = ThreadId.make("thread:worker");
+const otherWorker = ThreadId.make("thread:other");
+const person = { kind: "person" } as const;
+const asThread = { kind: "thread", threadId: worker } as const;
+
+const testLayer = ordersLayer.pipe(
+  Layer.provideMerge(
+    CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+  ),
+);
+
+const begin = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.parse(START));
+  return yield* StandingOrders;
+});
+
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
+const failureOf = <A, E extends { readonly reason: string }>(result: Result.Result<A, E>) =>
+  Result.isFailure(result) ? result.failure.reason : "succeeded";
+
+const SEED_1 =
+  "Measure before scaling: change workers or shares only with a measured share-versus-use reading.";
+const SEED_2 = "Route about half of the work to Codex while its headroom is above 20%.";
+
+describe("the seeded standing orders", () => {
+  it.effect(
+    "start as the two orders Biruk gave, for every overseen thread, stamped with the start time",
+    () =>
+      Effect.gen(function* () {
+        const orders = yield* begin;
+        const listed = yield* orders.list;
+
+        assert.deepStrictEqual(
+          listed.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+          [
+            {
+              id: StandingOrderId.make("order_seed-1"),
+              text: SEED_1,
+              scope: { kind: "all-overseen" },
+              createdAt: listed[0]!.createdAt,
+              createdBy: "person",
+              retiredAt: null,
+            },
+            {
+              id: StandingOrderId.make("order_seed-2"),
+              text: SEED_2,
+              scope: { kind: "all-overseen" },
+              createdAt: listed[0]!.createdAt,
+              createdBy: "person",
+              retiredAt: null,
+            },
+          ],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("are never put back once the person has retired them all", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      for (const order of yield* orders.list) yield* orders.retire(order.id);
+      assert.deepStrictEqual(yield* orders.list, []);
+
+      const context = yield* Layer.build(Layer.fresh(ordersLayer));
+      const restarted = Context.get(context, StandingOrders);
+      assert.deepStrictEqual(yield* restarted.list, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("are not duplicated by a second start", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const context = yield* Layer.build(Layer.fresh(ordersLayer));
+      const restarted = Context.get(context, StandingOrders);
+      assert.strictEqual((yield* restarted.list).length, 2);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("editing standing orders", () => {
+  it.effect("adds an order made by the person, newest first", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      yield* TestClock.adjust("1 minute");
+      const added = yield* orders.upsert(person, {
+        text: "Never merge on Friday.",
+        scope: { kind: "all-overseen" },
+      });
+
+      assert.strictEqual(added.createdBy, "person");
+      assert.strictEqual(added.createdAt, "2026-12-13T10:31:00.000Z");
+      assert.strictEqual(added.retiredAt, null);
+      assert.deepStrictEqual(
+        (yield* orders.list).map((order) => order.text),
+        ["Never merge on Friday.", SEED_2, SEED_1],
+      );
+      assert.strictEqual((yield* orders.list)[0]!.id, added.id);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("records an order added by a thread as the coordinator's", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const added = yield* orders.upsert(asThread, {
+        text: "Ask before deleting.",
+        scope: { kind: "threads", threadIds: [worker] },
+      });
+      assert.strictEqual(added.createdBy, "coordinator");
+      assert.deepStrictEqual(added.scope, { kind: "threads", threadIds: [worker] });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("edits the text and scope of an order but keeps its creator and date", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const original = (yield* orders.list).find((order) => order.id === "order_seed-1")!;
+      yield* TestClock.adjust("2 hours");
+
+      const edited = yield* orders.upsert(asThread, {
+        id: original.id,
+        text: "Measure twice.",
+        scope: { kind: "threads", threadIds: [worker] },
+      });
+
+      assert.deepStrictEqual(edited, {
+        ...original,
+        text: "Measure twice.",
+        scope: { kind: "threads", threadIds: [worker] },
+      });
+      assert.strictEqual(edited.createdBy, "person");
+      assert.strictEqual((yield* orders.list).length, 2);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("fails not_found when editing or retiring an order that does not exist", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const missing = StandingOrderId.make("order_missing");
+      const edited = yield* orders
+        .upsert(person, { id: missing, text: "x", scope: { kind: "all-overseen" } })
+        .pipe(Effect.result);
+      const retired = yield* orders.retire(missing).pipe(Effect.result);
+
+      assert.strictEqual(failureOf(edited), "not_found");
+      assert.strictEqual(failureOf(retired), "not_found");
+      assert.strictEqual((yield* orders.list).length, 2);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("retires an order so it leaves the list, and editing it again brings it back", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      yield* orders.retire(StandingOrderId.make("order_seed-2"));
+      yield* orders.retire(StandingOrderId.make("order_seed-2"));
+      assert.deepStrictEqual(
+        (yield* orders.list).map((order) => order.id),
+        ["order_seed-1"],
+      );
+
+      const revived = yield* orders.upsert(person, {
+        id: StandingOrderId.make("order_seed-2"),
+        text: SEED_2,
+        scope: { kind: "all-overseen" },
+      });
+      assert.strictEqual(revived.retiredAt, null);
+      assert.strictEqual((yield* orders.list).length, 2);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("watches", () => {
+  const due = (value: string) => value as IsoDateTime;
+
+  it.effect("lists active watches soonest due first, without the removed or fired", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const late = yield* orders.watch({
+        label: "Late",
+        condition: "Checks pass",
+        dueAt: due("2026-12-15T09:00:00.000Z"),
+      });
+      const soon = yield* orders.watch({
+        label: "Soon",
+        condition: "Review done",
+        dueAt: due("2026-12-14T09:00:00.000Z"),
+        threadId: worker,
+      });
+      const removed = yield* orders.watch({
+        label: "Removed",
+        condition: "x",
+        dueAt: due("2026-12-13T12:00:00.000Z"),
+      });
+      const fired = yield* orders.watch({
+        label: "Fired",
+        condition: "y",
+        dueAt: due("2026-12-13T13:00:00.000Z"),
+      });
+
+      assert.deepStrictEqual(soon, {
+        id: soon.id,
+        label: "Soon",
+        condition: "Review done",
+        dueAt: "2026-12-14T09:00:00.000Z",
+        threadId: worker,
+        createdAt: START,
+        removedAt: null,
+        firedAt: null,
+      });
+      assert.strictEqual(late.threadId, null);
+
+      yield* TestClock.adjust("1 minute");
+      yield* orders.removeWatch(removed.id);
+      yield* orders.markWatchFired(fired.id);
+
+      assert.deepStrictEqual(
+        (yield* orders.watches).map((entry) => entry.label),
+        ["Soon", "Late"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("fails not_found for a watch that does not exist and leaves a closed watch alone", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const missing = WatchId.make("watch_missing");
+      assert.strictEqual(
+        failureOf(yield* orders.removeWatch(missing).pipe(Effect.result)),
+        "not_found",
+      );
+      assert.strictEqual(
+        failureOf(yield* orders.markWatchFired(missing).pipe(Effect.result)),
+        "not_found",
+      );
+
+      const entry = yield* orders.watch({
+        label: "Once",
+        condition: "z",
+        dueAt: due("2026-12-14T09:00:00.000Z"),
+      });
+      yield* orders.markWatchFired(entry.id);
+      yield* TestClock.adjust("1 hour");
+      yield* orders.removeWatch(entry.id);
+      assert.deepStrictEqual(yield* orders.watches, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("the turn context", () => {
+  it.effect("is null for a thread nobody oversees", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      assert.strictEqual(yield* orders.turnContextFor(worker, null), null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "names the overseer, then the status and question lines, then the orders newest first",
+    () =>
+      Effect.gen(function* () {
+        const orders = yield* begin;
+        yield* TestClock.adjust("1 minute");
+        const added = yield* orders.upsert(person, {
+          text: "Never merge on Friday.",
+          scope: { kind: "all-overseen" },
+        });
+
+        const listed = yield* orders.list;
+        const seedTwo = listed[1]!;
+        const seedOne = listed[2]!;
+        const context = yield* orders.turnContextFor(worker, overseer);
+
+        assert.deepStrictEqual(context, {
+          key: "rucode_coordinator",
+          text: [
+            'You are overseen by the coordinator thread "Coordinator".',
+            "Report your status through coordinator_report_status.",
+            "Send questions to the coordinator.",
+            "Standing orders:",
+            "- Never merge on Friday.",
+            `- ${SEED_2}`,
+            `- ${SEED_1}`,
+          ].join("\n"),
+          overseer: { threadId: overseer.threadId, title: "Coordinator" },
+          standingOrders: [added, seedTwo, seedOne],
+        });
+        assert.strictEqual(context!.standingOrders[0]!.id, added.id);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("leaves out the orders section when nothing applies", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      for (const order of yield* orders.list) yield* orders.retire(order.id);
+
+      const context = yield* orders.turnContextFor(worker, overseer);
+
+      assert.strictEqual(
+        context!.text,
+        [
+          'You are overseen by the coordinator thread "Coordinator".',
+          "Report your status through coordinator_report_status.",
+          "Send questions to the coordinator.",
+        ].join("\n"),
+      );
+      assert.deepStrictEqual(context!.standingOrders, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "includes a thread-scoped order only for the threads it names and drops retired orders",
+    () =>
+      Effect.gen(function* () {
+        const orders = yield* begin;
+        yield* orders.retire(StandingOrderId.make("order_seed-2"));
+        yield* TestClock.adjust("1 minute");
+        yield* orders.upsert(person, {
+          text: "Only for the worker.",
+          scope: { kind: "threads", threadIds: [worker] },
+        });
+
+        const forWorker = yield* orders.turnContextFor(worker, overseer);
+        const forOther = yield* orders.turnContextFor(otherWorker, overseer);
+
+        assert.deepStrictEqual(
+          forWorker!.standingOrders.map((order) => order.text),
+          ["Only for the worker.", SEED_1],
+        );
+        assert.deepStrictEqual(
+          forOther!.standingOrders.map((order) => order.text),
+          [SEED_1],
+        );
+        assert.isFalse(forWorker!.text.includes(SEED_2));
+        assert.isFalse(forOther!.text.includes("Only for the worker."));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("collapses whitespace in the overseer title and cuts it to 120 characters", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const context = yield* orders.turnContextFor(worker, {
+        threadId: overseer.threadId,
+        title: `  Plan\n\n  the   release ${"x".repeat(200)}`,
+      });
+      const expected = `Plan the release ${"x".repeat(200)}`.slice(0, 120);
+
+      assert.strictEqual(context!.overseer!.title, expected);
+      assert.strictEqual(
+        context!.text.split("\n")[0],
+        `You are overseen by the coordinator thread "${expected}".`,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("stays under 3500 bytes with 40 long orders and keeps whole orders only", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      for (let index = 0; index < 40; index++) {
+        yield* TestClock.adjust("1 second");
+        const text = `Order ${String(index).padStart(2, "0")} ` + "é".repeat(200);
+        yield* orders.upsert(person, { text, scope: { kind: "all-overseen" } });
+      }
+
+      const context = yield* orders.turnContextFor(worker, overseer);
+      const included = context!.standingOrders;
+
+      assert.isAtMost(byteLength(context!.text), 3500);
+      assert.isAbove(included.length, 3);
+      assert.isBelow(included.length, 42);
+      assert.strictEqual(included[0]!.text.slice(0, 8), "Order 39");
+      assert.deepStrictEqual(
+        context!.text.split("\nStanding orders:\n")[1]!.split("\n"),
+        included.map((order) => `- ${order.text}`),
+      );
+      const listed = yield* orders.list;
+      assert.deepStrictEqual(included, listed.slice(0, included.length));
+      // The next order did not fit, so adding it would have crossed the limit.
+      const next = listed[included.length]!;
+      assert.isAbove(byteLength(`${context!.text}\n- ${next.text}`), 3500);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});

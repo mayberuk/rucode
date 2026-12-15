@@ -1,0 +1,747 @@
+import {
+  CoordinatorCall,
+  CoordinatorRuleState,
+  CoordinatorSource,
+  CoordinatorStage,
+  CoordinatorWatch,
+  Creation,
+  DispatchRunView,
+  FrictionFlag,
+  GrantAction,
+  GrantEntry,
+  GrantEntryId,
+  IsoDateTime,
+  OverseenLink,
+  RoutingTarget,
+  RuleId,
+  StandingOrder,
+  ThreadId,
+  WakeDigest,
+  BoardSegment,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
+
+import { PersistenceDecodeError, PersistenceSqlError } from "./Errors.ts";
+
+export type CoordinatorStoreError = PersistenceSqlError | PersistenceDecodeError;
+
+const GrantUse = Schema.Struct({
+  entryId: GrantEntryId,
+  action: GrantAction,
+  at: IsoDateTime,
+  threadId: Schema.NullOr(ThreadId),
+});
+
+const RuleFire = Schema.Struct({
+  ruleId: RuleId,
+  at: IsoDateTime,
+  threadId: Schema.NullOr(ThreadId),
+  summary: Schema.String,
+  source: Schema.optionalKey(CoordinatorSource),
+});
+
+const RuleStateBody = Schema.Struct({
+  id: CoordinatorRuleState.fields.id,
+  effect: CoordinatorRuleState.fields.effect,
+  defaultEffect: CoordinatorRuleState.fields.defaultEffect,
+  snoozedUntil: CoordinatorRuleState.fields.snoozedUntil,
+  lastFiredAt: CoordinatorRuleState.fields.lastFiredAt,
+});
+
+const FlagOverlay = Schema.Struct({
+  at: FrictionFlag.fields.at,
+  summary: FrictionFlag.fields.summary,
+  status: FrictionFlag.fields.status,
+});
+
+const DeadLetter = Schema.Struct({
+  sequence: Schema.Number,
+  type: Schema.String,
+  cause: Schema.String,
+  summary: Schema.String,
+  at: IsoDateTime,
+});
+
+const RecordKindSchema = Schema.Literals([
+  "call",
+  "standing-order",
+  "grant-entry",
+  "grant-use",
+  "watch",
+  "creation",
+  "wake",
+  "rule-fire",
+  "rule-state",
+  "flag-overlay",
+  "dead-letter",
+]);
+
+export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
+
+const recordBodySchemas = {
+  call: CoordinatorCall,
+  "standing-order": StandingOrder,
+  "grant-entry": GrantEntry,
+  "grant-use": GrantUse,
+  watch: CoordinatorWatch,
+  creation: Creation,
+  wake: WakeDigest,
+  "rule-fire": RuleFire,
+  "rule-state": RuleStateBody,
+  "flag-overlay": FlagOverlay,
+  "dead-letter": DeadLetter,
+} as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
+
+export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
+  (typeof recordBodySchemas)[Kind]["Type"];
+
+interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorRecordKind> {
+  readonly kind: Kind;
+  readonly id: string;
+  readonly status: string | null;
+  readonly threadId: ThreadId | null;
+  readonly createdAt: IsoDateTime;
+  readonly updatedAt: IsoDateTime;
+  readonly body: CoordinatorRecordBody<Kind>;
+}
+
+const settingSchemas = {
+  coordinatorThreadId: Schema.NullOr(ThreadId),
+  coordinatorSince: Schema.NullOr(Schema.String),
+  dailyBudgetUsd: Schema.Number,
+  routingTarget: Schema.NullOr(RoutingTarget),
+  flagsFilePath: Schema.NullOr(Schema.String),
+  /** The flags that were open at the first start; their presence also says that start has happened. */
+  flagsSeeded: Schema.Array(Schema.String),
+} as const;
+
+type CoordinatorSettingKey = keyof typeof settingSchemas;
+
+const cursorSchemas = {
+  "domain-events": Schema.Number,
+  "run-feed": Schema.Struct({ ino: Schema.Number, offset: Schema.Number, seq: Schema.Number }),
+} as const;
+
+type CoordinatorCursorName = keyof typeof cursorSchemas;
+
+type StoredLink = OverseenLink & { readonly workdir: string | null };
+
+interface StoredFact {
+  readonly threadId: ThreadId;
+  readonly factKey: string;
+  readonly value: unknown;
+  readonly source: CoordinatorSource;
+  readonly observedAt: IsoDateTime;
+  readonly budgetSeconds: number | null;
+}
+
+interface StageSegment {
+  readonly id: number;
+  readonly threadId: ThreadId;
+  readonly kind: BoardSegment["kind"];
+  readonly stage: CoordinatorStage | null;
+  readonly step: string | null;
+  readonly source: CoordinatorSource;
+  readonly startedAt: IsoDateTime;
+  readonly endedAt: IsoDateTime | null;
+}
+
+interface StoredDispatchRun {
+  readonly pid: number;
+  readonly openedAt: IsoDateTime;
+  readonly view: DispatchRunView;
+}
+
+interface PhaseDuration {
+  readonly part: string;
+  readonly phase: string;
+  readonly seconds: number;
+  readonly settledAt: IsoDateTime;
+}
+
+interface ListRecordsInput<Kind extends CoordinatorRecordKind> {
+  readonly kind: Kind;
+  readonly status?: string;
+  readonly threadId?: ThreadId;
+  /** Inclusive lower bound on `createdAt`. */
+  readonly createdFrom?: IsoDateTime;
+  /** Exclusive upper bound on `createdAt`. */
+  readonly createdBefore?: IsoDateTime;
+  readonly limit: number;
+}
+
+export class CoordinatorStore extends Context.Service<
+  CoordinatorStore,
+  {
+    readonly getSetting: <Key extends CoordinatorSettingKey>(
+      key: Key,
+    ) => Effect.Effect<Option.Option<(typeof settingSchemas)[Key]["Type"]>, CoordinatorStoreError>;
+    readonly putSetting: <Key extends CoordinatorSettingKey>(
+      key: Key,
+      value: (typeof settingSchemas)[Key]["Type"],
+      updatedAt: IsoDateTime,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
+    readonly getCursor: <Name extends CoordinatorCursorName>(
+      name: Name,
+    ) => Effect.Effect<Option.Option<(typeof cursorSchemas)[Name]["Type"]>, CoordinatorStoreError>;
+    readonly putCursor: <Name extends CoordinatorCursorName>(
+      name: Name,
+      value: (typeof cursorSchemas)[Name]["Type"],
+      updatedAt: IsoDateTime,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
+    /** Replaces the row for the link's thread; releasing a link rewrites it with `releasedAt`. */
+    readonly putLink: (link: StoredLink) => Effect.Effect<void, CoordinatorStoreError>;
+    /** Oldest link first, released ones included. */
+    readonly listLinks: () => Effect.Effect<ReadonlyArray<StoredLink>, CoordinatorStoreError>;
+    readonly getFacts: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<StoredFact>, CoordinatorStoreError>;
+    /** Replaces the fact stored under the same thread and key. */
+    readonly putFact: (fact: StoredFact) => Effect.Effect<void, CoordinatorStoreError>;
+    readonly listFacts: () => Effect.Effect<ReadonlyArray<StoredFact>, CoordinatorStoreError>;
+    /** Returns the new segment's id. */
+    readonly appendStageSegment: (
+      segment: Omit<StageSegment, "id" | "endedAt">,
+    ) => Effect.Effect<number, CoordinatorStoreError>;
+    readonly closeStageSegment: (
+      id: number,
+      endedAt: IsoDateTime,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
+    /** Segments that end at or after `since` or are still open, oldest first. */
+    readonly listStageSegments: (input: {
+      readonly threadId?: ThreadId;
+      readonly since: IsoDateTime;
+    }) => Effect.Effect<ReadonlyArray<StageSegment>, CoordinatorStoreError>;
+    /** Every segment still open, oldest first, read through the partial index on open rows. */
+    readonly listOpenStageSegments: () => Effect.Effect<
+      ReadonlyArray<StageSegment>,
+      CoordinatorStoreError
+    >;
+    /** Replaces the row for the same run, wave and pid. */
+    readonly putDispatchRun: (run: StoredDispatchRun) => Effect.Effect<void, CoordinatorStoreError>;
+    /** Most recent row first. */
+    readonly listDispatchRuns: (filter?: {
+      readonly state?: DispatchRunView["state"];
+      readonly part?: string;
+    }) => Effect.Effect<ReadonlyArray<StoredDispatchRun>, CoordinatorStoreError>;
+    readonly appendPhaseDuration: (
+      duration: PhaseDuration,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
+    /** Newest first; every part when `part` is absent. */
+    readonly listPhaseDurations: (input: {
+      readonly part?: string;
+      readonly limit: number;
+    }) => Effect.Effect<ReadonlyArray<PhaseDuration>, CoordinatorStoreError>;
+    /** Replaces the record with the same kind and id. */
+    readonly putRecord: <Kind extends CoordinatorRecordKind>(
+      record: CoordinatorRecord<Kind>,
+    ) => Effect.Effect<void, CoordinatorStoreError>;
+    readonly getRecord: <Kind extends CoordinatorRecordKind>(
+      kind: Kind,
+      id: string,
+    ) => Effect.Effect<Option.Option<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
+    /** Newest `createdAt` first. */
+    readonly listRecords: <Kind extends CoordinatorRecordKind>(
+      input: ListRecordsInput<Kind>,
+    ) => Effect.Effect<ReadonlyArray<CoordinatorRecord<Kind>>, CoordinatorStoreError>;
+    readonly inTransaction: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | CoordinatorStoreError, R>;
+  }
+>()("t3/persistence/CoordinatorStore") {}
+
+const RecordRow = Schema.Struct({
+  kind: RecordKindSchema,
+  id: Schema.String,
+  status: Schema.NullOr(Schema.String),
+  threadId: Schema.NullOr(ThreadId),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  body: Schema.String,
+});
+
+const LinkRow = Schema.Struct({
+  ...OverseenLink.fields,
+  workdir: Schema.NullOr(Schema.String),
+});
+
+const FactRow = Schema.Struct({
+  threadId: ThreadId,
+  factKey: Schema.String,
+  value: Schema.fromJsonString(Schema.Unknown),
+  source: CoordinatorSource,
+  observedAt: IsoDateTime,
+  budgetSeconds: Schema.NullOr(Schema.Number),
+});
+
+const SegmentRow = Schema.Struct({
+  id: Schema.Number,
+  threadId: ThreadId,
+  kind: BoardSegment.fields.kind,
+  stage: Schema.NullOr(CoordinatorStage),
+  step: Schema.NullOr(Schema.String),
+  source: CoordinatorSource,
+  startedAt: IsoDateTime,
+  endedAt: Schema.NullOr(IsoDateTime),
+});
+
+const DispatchRunRow = Schema.Struct({
+  pid: Schema.Number,
+  openedAt: IsoDateTime,
+  view: Schema.fromJsonString(DispatchRunView),
+});
+
+const PhaseDurationRow = Schema.Struct({
+  part: Schema.String,
+  phase: Schema.String,
+  seconds: Schema.Number,
+  settledAt: IsoDateTime,
+});
+
+const KvRow = Schema.Struct({ value: Schema.String });
+
+type KvSchema = Schema.Constraint & {
+  readonly DecodingServices: never;
+  readonly EncodingServices: never;
+};
+
+const encodeFactValue = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeRunView = Schema.encodeEffect(Schema.fromJsonString(DispatchRunView));
+
+const SETTING_PREFIX = "setting:";
+const CURSOR_PREFIX = "cursor:";
+
+function sqlOrDecodeError(operation: string) {
+  return (cause: unknown): CoordinatorStoreError =>
+    Schema.isSchemaError(cause)
+      ? PersistenceDecodeError.fromSchemaError(operation, cause)
+      : new PersistenceSqlError({ operation, cause });
+}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const findKv = SqlSchema.findOneOption({
+    Request: Schema.String,
+    Result: KvRow,
+    execute: (key) => sql`SELECT value_json AS "value" FROM coordinator_kv WHERE key = ${key}`,
+  });
+  const writeKv = (key: string, valueJson: string, updatedAt: IsoDateTime) =>
+    sql`
+      INSERT INTO coordinator_kv (key, value_json, updated_at)
+      VALUES (${key}, ${valueJson}, ${updatedAt})
+      ON CONFLICT (key) DO UPDATE SET
+        value_json = excluded.value_json, updated_at = excluded.updated_at
+    `;
+
+  const readKv = <S extends KvSchema>(
+    prefix: string,
+    name: string,
+    schema: S,
+    operation: string,
+  ) => {
+    const decode = Schema.decodeEffect(Schema.fromJsonString(schema));
+    return findKv(`${prefix}${name}`).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.succeedNone,
+          onSome: (row) => decode(row.value).pipe(Effect.asSome),
+        }),
+      ),
+      Effect.mapError(sqlOrDecodeError(operation)),
+    );
+  };
+  const saveKv = <S extends KvSchema>(
+    prefix: string,
+    name: string,
+    schema: S,
+    value: S["Type"],
+    updatedAt: IsoDateTime,
+    operation: string,
+  ) => {
+    const encode = Schema.encodeEffect(Schema.fromJsonString(schema));
+    return encode(value).pipe(
+      Effect.flatMap((json) => writeKv(`${prefix}${name}`, json, updatedAt)),
+      Effect.mapError(sqlOrDecodeError(operation)),
+      Effect.asVoid,
+    );
+  };
+
+  const linkRows = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: LinkRow,
+    execute: () => sql`
+      SELECT thread_id AS "threadId", overseer_thread_id AS "overseerThreadId",
+        reason AS "reason", created_at AS "createdAt", created_by AS "createdBy",
+        released_at AS "releasedAt", workdir AS "workdir"
+      FROM coordinator_links ORDER BY created_at, thread_id
+    `,
+  });
+
+  const selectFacts = sql`
+    SELECT thread_id AS "threadId", fact_key AS "factKey", value_json AS "value",
+      source AS "source", observed_at AS "observedAt", budget_seconds AS "budgetSeconds"
+    FROM coordinator_facts
+  `;
+  const factRowsFor = SqlSchema.findAll({
+    Request: Schema.NullOr(ThreadId),
+    Result: FactRow,
+    execute: (threadId) => sql`
+      ${selectFacts}
+      WHERE ${threadId === null ? sql`1 = 1` : sql`thread_id = ${threadId}`}
+      ORDER BY thread_id, fact_key
+    `,
+  });
+
+  const segmentRows = SqlSchema.findAll({
+    Request: Schema.Struct({ threadId: Schema.NullOr(ThreadId), since: IsoDateTime }),
+    Result: SegmentRow,
+    execute: ({ threadId, since }) => sql`
+      SELECT id AS "id", thread_id AS "threadId", kind AS "kind", stage AS "stage",
+        step AS "step", source AS "source", started_at AS "startedAt", ended_at AS "endedAt"
+      FROM coordinator_stage_segments
+      WHERE ${threadId === null ? sql`1 = 1` : sql`thread_id = ${threadId}`}
+        AND (ended_at IS NULL OR ended_at >= ${since})
+      ORDER BY started_at, id
+    `,
+  });
+
+  const openSegmentRows = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: SegmentRow,
+    execute: () => sql`
+      SELECT id AS "id", thread_id AS "threadId", kind AS "kind", stage AS "stage",
+        step AS "step", source AS "source", started_at AS "startedAt", ended_at AS "endedAt"
+      FROM coordinator_stage_segments
+      WHERE ended_at IS NULL
+      ORDER BY started_at, id
+    `,
+  });
+
+  const dispatchRunRows = SqlSchema.findAll({
+    Request: Schema.Struct({
+      state: Schema.NullOr(Schema.String),
+      part: Schema.NullOr(Schema.String),
+    }),
+    Result: DispatchRunRow,
+    execute: ({ state, part }) => sql`
+      SELECT pid AS "pid", opened_at AS "openedAt", view_json AS "view"
+      FROM coordinator_dispatch_runs
+      WHERE ${state === null ? sql`1 = 1` : sql`state = ${state}`}
+        AND ${part === null ? sql`1 = 1` : sql`part = ${part}`}
+      ORDER BY last_row_at DESC, run, wave, pid
+    `,
+  });
+
+  const phaseDurationRows = SqlSchema.findAll({
+    Request: Schema.Struct({ part: Schema.NullOr(Schema.String), limit: Schema.Number }),
+    Result: PhaseDurationRow,
+    execute: ({ part, limit }) => sql`
+      SELECT part AS "part", phase AS "phase", seconds AS "seconds", settled_at AS "settledAt"
+      FROM coordinator_phase_durations
+      WHERE ${part === null ? sql`1 = 1` : sql`part = ${part}`}
+      ORDER BY settled_at DESC, rowid DESC
+      LIMIT ${limit}
+    `,
+  });
+
+  const selectRecords = sql`
+    SELECT kind AS "kind", id AS "id", status AS "status", thread_id AS "threadId",
+      created_at AS "createdAt", updated_at AS "updatedAt", body_json AS "body"
+    FROM coordinator_records
+  `;
+  const recordRows = SqlSchema.findAll({
+    Request: Schema.Struct({
+      kind: RecordKindSchema,
+      status: Schema.NullOr(Schema.String),
+      threadId: Schema.NullOr(ThreadId),
+      createdFrom: Schema.NullOr(IsoDateTime),
+      createdBefore: Schema.NullOr(IsoDateTime),
+      limit: Schema.Number,
+    }),
+    Result: RecordRow,
+    execute: (input) => sql`
+      ${selectRecords}
+      WHERE kind = ${input.kind}
+        AND ${input.status === null ? sql`1 = 1` : sql`status = ${input.status}`}
+        AND ${input.threadId === null ? sql`1 = 1` : sql`thread_id = ${input.threadId}`}
+        AND ${input.createdFrom === null ? sql`1 = 1` : sql`created_at >= ${input.createdFrom}`}
+        AND ${input.createdBefore === null ? sql`1 = 1` : sql`created_at < ${input.createdBefore}`}
+      ORDER BY created_at DESC, id DESC
+      LIMIT ${input.limit}
+    `,
+  });
+  const recordRow = SqlSchema.findOneOption({
+    Request: Schema.Struct({ kind: RecordKindSchema, id: Schema.String }),
+    Result: RecordRow,
+    execute: ({ kind, id }) => sql`${selectRecords} WHERE kind = ${kind} AND id = ${id}`,
+  });
+
+  const decodeRecord = <Kind extends CoordinatorRecordKind>(
+    row: typeof RecordRow.Type,
+    kind: Kind,
+  ): Effect.Effect<CoordinatorRecord<Kind>, PersistenceDecodeError> => {
+    const decode = Schema.decodeEffect(Schema.fromJsonString(recordBodySchemas[kind]));
+    return decode(row.body).pipe(
+      Effect.map((body): CoordinatorRecord<Kind> => ({
+        kind,
+        id: row.id,
+        status: row.status,
+        threadId: row.threadId,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        body,
+      })),
+      Effect.mapError((cause) =>
+        PersistenceDecodeError.fromSchemaError(`decodeCoordinatorRecord:${kind}`, cause),
+      ),
+    );
+  };
+
+  const sqlOnly = (operation: string) => (cause: unknown) =>
+    new PersistenceSqlError({ operation, cause });
+
+  return CoordinatorStore.of({
+    getSetting: Effect.fn("CoordinatorStore.getSetting")(function* (key) {
+      return yield* readKv(
+        SETTING_PREFIX,
+        key,
+        settingSchemas[key],
+        `getCoordinatorSetting:${key}`,
+      );
+    }),
+    putSetting: Effect.fn("CoordinatorStore.putSetting")(function* (key, value, updatedAt) {
+      yield* saveKv(
+        SETTING_PREFIX,
+        key,
+        settingSchemas[key],
+        value,
+        updatedAt,
+        `putCoordinatorSetting:${key}`,
+      );
+    }),
+    getCursor: Effect.fn("CoordinatorStore.getCursor")(function* (name) {
+      return yield* readKv(
+        CURSOR_PREFIX,
+        name,
+        cursorSchemas[name],
+        `getCoordinatorCursor:${name}`,
+      );
+    }),
+    putCursor: Effect.fn("CoordinatorStore.putCursor")(function* (name, value, updatedAt) {
+      yield* saveKv(
+        CURSOR_PREFIX,
+        name,
+        cursorSchemas[name],
+        value,
+        updatedAt,
+        `putCoordinatorCursor:${name}`,
+      );
+    }),
+
+    putLink: Effect.fn("CoordinatorStore.putLink")(
+      function* (link) {
+        yield* sql`
+          INSERT INTO coordinator_links (
+            thread_id, overseer_thread_id, reason, created_at, created_by, released_at, workdir
+          ) VALUES (
+            ${link.threadId}, ${link.overseerThreadId}, ${link.reason}, ${link.createdAt},
+            ${link.createdBy}, ${link.releasedAt}, ${link.workdir}
+          )
+          ON CONFLICT (thread_id) DO UPDATE SET
+            overseer_thread_id = excluded.overseer_thread_id, reason = excluded.reason,
+            created_at = excluded.created_at, created_by = excluded.created_by,
+            released_at = excluded.released_at, workdir = excluded.workdir
+        `;
+      },
+      Effect.mapError(sqlOnly("putCoordinatorLink")),
+    ),
+    listLinks: Effect.fn("CoordinatorStore.listLinks")(
+      function* () {
+        return yield* linkRows(undefined);
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorLinks")),
+    ),
+
+    getFacts: Effect.fn("CoordinatorStore.getFacts")(
+      function* (threadId) {
+        return yield* factRowsFor(threadId);
+      },
+      Effect.mapError(sqlOrDecodeError("getCoordinatorFacts")),
+    ),
+    putFact: Effect.fn("CoordinatorStore.putFact")(
+      function* (fact) {
+        const valueJson = yield* encodeFactValue(fact.value);
+        yield* sql`
+          INSERT INTO coordinator_facts (
+            thread_id, fact_key, value_json, source, observed_at, budget_seconds
+          ) VALUES (
+            ${fact.threadId}, ${fact.factKey}, ${valueJson}, ${fact.source}, ${fact.observedAt},
+            ${fact.budgetSeconds}
+          )
+          ON CONFLICT (thread_id, fact_key) DO UPDATE SET
+            value_json = excluded.value_json, source = excluded.source,
+            observed_at = excluded.observed_at, budget_seconds = excluded.budget_seconds
+        `;
+      },
+      Effect.mapError(sqlOrDecodeError("putCoordinatorFact")),
+    ),
+    listFacts: Effect.fn("CoordinatorStore.listFacts")(
+      function* () {
+        return yield* factRowsFor(null);
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorFacts")),
+    ),
+
+    appendStageSegment: Effect.fn("CoordinatorStore.appendStageSegment")(
+      function* (segment) {
+        const rows = yield* sql<{ id: number }>`
+          INSERT INTO coordinator_stage_segments (
+            thread_id, kind, stage, step, source, started_at
+          ) VALUES (
+            ${segment.threadId}, ${segment.kind}, ${segment.stage}, ${segment.step},
+            ${segment.source}, ${segment.startedAt}
+          )
+          RETURNING id
+        `;
+        const [row] = rows;
+        if (row === undefined) {
+          return yield* Effect.die(new Error("stage segment insert returned no row"));
+        }
+        return row.id;
+      },
+      Effect.mapError(sqlOnly("appendCoordinatorStageSegment")),
+    ),
+    closeStageSegment: Effect.fn("CoordinatorStore.closeStageSegment")(
+      function* (id, endedAt) {
+        yield* sql`
+          UPDATE coordinator_stage_segments SET ended_at = ${endedAt}
+          WHERE id = ${id} AND ended_at IS NULL
+        `;
+      },
+      Effect.mapError(sqlOnly("closeCoordinatorStageSegment")),
+    ),
+    listStageSegments: Effect.fn("CoordinatorStore.listStageSegments")(
+      function* ({ threadId, since }) {
+        return yield* segmentRows({ threadId: threadId ?? null, since });
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorStageSegments")),
+    ),
+    listOpenStageSegments: Effect.fn("CoordinatorStore.listOpenStageSegments")(
+      function* () {
+        return yield* openSegmentRows(undefined);
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorOpenStageSegments")),
+    ),
+
+    putDispatchRun: Effect.fn("CoordinatorStore.putDispatchRun")(
+      function* ({ pid, openedAt, view }) {
+        const viewJson = yield* encodeRunView(view);
+        yield* sql`
+          INSERT INTO coordinator_dispatch_runs (
+            run, wave, pid, role, dir, part, initiative, state, opened_at, last_row_at, every_s,
+            outcome, view_json
+          ) VALUES (
+            ${view.run}, ${view.wave}, ${pid}, ${view.role}, ${view.dir}, ${view.part},
+            ${view.initiative}, ${view.state}, ${openedAt}, ${view.lastRowAt},
+            ${view.everySeconds}, ${view.outcome}, ${viewJson}
+          )
+          ON CONFLICT (run, wave, pid) DO UPDATE SET
+            role = excluded.role, dir = excluded.dir, part = excluded.part,
+            initiative = excluded.initiative, state = excluded.state,
+            opened_at = excluded.opened_at, last_row_at = excluded.last_row_at,
+            every_s = excluded.every_s, outcome = excluded.outcome,
+            view_json = excluded.view_json
+        `;
+      },
+      Effect.mapError(sqlOrDecodeError("putCoordinatorDispatchRun")),
+    ),
+    listDispatchRuns: Effect.fn("CoordinatorStore.listDispatchRuns")(
+      function* (filter) {
+        return yield* dispatchRunRows({
+          state: filter?.state ?? null,
+          part: filter?.part ?? null,
+        });
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorDispatchRuns")),
+    ),
+
+    appendPhaseDuration: Effect.fn("CoordinatorStore.appendPhaseDuration")(
+      function* (duration) {
+        yield* sql`
+          INSERT INTO coordinator_phase_durations (part, phase, seconds, settled_at)
+          VALUES (${duration.part}, ${duration.phase}, ${duration.seconds}, ${duration.settledAt})
+        `;
+      },
+      Effect.mapError(sqlOnly("appendCoordinatorPhaseDuration")),
+    ),
+    listPhaseDurations: Effect.fn("CoordinatorStore.listPhaseDurations")(
+      function* ({ part, limit }) {
+        return yield* phaseDurationRows({ part: part ?? null, limit });
+      },
+      Effect.mapError(sqlOrDecodeError("listCoordinatorPhaseDurations")),
+    ),
+
+    putRecord: Effect.fn("CoordinatorStore.putRecord")(function* (record) {
+      const encodeBody = Schema.encodeEffect(Schema.fromJsonString(recordBodySchemas[record.kind]));
+      const bodyJson = yield* encodeBody(record.body).pipe(
+        Effect.mapError((cause) =>
+          PersistenceDecodeError.fromSchemaError(`encodeCoordinatorRecord:${record.kind}`, cause),
+        ),
+      );
+      yield* sql`
+        INSERT INTO coordinator_records (
+          kind, id, status, thread_id, created_at, updated_at, body_json
+        ) VALUES (
+          ${record.kind}, ${record.id}, ${record.status}, ${record.threadId}, ${record.createdAt},
+          ${record.updatedAt}, ${bodyJson}
+        )
+        ON CONFLICT (kind, id) DO UPDATE SET
+          status = excluded.status, thread_id = excluded.thread_id,
+          created_at = excluded.created_at, updated_at = excluded.updated_at,
+          body_json = excluded.body_json
+      `.pipe(Effect.mapError(sqlOnly(`putCoordinatorRecord:${record.kind}`)));
+    }),
+    getRecord: Effect.fn("CoordinatorStore.getRecord")(function* (kind, id) {
+      const row = yield* recordRow({ kind, id }).pipe(
+        Effect.mapError(sqlOrDecodeError(`getCoordinatorRecord:${kind}`)),
+      );
+      return yield* Option.match(row, {
+        onNone: () => Effect.succeedNone,
+        onSome: (value) => decodeRecord(value, kind).pipe(Effect.asSome),
+      });
+    }),
+    listRecords: Effect.fn("CoordinatorStore.listRecords")(function* (input) {
+      const rows = yield* recordRows({
+        kind: input.kind,
+        status: input.status ?? null,
+        threadId: input.threadId ?? null,
+        createdFrom: input.createdFrom ?? null,
+        createdBefore: input.createdBefore ?? null,
+        limit: input.limit,
+      }).pipe(Effect.mapError(sqlOrDecodeError(`listCoordinatorRecords:${input.kind}`)));
+      return yield* Effect.forEach(rows, (row) => decodeRecord(row, input.kind));
+    }),
+
+    inTransaction: Effect.fn("CoordinatorStore.inTransaction")((effect) =>
+      sql
+        .withTransaction(effect)
+        .pipe(
+          Effect.mapError((cause) =>
+            SqlError.isSqlError(cause)
+              ? new PersistenceSqlError({ operation: "coordinatorTransaction", cause })
+              : cause,
+          ),
+        ),
+    ),
+  });
+});
+
+export const layer = Layer.effect(CoordinatorStore, make);

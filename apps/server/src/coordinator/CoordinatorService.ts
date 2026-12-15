@@ -1,0 +1,1558 @@
+import {
+  CoordinatorError,
+  type BoardRow,
+  type BoardSegment,
+  type CallDecision,
+  type CallDraft,
+  type CallStatus,
+  type CoordinatorCall,
+  type CoordinatorCallId,
+  type CoordinatorSnapshot,
+  type CoordinatorSpend,
+  type CoordinatorThreadRecord,
+  type DelegateRegistration,
+  type Fact,
+  type FrictionFlag,
+  type GrantEntry,
+  type GrantEntryId,
+  type HostView,
+  type IsoDateTime,
+  type ModelMix,
+  type OverseenLink,
+  type OverseenReason,
+  type ReportStatusParameters,
+  type ReportStatusResult,
+  type RoutingTarget,
+  type RuleEffect,
+  type RuleId,
+  type SetHoldParameters,
+  type SourceHealth,
+  type StandingOrder,
+  type StandingOrderId,
+  type ThreadId,
+  type TurnContext,
+  type WakeDigest,
+  type WatchId,
+  type CoordinatorWatch,
+  type Creation,
+  type CoordinatorStage,
+  type StageValue,
+} from "@t3tools/contracts";
+import { readFact, threadGroup } from "@t3tools/shared/coordinator";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { ProcessRunner } from "../processRunner.ts";
+import { HostResources } from "../resourceTelemetry/HostResources.ts";
+import { UsageService } from "../usage/UsageService.ts";
+import { CoordinatorCalls } from "./CoordinatorCalls.ts";
+import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./CoordinatorGrant.ts";
+import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
+import { EvidenceHelper } from "./EvidenceHelper.ts";
+import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
+import { turnPricingInput } from "./readers/SpendMeter.ts";
+import {
+  findFlagsFile,
+  flagOverlayKey,
+  readFlags,
+  type FlagOverlay,
+} from "./readers/FlagsReader.ts";
+import { sampleMachine, type Measured } from "./readers/MachineView.ts";
+import { StandingOrders } from "./StandingOrders.ts";
+import { WakeInputs, WakeRules } from "./WakeRules.ts";
+import { WakeScheduler } from "./WakeScheduler.ts";
+
+export type CoordinatorCaller =
+  | { readonly kind: "person" }
+  | { readonly kind: "thread"; readonly threadId: ThreadId };
+
+type GrantApi = CoordinatorGrant["Service"];
+type OrdersApi = StandingOrders["Service"];
+type EvidenceApi = EvidenceHelper["Service"];
+
+type CompleteCallInput = Parameters<CoordinatorCalls["Service"]["complete"]>[1];
+type GrantEntryInput = Parameters<GrantApi["upsert"]>[1];
+type GrantCheckInput = {
+  readonly request: Parameters<GrantApi["check"]>[1];
+  readonly record: boolean;
+};
+type CreationInput = Parameters<GrantApi["recordCreation"]>[1];
+type DeletionTarget = Parameters<GrantApi["completeDeletion"]>[1];
+type StandingOrderInput = Parameters<OrdersApi["upsert"]>[1];
+type WatchInput = Parameters<OrdersApi["watch"]>[0];
+type GatherInput = Parameters<EvidenceApi["gather"]>[1];
+type AttachInput = Parameters<EvidenceApi["attach"]>[1];
+
+interface CoordinatorSettingsInput {
+  readonly dailyBudgetUsd?: number;
+  readonly routingTarget?: RoutingTarget;
+  readonly flagsFilePath?: string | null;
+}
+
+interface CoordinatorThreadInfo {
+  readonly title: string;
+  readonly parentThreadId: ThreadId | null;
+  readonly worktreePath: string | null;
+}
+
+/** The raw readings of the outside world; the service caches them and applies every freshness budget. */
+export class CoordinatorInputs extends Context.Service<
+  CoordinatorInputs,
+  {
+    readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
+    readonly machine: Effect.Effect<Measured<HostView>>;
+    /** Null while no flags file can be found or read. */
+    readonly flags: (input: {
+      readonly explicitPath: string | null;
+      readonly roots: ReadonlyArray<string>;
+      readonly overlay: FlagOverlay;
+    }) => Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
+    readonly modelMix: (target: RoutingTarget | null) => Effect.Effect<Fact<ModelMix>>;
+    readonly spend: (input: {
+      readonly threadId: ThreadId | null;
+      readonly dailyBudgetUsd: number;
+    }) => Effect.Effect<Fact<CoordinatorSpend>>;
+    readonly delegate: (threadId: ThreadId | null) => Effect.Effect<Measured<DelegateRegistration>>;
+  }
+>()("t3/coordinator/CoordinatorService/CoordinatorInputs") {}
+
+class CoordinatorReads extends Context.Service<
+  CoordinatorReads,
+  {
+    /** Starts the sampling loops under the caller's scope. */
+    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
+    /** Open snapshot streams; the machine is sampled only while this is above zero or a run is open. */
+    readonly subscribers: Ref.Ref<number>;
+    readonly machine: Effect.Effect<Fact<HostView>>;
+    readonly sampleMachineNow: Effect.Effect<Fact<HostView>>;
+    readonly modelMix: Effect.Effect<Fact<ModelMix>>;
+    readonly spend: Effect.Effect<Fact<CoordinatorSpend>>;
+    readonly flags: Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
+    readonly delegate: Effect.Effect<Fact<DelegateRegistration>>;
+    readonly refreshDelegate: Effect.Effect<void>;
+    readonly refreshSlow: Effect.Effect<void>;
+    /** Health of the sources the cached readings came from. */
+    readonly sources: Effect.Effect<ReadonlyArray<SourceHealth>>;
+    readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
+  }
+>()("t3/coordinator/CoordinatorService/CoordinatorReads") {}
+
+export class CoordinatorService extends Context.Service<
+  CoordinatorService,
+  {
+    readonly snapshot: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<CoordinatorSnapshot, CoordinatorError>;
+    readonly subscribe: (
+      caller: CoordinatorCaller,
+    ) => Stream.Stream<CoordinatorSnapshot, CoordinatorError>;
+    readonly board: (
+      caller: CoordinatorCaller,
+      input: { readonly since: IsoDateTime },
+    ) => Effect.Effect<
+      { readonly rows: ReadonlyArray<BoardRow>; readonly now: IsoDateTime },
+      CoordinatorError
+    >;
+    readonly listCalls: (
+      caller: CoordinatorCaller,
+      input: {
+        readonly status?: CallStatus;
+        readonly before?: IsoDateTime;
+        readonly limit?: number;
+      },
+    ) => Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
+    readonly listWakes: (
+      caller: CoordinatorCaller,
+      input: { readonly limit?: number },
+    ) => Effect.Effect<ReadonlyArray<WakeDigest>, CoordinatorError>;
+    readonly setCoordinatorThread: (
+      caller: CoordinatorCaller,
+      threadId: ThreadId | null,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly oversee: (
+      caller: CoordinatorCaller,
+      input: { readonly threadId: ThreadId; readonly reason?: OverseenReason },
+    ) => Effect.Effect<OverseenLink, CoordinatorError>;
+    readonly release: (
+      caller: CoordinatorCaller,
+      threadId: ThreadId,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly reportStatus: (
+      caller: CoordinatorCaller,
+      threadId: ThreadId,
+      report: ReportStatusParameters,
+    ) => Effect.Effect<ReportStatusResult, CoordinatorError>;
+    readonly setStage: (
+      caller: CoordinatorCaller,
+      threadId: ThreadId,
+      input: { readonly stage: CoordinatorStage; readonly step?: string },
+    ) => Effect.Effect<
+      {
+        readonly stage: Fact<StageValue>;
+        readonly claimRecorded: "done-needs-evidence" | "passed-needs-evidence" | null;
+      },
+      CoordinatorError
+    >;
+    readonly setHold: (
+      caller: CoordinatorCaller,
+      input: SetHoldParameters,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly estimate: (
+      caller: CoordinatorCaller,
+      threadId: ThreadId,
+      input: { readonly label: string; readonly dueAt: IsoDateTime },
+    ) => ReturnType<CoordinatorRegistry["Service"]["estimate"]>;
+    readonly raiseCall: (
+      caller: CoordinatorCaller,
+      draft: CallDraft,
+    ) => ReturnType<CoordinatorCalls["Service"]["raise"]>;
+    readonly decideCall: (
+      caller: CoordinatorCaller,
+      callId: CoordinatorCallId,
+      decision: CallDecision,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    readonly askWhy: (
+      caller: CoordinatorCaller,
+      callId: CoordinatorCallId,
+      question: string,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    readonly completeCall: (
+      caller: CoordinatorCaller,
+      callId: CoordinatorCallId,
+      input: CompleteCallInput,
+    ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
+    readonly checkGrant: (
+      caller: CoordinatorCaller,
+      input: GrantCheckInput,
+    ) => ReturnType<GrantApi["check"]>;
+    readonly upsertGrantEntry: (
+      caller: CoordinatorCaller,
+      input: GrantEntryInput,
+    ) => Effect.Effect<GrantEntry, CoordinatorError>;
+    readonly retireGrantEntry: (
+      caller: CoordinatorCaller,
+      id: GrantEntryId,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly upsertStandingOrder: (
+      caller: CoordinatorCaller,
+      input: StandingOrderInput,
+    ) => Effect.Effect<StandingOrder, CoordinatorError>;
+    readonly retireStandingOrder: (
+      caller: CoordinatorCaller,
+      id: StandingOrderId,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly recordCreation: (
+      caller: CoordinatorCaller,
+      input: CreationInput,
+    ) => Effect.Effect<Creation, CoordinatorError>;
+    readonly completeDeletion: (
+      caller: CoordinatorCaller,
+      target: DeletionTarget,
+    ) => Effect.Effect<void, CoordinatorError>;
+    /** Person only. Clears the failed `dead-letters` source entry once no unread letter is left. */
+    readonly markDeadLetterRead: (
+      caller: CoordinatorCaller,
+      id: string,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly watch: (
+      caller: CoordinatorCaller,
+      input: WatchInput,
+    ) => Effect.Effect<CoordinatorWatch, CoordinatorError>;
+    readonly removeWatch: (
+      caller: CoordinatorCaller,
+      id: WatchId,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly setRuleEffect: (
+      caller: CoordinatorCaller,
+      ruleId: RuleId,
+      effect: RuleEffect,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly snoozeRule: (
+      caller: CoordinatorCaller,
+      ruleId: RuleId,
+      until: IsoDateTime | null,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly setSettings: (
+      caller: CoordinatorCaller,
+      input: CoordinatorSettingsInput,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly setFlagStatus: (
+      caller: CoordinatorCaller,
+      input: {
+        readonly at: string;
+        readonly summary: string;
+        readonly status: FrictionFlag["status"];
+      },
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly flags: (
+      caller: CoordinatorCaller,
+      input: { readonly status?: FrictionFlag["status"] },
+    ) => Effect.Effect<ReadonlyArray<FrictionFlag>, CoordinatorError>;
+    readonly machine: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<{ readonly host: Fact<HostView> }, CoordinatorError>;
+    readonly gatherEvidence: (
+      caller: CoordinatorCaller,
+      input: GatherInput,
+    ) => Effect.Effect<{ readonly helperThreadId: ThreadId }, CoordinatorError>;
+    readonly attachEvidence: (
+      caller: CoordinatorCaller,
+      input: AttachInput,
+    ) => Effect.Effect<{ readonly attached: number }, CoordinatorError>;
+    readonly handoverContext: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<{ readonly text: string }, CoordinatorError>;
+    readonly turnContextFor: (
+      threadId: ThreadId,
+    ) => Effect.Effect<TurnContext | null, CoordinatorError>;
+    readonly isCoordinatorThread: (threadId: ThreadId) => Effect.Effect<boolean>;
+    readonly overseerOf: (
+      threadId: ThreadId,
+    ) => Effect.Effect<{ readonly threadId: ThreadId; readonly title: string } | null>;
+  }
+>()("t3/coordinator/CoordinatorService") {}
+
+const notConfigured = () =>
+  new CoordinatorError({
+    reason: "not_configured",
+    detail: "The coordinator is not running here.",
+  });
+
+const refuseUnconfigured = () => Effect.fail(notConfigured());
+
+export const unavailable: CoordinatorService["Service"] = {
+  snapshot: refuseUnconfigured,
+  subscribe: () => Stream.fail(notConfigured()),
+  board: refuseUnconfigured,
+  listCalls: refuseUnconfigured,
+  listWakes: refuseUnconfigured,
+  setCoordinatorThread: refuseUnconfigured,
+  oversee: refuseUnconfigured,
+  release: refuseUnconfigured,
+  reportStatus: refuseUnconfigured,
+  setStage: refuseUnconfigured,
+  setHold: refuseUnconfigured,
+  estimate: refuseUnconfigured,
+  raiseCall: refuseUnconfigured,
+  decideCall: refuseUnconfigured,
+  askWhy: refuseUnconfigured,
+  completeCall: refuseUnconfigured,
+  checkGrant: refuseUnconfigured,
+  upsertGrantEntry: refuseUnconfigured,
+  retireGrantEntry: refuseUnconfigured,
+  upsertStandingOrder: refuseUnconfigured,
+  retireStandingOrder: refuseUnconfigured,
+  recordCreation: refuseUnconfigured,
+  completeDeletion: refuseUnconfigured,
+  markDeadLetterRead: refuseUnconfigured,
+  watch: refuseUnconfigured,
+  removeWatch: refuseUnconfigured,
+  setRuleEffect: refuseUnconfigured,
+  snoozeRule: refuseUnconfigured,
+  setSettings: refuseUnconfigured,
+  setFlagStatus: refuseUnconfigured,
+  flags: refuseUnconfigured,
+  machine: refuseUnconfigured,
+  gatherEvidence: refuseUnconfigured,
+  attachEvidence: refuseUnconfigured,
+  handoverContext: refuseUnconfigured,
+  turnContextFor: refuseUnconfigured,
+  isCoordinatorThread: () => Effect.succeed(false),
+  overseerOf: () => Effect.succeed(null),
+};
+
+/** False and null when the service is not provided, so turn-start code needs no guard of its own. */
+export const isCoordinatorThread = (threadId: ThreadId) =>
+  Effect.serviceOption(CoordinatorService).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(false),
+        onSome: (service) => service.isCoordinatorThread(threadId),
+      }),
+    ),
+  );
+
+export const overseerOf = (threadId: ThreadId) =>
+  Effect.serviceOption(CoordinatorService).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(null),
+        onSome: (service) => service.overseerOf(threadId),
+      }),
+    ),
+  );
+
+/** A browser gets at most one snapshot a second; changes inside the window share one. */
+const EMIT_WINDOW = "1 second";
+const SWEEP_EVERY = "15 seconds";
+const MACHINE_EVERY = "15 seconds";
+const SLOW_READS_EVERY = "60 seconds";
+const DELEGATE_EVERY = "10 minutes";
+const THREAD_CAP = 100;
+const DEAD_LETTER_COUNT_LIMIT = 100;
+/** SourceHealth.detail is at most 200 characters. */
+const DETAIL_MAX = 200;
+const fitDetail = (text: string) =>
+  text.length <= DETAIL_MAX ? text : `${text.slice(0, DETAIL_MAX - 1)}…`;
+const OPEN_CALL_CAP = 50;
+const LATEST_FLAGS = 5;
+const DEFAULT_DAILY_BUDGET_USD = 50;
+const FLAGS_BUDGET_SECONDS = 600;
+const SPEND_BUDGET_SECONDS = 600;
+const MIX_BUDGET_SECONDS = 600;
+const DEFAULT_CALL_LIMIT = 50;
+const DEFAULT_WAKE_LIMIT = 20;
+const HANDOVER_MAX_BYTES = 8000;
+
+const GROUP_ORDER = ["needs-you", "watching", "on-track", "paused", "done"] as const;
+
+const person: CoordinatorCaller = { kind: "person" };
+
+const refuse = (detail: string) =>
+  Effect.fail(new CoordinatorError({ reason: "grant_refused", detail }));
+
+const personOnly = (caller: CoordinatorCaller, what: string) =>
+  caller.kind === "person" ? Effect.void : refuse(`${what} is the person's to change.`);
+
+const asGrantCaller = (caller: CoordinatorCaller) =>
+  caller.kind === "person" ? person : ({ kind: "thread", threadId: caller.threadId } as const);
+
+const nullFact = <A>(source: Fact<A>["source"], observedAt: string): Fact<A> => ({
+  value: null,
+  source,
+  observedAt: observedAt as Fact<A>["observedAt"],
+  budgetSeconds: null,
+});
+
+/** The value only while its own budget and its source's health both hold. */
+const fresh = <A>(fact: Fact<A>, sources: ReadonlyArray<SourceHealth>, now: Date): Fact<A> =>
+  readFact(fact, sources, now).kind === "known" ? fact : { ...fact, value: null };
+
+const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)) as IsoDateTime;
+
+const sameSnapshot = (left: CoordinatorSnapshot, right: CoordinatorSnapshot) =>
+  JSON.stringify({ ...left, generatedAt: null }) ===
+  JSON.stringify({ ...right, generatedAt: null });
+
+const emptySnapshot = (observedAt: IsoDateTime): CoordinatorSnapshot => ({
+  generatedAt: observedAt,
+  coordinatorThreadId: null,
+  sources: [],
+  threads: [],
+  calls: {
+    open: [],
+    reviewedToday: [],
+    implementationToday: [],
+    counts: { waitsForYou: 0, toReview: 0 },
+  },
+  rules: [],
+  cacheWindow: nullFact("session-file", observedAt),
+  nextBatchAt: null,
+  pendingBatch: 0,
+  watches: [],
+  grant: [],
+  standingOrders: [],
+  host: nullFact("referee", observedAt),
+  spend: nullFact("usage-pricing", observedAt),
+  modelMix: nullFact("usage-pricing", observedAt),
+  flags: { open: 0, latest: [] },
+  lastWake: null,
+  delegate: nullFact("dispatch-cli", observedAt),
+});
+
+const sourceHealth = (
+  source: SourceHealth["source"],
+  budgetSeconds: number,
+  heardAt: IsoDateTime | null,
+  detail?: string,
+): SourceHealth => ({
+  source,
+  state: heardAt === null ? "failed" : "live",
+  lastHeardAt: heardAt,
+  budgetSeconds,
+  ...(detail === undefined ? {} : { detail }),
+});
+
+const makeReads = Effect.gen(function* () {
+  const inputs = yield* CoordinatorInputs;
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const registry = yield* CoordinatorRegistry;
+  const ingest = yield* DispatchFeedIngest;
+
+  const startedAt = isoOf(yield* DateTime.nowAsDate.pipe(Effect.map((date) => date.getTime())));
+  const subscribers = yield* Ref.make(0);
+  const machine = yield* Ref.make<Measured<HostView>>({
+    ...nullFact<HostView>("referee", startedAt),
+    sources: [],
+  });
+  const modelMix = yield* Ref.make(nullFact<ModelMix>("usage-pricing", startedAt));
+  const spend = yield* Ref.make(nullFact<CoordinatorSpend>("usage-pricing", startedAt));
+  const flags = yield* Ref.make<{
+    readonly flags: ReadonlyArray<FrictionFlag> | null;
+    readonly health: SourceHealth;
+  }>({
+    flags: null,
+    health: sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, null, "not read yet"),
+  });
+  const delegate = yield* Ref.make<Measured<DelegateRegistration>>({
+    ...nullFact<DelegateRegistration>("dispatch-cli", startedAt),
+    sources: [],
+  });
+
+  const setting = <Key extends "dailyBudgetUsd" | "routingTarget" | "flagsFilePath">(key: Key) =>
+    store.getSetting(key).pipe(
+      Effect.map(Option.getOrNull),
+      Effect.orElseSucceed(() => null),
+    );
+
+  const requestedByCoordinator = Effect.gen(function* () {
+    const records = yield* registry.records;
+    return new Set(
+      records
+        .filter(
+          (record) =>
+            record.link.createdBy === "coordinator" ||
+            record.link.reason === "launched-by-coordinator",
+        )
+        .map((record) => record.threadId),
+    );
+  }).pipe(Effect.orElseSucceed(() => new Set<ThreadId>()));
+
+  const sampleMachineNow = Effect.gen(function* () {
+    const sample = yield* inputs.machine;
+    const requested = yield* requestedByCoordinator;
+    const marked: Measured<HostView> =
+      sample.value === null
+        ? sample
+        : {
+            ...sample,
+            value: {
+              ...sample.value,
+              jobs: sample.value.jobs.map((job) => ({
+                ...job,
+                requestedByCoordinator: job.threadId !== null && requested.has(job.threadId),
+              })),
+            },
+          };
+    yield* Ref.set(machine, marked);
+    return marked;
+  });
+
+  const anyRunOpen = ingest.runs.pipe(
+    Effect.map((runs) => runs.some((run) => run.state === "open")),
+    Effect.orElseSucceed(() => false),
+  );
+
+  const sampleIfWatched = Effect.gen(function* () {
+    if ((yield* Ref.get(subscribers)) > 0 || (yield* anyRunOpen)) yield* sampleMachineNow;
+  });
+
+  const overlay = Effect.gen(function* () {
+    const rows = yield* store.listRecords({ kind: "flag-overlay", limit: 1000 });
+    return new Map(
+      rows.map((row) => [flagOverlayKey(row.body.at, row.body.summary), row.body.status]),
+    );
+  }).pipe(Effect.orElseSucceed((): FlagOverlay => new Map()));
+
+  const refreshFlags = Effect.gen(function* () {
+    const records = yield* registry.records.pipe(Effect.orElseSucceed(() => []));
+    const coordinatorId = yield* registry.coordinatorThreadId;
+    const ids = coordinatorId === null ? [] : [coordinatorId];
+    const roots: Array<string> = [];
+    for (const id of [...ids, ...records.map((record) => record.threadId)]) {
+      const info = yield* inputs.thread(id);
+      if (info?.worktreePath) roots.push(info.worktreePath);
+    }
+    const read = yield* inputs.flags({
+      explicitPath: yield* setting("flagsFilePath"),
+      roots,
+      overlay: yield* overlay,
+    });
+    const now = isoOf(yield* DateTime.nowAsDate.pipe(Effect.map((date) => date.getTime())));
+    yield* Ref.set(flags, {
+      flags: read,
+      health:
+        read === null
+          ? sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, null, "flags file not readable")
+          : sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, now),
+    });
+  });
+
+  const refreshSpendAndMix = Effect.gen(function* () {
+    const dailyBudgetUsd = (yield* setting("dailyBudgetUsd")) ?? DEFAULT_DAILY_BUDGET_USD;
+    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* setting("routingTarget")));
+    yield* Ref.set(
+      spend,
+      yield* inputs.spend({ threadId: yield* registry.coordinatorThreadId, dailyBudgetUsd }),
+    );
+  });
+
+  const refreshSlow = Effect.all([refreshFlags, refreshSpendAndMix], { discard: true });
+
+  const refreshDelegate = Effect.gen(function* () {
+    yield* Ref.set(delegate, yield* inputs.delegate(yield* registry.coordinatorThreadId));
+  });
+
+  const start = Effect.fn("CoordinatorReads.start")(function* () {
+    yield* sampleIfWatched.pipe(
+      Effect.ignoreCause({ log: true, message: "The coordinator machine sampling loop failed." }),
+      Effect.repeat(Schedule.spaced(MACHINE_EVERY)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* refreshSlow.pipe(
+      Effect.ignoreCause({ log: true, message: "The coordinator slow reads loop failed." }),
+      Effect.repeat(Schedule.spaced(SLOW_READS_EVERY)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* refreshDelegate.pipe(
+      Effect.ignoreCause({
+        log: true,
+        message: "The coordinator delegate registration loop failed.",
+      }),
+      Effect.repeat(Schedule.spaced(DELEGATE_EVERY)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+  });
+
+  const sources = Effect.gen(function* () {
+    const measured = yield* Ref.get(machine);
+    const delegated = yield* Ref.get(delegate);
+    return [
+      ...measured.sources,
+      ...delegated.sources,
+      (yield* Ref.get(flags)).health,
+    ] as ReadonlyArray<SourceHealth>;
+  });
+
+  return CoordinatorReads.of({
+    start,
+    subscribers,
+    machine: Ref.get(machine),
+    sampleMachineNow,
+    modelMix: Ref.get(modelMix),
+    spend: Ref.get(spend),
+    flags: Ref.get(flags).pipe(Effect.map((read) => read.flags)),
+    delegate: Ref.get(delegate),
+    refreshDelegate,
+    refreshSlow,
+    sources,
+    thread: inputs.thread,
+  });
+});
+
+export const readsLayer = Layer.effect(CoordinatorReads, makeReads);
+
+/** The wake rules read the same cached facts the snapshot shows, so the machine is sampled once. */
+export const wakeInputsLayer = Layer.effect(
+  WakeInputs,
+  Effect.gen(function* () {
+    const reads = yield* CoordinatorReads;
+    const sourcesNow = reads.sources;
+    const nowDate = DateTime.nowAsDate;
+    const known = <A>(fact: Effect.Effect<Fact<A>>) =>
+      Effect.all([fact, sourcesNow, nowDate]).pipe(
+        Effect.map(([value, sources, now]) => fresh(value, sources, now)),
+      );
+    return WakeInputs.of({
+      thread: reads.thread,
+      machine: known(reads.machine),
+      flags: reads.flags,
+      modelMix: known(reads.modelMix),
+    });
+  }),
+);
+
+const make = Effect.gen(function* () {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const registry = yield* CoordinatorRegistry;
+  const grant = yield* CoordinatorGrant;
+  const calls = yield* CoordinatorCalls;
+  const orders = yield* StandingOrders;
+  const rules = yield* WakeRules;
+  const scheduler = yield* WakeScheduler;
+  const evidence = yield* EvidenceHelper;
+  const ingest = yield* DispatchFeedIngest;
+  const reads = yield* CoordinatorReads;
+
+  const startedAt = isoOf((yield* DateTime.nowAsDate).getTime());
+  const dirty = yield* Queue.sliding<void>(1);
+  const touch = Queue.offer(dirty, undefined).pipe(Effect.asVoid);
+  const mutating = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.tap(() => touch));
+
+  /** The person or the coordinator thread; any other thread is refused. */
+  const personOrCoordinator = (caller: CoordinatorCaller, what: string) =>
+    caller.kind === "person"
+      ? Effect.void
+      : Effect.flatMap(isCoordinatorThread(caller.threadId), (is) =>
+          is ? Effect.void : refuse(`${what} is the coordinator's to do.`),
+        );
+
+  const selfOrCoordinator = (caller: CoordinatorCaller, threadId: ThreadId, what: string) =>
+    caller.kind === "thread" && caller.threadId === threadId
+      ? Effect.void
+      : personOrCoordinator(caller, what);
+
+  /** No fact names this source, so a failure here reaches the panel and blinds nothing; its budget is unused. */
+  const deadLetterHealth = store
+    .listRecords({ kind: "dead-letter", status: "unread", limit: DEAD_LETTER_COUNT_LIMIT })
+    .pipe(
+      Effect.map(([letter, ...rest]): SourceHealth => {
+        if (letter === undefined) {
+          return { source: "dead-letters", state: "live", lastHeardAt: null, budgetSeconds: 0 };
+        }
+        const unread = rest.length + 1;
+        const count = unread === DEAD_LETTER_COUNT_LIMIT ? `${unread}+` : `${unread}`;
+        return {
+          source: "dead-letters",
+          state: "failed",
+          lastHeardAt: letter.body.at,
+          budgetSeconds: 0,
+          detail: fitDetail(`${count} unread, latest ${letter.id}: ${letter.body.summary}`),
+        };
+      }),
+      Effect.tapError((error) =>
+        Effect.logWarning("coordinator dead letters unreadable", { error }),
+      ),
+      Effect.orElseSucceed((): SourceHealth => ({
+        source: "dead-letters",
+        state: "failed",
+        lastHeardAt: null,
+        budgetSeconds: 0,
+        detail: "The dead letters cannot be read.",
+      })),
+    );
+
+  const build = Effect.fn("CoordinatorService.build")(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const generatedAt = isoOf(now.getTime());
+    const [registrySource, feedSource, readSources, deadLetterSource] = yield* Effect.all([
+      registry.sourceHealth,
+      ingest.health,
+      reads.sources,
+      deadLetterHealth,
+    ]);
+    const sources = [registrySource, feedSource, ...readSources, deadLetterSource];
+
+    const open = yield* calls.open;
+    const waitingByThread = new Map<ThreadId, number>();
+    for (const call of open) {
+      if (call.status === "waits-for-you" && call.threadId !== null) {
+        waitingByThread.set(call.threadId, (waitingByThread.get(call.threadId) ?? 0) + 1);
+      }
+    }
+
+    const records = yield* registry.records;
+    const threads = records
+      .map((record): CoordinatorThreadRecord => {
+        const stage = fresh(record.stage, sources, now);
+        const run = fresh(record.run, sources, now);
+        const lostFact =
+          (record.stage.value !== null && stage.value === null) ||
+          (record.run.value !== null && run.value === null);
+        const next: CoordinatorThreadRecord = {
+          ...record,
+          provider: fresh(record.provider, sources, now),
+          helpers: fresh(record.helpers, sources, now),
+          status: fresh(record.status, sources, now),
+          stage,
+          waitingOn: fresh(record.waitingOn, sources, now),
+          nextExpected: fresh(record.nextExpected, sources, now),
+          spend: fresh(record.spend, sources, now),
+          run,
+          progress: fresh(record.progress, sources, now),
+          pullRequests: fresh(record.pullRequests, sources, now),
+          health:
+            lostFact && (record.health === "ok" || record.health === "attention")
+              ? "stale"
+              : record.health,
+        };
+        return {
+          ...next,
+          group: threadGroup(next, now, waitingByThread.get(record.threadId) ?? 0),
+        };
+      })
+      .toSorted((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group))
+      .slice(0, THREAD_CAP);
+
+    const flagList = yield* reads.flags;
+    const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
+
+    const snapshot: CoordinatorSnapshot = {
+      generatedAt,
+      coordinatorThreadId: yield* registry.coordinatorThreadId,
+      sources,
+      threads,
+      calls: {
+        open: open.slice(0, OPEN_CALL_CAP),
+        reviewedToday: yield* calls.reviewedToday,
+        implementationToday: yield* calls.implementationToday,
+        counts: {
+          waitsForYou: open.filter((call) => call.status === "waits-for-you").length,
+          toReview: open.filter((call) => call.status === "to-review").length,
+        },
+      },
+      rules: yield* rules.states,
+      cacheWindow: fresh(
+        (yield* scheduler.cacheWindow) ?? nullFact("session-file", startedAt),
+        sources,
+        now,
+      ),
+      nextBatchAt: yield* scheduler.nextBatchAt,
+      pendingBatch: (yield* scheduler.pending).length,
+      watches: yield* orders.watches,
+      grant: yield* grant.entries,
+      standingOrders: yield* orders.list,
+      host: fresh(yield* reads.machine, sources, now),
+      spend: fresh(yield* reads.spend, sources, now),
+      modelMix: fresh(yield* reads.modelMix, sources, now),
+      flags: { open: openFlags.length, latest: openFlags.slice(-LATEST_FLAGS) },
+      lastWake: yield* scheduler.lastWake,
+      delegate: fresh(yield* reads.delegate, sources, now),
+    };
+    return snapshot;
+  });
+
+  const current = yield* SubscriptionRef.make(emptySnapshot(startedAt));
+
+  // Only the first call below and the debounce loop publish, one after the other, so an older
+  // build can never overwrite a newer one and subscribers see at most one snapshot per window.
+  const publish = Effect.fn("CoordinatorService.publish")(
+    function* () {
+      const next = yield* build();
+      const previous = yield* SubscriptionRef.get(current);
+      if (!sameSnapshot(previous, next)) yield* SubscriptionRef.set(current, next);
+    },
+    Effect.ignoreCause({ log: true, message: "The coordinator snapshot publish failed." }),
+  );
+
+  yield* publish();
+  yield* Stream.runForEach(
+    Stream.merge(Stream.merge(registry.changes, calls.changes), ingest.changes),
+    () => touch,
+  ).pipe(Effect.forkScoped({ startImmediately: true }));
+  yield* Queue.take(dirty).pipe(
+    Effect.andThen(Effect.sleep(EMIT_WINDOW)),
+    Effect.andThen(Queue.clear(dirty)),
+    Effect.andThen(publish()),
+    Effect.forever,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  yield* touch.pipe(
+    Effect.delay(SWEEP_EVERY),
+    Effect.forever,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+  const view = Effect.fn("CoordinatorService.view")(function* () {
+    const snapshot = yield* build();
+    const now = yield* DateTime.nowAsDate;
+    return { ...snapshot, generatedAt: isoOf(now.getTime()) };
+  });
+
+  const snapshotFor = (caller: CoordinatorCaller) =>
+    personOrCoordinator(caller, "The overview").pipe(Effect.andThen(view()));
+
+  const subscribe = (_caller: CoordinatorCaller) =>
+    Stream.unwrap(
+      Ref.update(reads.subscribers, (count) => count + 1).pipe(
+        Effect.andThen(touch),
+        Effect.as(
+          SubscriptionRef.changes(current).pipe(
+            Stream.ensuring(Ref.update(reads.subscribers, (count) => Math.max(0, count - 1))),
+          ),
+        ),
+      ),
+    );
+
+  const board = Effect.fn("CoordinatorService.board")(function* (
+    _caller: CoordinatorCaller,
+    input: { readonly since: IsoDateTime },
+  ) {
+    const snapshot = yield* view();
+    const segments = yield* store
+      .listStageSegments({ since: input.since })
+      .pipe(Effect.mapError(storeFailed));
+    const byThread = new Map<ThreadId, Array<BoardSegment>>();
+    for (const segment of segments) {
+      const list = byThread.get(segment.threadId) ?? [];
+      list.push({
+        kind: segment.kind,
+        stage: segment.stage,
+        from: segment.startedAt,
+        to: segment.endedAt,
+      });
+      byThread.set(segment.threadId, list);
+    }
+    const rows = snapshot.threads.map((thread): BoardRow => ({
+      threadId: thread.threadId,
+      title: thread.title,
+      projectId: thread.projectId,
+      group: thread.group,
+      segments: byThread.get(thread.threadId) ?? [],
+      due:
+        thread.nextExpected.value === null
+          ? null
+          : { at: thread.nextExpected.value.dueAt, label: thread.nextExpected.value.label },
+      spend: thread.spend,
+    }));
+    return { rows, now: snapshot.generatedAt };
+  });
+
+  const overseerOf = Effect.fn("CoordinatorService.overseerOf")(function* (threadId: ThreadId) {
+    const record = yield* registry.record(threadId).pipe(Effect.option);
+    if (Option.isNone(record) || record.value.link.releasedAt !== null) return null;
+    const overseerThreadId = record.value.link.overseerThreadId;
+    const info = yield* reads.thread(overseerThreadId);
+    return { threadId: overseerThreadId, title: info?.title ?? "" };
+  });
+
+  const delegateLine = Effect.gen(function* () {
+    const delegated = (yield* reads.delegate).value;
+    if (delegated === null) return "Dispatch delegate registration: not known right now.";
+    switch (delegated.state) {
+      case "registered":
+        return "Dispatch delegate registration: this thread is registered, so dispatch decisions that need a person can come to you.";
+      case "not-registered":
+        return "Dispatch delegate registration: this thread is not registered, so dispatch decisions that need a person will wait for the person until they register it.";
+      case "no-coordinator":
+        return "Dispatch delegate registration: no coordinator thread is set.";
+    }
+  });
+
+  const handoverContext = Effect.fn("CoordinatorService.handoverContext")(function* (
+    caller: CoordinatorCaller,
+  ) {
+    yield* personOrCoordinator(caller, "The handover");
+    const snapshot = yield* view();
+    const lines = [
+      yield* delegateLine,
+      `Overseen threads: ${snapshot.threads.length}.`,
+      ...snapshot.threads.map(
+        (thread) =>
+          `- ${thread.title} (${thread.threadId}): ${thread.group}, ${thread.stage.value?.stage ?? "stage unknown"}`,
+      ),
+      `Calls: ${snapshot.calls.counts.waitsForYou} wait for the person, ${snapshot.calls.counts.toReview} to review.`,
+      ...snapshot.calls.open.map((call) => `- ${call.question} (${call.status})`),
+      ...snapshot.standingOrders.map((order) => `Standing order: ${order.text}`),
+    ];
+    const encoder = new TextEncoder();
+    let text = "";
+    for (const line of lines) {
+      const next = text === "" ? line : `${text}\n${line}`;
+      if (encoder.encode(next).length > HANDOVER_MAX_BYTES) break;
+      text = next;
+    }
+    return { text };
+  });
+
+  const reportStatus = Effect.fn("CoordinatorService.reportStatus")(function* (
+    caller: CoordinatorCaller,
+    threadId: ThreadId,
+    report: ReportStatusParameters,
+  ) {
+    if (caller.kind === "thread" && caller.threadId !== threadId) {
+      return yield* refuse("A thread reports only its own status.");
+    }
+    const { stageIgnored } = yield* registry.reportStatus(threadId, report);
+    const states = yield* rules.states.pipe(Effect.orElseSucceed(() => []));
+    const effect = states.find((state) => state.id === "thread-asks-question")?.effect;
+    return {
+      recorded: true,
+      overseer: yield* overseerOf(threadId),
+      stageIgnored,
+      woke: report.needs !== "nothing" && effect === "now",
+    } satisfies ReportStatusResult;
+  });
+
+  const setCoordinatorThread = Effect.fn("CoordinatorService.setCoordinatorThread")(function* (
+    caller: CoordinatorCaller,
+    threadId: ThreadId | null,
+  ) {
+    yield* personOnly(caller, "Choosing the coordinator thread");
+    yield* registry.setCoordinatorThread(threadId);
+    yield* reads.refreshDelegate;
+    yield* touch;
+  });
+
+  const setSettings = Effect.fn("CoordinatorService.setSettings")(function* (
+    caller: CoordinatorCaller,
+    input: CoordinatorSettingsInput,
+  ) {
+    yield* personOnly(caller, "Settings");
+    const at = yield* nowIso;
+    yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          if (input.dailyBudgetUsd !== undefined) {
+            yield* store.putSetting("dailyBudgetUsd", input.dailyBudgetUsd, at);
+          }
+          if (input.routingTarget !== undefined) {
+            yield* store.putSetting("routingTarget", input.routingTarget, at);
+          }
+          if (input.flagsFilePath !== undefined) {
+            yield* store.putSetting("flagsFilePath", input.flagsFilePath, at);
+          }
+        }),
+      )
+      .pipe(Effect.mapError(storeFailed));
+    yield* reads.refreshSlow;
+    yield* touch;
+  });
+
+  const setFlagStatus = Effect.fn("CoordinatorService.setFlagStatus")(function* (
+    caller: CoordinatorCaller,
+    input: {
+      readonly at: string;
+      readonly summary: string;
+      readonly status: FrictionFlag["status"];
+    },
+  ) {
+    yield* personOnly(caller, "A flag's status");
+    const at = yield* nowIso;
+    yield* store
+      .putRecord({
+        kind: "flag-overlay",
+        id: flagOverlayKey(input.at, input.summary),
+        status: input.status,
+        threadId: null,
+        createdAt: at,
+        updatedAt: at,
+        body: { at: input.at, summary: input.summary, status: input.status },
+      })
+      .pipe(Effect.mapError(storeFailed));
+    yield* reads.refreshSlow;
+    yield* touch;
+  });
+
+  const flags = Effect.fn("CoordinatorService.flags")(function* (
+    caller: CoordinatorCaller,
+    input: { readonly status?: FrictionFlag["status"] },
+  ) {
+    yield* personOrCoordinator(caller, "The friction flags");
+    const all = yield* reads.flags;
+    if (all === null) {
+      return yield* new CoordinatorError({
+        reason: "source_unreadable",
+        detail: "The friction flags file cannot be read right now.",
+      });
+    }
+    return input.status === undefined ? all : all.filter((flag) => flag.status === input.status);
+  });
+
+  const machine = Effect.fn("CoordinatorService.machine")(function* (caller: CoordinatorCaller) {
+    yield* personOrCoordinator(caller, "The machine view");
+    return { host: yield* reads.sampleMachineNow };
+  });
+
+  const guarded = <A, E, R>(
+    caller: CoordinatorCaller,
+    what: string,
+    effect: Effect.Effect<A, E, R>,
+  ) =>
+    personOnly(caller, what).pipe(
+      Effect.andThen(effect),
+      Effect.tap(() => touch),
+    );
+
+  const listCalls = Effect.fn("CoordinatorService.listCalls")(function* (
+    _caller: CoordinatorCaller,
+    input: {
+      readonly status?: CallStatus;
+      readonly before?: IsoDateTime;
+      readonly limit?: number;
+    },
+  ) {
+    return yield* calls.list({
+      ...(input.status === undefined ? {} : { status: input.status }),
+      ...(input.before === undefined ? {} : { before: input.before }),
+      limit: input.limit ?? DEFAULT_CALL_LIMIT,
+    });
+  });
+
+  const listWakes = Effect.fn("CoordinatorService.listWakes")(function* (
+    _caller: CoordinatorCaller,
+    input: { readonly limit?: number },
+  ) {
+    return yield* scheduler.listWakes(input.limit ?? DEFAULT_WAKE_LIMIT);
+  });
+
+  const oversee = Effect.fn("CoordinatorService.oversee")(function* (
+    caller: CoordinatorCaller,
+    input: { readonly threadId: ThreadId; readonly reason?: OverseenReason },
+  ) {
+    yield* personOrCoordinator(caller, "Overseeing a thread");
+    // These reasons let a thread record creations, and the first makes its worktree and branch
+    // deletable, so they come only from the server's own launches, never from what a caller says.
+    if (input.reason === "launched-by-coordinator" || input.reason === "evidence-helper") {
+      return yield* refuse(`${input.reason} is recorded by the server, not chosen.`);
+    }
+    const byPerson = caller.kind === "person";
+    const reason = input.reason ?? (byPerson ? "marked-by-person" : undefined);
+    if (reason === undefined) {
+      return yield* refuse("A thread that oversees another says why: pass a reason.");
+    }
+    return yield* mutating(
+      registry.oversee({
+        threadId: input.threadId,
+        reason,
+        createdBy: byPerson ? "person" : "coordinator",
+      }),
+    );
+  });
+
+  const release = Effect.fn("CoordinatorService.release")(function* (
+    caller: CoordinatorCaller,
+    threadId: ThreadId,
+  ) {
+    yield* personOrCoordinator(caller, "Releasing a thread");
+    return yield* mutating(registry.release(threadId));
+  });
+
+  const setStage = Effect.fn("CoordinatorService.setStage")(function* (
+    caller: CoordinatorCaller,
+    threadId: ThreadId,
+    input: { readonly stage: CoordinatorStage; readonly step?: string },
+  ) {
+    yield* personOrCoordinator(caller, "Setting a stage");
+    return yield* mutating(registry.setStage(threadId, input));
+  });
+
+  const setHold = Effect.fn("CoordinatorService.setHold")(function* (
+    caller: CoordinatorCaller,
+    input: SetHoldParameters,
+  ) {
+    yield* selfOrCoordinator(caller, input.threadId, "A hold");
+    const setBy =
+      caller.kind === "person"
+        ? ("person" as const)
+        : caller.threadId === input.threadId
+          ? ("status-tool" as const)
+          : ("coordinator" as const);
+    const hold = "clear" in input ? null : { until: input.until, reason: input.reason, setBy };
+    return yield* mutating(registry.setHold(input.threadId, hold));
+  });
+
+  const estimate = Effect.fn("CoordinatorService.estimate")(function* (
+    caller: CoordinatorCaller,
+    threadId: ThreadId,
+    input: { readonly label: string; readonly dueAt: IsoDateTime },
+  ) {
+    yield* personOrCoordinator(caller, "An estimate");
+    return yield* mutating(registry.estimate(threadId, input));
+  });
+
+  const raiseCall = Effect.fn("CoordinatorService.raiseCall")(function* (
+    caller: CoordinatorCaller,
+    draft: CallDraft,
+  ) {
+    yield* personOrCoordinator(caller, "Raising a call");
+    return yield* mutating(calls.raise(asGrantCaller(caller), draft));
+  });
+
+  const decideCall = Effect.fn("CoordinatorService.decideCall")(function* (
+    caller: CoordinatorCaller,
+    callId: CoordinatorCallId,
+    decision: CallDecision,
+  ) {
+    return yield* guarded(
+      caller,
+      "Deciding a call",
+      calls.decide(asGrantCaller(caller), callId, decision),
+    );
+  });
+
+  const askWhy = Effect.fn("CoordinatorService.askWhy")(function* (
+    caller: CoordinatorCaller,
+    callId: CoordinatorCallId,
+    question: string,
+  ) {
+    return yield* guarded(
+      caller,
+      "Asking why",
+      calls.askWhy(asGrantCaller(caller), callId, question),
+    );
+  });
+
+  const completeCall = Effect.fn("CoordinatorService.completeCall")(function* (
+    caller: CoordinatorCaller,
+    callId: CoordinatorCallId,
+    input: CompleteCallInput,
+  ) {
+    yield* personOrCoordinator(caller, "Completing a call");
+    return yield* mutating(calls.complete(callId, input));
+  });
+
+  const checkGrant = Effect.fn("CoordinatorService.checkGrant")(function* (
+    caller: CoordinatorCaller,
+    input: GrantCheckInput,
+  ) {
+    yield* personOrCoordinator(caller, "Checking the grant");
+    return yield* mutating(grant.check(asGrantCaller(caller), input.request, input.record));
+  });
+
+  const upsertGrantEntry = Effect.fn("CoordinatorService.upsertGrantEntry")(function* (
+    caller: CoordinatorCaller,
+    input: GrantEntryInput,
+  ) {
+    return yield* guarded(caller, "The grant", grant.upsert(asGrantCaller(caller), input));
+  });
+
+  const retireGrantEntry = Effect.fn("CoordinatorService.retireGrantEntry")(function* (
+    caller: CoordinatorCaller,
+    id: GrantEntryId,
+  ) {
+    return yield* guarded(caller, "The grant", grant.retire(asGrantCaller(caller), id));
+  });
+
+  const upsertStandingOrder = Effect.fn("CoordinatorService.upsertStandingOrder")(function* (
+    caller: CoordinatorCaller,
+    input: StandingOrderInput,
+  ) {
+    yield* personOrCoordinator(caller, "A standing order");
+    return yield* mutating(orders.upsert(asGrantCaller(caller), input));
+  });
+
+  const retireStandingOrder = Effect.fn("CoordinatorService.retireStandingOrder")(function* (
+    caller: CoordinatorCaller,
+    id: StandingOrderId,
+  ) {
+    yield* personOrCoordinator(caller, "A standing order");
+    return yield* mutating(orders.retire(id));
+  });
+
+  const recordCreation = Effect.fn("CoordinatorService.recordCreation")(function* (
+    caller: CoordinatorCaller,
+    input: CreationInput,
+  ) {
+    return yield* mutating(grant.recordCreation(asGrantCaller(caller), input));
+  });
+
+  const completeDeletion = Effect.fn("CoordinatorService.completeDeletion")(function* (
+    caller: CoordinatorCaller,
+    target: DeletionTarget,
+  ) {
+    return yield* mutating(grant.completeDeletion(asGrantCaller(caller), target));
+  });
+
+  const markDeadLetterRead = Effect.fn("CoordinatorService.markDeadLetterRead")(function* (
+    caller: CoordinatorCaller,
+    id: string,
+  ) {
+    yield* personOnly(caller, "Reading a dead letter");
+    const existing = yield* store.getRecord("dead-letter", id).pipe(Effect.mapError(storeFailed));
+    if (Option.isNone(existing)) {
+      return yield* new CoordinatorError({ reason: "not_found", detail: `no dead letter ${id}` });
+    }
+    if (existing.value.status !== "unread") return;
+    yield* store
+      .putRecord({ ...existing.value, status: "read", updatedAt: yield* nowIso })
+      .pipe(Effect.mapError(storeFailed));
+    yield* touch;
+  });
+
+  const watch = Effect.fn("CoordinatorService.watch")(function* (
+    caller: CoordinatorCaller,
+    input: WatchInput,
+  ) {
+    yield* personOrCoordinator(caller, "A watch");
+    return yield* mutating(orders.watch(input));
+  });
+
+  const removeWatch = Effect.fn("CoordinatorService.removeWatch")(function* (
+    caller: CoordinatorCaller,
+    id: WatchId,
+  ) {
+    yield* personOrCoordinator(caller, "A watch");
+    return yield* mutating(orders.removeWatch(id));
+  });
+
+  const setRuleEffect = Effect.fn("CoordinatorService.setRuleEffect")(function* (
+    caller: CoordinatorCaller,
+    ruleId: RuleId,
+    effect: RuleEffect,
+  ) {
+    return yield* guarded(caller, "A rule", rules.setEffect(asGrantCaller(caller), ruleId, effect));
+  });
+
+  const snoozeRule = Effect.fn("CoordinatorService.snoozeRule")(function* (
+    caller: CoordinatorCaller,
+    ruleId: RuleId,
+    until: IsoDateTime | null,
+  ) {
+    return yield* guarded(caller, "A rule", rules.snooze(asGrantCaller(caller), ruleId, until));
+  });
+
+  const gatherEvidence = Effect.fn("CoordinatorService.gatherEvidence")(function* (
+    caller: CoordinatorCaller,
+    input: GatherInput,
+  ) {
+    return yield* evidence.gather(asGrantCaller(caller), input);
+  });
+
+  const attachEvidence = Effect.fn("CoordinatorService.attachEvidence")(function* (
+    caller: CoordinatorCaller,
+    input: AttachInput,
+  ) {
+    if (caller.kind !== "thread") {
+      return yield* refuse("Evidence is attached by the helper thread that gathered it.");
+    }
+    return yield* evidence.attach(caller.threadId, input);
+  });
+
+  const turnContextFor = Effect.fn("CoordinatorService.turnContextFor")(function* (
+    threadId: ThreadId,
+  ) {
+    const overseer = yield* overseerOf(threadId);
+    return overseer === null ? null : yield* orders.turnContextFor(threadId, overseer);
+  });
+
+  const isCoordinatorThread = Effect.fn("CoordinatorService.isCoordinatorThread")(function* (
+    threadId: ThreadId,
+  ) {
+    const coordinatorId = yield* registry.coordinatorThreadId;
+    return coordinatorId !== null && coordinatorId === threadId;
+  });
+
+  return CoordinatorService.of({
+    snapshot: snapshotFor,
+    subscribe,
+    board,
+    listCalls,
+    listWakes,
+    setCoordinatorThread,
+    oversee,
+    release,
+    reportStatus,
+    setStage,
+    setHold,
+    estimate,
+    raiseCall,
+    decideCall,
+    askWhy,
+    completeCall,
+    checkGrant,
+    upsertGrantEntry,
+    retireGrantEntry,
+    upsertStandingOrder,
+    retireStandingOrder,
+    recordCreation,
+    completeDeletion,
+    markDeadLetterRead,
+    watch,
+    removeWatch,
+    setRuleEffect,
+    snoozeRule,
+    setSettings,
+    setFlagStatus,
+    flags,
+    machine,
+    gatherEvidence,
+    attachEvidence,
+    handoverContext,
+    turnContextFor,
+    isCoordinatorThread,
+    overseerOf,
+  });
+});
+
+/** Starts the event ingest, dispatch ingest, wake rules and scheduler under the layer's scope. */
+export const layer = Layer.effect(
+  CoordinatorService,
+  Effect.gen(function* () {
+    const registry = yield* CoordinatorRegistry;
+    const ingest = yield* DispatchFeedIngest;
+    const rules = yield* WakeRules;
+    const scheduler = yield* WakeScheduler;
+    const reads = yield* CoordinatorReads;
+    yield* ingest.start;
+    yield* registry.start();
+    yield* scheduler.start();
+    yield* rules.start();
+    yield* reads.start();
+    return yield* make;
+  }),
+);
+
+/** The readings of the real world: events, usage, the machine, the dispatch CLI and the flags file. */
+export const inputsLayer = Layer.effect(
+  CoordinatorInputs,
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const usage = yield* UsageService;
+    const runner = yield* ProcessRunner;
+    const resources = yield* HostResources;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+
+    const provide = <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        ProcessRunner | HostResources | FileSystem.FileSystem | Path.Path
+      >,
+    ): Effect.Effect<A, E> =>
+      effect.pipe(
+        Effect.provideService(ProcessRunner, runner),
+        Effect.provideService(HostResources, resources),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(HostProcess.HomeDirectory, home),
+      );
+
+    const readTime = Effect.map(DateTime.nowAsDate, (date) => date.getTime());
+
+    return CoordinatorInputs.of({
+      thread: Effect.fn("CoordinatorInputs.thread")(function* (threadId: ThreadId) {
+        const thread = yield* projections
+          .findThread(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        return thread === null
+          ? null
+          : {
+              title: thread.title,
+              parentThreadId: thread.lineage.parentThreadId,
+              worktreePath: thread.worktreePath,
+            };
+      }),
+      machine: provide(sampleMachine),
+      flags: Effect.fn("CoordinatorInputs.flags")(function* ({
+        explicitPath,
+        roots,
+        overlay,
+      }: Parameters<CoordinatorInputs["Service"]["flags"]>[0]) {
+        return yield* provide(
+          Effect.gen(function* () {
+            const found = explicitPath ?? (yield* findFlagsFile(roots));
+            if (found === null) return null;
+            return (yield* readFlags(found, overlay)).flags;
+          }),
+        ).pipe(Effect.orElseSucceed(() => null));
+      }),
+      modelMix: Effect.fn("CoordinatorInputs.modelMix")(function* (target: RoutingTarget | null) {
+        return yield* Effect.gen(function* () {
+          const now = yield* readTime;
+          const observedAt = isoOf(now);
+          const day = (millis: number) => isoOf(millis).slice(0, 10);
+          const summary = yield* usage.readSummary({
+            sinceDay: day(now - 86_400_000) as never,
+            untilDay: day(now) as never,
+            timeZone: "UTC",
+            resolution: "hour",
+            sinceTime: isoOf(now - 86_400_000),
+            untilTime: observedAt,
+            provisional: true,
+            maxStaleMs: 60_000,
+          });
+          let claude = 0;
+          let codex = 0;
+          let other = 0;
+          for (const bucket of summary.buckets) {
+            if (bucket.provider === "claude") claude += bucket.costUsd;
+            else if (bucket.provider === "codex") codex += bucket.costUsd;
+            else other += bucket.costUsd;
+          }
+          const total = claude + codex;
+          return {
+            value: {
+              window: "24h" as const,
+              claude,
+              codex,
+              other,
+              codexShare: total === 0 ? null : codex / total,
+              target,
+            },
+            source: "usage-pricing" as const,
+            observedAt,
+            budgetSeconds: MIX_BUDGET_SECONDS,
+          };
+        }).pipe(
+          Effect.catch(() =>
+            readTime.pipe(
+              Effect.map((now) => ({
+                ...nullFact<ModelMix>("usage-pricing", isoOf(now)),
+                budgetSeconds: MIX_BUDGET_SECONDS,
+              })),
+            ),
+          ),
+        );
+      }),
+      spend: Effect.fn("CoordinatorInputs.spend")(function* ({
+        threadId,
+        dailyBudgetUsd,
+      }: Parameters<CoordinatorInputs["Service"]["spend"]>[0]) {
+        return yield* Effect.gen(function* () {
+          const nowMs = yield* readTime;
+          const observedAt = isoOf(nowMs);
+          const unknown = {
+            ...nullFact<CoordinatorSpend>("usage-pricing", observedAt),
+            budgetSeconds: SPEND_BUDGET_SECONDS,
+          };
+          if (threadId === null) return unknown;
+          const startOfDay = startOfLocalDay(DateTime.toDate(DateTime.makeUnsafe(nowMs)));
+          const { providerTurns } = yield* projections.getThreadRecords(threadId, [
+            "providerTurns",
+          ]);
+          let usd = 0;
+          let calls = 0;
+          let unpricedTurns = 0;
+          for (const turn of providerTurns) {
+            const startedAt =
+              turn.startedAt === null ? null : DateTime.toEpochMillis(turn.startedAt);
+            if (startedAt === null || startedAt < startOfDay.getTime()) continue;
+            const input = turnPricingInput(turn);
+            if (input === null) continue;
+            calls++;
+            if (input.model === undefined) {
+              unpricedTurns++;
+              continue;
+            }
+            const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
+            if (priced.costSource === "unpriced") unpricedTurns++;
+            else usd += priced.costUsd;
+          }
+          return {
+            value: {
+              day: isoOf(startOfDay.getTime()).slice(0, 10),
+              usd,
+              dailyBudgetUsd,
+              calls,
+              unpricedTurns,
+            },
+            source: "usage-pricing" as const,
+            observedAt,
+            budgetSeconds: SPEND_BUDGET_SECONDS,
+          };
+        }).pipe(
+          Effect.catch(() =>
+            readTime.pipe(
+              Effect.map((now) => ({
+                ...nullFact<CoordinatorSpend>("usage-pricing", isoOf(now)),
+                budgetSeconds: SPEND_BUDGET_SECONDS,
+              })),
+            ),
+          ),
+        );
+      }),
+      delegate: Effect.fn("CoordinatorInputs.delegate")(function* (threadId: ThreadId | null) {
+        return yield* provide(readDelegateRegistration(threadId));
+      }),
+    });
+  }),
+);

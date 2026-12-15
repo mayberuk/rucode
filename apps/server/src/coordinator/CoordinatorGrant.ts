@@ -1,0 +1,585 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import {
+  CoordinatorError,
+  GrantEntryId,
+  CreationId,
+  type Creation,
+  type CreationTarget,
+  type GrantAction,
+  type GrantEntry,
+  type GrantFacts,
+  type GrantRequest,
+  type GrantVerdict,
+  type IsoDateTime,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { evaluateGrant, normalizePath } from "@t3tools/shared/coordinator";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
+import { candidateOf, lineageReason } from "./autoOversee.ts";
+import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { GRANT_SEED } from "./grantSeed.ts";
+
+export type GrantCaller =
+  | { readonly kind: "person" }
+  | { readonly kind: "thread"; readonly threadId: ThreadId };
+
+type GrantEntryInput = Omit<GrantEntry, "id" | "updatedAt" | "retiredAt" | "usedToday"> & {
+  readonly id?: GrantEntryId;
+};
+
+export class CoordinatorGrant extends Context.Service<
+  CoordinatorGrant,
+  {
+    /** The seeded grant and every edit of it, retired entries included, in listing order. */
+    readonly entries: Effect.Effect<ReadonlyArray<GrantEntry>, CoordinatorError>;
+    /** With `record`, an allowed verdict counts one use; a refusal never does. */
+    readonly check: (
+      caller: GrantCaller,
+      request: GrantRequest,
+      record: boolean,
+    ) => Effect.Effect<GrantVerdict, CoordinatorError>;
+    /** Person only. Editing a retired entry brings it back. */
+    readonly upsert: (
+      caller: GrantCaller,
+      input: GrantEntryInput,
+    ) => Effect.Effect<GrantEntry, CoordinatorError>;
+    /** Person only. The entry stays listed as retired, so the seed never runs again. */
+    readonly retire: (
+      caller: GrantCaller,
+      id: GrantEntryId,
+    ) => Effect.Effect<void, CoordinatorError>;
+    /** Only the coordinator thread or a thread it oversees may record; the path must be one it could have made. */
+    readonly recordCreation: (
+      caller: GrantCaller,
+      input: {
+        readonly kind: Creation["kind"];
+        readonly path: string;
+        readonly threadId?: ThreadId;
+      },
+    ) => Effect.Effect<Creation, CoordinatorError>;
+    /** Same callers as `recordCreation`. Call it once the delete has happened; an allowed check does not mark it. */
+    readonly completeDeletion: (
+      caller: GrantCaller,
+      target: CreationTarget,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly isOwnCreation: (target: CreationTarget) => Effect.Effect<boolean, CoordinatorError>;
+  }
+>()("t3/coordinator/CoordinatorGrant") {}
+
+export const truncate = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
+export const storeFailed = (cause: CoordinatorStore.CoordinatorStoreError) =>
+  new CoordinatorError({ reason: "store_failed", detail: truncate(cause.message, 500) });
+
+export const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+/** The server's local midnight, which is when daily counts reset. */
+export const startOfLocalDay = (now: Date): Date =>
+  DateTime.toDateUtc(
+    DateTime.startOf(DateTime.setZone(DateTime.makeUnsafe(now), DateTime.zoneMakeLocal()), "day"),
+  );
+
+const LISTING_LIMIT = 500;
+const USES_LIMIT = 5000;
+const LEDGER_LIMIT = 2000;
+
+/** Lower case: a case-insensitive checkout resolves `Main` to `main`, so every branch comparison is too. */
+const PROTECTED_BRANCHES = new Set(["main", "master", "head", "develop", "staging", "production"]);
+const BRANCH_NAME = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
+/** `git update-ref -d refs/heads/main` and its short forms act on the branch they name. */
+const REF_PREFIXES = ["refs/", "heads/", "remotes/"];
+
+const acceptableBranch = (name: string): boolean => {
+  const key = name.toLowerCase();
+  return (
+    BRANCH_NAME.test(name) &&
+    !name.includes("..") &&
+    !name.endsWith("/") &&
+    !name.endsWith(".lock") &&
+    !REF_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+    !PROTECTED_BRANCHES.has(key)
+  );
+};
+
+const hasParentSegment = (path: string): boolean =>
+  path.replaceAll("\\", "/").split("/").includes("..");
+
+const isAbsolutePath = (path: string): boolean => path.replaceAll("\\", "/").startsWith("/");
+
+const listingRank = (entry: GrantEntry) => (entry.section === "without-asking" ? 0 : 1);
+
+const make = Effect.gen(function* () {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const registry = yield* CoordinatorRegistry;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const nodePath = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const home = yield* HostProcess.HomeDirectory;
+  const workingDirectory = yield* HostProcess.WorkingDirectory;
+  const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+
+  const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
+    new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
+
+  const seed = Effect.gen(function* () {
+    const existing = yield* store.listRecords({ kind: "grant-entry", limit: 1 });
+    if (existing.length > 0) return;
+    const now = yield* nowIso;
+    for (const entry of GRANT_SEED) {
+      yield* store.putRecord({
+        kind: "grant-entry",
+        id: entry.id,
+        status: "active",
+        threadId: null,
+        createdAt: now,
+        updatedAt: now,
+        body: { ...entry, enabled: true, updatedAt: now, retiredAt: null, usedToday: 0 },
+      });
+    }
+  });
+  yield* store.inTransaction(seed).pipe(Effect.mapError(storeFailed));
+
+  const usesToday = Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const uses = yield* store.listRecords({
+      kind: "grant-use",
+      createdFrom: startOfLocalDay(now).toISOString(),
+      limit: USES_LIMIT,
+    });
+    const counts = new Map<string, number>();
+    for (const use of uses) counts.set(use.body.entryId, (counts.get(use.body.entryId) ?? 0) + 1);
+    return counts;
+  }).pipe(Effect.mapError(storeFailed));
+
+  const entries = Effect.gen(function* () {
+    const records = yield* store
+      .listRecords({ kind: "grant-entry", limit: LISTING_LIMIT })
+      .pipe(Effect.mapError(storeFailed));
+    const counts = yield* usesToday;
+    return records
+      .map(({ body }): GrantEntry => ({ ...body, usedToday: counts.get(body.id) ?? 0 }))
+      .toSorted(
+        (left, right) =>
+          listingRank(left) - listingRank(right) ||
+          (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+      );
+  });
+
+  const requirePerson = (caller: GrantCaller) =>
+    caller.kind === "person"
+      ? Effect.void
+      : Effect.fail(
+          new CoordinatorError({
+            reason: "grant_refused",
+            detail: "only the person edits the grant",
+          }),
+        );
+
+  const activeLinks = store.listLinks().pipe(
+    Effect.map((links) => links.filter((link) => link.releasedAt === null)),
+    Effect.mapError(storeFailed),
+  );
+
+  const realLocation = (target: string): Effect.Effect<string> =>
+    fileSystem.realPath(target).pipe(
+      Effect.catch(() => {
+        const parent = nodePath.dirname(target);
+        return parent === target
+          ? Effect.succeed(target)
+          : Effect.map(realLocation(parent), (real) =>
+              nodePath.join(real, nodePath.basename(target)),
+            );
+      }),
+    );
+
+  const isStrictlyInside = (candidate: string, root: string) => {
+    const relative = nodePath.relative(root, candidate);
+    return (
+      relative !== "" &&
+      relative !== ".." &&
+      !relative.startsWith(`..${nodePath.sep}`) &&
+      !nodePath.isAbsolute(relative)
+    );
+  };
+
+  /** The home directory, the server's checkout and everything above them are never deletable. */
+  const isProtectedPath = (canonical: string) =>
+    [home, config.cwd, workingDirectory].some((guarded) => {
+      const normalized = normalizePath(guarded);
+      return (
+        canonical === "/" || normalized === canonical || normalized.startsWith(`${canonical}/`)
+      );
+    });
+
+  const creatablePath = Effect.fn("CoordinatorGrant.creatablePath")(function* (
+    kind: "worktree" | "folder",
+    raw: string,
+  ) {
+    if (raw.trim() === "" || !isAbsolutePath(raw) || hasParentSegment(raw)) return null;
+    const canonical = normalizePath(raw);
+    if (isProtectedPath(canonical)) return null;
+    if (kind === "worktree") return (yield* isManagedWorktreePath(canonical)) ? canonical : null;
+    // A symlink inside the temporary directory must not lead out of it, so the real location decides.
+    const root = yield* realLocation(NodeOS.tmpdir());
+    const real = yield* realLocation(canonical);
+    return isStrictlyInside(real, root) && !isProtectedPath(normalizePath(real)) ? canonical : null;
+  });
+
+  /**
+   * A shell is the coordinator's while its link says so, or, before the ingest links it, while its
+   * lineage does and the person did not create it. Anything unclear is the person's.
+   */
+  const belongsToPersonThread = Effect.fn("CoordinatorGrant.belongsToPersonThread")(function* (
+    kind: "branch" | "worktree",
+    path: string,
+  ) {
+    const links = new Map(
+      (yield* store.listLinks().pipe(Effect.mapError(storeFailed))).map((link) => [
+        link.threadId,
+        link,
+      ]),
+    );
+    const state = {
+      coordinatorThreadId: yield* registry.coordinatorThreadId,
+      coordinatorSince: yield* registry.coordinatorSince,
+      linkOf: (threadId: ThreadId) => links.get(threadId),
+    };
+    const launchedByCoordinator = (shell: Parameters<typeof candidateOf>[0]) => {
+      const link = links.get(shell.id);
+      return link === undefined
+        ? lineageReason(candidateOf(shell), state) === "launched-by-coordinator"
+        : link.releasedAt === null && link.reason === "launched-by-coordinator";
+    };
+    const snapshot = yield* projections.getShellSnapshot().pipe(Effect.mapError(unreadable));
+    const wanted =
+      kind === "worktree" ? normalizePath(yield* realLocation(path)) : path.toLowerCase();
+    for (const shell of [...snapshot.threads, ...snapshot.archivedThreads]) {
+      if (launchedByCoordinator(shell)) continue;
+      if (kind === "branch") {
+        if (shell.branch !== null && shell.branch.toLowerCase() === wanted) return true;
+      } else if (shell.worktreePath !== null) {
+        if (normalizePath(yield* realLocation(shell.worktreePath)) === wanted) return true;
+      }
+    }
+    return false;
+  });
+
+  /**
+   * Runs on every read as well as on record: a recorded path can later be swapped for a symlink, and
+   * a thread the person owns can later open the same branch or worktree.
+   */
+  const ownership = Effect.fn("CoordinatorGrant.ownership")(function* (
+    kind: CreationTarget["kind"],
+    path: string,
+  ) {
+    const canonical =
+      kind === "branch" ? (acceptableBranch(path) ? path : null) : yield* creatablePath(kind, path);
+    if (canonical === null) return { refusal: "unownable" } as const;
+    if (kind !== "folder" && (yield* belongsToPersonThread(kind, canonical))) {
+      return { refusal: "person-thread" } as const;
+    }
+    return { path: canonical } as const;
+  });
+
+  const ownable = (kind: CreationTarget["kind"], path: string) =>
+    Effect.map(ownership(kind, path), (result) => "path" in result);
+
+  const matchesCreation = Effect.fn("CoordinatorGrant.matchesCreation")(function* (
+    target: CreationTarget,
+  ) {
+    const ledger = yield* store
+      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
+      .pipe(Effect.mapError(storeFailed));
+    if (target.kind === "branch") {
+      if (ledger.some(({ body }) => body.kind === "branch" && body.path === target.path))
+        return true;
+      const launched = (yield* activeLinks).filter(
+        (link) => link.reason === "launched-by-coordinator" && link.workdir !== null,
+      );
+      for (const link of launched) {
+        const thread = yield* projections
+          .findThread(link.threadId)
+          .pipe(Effect.mapError(unreadable));
+        if (thread?.branch === target.path) return true;
+      }
+      return false;
+    }
+    if (!isAbsolutePath(target.path)) return false;
+    const canonical = normalizePath(target.path);
+    if (
+      ledger.some(({ body }) => body.kind === target.kind && normalizePath(body.path) === canonical)
+    )
+      return true;
+    if (target.kind !== "worktree") return false;
+    const launched = (yield* activeLinks).filter(
+      (link) => link.reason === "launched-by-coordinator",
+    );
+    return launched.some(
+      (link) => link.workdir !== null && normalizePath(link.workdir) === canonical,
+    );
+  });
+
+  const isOwnCreation = Effect.fn("CoordinatorGrant.isOwnCreation")(function* (
+    target: CreationTarget,
+  ) {
+    if (target.path.trim() === "") return false;
+    return (yield* matchesCreation(target)) && (yield* ownable(target.kind, target.path));
+  });
+
+  const gatherFacts = Effect.fn("CoordinatorGrant.gatherFacts")(function* (request: GrantRequest) {
+    const facts: GrantFacts = {
+      pendingWaits: 0,
+      pendingSubagents: 0,
+      runsMidStep: 0,
+      ownCreation: false,
+      overseenWorktrees: [],
+    };
+    switch (request.action) {
+      case "restart-rucode": {
+        const records = yield* registry.records;
+        // Subagents come from the projection: the registry's helper counts are lifetime totals.
+        const subagentIds = yield* projections
+          .listActiveSubagentThreadIds()
+          .pipe(Effect.mapError(unreadable));
+        const subagentShells = yield* Effect.forEach(subagentIds, (threadId) =>
+          projections.getThreadShell(threadId).pipe(Effect.mapError(unreadable)),
+        );
+        const runs = yield* store
+          .listDispatchRuns({ state: "open" })
+          .pipe(Effect.mapError(storeFailed));
+        return {
+          ...facts,
+          pendingWaits: records.filter((record) => {
+            const kind = record.waitingOn.value?.kind;
+            return kind === "background-work" || kind === "thread";
+          }).length,
+          pendingSubagents: subagentShells.filter((shell) => shell?.activeRunId != null).length,
+          runsMidStep: runs.length,
+        };
+      }
+      case "delete":
+        return { ...facts, ownCreation: yield* isOwnCreation(request.target) };
+      case "edit-files": {
+        const links = yield* activeLinks;
+        return {
+          ...facts,
+          overseenWorktrees: links.flatMap((link) => (link.workdir === null ? [] : [link.workdir])),
+        };
+      }
+      default:
+        return facts;
+    }
+  });
+
+  const markCreationDeleted = Effect.fn("CoordinatorGrant.markCreationDeleted")(function* (
+    target: CreationTarget,
+    now: IsoDateTime,
+  ) {
+    const ledger = yield* store.listRecords({
+      kind: "creation",
+      status: "live",
+      limit: LEDGER_LIMIT,
+    });
+    for (const record of ledger) {
+      const same =
+        record.body.kind === target.kind &&
+        (target.kind === "branch"
+          ? record.body.path === target.path
+          : normalizePath(record.body.path) === normalizePath(target.path));
+      if (!same) continue;
+      yield* store.putRecord({
+        ...record,
+        status: "deleted",
+        updatedAt: now,
+        body: { ...record.body, deletedAt: now },
+      });
+    }
+  }, Effect.mapError(storeFailed));
+
+  const recordUse = Effect.fn("CoordinatorGrant.recordUse")(function* (
+    caller: GrantCaller,
+    entryId: GrantEntryId,
+    action: GrantAction,
+  ) {
+    const now = yield* nowIso;
+    const threadId = caller.kind === "thread" ? caller.threadId : null;
+    yield* store
+      .putRecord({
+        kind: "grant-use",
+        id: `use_${NodeCrypto.randomUUID()}`,
+        status: entryId,
+        threadId,
+        createdAt: now,
+        updatedAt: now,
+        body: { entryId, action, at: now, threadId },
+      })
+      .pipe(Effect.mapError(storeFailed));
+  });
+
+  const check = Effect.fn("CoordinatorGrant.check")(function* (
+    caller: GrantCaller,
+    request: GrantRequest,
+    record: boolean,
+  ) {
+    const all = yield* entries;
+    const verdict = evaluateGrant(request, all, yield* gatherFacts(request));
+    if (record && verdict.allowed) {
+      const entry = all.find((candidate) => candidate.id === verdict.entryId);
+      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action);
+    }
+    return verdict;
+  });
+
+  const upsert = Effect.fn("CoordinatorGrant.upsert")(function* (
+    caller: GrantCaller,
+    input: GrantEntryInput,
+  ) {
+    yield* requirePerson(caller);
+    const now = yield* nowIso;
+    const { id: requestedId, ...fields } = input;
+    const id = requestedId ?? GrantEntryId.make(`grant_${NodeCrypto.randomUUID()}`);
+    const existing = yield* store.getRecord("grant-entry", id).pipe(Effect.mapError(storeFailed));
+    if (requestedId !== undefined && Option.isNone(existing)) {
+      return yield* new CoordinatorError({ reason: "not_found", detail: `no grant entry ${id}` });
+    }
+    const body: GrantEntry = { ...fields, id, updatedAt: now, retiredAt: null, usedToday: 0 };
+    yield* store
+      .putRecord({
+        kind: "grant-entry",
+        id,
+        status: "active",
+        threadId: null,
+        createdAt: Option.match(existing, {
+          onNone: () => now,
+          onSome: (record) => record.createdAt,
+        }),
+        updatedAt: now,
+        body,
+      })
+      .pipe(Effect.mapError(storeFailed));
+    const counts = yield* usesToday;
+    return { ...body, usedToday: counts.get(id) ?? 0 };
+  });
+
+  const retire = Effect.fn("CoordinatorGrant.retire")(function* (
+    caller: GrantCaller,
+    id: GrantEntryId,
+  ) {
+    yield* requirePerson(caller);
+    const existing = yield* store.getRecord("grant-entry", id).pipe(Effect.mapError(storeFailed));
+    if (Option.isNone(existing)) {
+      return yield* new CoordinatorError({ reason: "not_found", detail: `no grant entry ${id}` });
+    }
+    if (existing.value.body.retiredAt !== null) return;
+    const now = yield* nowIso;
+    yield* store
+      .putRecord({
+        ...existing.value,
+        status: "retired",
+        updatedAt: now,
+        body: { ...existing.value.body, retiredAt: now, updatedAt: now },
+      })
+      .pipe(Effect.mapError(storeFailed));
+  });
+
+  const requireCoordinatorSide = Effect.fn("CoordinatorGrant.requireCoordinatorSide")(function* (
+    caller: GrantCaller,
+  ) {
+    const coordinatorThreadId = yield* registry.coordinatorThreadId;
+    if (caller.kind === "thread" && coordinatorThreadId !== null) {
+      if (caller.threadId === coordinatorThreadId) return;
+      // A marked or dispatch thread is the person's own; only what the server launched may record.
+      const ownThread = (yield* activeLinks).some(
+        (link) =>
+          link.threadId === caller.threadId &&
+          link.overseerThreadId === coordinatorThreadId &&
+          (link.reason === "launched-by-coordinator" || link.reason === "evidence-helper"),
+      );
+      if (ownThread) return;
+    }
+    return yield* new CoordinatorError({
+      reason: "grant_refused",
+      detail: "only the coordinator or a thread it launched records what it created",
+    });
+  });
+
+  const recordCreation = Effect.fn("CoordinatorGrant.recordCreation")(function* (
+    caller: GrantCaller,
+    input: {
+      readonly kind: Creation["kind"];
+      readonly path: string;
+      readonly threadId?: ThreadId;
+    },
+  ) {
+    yield* requireCoordinatorSide(caller);
+    const refusedPath = (detail: string) =>
+      new CoordinatorError({ reason: "grant_refused", detail: truncate(detail, 500) });
+    const owned = yield* ownership(input.kind, input.path);
+    if ("refusal" in owned) {
+      return yield* refusedPath(
+        owned.refusal === "person-thread"
+          ? `${input.path} belongs to a thread the coordinator did not launch`
+          : `${input.path} is not a ${input.kind} the coordinator can own`,
+      );
+    }
+    const recorded = owned.path;
+    const ledger = yield* store
+      .listRecords({ kind: "creation", status: "live", limit: LEDGER_LIMIT })
+      .pipe(Effect.mapError(storeFailed));
+    const known = ledger.find(
+      ({ body }) =>
+        body.kind === input.kind &&
+        (input.kind === "branch" ? body.path : normalizePath(body.path)) === recorded,
+    );
+    if (known !== undefined) return known.body;
+    const now = yield* nowIso;
+    const creation: Creation = {
+      id: CreationId.make(`made_${NodeCrypto.randomUUID()}`),
+      kind: input.kind,
+      path: recorded,
+      threadId: input.threadId ?? null,
+      createdAt: now,
+      deletedAt: null,
+    };
+    yield* store
+      .putRecord({
+        kind: "creation",
+        id: creation.id,
+        status: "live",
+        threadId: creation.threadId,
+        createdAt: now,
+        updatedAt: now,
+        body: creation,
+      })
+      .pipe(Effect.mapError(storeFailed));
+    return creation;
+  });
+
+  const completeDeletion = Effect.fn("CoordinatorGrant.completeDeletion")(function* (
+    caller: GrantCaller,
+    target: CreationTarget,
+  ) {
+    yield* requireCoordinatorSide(caller);
+    yield* markCreationDeleted(target, yield* nowIso);
+  });
+
+  return { entries, check, upsert, retire, recordCreation, completeDeletion, isOwnCreation };
+});
+
+export const layer = Layer.effect(CoordinatorGrant, make);

@@ -586,6 +586,7 @@ import {
   Iter8SendRoundResult,
   Iter8UpdateNoteInput,
 } from "./iter8.ts";
+import { COORDINATOR_WS_METHODS, CoordinatorRpcs } from "./coordinator/rpc.ts";
 import { JarvisError, JarvisStartTodayResult, JarvisToday } from "./jarvis.ts";
 import {
   CliSessionContinueInput,
@@ -965,6 +966,7 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  ...COORDINATOR_WS_METHODS,
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -3452,6 +3454,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsJarvisGetTodayRpc,
   WsJarvisSubscribeTodayRpc,
   WsJarvisStartTodayRpc,
+  ...CoordinatorRpcs,
   WsCliSessionsTakeOverRpc,
   WsCliSessionsContinueInTerminalRpc,
   WsAgentFeedbackAnswerRequestRpc,
