@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vite-plus/test";
-import * as Hash from "effect/Hash";
 
 import { browserTestApiPort } from "./browser-test-api-port.ts";
 
-const hashed = (dir: string) => 20_000 + ((Hash.string(dir) >>> 0) % 4_000);
+// 20_000 + (djb2-xor hash of "/checkout", as effect/Hash computes it, as uint32) % 4_000.
+// A changed formula moves every checkout's port, so it must fail here.
+const CHECKOUT_PORT = 20_386;
 
 describe("browserTestApiPort", () => {
   it.each(["1024", "24123", "65535"])(
@@ -28,19 +31,17 @@ describe("browserTestApiPort", () => {
     "falls back to the checkout hash when AIRSPACE_PORT_BASE_WEB_BROWSER_API is %s",
     (_label, value) => {
       expect(browserTestApiPort({ AIRSPACE_PORT_BASE_WEB_BROWSER_API: value }, "/checkout")).toBe(
-        hashed("/checkout"),
+        CHECKOUT_PORT,
       );
     },
   );
 
   it("falls back when AIRSPACE_PORT_BASE_WEB_BROWSER_API is absent from the environment", () => {
-    expect(browserTestApiPort({}, "/checkout")).toBe(hashed("/checkout"));
+    expect(browserTestApiPort({}, "/checkout")).toBe(CHECKOUT_PORT);
   });
 
   it("ignores the generic AIRSPACE_PORT_BASE, which is the first lease of any resource", () => {
-    expect(browserTestApiPort({ AIRSPACE_PORT_BASE: "24123" }, "/checkout")).toBe(
-      hashed("/checkout"),
-    );
+    expect(browserTestApiPort({ AIRSPACE_PORT_BASE: "24123" }, "/checkout")).toBe(CHECKOUT_PORT);
   });
 
   it("prefers AIRSPACE_PORT_BASE_WEB_BROWSER_API over the generic AIRSPACE_PORT_BASE", () => {
@@ -59,13 +60,23 @@ describe("browserTestApiPort", () => {
       "/srv/ci/build-17/apps/web",
       "/opt/x",
     ];
+    expect(browserTestApiPort({}, "/checkout")).toBe(CHECKOUT_PORT);
     for (const dir of dirs) {
       const port = browserTestApiPort({}, dir);
-      expect(port).toBe(hashed(dir));
       expect(browserTestApiPort({}, dir)).toBe(port);
       expect(port).toBeGreaterThanOrEqual(20_000);
       expect(port).toBeLessThanOrEqual(23_999);
     }
     expect(new Set(dirs.map((dir) => browserTestApiPort({}, dir))).size).toBeGreaterThan(1);
+  });
+
+  it("reads the variable airspace derives from the ports resource in airspace.toml", () => {
+    const toml = readFileSync(new URL("../../airspace.toml", import.meta.url), "utf8");
+    const resources = [...toml.matchAll(/^\[resources\.([\w-]+)\]\s*\nports\s*=/gm)].map(
+      (match) => match[1],
+    );
+    expect(resources).toEqual(["web-browser-api"]);
+    const key = `AIRSPACE_PORT_BASE_${resources[0]!.toUpperCase().replaceAll("-", "_")}`;
+    expect(browserTestApiPort({ [key]: "24123" }, "/checkout")).toBe(24_123);
   });
 });
