@@ -101,6 +101,78 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
   );
 });
 
+const readOrganization = (accountConfig: string | undefined) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const accountConfigPath = path.join(directory, ".claude.json");
+    if (accountConfig !== undefined) yield* fs.writeFileString(accountConfigPath, accountConfig);
+    return yield* ClaudeResetCredits.readClaudeOrganization(accountConfigPath);
+  });
+
+effectIt.layer(NodeServices.layer)("readClaudeOrganization", (it) => {
+  it.effect("reads the id and the trimmed name", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* readOrganization(
+          '{"oauthAccount":{"organizationUuid":"org-1","organizationName":" Sezzle "}}',
+        ),
+      ).toEqual({ id: "org-1", name: "Sezzle" });
+    }),
+  );
+
+  it.effect("trims the id", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* readOrganization(
+          '{"oauthAccount":{"organizationUuid":" org-1 ","organizationName":"Sezzle"}}',
+        ),
+      ).toEqual({ id: "org-1", name: "Sezzle" });
+    }),
+  );
+
+  it.effect("reads no name for a blank or non-string one, and keeps the id", () =>
+    Effect.gen(function* () {
+      for (const name of ['"   "', "42", "null", '{"a":1}']) {
+        expect(
+          yield* readOrganization(
+            `{"oauthAccount":{"organizationUuid":"org-1","organizationName":${name}}}`,
+          ),
+        ).toEqual({ id: "org-1", name: undefined });
+      }
+    }),
+  );
+
+  it.effect("reads no name when the account has none", () =>
+    Effect.gen(function* () {
+      expect(yield* readOrganization('{"oauthAccount":{"organizationUuid":"org-1"}}')).toEqual({
+        id: "org-1",
+        name: undefined,
+      });
+    }),
+  );
+
+  it.effect("reads a name without an id", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* readOrganization(
+          '{"oauthAccount":{"organizationUuid":"  ","organizationName":"Sezzle"}}',
+        ),
+      ).toEqual({ id: undefined, name: "Sezzle" });
+    }),
+  );
+
+  it.effect("reads nothing when the file or the account is missing", () =>
+    Effect.gen(function* () {
+      const nothing = { id: undefined, name: undefined };
+      expect(yield* readOrganization(undefined)).toEqual(nothing);
+      expect(yield* readOrganization("{}")).toEqual(nothing);
+      expect(yield* readOrganization("not json")).toEqual(nothing);
+    }),
+  );
+});
+
 const ClaimBody = Schema.fromJsonString(
   Schema.Struct({ program: Schema.String, grant_id: Schema.String, request_id: Schema.String }),
 );

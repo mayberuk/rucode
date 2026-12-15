@@ -83,6 +83,7 @@ type UsageLimitsProbeResult =
       readonly auth?: {
         readonly email?: string | undefined;
         readonly workspaceId?: string | undefined;
+        readonly organizationName?: string | undefined;
         readonly label?: string | undefined;
       };
     };
@@ -366,6 +367,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             usageLimits === probedSnapshot.usageLimits
               ? undefined
               : state.snapshot.auth.workspaceId;
+          const organizationName =
+            usageLimits === probedSnapshot.usageLimits
+              ? undefined
+              : state.snapshot.auth.organizationName;
           const usageAuthLabel =
             !switchedAccount && usageLimits?.checkedAt === state.snapshot.usageLimits?.checkedAt
               ? state.usageAuthLabel
@@ -377,9 +382,15 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
                   ...probedSnapshot,
                   auth: { ...probedSnapshot.auth, label: usageAuthLabel ?? undefined },
                 };
+          const keptAuth = {
+            ...(workspaceId && !probedSnapshot.auth.workspaceId ? { workspaceId } : {}),
+            ...(organizationName && !probedSnapshot.auth.organizationName
+              ? { organizationName }
+              : {}),
+          };
           const usageSnapshot = withUsageLimits(
-            workspaceId && !probedSnapshot.auth.workspaceId
-              ? { ...labeledProbe, auth: { ...labeledProbe.auth, workspaceId } }
+            Object.keys(keptAuth).length > 0
+              ? { ...labeledProbe, auth: { ...labeledProbe.auth, ...keptAuth } }
               : labeledProbe,
             usageLimits,
           );
@@ -536,26 +547,36 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       const baseAuth = state.snapshot.auth;
       let nextAuth = baseAuth;
       if (probedSwitched && probedAuth) {
-        const { email: _e, workspaceId: _w, label: _l, ...restAuth } = baseAuth;
+        const {
+          email: _e,
+          workspaceId: _w,
+          organizationName: _o,
+          label: _l,
+          ...restAuth
+        } = baseAuth;
         nextAuth = {
           ...restAuth,
           ...(probedAuth.email ? { email: probedAuth.email } : {}),
           ...(probedAuth.workspaceId ? { workspaceId: probedAuth.workspaceId } : {}),
+          ...(probedAuth.organizationName ? { organizationName: probedAuth.organizationName } : {}),
           ...(probedAuth.label ? { label: probedAuth.label } : {}),
         };
       } else if (probedAuth) {
         const email = baseAuth.email ?? probedAuth.email;
         const workspaceId = baseAuth.workspaceId ?? probedAuth.workspaceId;
+        const organizationName = baseAuth.organizationName ?? probedAuth.organizationName;
         const label = probedAuth.label ?? baseAuth.label;
         if (
           email !== baseAuth.email ||
           workspaceId !== baseAuth.workspaceId ||
+          organizationName !== baseAuth.organizationName ||
           label !== baseAuth.label
         ) {
           nextAuth = {
             ...baseAuth,
             ...(email ? { email } : {}),
             ...(workspaceId ? { workspaceId } : {}),
+            ...(organizationName ? { organizationName } : {}),
             ...(label ? { label } : {}),
           };
         }
