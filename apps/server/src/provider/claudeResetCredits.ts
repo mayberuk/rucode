@@ -25,6 +25,7 @@ const Config = Schema.Struct({
   oauthAccount: Schema.optional(
     Schema.Struct({
       organizationUuid: Schema.optional(Schema.String),
+      organizationName: Schema.optional(Schema.Unknown),
       accountUuid: Schema.optional(Schema.Unknown),
     }),
   ),
@@ -238,6 +239,17 @@ export const readClaudeOauthAccount = (accountConfigPath: string) =>
 export const readClaudeOrganizationId = (accountConfigPath: string) =>
   readClaudeOauthAccount(accountConfigPath).pipe(
     Effect.map((account) => account?.organizationUuid?.trim() || undefined),
+  );
+
+export const readClaudeOrganization = (accountConfigPath: string) =>
+  readClaudeOauthAccount(accountConfigPath).pipe(
+    Effect.map((account) => ({
+      id: account?.organizationUuid?.trim() || undefined,
+      name:
+        typeof account?.organizationName === "string"
+          ? account.organizationName.trim() || undefined
+          : undefined,
+    })),
   );
 
 export const claudeAccountConfigPath = Effect.fn("claudeAccountConfigPath")(function* (
