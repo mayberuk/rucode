@@ -139,3 +139,12 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   stored. A later start announces a flag opened while the server was down and does not repeat the
   silenced ones.
 - Malformed lines are counted and skipped; one bad line does not hide the rest.
+
+## Account labels
+
+- An account row in the machine view is labelled with the organization name, else the sign-in email,
+  else the provider's display name. The label can therefore be an email address or an organization
+  name.
+- The coordinator thread reads it through the `machine` tool result, and every snapshot subscriber
+  receives it. No log line carries it: the account sample warns only with an error tag or a count of
+  failed reads.

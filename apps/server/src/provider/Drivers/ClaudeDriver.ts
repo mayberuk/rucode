@@ -229,10 +229,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       modelRoutes.route,
     );
 
-    // The organization ID comes from Claude's sign-in file, which T3 reads only with usage access.
-    const readOrganizationId = usageAccess.pipe(
+    // The organization ID and name come from Claude's sign-in file, which T3 reads only with usage access.
+    const readOrganization = usageAccess.pipe(
       Effect.flatMap((allowed) =>
-        allowed ? ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath) : Effect.undefined,
+        allowed ? ClaudeResetCredits.readClaudeOrganization(accountConfigPath) : Effect.undefined,
       ),
     );
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
@@ -243,11 +243,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       () =>
         probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
           Effect.flatMap((capabilities) =>
-            readOrganizationId.pipe(
-              Effect.map((workspaceId) => ({
+            readOrganization.pipe(
+              Effect.map((organization) => ({
                 _tag: "fresh" as const,
-                capabilities:
-                  workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
+                capabilities: {
+                  ...capabilities,
+                  ...(organization?.id ? { workspaceId: organization.id } : {}),
+                  ...(organization?.name ? { organizationName: organization.name } : {}),
+                },
               })),
             ),
           ),
@@ -262,9 +265,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               Effect.flatMap((capabilities) =>
                 capabilities === undefined
                   ? Effect.fail(error)
-                  : readOrganizationId.pipe(
-                      Effect.flatMap((workspaceId) =>
-                        workspaceId === capabilities.workspaceId
+                  : readOrganization.pipe(
+                      Effect.flatMap((organization) =>
+                        organization?.id === capabilities.workspaceId &&
+                        organization?.name === capabilities.organizationName
                           ? Effect.succeed({
                               _tag: "fallback" as const,
                               capabilities: withoutUsage(capabilities),
@@ -362,12 +366,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         Boolean(capabilities.subscriptionType) &&
         !capabilities.apiKeySource &&
         !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-      const workspaceId = usesSavedOAuth ? yield* readOrganizationId : undefined;
+      const organization = usesSavedOAuth ? yield* readOrganization : undefined;
+      const workspaceId = organization?.id;
+      const organizationName = organization?.name;
       const auth =
-        capabilities.email || workspaceId
+        capabilities.email || workspaceId || organizationName
           ? {
               ...(capabilities.email ? { email: capabilities.email } : {}),
               ...(workspaceId ? { workspaceId } : {}),
+              ...(organizationName ? { organizationName } : {}),
             }
           : undefined;
       const switchedAccount =

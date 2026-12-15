@@ -773,6 +773,75 @@ describe("makeManagedServerProvider", () => {
       ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
+  it.effect("follows the organisation name of the account a usage refresh reports", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const limits = (checkedAt: string) => ({
+          checkedAt,
+          windows: [
+            { id: "five_hour", kind: "session" as const, label: "Session", usedPercent: 10 },
+          ],
+        });
+        const probeResults = yield* Ref.make<
+          ReadonlyArray<{
+            readonly usageLimits: ServerProvider["usageLimits"];
+            readonly auth: { readonly email: string; readonly organizationName?: string };
+          }>
+        >([
+          {
+            usageLimits: limits("2026-04-10T00:05:00.000Z"),
+            auth: { email: "a@example.com", organizationName: "Org A" },
+          },
+          {
+            usageLimits: limits("2026-04-10T00:06:00.000Z"),
+            auth: { email: "A@example.com", organizationName: "Renamed" },
+          },
+          {
+            usageLimits: limits("2026-04-10T00:07:00.000Z"),
+            auth: { email: "b@example.com", organizationName: "Org B" },
+          },
+          {
+            usageLimits: limits("2026-04-10T00:08:00.000Z"),
+            auth: { email: "c@example.com" },
+          },
+        ]);
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.die("usage refresh must not resolve maintenance"),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Effect.succeed({
+            ...refreshedSnapshot,
+            auth: { status: "authenticated", email: "a@example.com" },
+          }),
+          checkUsageLimits: Ref.modify(probeResults, ([head, ...rest]) => [head!, rest] as const),
+          refreshOnInterval: false,
+        });
+        yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+        assert.isUndefined((yield* provider.getSnapshot).auth.organizationName);
+
+        yield* provider.refreshUsage!();
+        assert.strictEqual((yield* provider.getSnapshot).auth.organizationName, "Org A");
+
+        yield* provider.refreshUsage!();
+        const sameAccount = (yield* provider.getSnapshot).auth;
+        assert.strictEqual(sameAccount.email, "a@example.com");
+        assert.strictEqual(sameAccount.organizationName, "Org A");
+
+        yield* provider.refreshUsage!();
+        const switched = (yield* provider.getSnapshot).auth;
+        assert.strictEqual(switched.email, "b@example.com");
+        assert.strictEqual(switched.organizationName, "Org B");
+
+        yield* provider.refreshUsage!();
+        const switchedWithoutName = (yield* provider.getSnapshot).auth;
+        assert.strictEqual(switchedWithoutName.email, "c@example.com");
+        assert.notProperty(switchedWithoutName, "organizationName");
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect(
     "awaits one-shot enrichment on explicit refresh without publishing an un-enriched snapshot",
     () =>
