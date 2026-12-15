@@ -37,6 +37,7 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
@@ -124,6 +125,10 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import * as CoordinatorHandlers from "./toolkits/coordinator/handlers.ts";
+import * as CoordinatorHandover from "./toolkits/coordinator/handover.ts";
+import * as CoordinatorTurnContext from "./toolkits/coordinator/turnContext.ts";
+import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -351,6 +356,22 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const coordinator = yield* Effect.serviceOption(CoordinatorService.CoordinatorService);
+  const coordinatorRoleOf = (
+    threadId: ThreadId,
+  ): Effect.Effect<McpInvocationContext.McpInvocationScope["coordinatorRole"]> =>
+    Option.isNone(coordinator)
+      ? Effect.undefined
+      : Effect.gen(function* () {
+          if (yield* coordinator.value.isCoordinatorThread(threadId)) return "coordinator" as const;
+          return (yield* coordinator.value.overseerOf(threadId)) === null
+            ? undefined
+            : ("overseen" as const);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("coordinator role lookup failed", { cause }).pipe(Effect.as(undefined)),
+          ),
+        );
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -438,6 +459,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.timeoutOption(FORGE_LOOKUP_WAIT),
             Effect.map(Option.getOrUndefined),
           );
+    const coordinatorRole =
+      limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -447,6 +470,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
@@ -1581,6 +1605,15 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
+// The handover's timer and the message tool both call OrchestratorMcpService, which only
+// layerOrchestratorToolkit otherwise provides, so it is provided to both here.
+const layerCoordinatorToolkit = Layer.mergeAll(
+  toolkitRegistration(CoordinatorToolkit, CoordinatorHandlers.layer).pipe(
+    Layer.provide(CoordinatorHandover.layer),
+  ),
+  CoordinatorTurnContext.layerInstall,
+).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1690,6 +1723,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerCoordinatorToolkit,
 );
 
 const enabledWhenFallbackClient = {
