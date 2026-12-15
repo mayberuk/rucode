@@ -10,7 +10,9 @@ accident. The tools live in
 - Every tool tells the model about itself, and every thread pays for that text in its context
   budget. Extending `t3_thread_send` with coordinator kinds would charge every thread, coordinated
   or not. The coordinator's tools are instead hidden from every thread that is neither the
-  coordinator nor overseen, so a normal thread's tool list is unchanged.
+  coordinator nor overseen. The one exception is `coordinator_report_status`, which every thread
+  lists (about 1.1 KB): a live session's tool list is fixed when it starts, so a thread put under a
+  coordinator later could never otherwise get it without a restart.
 - Hiding is only a convenience. The handler re-checks the role at call time
   ([callerRole.ts](../../../apps/server/src/mcp/toolkits/coordinator/callerRole.ts)), and a
   delegated child that shares its parent's thread id is refused there too.

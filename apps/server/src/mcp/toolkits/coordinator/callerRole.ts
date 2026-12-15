@@ -45,7 +45,10 @@ export const requireRole = Effect.fn("CoordinatorToolkit.requireRole")(function*
   if (thread === undefined || thread.subagent === true) {
     return yield* refuseGrant(refusals[role]);
   }
-  const coordinator = role !== "overseen" && (yield* service.isCoordinatorThread(thread.threadId));
+  const isCoordinator = yield* service.isCoordinatorThread(thread.threadId);
+  // The coordinator wins over a stale overseer link, as the discovery scope's role does.
+  if (role === "overseen" && isCoordinator) return yield* refuseGrant(refusals[role]);
+  const coordinator = role !== "overseen" && isCoordinator;
   const overseen =
     !coordinator && role !== "coordinator" && (yield* service.overseerOf(thread.threadId)) !== null;
   if (!coordinator && !overseen) return yield* refuseGrant(refusals[role]);

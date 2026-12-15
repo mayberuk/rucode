@@ -60,6 +60,7 @@ const callers = {
   overseen: threadScope(overseenThread, "overseen"),
   stranger: threadScope(strangerThread),
   coordinatorSubagent: threadScope(coordinatorThread, "coordinator", true),
+  overseenSubagent: threadScope(overseenThread, "overseen", true),
   outsideClient: {
     ...threadScope(strangerThread),
     thread: undefined,
@@ -128,9 +129,12 @@ const makeHarness = (script: Script = {}) => {
   const sends: Array<OrchestratorMcpThreadSendInput> = [];
   const methods: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {
     isCoordinatorThread: (threadId) => Effect.succeed(threadId === coordinatorThread),
+    // The coordinator also has a stale overseer link, which must not make it count as overseen.
     overseerOf: (threadId) =>
       Effect.succeed(
-        threadId === overseenThread ? { threadId: coordinatorThread, title: "Coordinator" } : null,
+        threadId === overseenThread || threadId === coordinatorThread
+          ? { threadId: coordinatorThread, title: "Coordinator" }
+          : null,
       ),
   };
   for (const method of METHODS) {
@@ -364,7 +368,7 @@ it.effect("lets only the allowed roles reach the service", () =>
           );
         }
         const hidden = offeredToAnyThread.has(name)
-          ? [callers.coordinatorSubagent, callers.outsideClient]
+          ? [callers.coordinatorSubagent, callers.overseenSubagent, callers.outsideClient]
           : [
               callers.stranger,
               callers.coordinatorSubagent,
