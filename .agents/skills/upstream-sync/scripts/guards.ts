@@ -212,13 +212,17 @@ function analyzeSource(source: string) {
   const closeParen = new Map<number, number>();
   const openings: number[] = [];
   let skipCount = 0;
+  let onlyCount = 0;
   for (const [index, { text }] of tokens.entries()) {
     if (text === "(") openings.push(index);
     if (text === ")") {
       const open = openings.pop();
       if (open !== undefined) closeParen.set(open, index);
     }
-    if (tokens[index - 1]?.text === "." && SKIP_FAMILY.has(text)) skipCount += 1;
+    if (tokens[index - 1]?.text === "." && SKIP_FAMILY.has(text)) {
+      skipCount += 1;
+      if (text === "only") onlyCount += 1;
+    }
   }
 
   const cases = new Map<string, TestCase>();
@@ -240,7 +244,7 @@ function analyzeSource(source: string) {
     }
   }
   finish(source.length);
-  return { cases, skipCount };
+  return { cases, skipCount, onlyCount };
 }
 
 type TestSource = ReturnType<typeof analyzeSource>;
@@ -296,6 +300,8 @@ export function evaluateGuards(input: {
     const added = found.modifiers.find((modifier) => !baseline.includes(modifier));
     const baseCount = base?.skipCount ?? 0;
     const targetCount = target?.skipCount ?? 0;
+    const baseOnlyCount = base?.onlyCount ?? 0;
+    const targetOnlyCount = target?.onlyCount ?? 0;
     if (added !== undefined) {
       findings.push({
         guard,
@@ -307,6 +313,12 @@ export function evaluateGuards(input: {
         guard,
         problem: "newly-skipped",
         detail: `file has more skip-family tokens (${baseCount} → ${targetCount})`,
+      });
+    } else if (targetOnlyCount > baseOnlyCount) {
+      findings.push({
+        guard,
+        problem: "newly-skipped",
+        detail: `file has more .only tokens (${baseOnlyCount} → ${targetOnlyCount})`,
       });
     }
   }
@@ -359,7 +371,8 @@ const USAGE = `Usage:
   node .agents/skills/upstream-sync/scripts/guards.ts check [--base <ref>] [--upstream <ref>] [--register <path>] [--json]
   node .agents/skills/upstream-sync/scripts/guards.ts --help
 
---base defaults to HEAD. --register defaults to ${DEFAULT_REGISTER} under the repository top.
+--base defaults to HEAD, or to its first parent when checking a merge commit without --upstream.
+--register defaults to ${DEFAULT_REGISTER} under the repository top.
 With --upstream, check the trial merge tree without touching the working tree. Otherwise, check HEAD.
 Exit codes: 0 all guards hold, 1 git failed, 2 invalid input, 3 guards need attention.`;
 
@@ -391,7 +404,21 @@ function runCheck(args: readonly string[]): number {
   }
   const guards = parseGuards(text);
   const head = resolveCommit(top, "HEAD");
-  const base = values.base ? resolveCommit(top, values.base) : head;
+  let base = head;
+  if (values.base) {
+    base = resolveCommit(top, values.base);
+  } else if (!values.upstream) {
+    const [, firstParent = head, secondParent] = git(top, [
+      "rev-list",
+      "--parents",
+      "-n",
+      "1",
+      head,
+    ])
+      .stdout.trim()
+      .split(" ");
+    if (secondParent) base = firstParent;
+  }
   const readBase = blobReader(top, base);
   const baseSource = sourceReader(readBase);
   for (const guard of guards) {
