@@ -45,7 +45,7 @@ import {
 } from "./CoordinatorRulesTab";
 import type { SettledFeed } from "./coordinatorView.logic";
 import { UnknownSince } from "./UnknownSince";
-import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
+import { CoordinatorReadOnlyProvider, useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { useCoordinatorFeed } from "./useCoordinator";
 
 const GRANT_ICONS: Record<GrantAction, LucideIcon> = {
@@ -379,18 +379,20 @@ function GrantBody({
             {gt`you set · agents read-only`}
           </p>
         </div>
-        <ReconnectingGate lost={lost}>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!editing && (lost || readOnly)}
-            aria-pressed={editing}
-            onClick={() => setEditing(!editing)}
-          >
-            <PencilIcon />
-            {editing ? gt`Done` : gt`Edit`}
-          </Button>
-        </ReconnectingGate>
+        <CoordinatorReadOnlyProvider value={readOnly && !editing}>
+          <ReconnectingGate lost={lost && !editing}>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!editing && (lost || readOnly)}
+              aria-pressed={editing}
+              onClick={() => setEditing(!editing)}
+            >
+              <PencilIcon />
+              {editing ? gt`Done` : gt`Edit`}
+            </Button>
+          </ReconnectingGate>
+        </CoordinatorReadOnlyProvider>
       </div>
 
       <SectionHeading title={gt`Without asking`} count={allowed.length} aside={gt`used today`} />

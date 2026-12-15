@@ -729,6 +729,20 @@ describe("CoordinatorGrantTab", () => {
       await expect.element(page.getByText("Read-only access")).toBeVisible();
     });
 
+    it("keeps keyboard focus on the toggle when Edit becomes Done", async () => {
+      using _arranged = arrange();
+      await using _screen = await render(
+        <CoordinatorReadOnlyProvider value={false}>
+          <CoordinatorGrantTab environmentId={ENVIRONMENT} />
+        </CoordinatorReadOnlyProvider>,
+      );
+      const edit = page.getByRole("button", { name: "Edit", exact: true }).element() as HTMLElement;
+      edit.focus();
+      await userEvent.keyboard("{Enter}");
+
+      expect(document.activeElement).toBe(page.getByRole("button", { name: "Done" }).element());
+    });
+
     it("disables Save in an open editor and still lets the person leave edit mode when read-only turns on", async () => {
       using _arranged = arrange();
       await using screen = await render(
@@ -751,6 +765,11 @@ describe("CoordinatorGrantTab", () => {
       await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
       await userEvent.click(page.getByRole("button", { name: "Cancel" }));
       await expect.element(page.getByRole("button", { name: "Done" })).toBeEnabled();
+      const done = page.getByRole("button", { name: "Done" }).element();
+      expect(done.closest("span[tabindex]")).toBeNull();
+      await userEvent.hover(done);
+      expect(page.getByText("Read-only access").elements()).toHaveLength(0);
+      expect(page.getByText("Reconnecting").elements()).toHaveLength(0);
       await userEvent.click(page.getByRole("button", { name: "Done" }));
       expect(page.getByRole("button", { name: /^Edit .+/ }).elements()).toHaveLength(0);
       expect(harness.upsertGrant).not.toHaveBeenCalled();
