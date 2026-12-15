@@ -42,6 +42,17 @@ if [ -n "$need_vp" ] && ! command -v vp >/dev/null 2>&1; then
   exit 127
 fi
 
+if [ -n "$need_vp" ] && command -v mise >/dev/null 2>&1; then
+  want=$(sed -n '/"engines"/,/}/p' "$repo/package.json" | grep '"node"' | sed -n '1s/[^0-9]*\([0-9][0-9]*\).*/\1/p')
+  if [ -n "$want" ]; then
+    have=$(mise exec -- node -p process.versions.node 2>/dev/null)
+    if [ "${have%%.*}" != "$want" ]; then
+      echo "airspace: node $have, package.json wants $want (mise.local.toml missing?)" >&2
+      exit 127
+    fi
+  fi
+fi
+
 d=$(mktemp -d /tmp/as.XXXXXX) || exit 1
 trap 'rm -r "$d"' EXIT
 trap 'exit 143' HUP INT TERM
