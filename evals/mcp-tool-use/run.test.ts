@@ -916,7 +916,8 @@ const COORDINATOR_ONLY_TOOLS = [
   "coordinator_message",
   "coordinator_handover",
 ];
-const OVERSEEN_ONLY_TOOLS = ["coordinator_report_status", "coordinator_attach_evidence"];
+const ANY_THREAD_TOOLS = ["coordinator_report_status"];
+const OVERSEEN_ONLY_TOOLS = ["coordinator_attach_evidence"];
 const COORDINATOR_OR_OVERSEEN_TOOLS = ["coordinator_set_hold", "coordinator_record_creation"];
 
 it("lists each coordinator tool only to the role that uses it", () => {
@@ -931,14 +932,14 @@ it("lists each coordinator tool only to the role that uses it", () => {
   const withoutCoordinator = (names: ReadonlyArray<string>) =>
     names.filter((name) => !name.startsWith("coordinator_"));
 
-  assert.deepEqual(coordinatorTools(listed()), []);
+  assert.deepEqual(coordinatorTools(listed()), ANY_THREAD_TOOLS);
   assert.deepEqual(
     coordinatorTools(listed("coordinator")),
-    [...COORDINATOR_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
+    [...ANY_THREAD_TOOLS, ...COORDINATOR_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
   );
   assert.deepEqual(
     coordinatorTools(listed("overseen")),
-    [...OVERSEEN_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
+    [...ANY_THREAD_TOOLS, ...OVERSEEN_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
   );
   // A role adds the coordinator tools and takes nothing else away.
   assert.deepEqual(withoutCoordinator(listed("coordinator")), withoutCoordinator(listed()));

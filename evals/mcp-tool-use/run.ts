@@ -607,9 +607,11 @@ const hiddenWhileLinksOff = enabledWhen(McpInvocationContext.hiddenWhileLinksOff
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
-// The coordinator tools show only to the coordinator thread or a thread it oversees.
+// The coordinator tools show only to the coordinator thread or a thread it oversees, except the
+// status tool, which every thread is offered.
 const coordinatorOnly = enabledWhen(McpInvocationContext.coordinatorOnly);
 const overseenOnly = enabledWhen(McpInvocationContext.overseenOnly);
+const visibleToThreads = enabledWhen(McpInvocationContext.visibleToThreads);
 const coordinatorOrOverseen = enabledWhen(McpInvocationContext.coordinatorOrOverseen);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
@@ -625,7 +627,7 @@ const forgeToolNames = new Set(
 /** T3's text for an arm: `raw` drops the PR linking block that names T3's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
-/** With no role every coordinator tool is hidden, so existing cases see the tools they always did. */
+/** With no role only the status tool shows, since every thread is offered it; the other coordinator tools are hidden. */
 const visibleT3Tools = (options: {
   readonly role?: typeof CoordinatorRole.Type | undefined;
   readonly subagent?: boolean;
@@ -643,7 +645,10 @@ const visibleT3Tools = (options: {
       !(coordinatorOnly.has(tool.name) && options.role !== "coordinator") &&
       !(overseenOnly.has(tool.name) && options.role !== "overseen") &&
       !(coordinatorOrOverseen.has(tool.name) && options.role === undefined) &&
-      !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
+      !(
+        options.subagent === true &&
+        (hiddenFromSubagents.has(tool.name) || visibleToThreads.has(tool.name))
+      ),
   );
 
 /**

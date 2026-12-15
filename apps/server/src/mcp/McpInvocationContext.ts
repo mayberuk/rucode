@@ -308,6 +308,17 @@ export const coordinatorOnly = (): boolean => hasCoordinatorRole("coordinator");
 /** `McpSchema.EnabledWhen` for tools only a thread the coordinator oversees uses. */
 export const overseenOnly = (): boolean => hasCoordinatorRole("overseen");
 
+/**
+ * `McpSchema.EnabledWhen` for a tool an overseen thread uses but that every thread must be offered:
+ * a session's tool list is fixed when it starts, and a thread can be put under a coordinator later.
+ * Discovery only: handlers re-check the role.
+ */
+export const visibleToThreads = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread !== undefined && scope.thread.subagent !== true;
+};
+
 /** `McpSchema.EnabledWhen` for tools both the coordinator and the threads it oversees use. */
 export const coordinatorOrOverseen = (): boolean => hasCoordinatorRole("coordinator", "overseen");
 

@@ -60,6 +60,7 @@ const callers = {
   overseen: threadScope(overseenThread, "overseen"),
   stranger: threadScope(strangerThread),
   coordinatorSubagent: threadScope(coordinatorThread, "coordinator", true),
+  overseenSubagent: threadScope(overseenThread, "overseen", true),
   outsideClient: {
     ...threadScope(strangerThread),
     thread: undefined,
@@ -128,9 +129,12 @@ const makeHarness = (script: Script = {}) => {
   const sends: Array<OrchestratorMcpThreadSendInput> = [];
   const methods: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {
     isCoordinatorThread: (threadId) => Effect.succeed(threadId === coordinatorThread),
+    // The coordinator also has a stale overseer link, which must not make it count as overseen.
     overseerOf: (threadId) =>
       Effect.succeed(
-        threadId === overseenThread ? { threadId: coordinatorThread, title: "Coordinator" } : null,
+        threadId === overseenThread || threadId === coordinatorThread
+          ? { threadId: coordinatorThread, title: "Coordinator" }
+          : null,
       ),
   };
   for (const method of METHODS) {
@@ -260,6 +264,9 @@ const toolNames = Object.keys(minimalArgs) as ReadonlyArray<keyof typeof minimal
 
 const overseenTools = new Set(["coordinator_report_status", "coordinator_attach_evidence"]);
 const eitherTools = new Set(["coordinator_set_hold", "coordinator_record_creation"]);
+// Offered to every real thread, because a live session's tool list cannot change when the
+// thread is put under a coordinator; the call itself still needs the overseen role.
+const offeredToAnyThread = new Set(["coordinator_report_status"]);
 const allowedCallers = (name: string): ReadonlyArray<keyof typeof callers> =>
   overseenTools.has(name)
     ? ["overseen"]
@@ -327,7 +334,7 @@ it.effect("lets only the allowed roles reach the service", () =>
           );
         }
         const claimed = visibleRole(name);
-        const forged: ReadonlyArray<readonly [string, McpInvocationContext.McpInvocationScope]> = [
+        const forged: Array<readonly [string, McpInvocationContext.McpInvocationScope]> = [
           ["a stranger claiming the role", threadScope(strangerThread, claimed)],
           ...(overseenTools.has(name)
             ? ([
@@ -342,6 +349,12 @@ it.effect("lets only the allowed roles reach the service", () =>
                   ],
                 ] as const)),
         ];
+        if (offeredToAnyThread.has(name)) {
+          forged.push(
+            ["a thread with no role", callers.stranger],
+            ["the coordinator", callers.coordinator],
+          );
+        }
         for (const [label, scope] of forged) {
           yield* withHarness({}, ({ calls }) =>
             Effect.gen(function* () {
@@ -354,12 +367,14 @@ it.effect("lets only the allowed roles reach the service", () =>
             }),
           );
         }
-        const hidden = [
-          callers.stranger,
-          callers.coordinatorSubagent,
-          callers.outsideClient,
-          ...(overseenTools.has(name) ? [callers.coordinator] : [callers.overseen]),
-        ].filter((scope) => !(eitherTools.has(name) && scope === callers.overseen));
+        const hidden = offeredToAnyThread.has(name)
+          ? [callers.coordinatorSubagent, callers.overseenSubagent, callers.outsideClient]
+          : [
+              callers.stranger,
+              callers.coordinatorSubagent,
+              callers.outsideClient,
+              ...(overseenTools.has(name) ? [callers.coordinator] : [callers.overseen]),
+            ].filter((scope) => !(eitherTools.has(name) && scope === callers.overseen));
         for (const scope of hidden) {
           yield* withHarness({}, ({ calls }) =>
             Effect.gen(function* () {
@@ -606,10 +621,12 @@ it.effect("lists only the tools the caller's role allows", () =>
       "coordinator_set_hold",
     ]);
     const forCoordinator = yield* visibleTools(callers.coordinator);
-    expect(forCoordinator).toEqual(everything.filter((name) => !overseenTools.has(name)));
+    expect(forCoordinator).toEqual(
+      everything.filter((name) => !overseenTools.has(name) || offeredToAnyThread.has(name)),
+    );
     expect(forCoordinator).toContain("coordinator_message");
     expect(forCoordinator).toContain("coordinator_handover");
-    expect(yield* visibleTools(callers.stranger)).toEqual([]);
+    expect(yield* visibleTools(callers.stranger)).toEqual(["coordinator_report_status"]);
     expect(yield* visibleTools(callers.coordinatorSubagent)).toEqual([]);
     expect(yield* visibleTools(callers.outsideClient)).toEqual([]);
   }),

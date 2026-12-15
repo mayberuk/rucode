@@ -75,7 +75,7 @@ const ReportStatusTool = visibleTo(
     parameters: ReportStatusParameters,
     success: ReportStatusResult,
   }),
-  McpInvocationContext.overseenOnly,
+  McpInvocationContext.visibleToThreads,
   "Report status to the coordinator",
   false,
 );

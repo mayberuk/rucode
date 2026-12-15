@@ -135,6 +135,7 @@ it.effect("shows coordinator tools only to a non-subagent thread with the matchi
       coordinatorOnly: McpInvocationContext.coordinatorOnly(),
       overseenOnly: McpInvocationContext.overseenOnly(),
       coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
+      visibleToThreads: McpInvocationContext.visibleToThreads(),
     })).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
 
   return Effect.gen(function* () {
@@ -142,14 +143,24 @@ it.effect("shows coordinator tools only to a non-subagent thread with the matchi
       coordinatorOnly: true,
       overseenOnly: false,
       coordinatorOrOverseen: true,
+      visibleToThreads: true,
     });
     expect(yield* visible(caller("overseen", "thread"))).toEqual({
       coordinatorOnly: false,
       overseenOnly: true,
       coordinatorOrOverseen: true,
+      visibleToThreads: true,
     });
-    const hidden = { coordinatorOnly: false, overseenOnly: false, coordinatorOrOverseen: false };
-    expect(yield* visible(caller(undefined, "thread"))).toEqual(hidden);
+    const hidden = {
+      coordinatorOnly: false,
+      overseenOnly: false,
+      coordinatorOrOverseen: false,
+      visibleToThreads: false,
+    };
+    expect(yield* visible(caller(undefined, "thread"))).toEqual({
+      ...hidden,
+      visibleToThreads: true,
+    });
     expect(yield* visible(caller("coordinator", "subagent"))).toEqual(hidden);
     expect(yield* visible(caller("overseen", "subagent"))).toEqual(hidden);
     expect(yield* visible(caller("coordinator", "outside"))).toEqual(hidden);
@@ -188,5 +199,6 @@ it.effect("hides coordinator tools when there is no invocation scope", () =>
     expect(McpInvocationContext.coordinatorOnly()).toBe(false);
     expect(McpInvocationContext.overseenOnly()).toBe(false);
     expect(McpInvocationContext.coordinatorOrOverseen()).toBe(false);
+    expect(McpInvocationContext.visibleToThreads()).toBe(false);
   }),
 );
