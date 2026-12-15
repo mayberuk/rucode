@@ -1,0 +1,153 @@
+version = 1
+
+[defaults]
+guard = "write"
+
+# About 2,000 fixture literals (URL strings, /tmp/ strings) are never bound or written.
+[lint]
+gate = "report"
+
+[resources.web-browser-api]
+ports = 1
+
+# Each web shard starts its own Vite server and Chromium; more than three at once made
+# module imports and hover timings fail intermittently.
+[resources.web-shards]
+capacity = 3
+
+# A shard starts with an empty environment (airspace passes only its own variables), so every
+# run line goes through scripts/airspace/shard.sh, which restores HOME and the PATH to mise,
+# cargo and node_modules/.bin, and gives the command a short TMPDIR.
+# Concurrent shards re-extracting electron/dist race; once it is intact the
+# desktop globalSetup is a no-op.
+[steps.electron-runtime]
+dir = "apps/desktop"
+run = "sh \"{repo}/scripts/airspace/shard.sh\" --no-vp mise exec -- node scripts/ensure-electron-runtime.mjs"
+threads = 1
+
+# GIT_CONFIG_GLOBAL: a developer's own git config (commit signing) breaks tests
+# that commit; CI has none.
+[steps.server]
+dir = "apps/server"
+units = ["src/**/*.test.ts", "scripts/**/*.test.ts", "integration/**/*.test.ts"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} {units}"
+
+# Each shard also runs a Vite server and Chromium beyond its granted threads. Beside the server
+# step, shards intermittently failed to import modules or missed hover timings; alone they pass.
+# --testTimeout 30000 replaces the 15 s budget the web projects set and CI uses, because shards
+# run under load: a green gate does not prove web tests finish inside 15 s.
+[steps.web]
+dir = "apps/web"
+units = ["src/**/*.test.{ts,tsx}"]
+uses = ["web-browser-api", "web-shards"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} --testTimeout 30000 {units}"
+
+[steps.desktop]
+dir = "apps/desktop"
+units = ["src/**/*.test.ts", "scripts/*.test.mjs", "gnome-extension/*.test.js"]
+needs = ["electron-runtime"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} {units}"
+
+[steps.mobile]
+dir = "apps/mobile"
+units = [
+  "src/**/*.test.{ts,tsx,mjs}",
+  "app.config.test.ts",
+  "modules/**/*.test.ts",
+  "scripts/**/*.test.ts",
+]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} {units}"
+
+[steps.mobile-nitro]
+dir = "apps/mobile-nitro"
+units = ["src/**/*.test.ts", "scripts/**/*.test.ts"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} {units}"
+
+[steps.marketing]
+dir = "apps/marketing"
+units = ["src/**/*.test.ts"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} {units}"
+
+# Packages that borrow the root vitest config, including client-runtime, which the root config
+# sends to that package's own project; the root project excludes apps/mobile-nitro.
+[steps.packages]
+dir = "."
+units = [
+  "packages/*/src/**/*.test.ts",
+  "infra/*/src/**/*.test.ts",
+  "scripts/**/*.test.ts",
+  "evals/**/*.test.ts",
+  "oxlint-plugin-t3code/**/*.test.ts",
+  "native/kde-snap-shot/src/*.test.ts",
+]
+needs = ["electron-runtime"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp test run --allowOnly=false --fsModuleCachePath \"{tmpdir}/vitest-cache\" --maxWorkers {threads} {units}"
+
+[steps.rust-resource-monitor]
+dir = "."
+threads = "2..8"
+run = "sh \"{repo}/scripts/airspace/shard.sh\" --no-vp cargo fmt --manifest-path native/resource-monitor/Cargo.toml -- --check && sh \"{repo}/scripts/airspace/shard.sh\" --no-vp cargo test --locked -j {threads} --manifest-path native/resource-monitor/Cargo.toml -- --test-threads {threads}"
+
+# The transport tests spawn dbus-daemon; see --homebrew-first in shard.sh.
+[steps.rust-kde-snap-shot]
+dir = "."
+threads = "2..8"
+run = "sh \"{repo}/scripts/airspace/shard.sh\" --no-vp cargo fmt --manifest-path native/kde-snap-shot/Cargo.toml -- --check && sh \"{repo}/scripts/airspace/shard.sh\" --no-vp --homebrew-first cargo test --locked -j {threads} --manifest-path native/kde-snap-shot/Cargo.toml -- --test-threads {threads}"
+
+[steps.rust-hyprland-snap-shot]
+dir = "."
+threads = "2..8"
+run = "sh \"{repo}/scripts/airspace/shard.sh\" --no-vp cargo fmt --manifest-path native/hyprland-snap-shot/Cargo.toml -- --check && sh \"{repo}/scripts/airspace/shard.sh\" --no-vp cargo test --locked -j {threads} --manifest-path native/hyprland-snap-shot/Cargo.toml -- --test-threads {threads}"
+
+# The changed-only check keeps its scope and takes only airspace's concurrency. It runs
+# changed web browser tests too, so it leases the same API port as the web step.
+[steps.check-changed]
+dir = "."
+uses = ["web-browser-api"]
+threads = "2..8"
+env = { GIT_CONFIG_GLOBAL = "/dev/null" }
+run = "sh \"{repo}/scripts/airspace/shard.sh\" mise exec -- vp run check:changed --concurrency {threads}"
+
+# The checks CI runs outside vitest and cargo test.
+[steps.github-scripts]
+dir = ".github/scripts"
+units = ["*.test.{mjs,cjs}"]
+threads = 1
+run = "sh \"{repo}/scripts/airspace/shard.sh\" --no-vp mise exec -- node --test {units}"
+
+[steps.preview-bundle]
+dir = "."
+threads = 1
+run = "sh \"{repo}/scripts/airspace/shard.sh\" --no-vp python3 -B .github/scripts/stage-preview-bundle.test.py"
+
+[gates]
+default = [
+  "server",
+  "web",
+  "desktop",
+  "mobile",
+  "mobile-nitro",
+  "marketing",
+  "github-scripts",
+  "preview-bundle",
+  "packages",
+  "rust-resource-monitor",
+  "rust-kde-snap-shot",
+  "rust-hyprland-snap-shot",
+]
+unit = ["check-changed"]
+precheck = ["check-changed"]
