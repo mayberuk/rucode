@@ -147,7 +147,7 @@ function ReviewedRow({
       <div className="flex items-start justify-between gap-3">
         <p className="min-w-0 text-sm font-medium text-secondary-label">{summary.question}</p>
         {undoable && (
-          <ReconnectingGate lost={false}>
+          <ReconnectingGate lost={reconnecting}>
             <Button
               size="xs"
               variant="ghost"

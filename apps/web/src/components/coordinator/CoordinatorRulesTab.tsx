@@ -552,7 +552,15 @@ function RuleRow({
                   role="img"
                   tabIndex={0}
                   data-fire-count=""
-                  aria-label={firesToday}
+                  aria-label={
+                    rule.firesToday.length === 0
+                      ? firesToday
+                      : `${firesToday}: ${rule.firesToday
+                          .map(
+                            (fire) => `${gt`Fired ${{ time: clock(fire.at) }}`} · ${fire.summary}`,
+                          )
+                          .join(", ")}`
+                  }
                   className={`min-w-3.5 text-right text-xs tabular-nums ${
                     rule.firesToday.length === 0 ? "text-muted-foreground opacity-70" : ""
                   }`}

@@ -1003,6 +1003,25 @@ describe("CoordinatorCallsTab lost feed", () => {
     expect(screen.container.querySelector("[data-call-reconnecting]")).toBeNull();
   });
 
+  it("disables Undo on a reviewed call and says Reconnecting on its tooltip", async () => {
+    setup();
+    await setFeed(
+      lostFeed(
+        snapshot({
+          reviewedToday: [summary("k1", "kept", localIso(14, 13, 49), "Kept one?")],
+        }),
+      ),
+    );
+    await using screen = await renderTab();
+
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    const row = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
+    await userEvent.hover(page.elementLocator(row));
+    await userEvent.hover(page.elementLocator(row.querySelector("span[tabindex='0']")!));
+    await expect.element(page.getByText("Reconnecting")).toBeVisible();
+  });
+
   it("does not send a decision from a lost feed", async () => {
     setup();
     await setFeed(lostFeed(snapshot({ open: [waiting("w1")] })));

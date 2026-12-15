@@ -95,6 +95,6 @@ The board groups every thread the coordinator oversees:
 - **On track** holds threads progressing normally.
 - **Paused** and **Done** hold the rest.
 
-Each machine has a line in the sidebar showing how many of its threads are busy and how much memory it uses. The host line in the panel adds the disk usage of the machine the coordinator runs on. The line turns to a warning as the machine gets busy, and to a stronger warning when it is nearly full. If the coordinator can't reach a machine, its line says **unreachable**.
+Each machine has a line in the sidebar showing how many of its CPU threads are busy and how much memory it uses. The host line, in the panel and on the board, adds the disk usage of the machine the coordinator runs on. The line turns to a warning as the machine gets busy, and to a stronger warning when it is nearly full. If the coordinator can't reach a machine, its line says **unreachable**.
 
 Open the board from the panel's **Open board** control whenever you want the full picture.

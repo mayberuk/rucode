@@ -143,8 +143,9 @@ function EditEntryDialog({
   const [words, setWords] = useState(entry.words);
   const command = useRowCommand(feed.snapshot.generatedAt);
   const upsert = useAtomCommand(upsertCoordinatorGrantEntry, { reportFailure: false });
+  const readOnly = useCoordinatorReadOnly();
   const lost = feed.kind === "lost";
-  const canSave = label.trim() !== "" && words.trim() !== "" && !lost && !command.busy;
+  const canSave = label.trim() !== "" && words.trim() !== "" && !lost && !readOnly && !command.busy;
 
   const save = async () => {
     const accepted = await command.run(() =>
@@ -382,7 +383,7 @@ function GrantBody({
           <Button
             size="xs"
             variant="outline"
-            disabled={lost || readOnly}
+            disabled={!editing && (lost || readOnly)}
             aria-pressed={editing}
             onClick={() => setEditing(!editing)}
           >

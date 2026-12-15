@@ -21,7 +21,6 @@ function contentWith(blockHeights: ReadonlyArray<{ height: number; marker?: stri
 
 describe("fittingThreadDetailsHeight", () => {
   it("leaves a tall coordinator panel body out of the height that decides density", () => {
-    const withoutPanel = contentWith([{ height: 200 }]);
     const withTallPanel = contentWith([
       { height: 200 },
       { height: 900, marker: "data-coordinator-panel-body" },
@@ -30,9 +29,8 @@ describe("fittingThreadDetailsHeight", () => {
     const fitting = fittingThreadDetailsHeight(withTallPanel, withTallPanel.offsetHeight);
 
     expect(withTallPanel.offsetHeight).toBe(1100);
-    expect(fitting).toBe(fittingThreadDetailsHeight(withoutPanel, withoutPanel.offsetHeight));
+    expect(fitting).toBe(200);
     expect(resolveThreadDetailsCardDensity(500, { full: fitting, compact: 0 })).toBe("full");
-    withoutPanel.remove();
     withTallPanel.remove();
   });
 

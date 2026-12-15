@@ -247,13 +247,15 @@ describe("CoordinatorRulesTab", () => {
       await expect.element(page.getByText("Build thread stopped")).toBeVisible();
     });
 
-    it("names each fire count as a focusable N fires today and lists the fires in its tooltip", async () => {
+    it("names each fire count as a focusable N fires today with the fire times and reasons, and lists the fires in its tooltip", async () => {
       using _arranged = arrange();
       await using screen = await mount();
 
       const count = (id: RuleId) =>
         rowOf(screen, id).querySelector<HTMLElement>("[data-fire-count]")!;
-      expect(count("thread-failed").getAttribute("aria-label")).toBe("2 fires today");
+      expect(count("thread-failed").getAttribute("aria-label")).toBe(
+        "2 fires today: Fired 09:15 · Build thread stopped, Fired 10:40 · Second failure",
+      );
       expect(count("machine-overloaded").getAttribute("aria-label")).toBe("0 fires today");
       expect(count("thread-failed").tabIndex).toBe(0);
 

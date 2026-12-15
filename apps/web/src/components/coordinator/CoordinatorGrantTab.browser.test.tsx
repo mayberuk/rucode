@@ -728,5 +728,32 @@ describe("CoordinatorGrantTab", () => {
       );
       await expect.element(page.getByText("Read-only access")).toBeVisible();
     });
+
+    it("disables Save in an open editor and still lets the person leave edit mode when read-only turns on", async () => {
+      using _arranged = arrange();
+      await using screen = await render(
+        <CoordinatorReadOnlyProvider value={false}>
+          <CoordinatorGrantTab environmentId={ENVIRONMENT} />
+        </CoordinatorReadOnlyProvider>,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Edit", exact: true }));
+      await userEvent.click(
+        within(rowOf(screen, MERGE)).getByRole("button", { name: `Edit ${MERGE.label}` }),
+      );
+      await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
+
+      await screen.rerender(
+        <CoordinatorReadOnlyProvider value>
+          <CoordinatorGrantTab environmentId={ENVIRONMENT} />
+        </CoordinatorReadOnlyProvider>,
+      );
+
+      await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+      await userEvent.click(page.getByRole("button", { name: "Cancel" }));
+      await expect.element(page.getByRole("button", { name: "Done" })).toBeEnabled();
+      await userEvent.click(page.getByRole("button", { name: "Done" }));
+      expect(page.getByRole("button", { name: /^Edit .+/ }).elements()).toHaveLength(0);
+      expect(harness.upsertGrant).not.toHaveBeenCalled();
+    });
   });
 });
