@@ -10,6 +10,11 @@ gate = "report"
 [resources.web-browser-api]
 ports = 1
 
+# Each web shard starts its own Vite server and Chromium; more than three at once made
+# module imports and hover timings fail intermittently.
+[resources.web-shards]
+capacity = 3
+
 # A shard starts with an empty environment (airspace passes only its own
 # variables), so each run line restores HOME and the PATH to mise and cargo.
 # Concurrent shards re-extracting electron/dist race; once it is intact the
@@ -31,13 +36,15 @@ threads = "2..8"
 env = { GIT_CONFIG_GLOBAL = "/dev/null" }
 run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
 
+# Each shard also runs a Vite server and Chromium beyond its granted threads. Beside the server
+# step, shards intermittently failed to import modules or missed hover timings; alone they pass.
 [steps.web]
 dir = "apps/web"
 units = ["src/**/*.test.{ts,tsx}"]
-uses = ["web-browser-api"]
-threads = "2..8"
+uses = ["web-browser-api", "web-shards"]
+threads = "4..8"
 env = { GIT_CONFIG_GLOBAL = "/dev/null" }
-run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} {units}"
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} --testTimeout 30000 {units}"
 
 [steps.desktop]
 dir = "apps/desktop"
@@ -104,10 +111,12 @@ dir = "."
 threads = "2..8"
 run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; cargo test --locked -j {threads} --manifest-path native/resource-monitor/Cargo.toml -- --test-threads {threads}"
 
+# The transport tests spawn dbus-daemon from PATH. This host's /usr/bin/dbus-daemon needs
+# a newer libdbus than /lib64 has and exits at load, so the Homebrew one must come first.
 [steps.rust-kde-snap-shot]
 dir = "."
 threads = "2..8"
-run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; cargo test --locked -j {threads} --manifest-path native/kde-snap-shot/Cargo.toml -- --test-threads {threads}"
+run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=/home/linuxbrew/.linuxbrew/bin:$PATH:$HOME/.local/bin:/usr/bin:/bin; export HOME PATH; cargo test --locked -j {threads} --manifest-path native/kde-snap-shot/Cargo.toml -- --test-threads {threads}"
 
 [steps.rust-hyprland-snap-shot]
 dir = "."

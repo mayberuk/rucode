@@ -1,0 +1,9 @@
+version = 1
+
+[[serial]]
+step = "server"
+unit = "src/pluginCards/sources/shared/directoryWatcher.test.ts"
+reason = "fails when run beside other shards; passes alone"
+evidence = "gate g-20261215T050509-3233: failed in parallel, passed alone (6 of 6 alone runs)"
+since = 2026-12-14
+note = "A parallel-only failure may be a real race in product code, not only test interference."
