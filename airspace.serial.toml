@@ -7,3 +7,19 @@ reason = "fails when run beside other shards; passes alone"
 evidence = "gate g-20261215T050509-3233: failed in parallel, passed alone (6 of 6 alone runs)"
 since = 2026-12-14
 note = "A parallel-only failure may be a real race in product code, not only test interference."
+
+[[serial]]
+step = "web"
+unit = "src/components/chat/UserMessageContextChips.browser.test.tsx"
+reason = "hover-delay assertion fails when the host is loaded; passes alone"
+evidence = "gate g-20261215T055554-3488 and a web-only run (g-20261215T061305-3566): 'opens the preview when the mouse rests on the chip' failed in parallel, passed alone (3 of 3 alone runs)"
+since = 2026-12-15
+note = "A parallel-only failure may be a real race in product code, not only test interference."
+
+[[serial]]
+step = "web"
+unit = "src/pluginCards/live/BoardPage.browser.test.tsx"
+reason = "reads a recorded call before it exists when the host is loaded; passes alone"
+evidence = "gates g-20261215T061554-3570, g-20261215T063307-3707 and g-20261215T065011-3791: 'restores a failed answer and reflects a decision' failed in parallel, passed alone (3 of 3 alone runs)"
+since = 2026-12-15
+note = "A parallel-only failure may be a real race in product code, not only test interference."
