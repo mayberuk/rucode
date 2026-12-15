@@ -42,7 +42,7 @@ run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$
 dir = "apps/web"
 units = ["src/**/*.test.{ts,tsx}"]
 uses = ["web-browser-api", "web-shards"]
-threads = "4..8"
+threads = "2..8"
 env = { GIT_CONFIG_GLOBAL = "/dev/null" }
 run = "test -n \"$HOME\" || HOME=$(getent passwd $(id -u) | cut -d: -f6); PATH=$PATH:$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin; export HOME PATH; d=/tmp/{name}; mkdir $d; trap 'rm -r $d' EXIT; TMPDIR=$d mise exec -- vp test run --fsModuleCachePath {tmpdir}/vitest-cache --maxWorkers {threads} --testTimeout 30000 {units}"
 
