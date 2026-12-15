@@ -30,6 +30,7 @@ export type ServerAuthSessionMethod = typeof ServerAuthSessionMethod.Type;
 
 export const AuthOrchestrationReadScope = "orchestration:read" as const;
 export const AuthOrchestrationOperateScope = "orchestration:operate" as const;
+export const AuthRequestsAnswerScope = "requests:answer" as const;
 export const AuthSettingsWriteScope = "settings:write" as const;
 // Also decides where credentials go: secret providers, references, and key-bearing endpoints.
 export const AuthProvidersManageScope = "providers:manage" as const;
@@ -51,6 +52,7 @@ export const AuthRelayConfigureScope = "relay:configure" as const;
 export const AuthEnvironmentScope = Schema.Literals([
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
+  AuthRequestsAnswerScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
@@ -112,7 +114,7 @@ const legacyParents: Partial<Record<AuthEnvironmentScope, AuthEnvironmentScope>>
   [AuthTerminalReadScope]: AuthTerminalOperateScope,
 };
 
-/** Keep permission denials decodable by clients with the original scope enum. */
+/** Keep denials for split permissions decodable by clients with the original scope enum. */
 export function authScopeRequiredResponse(requiredPermission: AuthEnvironmentScope) {
   return {
     requiredScope:

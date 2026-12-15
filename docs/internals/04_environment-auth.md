@@ -131,6 +131,20 @@ model.
   linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
+- **`requests:answer` is answer-only and implicit nowhere.** It has no legacy parent, so a session
+  holding only it never looks like `orchestration:operate` to an older client, and it is in neither
+  the standard client scopes nor the MCP sets: the owner issues it on purpose
+  (`t3 auth session issue --scope requests:answer`), and full clients already answer through
+  `orchestration:operate`. No RPC accepts it. Its two HTTP endpoints take an option the prompt
+  offers, or accept and decline for an approval, and refuse everything else: a typed answer is a
+  message to the agent, which this credential must not be able to send. When two answers race, the
+  loser is refused because the decider re-checks that the request is still pending under the
+  per-thread lock, in the same transaction that commits the winner. The endpoint then re-reads the
+  request's terminal status and reports it as already answered rather than parsing the error text.
+  The panel listener is its own router, not a path filter or a reverse proxy in front of the main
+  one. A filter exposes the app on the first route it misses, and a proxy makes every LAN peer
+  arrive from loopback, which [`auth/utils.ts`](../../apps/server/src/auth/utils.ts) trusts as a
+  local reverse proxy for forwarded headers. See [`PanelListener.ts`](../../apps/server/src/panel/PanelListener.ts).
 
 ### Desktop frontend selection
 

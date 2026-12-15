@@ -94,6 +94,25 @@ const lanFlag = Flag.Boolean("lan").pipe(
   ),
   Flag.optional,
 );
+const panelHostFlag = Flag.String("panel-host").pipe(
+  Flag.withDescription(
+    "Address the desk panel listener binds (equivalent to T3CODE_PANEL_HOST). Defaults to 127.0.0.1.",
+  ),
+  Flag.optional,
+);
+const panelPortFlag = Flag.Int("panel-port").pipe(
+  Flag.withSchema(PortSchema),
+  Flag.withDescription(
+    "Port for a separate listener that serves only the desk panel (equivalent to T3CODE_PANEL_PORT). Off when unset.",
+  ),
+  Flag.optional,
+);
+const panelFrameAncestorsFlag = Flag.String("panel-frame-ancestors").pipe(
+  Flag.withDescription(
+    "Comma-separated http or https origins allowed to frame the desk panel (equivalent to T3CODE_PANEL_FRAME_ANCESTORS).",
+  ),
+  Flag.optional,
+);
 
 export const traceFileConfig = Config.String("T3CODE_TRACE_FILE").pipe(
   Config.option,
@@ -175,6 +194,18 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  panelHost: Config.String("T3CODE_PANEL_HOST").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
+  panelPort: Config.Port("T3CODE_PANEL_PORT").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
+  panelFrameAncestors: Config.String("T3CODE_PANEL_FRAME_ANCESTORS").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
 });
 
 const DevAuthTokenConfig = Config.Redacted("T3CODE_DEV_AUTH_TOKEN").pipe(
@@ -211,6 +242,9 @@ export interface CliServerFlags {
   readonly tailscaleServeEnabled: Option.Option<boolean>;
   readonly tailscaleServePort: Option.Option<number>;
   readonly lan: Option.Option<boolean>;
+  readonly panelHost: Option.Option<string>;
+  readonly panelPort: Option.Option<number>;
+  readonly panelFrameAncestors: Option.Option<string>;
 }
 
 export interface CliAuthLocationFlags {
@@ -246,6 +280,9 @@ export const sharedServerCommandFlags = {
   tailscaleServeEnabled: tailscaleServeFlag,
   tailscaleServePort: tailscaleServePortFlag,
   lan: lanFlag,
+  panelHost: panelHostFlag,
+  panelPort: panelPortFlag,
+  panelFrameAncestors: panelFrameAncestorsFlag,
 } as const;
 
 const resolveOptionPrecedence = <Value>(
@@ -306,6 +343,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     tailscaleServeEnabled: flags.tailscaleServeEnabled ?? Option.none(),
     tailscaleServePort: flags.tailscaleServePort ?? Option.none(),
     lan: flags.lan ?? Option.none(),
+    panelHost: flags.panelHost ?? Option.none(),
+    panelPort: flags.panelPort ?? Option.none(),
+    panelFrameAncestors: flags.panelFrameAncestors ?? Option.none(),
   } satisfies CliServerFlags;
   const bootstrapFd = Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd;
   const bootstrapEnvelope =
@@ -476,6 +516,15 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       },
     },
   );
+  const panel = yield* resolvePanelListener({
+    host: resolveOptionPrecedence(normalizedFlags.panelHost, Option.fromUndefinedOr(env.panelHost)),
+    port: resolveOptionPrecedence(normalizedFlags.panelPort, Option.fromUndefinedOr(env.panelPort)),
+    frameAncestors: resolveOptionPrecedence(
+      normalizedFlags.panelFrameAncestors,
+      Option.fromUndefinedOr(env.panelFrameAncestors),
+    ),
+    mainPort: port,
+  });
   const logLevel = Option.getOrElse(cliLogLevel, () => env.logLevel);
 
   const otel = yield* OtelEnvironment.load;
@@ -561,9 +610,78 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
+    ...panel,
   };
 
   return config;
+});
+
+const refusePanelConfig = (message: string) =>
+  Effect.fail(new CliError.UserError({ cause: message, userMessage: message }));
+
+// CSP host-sources allow wildcards and paths; the panel takes only exact origins so framing stays opt-in per site.
+function panelFrameAncestorOrigin(entry: string): string | undefined {
+  if (/[*'"\s?#]/.test(entry) || !URL.canParse(entry)) return undefined;
+  const url = new URL(entry);
+  return (url.protocol === "http:" || url.protocol === "https:") &&
+    /^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])$/i.test(url.hostname) &&
+    url.username === "" &&
+    url.password === "" &&
+    url.pathname === "/"
+    ? url.origin
+    : undefined;
+}
+
+const resolvePanelListener = Effect.fnUntraced(function* (input: {
+  readonly host: Option.Option<string>;
+  readonly port: Option.Option<number>;
+  readonly frameAncestors: Option.Option<string>;
+  readonly mainPort: number;
+}) {
+  const host = Option.filter(input.host, (value) => value.trim().length > 0);
+  const entries = Option.match(input.frameAncestors, {
+    onNone: () => [],
+    onSome: (value) =>
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
+  });
+  if (Option.isNone(input.port)) {
+    // A half-configured listener is a mistake worth surfacing, not a silent no-op.
+    if (Option.isSome(host)) {
+      return yield* refusePanelConfig(
+        `The panel host is set to ${host.value}, but no panel port is. Set T3CODE_PANEL_PORT or --panel-port, or remove the panel host.`,
+      );
+    }
+    if (entries.length > 0) {
+      return yield* refusePanelConfig(
+        `Panel frame ancestors are set to ${entries.join(",")}, but no panel port is. Set T3CODE_PANEL_PORT or --panel-port, or remove the frame ancestors.`,
+      );
+    }
+    return {};
+  }
+  const port = input.port.value;
+  if (port === input.mainPort) {
+    return yield* refusePanelConfig(
+      `The panel port ${port} is the server's own port. Choose a different T3CODE_PANEL_PORT or --panel-port.`,
+    );
+  }
+  const frameAncestors: Array<string> = [];
+  for (const entry of entries) {
+    const origin = panelFrameAncestorOrigin(entry);
+    if (origin === undefined) {
+      return yield* refusePanelConfig(
+        `The panel frame ancestor ${entry} is not an http or https origin such as http://192.168.1.20:8123.`,
+      );
+    }
+    frameAncestors.push(origin);
+  }
+  return {
+    panelHost: Option.getOrElse(host, () => "127.0.0.1"),
+    panelPort: port,
+    ...(frameAncestors.length === 0 ? {} : { panelFrameAncestors: frameAncestors }),
+  };
 });
 
 export const resolveCliAuthConfig = (
@@ -586,6 +704,9 @@ export const resolveCliAuthConfig = (
       tailscaleServeEnabled: Option.none(),
       tailscaleServePort: Option.none(),
       lan: Option.none(),
+      panelHost: Option.none(),
+      panelPort: Option.none(),
+      panelFrameAncestors: Option.none(),
     },
     cliLogLevel,
     options,

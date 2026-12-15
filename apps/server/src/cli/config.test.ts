@@ -251,6 +251,9 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         tailscaleServeEnabled: Option.none<boolean>(),
         tailscaleServePort: Option.none<number>(),
         lan: Option.none<boolean>(),
+        panelHost: Option.none<string>(),
+        panelPort: Option.none<number>(),
+        panelFrameAncestors: Option.none<string>(),
       };
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromEnv({ env: { T3CODE_DEV_AUTH_TOKEN: secret } }),
@@ -311,6 +314,9 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           tailscaleServeEnabled: Option.none(),
           tailscaleServePort: Option.none(),
           lan: Option.none(),
+          panelHost: Option.none(),
+          panelPort: Option.none(),
+          panelFrameAncestors: Option.none(),
         },
         Option.some("Debug"),
       ).pipe(
@@ -376,6 +382,9 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           tailscaleServeEnabled: Option.none(),
           tailscaleServePort: Option.none(),
           lan: Option.none(),
+          panelHost: Option.none(),
+          panelPort: Option.none(),
+          panelFrameAncestors: Option.none(),
         },
         Option.none(),
         {
@@ -433,7 +442,245 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     tailscaleServeEnabled: Option.none<boolean>(),
     tailscaleServePort: Option.none<number>(),
     lan: Option.none<boolean>(),
+    panelHost: Option.none<string>(),
+    panelPort: Option.none<number>(),
+    panelFrameAncestors: Option.none<string>(),
   });
+
+  const resolvePanel = Effect.fnUntraced(function* (input: {
+    readonly env?: Record<string, string>;
+    readonly flags?: {
+      readonly port?: Option.Option<number>;
+      readonly panelHost?: Option.Option<string>;
+      readonly panelPort?: Option.Option<number>;
+      readonly panelFrameAncestors?: Option.Option<string>;
+    };
+  }) {
+    const baseDir = yield* FileSystem.FileSystem.pipe(
+      Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-panel-" })),
+    );
+    return yield* resolveServerConfig(
+      { ...minimalWebFlags(baseDir), ...input.flags },
+      Option.none(),
+    ).pipe(
+      Effect.map((config) => ({
+        host: config.host,
+        port: config.port,
+        panelHost: config.panelHost,
+        panelPort: config.panelPort,
+        panelFrameAncestors: config.panelFrameAncestors,
+        panelKeys: Object.keys(config).filter((key) => key.startsWith("panel")),
+      })),
+      Effect.provide(
+        Layer.merge(
+          NetService.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: input.env ?? {} })),
+        ),
+      ),
+      Effect.mapError((error) => ({
+        tag: error._tag,
+        message: error._tag === "UserError" ? error.userMessage : undefined,
+      })),
+      Effect.result,
+    );
+  });
+
+  const expectPanelRefusal = Effect.fnUntraced(function* (
+    input: Parameters<typeof resolvePanel>[0],
+    named: string,
+  ) {
+    const result = yield* resolvePanel(input);
+    assert(Result.isFailure(result), `expected a refusal naming ${named}`);
+    expect(result.failure.tag).toBe("UserError");
+    expect(result.failure.message).toContain(named);
+  });
+
+  it.effect("starts no panel listener and leaves the main listener alone by default", () =>
+    Effect.gen(function* () {
+      expect(yield* resolvePanel({})).toEqual(
+        Result.succeed({
+          host: undefined,
+          port: 3773,
+          panelHost: undefined,
+          panelPort: undefined,
+          panelFrameAncestors: undefined,
+          panelKeys: [],
+        }),
+      );
+    }),
+  );
+
+  it.effect("reads the panel listener from the environment beside an unchanged main server", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* resolvePanel({
+          env: {
+            T3CODE_PANEL_HOST: "192.168.8.10",
+            T3CODE_PANEL_PORT: "3780",
+            T3CODE_PANEL_FRAME_ANCESTORS: "http://192.168.8.8:8123",
+          },
+        }),
+      ).toEqual(
+        Result.succeed({
+          host: undefined,
+          port: 3773,
+          panelHost: "192.168.8.10",
+          panelPort: 3780,
+          panelFrameAncestors: ["http://192.168.8.8:8123"],
+          panelKeys: ["panelHost", "panelPort", "panelFrameAncestors"],
+        }),
+      );
+      expect(yield* resolvePanel({ env: { T3CODE_PANEL_PORT: "3774" } })).toEqual(
+        Result.succeed({
+          host: undefined,
+          port: 3773,
+          panelHost: "127.0.0.1",
+          panelPort: 3774,
+          panelFrameAncestors: undefined,
+          panelKeys: ["panelHost", "panelPort"],
+        }),
+      );
+    }),
+  );
+
+  it.effect("lets each panel flag win over its environment variable", () =>
+    Effect.gen(function* () {
+      const env = {
+        T3CODE_PANEL_HOST: "10.0.0.1",
+        T3CODE_PANEL_PORT: "3780",
+        T3CODE_PANEL_FRAME_ANCESTORS: "http://10.0.0.2:8123",
+      };
+      expect(
+        yield* resolvePanel({
+          env,
+          flags: {
+            panelHost: Option.some("192.168.8.10"),
+            panelPort: Option.some(3781),
+            panelFrameAncestors: Option.some("https://ha.example, http://192.168.8.8:8123"),
+          },
+        }),
+      ).toEqual(
+        Result.succeed(
+          expect.objectContaining({
+            panelHost: "192.168.8.10",
+            panelPort: 3781,
+            panelFrameAncestors: ["https://ha.example", "http://192.168.8.8:8123"],
+          }),
+        ),
+      );
+      expect(yield* resolvePanel({ env, flags: { panelPort: Option.some(3781) } })).toEqual(
+        Result.succeed(
+          expect.objectContaining({
+            panelHost: "10.0.0.1",
+            panelPort: 3781,
+            panelFrameAncestors: ["http://10.0.0.2:8123"],
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("trims panel frame ancestors and drops empty entries", () =>
+    Effect.gen(function* () {
+      const ancestors = (value: string) =>
+        resolvePanel({
+          env: { T3CODE_PANEL_PORT: "3780", T3CODE_PANEL_FRAME_ANCESTORS: value },
+        }).pipe(
+          Effect.map(Result.map((config) => config.panelFrameAncestors)),
+          Effect.map(Result.getOrThrow),
+        );
+      expect(
+        yield* ancestors(" http://192.168.8.8:8123 , ,https://ha.example:8443,http://[::1]:8123, "),
+      ).toEqual(["http://192.168.8.8:8123", "https://ha.example:8443", "http://[::1]:8123"]);
+      expect(yield* ancestors(" , ")).toBeUndefined();
+      expect(yield* ancestors("http://192.168.8.8:8123/")).toEqual(["http://192.168.8.8:8123"]);
+    }),
+  );
+
+  it.effect("refuses a panel frame ancestor that is not a bare http or https origin", () =>
+    Effect.gen(function* () {
+      for (const bad of [
+        "*",
+        "http://a/path",
+        "javascript:x",
+        "'self'",
+        "http://*.example",
+        "http://a?x=1",
+        "http://a#frame",
+        "ftp://a",
+        "http://user@a",
+        "a.example",
+        "http://a;sandbox",
+        "http://a%2cb",
+      ]) {
+        yield* expectPanelRefusal(
+          { env: { T3CODE_PANEL_PORT: "3780", T3CODE_PANEL_FRAME_ANCESTORS: bad } },
+          bad,
+        );
+      }
+      yield* expectPanelRefusal(
+        { env: { T3CODE_PANEL_PORT: "3780", T3CODE_PANEL_FRAME_ANCESTORS: "http://a,b" } },
+        "panel frame ancestor b is not an http or https origin",
+      );
+      yield* expectPanelRefusal(
+        {
+          flags: {
+            panelPort: Option.some(3780),
+            panelFrameAncestors: Option.some("http://a%3bb"),
+          },
+        },
+        "http://a%3bb",
+      );
+      yield* expectPanelRefusal(
+        {
+          flags: {
+            panelPort: Option.some(3780),
+            panelFrameAncestors: Option.some("http://192.168.8.8:8123,http://b/x"),
+          },
+        },
+        "http://b/x",
+      );
+    }),
+  );
+
+  it.effect("refuses a panel port equal to the main port", () =>
+    Effect.gen(function* () {
+      yield* expectPanelRefusal({ env: { T3CODE_PANEL_PORT: "3773" } }, "3773");
+      yield* expectPanelRefusal(
+        {
+          env: { T3CODE_PORT: "4100" },
+          flags: { port: Option.none(), panelPort: Option.some(4100) },
+        },
+        "4100",
+      );
+    }),
+  );
+
+  it.effect("refuses a panel host or frame ancestors set without a panel port", () =>
+    Effect.gen(function* () {
+      yield* expectPanelRefusal({ env: { T3CODE_PANEL_HOST: "192.168.8.10" } }, "192.168.8.10");
+      yield* expectPanelRefusal(
+        { flags: { panelHost: Option.some("192.168.8.11") } },
+        "192.168.8.11",
+      );
+      yield* expectPanelRefusal(
+        { env: { T3CODE_PANEL_FRAME_ANCESTORS: "http://192.168.8.8:8123" } },
+        "http://192.168.8.8:8123",
+      );
+      yield* expectPanelRefusal(
+        { flags: { panelFrameAncestors: Option.some("https://ha.example") } },
+        "https://ha.example",
+      );
+    }),
+  );
+
+  it.effect("refuses a panel port outside 1 to 65535", () =>
+    Effect.gen(function* () {
+      for (const bad of ["0", "65536", "panel"]) {
+        assert(Result.isFailure(yield* resolvePanel({ env: { T3CODE_PANEL_PORT: bad } })));
+      }
+    }),
+  );
 
   it.effect("binds, selects a port for and announces 127.0.0.1 when the host is localhost", () =>
     Effect.gen(function* () {

@@ -112,6 +112,12 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    /** Where the desk panel listener binds; set whenever `panelPort` is. */
+    readonly panelHost?: string | undefined;
+    /** The desk panel listener's port. Unset means no panel listener. */
+    readonly panelPort?: number | undefined;
+    /** Origins allowed to frame `/panel` on the panel listener. */
+    readonly panelFrameAncestors?: ReadonlyArray<string> | undefined;
   }
 >()("t3/config/ServerConfig") {
   static readonly layerTest = (

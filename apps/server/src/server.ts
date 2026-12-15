@@ -165,6 +165,9 @@ import * as Keybindings from "./keybindings.ts";
 import * as ActivationGuard from "./launchFence/ActivationGuard.ts";
 import * as LaunchFence from "./launchFence/LaunchFence.ts";
 import * as LaunchFenceStatusHttp from "./launchFence/LaunchFenceStatusHttp.ts";
+import * as PendingRequestInbox from "./pendingRequests/PendingRequestInbox.ts";
+import * as PendingRequestsHttp from "./pendingRequests/http.ts";
+import * as PanelListener from "./panel/PanelListener.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
@@ -300,11 +303,6 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
-
-// Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
-const HTTP_ROUTER_CONFIG = {
-  maxParamLength: 512,
-} as const;
 
 // Skip Effect's default 20 s grace; WebSocket scope finalizers already close connections gracefully.
 const HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS = 0;
@@ -1056,6 +1054,10 @@ const layerCommandReadiness = HttpRouter.middleware(
   { global: true },
 );
 
+const layerPendingRequestInbox = PendingRequestInbox.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
@@ -1065,6 +1067,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(CloudHttp.layer),
       Layer.provide(LaunchFenceStatusHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(PendingRequestsHttp.layer.pipe(Layer.provide(layerPendingRequestInbox))),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
@@ -1495,7 +1498,7 @@ const layerMakeServer = Layer.unwrap(
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,
-      routerConfig: HTTP_ROUTER_CONFIG,
+      routerConfig: ServerHttp.HTTP_ROUTER_CONFIG,
     }).pipe(
       withUntracedRequests,
       withRootRequestSpans,
@@ -1509,6 +1512,7 @@ const layerMakeServer = Layer.unwrap(
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+      PanelListener.layer.pipe(Layer.provide(layerPendingRequestInbox)),
     );
 
     return layerServerApplication.pipe(

@@ -18,7 +18,11 @@ import {
   pendingRouteOrder,
   signsInThroughConnect,
 } from "@t3tools/client-runtime/connection";
-import { type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
+import {
+  AuthRequestsAnswerScope,
+  type EnvironmentId,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -195,13 +199,17 @@ export function EnvironmentRoutesSection({
                   and have not been checked.
                 </T>
               </Text>
-              {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => (
-                <Text key={scope} className="text-sm text-foreground">
-                  {sessionGrantsScope(session, scope)
-                    ? gt`${{ scope: messages(title) }}: Allowed`
-                    : gt`${{ scope: messages(title) }}: Not granted`}
-                </Text>
-              ))}
+              {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => {
+                const granted = sessionGrantsScope(session, scope);
+                if (scope === AuthRequestsAnswerScope && !granted) return null;
+                return (
+                  <Text key={scope} className="text-sm text-foreground">
+                    {granted
+                      ? gt`${{ scope: messages(title) }}: Allowed`
+                      : gt`${{ scope: messages(title) }}: Not granted`}
+                  </Text>
+                );
+              })}
             </>
           ) : (
             <Text className="text-sm text-foreground-muted">

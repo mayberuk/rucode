@@ -116,6 +116,18 @@ describe("main app return location", () => {
     },
   );
 
+  it.each(["/guest", "/panel"] as const)(
+    "never makes the shell-less %s page the one the app returns to",
+    async (path) => {
+      await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+      const router = screen.router!;
+      using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+      await settled(router, router.navigate({ href: path }));
+      await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
+      await vi.waitFor(() => expect(router.state.location.href).toBe(THREAD_PATH));
+    },
+  );
+
   it("leaves no stop on Settings for history back after it closes", async () => {
     const otherThreadPath = "/environment-one/thread-two";
     await using screen = await render(<ReturnControls />, { router: THREAD_PATH });

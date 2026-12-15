@@ -449,8 +449,11 @@ const layerFileResponse = Layer.mergeAll(
   NodeCrypto.layerDigest,
 );
 
-const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (staticDir: string) {
-  const config = yield* ServerConfig.ServerConfig;
+const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (
+  staticDir: string,
+  overrides: Partial<ServerConfig.ServerConfig["Service"]> = {},
+) {
+  const config = { ...(yield* ServerConfig.ServerConfig), ...overrides };
   const fileSystem = yield* FileSystem.FileSystem;
   const layerApp = Layer.merge(
     ServerHttp.layerStaticAndDevRoute,
@@ -606,6 +609,28 @@ it.layer(
       expect(head.status).toBe(200);
       expect(head.headers["content-length"]).toBe(String(Buffer.byteLength(nextHtml)));
       expect(yield* head.text).toBe("");
+    }),
+  );
+
+  it.effect("keeps the main server's /panel unframeable when panel frame ancestors are set", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-panel-" });
+      yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>app</html>");
+      const request = yield* makeStaticRequest(staticDir, {
+        panelHost: "192.168.8.10",
+        panelPort: 3780,
+        panelFrameAncestors: ["http://192.168.8.8:8123"],
+      });
+
+      for (const resource of ["/panel", "/panel?look=dusk&scale=1.5", "/"]) {
+        const response = yield* request(resource);
+        expect(response.status).toBe(200);
+        expect(yield* response.text).toBe("<html>app</html>");
+        expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+        expect(response.headers["x-frame-options"]).toBe("DENY");
+      }
     }),
   );
 

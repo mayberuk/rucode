@@ -95,6 +95,7 @@ import {
   NodeId,
   ProjectId,
   ProviderInstanceId,
+  ProviderRequestKind,
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import {
@@ -12322,3 +12323,88 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     } satisfies ProjectionStoreV2Shape;
   }),
 );
+
+export interface PendingRuntimeRequestCard {
+  readonly request: OrchestrationV2RuntimeRequest;
+  readonly item: Extract<
+    OrchestrationV2TurnItem,
+    { readonly type: "user_input_request" | "approval_request" }
+  >;
+  readonly threadTitle: string;
+  readonly projectName: string;
+}
+
+/**
+ * Every pending question or approval on a live thread with its prompt card, oldest first, and the
+ * pending requests left out because their request or card could not be read. Kept outside the store
+ * interface so its test doubles need no extra method.
+ */
+export const listPendingRuntimeRequestCards = Effect.fn(
+  "ProjectionStore.listPendingRuntimeRequestCards",
+)(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    readonly thread_id: string;
+    readonly runtime_request_id: string;
+    readonly request_json: string;
+    readonly item_json: string | null;
+    readonly thread_title: string;
+    readonly project_name: string | null;
+  }>`
+      SELECT
+        request.thread_id,
+        request.runtime_request_id,
+        request.payload_json AS request_json,
+        item.payload_json AS item_json,
+        thread.title AS thread_title,
+        project.title AS project_name
+      FROM orchestration_v2_projection_runtime_requests AS request
+      JOIN orchestration_v2_projection_threads AS thread
+        ON thread.thread_id = request.thread_id AND thread.deleted_at IS NULL
+      LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id
+      LEFT JOIN orchestration_v2_projection_turn_items AS item
+        ON item.node_id = request.node_id
+        AND item.type IN ('approval_request', 'user_input_request')
+        AND CASE WHEN json_valid(item.payload_json)
+          THEN json_extract(item.payload_json, '$.requestId')
+        END = request.runtime_request_id
+        AND item.thread_id = request.thread_id
+      WHERE request.status = 'pending'
+        AND ${sql.in("request.kind", ["user_input", ...ProviderRequestKind.literals])}
+      ORDER BY request.created_at ASC, request.runtime_request_id ASC
+    `.pipe(
+    Effect.mapError(
+      (cause) =>
+        new ProjectionStoreReadError({ threadId: ThreadId.make("thread:pending-requests"), cause }),
+    ),
+  );
+  const cards: Array<PendingRuntimeRequestCard> = [];
+  const withoutCard: Array<{ readonly threadId: ThreadId; readonly requestId: RuntimeRequestId }> =
+    [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.runtime_request_id)) continue;
+    seen.add(row.runtime_request_id);
+    const decoded =
+      row.item_json === null
+        ? undefined
+        : yield* Effect.all({
+            item: decodeTurnItemPayload(row.item_json),
+            request: decodeRuntimeRequestPayload(row.request_json),
+          }).pipe(Effect.orElseSucceed(() => undefined));
+    if (decoded?.item.type !== "user_input_request" && decoded?.item.type !== "approval_request") {
+      withoutCard.push({
+        threadId: ThreadId.make(row.thread_id),
+        requestId: RuntimeRequestId.make(row.runtime_request_id),
+      });
+      continue;
+    }
+    cards.push({
+      request: decoded.request,
+      item: decoded.item,
+      threadTitle: row.thread_title,
+      projectName: row.project_name ?? "",
+    });
+  }
+  return { cards, withoutCard };
+}, NodeSqliteClient.readOnly);

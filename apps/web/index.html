@@ -218,6 +218,30 @@
           );
         };
 
+        // The desk panel paints the look its URL names and never reads the saved theme.
+        // Mirrors usePanelLook in components/panel/PendingPanelPage.tsx.
+        if (window.location.pathname === "/panel") {
+          const look = new URLSearchParams(window.location.search).get("look");
+          let panelMode = look === "dusk" ? "dark" : "light";
+          if (look === null) {
+            try {
+              panelMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+            } catch {}
+          }
+          const panelPalette = BUILT_IN_THEME_PALETTES.ember[panelMode];
+          document.documentElement.dataset.themeId = "ember";
+          document.documentElement.dataset.themeSelected = "true";
+          document.documentElement.classList.toggle("dark", panelMode === "dark");
+          document.documentElement.style.backgroundColor = panelPalette.chrome;
+          for (const [name, value] of Object.entries(panelPalette)) {
+            document.documentElement.style.setProperty(`--boot-${name}`, value);
+          }
+          setThemeColor(panelPalette.chrome);
+          return;
+        }
+
         try {
           const storedTheme = window.localStorage.getItem("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
