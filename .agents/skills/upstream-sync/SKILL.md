@@ -90,6 +90,16 @@ decision, how many fork-changed paths it covers, how many upstream commits touch
 of its paths conflict. Then it lists the rename-only conflicts and any conflicts in no row. A path
 that several rows match is printed once, under its `keep ours` row, which wins over the adopt rows.
 
+Before the merge, check the registered guards against the pin.
+
+```sh
+node .agents/skills/upstream-sync/scripts/guards.ts check --upstream <pin>
+```
+
+Exit 3 lists guards the merge would remove, trim or skip. Record each one for restoring in step 4
+and in the report. Do not skip the upstream PR for a flagged guard. If it exits 1 or 2, fix the
+reported error and rerun the check before merging.
+
 Walk the rows with the person. For each row, confirm its decision or change it to another of the
 three the register defines, then set the row's Date to today and its Upstream commit to the pin.
 Commit the register change. A conflict in no row stops the sync: add the row first, then triage
@@ -122,6 +132,16 @@ Resolve conflicts with the [conflict policy](#conflict-policy), then commit:
 git commit -m "merge: upstream pingdotgg/t3code <short pin> (sync <YYYY-MM-DD>)"
 ```
 
+After the merge, restore each flagged guard on the sync branch in its own commit. Re-add a missing
+case or table row from `<base>`, or undo the skip change that triggered the flag. Adapt the case to
+upstream's code and run `vp test run <file>`. If the merge already kept a flagged guard, record that
+in the report.
+
+If upstream renamed the test or the fork behaviour is gone, change its register row only with the
+person's agreement and name it in the report. If a replacement title is absent from `<base>`,
+restore the case under its registered title for this sync and report the deferred rename. When no
+person is reachable, restore every flagged guard.
+
 ## 5. Revert the skips
 
 ```sh
@@ -151,6 +171,7 @@ node scripts/rucode-rebrand.ts --check                                # must exi
 ```sh
 vp i
 node .agents/skills/upstream-sync/scripts/register.ts check --upstream <pin>   # must exit 0
+node .agents/skills/upstream-sync/scripts/guards.ts check --base <base>   # must exit 0
 node .agents/skills/upstream-sync/scripts/adoptionGate.ts --upstream <pin> --base <base> --json   # must exit 0
 vp run check:changed <base>
 ```
@@ -204,6 +225,7 @@ Report:
 - per register row: its decision, whether it was changed, and how its conflicts were resolved,
   naming the rebuild work that each `adopt theirs, rebuild ours` row leaves behind;
 - every skipped PR with its reason;
+- every flagged guard and how it was resolved;
 - the check results;
 - the rehearsal: the backup path, the migration ids applied and whether the server started and a
   migrated thread opened.
@@ -230,6 +252,8 @@ upstream's side of a file.
   re-applies the rename.
 - `pnpm-lock.yaml`: take upstream's side. `vp i` in step 7 regenerates it.
 - Locale catalogs (the Translations row): keep both sides' keys, then `vp run i18n:generate` regenerates `en.json`.
+- Restore each flagged guard after the merge as described in [step 4](#4-merge), even when its
+  file's row adopts upstream's side.
 - Behaviour no row decides: stop and ask. Never drop either side silently.
 
 ## Never
@@ -239,5 +263,6 @@ upstream's side of a file.
 - Cherry-pick upstream PRs one by one.
 - Merge a moving ref such as `upstream/main` instead of the pinned sha.
 - Edit a ledger row's sha.
+- Adopt an upstream deletion or skip of a registered guard test without the person's agreement.
 - Start the merged server against `~/.t3/userdata`.
 - Add a database migration to the fork.

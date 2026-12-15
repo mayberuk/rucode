@@ -45,7 +45,12 @@ function exceptionRow(overrides: { row?: string; paths?: string; checks?: string
 }
 
 function registerText(
-  options: { adoption?: readonly string[]; extra?: string; exceptions?: string[] } = {},
+  options: {
+    adoption?: readonly string[];
+    extra?: string;
+    exceptions?: string[];
+    guards?: readonly string[];
+  } = {},
 ) {
   return [
     "# Features",
@@ -56,6 +61,17 @@ function registerText(
     KEEP,
     options.extra ?? "",
     "",
+    ...(options.guards
+      ? [
+          "## Required behaviours",
+          "",
+          "<!-- prettier-ignore -->",
+          "| Behaviour | Register row | Test file | Test title | Table rows |",
+          "| --- | --- | --- | --- | --- |",
+          ...options.guards,
+          "",
+        ]
+      : []),
     "## Adoption exceptions",
     "",
     "<!-- prettier-ignore -->",
@@ -104,7 +120,7 @@ function createRepo() {
   return { dir, git, write, commit, [Symbol.dispose]: remove };
 }
 
-function createFixture(baseRegister = registerText()) {
+function createFixture(baseRegister = registerText(), baseFiles: Record<string, string> = {}) {
   const repo = createRepo();
   try {
     const upstreamPin = repo.commit({
@@ -115,7 +131,11 @@ function createFixture(baseRegister = registerText()) {
     repo.git("branch", "fork");
     repo.commit({ "upstream-only.txt": "Upstream tip\n" });
     repo.git("switch", "fork");
-    const base = repo.commit({ [REGISTER]: baseRegister, [CHECK]: "export {};\n" });
+    const base = repo.commit({
+      [REGISTER]: baseRegister,
+      [CHECK]: "export {};\n",
+      ...baseFiles,
+    });
     return { ...repo, upstreamPin, base };
   } catch (error) {
     repo[Symbol.dispose]();
@@ -607,6 +627,252 @@ describe("adoptionGate checklist and CLI", () => {
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("--upstream <ref> --base <ref> [--register <path>] [--json]");
+  });
+});
+
+const GUARD_FILE = "checks/guarded.test.ts";
+const HOME = 'it("keeps home", () => {});';
+const BOOT = 'it("keeps boot", () => {});';
+const ROWS = 'it.each([["alpha"], ["beta"]])("rows %s", () => {});';
+
+function guardRow(title: string, markers = "-", file = GUARD_FILE): string {
+  return tableRow(["Home ownership", "Ours", `\`${file}\``, `\`${title}\``, markers]);
+}
+
+function guardSource(...cases: string[]): string {
+  return ['import { it } from "vite-plus/test";', ...cases, ""].join("\n");
+}
+
+const GUARD_ROWS = [
+  guardRow("keeps home"),
+  guardRow("keeps boot"),
+  guardRow("rows %s", '`"alpha"`<br>`"beta"`'),
+];
+const GUARD_REGISTER = registerText({ guards: GUARD_ROWS });
+
+function createGuardedFixture(source = guardSource(HOME, BOOT, ROWS)) {
+  return createFixture(GUARD_REGISTER, { [GUARD_FILE]: source });
+}
+
+function label(title: string): string {
+  return `${GUARD_FILE} › ${title}`;
+}
+
+function guardsOnly(fixture: Fixture, exit: 0 | 3) {
+  return report(fixture, exit).items.slice(2);
+}
+
+describe("adoptionGate guard items", () => {
+  it("reports a passing guards item counting every marker when each guarded case holds", () => {
+    using fixture = createGuardedFixture();
+    fixture.commit({ "ours/b.txt": "Changed\n" });
+    expect(guardsOnly(fixture, 0)).toEqual([
+      { id: "guards", status: "pass", detail: "4 guarded case(s) hold" },
+    ]);
+  });
+
+  it.each([
+    ["deleted", guardSource(BOOT, ROWS), "keeps home", "title-missing"],
+    [
+      "stripped of a table row",
+      guardSource(HOME, BOOT, 'it.each([["alpha"]])("rows %s", () => {});'),
+      "rows %s",
+      "row-missing",
+    ],
+  ] as const)("fails a guarded case that is %s", (_change, source, title, problem) => {
+    using fixture = createGuardedFixture();
+    fixture.commit({ [GUARD_FILE]: source });
+    expect(guardsOnly(fixture, 3)).toEqual([
+      {
+        id: "guards",
+        status: "fail",
+        detail: `1 guarded case(s) need attention: ${label(title)}: ${problem}`,
+      },
+    ]);
+  });
+
+  it("fails the gate and lists every deleted case in register order", () => {
+    using fixture = createGuardedFixture();
+    fixture.commit({ [GUARD_FILE]: guardSource(ROWS) });
+    expect(report(fixture, 3)).toMatchObject({
+      status: "fail",
+      items: [
+        { id: "coverage", status: "pass" },
+        { id: "row-agreement", status: "pass" },
+        {
+          id: "guards",
+          status: "fail",
+          detail: `2 guarded case(s) need attention: ${label("keeps home")}: title-missing, ${label("keeps boot")}: title-missing`,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ["it.skip", guardSource(HOME, BOOT, ROWS, 'it.skip("unguarded", () => {});')],
+    ["it.only", guardSource(HOME, BOOT, ROWS, 'it.only("unguarded", () => {});')],
+    ["a skipped guarded case", guardSource('it.skip("keeps home", () => {});', BOOT, ROWS)],
+    [
+      "a conditionally skipped guarded case",
+      guardSource('it.skipIf(true)("keeps home", () => {});', BOOT, ROWS),
+    ],
+  ])("fails every guard in a file that gains %s", (_change, source) => {
+    using fixture = createGuardedFixture();
+    fixture.commit({ [GUARD_FILE]: source });
+    expect(guardsOnly(fixture, 3)).toEqual([
+      {
+        id: "guards",
+        status: "fail",
+        detail: `3 guarded case(s) need attention: ${["keeps home", "keeps boot", "rows %s"]
+          .map((title) => `${label(title)}: newly-skipped`)
+          .join(", ")}`,
+      },
+    ]);
+  });
+
+  it("fails with file-missing when the test file is deleted", () => {
+    using fixture = createGuardedFixture();
+    fixture.git("rm", GUARD_FILE);
+    fixture.commit({});
+    expect(guardsOnly(fixture, 3)).toEqual([
+      {
+        id: "guards",
+        status: "fail",
+        detail: `3 guarded case(s) need attention: ${["keeps home", "keeps boot", "rows %s"]
+          .map((title) => `${label(title)}: file-missing`)
+          .join(", ")}`,
+      },
+    ]);
+  });
+
+  it("names at most 20 findings but counts them all", () => {
+    const titles = Array.from(
+      { length: 21 },
+      (_, index) => `case-${String(index).padStart(2, "0")}`,
+    );
+    using fixture = createFixture(
+      registerText({ guards: titles.map((title) => guardRow(title)) }),
+      {
+        [GUARD_FILE]: guardSource(...titles.map((title) => `it("${title}", () => {});`)),
+      },
+    );
+    fixture.git("rm", GUARD_FILE);
+    fixture.commit({});
+    expect(guardsOnly(fixture, 3)).toEqual([
+      {
+        id: "guards",
+        status: "fail",
+        detail: `21 guarded case(s) need attention: ${titles
+          .slice(0, 20)
+          .map((title) => `${label(title)}: file-missing`)
+          .join(", ")}`,
+      },
+    ]);
+  });
+
+  it("judges skips against the base: an unchanged platform skip passes, a changed condition fails", () => {
+    const platformSkip = (condition: string) =>
+      guardSource(`it.skipIf(${condition})("keeps home", () => {});`, BOOT, ROWS);
+    using fixture = createGuardedFixture(platformSkip("!posix"));
+    fixture.commit({ "ours/b.txt": "Changed\n" });
+    expect(guardsOnly(fixture, 0)).toEqual([
+      { id: "guards", status: "pass", detail: "4 guarded case(s) hold" },
+    ]);
+    fixture.commit({ [GUARD_FILE]: platformSkip("!windows") });
+    expect(guardsOnly(fixture, 3)).toEqual([
+      {
+        id: "guards",
+        status: "fail",
+        detail: `1 guarded case(s) need attention: ${label("keeps home")}: newly-skipped`,
+      },
+    ]);
+  });
+
+  it("reports guards-dropped as an exception when a guard leaves the register with its test", () => {
+    using fixture = createGuardedFixture();
+    fixture.commit({
+      [REGISTER]: registerText({ guards: [GUARD_ROWS[0]!, GUARD_ROWS[2]!] }),
+      [GUARD_FILE]: guardSource(HOME, ROWS),
+    });
+    expect(report(fixture, 0)).toMatchObject({
+      status: "pass",
+      items: [
+        { id: "coverage", status: "pass" },
+        { id: "row-agreement", status: "pass" },
+        { id: "guards", status: "pass", detail: "3 guarded case(s) hold" },
+        {
+          id: "guards-dropped",
+          status: "exception",
+          detail: `1 guarded case(s) no longer in the register: ${label("keeps boot")}`,
+        },
+      ],
+    });
+  });
+
+  it("reports every dropped guard when the whole section is removed", () => {
+    using fixture = createGuardedFixture();
+    fixture.commit({ [REGISTER]: registerText() });
+    expect(guardsOnly(fixture, 0)).toEqual([
+      { id: "guards", status: "pass", detail: "0 guarded case(s) hold" },
+      {
+        id: "guards-dropped",
+        status: "exception",
+        detail: `3 guarded case(s) no longer in the register: ${[
+          "keeps home",
+          "keeps boot",
+          "rows %s",
+        ]
+          .map(label)
+          .join(", ")}`,
+      },
+    ]);
+  });
+
+  it("does not judge a new guard against a base that lacks its case", () => {
+    using fixture = createFixture();
+    fixture.commit({
+      [REGISTER]: registerText({ guards: [guardRow("keeps home")] }),
+      [GUARD_FILE]: guardSource('it.skipIf(!posix)("keeps home", () => {});', BOOT),
+    });
+    expect(guardsOnly(fixture, 0)).toEqual([
+      { id: "guards", status: "pass", detail: "1 guarded case(s) hold" },
+    ]);
+  });
+
+  it("still fails a new guard whose case is missing at HEAD", () => {
+    using fixture = createFixture();
+    fixture.commit({ [REGISTER]: registerText({ guards: [guardRow("keeps home")] }) });
+    expect(guardsOnly(fixture, 3)).toEqual([
+      {
+        id: "guards",
+        status: "fail",
+        detail: `1 guarded case(s) need attention: ${label("keeps home")}: file-missing`,
+      },
+    ]);
+  });
+
+  it("emits no guard items when neither register has a Required behaviours section", () => {
+    using fixture = createFixture();
+    fixture.commit({ "ours/b.txt": "Changed\n" });
+    expect(report(fixture, 0).items.map((item) => item.id)).toEqual(["coverage", "row-agreement"]);
+  });
+
+  it.each([
+    ["HEAD", true],
+    ["base", false],
+  ])("exits 2 naming the line of a malformed guard row in the %s register", (side, atHead) => {
+    const bad = "| Home ownership | Ours | `checks/guarded.test.ts` | `keeps home` |";
+    const text = registerText({ guards: [bad] });
+    using fixture = atHead ? createFixture() : createFixture(text);
+    fixture.write(REGISTER, atHead ? text : registerText());
+    const result = cli(fixture, ["--upstream", "upstream", "--base", fixture.base, "--json"]);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(
+      `register line ${text.split("\n").indexOf(bad) + 1}: expected 5 cells, found 4`,
+    );
+    expect(result.stderr).toContain("Usage:");
+    expect(side).toBeTruthy();
   });
 });
 

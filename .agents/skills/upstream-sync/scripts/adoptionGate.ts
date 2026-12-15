@@ -4,6 +4,13 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import {
+  evaluateGuards,
+  guardCaseCount,
+  hasGuardsSection,
+  parseGuards,
+  type GuardEntry,
+} from "./guards.ts";
+import {
   DEFAULT_REGISTER,
   diffPaths,
   forkChangedPaths,
@@ -96,26 +103,22 @@ export function parseExceptions(text: string): readonly ExceptionRow[] {
   return exceptions;
 }
 
-function readExceptions(register: string): readonly ExceptionRow[] {
-  let text: string;
+function readRegisterText(register: string): string {
   try {
-    text = NodeFS.readFileSync(register, "utf8");
+    return NodeFS.readFileSync(register, "utf8");
   } catch (error) {
     throw new RegisterInputError(`cannot read register ${register}: ${(error as Error).message}`);
   }
-  return parseExceptions(text);
 }
 
-function readBaseRegister(top: string, base: string, register: string) {
+function readBaseRegisterText(top: string, base: string, register: string): string {
   const relative = NodePath.relative(top, register).split(NodePath.sep).join("/");
-  let text: string;
   try {
-    text = git(top, ["show", `${base}:${relative}`]).stdout;
+    return git(top, ["show", `${base}:${relative}`]).stdout;
   } catch (error) {
     if (!(error instanceof GitCommandError)) throw error;
     throw new RegisterInputError("register is missing at base");
   }
-  return parseRegister(text);
 }
 
 function singleLine(text: string): string {
@@ -162,6 +165,86 @@ function exceptionResult(
   return { status: "fail", via: "none", detail: singleLine(detail) };
 }
 
+function guardLabel({ file, title }: GuardEntry): string {
+  return `${file} › ${title}`;
+}
+
+function guardKey({ file, title }: GuardEntry): string {
+  return JSON.stringify([NodePath.posix.normalize(file), title]);
+}
+
+function treeReader(top: string, ref: string) {
+  const cache = new Map<string, string | undefined>();
+  return (file: string) => {
+    const path = NodePath.posix.normalize(file);
+    if (!cache.has(path)) {
+      const shown = git(top, ["show", `${ref}:${path}`], [0, 128]);
+      cache.set(path, shown.status === 0 ? shown.stdout : undefined);
+    }
+    return cache.get(path);
+  };
+}
+
+function guardItems(input: {
+  top: string;
+  base: string;
+  headText: string;
+  baseText: string;
+}): GateItem[] {
+  const { top, base } = input;
+  const headHas = hasGuardsSection(input.headText);
+  const baseHas = hasGuardsSection(input.baseText);
+  if (!headHas && !baseHas) return [];
+  const headGuards = headHas ? parseGuards(input.headText) : [];
+  const baseGuards = baseHas ? parseGuards(input.baseText) : [];
+
+  const readBase = treeReader(top, base);
+  const readTarget = treeReader(top, "HEAD");
+  // A guard whose case the base lacks is new: judging its skips against an empty base would flag every existing skip in its file.
+  const heldAtBase = (guard: GuardEntry) =>
+    evaluateGuards({ guards: [guard], readBase, readTarget: readBase }).length === 0;
+  const established = headGuards.filter(heldAtBase);
+  const added = headGuards.filter((guard) => !established.includes(guard));
+  const findings = [
+    ...evaluateGuards({ guards: established, readBase, readTarget }),
+    ...evaluateGuards({ guards: added, readBase: readTarget, readTarget }),
+  ].toSorted((left, right) => left.guard.line - right.guard.line);
+
+  const items: GateItem[] =
+    findings.length === 0
+      ? [
+          {
+            id: "guards",
+            status: "pass",
+            detail: `${guardCaseCount(headGuards)} guarded case(s) hold`,
+          },
+        ]
+      : [
+          {
+            id: "guards",
+            status: "fail",
+            detail: `${findings.length} guarded case(s) need attention: ${findings
+              .slice(0, 20)
+              .map(({ guard, problem }) => singleLine(`${guardLabel(guard)}: ${problem}`))
+              .join(", ")}`,
+          },
+        ];
+
+  const kept = new Set(headGuards.map(guardKey));
+  const dropped = baseGuards.filter((guard) => !kept.has(guardKey(guard)));
+  if (dropped.length > 0) {
+    items.push({
+      id: "guards-dropped",
+      status: "exception",
+      detail: `${dropped.length} guarded case(s) no longer in the register: ${dropped
+        .slice(0, 20)
+        .map((guard) => singleLine(guardLabel(guard)))
+        .join(", ")}`,
+    });
+  }
+  return items;
+}
+
 export function evaluateGate(input: {
   cwd: string;
   upstream: string;
@@ -171,7 +254,8 @@ export function evaluateGate(input: {
   const { cwd } = input;
   const register = NodePath.resolve(cwd, input.register);
   const rows = readRegister(register);
-  const exceptions = readExceptions(register);
+  const headText = readRegisterText(register);
+  const exceptions = parseExceptions(headText);
   const head = resolveCommit(cwd, "HEAD");
   const base = resolveCommit(cwd, input.base);
   const upstream = resolveCommit(cwd, input.upstream);
@@ -193,7 +277,8 @@ export function evaluateGate(input: {
   ];
 
   const top = git(cwd, ["rev-parse", "--show-toplevel"]).stdout.trim();
-  const baseRows = readBaseRegister(top, base, register);
+  const baseText = readBaseRegisterText(top, base, register);
+  const baseRows = parseRegister(baseText);
   const { changed, renameOnly } = diffPaths({ cwd, from: base, to: "HEAD" });
   for (const path of [...changed, ...renameOnly].sort()) {
     const owner = owningRow(rows, path);
@@ -221,6 +306,7 @@ export function evaluateGate(input: {
       items.push({ ...item, ...exceptionResult(top, owner.feature, path, exceptions) });
     }
   }
+  items.push(...guardItems({ top, base, headText, baseText }));
   return {
     head,
     base,
@@ -235,6 +321,7 @@ const USAGE = `Usage:
   node .agents/skills/upstream-sync/scripts/adoptionGate.ts --help
 
 --register defaults to ${DEFAULT_REGISTER} under the repository top.
+A register with a Required behaviours section also gets a guards item (and guards-dropped for retired rows).
 Exit codes: 0 passed, 1 git failed, 2 invalid input, 3 checklist failed.`;
 
 function main(args: readonly string[]): number {
