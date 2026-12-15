@@ -1,6 +1,12 @@
-import { ThreadId, type HostView, type ServerProvider } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ThreadId,
+  type HostView,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -11,15 +17,13 @@ import type { Measured } from "./MachineView.ts";
 
 const CPU_SAMPLE_GAP = "1 second";
 const CGROUP_ROOT = "/sys/fs/cgroup";
+const ACCOUNT_SAMPLE_TIMEOUT = "5 seconds";
+// Other drivers share one process across threads, so no scope names their thread and zeros would read as idle.
+const PER_THREAD_SCOPE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
 /** Names the account a provider is signed in to; the organisation wins because it is shared by its members. */
 export function accountLabel(provider: ServerProvider): string {
-  const candidates = [
-    provider.auth.organizationName,
-    provider.auth.email,
-    provider.displayName,
-    String(provider.instanceId),
-  ];
+  const candidates = [provider.auth.organizationName, provider.auth.email, provider.displayName];
   for (const candidate of candidates) {
     const trimmed = candidate?.trim();
     if (trimmed) return trimmed;
@@ -97,6 +101,14 @@ export const sampleAccountUsage = Effect.gen(function* () {
   const projections = yield* ProjectionStoreV2;
   const fs = yield* FileSystem.FileSystem;
 
+  let swallowedReads = 0;
+  const swallowed =
+    <A>(fallback: A) =>
+    () => {
+      swallowedReads += 1;
+      return fallback;
+    };
+
   const labelByInstance = new Map(
     providers.map((provider) => [provider.instanceId, accountLabel(provider)] as const),
   );
@@ -105,7 +117,7 @@ export const sampleAccountUsage = Effect.gen(function* () {
     if (scope.threadId === undefined) continue;
     const thread = yield* projections
       .findThread(ThreadId.make(scope.threadId))
-      .pipe(Effect.orElseSucceed(() => null));
+      .pipe(Effect.orElseSucceed(swallowed(null)));
     const label = thread === null ? undefined : labelByInstance.get(thread.providerInstanceId);
     if (label !== undefined) kept.push({ path: `${CGROUP_ROOT}${scope.path}`, label });
   }
@@ -113,7 +125,7 @@ export const sampleAccountUsage = Effect.gen(function* () {
   const readUsage = Effect.forEach(kept, ({ path }) =>
     fs.readFileString(`${path}/cpu.stat`).pipe(
       Effect.map((stat) => readCounter(stat, /^usage_usec (\d+)$/m)),
-      Effect.orElseSucceed(() => null),
+      Effect.orElseSucceed(swallowed(null)),
     ),
   );
   const startedAt = yield* Clock.currentTimeMillis;
@@ -124,7 +136,7 @@ export const sampleAccountUsage = Effect.gen(function* () {
   const memory = yield* Effect.forEach(kept, ({ path }) =>
     fs.readFileString(`${path}/memory.current`).pipe(
       Effect.map((text) => readCounter(text.trim(), /^(\d+)$/) ?? 0),
-      Effect.orElseSucceed(() => 0),
+      Effect.orElseSucceed(swallowed(0)),
     ),
   );
 
@@ -143,8 +155,39 @@ export const sampleAccountUsage = Effect.gen(function* () {
   const idle = providers
     .filter(
       (provider) =>
-        provider.enabled && provider.installed && provider.auth.status === "authenticated",
+        provider.driver === PER_THREAD_SCOPE_DRIVER &&
+        provider.enabled &&
+        provider.installed &&
+        provider.auth.status === "authenticated",
     )
     .map(accountLabel);
+  if (swallowedReads > 0) {
+    yield* Effect.logWarning("account sample: some reads failed", { failedReads: swallowedReads });
+  }
   return groupByAccount(running, idle);
 });
+
+/** Turns a failed, defective or slow account sample into null, logging only the error tag. */
+const isolateAccountSample = <E, R>(sample: Effect.Effect<HostView["groups"], E, R>) =>
+  sample.pipe(
+    Effect.timeout(ACCOUNT_SAMPLE_TIMEOUT),
+    Effect.catchCause((cause) => {
+      const failure = Cause.squash(cause);
+      const tag =
+        typeof failure === "object" && failure !== null && "_tag" in failure
+          ? String(failure._tag)
+          : "Defect";
+      return Effect.logWarning("account sample unavailable", { failure: tag }).pipe(
+        Effect.as(null),
+      );
+    }),
+  );
+
+/** The machine sample with account rows added; a failing or hanging account sample leaves it intact. */
+export const withSampledAccounts = <E, R, E2, R2>(
+  machine: Effect.Effect<Measured<HostView>, E, R>,
+  accounts: Effect.Effect<HostView["groups"], E2, R2>,
+) =>
+  Effect.all([machine, isolateAccountSample(accounts)], { concurrency: 2 }).pipe(
+    Effect.map(([sample, groups]) => withAccountGroups(sample, groups)),
+  );

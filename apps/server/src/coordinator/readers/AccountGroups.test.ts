@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -22,6 +23,7 @@ import {
   groupByAccount,
   sampleAccountUsage,
   withAccountGroups,
+  withSampledAccounts,
 } from "./AccountGroups.ts";
 import type { Measured } from "./MachineView.ts";
 
@@ -275,7 +277,7 @@ const measure = (
   });
 
 describe("sampleAccountUsage", () => {
-  it.effect("measures each named scope over one second and lists idle authenticated accounts", () =>
+  it.effect("measures each named scope over one second and lists idle Claude accounts", () =>
     Effect.gen(function* () {
       const { groups, reads } = yield* measure();
       assert.deepStrictEqual(groups, {
@@ -283,7 +285,6 @@ describe("sampleAccountUsage", () => {
         rows: [
           { label: "Sezzle", threads: 3, memoryBytes: 300 },
           { label: "b@x.com", threads: 0, memoryBytes: 100 },
-          { label: "c@x.com", threads: 0, memoryBytes: 0 },
         ],
       });
       assert.isFalse(reads.some((path) => path.includes("cccccccc") || path.includes("dddddddd")));
@@ -342,9 +343,52 @@ describe("sampleAccountUsage", () => {
       const { groups } = yield* measure({ failedThreads: ["thread-b"] });
       assert.deepStrictEqual(
         groups?.rows.map((row) => row.label),
-        ["Sezzle", "b@x.com", "c@x.com"],
+        ["Sezzle", "b@x.com"],
       );
       assert.deepStrictEqual(groups?.rows[1], { label: "b@x.com", threads: 0, memoryBytes: 0 });
+    }),
+  );
+
+  it.effect("gives a Codex account no row when its shared scope names no thread", () =>
+    Effect.gen(function* () {
+      const { groups, reads } = yield* measure({
+        providers: [
+          provider("codex-c", { email: "c@x.com" }, { driver: ProviderDriverKind.make("codex") }),
+        ],
+        controlGroups: {
+          slice: "/agents.slice",
+          scopes: [{ path: SHARED, threadId: undefined, agent: "codex" }],
+        },
+      });
+      assert.isNull(groups);
+      assert.deepStrictEqual(reads, []);
+    }),
+  );
+
+  it.effect("warns once with only a count when reads were swallowed", () =>
+    Effect.gen(function* () {
+      const warnings: Array<unknown> = [];
+      yield* measure({
+        files: { ...baseFiles, [`${CGROUP}${A}/memory.current`]: [null] },
+        failedThreads: ["thread-b"],
+      }).pipe(
+        Effect.provide(
+          Logger.layer(
+            [
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Warn") warnings.push(message);
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        ),
+      );
+      assert.strictEqual(warnings.length, 1);
+      const text = JSON.stringify(warnings);
+      assert.include(text, '"failedReads":2');
+      for (const secret of ["Sezzle", "a@x.com", "b@x.com", "c@x.com"]) {
+        assert.notInclude(text, secret);
+      }
     }),
   );
 
@@ -376,6 +420,80 @@ describe("sampleAccountUsage", () => {
       const { groups, reads } = yield* measure({ controlGroups: "none" });
       assert.isNull(groups);
       assert.deepStrictEqual(reads, []);
+    }),
+  );
+});
+
+describe("withSampledAccounts", () => {
+  const sample: Measured<HostView> = {
+    value: {
+      host: "devbox",
+      platform: "linux",
+      cores: { total: 1, busy: 0, perCore: [0] },
+      memory: { totalBytes: 1, usedBytes: 0, agentsBytes: null },
+      disk: { usedFraction: null },
+      load1: 0,
+      jobs: [],
+      groups: null,
+    },
+    source: "host",
+    observedAt: "2026-12-14T12:00:00.000Z" as Measured<HostView>["observedAt"],
+    budgetSeconds: 30,
+    sources: [],
+  };
+  const accounts = {
+    kind: "account",
+    rows: [{ label: "Sezzle", threads: 1, memoryBytes: 5 }],
+  } as const;
+
+  it.effect("adds the account rows to the machine sample", () =>
+    Effect.gen(function* () {
+      const result = yield* withSampledAccounts(Effect.succeed(sample), Effect.succeed(accounts));
+      assert.deepStrictEqual(result.value?.groups, accounts);
+    }),
+  );
+
+  it.effect("leaves the machine sample intact when the account reader fails", () =>
+    Effect.gen(function* () {
+      const result = yield* withSampledAccounts(
+        Effect.succeed(sample),
+        Effect.die({ _tag: "AccountReaderBroke" }),
+      );
+      assert.deepStrictEqual(result, sample);
+    }),
+  );
+
+  it.effect("leaves the machine sample intact when the account reader hangs", () =>
+    Effect.gen(function* () {
+      const fiber = yield* withSampledAccounts(Effect.succeed(sample), Effect.never).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(fiber), sample);
+    }),
+  );
+
+  it.effect("logs the error tag but nothing about the accounts when the reader fails", () =>
+    Effect.gen(function* () {
+      const warnings: Array<unknown> = [];
+      yield* withSampledAccounts(
+        Effect.succeed(sample),
+        Effect.die({ _tag: "AccountReaderBroke", label: "Sezzle" }),
+      ).pipe(
+        Effect.provide(
+          Logger.layer(
+            [
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Warn") warnings.push(message);
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        ),
+      );
+      const text = JSON.stringify(warnings);
+      assert.include(text, "AccountReaderBroke");
+      assert.notInclude(text, "Sezzle");
     }),
   );
 });

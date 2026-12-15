@@ -267,7 +267,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                   ? Effect.fail(error)
                   : readOrganization.pipe(
                       Effect.flatMap((organization) =>
-                        organization?.id === capabilities.workspaceId
+                        organization?.id === capabilities.workspaceId &&
+                        organization?.name === capabilities.organizationName
                           ? Effect.succeed({
                               _tag: "fallback" as const,
                               capabilities: withoutUsage(capabilities),

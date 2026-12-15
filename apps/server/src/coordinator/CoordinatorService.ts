@@ -74,7 +74,7 @@ import {
   readFlags,
   type FlagOverlay,
 } from "./readers/FlagsReader.ts";
-import { sampleAccountUsage, withAccountGroups } from "./readers/AccountGroups.ts";
+import { sampleAccountUsage, withSampledAccounts } from "./readers/AccountGroups.ts";
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
@@ -1436,18 +1436,15 @@ export const inputsLayer = Layer.effect(
               worktreePath: thread.worktreePath,
             };
       }),
-      machine: Effect.all(
-        [
-          provide(sampleMachine),
-          sampleAccountUsage.pipe(
-            Effect.provideService(AgentScope.AgentScope, agentScope),
-            Effect.provideService(ProviderRegistry, providers),
-            Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-          ),
-        ],
-        { concurrency: 2 },
-      ).pipe(Effect.map(([sample, groups]) => withAccountGroups(sample, groups))),
+      machine: withSampledAccounts(
+        provide(sampleMachine),
+        sampleAccountUsage.pipe(
+          Effect.provideService(AgentScope.AgentScope, agentScope),
+          Effect.provideService(ProviderRegistry, providers),
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+        ),
+      ),
       flags: Effect.fn("CoordinatorInputs.flags")(function* ({
         explicitPath,
         roots,

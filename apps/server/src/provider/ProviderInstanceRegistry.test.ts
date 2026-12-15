@@ -619,6 +619,23 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         expect.arrayContaining([expect.objectContaining({ name: "recovered" })]),
       );
       expect(probeCount).toBeGreaterThan(sameAccountFailureProbeCount);
+
+      failProbe = false;
+      yield* TestClock.adjust("1 second");
+      yield* claude!.invalidateCaches ?? Effect.void;
+      yield* claude!.snapshot.refresh;
+      yield* fs.writeFileString(
+        accountConfigPath,
+        JSON.stringify({
+          oauthAccount: { organizationUuid: "org-b", organizationName: "Org B Renamed" },
+        }),
+      );
+      yield* TestClock.adjust("1 second");
+      yield* claude!.invalidateCaches ?? Effect.void;
+      failProbe = true;
+      const renamedFailure = yield* claude!.snapshot.refresh;
+      expect(renamedFailure).toMatchObject({ status: "warning", auth: { status: "unknown" } });
+      expect(renamedFailure.auth.organizationName).toBeUndefined();
     }).pipe(Effect.provide(layerTest)),
   );
 
