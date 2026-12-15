@@ -39,6 +39,7 @@ import {
   type StageValue,
 } from "@t3tools/contracts";
 import { readFact, threadGroup } from "@t3tools/shared/coordinator";
+import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -57,6 +58,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { ProcessRunner } from "../processRunner.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls } from "./CoordinatorCalls.ts";
@@ -72,6 +74,7 @@ import {
   readFlags,
   type FlagOverlay,
 } from "./readers/FlagsReader.ts";
+import { sampleAccountUsage, withAccountGroups } from "./readers/AccountGroups.ts";
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
@@ -1400,6 +1403,8 @@ export const inputsLayer = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const home = yield* HostProcess.HomeDirectory;
+    const agentScope = yield* AgentScope.AgentScope;
+    const providers = yield* ProviderRegistry;
 
     const provide = <A, E>(
       effect: Effect.Effect<
@@ -1431,7 +1436,18 @@ export const inputsLayer = Layer.effect(
               worktreePath: thread.worktreePath,
             };
       }),
-      machine: provide(sampleMachine),
+      machine: Effect.all(
+        [
+          provide(sampleMachine),
+          sampleAccountUsage.pipe(
+            Effect.provideService(AgentScope.AgentScope, agentScope),
+            Effect.provideService(ProviderRegistry, providers),
+            Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+          ),
+        ],
+        { concurrency: 2 },
+      ).pipe(Effect.map(([sample, groups]) => withAccountGroups(sample, groups))),
       flags: Effect.fn("CoordinatorInputs.flags")(function* ({
         explicitPath,
         roots,

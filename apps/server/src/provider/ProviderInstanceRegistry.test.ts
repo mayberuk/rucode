@@ -481,7 +481,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const accountConfigPath = path.join(fixtures.claudeHomePath, ".claude.json");
       yield* fs.writeFileString(
         accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-a" } }),
+        JSON.stringify({ oauthAccount: { organizationUuid: "org-a", organizationName: "Org A" } }),
       );
       const claudeId = ProviderInstanceId.make("claude_probe_recovery");
       let probeCount = 0;
@@ -541,7 +541,12 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const first = yield* claude!.snapshot.refresh;
       expect(first).toMatchObject({
         status: "ready",
-        auth: { status: "authenticated", email: "account-a@example.com", workspaceId: "org-a" },
+        auth: {
+          status: "authenticated",
+          email: "account-a@example.com",
+          workspaceId: "org-a",
+          organizationName: "Org A",
+        },
         slashCommands: expect.arrayContaining([expect.objectContaining({ name: "last-good" })]),
       });
       expect(first.usageLimits?.unavailable).toBeUndefined();
@@ -550,7 +555,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       yield* TestClock.adjust("1 second");
       yield* fs.writeFileString(
         accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-b" } }),
+        JSON.stringify({ oauthAccount: { organizationUuid: "org-b", organizationName: "Org B" } }),
       );
       yield* claude!.invalidateCaches ?? Effect.void;
       failProbe = true;
@@ -573,7 +578,12 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const recovered = yield* claude!.snapshot.refresh;
       expect(recovered).toMatchObject({
         status: "ready",
-        auth: { status: "authenticated", email: "account-b@example.com", workspaceId: "org-b" },
+        auth: {
+          status: "authenticated",
+          email: "account-b@example.com",
+          workspaceId: "org-b",
+          organizationName: "Org B",
+        },
         slashCommands: expect.arrayContaining([expect.objectContaining({ name: "recovered" })]),
       });
       expect(recovered.usageLimits?.unavailable).toBeUndefined();
@@ -586,7 +596,12 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const sameAccountFailure = yield* claude!.snapshot.refresh;
       expect(sameAccountFailure).toMatchObject({
         status: "ready",
-        auth: { status: "authenticated", email: "account-b@example.com", workspaceId: "org-b" },
+        auth: {
+          status: "authenticated",
+          email: "account-b@example.com",
+          workspaceId: "org-b",
+          organizationName: "Org B",
+        },
         slashCommands: expect.arrayContaining([expect.objectContaining({ name: "recovered" })]),
       });
       expect(sameAccountFailure.usageLimits?.checkedAt).toBe(recovered.usageLimits?.checkedAt);
@@ -623,7 +638,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       );
       yield* fs.writeFileString(
         path.join(fixtures.claudeHomePath, ".claude.json"),
-        '{"oauthAccount":{"organizationUuid":"fake-org"}}',
+        '{"oauthAccount":{"organizationUuid":"fake-org","organizationName":"Fake Org"}}',
       );
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
@@ -700,6 +715,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         expect(before.usageLimits?.windows[0]?.usedPercent).toBe(100);
         expect(before.usageLimits?.resetCredits).toBeUndefined();
         expect(before.auth.workspaceId).toBeUndefined();
+        expect(before.auth.organizationName).toBeUndefined();
         expect(usageReads()).toBe(0);
 
         // The limits-only refresh waits for usage access too.
@@ -707,6 +723,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         const limitsOnly = yield* instance!.snapshot.getSnapshot;
         expect(limitsOnly.usageLimits?.resetCredits).toBeUndefined();
         expect(limitsOnly.auth.workspaceId).toBeUndefined();
+        expect(limitsOnly.auth.organizationName).toBeUndefined();
         expect(usageReads()).toBe(0);
 
         yield* mutator.reconcile({ [instanceId]: { ...entry, usageAccess: "allowed" } });
@@ -715,6 +732,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         const after = yield* instance!.snapshot.refresh;
         expect(after.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
         expect(after.auth.workspaceId).toBe("fake-org");
+        expect(after.auth.organizationName).toBe("Fake Org");
       }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 
