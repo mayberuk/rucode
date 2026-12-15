@@ -146,6 +146,13 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "path", attrs: { d: "M12 17v4" } },
     { tag: "path", attrs: { d: "M8 21h8" } },
   ],
+  orbit: [
+    { tag: "path", attrs: { d: "M20.341 6.484A10 10 0 0 1 10.266 21.85" } },
+    { tag: "path", attrs: { d: "M3.659 17.516A10 10 0 0 1 13.74 2.152" } },
+    { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+    { tag: "circle", attrs: { cx: "19", cy: "5", r: "2" } },
+    { tag: "circle", attrs: { cx: "5", cy: "19", r: "2" } },
+  ],
   "folder-plus": [
     { tag: "path", attrs: { d: "M12 10v6" } },
     { tag: "path", attrs: { d: "M9 13h6" } },

@@ -1,4 +1,6 @@
 import { EnvironmentId, ThreadId, type ContextMenuItem } from "@t3tools/contracts";
+import { OrbitIcon } from "lucide-react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ThreadActionMenuId } from "./threadActionMenu.logic";
@@ -65,5 +67,52 @@ describe("palette rows for a pair's controls", () => {
     if (stop?.kind !== "action") throw new Error("expected an action row");
     void stop.run();
     expect(menu.run).toHaveBeenCalledExactlyOnceWith("pair-stop");
+  });
+});
+
+describe("palette rows for the coordinator actions", () => {
+  const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    { id: "coordinate-thread", label: "Coordinate this", icon: "orbit" },
+    { id: "stop-coordinating", label: "Stop coordinating", icon: "orbit" },
+    { id: "make-coordinator", label: "Make coordinator", icon: "orbit" },
+    { id: "stop-being-coordinator", label: "Stop being coordinator", icon: "orbit" },
+    { id: "archive", label: "Archive", icon: "archive" },
+  ];
+
+  it("lists each action under its title, draws the orbit icon and matches a search for coordinator", () => {
+    menu.items = items;
+    const found = rows();
+    expect(found.map((row) => [row.value, row.title, row.searchTerms])).toEqual([
+      ["thread-action:coordinate-thread", "Coordinate this", ["coordinator"]],
+      ["thread-action:stop-coordinating", "Stop coordinating", ["coordinator"]],
+      ["thread-action:make-coordinator", "Make coordinator", ["coordinator"]],
+      ["thread-action:stop-being-coordinator", "Stop being coordinator", ["coordinator"]],
+      ["thread-action:archive", "Archive", []],
+    ]);
+    expect(found.slice(0, 4).map((row) => (row.icon as ReactElement).type)).toEqual([
+      OrbitIcon,
+      OrbitIcon,
+      OrbitIcon,
+      OrbitIcon,
+    ]);
+  });
+
+  it("draws no icon for an id the palette has no icon for", () => {
+    menu.items = [{ id: "coordinate-thread", label: "Coordinate this", icon: "not-an-icon" }];
+    expect(rows()[0]?.icon).toBeNull();
+  });
+
+  it.each([
+    "coordinate-thread",
+    "stop-coordinating",
+    "make-coordinator",
+    "stop-being-coordinator",
+  ] as const)("runs %s through the menu's runner", (id) => {
+    menu.items = items;
+    menu.run.mockClear();
+    const row = rows().find((candidate) => candidate.value === `thread-action:${id}`);
+    if (row?.kind !== "action") throw new Error("expected an action row");
+    void row.run();
+    expect(menu.run).toHaveBeenCalledExactlyOnceWith(id);
   });
 });

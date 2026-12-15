@@ -1,0 +1,79 @@
+# Coordinator messaging
+
+How the coordinator and the threads it oversees talk to each other through RuCode's MCP tools. The
+code is the reference for tool shapes; this page holds the decisions that are easy to undo by
+accident. The tools live in
+[`apps/server/src/mcp/toolkits/coordinator/`](../../../apps/server/src/mcp/toolkits/coordinator/).
+
+## Role-gated tools, not `t3_thread_send`
+
+- Every tool tells the model about itself, and every thread pays for that text in its context
+  budget. Extending `t3_thread_send` with coordinator kinds would charge every thread, coordinated
+  or not. The coordinator's tools are instead hidden from every thread that is neither the
+  coordinator nor overseen, so a normal thread's tool list is unchanged.
+- Hiding is only a convenience. The handler re-checks the role at call time
+  ([callerRole.ts](../../../apps/server/src/mcp/toolkits/coordinator/callerRole.ts)), and a
+  delegated child that shares its parent's thread id is refused there too.
+- One `coordinator_message` tool carries all four message kinds (answer, directive, heads-up, stop
+  or pause) to keep the coordinator's own tool list short
+  ([messages.ts](../../../apps/server/src/mcp/toolkits/coordinator/messages.ts)).
+
+## Turn context is an app-context entry
+
+- The overseer, the standing orders and the quiet status tool reach an overseen thread as an
+  `appContext` entry keyed `rucode_coordinator`, built at each turn start. Session instructions
+  were rejected: they are built once per provider session, and a session outlives a change to the
+  standing orders, so a live thread would keep stale ones.
+- A steer does not carry the entry. It reaches the thread at its next turn start.
+- A steer that carries MCP app notes replaces Claude's map of delivered digests
+  (`deliveredAppContext` in
+  [ClaudeAdapterV2.ts](../../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts)), so
+  an unchanged `rucode_coordinator` entry is sent again on the next turn. The cost is extra tokens,
+  not wrong behaviour. Carrying the entry over beside the thread-facts key, as that adapter already
+  does for thread facts, would remove it.
+- Every text passes through `coordinatorContextText` before it leaves the server (see
+  [runtimeInstructions.ts](../../../packages/provider-core/src/server/runtimeInstructions.ts)). For
+  an overseen thread the friction-report line is reserved before the standing-orders text is cut,
+  so the cap never drops it.
+
+## The turn-context hook is late-bound
+
+`RunExecutionService` asks a replaceable provider held in a `Context.Reference` for the entries
+([turnContext.ts](../../../apps/server/src/mcp/toolkits/coordinator/turnContext.ts)). It must not
+depend on `CoordinatorService` directly: the coordinator service is built above the orchestration
+runtime and needs it, so the dependency would be a layer cycle. The coordinator toolkit's layer
+installs the real provider while it is alive and restores "no entries" when its scope closes.
+Without a coordinator service nothing is installed, and a failure inside the provider is logged
+and treated as no entries so it can never stop a turn from starting.
+
+## First answer wins
+
+- A question can be answered by Biruk or by the coordinator, never twice. The check sits in the
+  `coordinator_message` tool, not in the coordinator service, because the tool is where the answer
+  is delivered ([messages.ts](../../../apps/server/src/mcp/toolkits/coordinator/messages.ts)).
+- A pending question card is answered only while the request is still pending. A question raised
+  through `coordinator_report_status` is refused once Biruk has messaged that thread after the
+  report. Either way the coordinator gets `already-answered`, with who answered first and when.
+
+## The handover fires at the cache lapse
+
+- The handover swaps the coordinator onto a fresh session. Sent on the next wake it would start a
+  cold turn on the full old context, which is the cost the swap exists to avoid. It is sent once the
+  prompt cache has lapsed instead, so the old context is never paid for twice
+  ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
+- A model call after arming moves the lapse later, so the send time is re-read before it fires.
+  With the window unknown it waits the longest window there is, from the last model call.
+- The note carries no copy of the state store. The fresh session reads live state through the
+  coordinator's overview and handover-context tools.
+- The armed handover lives in memory: a server restart drops it, and one server holds one. The
+  coordinator re-arms after a restart if it still wants the swap.
+
+## Where the grant is enforced
+
+- RuCode's own acts are checked in code: `pull_request_create` and `pull_request_merge` call
+  `checkGrant` with `record: true` when the caller is the coordinator thread and refuse outside the
+  grant ([pullRequests/handlers.ts](../../../apps/server/src/mcp/toolkits/pullRequests/handlers.ts)).
+- What the coordinator does through a shell (stopping processes, deleting, restarting) reaches
+  disk without RuCode seeing it. Only the role text in the coordinator's instructions and
+  `coordinator_check_grant` guard those, so that part of the grant is policy, not a sandbox. See
+  [Grant enforcement](coordinator.md#grant-enforcement).

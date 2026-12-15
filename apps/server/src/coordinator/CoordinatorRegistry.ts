@@ -1,0 +1,1135 @@
+import {
+  CoordinatorError,
+  CoordinatorThreadRecord,
+  IsoDateTime,
+  OrchestrationV2ProviderFailureClass,
+  RunId,
+  type CoordinatorPullRequest,
+  type CoordinatorSource,
+  type CoordinatorStage,
+  type CoordinatorThreadGroup,
+  type Fact,
+  type Hold,
+  type NextExpectedEvent,
+  type OrchestrationV2AppThread,
+  type OverseenLink,
+  type OverseenReason,
+  type ReportStatusParameters,
+  type ReportStatusResult,
+  type SourceHealth,
+  type StageValue,
+  type StatusNeeds,
+  type ThreadId,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
+import { acceptStage, readFact, stageFromDispatch, threadGroup } from "@t3tools/shared/coordinator";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { UsageService } from "../usage/UsageService.ts";
+import { autoLink } from "./autoOversee.ts";
+import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
+import { turnPricingInput } from "./readers/SpendMeter.ts";
+
+export type RegistryChange =
+  | {
+      readonly kind: "thread-run-failed";
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly errorClass: OrchestrationV2ProviderFailureClass | null;
+      readonly resetAt?: IsoDateTime;
+    }
+  | {
+      readonly kind: "thread-run-continued";
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly continuationRunId: RunId;
+    }
+  | { readonly kind: "thread-needs-input"; readonly threadId: ThreadId }
+  | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
+  | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
+  | { readonly kind: "status-reported"; readonly threadId: ThreadId; readonly needs: StatusNeeds }
+  | {
+      readonly kind: "pull-request-checks";
+      readonly threadId: ThreadId;
+      readonly number: number;
+      readonly repository: string;
+      readonly checks: CoordinatorPullRequest["checks"];
+    }
+  | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
+  | { readonly kind: "record-changed"; readonly threadId: ThreadId };
+
+type StageRefusal = "done-needs-evidence" | "passed-needs-evidence";
+
+export class CoordinatorRegistry extends Context.Service<
+  CoordinatorRegistry,
+  {
+    /** Follows RuCode's domain events from the saved cursor until the scope closes. */
+    readonly start: () => Effect.Effect<void, never, Scope.Scope>;
+    /** Overseen threads, needs-you first. */
+    readonly records: Effect.Effect<ReadonlyArray<CoordinatorThreadRecord>, CoordinatorError>;
+    /** Fails `not_found` unless the thread is overseen. */
+    readonly record: (
+      threadId: ThreadId,
+    ) => Effect.Effect<CoordinatorThreadRecord, CoordinatorError>;
+    /** Re-adds a released link; only automatic triggers leave released links alone. An active link keeps its reason, except an automatic launched-by-coordinator one, which an evidence helper narrows. */
+    readonly oversee: (input: {
+      readonly threadId: ThreadId;
+      readonly reason: OverseenReason;
+      readonly createdBy: "person" | "coordinator";
+    }) => Effect.Effect<OverseenLink, CoordinatorError>;
+    readonly release: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+    readonly setCoordinatorThread: (
+      threadId: ThreadId | null,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly coordinatorThreadId: Effect.Effect<ThreadId | null>;
+    readonly coordinatorSince: Effect.Effect<IsoDateTime | null>;
+    readonly reportStatus: (
+      threadId: ThreadId,
+      report: ReportStatusParameters,
+    ) => Effect.Effect<Pick<ReportStatusResult, "stageIgnored">, CoordinatorError>;
+    /** The coordinator's own stage; refused with `stage_owned_by_source` while another is fresh. */
+    readonly setStage: (
+      threadId: ThreadId,
+      input: { readonly stage: CoordinatorStage; readonly step?: string },
+    ) => Effect.Effect<
+      { readonly stage: Fact<StageValue>; readonly claimRecorded: StageRefusal | null },
+      CoordinatorError
+    >;
+    readonly setHold: (
+      threadId: ThreadId,
+      hold: Hold | null,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly estimate: (
+      threadId: ThreadId,
+      input: { readonly label: string; readonly dueAt: IsoDateTime },
+    ) => Effect.Effect<{ readonly nextExpected: Fact<NextExpectedEvent> }, CoordinatorError>;
+    readonly changes: Stream.Stream<RegistryChange>;
+    /** Health of the `rucode-events` source. */
+    readonly sourceHealth: Effect.Effect<SourceHealth>;
+  }
+>()("t3/coordinator/CoordinatorRegistry") {}
+
+/** A status-tool fact stays valid this long unless the report names its next report time. */
+const STATUS_TOOL_BUDGET_SECONDS = 45 * 60;
+const SPEND_BUDGET_SECONDS = 10 * 60;
+/** A dispatch run is live for three missed heartbeats. */
+const RUN_LIVENESS_HEARTBEATS = 3;
+const LABEL_MAX = 120;
+
+const record = CoordinatorThreadRecord.fields;
+const factSchemas = {
+  provider: record.provider.fields.value,
+  helpers: record.helpers.fields.value,
+  status: record.status.fields.value,
+  "stage.status-tool": record.stage.fields.value,
+  "stage.coordinator": record.stage.fields.value,
+  waitingOn: record.waitingOn.fields.value,
+  nextExpected: record.nextExpected.fields.value,
+  spend: record.spend.fields.value,
+  pullRequests: record.pullRequests.fields.value,
+  stageClaim: record.stageClaim,
+  hold: record.hold,
+  lastHeardAt: record.lastHeardAt,
+  spendCeiling: Schema.NullOr(
+    Schema.Struct({ usd: Schema.Number, source: Schema.Literals(["status-tool", "coordinator"]) }),
+  ),
+  failure: Schema.NullOr(
+    Schema.Struct({
+      runId: RunId,
+      errorClass: Schema.NullOr(OrchestrationV2ProviderFailureClass),
+      at: IsoDateTime,
+    }),
+  ),
+} as const;
+type FactKey = keyof typeof factSchemas;
+type FactValue<K extends FactKey> = (typeof factSchemas)[K]["Type"];
+
+type StoredFact = Effect.Success<
+  ReturnType<CoordinatorStore.CoordinatorStore["Service"]["listFacts"]>
+>[number];
+type StoredRun = Effect.Success<
+  ReturnType<CoordinatorStore.CoordinatorStore["Service"]["listDispatchRuns"]>
+>[number];
+type StoredLink = Effect.Success<
+  ReturnType<CoordinatorStore.CoordinatorStore["Service"]["listLinks"]>
+>[number];
+
+interface TypedFact<A> {
+  readonly value: A;
+  readonly source: CoordinatorSource;
+  readonly observedAt: IsoDateTime;
+  readonly budgetSeconds: number | null;
+}
+
+const factDecoders: {
+  readonly [K in FactKey]: (input: unknown) => Option.Option<FactValue<K>>;
+} = {
+  provider: Schema.decodeUnknownOption(factSchemas.provider),
+  helpers: Schema.decodeUnknownOption(factSchemas.helpers),
+  status: Schema.decodeUnknownOption(factSchemas.status),
+  "stage.status-tool": Schema.decodeUnknownOption(factSchemas["stage.status-tool"]),
+  "stage.coordinator": Schema.decodeUnknownOption(factSchemas["stage.coordinator"]),
+  waitingOn: Schema.decodeUnknownOption(factSchemas.waitingOn),
+  nextExpected: Schema.decodeUnknownOption(factSchemas.nextExpected),
+  spend: Schema.decodeUnknownOption(factSchemas.spend),
+  pullRequests: Schema.decodeUnknownOption(factSchemas.pullRequests),
+  stageClaim: Schema.decodeUnknownOption(factSchemas.stageClaim),
+  hold: Schema.decodeUnknownOption(factSchemas.hold),
+  lastHeardAt: Schema.decodeUnknownOption(factSchemas.lastHeardAt),
+  spendCeiling: Schema.decodeUnknownOption(factSchemas.spendCeiling),
+  failure: Schema.decodeUnknownOption(factSchemas.failure),
+};
+
+const decodeFact = <K extends FactKey>(key: K, row: StoredFact | undefined) => {
+  if (row === undefined) return undefined;
+  const decoded = factDecoders[key](row.value);
+  if (Option.isNone(decoded)) return undefined;
+  const fact: TypedFact<FactValue<K>> = {
+    value: decoded.value,
+    source: row.source,
+    observedAt: row.observedAt,
+    budgetSeconds: row.budgetSeconds,
+  };
+  return fact;
+};
+
+const truncate = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
+const stageSourceOf = (stage: StageValue): CoordinatorSource =>
+  stage.stageSource === "dispatch" ? "dispatch-feed" : stage.stageSource;
+
+const sameDir = (left: string, right: string) =>
+  left.replace(/\/+$/, "") === right.replace(/\/+$/, "");
+
+function providerFamily(
+  thread: Pick<OrchestrationV2AppThread, "providerInstanceId" | "modelSelection">,
+) {
+  const name = `${thread.providerInstanceId} ${thread.modelSelection.model}`.toLowerCase();
+  if (name.includes("codex") || name.includes("gpt")) return "codex" as const;
+  if (name.includes("claude")) return "claude" as const;
+  return null;
+}
+
+function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullRequest {
+  const watch = link.watch ?? link.endedWatch;
+  const checks: CoordinatorPullRequest["checks"] =
+    watch === undefined
+      ? "unknown"
+      : watch.failedChecks.length > 0
+        ? "failing"
+        : watch.passed
+          ? "passing"
+          : "pending";
+  return {
+    number: link.number,
+    title: link.snapshot?.title ?? `#${link.number}`,
+    repository: `${link.host}/${link.repository}`,
+    state: link.snapshot?.state ?? "open",
+    checks,
+    url: link.url,
+  };
+}
+
+interface StageResolution {
+  /** The stage shown: the first fresh source, else the newest stale one, which reads unknown. */
+  readonly stage: Fact<StageValue>;
+  readonly owner: StageValue["stageSource"] | null;
+  readonly stale: boolean;
+  readonly evidence: Parameters<typeof acceptStage>[1];
+}
+
+function resolveStage(
+  facts: ReadonlyMap<string, StoredFact>,
+  runs: ReadonlyArray<StoredRun>,
+  fallbackObservedAt: IsoDateTime,
+  now: Date,
+): StageResolution {
+  const candidates: Array<Fact<StageValue>> = [];
+  for (const { view } of runs) {
+    const stage = stageFromDispatch(view);
+    if (stage === null) continue;
+    candidates.push({
+      value: stage,
+      source: "dispatch-feed",
+      observedAt: view.lastRowAt,
+      budgetSeconds: view.everySeconds * RUN_LIVENESS_HEARTBEATS,
+    });
+    break;
+  }
+  for (const key of ["stage.status-tool", "stage.coordinator"] as const) {
+    const fact = decodeFact(key, facts.get(key));
+    if (fact?.value != null) candidates.push({ ...fact, value: fact.value });
+  }
+  const fresh = candidates.find((fact) => readFact(fact, [], now).kind === "known");
+  const newest = candidates.toSorted(
+    (a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt),
+  )[0];
+
+  const pullRequests = decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? [];
+  return {
+    stage: fresh ??
+      (newest === undefined ? undefined : { ...newest, value: null }) ?? {
+        value: null,
+        source: "rucode-events",
+        observedAt: fallbackObservedAt,
+        budgetSeconds: null,
+      },
+    owner: fresh?.value?.stageSource ?? null,
+    stale: fresh === undefined && newest !== undefined,
+    evidence: {
+      partMerged: runs.some(({ view }) => view.outcome === "part-merged"),
+      gatePassed: runs.some(({ view }) => view.role === "gate" && view.gate?.outcome === "passed"),
+      pullRequestMerged: pullRequests.some((pullRequest) => pullRequest.state === "merged"),
+      checksPassing:
+        pullRequests.length > 0 &&
+        pullRequests.every((pullRequest) => pullRequest.checks === "passing"),
+    },
+  };
+}
+
+const GROUP_ORDER: ReadonlyArray<CoordinatorThreadGroup> = [
+  "needs-you",
+  "watching",
+  "on-track",
+  "paused",
+  "done",
+];
+
+const make = Effect.gen(function* () {
+  const store = yield* CoordinatorStore.CoordinatorStore;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const usage = yield* UsageService;
+  const ingestContext = yield* Effect.context<
+    EventSink.EventSinkV2 | ProjectionStore.ProjectionStoreV2 | CoordinatorStore.CoordinatorStore
+  >();
+
+  const storeFailed = (cause: CoordinatorStore.CoordinatorStoreError) =>
+    new CoordinatorError({ reason: "store_failed", detail: truncate(cause.message, 500) });
+  const unreadable = (cause: { readonly message: string }) =>
+    new CoordinatorError({ reason: "source_unreadable", detail: truncate(cause.message, 500) });
+  const notFound = (threadId: ThreadId) =>
+    new CoordinatorError({ reason: "not_found", detail: `thread ${threadId} is not overseen` });
+
+  const links = new Map<ThreadId, StoredLink>(
+    (yield* store.listLinks().pipe(Effect.mapError(storeFailed))).map((link) => [
+      link.threadId,
+      link,
+    ]),
+  );
+  let coordinatorThreadId: ThreadId | null = Option.getOrNull(
+    yield* store.getSetting("coordinatorThreadId").pipe(Effect.mapError(storeFailed)),
+  );
+  let coordinatorSince: IsoDateTime | null = Option.getOrNull(
+    yield* store.getSetting("coordinatorSince").pipe(Effect.mapError(storeFailed)),
+  );
+  const writeLock = yield* Semaphore.make(1);
+  const changes = yield* PubSub.unbounded<RegistryChange>();
+  const health = yield* Ref.make<SourceHealth>({
+    source: "rucode-events",
+    state: "silent",
+    lastHeardAt: null,
+    budgetSeconds: 120,
+    detail: "not started",
+  });
+
+  const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+  // A database from before coordinatorSince existed has a coordinator but no stamp; "now" counts only
+  // later children as agent-launched. It protects only threads that are not already linked: a link
+  // written earlier is trusted before lineage is looked at.
+  if (coordinatorThreadId !== null && coordinatorSince === null) {
+    const now = yield* nowIso;
+    yield* store.putSetting("coordinatorSince", now, now).pipe(Effect.mapError(storeFailed));
+    coordinatorSince = now;
+  }
+  const emit = (change: RegistryChange) => PubSub.publish(changes, change).pipe(Effect.asVoid);
+  const activeLink = (threadId: ThreadId) => {
+    const link = links.get(threadId);
+    return link !== undefined && link.releasedAt === null ? link : undefined;
+  };
+
+  const writeFact = <K extends FactKey>(
+    threadId: ThreadId,
+    key: K,
+    value: FactValue<K>,
+    source: CoordinatorSource,
+    budgetSeconds: number | null,
+    observedAt: IsoDateTime,
+  ) => store.putFact({ threadId, factKey: key, value, source, observedAt, budgetSeconds });
+
+  const putFact = <K extends FactKey>(
+    threadId: ThreadId,
+    key: K,
+    value: FactValue<K>,
+    source: CoordinatorSource,
+    budgetSeconds: number | null,
+    observedAt: IsoDateTime,
+  ) =>
+    writeFact(threadId, key, value, source, budgetSeconds, observedAt).pipe(
+      Effect.mapError(storeFailed),
+    );
+
+  const factsOf = (threadId: ThreadId) =>
+    store.getFacts(threadId).pipe(
+      Effect.map((rows) => new Map(rows.map((row) => [row.factKey, row]))),
+      Effect.mapError(storeFailed),
+    );
+
+  const runsFor = (link: StoredLink | undefined, runs: ReadonlyArray<StoredRun>) => {
+    const workdir = link?.workdir ?? null;
+    return workdir === null ? [] : runs.filter(({ view }) => sameDir(view.dir, workdir));
+  };
+
+  const resolveFor = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const facts = yield* factsOf(threadId);
+    const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
+    const link = links.get(threadId);
+    const now = yield* DateTime.nowAsDate;
+    return {
+      facts,
+      resolution: resolveStage(
+        facts,
+        runsFor(link, runs),
+        link?.createdAt ?? now.toISOString(),
+        now,
+      ),
+    };
+  });
+
+  const openStageSegments = (threadId: ThreadId, now: IsoDateTime) =>
+    store
+      .listStageSegments({ threadId, since: now })
+      .pipe(
+        Effect.map((segments) =>
+          segments.filter((segment) => segment.endedAt === null && segment.kind === "stage"),
+        ),
+      );
+
+  /** The stage of each thread's open board segment, in one read. */
+  const openStagesByThread = () =>
+    store.listOpenStageSegments().pipe(
+      Effect.map((segments) => {
+        const open = new Map<ThreadId, StageValue["stage"] | null>();
+        for (const segment of segments) {
+          if (segment.kind === "stage") {
+            open.set(segment.threadId, segment.stage);
+          }
+        }
+        return open;
+      }),
+      Effect.mapError(storeFailed),
+    );
+
+  /**
+   * Every change of the shown stage closes the thread's open board segment and opens the next.
+   * Call it under `writeLock`: the open segment is read here, so two callers cannot both see none.
+   */
+  const syncSegment = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    stage: StageValue | null,
+    now: IsoDateTime,
+  ) {
+    const open = (yield* openStageSegments(threadId, now)).at(-1);
+    if ((open?.stage ?? null) === (stage?.stage ?? null)) return;
+    if (open !== undefined) {
+      yield* store.closeStageSegment(open.id, now);
+    }
+    if (stage !== null) {
+      yield* store.appendStageSegment({
+        threadId,
+        kind: "stage",
+        stage: stage.stage,
+        step: stage.step,
+        source: stageSourceOf(stage),
+        startedAt: now,
+      });
+    }
+  }, Effect.mapError(storeFailed));
+
+  const syncThreadSegment = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const now = yield* nowIso;
+    const { resolution } = yield* resolveFor(threadId);
+    yield* syncSegment(threadId, resolution.stage.value, now);
+    return resolution;
+  });
+
+  const helperCounts = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const counts = { claude: 0, codex: 0 };
+    for (const childId of yield* projections.listAppOwnedChildThreadIds(threadId)) {
+      const child = yield* projections.findThread(childId);
+      const family = child === null ? null : providerFamily(child);
+      if (family !== null) counts[family] += 1;
+    }
+    return counts;
+  });
+
+  /** The facts a new link starts from; later events keep them current. */
+  const seedLinkFacts = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+    const now = yield* nowIso;
+    yield* putFact(
+      thread.id,
+      "provider",
+      { providerKind: thread.providerInstanceId, model: thread.modelSelection.model },
+      "rucode-events",
+      null,
+      now,
+    );
+    const helpers = yield* helperCounts(thread.id).pipe(Effect.mapError(unreadable));
+    yield* putFact(thread.id, "helpers", helpers, "rucode-events", null, now);
+    yield* putFact(
+      thread.id,
+      "pullRequests",
+      (thread.pullRequests ?? [])
+        .filter((link) => link.source !== "stack-dismissed")
+        .map(pullRequestFact),
+      "rucode-events",
+      null,
+      now,
+    );
+  });
+
+  const writeLink = Effect.fnUntraced(function* (link: OverseenLink) {
+    const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
+    if (thread === null) return yield* notFound(link.threadId);
+    const stored: StoredLink = { ...link, workdir: thread.worktreePath };
+    yield* store.putLink(stored).pipe(Effect.mapError(storeFailed));
+    links.set(link.threadId, stored);
+    yield* seedLinkFacts(thread);
+    yield* emit({ kind: "record-changed", threadId: link.threadId });
+    return link;
+  });
+
+  const autoOversee: IngestHost["autoOversee"] = (threadId, reason) =>
+    writeLock.withPermit(
+      Effect.gen(function* () {
+        const link = autoLink(
+          threadId,
+          reason,
+          { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
+          yield* nowIso,
+        );
+        if (link !== null) yield* writeLink(link);
+      }),
+    );
+
+  const priceThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const { runs, attempts, providerTurns } = yield* projections.getThreadRecords(threadId, [
+      "runs",
+      "attempts",
+      "providerTurns",
+    ]);
+    const runsById = new Map(runs.map((run) => [run.id, run]));
+    const runByAttempt = new Map(
+      attempts.map((attempt) => [attempt.id, runsById.get(attempt.runId)]),
+    );
+    let usd = 0;
+    let unpricedTurns = 0;
+    for (const turn of providerTurns) {
+      const run = turn.runAttemptId === null ? undefined : runByAttempt.get(turn.runAttemptId);
+      const input = turnPricingInput(turn, run);
+      if (input === null) continue;
+      if (input.model === undefined) {
+        unpricedTurns++;
+        continue;
+      }
+      const priced = yield* usage.priceTokens({ model: input.model, totals: input.totals });
+      if (priced.costSource === "unpriced") unpricedTurns++;
+      else usd += priced.costUsd;
+    }
+    return { usd, unpricedTurns };
+  });
+
+  const host: IngestHost = {
+    coordinatorThreadId: () => coordinatorThreadId,
+    coordinatorSince: () => coordinatorSince,
+    linkOf: (threadId) => links.get(threadId),
+    isOverseen: (threadId) => activeLink(threadId) !== undefined,
+    autoOversee,
+    emit,
+    setProvider: (threadId, thread) =>
+      Effect.flatMap(nowIso, (now) =>
+        putFact(
+          threadId,
+          "provider",
+          { providerKind: thread.providerInstanceId, model: thread.modelSelection.model },
+          "rucode-events",
+          null,
+          now,
+        ),
+      ),
+    countHelper: Effect.fn("CoordinatorRegistry.countHelper")(function* (threadId, child) {
+      const family = providerFamily(child);
+      if (family === null) return;
+      const facts = yield* factsOf(threadId);
+      const current = decodeFact("helpers", facts.get("helpers"))?.value ?? {
+        claude: 0,
+        codex: 0,
+      };
+      yield* putFact(
+        threadId,
+        "helpers",
+        { ...current, [family]: current[family] + 1 },
+        "rucode-events",
+        null,
+        yield* nowIso,
+      );
+    }),
+    setPullRequest: Effect.fn("CoordinatorRegistry.setPullRequest")(function* (threadId, link) {
+      const facts = yield* factsOf(threadId);
+      const entry = pullRequestFact(link);
+      const others = (decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? []).filter(
+        (pullRequest) =>
+          pullRequest.number !== entry.number || pullRequest.repository !== entry.repository,
+      );
+      yield* putFact(
+        threadId,
+        "pullRequests",
+        link.source === "stack-dismissed" ? others : [...others, entry],
+        "rucode-events",
+        null,
+        yield* nowIso,
+      );
+      yield* emit({ kind: "record-changed", threadId });
+      return entry;
+    }),
+    replacePullRequests: Effect.fn("CoordinatorRegistry.replacePullRequests")(
+      function* (threadId, links, observedAt) {
+        yield* putFact(
+          threadId,
+          "pullRequests",
+          links.filter((link) => link.source !== "stack-dismissed").map(pullRequestFact),
+          "rucode-events",
+          null,
+          observedAt,
+        );
+        yield* emit({ kind: "record-changed", threadId });
+      },
+    ),
+    setWaitingOnPerson: Effect.fn("CoordinatorRegistry.setWaitingOnPerson")(
+      function* (threadId, since) {
+        yield* putFact(
+          threadId,
+          "waitingOn",
+          { kind: "person", label: "question", since },
+          "rucode-events",
+          null,
+          yield* nowIso,
+        );
+        yield* emit({ kind: "record-changed", threadId });
+      },
+    ),
+    clearWaitingOnPerson: Effect.fn("CoordinatorRegistry.clearWaitingOnPerson")(
+      function* (threadId) {
+        const facts = yield* factsOf(threadId);
+        const current = decodeFact("waitingOn", facts.get("waitingOn"));
+        if (current?.value?.kind !== "person" || current.source !== "rucode-events") return;
+        yield* putFact(threadId, "waitingOn", null, "rucode-events", null, yield* nowIso);
+        yield* emit({ kind: "record-changed", threadId });
+      },
+    ),
+    recordFailure: Effect.fn("CoordinatorRegistry.recordFailure")(function* (threadId, failure) {
+      const now = yield* nowIso;
+      // One transaction, so a failed waitingOn write cannot leave the failure half recorded.
+      yield* store
+        .inTransaction(
+          Effect.gen(function* () {
+            yield* writeFact(
+              threadId,
+              "failure",
+              { ...failure, at: now },
+              "rucode-events",
+              null,
+              now,
+            );
+            if (failure.errorClass === "usage_limit") {
+              yield* writeFact(
+                threadId,
+                "waitingOn",
+                {
+                  kind: "usage-limit",
+                  label: "usage limit",
+                  since: now,
+                  ...(failure.resetAt === undefined ? {} : { resetAt: failure.resetAt }),
+                },
+                "rucode-events",
+                null,
+                now,
+              );
+            }
+          }),
+        )
+        .pipe(Effect.mapError(storeFailed));
+      yield* emit({ kind: "record-changed", threadId });
+    }),
+    clearFailure: Effect.fn("CoordinatorRegistry.clearFailure")(function* (threadId) {
+      const facts = yield* factsOf(threadId);
+      if (decodeFact("failure", facts.get("failure"))?.value == null) return;
+      yield* putFact(threadId, "failure", null, "rucode-events", null, yield* nowIso);
+      yield* emit({ kind: "record-changed", threadId });
+    }),
+    setLastHeard: (threadId, at) =>
+      Effect.flatMap(nowIso, (now) =>
+        putFact(threadId, "lastHeardAt", at, "rucode-events", null, now),
+      ),
+    recomputeSpend: Effect.fn("CoordinatorRegistry.recomputeSpend")(function* (threadId) {
+      const now = yield* nowIso;
+      const driver = yield* priceThread(threadId).pipe(Effect.mapError(unreadable));
+      let helpersUsd = 0;
+      let unpricedTurns = driver.unpricedTurns;
+      const children = yield* projections
+        .listAppOwnedChildThreadIds(threadId)
+        .pipe(Effect.mapError(unreadable));
+      for (const childId of children) {
+        const child = yield* priceThread(childId).pipe(Effect.mapError(unreadable));
+        helpersUsd += child.usd;
+        unpricedTurns += child.unpricedTurns;
+      }
+      yield* putFact(
+        threadId,
+        "spend",
+        {
+          usd: driver.usd + helpersUsd,
+          ceilingUsd: null,
+          ceilingSource: null,
+          driverUsd: driver.usd,
+          helpersUsd,
+          unpricedTurns,
+        },
+        "usage-pricing",
+        SPEND_BUDGET_SECONDS,
+        now,
+      );
+    }),
+    setHealth: (next) => Ref.set(health, next),
+  };
+
+  const buildRecord = (input: {
+    readonly link: StoredLink;
+    readonly thread: OrchestrationV2AppThread;
+    readonly facts: ReadonlyMap<string, StoredFact>;
+    readonly runs: ReadonlyArray<StoredRun>;
+    readonly sources: ReadonlyArray<SourceHealth>;
+    readonly now: Date;
+  }): CoordinatorThreadRecord => {
+    const { link, thread, facts, runs, sources, now } = input;
+    const fresh = <A>(fact: Fact<A>): Fact<A> =>
+      readFact(fact, sources, now).kind === "known" ? fact : { ...fact, value: null };
+    const factOf = <K extends FactKey>(
+      key: K,
+      fallbackSource: CoordinatorSource,
+    ): Fact<NonNullable<FactValue<K>>> => {
+      const stored = decodeFact(key, facts.get(key));
+      return stored === undefined || stored.value == null
+        ? {
+            value: null,
+            source: stored?.source ?? fallbackSource,
+            observedAt: stored?.observedAt ?? link.createdAt,
+            budgetSeconds: stored?.budgetSeconds ?? null,
+          }
+        : { ...stored, value: stored.value };
+    };
+
+    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now);
+    const latestRun = runs[0];
+    const runFact: Fact<NonNullable<CoordinatorThreadRecord["run"]["value"]>> =
+      latestRun === undefined
+        ? { value: null, source: "dispatch-feed", observedAt: link.createdAt, budgetSeconds: null }
+        : {
+            value: latestRun.view,
+            source: "dispatch-feed",
+            observedAt: latestRun.view.lastRowAt,
+            budgetSeconds: latestRun.view.everySeconds * RUN_LIVENESS_HEARTBEATS,
+          };
+    const progress: CoordinatorThreadRecord["progress"] =
+      latestRun === undefined
+        ? { value: [], source: "dispatch-feed", observedAt: link.createdAt, budgetSeconds: null }
+        : {
+            ...runFact,
+            value: [
+              {
+                kind: "phases",
+                done: latestRun.view.phases.passed,
+                total: latestRun.view.phases.total,
+              },
+            ],
+          };
+
+    const spendFact = factOf("spend", "usage-pricing");
+    const ceiling = decodeFact("spendCeiling", facts.get("spendCeiling"))?.value ?? null;
+    const spend =
+      spendFact.value === null || ceiling === null
+        ? spendFact
+        : {
+            ...spendFact,
+            value: { ...spendFact.value, ceilingUsd: ceiling.usd, ceilingSource: ceiling.source },
+          };
+
+    const waitingOn = fresh(factOf("waitingOn", "rucode-events"));
+    const status = fresh(factOf("status", "status-tool"));
+    const run = fresh(runFact);
+    const hold = decodeFact("hold", facts.get("hold"))?.value ?? null;
+    const stageClaim = decodeFact("stageClaim", facts.get("stageClaim"))?.value ?? null;
+    const failure = decodeFact("failure", facts.get("failure"))?.value ?? null;
+    const holdActive = hold !== null && Date.parse(hold.until) > now.getTime();
+    const health: CoordinatorThreadRecord["health"] =
+      stage.value?.stage === "done"
+        ? "done"
+        : holdActive
+          ? "paused"
+          : failure !== null
+            ? "failed"
+            : stale || (runFact.value !== null && run.value === null)
+              ? "stale"
+              : waitingOn.value?.kind === "person" ||
+                  (status.value !== null && status.value.needs !== "nothing") ||
+                  stageClaim !== null
+                ? "attention"
+                : "ok";
+
+    const built: CoordinatorThreadRecord = {
+      threadId: link.threadId,
+      projectId: thread.projectId,
+      title: thread.title,
+      link: {
+        threadId: link.threadId,
+        overseerThreadId: link.overseerThreadId,
+        reason: link.reason,
+        createdAt: link.createdAt,
+        createdBy: link.createdBy,
+        releasedAt: link.releasedAt,
+      },
+      provider: fresh(factOf("provider", "rucode-events")),
+      helpers: fresh(factOf("helpers", "rucode-events")),
+      status,
+      stage,
+      health,
+      group: "on-track",
+      waitingOn,
+      nextExpected: fresh(factOf("nextExpected", "coordinator")),
+      spend: fresh(spend),
+      run,
+      progress: fresh(progress),
+      pullRequests: fresh(factOf("pullRequests", "rucode-events")),
+      stageClaim,
+      hold,
+      lastHeardAt: decodeFact("lastHeardAt", facts.get("lastHeardAt"))?.value ?? null,
+    };
+    return { ...built, group: threadGroup(built, now) };
+  };
+
+  const buildRecords = Effect.fnUntraced(function* (only?: ThreadId) {
+    const nowDate = yield* DateTime.nowAsDate;
+    const sources = [yield* Ref.get(health)];
+    const allFacts = yield* store.listFacts().pipe(Effect.mapError(storeFailed));
+    const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
+    const open = yield* openStagesByThread();
+    const records: Array<CoordinatorThreadRecord> = [];
+    for (const link of links.values()) {
+      if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
+      const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
+      if (thread === null) continue;
+      const facts = new Map(
+        allFacts.filter((row) => row.threadId === link.threadId).map((row) => [row.factKey, row]),
+      );
+      const built = buildRecord({
+        link,
+        thread,
+        facts,
+        runs: runsFor(link, runs),
+        sources,
+        now: nowDate,
+      });
+      // A build's stage can be stale by the time it holds the lock, so a mismatch is re-resolved from current facts.
+      if ((open.get(link.threadId) ?? null) !== (built.stage.value?.stage ?? null)) {
+        yield* writeLock.withPermit(syncThreadSegment(link.threadId));
+      }
+      records.push(built);
+    }
+    return records.toSorted(
+      (a, b) =>
+        GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) ||
+        Date.parse(a.link.createdAt) - Date.parse(b.link.createdAt),
+    );
+  });
+
+  const claimFor = (reason: StageRefusal, by: "status-tool" | "coordinator", at: IsoDateTime) => ({
+    stage: reason === "done-needs-evidence" ? ("done" as const) : ("ready-to-merge" as const),
+    by,
+    at,
+    missing: reason,
+  });
+
+  const clearClaimBy = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    facts: ReadonlyMap<string, StoredFact>,
+    by: "status-tool" | "coordinator",
+    now: IsoDateTime,
+  ) {
+    const claim = decodeFact("stageClaim", facts.get("stageClaim"))?.value ?? null;
+    if (claim?.by === by) yield* putFact(threadId, "stageClaim", null, by, null, now);
+  });
+
+  return CoordinatorRegistry.of({
+    start: Effect.fn("CoordinatorRegistry.start")(function* () {
+      yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
+    }),
+    records: buildRecords(),
+    record: Effect.fn("CoordinatorRegistry.record")(function* (threadId) {
+      if (activeLink(threadId) === undefined) return yield* notFound(threadId);
+      const [found] = yield* buildRecords(threadId);
+      if (found === undefined) return yield* notFound(threadId);
+      return found;
+    }),
+    oversee: Effect.fn("CoordinatorRegistry.oversee")(function* ({ threadId, reason, createdBy }) {
+      return yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          if (coordinatorThreadId === null) {
+            return yield* new CoordinatorError({
+              reason: "not_configured",
+              detail: "no coordinator thread is set",
+            });
+          }
+          const existing = activeLink(threadId);
+          if (existing !== undefined) {
+            if (existing.reason === reason && existing.overseerThreadId === coordinatorThreadId) {
+              const { workdir: _workdir, ...link } = existing;
+              return link;
+            }
+            // The ingest may link a new helper as launched-by-coordinator before its launcher says what it is.
+            if (
+              existing.reason === "launched-by-coordinator" &&
+              existing.createdBy === "auto" &&
+              reason === "evidence-helper" &&
+              existing.overseerThreadId === coordinatorThreadId
+            ) {
+              return yield* writeLink({
+                threadId,
+                overseerThreadId: coordinatorThreadId,
+                reason,
+                createdAt: existing.createdAt,
+                createdBy,
+                releasedAt: null,
+              });
+            }
+            return yield* new CoordinatorError({
+              reason: "grant_refused",
+              detail: `thread ${threadId} is already overseen (${existing.reason}); release it first`,
+            });
+          }
+          return yield* writeLink({
+            threadId,
+            overseerThreadId: coordinatorThreadId,
+            reason,
+            createdAt: yield* nowIso,
+            createdBy,
+            releasedAt: null,
+          });
+        }),
+      );
+    }),
+    release: Effect.fn("CoordinatorRegistry.release")(function* (threadId) {
+      yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          const link = activeLink(threadId);
+          if (link === undefined) return yield* notFound(threadId);
+          const released = { ...link, releasedAt: yield* nowIso };
+          yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
+          links.set(threadId, released);
+          yield* emit({ kind: "record-changed", threadId });
+        }),
+      );
+    }),
+    setCoordinatorThread: Effect.fn("CoordinatorRegistry.setCoordinatorThread")(
+      function* (threadId) {
+        const now = yield* nowIso;
+        const since =
+          threadId === null ? null : threadId === coordinatorThreadId ? coordinatorSince : now;
+        yield* store.putSetting("coordinatorSince", since, now).pipe(Effect.mapError(storeFailed));
+        yield* store
+          .putSetting("coordinatorThreadId", threadId, now)
+          .pipe(Effect.mapError(storeFailed));
+        coordinatorThreadId = threadId;
+        coordinatorSince = since;
+      },
+    ),
+    coordinatorThreadId: Effect.sync(() => coordinatorThreadId),
+    coordinatorSince: Effect.sync(() => coordinatorSince),
+    reportStatus: Effect.fn("CoordinatorRegistry.reportStatus")(function* (threadId, report) {
+      return yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          const nowDate = yield* DateTime.nowAsDate;
+          const now = nowDate.toISOString();
+          const budget =
+            report.nextReportBy === undefined
+              ? STATUS_TOOL_BUDGET_SECONDS
+              : Math.max(0, (Date.parse(report.nextReportBy) - nowDate.getTime()) / 1000);
+          const shell = yield* projections
+            .getThreadShell(threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          yield* putFact(
+            threadId,
+            "status",
+            {
+              threadStatus: shell?.status ?? "unknown",
+              update: report.update,
+              needs: report.needs,
+            },
+            "status-tool",
+            budget,
+            now,
+          );
+          yield* putFact(
+            threadId,
+            "waitingOn",
+            report.needs === "nothing"
+              ? null
+              : {
+                  kind: "coordinator",
+                  label: truncate(report.needsDetail ?? report.needs, LABEL_MAX),
+                  since: now,
+                },
+            "status-tool",
+            budget,
+            now,
+          );
+          if (report.nextExpected !== undefined) {
+            yield* putFact(
+              threadId,
+              "nextExpected",
+              { ...report.nextExpected, basis: "reported" },
+              "status-tool",
+              budget,
+              now,
+            );
+          }
+          if (report.spendCeilingUsd !== undefined) {
+            yield* putFact(
+              threadId,
+              "spendCeiling",
+              { usd: report.spendCeilingUsd, source: "status-tool" },
+              "status-tool",
+              null,
+              now,
+            );
+          }
+
+          let stageIgnored: ReportStatusResult["stageIgnored"] = null;
+          if (report.stage !== undefined) {
+            const { facts, resolution } = yield* resolveFor(threadId);
+            if (resolution.owner === "dispatch") {
+              stageIgnored = "dispatch-owns-stage";
+            } else {
+              const proposed: StageValue = {
+                stage: report.stage,
+                step: report.step ?? null,
+                stageSource: "status-tool",
+              };
+              const verdict = acceptStage(proposed, resolution.evidence);
+              if (verdict.accepted) {
+                yield* putFact(threadId, "stage.status-tool", proposed, "status-tool", budget, now);
+                yield* clearClaimBy(threadId, facts, "status-tool", now);
+              } else {
+                stageIgnored = verdict.reason;
+                yield* putFact(
+                  threadId,
+                  "stageClaim",
+                  claimFor(verdict.reason, "status-tool", now),
+                  "status-tool",
+                  null,
+                  now,
+                );
+              }
+            }
+          }
+          yield* syncThreadSegment(threadId);
+          yield* emit({ kind: "status-reported", threadId, needs: report.needs });
+          yield* emit({ kind: "record-changed", threadId });
+          return { stageIgnored };
+        }),
+      );
+    }),
+    setStage: Effect.fn("CoordinatorRegistry.setStage")(function* (threadId, input) {
+      return yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          const now = yield* nowIso;
+          const { facts, resolution } = yield* resolveFor(threadId);
+          if (resolution.owner === "dispatch" || resolution.owner === "status-tool") {
+            return yield* new CoordinatorError({
+              reason: "stage_owned_by_source",
+              detail: `the ${resolution.owner} stage is fresh`,
+            });
+          }
+          const proposed: StageValue = {
+            stage: input.stage,
+            step: input.step ?? null,
+            stageSource: "coordinator",
+          };
+          const verdict = acceptStage(proposed, resolution.evidence);
+          if (!verdict.accepted) {
+            yield* putFact(
+              threadId,
+              "stageClaim",
+              claimFor(verdict.reason, "coordinator", now),
+              "coordinator",
+              null,
+              now,
+            );
+            yield* emit({ kind: "record-changed", threadId });
+            return { stage: resolution.stage, claimRecorded: verdict.reason };
+          }
+          yield* putFact(threadId, "stage.coordinator", proposed, "coordinator", null, now);
+          yield* clearClaimBy(threadId, facts, "coordinator", now);
+          const after = yield* syncThreadSegment(threadId);
+          yield* emit({ kind: "record-changed", threadId });
+          return { stage: after.stage, claimRecorded: null };
+        }),
+      );
+    }),
+    setHold: Effect.fn("CoordinatorRegistry.setHold")(function* (threadId, hold) {
+      yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          const now = yield* nowIso;
+          const facts = yield* factsOf(threadId);
+          const previous = decodeFact("hold", facts.get("hold"))?.value ?? null;
+          yield* putFact(threadId, "hold", hold, hold?.setBy ?? "person", null, now);
+          if (hold === null && previous !== null) yield* emit({ kind: "hold-ended", threadId });
+          yield* emit({ kind: "record-changed", threadId });
+        }),
+      );
+    }),
+    estimate: Effect.fn("CoordinatorRegistry.estimate")(function* (threadId, input) {
+      const now = yield* nowIso;
+      const nextExpected: Fact<NextExpectedEvent> = {
+        value: {
+          label: truncate(input.label, LABEL_MAX),
+          dueAt: input.dueAt,
+          basis: "coordinator",
+        },
+        source: "coordinator",
+        observedAt: now,
+        budgetSeconds: null,
+      };
+      yield* putFact(threadId, "nextExpected", nextExpected.value, "coordinator", null, now);
+      yield* emit({ kind: "record-changed", threadId });
+      return { nextExpected };
+    }),
+    changes: Stream.fromPubSub(changes),
+    sourceHealth: Ref.get(health),
+  });
+});
+
+export const layer = Layer.effect(CoordinatorRegistry, make);

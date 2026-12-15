@@ -1,0 +1,141 @@
+# Coordinator
+
+The coordinator is a server service that tracks the threads it oversees: stage, health, what each
+waits on, and what it spends. It contains no model. Its facts come from RuCode's event stream and
+from dispatch's run feed, and it wakes the coordinator thread only when a rule says so. This page
+holds the decisions that are easy to undo by accident. The code is the reference for everything
+else.
+
+## Event cursor
+
+- The cursor lives in the coordinator's own table, not in a position shared with other readers.
+  A restart resumes from it with `sink.stream({ afterSequence })`
+  ([DomainEventIngest.ts](../../../apps/server/src/coordinator/DomainEventIngest.ts)). The
+  coordinator can never move another reader's position, and a bug in it cannot make another
+  reader skip events.
+- The first start seeds the cursor at the latest event and skips history. Replaying old events
+  would wake the coordinator on news that is no longer news.
+- A failed cursor read is not a first start. Treating it as one would re-seed at the latest event
+  and silently skip everything written since the last save, so the ingest reports the source failed
+  and retries.
+- An event whose handling fails is retried in place, then delivered again from the cursor. After
+  five failures in a row at one sequence it is written to a `dead-letter` record and skipped, so one
+  poison event cannot halt every later one. A store fault that lasts about two minutes therefore
+  loses that event, and the record says which. The `rucode-events` source stays live, so every
+  fact read from it stays readable. The snapshot lists unread records as their own `dead-letters`
+  source, failed until the person clears them with the `coordinator.markDeadLetterRead` RPC; its detail names the latest record and the unread count. No fact names that source,
+  so a failure there blinds nothing. Spend recomputation is best-effort and never counts toward
+  this.
+- The cursor is saved every 100 events, every 2 seconds, and at shutdown. After a crash, the
+  events since the last save are delivered again, so event handling must tolerate a repeat.
+
+## Restart-cut runs
+
+A restart that cuts a run short starts a continuation of it. The continuation names the cut run in
+`restartContinuationOfRunId`; the coordinator follows that link instead of reporting a failure
+([recovery rules](../07_server-updates.md#recovering-interrupted-threads)).
+
+- A cut run is held for 90 seconds before it is reported as failed. Startup recovery can be slow to
+  create the continuation, so the window has to cover that. If the continuation appears in time,
+  the coordinator reports the run as continued.
+- Three continuations in a row within a five-minute window are reported as a failure at once. That
+  is the same limit and window RestartContinuation uses to give up, so a run that keeps getting cut
+  cannot hide behind its continuations.
+- A run cancelled before it started never counts as cut.
+
+## Freshness
+
+- Every fact carries its source, the time it was observed, and a budget in seconds.
+  [`readFact`](../../../packages/shared/src/coordinator/freshness.ts) shows a value only while its
+  budget holds and its source is `live` and inside that source's own budget. Otherwise the reading
+  is `unknown since` the observed time. It never falls back to the last value.
+- The server applies the same rule when it builds a snapshot and sends `null` in place of an
+  expired value ([CoordinatorService.ts](../../../apps/server/src/coordinator/CoordinatorService.ts)).
+  A client that forgets the helper still cannot display a stale value. Checking freshness only in
+  the client was rejected for this reason.
+- Facts that change only when an event arrives (provider, helper counts, pull requests) have no
+  budget of their own. They stay valid while the event feed is live and turn unknown when it goes
+  silent, so a quiet feed shows "unknown", not "old".
+
+## Dispatch feed bookmark
+
+- The bookmark `{ ino, offset, seq }` is saved in the same transaction as the rows it produced and
+  the thread facts they changed
+  ([DispatchFeedIngest.ts](../../../apps/server/src/coordinator/DispatchFeedIngest.ts)). A bookmark
+  saved first would skip those rows after a crash. Saved with them, a crash only re-reads them.
+- `ino` names the file generation. After rotation, the rotated backup is read from the saved offset.
+  A file shorter than the offset was truncated, so reading restarts at zero
+  ([RunFeedReader.ts](../../../apps/server/src/coordinator/runFeed/RunFeedReader.ts)).
+- Heartbeat rows are what separate a quiet run from a dead one. A run with no row for three times
+  its `every_s` is suspected silent and is then confirmed as alive, gone or unknown. A gap in the
+  rows marks the feed silent with the reason, not a guess.
+- Dispatch facts come from the host-wide run feed, not from the per-checkout `events.jsonl` files,
+  which had too much volume to tail.
+
+## Wake pacing
+
+- A batch goes out at its lapse time minus a margin: 60 seconds before a one-hour prompt cache
+  lapses, 30 seconds before a five-minute one. An urgent item flushes the batch now. An empty batch
+  never wakes ([wakePacing.ts](../../../packages/shared/src/coordinator/wakePacing.ts)).
+- The prompt cache is the provider's stored copy of the conversation, which keeps the next turn
+  cheap. Its window is read from the coordinator's own Claude session file: the last assistant entry
+  that wrote cache tokens sets the window, one hour when `ephemeral_1h_input_tokens` is positive and
+  five minutes when `ephemeral_5m_input_tokens` is positive. The lapse time is that entry's time
+  plus the window ([CacheWindowReader.ts](../../../apps/server/src/coordinator/readers/CacheWindowReader.ts)).
+- With no such entry, an unreadable file, or a non-Claude coordinator, the reader reports a
+  five-minute window with source `assumed`. It has no lapse time, so the batch flushes at once: there
+  is no cache entry to protect. `wakePacing.test.ts` pins this behaviour.
+
+## Grant enforcement
+
+- The rules are pure: `evaluateGrant` in
+  [grant.ts](../../../packages/shared/src/coordinator/grant.ts). The server gathers the facts a rule
+  needs (pending waits, runs mid-step, the creations ledger, overseen worktrees) and checks through
+  `CoordinatorService.checkGrant`
+  ([CoordinatorGrant.ts](../../../apps/server/src/coordinator/CoordinatorGrant.ts)). Only an allowed
+  check with `record: true` counts as a use. A delete leaves the creation live until the caller
+  reports it done with `completeDeletion`: an allowed check can precede a delete that fails.
+- Every acting tool must call that same check, so tools and the panel cannot disagree. A tool that
+  acts without calling it is a bypass. Person-only operations
+  (grant, rule, settings, flag-status and call-decision edits, marking a dead letter read, and
+  choosing the coordinator thread)
+  are refused for thread callers inside the service, not in the transport. Beside that list sit two
+  other guards: person-or-coordinator calls admit the person and the coordinator thread, and
+  self-or-coordinator calls (a hold, a status report) also admit a thread acting on itself.
+- `launched-by-coordinator` and `evidence-helper` links are written only by the server, never chosen
+  by a caller. Only the coordinator and threads with one of those two links may record a creation or
+  report a deletion done. One test (`ownable`) runs at record time and again on every read, so a
+  ledger entry on `main`, on a ref spelled `refs/heads/...`, or on an unmanaged path never counts as
+  an own creation. It also refuses a branch or worktree that any thread the coordinator did not
+  launch uses, so a thread the person releases and takes over stops being deletable even when its
+  branch is already on the ledger. A thread counts as launched by its link, or by its lineage while
+  the ingest has not linked it yet; lineage counts only for a thread the person did not create and
+  that was created after its coordinator was set (the server stores that moment, and when it is
+  unknown no lineage counts). A person's fork of a launched thread, and a child of a thread that
+  predates the coordinator, therefore stay the person's. Branch names are compared case-insensitively. A person's thread
+  is never deletable by the coordinator, whatever it records.
+- The check only sees requests that a thread routes through RuCode's tools. A provider's own file
+  edits (its built-in edit or patch tool) and shell commands it runs itself reach disk without
+  asking. The rule about editing an overseen worktree is therefore a policy the coordinator follows
+  and reports, not a sandbox.
+
+## Snapshot pacing
+
+- The snapshot is published at most once per one-second window, by one loop, so subscribers never
+  see a newer snapshot overwritten by an older build. `view()` rebuilds the whole snapshot on every
+  call and never publishes it.
+
+## Flags file
+
+- The friction log is `docs/operations/friction-flags.jsonl` in the main checkout. It is git-ignored
+  local state, appended by its one writer. Committing it would dirty the main checkout on every flag
+  and collide with merges.
+- The reader never rewrites the file. A person's `fixed` or `wontfix` goes to the coordinator's
+  overlay store, keyed by the flag's time and summary
+  ([FlagsReader.ts](../../../apps/server/src/coordinator/readers/FlagsReader.ts)). The overlay only
+  applies to lines whose file status is still `open`, so a status written in the file wins.
+  Editing a flag's time or summary detaches its overlay.
+- Only the very first start treats the flags already open as old news, and the set it silenced is
+  stored. A later start announces a flag opened while the server was down and does not repeat the
+  silenced ones.
+- Malformed lines are counted and skipped; one bad line does not hide the rest.

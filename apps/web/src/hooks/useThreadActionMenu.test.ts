@@ -4,6 +4,7 @@ import {
   ThreadId,
   type ContextMenuItem,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -29,6 +30,12 @@ const state = vi.hoisted(() => ({
   instructionDialogs: [] as unknown[],
   pairControlsFor: [] as Array<{ environmentId: string | null; initiative: string | null }>,
   primary: "primary" as string | null,
+  feed: { kind: "loading" } as unknown,
+  feedLookups: [] as Array<string | null>,
+  commandCalls: [] as Array<{ command: string; value: unknown }>,
+  commandResult: null as unknown,
+  commandOptions: [] as unknown[],
+  toasts: [] as Array<{ type: string; title: string; description?: string }>,
   show: vi.fn<
     (
       items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
@@ -131,11 +138,29 @@ vi.mock("gt-react", async (importOriginal) => ({
   useGT: () => (text: string) => text,
 }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
-vi.mock("../state/use-atom-command", () => ({
-  useAtomCommand: () => async () => {
-    recordEffect("metadata");
-    return AsyncResult.success(undefined);
+vi.mock("../components/coordinator/useCoordinator", () => ({
+  useCoordinatorFeed: (environmentId: string | null) => {
+    state.feedLookups.push(environmentId);
+    return state.feed;
   },
+}));
+vi.mock("../rpc/coordinator", () => ({
+  overseeThread: { label: "oversee" },
+  releaseThread: { label: "release" },
+  setCoordinatorThread: { label: "set-coordinator-thread" },
+}));
+vi.mock("../state/use-atom-command", () => ({
+  useAtomCommand:
+    (command: { label?: string } | undefined, options?: unknown) => async (value: unknown) => {
+      if (command?.label === undefined) {
+        recordEffect("metadata");
+        return AsyncResult.success(undefined);
+      }
+      state.commandCalls.push({ command: command.label, value });
+      state.commandOptions.push(options);
+      recordEffect(`command:${command.label}`);
+      return state.commandResult;
+    },
 }));
 vi.mock("../localApi", () => ({
   readLocalApi: () => ({
@@ -164,7 +189,12 @@ vi.mock("../uiStateStore", () => ({
 }));
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,
-  toastManager: { add: () => state.completed.resolve() },
+  toastManager: {
+    add: (toast: { type: string; title: string; description?: string }) => {
+      state.toasts.push(toast);
+      state.completed.resolve();
+    },
+  },
 }));
 vi.mock("../components/Sidebar.snooze", () => ({
   resolveSnoozePresets: () => [
@@ -237,6 +267,12 @@ beforeEach(() => {
   state.instructionDialogs = [];
   state.pairControlsFor = [];
   state.primary = "primary";
+  state.feed = { kind: "loading" };
+  state.feedLookups = [];
+  state.commandCalls = [];
+  state.commandOptions = [];
+  state.commandResult = AsyncResult.success(undefined);
+  state.toasts = [];
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -404,5 +440,145 @@ describe("thread menu Send instruction", () => {
     expect(menu?.items.map((item) => item.id)).toContain("send-instruction");
     await menu?.run("send-instruction");
     expect(state.instructionDialogs).toHaveLength(1);
+  });
+});
+
+describe("thread menu coordinator actions", () => {
+  const ids = () => state.show.mock.calls[0]![0].map((item) => item.id);
+  const coordinatorIds = () => ids().filter((id) => !!COORDINATOR_ACTIONS[id]);
+  const COORDINATOR_ACTIONS: Record<string, true> = {
+    "coordinate-thread": true,
+    "stop-coordinating": true,
+    "make-coordinator": true,
+    "stop-being-coordinator": true,
+  };
+  const snapshot = (
+    coordinatorThreadId: string | null,
+    threads: ReadonlyArray<{ threadId: string; releasedAt: string | null }> = [],
+  ) => ({
+    kind: "live",
+    receivedAt: new Date("2026-08-07T12:00:00Z"),
+    snapshot: {
+      coordinatorThreadId,
+      threads: threads.map(({ threadId, releasedAt }) => ({ threadId, link: { releasedAt } })),
+    },
+  });
+
+  it("asks for the feed of the thread's own environment", () => {
+    createMenu();
+    expect(state.feedLookups).toEqual(["secondary"]);
+    state.feedLookups = [];
+    useThreadActionMenu({ threadRef: null, projectCwd: null, canShareWithGuest: false });
+    expect(state.feedLookups).toEqual([null]);
+  });
+
+  it("offers Coordinate this and Make coordinator on an uncoordinated thread", () => {
+    state.granted.add("secondary");
+    state.feed = snapshot("planner", [{ threadId: "someone-else", releasedAt: null }]);
+    createMenu().openMenu(position);
+    expect(coordinatorIds()).toEqual(["coordinate-thread", "make-coordinator"]);
+  });
+
+  it("offers Stop coordinating once the thread is coordinated", () => {
+    state.granted.add("secondary");
+    state.feed = snapshot(null, [{ threadId: "thread", releasedAt: null }]);
+    createMenu().openMenu(position);
+    expect(coordinatorIds()).toEqual(["stop-coordinating", "make-coordinator"]);
+  });
+
+  it("offers Stop being coordinator on the coordinator thread", () => {
+    state.granted.add("secondary");
+    state.feed = snapshot("thread");
+    createMenu().openMenu(position);
+    expect(coordinatorIds()).toEqual(["stop-being-coordinator"]);
+  });
+
+  it.each([
+    ["still loading", { kind: "loading" }],
+    ["not supported by the server", { kind: "unavailable", reason: "not-supported" }],
+    ["lost", { ...snapshot(null), kind: "lost" }],
+  ])("offers none of the four while the coordinator is %s", (_name, feed) => {
+    state.granted.add("secondary");
+    state.feed = feed;
+    createMenu().openMenu(position);
+    expect(coordinatorIds()).toEqual([]);
+  });
+
+  it("offers none of the four without operate permission", () => {
+    state.feed = snapshot(null);
+    createMenu().openMenu(position);
+    expect(coordinatorIds()).toEqual([]);
+  });
+
+  it.each([
+    ["coordinate-thread", "oversee", { environmentId: "secondary", input: { threadId: "thread" } }],
+    ["stop-coordinating", "release", { environmentId: "secondary", input: { threadId: "thread" } }],
+    [
+      "make-coordinator",
+      "set-coordinator-thread",
+      { environmentId: "secondary", input: { threadId: "thread" } },
+    ],
+    [
+      "stop-being-coordinator",
+      "set-coordinator-thread",
+      { environmentId: "secondary", input: { threadId: null } },
+    ],
+  ] as const)(
+    "choosing %s sends %s once, for this thread, and reports nothing",
+    async (id, command, value) => {
+      state.granted.add("secondary");
+      await createMenu().readMenu()?.run(id);
+      expect(state.commandCalls).toEqual([{ command, value }]);
+      expect(state.effects).toEqual([`command:${command}`]);
+      expect(state.toasts).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["coordinate-thread", "Failed to coordinate thread"],
+    ["stop-coordinating", "Failed to stop coordinating thread"],
+    ["make-coordinator", "Failed to make thread the coordinator"],
+    ["stop-being-coordinator", "Failed to stop being coordinator"],
+  ] as const)(
+    "choosing %s reports a failure through the thread action toast",
+    async (id, title) => {
+      state.granted.add("secondary");
+      state.commandResult = AsyncResult.failure(Cause.fail(new Error("coordinator is busy")));
+      await createMenu().readMenu()?.run(id);
+      expect(state.commandCalls).toHaveLength(1);
+      expect(state.commandOptions).toEqual([{ reportFailure: false }]);
+      expect(state.toasts).toEqual([{ type: "error", title, description: "coordinator is busy" }]);
+    },
+  );
+
+  it("stays quiet when the command was interrupted", async () => {
+    state.granted.add("secondary");
+    state.commandResult = AsyncResult.failure(Cause.interrupt());
+    await createMenu().readMenu()?.run("coordinate-thread");
+    expect(state.commandCalls).toHaveLength(1);
+    expect(state.toasts).toEqual([]);
+  });
+
+  it("sends nothing when operate was revoked while the menu was open", async () => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve("make-coordinator");
+    await state.completed.promise;
+    expect(state.commandCalls).toEqual([]);
+    expect(state.toasts.map((toast) => toast.title)).toEqual(["Thread action unavailable"]);
+  });
+
+  it("runs from the palette's menu reader the same way", async () => {
+    state.granted.add("secondary");
+    state.feed = snapshot(null);
+    const menu = createMenu().readMenu();
+    expect(menu?.items.map((item) => item.id)).toContain("coordinate-thread");
+    await menu?.run("coordinate-thread");
+    expect(state.commandCalls).toEqual([
+      { command: "oversee", value: { environmentId: "secondary", input: { threadId: "thread" } } },
+    ]);
   });
 });

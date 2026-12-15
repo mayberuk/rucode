@@ -172,6 +172,8 @@ import * as DispatchPairActions from "./dispatchPair/DispatchPairActions.ts";
 import * as DispatchPairBridge from "./dispatchPair/DispatchPairBridge.ts";
 import * as DispatchPairStore from "./dispatchPair/DispatchPairStore.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
+import * as CoordinatorRpc from "./coordinator/CoordinatorRpc.ts";
+import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
 import * as JarvisToday from "./jarvis/JarvisToday.ts";
 import * as CliSessionHandOff from "./cliSessions/CliSessionHandOff.ts";
 import {
@@ -2105,6 +2107,10 @@ export const layerWsRpc = (
         yield* Effect.serviceOption(JarvisToday.JarvisToday),
         () => JarvisToday.unavailable,
       );
+      const coordinator = Option.getOrElse(
+        yield* Effect.serviceOption(CoordinatorService.CoordinatorService),
+        () => CoordinatorService.unavailable,
+      );
       const refereeReader = Option.getOrElse(
         yield* Effect.serviceOption(RefereeReader.RefereeReader),
         () => RefereeReader.unavailable,
@@ -3345,6 +3351,7 @@ export const layerWsRpc = (
         [WS_METHODS.jarvisGetToday]: () => jarvisToday.getToday,
         [WS_METHODS.jarvisSubscribeToday]: () => jarvisToday.subscribeToday,
         [WS_METHODS.jarvisStartToday]: () => jarvisToday.startToday,
+        ...CoordinatorRpc.makeHandlers(coordinator),
         [WS_METHODS.cliSessionsTakeOver]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(cliSessionHandOff.takeOver(input)),

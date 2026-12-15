@@ -81,6 +81,7 @@ import {
 } from "react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, n } from "gt-react";
 import { formatJarvisDay, jarvisRowDay } from "./jarvisSidebar.logic";
+import { SidebarCoordinatedMark, SidebarCoordinatedStatus } from "./SidebarCoordinatorRow";
 import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -1549,6 +1550,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   );
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
+  const coordinatedMark = (
+    <SidebarCoordinatedMark environmentId={thread.environmentId} threadId={thread.id} />
+  );
+  const timeOrSilence = (time: ReactNode) => (
+    <SidebarCoordinatedStatus
+      environmentId={thread.environmentId}
+      threadId={thread.id}
+      fallback={time}
+    />
+  );
   const runningSubagents = thread.runningSubagentCount ?? 0;
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
@@ -1733,13 +1744,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
             {inTerminalTag}
-            {statusNode ?? activityTime}
+            {statusNode ?? timeOrSilence(activityTime)}
           </span>
         );
       case "title":
         return (
           <>
             {title}
+            {coordinatedMark}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -1961,6 +1973,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
+            {coordinatedMark}
             {outline ? (
               // The title keeps most of the line: a long machine or model name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2047,16 +2060,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
                       {!outline || sidebarStatusCountsAsWaiting(status) ? topStatus.label : null}
                     </span>
-                  ) : outline ? null : (
-                    <span className="text-xs">
-                      <RelativeTimeLabel
-                        timestamp={
-                          variantAction === "unsettle"
-                            ? resolveSettledThreadTimestamp(thread)
-                            : resolveThreadActivityTimestamp(thread)
-                        }
-                      />
-                    </span>
+                  ) : (
+                    timeOrSilence(
+                      outline ? null : (
+                        <span className="text-xs">
+                          <RelativeTimeLabel
+                            timestamp={
+                              variantAction === "unsettle"
+                                ? resolveSettledThreadTimestamp(thread)
+                                : resolveThreadActivityTimestamp(thread)
+                            }
+                          />
+                        </span>
+                      ),
+                    )
                   )}
                 </span>
                 {variantAction === "unsnooze" ? (
@@ -2252,11 +2269,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )}
                 >
                   {statusInSlot ? inTerminalTag : null}
-                  {statusInSlot && statusNode !== null ? (
-                    statusNode
-                  ) : timeInStatusSlot ? (
-                    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                  ) : null}
+                  {statusInSlot && statusNode !== null
+                    ? statusNode
+                    : statusInSlot
+                      ? timeOrSilence(timeInStatusSlot ? activityTime : null)
+                      : null}
                 </span>
                 {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
                   <span

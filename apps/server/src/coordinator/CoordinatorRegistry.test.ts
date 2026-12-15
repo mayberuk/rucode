@@ -1,0 +1,632 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import {
+  EventId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type DispatchRunView,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts";
+import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
+
+const START = "2026-12-13T10:00:00.000Z";
+const coordinator = ThreadId.make("thread:coordinator");
+const worker = ThreadId.make("thread:worker");
+const WORKTREE = "/work/rucode-worker";
+const provider = ProviderInstanceId.make("claudeAgent");
+
+const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestLayer).pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      EventStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    ),
+  ),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+);
+const testLayer = registryLayer.pipe(Layer.provideMerge(infra));
+
+// A real driver yields while it reads; without a yield here the reads of two builds never interleave.
+const yieldingSegmentReads = Layer.effect(
+  CoordinatorStore.CoordinatorStore,
+  Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+    ...real,
+    listStageSegments: ((input) =>
+      real
+        .listStageSegments(input)
+        .pipe(Effect.tap(() => Effect.yieldNow))) as typeof real.listStageSegments,
+    listOpenStageSegments: (() =>
+      real
+        .listOpenStageSegments()
+        .pipe(Effect.tap(() => Effect.yieldNow))) as typeof real.listOpenStageSegments,
+  })),
+);
+
+const probe = {
+  afterFactRead: Effect.void as Effect.Effect<void>,
+  parkedWrite: null as {
+    reached: Deferred.Deferred<void>;
+    release: Deferred.Deferred<void>;
+  } | null,
+  threadSegmentReads: 0,
+  bulkSegmentReads: 0,
+};
+
+/** Lets a test run code between a build's fact read and its lock, park a fact write, and count segment reads. */
+const observedStore = Layer.effect(
+  CoordinatorStore.CoordinatorStore,
+  Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+    ...real,
+    listFacts: (() =>
+      real.listFacts().pipe(
+        Effect.tap(() => {
+          const run = probe.afterFactRead;
+          probe.afterFactRead = Effect.void;
+          return run;
+        }),
+      )) as typeof real.listFacts,
+    putFact: ((fact) => {
+      const parked = probe.parkedWrite;
+      return parked === null
+        ? real.putFact(fact)
+        : Deferred.succeed(parked.reached, undefined).pipe(
+            Effect.andThen(Deferred.await(parked.release)),
+            Effect.andThen(real.putFact(fact)),
+          );
+    }) as typeof real.putFact,
+    listStageSegments: ((input) => {
+      if (input.threadId !== undefined) probe.threadSegmentReads++;
+      return real.listStageSegments(input);
+    }) as typeof real.listStageSegments,
+    listOpenStageSegments: (() => {
+      probe.bulkSegmentReads++;
+      return real.listOpenStageSegments();
+    }) as typeof real.listOpenStageSegments,
+  })),
+);
+const observedLayer = registryLayer.pipe(
+  Layer.provideMerge(observedStore),
+  Layer.provideMerge(infra),
+);
+
+const threadCreated = (id: ThreadId, worktreePath: string | null) => {
+  const now = DateTime.makeUnsafe(START);
+  return {
+    type: "thread.created",
+    id: EventId.make(`event:${id}:created`),
+    threadId: id,
+    occurredAt: now,
+    payload: {
+      createdBy: "user",
+      creationSource: "web",
+      id,
+      projectId: ProjectId.make("project:coordinator"),
+      title: `Title of ${id}`,
+      providerInstanceId: provider,
+      modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  } satisfies OrchestrationV2DomainEvent;
+};
+
+const dispatchRun = (overrides: Partial<DispatchRunView>): DispatchRunView => ({
+  run: "r-test",
+  part: "coord-core",
+  initiative: "coordinator",
+  wave: 2,
+  dir: WORKTREE,
+  role: "wave-run",
+  state: "open",
+  phases: { total: 3, passed: 1, failed: 0 },
+  lastRowAt: START,
+  everySeconds: 60,
+  outcome: null,
+  gate: null,
+  openDecisions: [],
+  resolvedDecisions: [],
+  silenceConfirmed: null,
+  ...overrides,
+});
+
+/** The coordinator thread and one worker thread in a worktree, overseen at START. */
+const setup = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.parse(START));
+  const sink = yield* EventSink.EventSinkV2;
+  yield* sink.write({
+    events: [threadCreated(coordinator, null), threadCreated(worker, WORKTREE)],
+  });
+  const registry = yield* CoordinatorRegistry;
+  yield* registry.setCoordinatorThread(coordinator);
+  yield* registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" });
+  return registry;
+});
+
+const stageOf = (registry: CoordinatorRegistry["Service"]) =>
+  registry.record(worker).pipe(Effect.map((record) => record.stage.value));
+
+const report = (stage: "building" | "testing" | "done" | "ready-to-merge") => ({
+  stage,
+  update: `now ${stage}`,
+  needs: "nothing" as const,
+});
+
+describe("CoordinatorRegistry stage precedence", () => {
+  it.effect("a reported stage wins over a coordinator stage and rolls the board segment", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+
+      const set = yield* registry.setStage(worker, { stage: "building" });
+      assert.deepStrictEqual(set.claimRecorded, null);
+      assert.deepStrictEqual(yield* stageOf(registry), {
+        stage: "building",
+        step: null,
+        stageSource: "coordinator",
+      });
+
+      yield* TestClock.adjust("1 minute");
+      const reported = yield* registry.reportStatus(worker, report("testing"));
+      assert.strictEqual(reported.stageIgnored, null);
+      assert.deepStrictEqual(yield* stageOf(registry), {
+        stage: "testing",
+        step: null,
+        stageSource: "status-tool",
+      });
+
+      const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+      assert.deepStrictEqual(
+        segments.map(({ kind, stage, startedAt, endedAt }) => ({
+          kind,
+          stage,
+          startedAt,
+          endedAt,
+        })),
+        [
+          {
+            kind: "stage",
+            stage: "building",
+            startedAt: START,
+            endedAt: "2026-12-13T10:01:00.000Z",
+          },
+          { kind: "stage", stage: "testing", startedAt: "2026-12-13T10:01:00.000Z", endedAt: null },
+        ],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("concurrent reads across a stage change leave one open board segment", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* registry.setStage(worker, { stage: "building" });
+      yield* TestClock.adjust("1 minute");
+      yield* registry.reportStatus(worker, report("testing"));
+      yield* TestClock.adjust("46 minutes");
+      // The fresh status-tool stage has expired, so the next read shows a different stage.
+      yield* Effect.all(
+        [registry.records, registry.record(worker), registry.record(worker), registry.records],
+        { concurrency: "unbounded" },
+      );
+
+      const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+      assert.strictEqual(segments.filter((segment) => segment.endedAt === null).length, 1);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(Layer.provideMerge(yieldingSegmentReads), Layer.provideMerge(infra)),
+      ),
+    ),
+  );
+
+  describe("board segments under a stale build", () => {
+    const resetProbe = () => {
+      probe.afterFactRead = Effect.void;
+      probe.parkedWrite = null;
+      probe.threadSegmentReads = 0;
+      probe.bulkSegmentReads = 0;
+    };
+
+    it.effect("a stage set during a build is not reopened as the old stage", () =>
+      Effect.gen(function* () {
+        resetProbe();
+        const registry = yield* setup;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const before = yield* stageOf(registry);
+        assert.notStrictEqual(before?.stage, "building");
+
+        probe.afterFactRead = TestClock.adjust("1 minute").pipe(
+          Effect.andThen(registry.setStage(worker, { stage: "building" })),
+          Effect.orDie,
+          Effect.asVoid,
+        );
+        yield* registry.record(worker);
+
+        const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+        const open = segments.filter((segment) => segment.endedAt === null);
+        assert.deepStrictEqual(
+          open.map((segment) => segment.stage),
+          ["building"],
+        );
+        for (const segment of segments) {
+          assert.isTrue(
+            segment.endedAt === null ||
+              Date.parse(segment.endedAt) >= Date.parse(segment.startedAt),
+            `segment ${segment.stage} ends before it starts`,
+          );
+        }
+      }).pipe(Effect.provide(observedLayer)),
+    );
+
+    it.effect("a read that finds the stage unchanged queries the segments once", () =>
+      Effect.gen(function* () {
+        resetProbe();
+        const registry = yield* setup;
+        yield* registry.records;
+        probe.threadSegmentReads = 0;
+        probe.bulkSegmentReads = 0;
+
+        yield* registry.records;
+
+        assert.strictEqual(probe.bulkSegmentReads, 1);
+        assert.strictEqual(probe.threadSegmentReads, 0);
+      }).pipe(Effect.provide(observedLayer)),
+    );
+
+    it.effect("a read that finds the stage unchanged does not wait for a writer", () =>
+      Effect.gen(function* () {
+        resetProbe();
+        const registry = yield* setup;
+        yield* registry.records;
+        const parked = {
+          reached: yield* Deferred.make<void>(),
+          release: yield* Deferred.make<void>(),
+        };
+        probe.parkedWrite = parked;
+        const writer = yield* Effect.forkChild(registry.setStage(worker, { stage: "building" }));
+        yield* Deferred.await(parked.reached);
+        probe.parkedWrite = null;
+
+        const during = yield* registry.records;
+
+        yield* Deferred.succeed(parked.release, undefined);
+        yield* Fiber.join(writer);
+        assert.strictEqual(during.length, 1);
+      }).pipe(Effect.provide(observedLayer)),
+    );
+  });
+
+  it.effect("refuses a coordinator stage while a status-tool stage is fresh, for 45 minutes", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.reportStatus(worker, report("building"));
+
+      const refused = yield* registry.setStage(worker, { stage: "testing" }).pipe(Effect.result);
+      assert.isTrue(Result.isFailure(refused));
+      if (Result.isFailure(refused)) {
+        assert.strictEqual(refused.failure.reason, "stage_owned_by_source");
+      }
+
+      yield* TestClock.adjust("2699 seconds");
+      const stillRefused = yield* registry
+        .setStage(worker, { stage: "testing" })
+        .pipe(Effect.result);
+      assert.isTrue(Result.isFailure(stillRefused));
+
+      yield* TestClock.adjust("2 seconds");
+      const allowed = yield* registry.setStage(worker, { stage: "testing" });
+      assert.strictEqual(allowed.claimRecorded, null);
+      assert.deepStrictEqual(allowed.stage.value, {
+        stage: "testing",
+        step: null,
+        stageSource: "coordinator",
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a coordinator stage while the thread's dispatch run is live", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putDispatchRun({ pid: 41, openedAt: START, view: dispatchRun({}) });
+
+      assert.deepStrictEqual(yield* stageOf(registry), {
+        stage: "building",
+        step: "wave 2 · 1 of 3 phases",
+        stageSource: "dispatch",
+      });
+      const refused = yield* registry.setStage(worker, { stage: "testing" }).pipe(Effect.result);
+      assert.isTrue(Result.isFailure(refused));
+      if (Result.isFailure(refused)) {
+        assert.strictEqual(refused.failure.reason, "stage_owned_by_source");
+      }
+      const ignored = yield* registry.reportStatus(worker, report("testing"));
+      assert.strictEqual(ignored.stageIgnored, "dispatch-owns-stage");
+      assert.strictEqual((yield* stageOf(registry))?.stageSource, "dispatch");
+
+      // Liveness is three times the run's 60 s heartbeat.
+      yield* TestClock.adjust("180 seconds");
+      const stillRefused = yield* registry
+        .setStage(worker, { stage: "testing" })
+        .pipe(Effect.result);
+      assert.isTrue(Result.isFailure(stillRefused));
+      yield* TestClock.adjust("1 second");
+      const allowed = yield* registry.setStage(worker, { stage: "testing" });
+      assert.strictEqual(allowed.stage.value?.stageSource, "coordinator");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a dispatch run in another checkout does not own the thread's stage", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putDispatchRun({
+        pid: 41,
+        openedAt: START,
+        view: dispatchRun({ dir: "/work/somewhere-else" }),
+      });
+      const allowed = yield* registry.setStage(worker, { stage: "planning" });
+      assert.strictEqual(allowed.stage.value?.stage, "planning");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("CoordinatorRegistry stage evidence", () => {
+  it.effect("keeps the stage and records a claim when a report says done without evidence", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.reportStatus(worker, report("building"));
+      yield* TestClock.adjust("1 minute");
+
+      const result = yield* registry.reportStatus(worker, report("done"));
+      assert.strictEqual(result.stageIgnored, "done-needs-evidence");
+      const record = yield* registry.record(worker);
+      assert.deepStrictEqual(record.stage.value, {
+        stage: "building",
+        step: null,
+        stageSource: "status-tool",
+      });
+      assert.deepStrictEqual(record.stageClaim, {
+        stage: "done",
+        by: "status-tool",
+        at: "2026-12-13T10:01:00.000Z",
+        missing: "done-needs-evidence",
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("records a claim when the coordinator sets done without evidence", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.setStage(worker, { stage: "in-review" });
+
+      const result = yield* registry.setStage(worker, { stage: "done" });
+      assert.strictEqual(result.claimRecorded, "done-needs-evidence");
+      assert.deepStrictEqual(result.stage.value, {
+        stage: "in-review",
+        step: null,
+        stageSource: "coordinator",
+      });
+      const record = yield* registry.record(worker);
+      assert.deepStrictEqual(record.stageClaim, {
+        stage: "done",
+        by: "coordinator",
+        at: START,
+        missing: "done-needs-evidence",
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("needs a passed gate before ready-to-merge, and a merged part before done", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+
+      const early = yield* registry.reportStatus(worker, report("ready-to-merge"));
+      assert.strictEqual(early.stageIgnored, "passed-needs-evidence");
+      assert.strictEqual(
+        (yield* registry.record(worker)).stageClaim?.missing,
+        "passed-needs-evidence",
+      );
+
+      // Rows older than the run's liveness budget still count as evidence.
+      const longAgo = "2026-12-13T09:00:00.000Z";
+      yield* store.putDispatchRun({
+        pid: 7,
+        openedAt: longAgo,
+        view: dispatchRun({
+          run: "r-gate",
+          role: "gate",
+          state: "settled",
+          lastRowAt: longAgo,
+          outcome: "passed",
+          gate: { outcome: "passed", revision: "abc1234", failed: [], reused: false },
+        }),
+      });
+      const passed = yield* registry.reportStatus(worker, report("ready-to-merge"));
+      assert.strictEqual(passed.stageIgnored, null);
+      const afterGate = yield* registry.record(worker);
+      assert.deepStrictEqual(afterGate.stage.value, {
+        stage: "ready-to-merge",
+        step: null,
+        stageSource: "status-tool",
+      });
+      assert.strictEqual(afterGate.stageClaim, null);
+
+      const unmerged = yield* registry.reportStatus(worker, report("done"));
+      assert.strictEqual(unmerged.stageIgnored, "done-needs-evidence");
+
+      yield* store.putDispatchRun({
+        pid: 8,
+        openedAt: longAgo,
+        view: dispatchRun({
+          run: "r-merge",
+          state: "settled",
+          lastRowAt: longAgo,
+          outcome: "part-merged",
+        }),
+      });
+      const merged = yield* registry.reportStatus(worker, report("done"));
+      assert.strictEqual(merged.stageIgnored, null);
+      assert.strictEqual((yield* stageOf(registry))?.stage, "done");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("CoordinatorRegistry links", () => {
+  it.effect("records when the coordinator was set and keeps it for the same thread", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      assert.strictEqual(yield* registry.coordinatorSince, START);
+
+      yield* TestClock.adjust("1 hour");
+      yield* registry.setCoordinatorThread(coordinator);
+      assert.strictEqual(yield* registry.coordinatorSince, START);
+
+      yield* registry.setCoordinatorThread(worker);
+      assert.strictEqual(yield* registry.coordinatorSince, "2026-12-13T11:00:00.000Z");
+
+      yield* registry.setCoordinatorThread(null);
+      assert.strictEqual(yield* registry.coordinatorSince, null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  describe("coordinatorSince at start-up", () => {
+    const seededLayer = (settings: {
+      readonly threadId: ThreadId | null;
+      readonly since: string | null;
+    }) =>
+      registryLayer.pipe(
+        Layer.provideMerge(
+          Layer.effectDiscard(
+            Effect.gen(function* () {
+              const store = yield* CoordinatorStore.CoordinatorStore;
+              yield* TestClock.setTime(Date.parse(START));
+              yield* store.putSetting("coordinatorThreadId", settings.threadId, START);
+              if (settings.since !== null) {
+                yield* store.putSetting("coordinatorSince", settings.since, START);
+              }
+            }),
+          ),
+        ),
+        Layer.provideMerge(infra),
+      );
+
+    it.effect("stamps a coordinator that predates coordinatorSince with the start-up time", () =>
+      Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        assert.strictEqual(yield* registry.coordinatorSince, START);
+        assert.deepStrictEqual(
+          Option.getOrNull(yield* store.getSetting("coordinatorSince")),
+          START,
+        );
+      }).pipe(Effect.provide(seededLayer({ threadId: coordinator, since: null }))),
+    );
+
+    it.effect("leaves an existing coordinatorSince untouched", () =>
+      Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const earlier = "2026-12-01T09:00:00.000Z";
+        assert.strictEqual(yield* registry.coordinatorSince, earlier);
+        assert.deepStrictEqual(
+          Option.getOrNull(yield* store.getSetting("coordinatorSince")),
+          earlier,
+        );
+      }).pipe(
+        Effect.provide(seededLayer({ threadId: coordinator, since: "2026-12-01T09:00:00.000Z" })),
+      ),
+    );
+
+    it.effect("writes nothing when no coordinator is set", () =>
+      Effect.gen(function* () {
+        const registry = yield* CoordinatorRegistry;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        assert.strictEqual(yield* registry.coordinatorSince, null);
+        assert.isTrue(Option.isNone(yield* store.getSetting("coordinatorSince")));
+      }).pipe(Effect.provide(seededLayer({ threadId: null, since: null }))),
+    );
+  });
+
+  it.effect("lists only overseen threads, and a released one no longer", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const before = yield* registry.records;
+      assert.deepStrictEqual(
+        before.map((record) => [record.threadId, record.link.reason, record.link.createdBy]),
+        [[worker, "marked-by-person", "person"]],
+      );
+      assert.strictEqual(before[0]?.title, `Title of ${worker}`);
+
+      yield* registry.release(worker);
+      assert.deepStrictEqual(yield* registry.records, []);
+      const missing = yield* registry.record(worker).pipe(Effect.result);
+      assert.isTrue(Result.isFailure(missing));
+      if (Result.isFailure(missing)) assert.strictEqual(missing.failure.reason, "not_found");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "keeps the reason of an active link, and re-adding the same reason changes nothing",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const before = (yield* registry.record(worker)).link;
+
+        const same = yield* registry.oversee({
+          threadId: worker,
+          reason: "marked-by-person",
+          createdBy: "person",
+        });
+        assert.deepStrictEqual(same, before);
+
+        for (const reason of [
+          "launched-by-coordinator",
+          "dispatch-driver",
+          "evidence-helper",
+        ] as const) {
+          const refused = yield* registry
+            .oversee({ threadId: worker, reason, createdBy: "coordinator" })
+            .pipe(Effect.result);
+          assert.isTrue(Result.isFailure(refused) && refused.failure.reason === "grant_refused");
+        }
+        assert.deepStrictEqual((yield* registry.record(worker)).link, before);
+
+        yield* registry.release(worker);
+        const readded = yield* registry.oversee({
+          threadId: worker,
+          reason: "dispatch-driver",
+          createdBy: "coordinator",
+        });
+        assert.strictEqual(readded.reason, "dispatch-driver");
+      }).pipe(Effect.provide(testLayer)),
+  );
+});

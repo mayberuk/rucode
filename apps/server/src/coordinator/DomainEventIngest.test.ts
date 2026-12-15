@@ -1,0 +1,1278 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import {
+  EventId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderThreadId,
+  ProviderTurnId,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+  type Fact,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
+import { readFact } from "@t3tools/shared/coordinator";
+import { assert, describe, it } from "@effect/vitest";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { TEST_RATES, usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import { PersistenceSqlError } from "../persistence/Errors.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import {
+  CoordinatorRegistry,
+  layer as registryLayer,
+  type RegistryChange,
+} from "./CoordinatorRegistry.ts";
+
+const START = "2026-12-13T10:00:00.000Z";
+const coordinator = ThreadId.make("thread:coordinator");
+const worker = ThreadId.make("thread:worker");
+const provider = ProviderInstanceId.make("claudeAgent");
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+const stores = Layer.mergeAll(
+  EventStore.layer,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  CoordinatorStore.layer,
+  usageTestLayer,
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
+const testLayer = registryLayer.pipe(Layer.provideMerge(infra));
+
+const threadCreated = (
+  id: ThreadId,
+  options: {
+    readonly parent?: ThreadId;
+    readonly createdBy?: "user" | "agent";
+    readonly createdAt?: string;
+    readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink>;
+    readonly type?: "thread.created" | "thread.metadata-updated";
+  } = {},
+) =>
+  ({
+    type: options.type ?? "thread.created",
+    id: EventId.make(`event:${id}:${options.type ?? "created"}`),
+    threadId: id,
+    occurredAt: at(START),
+    payload: {
+      createdBy: options.createdBy ?? "user",
+      creationSource: "web",
+      id,
+      projectId: ProjectId.make("project:coordinator"),
+      title: `Title of ${id}`,
+      providerInstanceId: provider,
+      modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
+      lineage: {
+        parentThreadId: options.parent ?? null,
+        relationshipToParent: null,
+        rootThreadId: options.parent ?? id,
+      },
+      forkedFrom: null,
+      createdAt: at(options.createdAt ?? START),
+      updatedAt: at(START),
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+const run = (
+  threadId: ThreadId,
+  id: string,
+  ordinal: number,
+  status: OrchestrationV2Run["status"],
+  continuationOf?: string,
+): OrchestrationV2Run => ({
+  id: RunId.make(id),
+  threadId,
+  ordinal,
+  providerInstanceId: provider,
+  modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+  providerThreadId: null,
+  userMessageId: MessageId.make(`message:${id}`),
+  rootNodeId: null,
+  activeAttemptId: null,
+  status,
+  queuePosition: null,
+  requestedAt: at(START),
+  startedAt: at(START),
+  completedAt: status === "running" ? null : at(START),
+  checkpointId: null,
+  contextHandoffId: null,
+  ...(continuationOf === undefined
+    ? {}
+    : { restartContinuationOfRunId: RunId.make(continuationOf) }),
+});
+
+const runEvent = (type: "run.created" | "run.updated", payload: OrchestrationV2Run) =>
+  ({
+    type,
+    id: EventId.make(`event:${payload.id}:${type}:${payload.status}`),
+    threadId: payload.threadId,
+    runId: payload.id,
+    occurredAt: at(START),
+    payload,
+  }) satisfies OrchestrationV2DomainEvent;
+
+const userMessage = (
+  threadId: ThreadId,
+  name: string,
+  createdAt: string,
+  options: { readonly text?: string; readonly createdBy?: "user" | "agent" } = {},
+) =>
+  ({
+    type: "message.updated",
+    id: EventId.make(`event:message:${name}`),
+    threadId,
+    occurredAt: at(createdAt),
+    payload: {
+      createdBy: options.createdBy ?? "user",
+      creationSource: options.createdBy === "agent" ? "server" : "web",
+      id: MessageId.make(`message:${name}`),
+      threadId,
+      runId: null,
+      nodeId: null,
+      role: "user",
+      text: options.text ?? `message ${name}`,
+      attachments: [],
+      streaming: false,
+      createdAt: at(createdAt),
+      updatedAt: at(createdAt),
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+const commandItem = (threadId: ThreadId, input: string) =>
+  ({
+    type: "turn-item.updated",
+    id: EventId.make(`event:command:${threadId}`),
+    threadId,
+    occurredAt: at(START),
+    payload: {
+      id: TurnItemId.make(`item:command:${threadId}`),
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: null,
+      startedAt: at(START),
+      completedAt: at(START),
+      updatedAt: at(START),
+      type: "command_execution",
+      input,
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+const pullRequestLink = (state: "open" | "merged"): ThreadPullRequestLink => ({
+  host: "github.com",
+  repository: "mayberuk/rucode",
+  number: 12,
+  url: "https://github.com/mayberuk/rucode/pull/12",
+  source: "agent",
+  linkedAt: START,
+  snapshot: {
+    state,
+    title: "Coordinator registry",
+    headBranch: "coord-core",
+    baseBranch: "main",
+    isDraft: false,
+    updatedAt: START,
+    syncedAt: START,
+  },
+  stack: null,
+});
+
+const pullRequestEvent = (threadId: ThreadId, link: ThreadPullRequestLink) =>
+  ({
+    type: "thread.pull-request-link-updated",
+    id: EventId.make(`event:pr:${threadId}:${link.snapshot?.state}`),
+    threadId,
+    occurredAt: at(START),
+    payload: link,
+  }) satisfies OrchestrationV2DomainEvent;
+
+const userInputRequest = (threadId: ThreadId) =>
+  ({
+    type: "runtime-request.updated",
+    id: EventId.make(`event:request:${threadId}`),
+    threadId,
+    occurredAt: at(START),
+    payload: {
+      id: RuntimeRequestId.make(`request:${threadId}`),
+      nodeId: NodeId.make(`node:${threadId}`),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "message" },
+      createdAt: at(START),
+      resolvedAt: null,
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+const write = (...events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+  Effect.flatMap(EventSink.EventSinkV2, (sink) => sink.write({ events }));
+
+/** Changes other than record-changed, which every write also emits. */
+const watchChanges = (registry: CoordinatorRegistry["Service"]) =>
+  Effect.gen(function* () {
+    const queue = yield* Queue.unbounded<RegistryChange>();
+    yield* Stream.runForEach(registry.changes, (change) =>
+      change.kind === "record-changed" ? Effect.void : Queue.offer(queue, change),
+    ).pipe(Effect.forkScoped({ startImmediately: true }));
+    return queue;
+  });
+
+const personMessage = (threadId: ThreadId, at: string): RegistryChange => ({
+  kind: "person-message",
+  threadId,
+  at,
+});
+
+const unavailable = (operation: string) =>
+  new PersistenceSqlError({ operation, detail: "disk full" });
+
+const failingCursorRead = (budget: { cursorReads: number }) =>
+  Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+      ...real,
+      getCursor: ((name) =>
+        budget.cursorReads-- > 0
+          ? Effect.fail(unavailable("getCursor"))
+          : real.getCursor(name)) as typeof real.getCursor,
+    })),
+  );
+
+const failingFactWrites = (fault: { failing: boolean }) =>
+  Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+      ...real,
+      putFact: ((fact) =>
+        fault.failing
+          ? Effect.fail(unavailable("putFact"))
+          : real.putFact(fact)) as typeof real.putFact,
+    })),
+  );
+
+/** Fails writes of one fact key a set number of times, optionally only when the value is not null. */
+const failingFactKey = (fault: {
+  times: number;
+  key: string;
+  unlessNull?: boolean;
+  hit?: Deferred.Deferred<void>;
+}) =>
+  Layer.effect(
+    CoordinatorStore.CoordinatorStore,
+    Effect.map(CoordinatorStore.CoordinatorStore, (real) => ({
+      ...real,
+      putFact: ((fact) =>
+        fault.times > 0 &&
+        fact.factKey === fault.key &&
+        !(fault.unlessNull === true && fact.value === null)
+          ? Effect.suspend(() => {
+              fault.times -= 1;
+              return fault.hit === undefined
+                ? Effect.fail(unavailable("putFact"))
+                : Deferred.succeed(fault.hit, undefined).pipe(
+                    Effect.andThen(Effect.fail(unavailable("putFact"))),
+                  );
+            })
+          : real.putFact(fact)) as typeof real.putFact,
+    })),
+  );
+
+const failingLatestSequence = (budget: { latestSequenceReads: number }) =>
+  Layer.effect(
+    EventSink.EventSinkV2,
+    Effect.map(EventSink.EventSinkV2, (real) => ({
+      ...real,
+      latestSequence: ((input) =>
+        budget.latestSequenceReads-- > 0
+          ? Effect.fail(new EventSink.EventSinkStreamError({}))
+          : real.latestSequence(input)) as typeof real.latestSequence,
+    })),
+  );
+
+const factFault = { failing: false };
+const reportFailed = Deferred.makeUnsafe<void>();
+
+const turnEvent = (model: string, input: number, output: number) =>
+  ({
+    type: "provider-turn.updated",
+    id: EventId.make(`event:turn:${model}`),
+    threadId: worker,
+    occurredAt: at(START),
+    payload: {
+      id: ProviderTurnId.make(`turn:${model}`),
+      providerThreadId: ProviderThreadId.make("provider-thread:worker"),
+      nodeId: NodeId.make("node:worker"),
+      runAttemptId: null,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "completed",
+      startedAt: at(START),
+      completedAt: at(START),
+      model,
+      turnTokenUsage: {
+        usageScope: "main_agent",
+        usageStatus: "complete",
+        hasSubagents: false,
+        inputTokens: input,
+        outputTokens: output,
+      },
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+const spendTurn = (model: string) => turnEvent(model, 1_000, 1_000);
+
+/** The coordinator and an overseen worker exist; the ingest is not started yet. */
+const prepare = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.parse(START));
+  yield* write(threadCreated(coordinator), threadCreated(worker));
+  const registry = yield* CoordinatorRegistry;
+  yield* registry.setCoordinatorThread(coordinator);
+  yield* registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" });
+  return registry;
+});
+
+const started = Effect.gen(function* () {
+  const registry = yield* prepare;
+  const changes = yield* watchChanges(registry);
+  yield* registry.start();
+  return { registry, changes };
+});
+
+describe("run failures and restart continuations", () => {
+  it.effect("a run cut by a restart and continued within 90 s is continued, never failed", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      yield* write(
+        runEvent("run.created", run(worker, "run:cut", 1, "running")),
+        runEvent("run.updated", run(worker, "run:cut", 1, "interrupted")),
+        userMessage(worker, "after-cut", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+
+      yield* TestClock.adjust("89 seconds");
+      yield* write(runEvent("run.created", run(worker, "run:continued", 2, "running", "run:cut")));
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-continued",
+        threadId: worker,
+        runId: RunId.make("run:cut"),
+        continuationRunId: RunId.make("run:continued"),
+      });
+
+      yield* TestClock.adjust("2 seconds");
+      yield* write(userMessage(worker, "later", "2026-12-13T10:01:32.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:32.000Z"),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed run with no continuation is reported failed at 90 s, not before", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      yield* write(
+        runEvent("run.created", run(worker, "run:broken", 1, "running")),
+        runEvent("run.updated", run(worker, "run:broken", 1, "failed")),
+        userMessage(worker, "after-failure", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+
+      yield* TestClock.adjust("89 seconds");
+      yield* write(userMessage(worker, "at-89", "2026-12-13T10:01:29.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:29.000Z"),
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-failed",
+        threadId: worker,
+        runId: RunId.make("run:broken"),
+        errorClass: null,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a run whose restart chain is exhausted fails at once; a shorter chain waits", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      yield* write(
+        runEvent("run.created", run(worker, "run:a1", 1, "completed")),
+        runEvent("run.created", run(worker, "run:a2", 2, "completed", "run:a1")),
+        runEvent("run.created", run(worker, "run:a3", 3, "running", "run:a2")),
+        runEvent("run.updated", run(worker, "run:a3", 3, "interrupted", "run:a2")),
+        userMessage(worker, "chain-of-two", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+
+      yield* write(
+        runEvent("run.created", run(worker, "run:a4", 4, "running", "run:a3")),
+        runEvent("run.updated", run(worker, "run:a4", 4, "interrupted", "run:a3")),
+        userMessage(worker, "chain-of-three", "2026-12-13T10:00:02.000Z"),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-continued",
+        threadId: worker,
+        runId: RunId.make("run:a3"),
+        continuationRunId: RunId.make("run:a4"),
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-failed",
+        threadId: worker,
+        runId: RunId.make("run:a4"),
+        errorClass: null,
+      });
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:02.000Z"),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failure report that failed once is still recorded and emitted when retried", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+
+      yield* write(
+        runEvent("run.created", run(worker, "run:b1", 1, "completed")),
+        runEvent("run.created", run(worker, "run:b2", 2, "completed", "run:b1")),
+        runEvent("run.created", run(worker, "run:b3", 3, "running", "run:b2")),
+        runEvent("run.created", run(worker, "run:b4", 4, "running", "run:b3")),
+        runEvent("run.updated", run(worker, "run:b4", 4, "interrupted", "run:b3")),
+      );
+      yield* Deferred.await(reportFailed);
+      yield* TestClock.adjust("2 seconds");
+      yield* write(userMessage(worker, "after-failure", "2026-12-13T10:00:03.000Z"));
+
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-failed",
+        threadId: worker,
+        runId: RunId.make("run:b4"),
+        errorClass: null,
+      });
+      assert.strictEqual((yield* registry.record(worker)).health, "failed");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(
+            failingFactKey({ times: 1, key: "failure", unlessNull: true, hit: reportFailed }),
+          ),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("a failure on a thread nobody oversees reports nothing", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const stranger = ThreadId.make("thread:stranger");
+      yield* write(
+        threadCreated(stranger),
+        runEvent("run.created", run(stranger, "run:stranger", 1, "running")),
+        runEvent("run.updated", run(stranger, "run:stranger", 1, "failed")),
+        userMessage(stranger, "stranger", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* TestClock.adjust("91 seconds");
+      yield* write(userMessage(worker, "sentinel", "2026-12-13T10:01:31.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:31.000Z"),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("failures of children of overseen threads", () => {
+  it.effect("a failed child of an overseen thread is reported failed at 90 s", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const child = ThreadId.make("thread:child");
+      yield* write(
+        threadCreated(child, { parent: worker }),
+        runEvent("run.created", run(child, "run:child", 1, "running")),
+        runEvent("run.updated", run(child, "run:child", 1, "failed")),
+        userMessage(worker, "after-failure", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+
+      yield* TestClock.adjust("89 seconds");
+      yield* write(userMessage(worker, "at-89", "2026-12-13T10:01:29.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:29.000Z"),
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-run-failed",
+        threadId: child,
+        runId: RunId.make("run:child"),
+        errorClass: null,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed child of a thread nobody oversees reports nothing", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const stranger = ThreadId.make("thread:stranger");
+      const strangerChild = ThreadId.make("thread:stranger-child");
+      yield* write(
+        threadCreated(stranger),
+        threadCreated(strangerChild, { parent: stranger }),
+        runEvent("run.created", run(strangerChild, "run:stranger-child", 1, "running")),
+        runEvent("run.updated", run(strangerChild, "run:stranger-child", 1, "failed")),
+        userMessage(worker, "after-failure", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      yield* TestClock.adjust("91 seconds");
+      yield* write(userMessage(worker, "sentinel", "2026-12-13T10:01:31.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:01:31.000Z"),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("cursor", () => {
+  it.effect("a restart resumes from the saved cursor and processes each later event once", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(START));
+      yield* write(threadCreated(coordinator), threadCreated(worker));
+      const startIngest = (firstStart: boolean) =>
+        Effect.gen(function* () {
+          const context = yield* Layer.build(registryLayer);
+          const registry = Context.get(context, CoordinatorRegistry);
+          if (firstStart) {
+            yield* registry.setCoordinatorThread(coordinator);
+            yield* registry.oversee({
+              threadId: worker,
+              reason: "marked-by-person",
+              createdBy: "person",
+            });
+          }
+          const changes = yield* watchChanges(registry);
+          yield* registry.start();
+          return changes;
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const changes = yield* startIngest(true);
+          yield* write(
+            userMessage(worker, "m1", "2026-12-13T10:00:01.000Z"),
+            userMessage(worker, "m2", "2026-12-13T10:00:02.000Z"),
+          );
+          assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+            personMessage(worker, "2026-12-13T10:00:01.000Z"),
+            personMessage(worker, "2026-12-13T10:00:02.000Z"),
+          ]);
+        }),
+      );
+
+      yield* write(userMessage(worker, "m3", "2026-12-13T10:00:03.000Z"));
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const changes = yield* startIngest(false);
+          yield* write(userMessage(worker, "m4", "2026-12-13T10:00:04.000Z"));
+          assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+            personMessage(worker, "2026-12-13T10:00:03.000Z"),
+            personMessage(worker, "2026-12-13T10:00:04.000Z"),
+          ]);
+        }),
+      );
+    }).pipe(Effect.provide(infra)),
+  );
+
+  it.effect("a first start skips history and seeds links from the thread projection", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(START));
+      const launched = ThreadId.make("thread:launched-earlier");
+      yield* write(
+        threadCreated(coordinator),
+        threadCreated(worker),
+        threadCreated(launched, { parent: coordinator, createdBy: "agent" }),
+        userMessage(worker, "history", "2026-12-13T09:59:00.000Z"),
+      );
+      const registry = yield* CoordinatorRegistry;
+      yield* registry.setCoordinatorThread(coordinator);
+      yield* registry.oversee({
+        threadId: worker,
+        reason: "marked-by-person",
+        createdBy: "person",
+      });
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+
+      yield* write(userMessage(worker, "live", "2026-12-13T10:00:01.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      const seeded = (yield* registry.records).find((record) => record.threadId === launched);
+      assert.deepStrictEqual(seeded?.link, {
+        threadId: launched,
+        overseerThreadId: coordinator,
+        reason: "launched-by-coordinator",
+        createdAt: START,
+        createdBy: "auto",
+        releasedAt: null,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed cursor read keeps the saved cursor and retries instead of re-seeding", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(START));
+      yield* write(threadCreated(coordinator), threadCreated(worker));
+      const failures = { cursorReads: 0 };
+      const startIngest = (firstStart: boolean) =>
+        Effect.gen(function* () {
+          const context = yield* Layer.build(
+            registryLayer.pipe(Layer.provideMerge(failingCursorRead(failures))),
+          );
+          const registry = Context.get(context, CoordinatorRegistry);
+          if (firstStart) {
+            yield* registry.setCoordinatorThread(coordinator);
+            yield* registry.oversee({
+              threadId: worker,
+              reason: "marked-by-person",
+              createdBy: "person",
+            });
+          }
+          const changes = yield* watchChanges(registry);
+          yield* registry.start();
+          return { registry, changes };
+        });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { changes } = yield* startIngest(true);
+          yield* write(userMessage(worker, "m1", "2026-12-13T10:00:01.000Z"));
+          yield* Queue.take(changes);
+          yield* TestClock.adjust("2 seconds");
+        }),
+      );
+      yield* write(userMessage(worker, "m2", "2026-12-13T10:00:02.000Z"));
+
+      failures.cursorReads = 1;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { registry, changes } = yield* startIngest(false);
+          assert.strictEqual((yield* registry.sourceHealth).state, "failed");
+          yield* TestClock.adjust("30 seconds");
+          yield* write(userMessage(worker, "m3", "2026-12-13T10:00:33.000Z"));
+          assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+            personMessage(worker, "2026-12-13T10:00:02.000Z"),
+            personMessage(worker, "2026-12-13T10:00:33.000Z"),
+          ]);
+          assert.strictEqual((yield* registry.sourceHealth).state, "live");
+        }),
+      );
+    }).pipe(Effect.provide(infra)),
+  );
+
+  it.effect("a failed read of the latest sequence is retried, not taken as an empty log", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(START));
+      yield* write(
+        threadCreated(coordinator),
+        threadCreated(worker),
+        userMessage(worker, "history", "2026-12-13T09:59:00.000Z"),
+      );
+      const failures = { latestSequenceReads: 1 };
+      const context = yield* Layer.build(
+        registryLayer.pipe(Layer.provideMerge(failingLatestSequence(failures))),
+      );
+      const registry = Context.get(context, CoordinatorRegistry);
+      yield* registry.setCoordinatorThread(coordinator);
+      yield* registry.oversee({
+        threadId: worker,
+        reason: "marked-by-person",
+        createdBy: "person",
+      });
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      assert.strictEqual((yield* registry.sourceHealth).state, "failed");
+
+      yield* TestClock.adjust("30 seconds");
+      yield* write(userMessage(worker, "live", "2026-12-13T10:00:31.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:31.000Z"),
+      );
+    }).pipe(Effect.provide(infra)),
+  );
+});
+
+describe("an event the handlers cannot process", () => {
+  it.effect("stays unprocessed, with the cursor before it, until the fault clears", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      const before = yield* sink.latestSequence();
+      factFault.failing = true;
+
+      yield* write(
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* TestClock.adjust("5 seconds");
+
+      const health = yield* registry.sourceHealth;
+      assert.strictEqual(health.state, "failed");
+      assert.include(health.detail ?? "", `event ${before + 1}`);
+      assert.strictEqual(yield* Queue.size(changes), 0);
+      assert.deepStrictEqual(yield* store.getCursor("domain-events"), Option.some(before));
+
+      factFault.failing = false;
+      yield* TestClock.adjust("30 seconds");
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+        { kind: "thread-needs-input", threadId: worker },
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      ]);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactWrites(factFault)),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+});
+
+describe("an event that always fails", () => {
+  const FAILURE_CYCLE = "32 seconds";
+
+  it.effect("is dead-lettered after five failures, and the next event is processed", () =>
+    Effect.gen(function* () {
+      factFault.failing = false;
+      const sink = yield* EventSink.EventSinkV2;
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      const before = yield* sink.latestSequence();
+      factFault.failing = true;
+
+      yield* write(
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      for (let cycle = 0; cycle < 4; cycle++) {
+        yield* TestClock.adjust(FAILURE_CYCLE);
+        assert.strictEqual(yield* Queue.size(changes), 0, `skipped after ${cycle + 1} failures`);
+        assert.deepStrictEqual(yield* store.listRecords({ kind: "dead-letter", limit: 10 }), []);
+      }
+      yield* TestClock.adjust(FAILURE_CYCLE);
+
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      const [letter, ...others] = yield* store.listRecords({ kind: "dead-letter", limit: 10 });
+      assert.strictEqual(others.length, 0);
+      assert.strictEqual(letter?.status, "unread");
+      assert.strictEqual(letter?.body.sequence, before + 1);
+      assert.strictEqual(letter?.body.type, "runtime-request.updated");
+      assert.include(letter?.body.cause ?? "", "putFact");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactWrites(factFault)),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("leaves the source live, so a later fact on an overseen thread reads as known", () =>
+    Effect.gen(function* () {
+      factFault.failing = false;
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      factFault.failing = true;
+      yield* write(
+        userInputRequest(worker),
+        userMessage(worker, "after", "2026-12-13T10:00:01.000Z"),
+      );
+      for (let cycle = 0; cycle < 5; cycle++) yield* TestClock.adjust(FAILURE_CYCLE);
+      yield* Queue.take(changes);
+      factFault.failing = false;
+      assert.strictEqual(
+        (yield* store.listRecords({ kind: "dead-letter", status: "unread", limit: 10 })).length,
+        1,
+      );
+
+      yield* write(pullRequestEvent(worker, pullRequestLink("open")));
+      yield* Queue.take(changes);
+      yield* TestClock.adjust("31 seconds");
+
+      assert.strictEqual((yield* registry.sourceHealth).state, "live");
+      assert.strictEqual((yield* registry.record(worker)).pullRequests.value?.length, 1);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactWrites(factFault)),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("a failing spend recomputation never holds up the log", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const registry = yield* prepare;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+
+      yield* write(
+        spendTurn("model-a"),
+        userMessage(worker, "after-spend", "2026-12-13T10:00:01.000Z"),
+      );
+
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(yield* store.listRecords({ kind: "dead-letter", limit: 10 }), []);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactKey({ times: Number.POSITIVE_INFINITY, key: "spend" })),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+});
+
+const usageLimitItem = (threadId: ThreadId, runId: RunId, nodeId: NodeId) =>
+  ({
+    type: "turn-item.updated",
+    id: EventId.make(`event:limit:${runId}`),
+    threadId,
+    occurredAt: at(START),
+    payload: {
+      id: TurnItemId.make(`item:limit:${runId}`),
+      threadId,
+      runId,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "failed",
+      title: "Usage limit reached",
+      startedAt: at(START),
+      completedAt: at(START),
+      updatedAt: at(START),
+      type: "error",
+      failure: {
+        class: "usage_limit",
+        message: "Plan limit reached.",
+        resetAt: "2026-12-14T10:00:00.000Z",
+        code: null,
+        retryable: null,
+      },
+    },
+  }) satisfies OrchestrationV2DomainEvent;
+
+describe("recording a run failure", () => {
+  it.effect("keeps nothing of it when the usage-limit wait cannot be written", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const changes = yield* watchChanges(registry);
+      yield* registry.start();
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const root = NodeId.make("node:limited");
+      const limited = { ...run(worker, "run:limited", 1, "failed"), rootNodeId: root };
+
+      yield* write(
+        runEvent("run.created", { ...limited, status: "running" }),
+        usageLimitItem(worker, limited.id, root),
+        runEvent("run.updated", limited),
+        userMessage(worker, "after-limit", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* Queue.take(changes);
+      yield* TestClock.adjust("91 seconds");
+      yield* write(userMessage(worker, "sentinel", "2026-12-13T10:01:31.000Z"));
+      yield* Queue.take(changes);
+
+      assert.strictEqual(
+        (yield* projections.getThreadShell(worker))?.lastErrorClass,
+        "usage_limit",
+      );
+      const keys = (yield* store.getFacts(worker)).map((row) => row.factKey);
+      assert.notInclude(keys, "failure");
+      assert.notInclude(keys, "waitingOn");
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(failingFactKey({ times: Number.POSITIVE_INFINITY, key: "waitingOn" })),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    ),
+  );
+});
+
+describe("automatic oversight", () => {
+  it.effect("a thread created with the coordinator as lineage parent becomes overseen", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const child = ThreadId.make("thread:child");
+      yield* TestClock.adjust("5 seconds");
+      yield* write(
+        threadCreated(child, { parent: coordinator, createdBy: "agent" }),
+        userMessage(child, "to-child", "2026-12-13T10:00:06.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(child, "2026-12-13T10:00:06.000Z"),
+      );
+      const record = yield* registry.record(child);
+      assert.deepStrictEqual(record.link, {
+        threadId: child,
+        overseerThreadId: coordinator,
+        reason: "launched-by-coordinator",
+        createdAt: "2026-12-13T10:00:05.000Z",
+        createdBy: "auto",
+        releasedAt: null,
+      });
+      assert.deepStrictEqual(record.provider.value, {
+        providerKind: "claudeAgent",
+        model: "claude-opus-5-5",
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a person's fork and a thread older than the coordinator are not overseen", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const fork = ThreadId.make("thread:fork");
+      const older = ThreadId.make("thread:older");
+      yield* write(
+        threadCreated(fork, { parent: coordinator, createdBy: "user" }),
+        threadCreated(older, {
+          parent: coordinator,
+          createdBy: "agent",
+          createdAt: "2026-12-13T09:00:00.000Z",
+        }),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:03.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:03.000Z"),
+      );
+      const linked = (yield* registry.records).map((record) => record.threadId);
+      assert.isFalse(linked.includes(fork));
+      assert.isFalse(linked.includes(older));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a thread that runs dp wave run becomes overseen as a dispatch driver", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const driver = ThreadId.make("thread:driver");
+      yield* write(
+        threadCreated(driver),
+        commandItem(driver, "cd /work/rucode && dp wave run --part coord-core"),
+        userMessage(driver, "to-driver", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(driver, "2026-12-13T10:00:01.000Z"),
+      );
+      assert.strictEqual((yield* registry.record(driver)).link.reason, "dispatch-driver");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a released thread is not overseen again automatically, only by the person", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const child = ThreadId.make("thread:child");
+      yield* write(
+        threadCreated(child, { parent: coordinator, createdBy: "agent" }),
+        userMessage(child, "first", "2026-12-13T10:00:01.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(child, "2026-12-13T10:00:01.000Z"),
+      );
+
+      yield* registry.release(child);
+      yield* write(
+        threadCreated(child, {
+          parent: coordinator,
+          createdBy: "agent",
+          type: "thread.metadata-updated",
+        }),
+        commandItem(child, "dp wave gate"),
+        userMessage(child, "ignored", "2026-12-13T10:00:02.000Z"),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:03.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:03.000Z"),
+      );
+      assert.isFalse((yield* registry.records).some((record) => record.threadId === child));
+
+      const relinked = yield* registry.oversee({
+        threadId: child,
+        reason: "marked-by-person",
+        createdBy: "person",
+      });
+      assert.strictEqual(relinked.releasedAt, null);
+      assert.strictEqual((yield* registry.record(child)).link.reason, "marked-by-person");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("thread facts from events", () => {
+  it.effect(
+    "a pending question on an overseen thread is reported once and waits on the person",
+    () =>
+      Effect.gen(function* () {
+        const { registry, changes } = yield* started;
+        yield* write(userInputRequest(worker));
+        assert.deepStrictEqual(yield* Queue.take(changes), {
+          kind: "thread-needs-input",
+          threadId: worker,
+        });
+        const waiting = (yield* registry.record(worker)).waitingOn.value;
+        assert.strictEqual(waiting?.kind, "person");
+        assert.strictEqual(waiting?.since, START);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an agent's message is not a person message", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      yield* write(
+        userMessage(worker, "agent-wake", "2026-12-13T10:00:01.000Z", { createdBy: "agent" }),
+        userMessage(worker, "person", "2026-12-13T10:00:02.000Z"),
+      );
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:02.000Z"),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a done report is a claim until a merged pull request, then it is the stage", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* registry.reportStatus(worker, {
+        stage: "in-review",
+        update: "review open",
+        needs: "nothing",
+      });
+      const early = yield* registry.reportStatus(worker, {
+        stage: "done",
+        update: "finished",
+        needs: "nothing",
+      });
+      assert.strictEqual(early.stageIgnored, "done-needs-evidence");
+      assert.strictEqual((yield* registry.record(worker)).stage.value?.stage, "in-review");
+      const reported = { kind: "status-reported", threadId: worker, needs: "nothing" } as const;
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [reported, reported]);
+
+      yield* write(pullRequestEvent(worker, pullRequestLink("merged")));
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "pull-request-checks",
+        threadId: worker,
+        number: 12,
+        repository: "github.com/mayberuk/rucode",
+        checks: "unknown",
+      });
+      const merged = yield* registry.reportStatus(worker, {
+        stage: "done",
+        update: "finished",
+        needs: "nothing",
+      });
+      assert.strictEqual(merged.stageIgnored, null);
+      const record = yield* registry.record(worker);
+      assert.deepStrictEqual(record.stage.value, {
+        stage: "done",
+        step: null,
+        stageSource: "status-tool",
+      });
+      assert.strictEqual(record.stageClaim, null);
+      assert.deepStrictEqual(record.pullRequests.value, [
+        {
+          number: 12,
+          title: "Coordinator registry",
+          repository: "github.com/mayberuk/rucode",
+          state: "merged",
+          checks: "unknown",
+          url: "https://github.com/mayberuk/rucode/pull/12",
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("rucode-events source health", () => {
+  it.effect("a source that falls behind for 120 s turns silent and its facts unknown", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* write(userMessage(worker, "subscribed", "2026-12-13T10:00:01.000Z"));
+      assert.deepStrictEqual(
+        yield* Queue.take(changes),
+        personMessage(worker, "2026-12-13T10:00:01.000Z"),
+      );
+      // Appending past the sink publishes nothing live, so the ingest stays behind.
+      const eventStore = yield* EventStore.EventStoreV2;
+      yield* eventStore.append({ events: [threadCreated(ThreadId.make("thread:unseen"))] });
+
+      // The 30 s check still sees the message as progress; nothing moves after it.
+      yield* TestClock.adjust("120 seconds");
+      assert.strictEqual((yield* registry.sourceHealth).state, "live");
+      const live = yield* registry.record(worker);
+      assert.deepStrictEqual(live.provider.value, {
+        providerKind: "claudeAgent",
+        model: "claude-opus-5-5",
+      });
+      assert.deepStrictEqual(live.helpers.value, { claude: 0, codex: 0 });
+      assert.deepStrictEqual(live.pullRequests.value, []);
+
+      yield* TestClock.adjust("30 seconds");
+      const health = yield* registry.sourceHealth;
+      assert.strictEqual(health.source, "rucode-events");
+      assert.strictEqual(health.state, "silent");
+      assert.strictEqual(health.lastHeardAt, "2026-12-13T10:00:30.000Z");
+      assert.strictEqual(health.budgetSeconds, 120);
+      assert.isString(health.detail);
+
+      const silent = yield* registry.record(worker);
+      const now = yield* DateTime.nowAsDate;
+      const assertUnknown = (fact: Fact<unknown>) => {
+        assert.strictEqual(fact.value, null);
+        assert.strictEqual(fact.source, "rucode-events");
+        assert.deepStrictEqual(readFact(fact, [health], now), { kind: "unknown", since: START });
+      };
+      assertUnknown(silent.provider);
+      assertUnknown(silent.helpers);
+      assertUnknown(silent.pullRequests);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a stream that errors marks the source failed and its facts unknown", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      yield* registry.start();
+      yield* TestClock.adjust("30 seconds");
+
+      const health = yield* registry.sourceHealth;
+      assert.strictEqual(health.state, "failed");
+      assert.isString(health.detail);
+      const record = yield* registry.record(worker);
+      assert.strictEqual(record.provider.value, null);
+      assert.strictEqual(record.helpers.value, null);
+      assert.strictEqual(record.pullRequests.value, null);
+    }).pipe(
+      Effect.provide(
+        registryLayer.pipe(
+          Layer.provideMerge(
+            Layer.effect(
+              EventSink.EventSinkV2,
+              Effect.map(EventSink.EventSinkV2, (sink) => ({
+                ...sink,
+                stream: () => Stream.fail(new EventSink.EventSinkStreamError({ afterSequence: 0 })),
+              })),
+            ).pipe(Layer.provideMerge(infra)),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
+describe("thread spend", () => {
+  it.effect("prices a finished provider turn of an overseen thread through the usage service", () =>
+    Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      yield* write(
+        turnEvent("model-a", 1_000_000, 200_000),
+        userMessage(worker, "sentinel", "2026-12-13T10:00:01.000Z"),
+      );
+      yield* Queue.take(changes);
+
+      const spend = (yield* registry.record(worker)).spend.value;
+      const rate = TEST_RATES["model-a"];
+      assert.isNotNull(spend);
+      assert.closeTo(
+        spend?.usd ?? -1,
+        1 * rate.inputCostPerMillionTokens + 0.2 * rate.outputCostPerMillionTokens,
+        1e-9,
+      );
+      assert.strictEqual(spend?.unpricedTurns, 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+});

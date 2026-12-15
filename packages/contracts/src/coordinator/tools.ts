@@ -1,0 +1,184 @@
+import * as Schema from "effect/Schema";
+
+import { IsoDateTime, NonNegativeInt, ProjectId, ThreadId } from "../baseSchemas.ts";
+import {
+  CallDraft,
+  CoordinatorCall,
+  CoordinatorCallId,
+  CoordinatorSnapshot,
+  CoordinatorStage,
+  CoordinatorWatch,
+  CreationId,
+  CreationTarget,
+  Fact,
+  FrictionFlag,
+  GrantRequest,
+  GrantVerdict,
+  HostView,
+  EvidenceSource,
+  NextExpectedEvent,
+  OverseenLink,
+  OverseenReason,
+  StageValue,
+  StandingOrder,
+  StandingOrderId,
+  StatusNeeds,
+  WatchId,
+} from "./entities.ts";
+
+const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
+const NoResult = Schema.Struct({});
+
+const StageRefusal = Schema.Literals(["done-needs-evidence", "passed-needs-evidence"]);
+const OverseerRef = Schema.Struct({ threadId: ThreadId, title: Schema.String });
+
+export const ReportStatusParameters = Schema.Struct({
+  stage: Schema.optionalKey(CoordinatorStage),
+  step: Schema.optionalKey(Text(120)),
+  update: Text(200),
+  needs: StatusNeeds,
+  needsDetail: Schema.optionalKey(Text(280)),
+  nextExpected: Schema.optionalKey(Schema.Struct({ label: Text(120), dueAt: IsoDateTime })),
+  nextReportBy: Schema.optionalKey(IsoDateTime),
+  spendCeilingUsd: Schema.optionalKey(Schema.Number),
+});
+export type ReportStatusParameters = typeof ReportStatusParameters.Type;
+
+export const ReportStatusResult = Schema.Struct({
+  recorded: Schema.Literal(true),
+  overseer: Schema.NullOr(OverseerRef),
+  stageIgnored: Schema.NullOr(Schema.Literals(["dispatch-owns-stage", ...StageRefusal.literals])),
+  woke: Schema.Boolean,
+});
+export type ReportStatusResult = typeof ReportStatusResult.Type;
+
+export const OverviewParameters = NoResult;
+export const OverviewResult = Schema.Struct({ snapshot: CoordinatorSnapshot });
+export type OverviewResult = typeof OverviewResult.Type;
+
+const HANDOVER_CONTEXT_MAX_BYTES = 8000;
+
+export const HandoverContextParameters = NoResult;
+export const HandoverContextResult = Schema.Struct({
+  text: Schema.String.check(
+    Schema.makeFilter(
+      (text: string) => new TextEncoder().encode(text).length <= HANDOVER_CONTEXT_MAX_BYTES,
+      { expected: `at most ${HANDOVER_CONTEXT_MAX_BYTES} bytes` },
+    ),
+  ),
+});
+export type HandoverContextResult = typeof HandoverContextResult.Type;
+
+export const OverseeParameters = Schema.Struct({
+  threadId: ThreadId,
+  reason: Schema.optionalKey(OverseenReason),
+});
+export const OverseeResult = Schema.Struct({ link: OverseenLink });
+export const ReleaseParameters = Schema.Struct({ threadId: ThreadId });
+export const ReleaseResult = NoResult;
+
+export const SetStageParameters = Schema.Struct({
+  threadId: ThreadId,
+  stage: CoordinatorStage,
+  step: Schema.optionalKey(Text(120)),
+});
+export const SetStageResult = Schema.Struct({
+  stage: Fact(StageValue),
+  claimRecorded: Schema.NullOr(StageRefusal),
+});
+export type SetStageResult = typeof SetStageResult.Type;
+
+export const SetHoldParameters = Schema.Union([
+  Schema.Struct({ threadId: ThreadId, until: IsoDateTime, reason: Text(200) }),
+  Schema.Struct({ threadId: ThreadId, clear: Schema.Literal(true) }),
+]);
+export type SetHoldParameters = typeof SetHoldParameters.Type;
+export const SetHoldResult = NoResult;
+
+export const EstimateParameters = Schema.Struct({
+  threadId: ThreadId,
+  label: Text(120),
+  dueAt: IsoDateTime,
+});
+export const EstimateResult = Schema.Struct({ nextExpected: Fact(NextExpectedEvent) });
+
+export const RaiseCallParameters = CallDraft;
+export const RaiseCallResult = Schema.Struct({
+  call: CoordinatorCall,
+  mayAct: Schema.Boolean,
+});
+export type RaiseCallResult = typeof RaiseCallResult.Type;
+
+export const CompleteCallParameters = Schema.Union([
+  Schema.Struct({
+    callId: CoordinatorCallId,
+    done: Schema.Literals(["reversed", "applied"]),
+    note: Text(280),
+  }),
+  Schema.Struct({ callId: CoordinatorCallId, answerWhy: Text(1000) }),
+]);
+export type CompleteCallParameters = typeof CompleteCallParameters.Type;
+export const CompleteCallResult = Schema.Struct({ call: CoordinatorCall });
+
+export const CheckGrantParameters = Schema.Struct({
+  request: GrantRequest,
+  record: Schema.Boolean,
+});
+export type CheckGrantParameters = typeof CheckGrantParameters.Type;
+export const CheckGrantResult = GrantVerdict;
+
+export const RecordCreationParameters = Schema.Struct({
+  ...CreationTarget.fields,
+  threadId: Schema.optionalKey(ThreadId),
+});
+export const RecordCreationResult = Schema.Struct({ id: CreationId });
+
+export const CompleteDeletionParameters = CreationTarget;
+export const CompleteDeletionResult = NoResult;
+
+export const MarkDeadLetterReadParameters = Schema.Struct({ id: Schema.String });
+export const MarkDeadLetterReadResult = NoResult;
+
+export const WatchParameters = Schema.Struct({
+  label: Text(80),
+  condition: Text(200),
+  dueAt: IsoDateTime,
+  threadId: Schema.optionalKey(ThreadId),
+});
+export const WatchResult = Schema.Struct({ watch: CoordinatorWatch });
+export const UnwatchParameters = Schema.Struct({ id: WatchId });
+export const UnwatchResult = NoResult;
+
+export const StandingOrderParameters = Schema.Union([
+  Schema.Struct({ text: Text(500), scope: StandingOrder.fields.scope }),
+  Schema.Struct({ retire: StandingOrderId }),
+]);
+export type StandingOrderParameters = typeof StandingOrderParameters.Type;
+export const StandingOrderResult = Schema.Struct({ order: StandingOrder });
+
+export const GatherEvidenceParameters = Schema.Struct({
+  question: Text(1000),
+  callId: Schema.optionalKey(CoordinatorCallId),
+  workTools: Schema.Boolean,
+  projectId: Schema.optionalKey(ProjectId),
+});
+export const GatherEvidenceResult = Schema.Struct({ helperThreadId: ThreadId });
+
+const ATTACH_EVIDENCE_MAX_ITEMS = 12;
+
+export const AttachEvidenceParameters = Schema.Struct({
+  callId: Schema.optionalKey(CoordinatorCallId),
+  items: Schema.Array(Schema.Struct({ text: Text(280), source: EvidenceSource })).check(
+    Schema.isMaxLength(ATTACH_EVIDENCE_MAX_ITEMS),
+  ),
+  noWorkToolEvidence: Schema.Boolean,
+});
+export const AttachEvidenceResult = Schema.Struct({ attached: NonNegativeInt });
+
+export const MachineParameters = NoResult;
+export const MachineResult = Schema.Struct({ host: Fact(HostView) });
+
+export const FlagsParameters = Schema.Struct({
+  status: Schema.optionalKey(Schema.Literals(["open", "fixed", "wontfix"])),
+});
+export const FlagsResult = Schema.Struct({ flags: Schema.Array(FrictionFlag) });

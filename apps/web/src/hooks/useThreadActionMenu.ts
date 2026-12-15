@@ -28,10 +28,12 @@ import { openInstructionDialog } from "../components/chat/instruction/Instructio
 import { usePairForThread } from "../components/chat/pair/pairState";
 import { pairActions } from "../components/chat/pair/pairView.logic";
 import { usePairActions } from "../components/chat/pair/usePairActions";
+import { useCoordinatorFeed } from "../components/coordinator/useCoordinator";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
+  coordinatorMenuState,
   isThreadTriageAction,
   pairActionOfMenuId,
   threadActionRequiresOperate,
@@ -54,7 +56,9 @@ import {
   readThreadShell,
   useProjects,
 } from "../state/entities";
+import { overseeThread, releaseThread, setCoordinatorThread } from "../rpc/coordinator";
 import { readEnvironmentProviders, usePrimaryEnvironmentId } from "../state/environments";
+import { useAtomCommand } from "../state/use-atom-command";
 import { useGT } from "gt-react";
 import { isClaudeThread } from "../components/cliSession.logic";
 import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
@@ -119,6 +123,11 @@ export function useThreadActionMenu(input: {
     reportFailure: false,
   });
   const handleNewThread = useNewThreadHandler();
+  const coordinatorFeed = useCoordinatorFeed(threadRef?.environmentId ?? null);
+  const coordinatorCommandOptions = { reportFailure: false };
+  const oversee = useAtomCommand(overseeThread, coordinatorCommandOptions);
+  const release = useAtomCommand(releaseThread, coordinatorCommandOptions);
+  const setCoordinator = useAtomCommand(setCoordinatorThread, coordinatorCommandOptions);
   const pairEntry = usePairForThread(threadRef?.environmentId ?? null, threadRef?.threadId ?? null);
   const pairControls = usePairActions(threadRef?.environmentId ?? null, pairEntry?.pair ?? null);
   const gt = useGT();
@@ -167,6 +176,7 @@ export function useThreadActionMenu(input: {
               slug: pairEntry.pair.initiative,
               actions: pairActions(pairEntry.pair).filter((item) => pairControls.allowed(item.id)),
             },
+      coordinator: coordinatorMenuState(coordinatorFeed, threadRef.threadId),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
       canRename: onStartRename !== undefined,
@@ -346,6 +356,35 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-in-terminal":
           await continueInTerminal(threadRef);
+          return;
+        case "coordinate-thread":
+          await reportFailure(m(msg("Failed to coordinate thread")), () =>
+            oversee({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId },
+            }),
+          );
+          return;
+        case "stop-coordinating":
+          await reportFailure(m(msg("Failed to stop coordinating thread")), () =>
+            release({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId },
+            }),
+          );
+          return;
+        case "make-coordinator":
+          await reportFailure(m(msg("Failed to make thread the coordinator")), () =>
+            setCoordinator({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId },
+            }),
+          );
+          return;
+        case "stop-being-coordinator":
+          await reportFailure(m(msg("Failed to stop being coordinator")), () =>
+            setCoordinator({ environmentId: threadRef.environmentId, input: { threadId: null } }),
+          );
           return;
         case "send-instruction":
           openInstructionDialog({

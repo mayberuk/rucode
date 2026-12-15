@@ -3,6 +3,17 @@ import { DETAILS_CARD_CLEARANCE } from "./chatCanvasLayout";
 
 export const THREAD_DETAILS_CARD_GAP = 12;
 
+// PR and issue lists, servers, repositories, tasks, lineage, side chats, automations and the
+// coordinator panel body scroll as they grow. Counting them toward density would hide the
+// section and workspace controls, and the coordinator tab strip, when the user asks to see more.
+const SCROLLING_LISTS_SELECTOR =
+  "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list], [data-coordinator-panel-body]";
+
+export function fittingThreadDetailsHeight(content: HTMLElement, contentHeight: number) {
+  const lists = content.querySelectorAll<HTMLElement>(SCROLLING_LISTS_SELECTOR);
+  return contentHeight - Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0);
+}
+
 export function resolveThreadDetailsCardDensity(
   height: number,
   content: { full: number; compact: number },

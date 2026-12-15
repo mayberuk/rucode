@@ -724,6 +724,33 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* The orbit glyph looks the same after a half turn, so each cycle turns 180deg and loops seamlessly.
+   Stepped segments approximate an ease-in-out turn; the rest of the cycle holds still. */
+@utility animate-coordinator-turn {
+  animation: coordinator-turn 1.6s infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+
+@keyframes coordinator-turn {
+  0% {
+    transform: rotate(0deg);
+    animation-timing-function: steps(4);
+  }
+  14% {
+    transform: rotate(45deg);
+    animation-timing-function: steps(4);
+  }
+  30% {
+    transform: rotate(135deg);
+    animation-timing-function: steps(4);
+  }
+  44%,
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);

@@ -17,6 +17,7 @@ import {
   MessageSquareIcon,
   MessageSquarePlusIcon,
   MonitorUpIcon,
+  OrbitIcon,
   PauseIcon,
   PinIcon,
   PinOffIcon,
@@ -33,7 +34,11 @@ import {
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "./CommandPalette.logic";
-import { pairActionOfMenuId, type ThreadActionMenuId } from "./threadActionMenu.logic";
+import {
+  isCoordinatorMenuId,
+  pairActionOfMenuId,
+  type ThreadActionMenuId,
+} from "./threadActionMenu.logic";
 
 const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
@@ -52,6 +57,7 @@ const ICONS: Record<string, LucideIcon> = {
   "message-square": MessageSquareIcon,
   "message-square-plus": MessageSquarePlusIcon,
   "monitor-up": MonitorUpIcon,
+  orbit: OrbitIcon,
   pause: PauseIcon,
   pin: PinIcon,
   "pin-off": PinOffIcon,
@@ -89,7 +95,10 @@ export function useCommandPaletteThreadActions(input: {
     const shared = {
       value: `thread-action:${item.id}`,
       // "Check in now" never says pair, and searching for the pair should find its controls.
-      searchTerms: pairActionOfMenuId(item.id) === null ? [] : ["pair"],
+      searchTerms: [
+        ...(pairActionOfMenuId(item.id) === null ? [] : ["pair"]),
+        ...(isCoordinatorMenuId(item.id) ? ["coordinator"] : []),
+      ],
       title: item.label,
       icon: Icon ? <Icon className={ITEM_ICON_CLASS} /> : null,
       ...(item.detail ? { description: item.detail } : {}),
