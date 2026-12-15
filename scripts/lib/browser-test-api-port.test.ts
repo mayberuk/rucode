@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+// @effect-diagnostics nodeBuiltinImport:off - Reads airspace.toml from disk to check the port variable name against it.
+import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";
 
@@ -71,7 +72,7 @@ describe("browserTestApiPort", () => {
   });
 
   it("reads the variable airspace derives from the ports resource in airspace.toml", () => {
-    const toml = readFileSync(new URL("../../airspace.toml", import.meta.url), "utf8");
+    const toml = NodeFS.readFileSync(new URL("../../airspace.toml", import.meta.url), "utf8");
     const resources = [...toml.matchAll(/^\[resources\.([\w-]+)\]\s*\nports\s*=/gm)].map(
       (match) => match[1],
     );
