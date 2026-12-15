@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -111,5 +112,73 @@ it("advertises null for t3_queue beforeRunId, which moves a queued message to th
   };
   expect(schema.properties.beforeRunId).toEqual({
     anyOf: [{ type: "string" }, { type: "null" }],
+  });
+});
+
+it("merges an untagged object union whose shared properties agree, requiring only what every branch requires", () => {
+  const tool = Tool.make("example", {
+    parameters: Schema.Struct({
+      value: Schema.Union([
+        Schema.Struct({ id: Schema.String, until: Schema.String, reason: Schema.String }),
+        Schema.Struct({ id: Schema.String, clear: Schema.Literal(true) }),
+      ]),
+    }),
+  });
+
+  const { properties } = advertisedJsonSchema(tool) as {
+    properties: Record<string, unknown>;
+  };
+  expect(properties.value).toEqual({
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      until: { type: "string" },
+      reason: { type: "string" },
+      clear: { type: "boolean" },
+    },
+    required: ["id"],
+  });
+});
+
+it("leaves an untagged object union as anyOf when a shared property differs between branches", () => {
+  const tool = Tool.make("example", {
+    parameters: Schema.Struct({
+      value: Schema.Union([
+        Schema.Struct({ id: Schema.String, text: Schema.String }),
+        Schema.Struct({ id: Schema.Int, retire: Schema.String }),
+      ]),
+    }),
+  });
+
+  const { properties } = advertisedJsonSchema(tool) as {
+    properties: Record<string, Record<string, unknown>>;
+  };
+  expect(properties.value).not.toHaveProperty("properties");
+  expect(properties.value?.anyOf).toMatchObject([
+    { type: "object", properties: { id: { type: "string" }, text: { type: "string" } } },
+    { type: "object", properties: { id: { type: "integer" }, retire: { type: "string" } } },
+  ]);
+});
+
+const advertisedShape = (tool: Parameters<typeof advertisedJsonSchema>[0]) => {
+  const schema = advertisedJsonSchema(tool) as {
+    properties: Record<string, unknown>;
+    required?: ReadonlyArray<string>;
+  };
+  return { properties: Object.keys(schema.properties).toSorted(), required: schema.required };
+};
+
+it("advertises each coordinator union tool as one object listing every branch's properties", () => {
+  expect(advertisedShape(CoordinatorToolkit.tools.coordinator_set_hold)).toEqual({
+    properties: ["clear", "reason", "threadId", "until"],
+    required: ["threadId"],
+  });
+  expect(advertisedShape(CoordinatorToolkit.tools.coordinator_complete_call)).toEqual({
+    properties: ["answerWhy", "callId", "done", "note"],
+    required: ["callId"],
+  });
+  expect(advertisedShape(CoordinatorToolkit.tools.coordinator_standing_order)).toEqual({
+    properties: ["retire", "scope", "text"],
+    required: [],
   });
 });
