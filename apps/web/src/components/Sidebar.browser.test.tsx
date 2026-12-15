@@ -17,6 +17,10 @@ import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type CoordinatorSnapshot,
+  type CoordinatorThreadRecord,
+  type Fact,
+  type LocalApi,
   EnvironmentId,
   IssueTrackerKind,
   type PluginThreadCards,
@@ -64,6 +68,12 @@ import {
   useThreadCliSession,
 } from "../pluginCards/live/liveAtoms";
 import { usePluginThreadCards } from "../pluginCards/core/usePluginCards";
+import { readLocalApi } from "../localApi";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { overseeThread, releaseThread, setCoordinatorThread } from "../rpc/coordinator";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import { toastManager } from "./ui/toast";
+import * as Cause from "effect/Cause";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -108,6 +118,40 @@ vi.mock("./sidebar/SidebarChrome", () => ({
 
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
+// No environment names a coordinator unless a test sets one, so other cases draw no pinned row.
+const coordinatorTest = vi.hoisted(() => ({
+  home: null as unknown,
+  snapshot: null as unknown,
+  commands: new Map<unknown, ReturnType<typeof vi.fn>>(),
+}));
+vi.mock("./coordinator/useCoordinator", () => ({
+  useCoordinatorHome: () => coordinatorTest.home,
+  useCoordinatorNow: () => new Date("2026-12-14T13:48:00.000Z"),
+  useCoordinatorFeed: () => ({ kind: "loading" }),
+  useCoordinatorPanelTab: () => ["threads", () => {}],
+}));
+vi.mock("../rpc/coordinator", async (importOriginal) => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  coordinatorTest.snapshot = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(
+    AsyncResult.initial(true),
+  ).pipe(Atom.keepAlive);
+  return {
+    ...(await importOriginal<typeof import("../rpc/coordinator")>()),
+    coordinatorSnapshotAtomFamily: () => coordinatorTest.snapshot,
+  };
+});
+vi.mock("../state/use-atom-command", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../state/use-atom-command")>();
+  return {
+    ...actual,
+    useAtomCommand: ((command: unknown, options: unknown) =>
+      coordinatorTest.commands.get(command) ??
+      (actual.useAtomCommand as (...args: ReadonlyArray<unknown>) => unknown)(
+        command,
+        options,
+      )) as typeof actual.useAtomCommand,
+  };
+});
 // The live plugin state comes over a connection these tests never open.
 vi.mocked(useDispatchDecisionThreadKeys).mockReturnValue(new Set());
 vi.mocked(useDispatchDecisionCounts).mockReturnValue(new Map());
@@ -1511,5 +1555,317 @@ describe("sidebar Jarvis days", () => {
     const malformedRow = row(screen.container, malformed)!;
     expect(malformedRow.getAttribute("data-sidebar-parent")).toBeNull();
     expect(malformedRow.getAttribute("aria-label")).toBe("Jarvis · 2026-13-01, active");
+  });
+});
+
+describe("sidebar coordinator", () => {
+  const listProject = project("active");
+  const environmentId = listProject.environmentId;
+  const COORDINATOR = ThreadId.make("coordinator");
+  const AT = "2026-12-14T13:47:00.000Z";
+  const shell = (id: string, title: string) =>
+    makeThreadFixture({
+      environmentId,
+      projectId: listProject.id,
+      id: ThreadId.make(id),
+      title,
+    });
+  const coordinatorShell = shell("coordinator", "Coordinator thread");
+  const audit = shell("audit", "Audit fixes");
+  const gateway = shell("gateway", "Gateway-tools review");
+  const plain = shell("plain", "Checkout retries");
+  const keyOf = (thread: EnvironmentThreadShell) =>
+    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+  const fact = <A,>(value: A | null): Fact<A> => ({
+    value,
+    source: "rucode-events",
+    observedAt: AT,
+    budgetSeconds: null,
+  });
+  const record = (
+    thread: EnvironmentThreadShell,
+    overrides: Partial<CoordinatorThreadRecord> = {},
+  ): CoordinatorThreadRecord => ({
+    threadId: thread.id,
+    projectId: listProject.id,
+    title: thread.title,
+    link: {
+      threadId: thread.id,
+      overseerThreadId: COORDINATOR,
+      reason: "dispatch-driver",
+      createdAt: AT,
+      createdBy: "auto",
+      releasedAt: null,
+    },
+    provider: fact({ providerKind: "codex", model: null }),
+    helpers: fact({ claude: 0, codex: 0 }),
+    status: fact({ threadStatus: "running", update: null, needs: "nothing" }),
+    stage: fact({ stage: "building", step: null, stageSource: "dispatch" }),
+    health: "ok",
+    group: "on-track",
+    waitingOn: fact(null),
+    nextExpected: fact(null),
+    spend: fact({
+      usd: 1,
+      ceilingUsd: null,
+      ceilingSource: null,
+      driverUsd: 1,
+      helpersUsd: 0,
+      unpricedTurns: 0,
+    }),
+    run: fact(null),
+    progress: fact([]),
+    pullRequests: fact([]),
+    stageClaim: null,
+    hold: null,
+    lastHeardAt: "2026-12-14T13:40:00.000Z",
+    ...overrides,
+  });
+  const snapshot = {
+    generatedAt: AT,
+    coordinatorThreadId: COORDINATOR,
+    sources: [],
+    threads: [
+      record(audit),
+      record(gateway, {
+        health: "stale",
+        group: "watching",
+        lastHeardAt: "2026-12-14T13:01:00.000Z",
+      }),
+    ],
+    calls: {
+      open: [],
+      reviewedToday: [],
+      implementationToday: [],
+      counts: { waitsForYou: 0, toReview: 2 },
+    },
+  } as unknown as CoordinatorSnapshot;
+
+  function setup(
+    threads: EnvironmentThreadShell[],
+    options: { home?: boolean; connected?: boolean; canOperate?: boolean } = {},
+  ) {
+    const { home = true, connected = true, canOperate = true } = options;
+    const stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+    vi.mocked(useProjects).mockReturnValue([listProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId, projectId: listProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue(connected ? [environmentId] : []);
+    stack.defer(() => vi.mocked(useConnectedEnvironmentIds).mockRestore());
+    vi.mocked(readEnvironmentScope).mockReturnValue(canOperate);
+    vi.mocked(useEnvironmentScope).mockReturnValue(canOperate);
+    stack.defer(() => vi.mocked(readEnvironmentScope).mockRestore());
+    stack.defer(() => vi.mocked(useEnvironmentScope).mockRestore());
+    coordinatorTest.home = home
+      ? {
+          environmentId,
+          coordinatorThreadId: COORDINATOR,
+          feed: { kind: "live", snapshot, receivedAt: new Date(AT) },
+        }
+      : null;
+    stack.defer(() => {
+      coordinatorTest.home = null;
+    });
+    appAtomRegistry.set(
+      coordinatorTest.snapshot as Parameters<typeof appAtomRegistry.set>[0],
+      home ? AsyncResult.success(snapshot) : AsyncResult.initial(true),
+    );
+    stack.defer(() =>
+      appAtomRegistry.set(
+        coordinatorTest.snapshot as Parameters<typeof appAtomRegistry.set>[0],
+        AsyncResult.initial(true),
+      ),
+    );
+    const commands = {
+      oversee: vi.fn().mockResolvedValue(AsyncResult.success({})),
+      release: vi.fn().mockResolvedValue(AsyncResult.success({})),
+      setCoordinator: vi.fn().mockResolvedValue(AsyncResult.success({})),
+    };
+    coordinatorTest.commands = new Map<unknown, ReturnType<typeof vi.fn>>([
+      [overseeThread, commands.oversee],
+      [releaseThread, commands.release],
+      [setCoordinatorThread, commands.setCoordinator],
+    ]);
+    stack.defer(() => coordinatorTest.commands.clear());
+    return { stack, commands };
+  }
+
+  const ui = () => (
+    <SidebarProvider>
+      <div style={{ display: "flex", flexDirection: "column", height: 420, width: 256 }}>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>
+  );
+  const row = (container: HTMLElement, thread: EnvironmentThreadShell) =>
+    container.querySelector<HTMLElement>(`[data-sidebar-row="${keyOf(thread)}"]`);
+  const coordinatorRow = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>("[data-sidebar-row='coordinator']");
+
+  async function menuOn(
+    container: HTMLElement,
+    thread: EnvironmentThreadShell,
+    choice: string | null = null,
+  ) {
+    const show = vi.fn().mockResolvedValue(choice);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    await userEvent.click(row(container, thread)!, { button: "right" });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    const items: ReadonlyArray<{ id: string }> = show.mock.lastCall![0];
+    return items
+      .map((item) => item.id)
+      .filter((id) =>
+        [
+          "coordinate-thread",
+          "stop-coordinating",
+          "make-coordinator",
+          "stop-being-coordinator",
+        ].includes(id),
+      );
+  }
+
+  it("draws no coordinator row when no environment names one", async () => {
+    const { stack } = setup([audit, plain], { home: false });
+    using _stack = stack;
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, plain)).not.toBeNull());
+    expect(coordinatorRow(screen.container)).toBeNull();
+  });
+
+  it("pins the coordinator above the thread list and keeps it there while the list scrolls", async () => {
+    const fillers = Array.from({ length: 30 }, (_, index) =>
+      shell(`filler-${index}`, `Filler ${index}`),
+    );
+    const { stack } = setup([audit, gateway, plain, ...fillers]);
+    using _stack = stack;
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(coordinatorRow(screen.container)).not.toBeNull());
+
+    const pinned = coordinatorRow(screen.container)!;
+    expect(pinned.getAttribute("aria-label")).toBe(
+      "Coordinator, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+    );
+    expect(
+      Array.from(
+        pinned.querySelectorAll<HTMLElement>("[data-run-mark]"),
+        (mark) => mark.dataset.runMark,
+      ),
+    ).toEqual(["stale", "normal"]);
+    const rows = Array.from(screen.container.querySelectorAll<HTMLElement>("[data-sidebar-row]"));
+    expect(rows[0]).toBe(pinned);
+
+    const viewport = pinned.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+    const before = row(screen.container, plain)!.getBoundingClientRect().top;
+    await act(() => {
+      viewport.scrollTop = 400;
+    });
+    await vi.waitFor(() =>
+      expect(row(screen.container, plain)!.getBoundingClientRect().top).toBeLessThan(before - 300),
+    );
+    expect(
+      Math.abs(pinned.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+    ).toBeLessThanOrEqual(8);
+  });
+
+  it("marks coordinated rows, tints the silent one and shows how long it has been quiet", async () => {
+    const { stack } = setup([audit, gateway, plain]);
+    using _stack = stack;
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, gateway)).not.toBeNull());
+
+    const mark = (thread: EnvironmentThreadShell) =>
+      row(screen.container, thread)!.querySelector<HTMLElement>("[data-coordinated-mark]");
+    expect(mark(audit)?.dataset.coordinatedMark).toBe("normal");
+    expect(mark(audit)?.getAttribute("aria-label")).toBe("Overseen by the coordinator");
+    expect(mark(gateway)?.dataset.coordinatedMark).toBe("warning");
+    expect(mark(gateway)?.getAttribute("aria-label")).toBe(
+      "Overseen by the coordinator, needs attention",
+    );
+    expect(mark(plain)).toBeNull();
+    expect(
+      row(screen.container, gateway)!.querySelector("[data-coordinated-stale]")?.textContent,
+    ).toBe("47m");
+    expect(row(screen.container, audit)!.querySelector("[data-coordinated-stale]")).toBeNull();
+  });
+
+  it.each([
+    ["a thread it does not oversee", "plain", ["coordinate-thread", "make-coordinator"]],
+    ["a coordinated thread", "audit", ["stop-coordinating", "make-coordinator"]],
+    ["the coordinator thread", "coordinator", ["stop-being-coordinator"]],
+  ])("offers the coordinator actions that apply to %s", async (_, id, expected) => {
+    const thread = [plain, audit, coordinatorShell].find((entry) => entry.id === id)!;
+    const { stack } = setup([plain, audit, coordinatorShell]);
+    using _stack = stack;
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, thread)).not.toBeNull());
+    expect(await menuOn(screen.container, thread)).toEqual(expected);
+  });
+
+  it.each([
+    ["before a snapshot arrives", { home: false }],
+    ["while the environment is disconnected", { connected: false }],
+    ["without permission to operate", { canOperate: false }],
+  ])("offers no coordinator action %s", async (_, options) => {
+    const { stack } = setup([plain, audit], options);
+    using _stack = stack;
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, plain)).not.toBeNull());
+    expect(await menuOn(screen.container, plain)).toEqual([]);
+  });
+
+  it.each([
+    ["coordinate-thread", "plain", "oversee", { threadId: "plain" }],
+    ["stop-coordinating", "audit", "release", { threadId: "audit" }],
+    ["make-coordinator", "plain", "setCoordinator", { threadId: "plain" }],
+    ["stop-being-coordinator", "coordinator", "setCoordinator", { threadId: null }],
+  ] as const)(
+    "runs %s on %s through its coordinator command",
+    async (choice, id, command, input) => {
+      const thread = [plain, audit, coordinatorShell].find((entry) => entry.id === id)!;
+      const { stack, commands } = setup([plain, audit, coordinatorShell]);
+      using _stack = stack;
+      await using screen = await render(ui());
+      await vi.waitFor(() => expect(row(screen.container, thread)).not.toBeNull());
+      await menuOn(screen.container, thread, choice);
+      await vi.waitFor(() => expect(commands[command]).toHaveBeenCalledTimes(1));
+      expect(commands[command]).toHaveBeenCalledWith({ environmentId, input });
+      for (const [name, spy] of Object.entries(commands)) {
+        if (name !== command) expect(spy).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("reports a coordinator command that fails", async () => {
+    const { stack, commands } = setup([plain, audit]);
+    using _stack = stack;
+    commands.oversee.mockResolvedValue(AsyncResult.failure(Cause.fail("refused")));
+    const add = vi.spyOn(toastManager, "add");
+    stack.defer(() => add.mockRestore());
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, plain)).not.toBeNull());
+    await menuOn(screen.container, plain, "coordinate-thread");
+    await vi.waitFor(() =>
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "error", title: "Failed to coordinate thread" }),
+      ),
+    );
   });
 });

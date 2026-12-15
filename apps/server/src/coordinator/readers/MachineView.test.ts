@@ -25,6 +25,7 @@ import {
   isRefereeStatus,
   oneLine,
   parseProcessStatus,
+  parseProcessTicks,
   parseProcStatPerCore,
   parseRefereeJobs,
   sampleMachine,
@@ -290,29 +291,46 @@ describe("groupByLogin", () => {
     [1001, "bob"],
   ]);
 
-  it("groups two logins by name with process count and memory, largest memory first", () => {
-    const owners = [
-      { uid: 1001, rssBytes: 100 },
-      { uid: 1000, rssBytes: 300 },
-      { uid: 1000, rssBytes: 200 },
-      { uid: 1001, rssBytes: 50 },
-      { uid: 1001, rssBytes: 50 },
+  it("gives each login's busy threads, not its process count, largest memory first", () => {
+    const processes = [
+      { uid: 1001, rssBytes: 100, cpuCores: 0.3 },
+      { uid: 1000, rssBytes: 300, cpuCores: 1.2 },
+      { uid: 1000, rssBytes: 200, cpuCores: 1.4 },
+      { uid: 1001, rssBytes: 50, cpuCores: 0.1 },
+      { uid: 1001, rssBytes: 50, cpuCores: 0.2 },
     ];
-    assert.deepStrictEqual(groupByLogin(owners, names), {
+    assert.deepStrictEqual(groupByLogin(processes, names), {
       kind: "login",
       rows: [
-        { label: "alice", threads: 2, memoryBytes: 500 },
-        { label: "bob", threads: 3, memoryBytes: 200 },
+        { label: "alice", threads: 3, memoryBytes: 500 },
+        { label: "bob", threads: 1, memoryBytes: 200 },
       ],
     });
   });
 
+  it.each([
+    [0, 0],
+    [0.49, 0],
+    [0.5, 1],
+    [1.49, 1],
+    [2.5, 3],
+  ])("rounds %f busy cores to %i whole threads", (cpuCores, threads) => {
+    const grouped = groupByLogin(
+      [
+        { uid: 1000, rssBytes: 2, cpuCores },
+        { uid: 1001, rssBytes: 1, cpuCores: 0 },
+      ],
+      names,
+    );
+    assert.strictEqual(grouped?.rows[0]?.threads, threads);
+  });
+
   it("ignores root and system accounts", () => {
     const owners = [
-      { uid: 0, rssBytes: 9_000 },
-      { uid: 999, rssBytes: 9_000 },
-      { uid: 1000, rssBytes: 1 },
-      { uid: 1001, rssBytes: 2 },
+      { uid: 0, rssBytes: 9_000, cpuCores: 0 },
+      { uid: 999, rssBytes: 9_000, cpuCores: 0 },
+      { uid: 1000, rssBytes: 1, cpuCores: 0 },
+      { uid: 1001, rssBytes: 2, cpuCores: 0 },
     ];
     const grouped = groupByLogin(owners, names);
     assert.deepStrictEqual(
@@ -322,14 +340,14 @@ describe("groupByLogin", () => {
   });
 
   it("is null for a single login, for none, and when the others are system accounts", () => {
-    assert.strictEqual(groupByLogin([{ uid: 1000, rssBytes: 1 }], names), null);
+    assert.strictEqual(groupByLogin([{ uid: 1000, rssBytes: 1, cpuCores: 0 }], names), null);
     assert.strictEqual(groupByLogin([], names), null);
     assert.strictEqual(
       groupByLogin(
         [
-          { uid: 0, rssBytes: 1 },
-          { uid: 1000, rssBytes: 1 },
-          { uid: 65534, rssBytes: 1 },
+          { uid: 0, rssBytes: 1, cpuCores: 0 },
+          { uid: 1000, rssBytes: 1, cpuCores: 0 },
+          { uid: 65534, rssBytes: 1, cpuCores: 0 },
         ],
         names,
       ),
@@ -345,8 +363,8 @@ describe("groupByLogin", () => {
   ])("uid %i counts as a login: %j", (uid, counts) => {
     const grouped = groupByLogin(
       [
-        { uid: 1000 === uid ? 1002 : 1000, rssBytes: 1 },
-        { uid, rssBytes: 1 },
+        { uid: 1000 === uid ? 1002 : 1000, rssBytes: 1, cpuCores: 0 },
+        { uid, rssBytes: 1, cpuCores: 0 },
       ],
       new Map(),
     );
@@ -356,8 +374,8 @@ describe("groupByLogin", () => {
   it("labels a login with no name by its uid", () => {
     const grouped = groupByLogin(
       [
-        { uid: 1000, rssBytes: 2 },
-        { uid: 1234, rssBytes: 1 },
+        { uid: 1000, rssBytes: 2, cpuCores: 0 },
+        { uid: 1234, rssBytes: 1, cpuCores: 0 },
       ],
       names,
     );
@@ -366,6 +384,26 @@ describe("groupByLogin", () => {
       ["alice", "1234"],
     );
   });
+});
+
+describe("parseProcessTicks", () => {
+  const stat = (name: string, utime: string, stime: string) =>
+    `42 (${name}) S 1 1 1 0 -1 4194560 10 0 2 0 ${utime} ${stime} 0 0 20 0 1 0 5000 1000 100`;
+
+  it("adds user and system ticks", () => {
+    assert.strictEqual(parseProcessTicks(stat("bash", "120", "30")), 150);
+  });
+
+  it("counts fields from the last parenthesis when the command has spaces and parentheses", () => {
+    assert.strictEqual(parseProcessTicks(stat("a (b) c", "7", "5")), 12);
+  });
+
+  it.each([[""], ["42 (x) S 1 1"], ["no parenthesis here"], [stat("x", "abc", "1")]])(
+    "gives null for %j",
+    (text) => {
+      assert.isNull(parseProcessTicks(text));
+    },
+  );
 });
 
 describe("oneLine", () => {
@@ -408,8 +446,8 @@ const statAfter = procStat("400 0 100 750 150 0 0 0 0 0", "0 0 0 1100 0 0 0 0 0 
 const cpuStat = (micros: number) => `usage_usec ${micros}\nuser_usec 1\nsystem_usec 1\n`;
 
 interface World {
-  /** Successive reads of a path return successive entries; the last one repeats. */
-  readonly files: Record<string, ReadonlyArray<string> | "missing">;
+  /** Successive reads of a path return successive entries, a null one failing; the last repeats. */
+  readonly files: Record<string, ReadonlyArray<string | null> | "missing">;
   readonly dirs: Record<string, ReadonlyArray<string>>;
   readonly present: ReadonlyArray<string>;
 }
@@ -450,7 +488,10 @@ const fileSystemFor = (world: World) => {
       if (entry === "missing") return Effect.fail(notFound(path, "readFileString"));
       const index = counts.get(path) ?? 0;
       counts.set(path, index + 1);
-      return Effect.succeed(entry[Math.min(index, entry.length - 1)]!);
+      const content = entry[Math.min(index, entry.length - 1)];
+      return content === null || content === undefined
+        ? Effect.fail(notFound(path, "readFileString"))
+        : Effect.succeed(content);
     },
     readDirectory: (path) => {
       reads.push(path);
@@ -500,13 +541,13 @@ const snapshot: HostResourcesSnapshot = {
   diskFreeBytes: 250,
 };
 
-const hostResourcesFor = (value: HostResourcesSnapshot) => {
+const hostResourcesFor = (value: HostResourcesSnapshot, takes?: "2 seconds") => {
   let reads = 0;
   const layer = Layer.succeed(HostResources, {
     read: Effect.sync(() => {
       reads += 1;
       return value;
-    }),
+    }).pipe(takes === undefined ? (read) => read : Effect.delay(takes)),
     pressure: Stream.empty,
     readPressure: Effect.die("unused"),
   });
@@ -521,18 +562,20 @@ const measure = (input: {
   readonly world?: World;
   readonly platform?: NodeJS.Platform;
   readonly resources?: HostResourcesSnapshot;
+  /** How long the host read takes, which sets the time between the two samples. */
+  readonly gap?: "2 seconds";
 }) =>
   Effect.gen(function* () {
     const files = fileSystemFor(input.world ?? defaultWorld());
     const runner = runnerFor(input.reply);
-    const resources = hostResourcesFor(input.resources ?? snapshot);
+    const resources = hostResourcesFor(input.resources ?? snapshot, input.gap);
     const fiber = yield* sampleMachine.pipe(
       Effect.provide(Layer.mergeAll(files.layer, runner.layer, resources.layer)),
       Effect.provideService(HostProcess.Platform, input.platform ?? "linux"),
       Effect.provideService(HostProcess.HomeDirectory, HOME),
       Effect.forkChild({ startImmediately: true }),
     );
-    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust(input.gap ?? "1 second");
     const fact = yield* Fiber.join(fiber);
     return { fact, calls: runner.calls, reads: files.reads, hostReads: resources.reads };
   });
@@ -623,34 +666,93 @@ describe("sampleMachine", () => {
       }),
   );
 
-  it.effect("names each login when two logins own processes", () =>
-    Effect.gen(function* () {
-      const status = (uid: number, kb?: number) =>
-        `Name:\tx\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\n${kb === undefined ? "" : `VmRSS:\t${kb} kB\n`}`;
-      const { fact } = yield* measure({
-        reply: dpStatus([]),
-        world: defaultWorld({
-          dirs: { "/proc": ["1", "2", "self", "3", "4", "cmdline"] },
-          files: {
-            "/proc/1/status": [status(0, 10)],
-            "/proc/2/status": [status(1000, 2048)],
-            "/proc/3/status": [status(1001, 1024)],
-            "/proc/4/status": [status(1000, 1024)],
-            "/etc/passwd": [
-              "root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/zsh\nbob:x:1001:1001::/home/bob:/bin/zsh\n",
-            ],
-          },
-        }),
+  describe("login groups", () => {
+    const status = (uid: number, kb?: number) =>
+      `Name:\tx\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\n${kb === undefined ? "" : `VmRSS:\t${kb} kB\n`}`;
+    const stat = (pid: number, utime: number, stime: number) =>
+      `${pid} (name) S 1 1 1 0 -1 4194560 0 0 0 0 ${utime} ${stime} 0 0 20 0 1 0 5000 1000 100`;
+    const passwd =
+      "root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/zsh\nbob:x:1001:1001::/home/bob:/bin/zsh\n";
+    const procs = (
+      entries: ReadonlyArray<{
+        readonly pid: number;
+        readonly uid: number;
+        readonly kb: number;
+        readonly stat: readonly [string | null, string | null];
+      }>,
+    ) =>
+      defaultWorld({
+        dirs: { "/proc": ["self", ...entries.map((entry) => String(entry.pid)), "cmdline"] },
+        files: {
+          ...Object.fromEntries(
+            entries.flatMap(({ pid, uid, kb, stat }) => [
+              [`/proc/${pid}/status`, [status(uid, kb)]] as const,
+              [`/proc/${pid}/stat`, stat] as const,
+            ]),
+          ),
+          "/etc/passwd": [passwd],
+        },
       });
-      assert.deepStrictEqual(fact.value?.groups, {
-        kind: "login",
-        rows: [
-          { label: "alice", threads: 2, memoryBytes: 3_145_728 },
-          { label: "bob", threads: 1, memoryBytes: 1_048_576 },
-        ],
-      });
-    }),
-  );
+
+    it.effect("gives each login the whole threads its processes kept busy in the interval", () =>
+      Effect.gen(function* () {
+        // Over 1 s at 100 ticks a second: alice 140 + 150 ticks = 2.9 threads, bob 30 ticks = 0.3.
+        // Processes that cannot be measured (new, unreadable, counter backwards) add nothing.
+        const { fact } = yield* measure({
+          reply: dpStatus([]),
+          world: procs([
+            { pid: 1, uid: 0, kb: 10, stat: [stat(1, 9000, 0), stat(1, 99000, 0)] },
+            { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 1000, 500), stat(2, 1100, 540)] },
+            { pid: 3, uid: 1001, kb: 1024, stat: [stat(3, 200, 100), stat(3, 220, 110)] },
+            { pid: 4, uid: 1000, kb: 1024, stat: [stat(4, 50, 50), stat(4, 170, 80)] },
+            { pid: 5, uid: 1000, kb: 512, stat: [null, stat(5, 9000, 0)] },
+            { pid: 6, uid: 1001, kb: 1024, stat: [stat(6, 9000, 0), stat(6, 10, 0)] },
+            { pid: 7, uid: 1000, kb: 512, stat: [stat(7, 100, 0), null] },
+          ]),
+        });
+        assert.deepStrictEqual(fact.value?.groups, {
+          kind: "login",
+          rows: [
+            { label: "alice", threads: 3, memoryBytes: 4_194_304 },
+            { label: "bob", threads: 0, memoryBytes: 2_097_152 },
+          ],
+        });
+      }),
+    );
+
+    it.effect("divides by the time between the two reads", () =>
+      Effect.gen(function* () {
+        const { fact } = yield* measure({
+          reply: dpStatus([]),
+          gap: "2 seconds",
+          world: procs([
+            { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 0, 0), stat(2, 250, 50)] },
+            { pid: 3, uid: 1001, kb: 1024, stat: [stat(3, 0, 0), stat(3, 60, 40)] },
+          ]),
+        });
+        assert.deepStrictEqual(
+          fact.value?.groups?.rows.map((row) => [row.label, row.threads]),
+          [
+            ["alice", 2],
+            ["bob", 1],
+          ],
+        );
+      }),
+    );
+
+    it.effect("has no groups when one login owns every process", () =>
+      Effect.gen(function* () {
+        const { fact } = yield* measure({
+          reply: dpStatus([]),
+          world: procs([
+            { pid: 1, uid: 0, kb: 10, stat: [stat(1, 0, 0), stat(1, 500, 0)] },
+            { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 0, 0), stat(2, 500, 0)] },
+          ]),
+        });
+        assert.isNull(fact.value?.groups);
+      }),
+    );
+  });
 
   it.effect("gives no CPU use when the job's cgroup cannot be found", () =>
     Effect.gen(function* () {

@@ -1,10 +1,14 @@
+import { ThreadId, type CoordinatorSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { PairActionItem } from "./chat/pair/pairView.logic";
+import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 import {
   buildThreadActionMenuItems,
+  coordinatorMenuState,
   pairActionOfMenuId,
   threadActionRequiresOperate,
+  type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -262,4 +266,157 @@ describe("pair items in the thread menu", () => {
       expect(pairActionOfMenuId(id)).toBeNull();
     },
   );
+});
+
+describe("coordinator items in the thread menu", () => {
+  const COORDINATOR_IDS: ReadonlyArray<ThreadActionMenuId> = [
+    "coordinate-thread",
+    "stop-coordinating",
+    "make-coordinator",
+    "stop-being-coordinator",
+  ];
+  const coordinatorIds = (state: Partial<ThreadActionMenuState>) =>
+    buildThreadActionMenuItems({ ...baseState, ...state })
+      .map((item) => item.id)
+      .filter((id) => COORDINATOR_IDS.includes(id));
+  const unmarked = { isCoordinated: false, isCoordinator: false, available: true };
+
+  it("offers Coordinate this and Make coordinator on a thread that is neither", () => {
+    expect(coordinatorIds({ coordinator: unmarked })).toEqual([
+      "coordinate-thread",
+      "make-coordinator",
+    ]);
+  });
+
+  it("offers Stop coordinating in place of Coordinate this once the thread is coordinated", () => {
+    expect(coordinatorIds({ coordinator: { ...unmarked, isCoordinated: true } })).toEqual([
+      "stop-coordinating",
+      "make-coordinator",
+    ]);
+  });
+
+  it("offers only Stop being coordinator on the coordinator thread", () => {
+    expect(coordinatorIds({ coordinator: { ...unmarked, isCoordinator: true } })).toEqual([
+      "stop-being-coordinator",
+    ]);
+  });
+
+  it("offers none of the four when the coordinator is unavailable or unknown", () => {
+    expect(coordinatorIds({ coordinator: { ...unmarked, available: false } })).toEqual([]);
+    expect(
+      coordinatorIds({
+        coordinator: { isCoordinated: true, isCoordinator: false, available: false },
+      }),
+    ).toEqual([]);
+    expect(
+      coordinatorIds({
+        coordinator: { isCoordinated: false, isCoordinator: true, available: false },
+      }),
+    ).toEqual([]);
+    expect(coordinatorIds({ coordinator: null })).toEqual([]);
+    expect(coordinatorIds({})).toEqual([]);
+  });
+
+  it("labels each action and draws it with the orbit icon", () => {
+    const labelled = (coordinator: NonNullable<ThreadActionMenuState["coordinator"]>) =>
+      buildThreadActionMenuItems({ ...baseState, coordinator })
+        .filter((item) => COORDINATOR_IDS.includes(item.id))
+        .map((item) => [item.id, item.label, item.icon]);
+    expect(labelled(unmarked)).toEqual([
+      ["coordinate-thread", "Coordinate this", "orbit"],
+      ["make-coordinator", "Make coordinator", "orbit"],
+    ]);
+    expect(labelled({ ...unmarked, isCoordinated: true })).toEqual([
+      ["stop-coordinating", "Stop coordinating", "orbit"],
+      ["make-coordinator", "Make coordinator", "orbit"],
+    ]);
+    expect(labelled({ ...unmarked, isCoordinator: true })).toEqual([
+      ["stop-being-coordinator", "Stop being coordinator", "orbit"],
+    ]);
+  });
+
+  it("sits right after Send instruction and leaves the rest of the menu as it was", () => {
+    const without = buildThreadActionMenuItems(baseState);
+    const items = buildThreadActionMenuItems({ ...baseState, coordinator: unmarked });
+    expect(items.slice(0, 3).map((item) => item.id)).toEqual([
+      "send-instruction",
+      "coordinate-thread",
+      "make-coordinator",
+    ]);
+    expect(items.slice(0, 3).map((item) => item.disabled)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(items.filter((item) => !COORDINATOR_IDS.includes(item.id))).toEqual(without);
+  });
+
+  it("is not offered, not even disabled, without operate permission", () => {
+    expect(coordinatorIds({ canOperate: false, canTriage: true, coordinator: unmarked })).toEqual(
+      [],
+    );
+  });
+
+  it.each(COORDINATOR_IDS)("%s needs operate to run", (id) => {
+    expect(threadActionRequiresOperate(id)).toBe(true);
+  });
+});
+
+describe("coordinatorMenuState", () => {
+  const thread = ThreadId.make("thread-a");
+  const other = ThreadId.make("thread-b");
+  const record = (threadId: ThreadId, releasedAt: string | null) => ({
+    threadId,
+    link: { releasedAt },
+  });
+  const live = (
+    coordinatorThreadId: ThreadId | null,
+    threads: ReadonlyArray<ReturnType<typeof record>>,
+    kind: "live" | "lost" = "live",
+  ) =>
+    ({
+      kind,
+      snapshot: { coordinatorThreadId, threads } as unknown as CoordinatorSnapshot,
+      receivedAt: new Date("2026-08-07T12:00:00Z"),
+    }) satisfies CoordinatorFeed;
+
+  it("marks a thread with an unreleased link as coordinated", () => {
+    expect(coordinatorMenuState(live(null, [record(thread, null)]), thread)).toEqual({
+      isCoordinated: true,
+      isCoordinator: false,
+      available: true,
+    });
+  });
+
+  it("does not mark a thread whose link was released, or one that only another thread has", () => {
+    expect(
+      coordinatorMenuState(live(null, [record(thread, "2026-08-07T11:00:00Z")]), thread),
+    ).toMatchObject({ isCoordinated: false });
+    expect(coordinatorMenuState(live(null, [record(other, null)]), thread)).toMatchObject({
+      isCoordinated: false,
+    });
+  });
+
+  it("marks only the thread the snapshot names as the coordinator", () => {
+    expect(coordinatorMenuState(live(thread, []), thread)).toEqual({
+      isCoordinated: false,
+      isCoordinator: true,
+      available: true,
+    });
+    expect(coordinatorMenuState(live(other, []), thread)).toMatchObject({ isCoordinator: false });
+    expect(coordinatorMenuState(live(null, []), thread)).toMatchObject({ isCoordinator: false });
+  });
+
+  it("is unavailable until a live snapshot arrives", () => {
+    const lost = live(thread, [record(thread, null)], "lost");
+    const feeds: ReadonlyArray<CoordinatorFeed> = [
+      { kind: "loading" },
+      { kind: "unavailable", reason: "not-supported" },
+      { kind: "unavailable", reason: "not-configured" },
+      { kind: "unavailable", reason: "no-permission" },
+      { kind: "failed", detail: "boom", retry: () => {} },
+      lost,
+    ];
+    for (const feed of feeds) expect(coordinatorMenuState(feed, thread)).toBeNull();
+  });
 });

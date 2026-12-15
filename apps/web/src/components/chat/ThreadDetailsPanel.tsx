@@ -42,6 +42,8 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
+import { CoordinatorPanel } from "../coordinator/CoordinatorPanel";
+import { useCoordinatorHome } from "../coordinator/useCoordinator";
 import { InitiativeDetailsSection } from "../../pluginCards/live/InitiativeDetailsSection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject, useServerConfigs } from "../../state/entities";
@@ -105,7 +107,13 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
-  const visible = useClientSettings(resolveThreadDetailsVisibility);
+  const coordinatorHome = useCoordinatorHome();
+  const isCoordinatorThread =
+    coordinatorHome?.environmentId === props.environmentId &&
+    coordinatorHome.coordinatorThreadId === props.threadId;
+  const visible = useClientSettings((settings) =>
+    resolveThreadDetailsVisibility(settings, { isCoordinatorThread }),
+  );
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const t3File = useT3ProjectFileState(
@@ -208,6 +216,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           repositories: offersGit && density !== "essential" && visible.repositories,
         };
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
+          coordinator:
+            isCoordinatorThread && visible.coordinator ? (
+              <CoordinatorPanel environmentId={props.environmentId} density={density} />
+            ) : null,
           environment: show.environment ? (
             <BranchToolbar
               layout="panel"
@@ -385,7 +397,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 align="start"
                 side="bottom"
               >
-                <ThreadDetailsItemsMenuItems />
+                <ThreadDetailsItemsMenuItems isCoordinatorThread={isCoordinatorThread} />
               </MenuPopup>
             </Menu>
           </>

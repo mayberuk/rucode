@@ -26,6 +26,7 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
   usePullRequestsSupported: () => flags.pullRequestsSupported,
   useIssuesSupported: () => flags.issuesSupported,
 }));
+vi.mock("./SidebarMachineLines", () => ({ SidebarMachineLines: () => null }));
 vi.mock("../slack/page/useSlackPageEnvironmentId", () => ({
   useSlackPageEnvironmentId: () =>
     flags.slackEnvironmentId === null ? null : EnvironmentId.make(flags.slackEnvironmentId),

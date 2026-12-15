@@ -211,10 +211,19 @@ import {
   buildGroupMenuItems,
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
+  coordinatorMenuState,
   isThreadTriageAction,
   pairActionOfMenuId,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import {
+  coordinatorSnapshotAtomFamily,
+  overseeThread,
+  releaseThread,
+  setCoordinatorThread,
+} from "../rpc/coordinator";
+import { useAtomCommand } from "../state/use-atom-command";
+import { SidebarCoordinatorRow } from "./sidebar/SidebarCoordinatorRow";
 import {
   closeThreadPopout,
   isThreadPoppedOut,
@@ -1171,6 +1180,19 @@ function readThreadMenuPair(threadRef: ScopedThreadRef) {
       };
 }
 
+/** Only a live snapshot takes commands: a cached one on a dropped connection would act on old state. */
+function readThreadMenuCoordinator(threadRef: ScopedThreadRef, connected: boolean) {
+  const snapshot = appAtomRegistry.get(
+    coordinatorSnapshotAtomFamily({ environmentId: threadRef.environmentId, input: {} }),
+  );
+  return connected && AsyncResult.isSuccess(snapshot)
+    ? coordinatorMenuState(
+        { kind: "live", snapshot: snapshot.value, receivedAt: new Date(snapshot.timestamp) },
+        threadRef.threadId,
+      )
+    : null;
+}
+
 /** Runs one pair action chosen from a row's menu; the action hooks need a mounted pair. */
 function SidebarPairActionRunner(props: {
   readonly threadRef: ScopedThreadRef;
@@ -1240,6 +1262,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
+  const overseeCoordinatedThread = useAtomCommand(overseeThread, { reportFailure: false });
+  const releaseCoordinatedThread = useAtomCommand(releaseThread, { reportFailure: false });
+  const setCoordinator = useAtomCommand(setCoordinatorThread, { reportFailure: false });
+  const runCoordinatorCommand = async (
+    title: string,
+    run: () => Promise<AtomCommandResult<unknown, unknown>>,
+  ) => {
+    const result = await run();
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title,
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`An error occurred.`,
+        }),
+      );
+    }
+  };
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => {
       toastManager.add(
@@ -3378,6 +3419,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 AuthOrchestrationOperateScope,
               ),
               pair: readThreadMenuPair(threadRef),
+              coordinator: readThreadMenuCoordinator(
+                threadRef,
+                connectedEnvironmentIds.includes(threadRef.environmentId),
+              ),
               canTriage: threadTriagePermitted(threadRef.environmentId),
               ...(groups ? { grouped: !!thread.group, groups } : {}),
               branch: thread.branch ?? null,
@@ -3580,6 +3625,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
+            return;
+          case "coordinate-thread":
+            await runCoordinatorCommand(m(msg("Failed to coordinate thread")), () =>
+              overseeCoordinatedThread({
+                environmentId: threadRef.environmentId,
+                input: { threadId: threadRef.threadId },
+              }),
+            );
+            return;
+          case "stop-coordinating":
+            await runCoordinatorCommand(m(msg("Failed to stop coordinating thread")), () =>
+              releaseCoordinatedThread({
+                environmentId: threadRef.environmentId,
+                input: { threadId: threadRef.threadId },
+              }),
+            );
+            return;
+          case "make-coordinator":
+            await runCoordinatorCommand(m(msg("Failed to make thread the coordinator")), () =>
+              setCoordinator({
+                environmentId: threadRef.environmentId,
+                input: { threadId: threadRef.threadId },
+              }),
+            );
+            return;
+          case "stop-being-coordinator":
+            await runCoordinatorCommand(m(msg("Failed to stop being coordinator")), () =>
+              setCoordinator({ environmentId: threadRef.environmentId, input: { threadId: null } }),
+            );
             return;
           case "copy-path":
             if (!threadWorkspacePath) {
@@ -4074,6 +4148,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          <SidebarCoordinatorRow />
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
