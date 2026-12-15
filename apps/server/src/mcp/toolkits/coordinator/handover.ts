@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -15,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -23,6 +25,8 @@ import { McpSchema, Tool } from "effect/ai";
 
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
 import { coordinatorService, requireRole } from "./callerRole.ts";
@@ -209,26 +213,70 @@ export const layer = Layer.effect(
   CoordinatorHandover,
   Effect.gen(function* () {
     const orchestrator = yield* OrchestratorMcpService;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const projects = yield* ProjectService.ProjectService;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const home = yield* Config.option(Config.String("HOME")).pipe(
+      Effect.map(Option.filter((value: string) => value !== "")),
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
     const armed = yield* Ref.make<Armed | null>(null);
     const sequence = yield* Ref.make(0);
     const timer = yield* FiberHandle.make<void, never>();
     const lock = yield* Semaphore.make(1);
 
+    /** The directories a compass may live in: the thread's workspace and the coordinator's own folder. */
+    const compassRoots = Effect.fn("CoordinatorHandover.compassRoots")(function* (
+      threadId: ThreadId,
+    ) {
+      const workspace = yield* threadWorkspaceRoot(threadId).pipe(
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+        Effect.provideService(ProjectService.ProjectService, projects),
+      );
+      const candidates = [
+        ...(workspace === undefined ? [] : [workspace]),
+        ...Option.match(home, {
+          onNone: () => [],
+          onSome: (dir) => [path.join(dir, ".local", "share", "coordinator")],
+        }),
+      ];
+      const roots: Array<string> = [];
+      for (const candidate of candidates) {
+        const root = yield* fs.realPath(candidate).pipe(Effect.option);
+        if (Option.isSome(root)) roots.push(root.value);
+      }
+      return roots;
+    });
+
     const readCompass = Effect.fn("CoordinatorHandover.readCompass")(function* (
       file: string,
+      threadId: ThreadId,
       readAt: Date,
     ) {
       if (!path.isAbsolute(file)) {
         return yield* unreadable(`The compass path ${file} is not absolute.`);
       }
       const cannotRead = () => unreadable(`The compass file ${file} cannot be read.`);
-      const info = yield* fs.stat(file).pipe(Effect.mapError(cannotRead));
+      // Refuses a symlink or `..` that leaves the roots by judging the resolved path, and a sibling
+      // such as /ws-evil by comparing whole path segments rather than a string prefix.
+      const resolved = yield* fs.realPath(file).pipe(Effect.mapError(cannotRead));
+      const roots = yield* compassRoots(threadId);
+      const inside = roots.some(
+        (root) =>
+          resolved === root ||
+          resolved.startsWith(root.endsWith(path.sep) ? root : root + path.sep),
+      );
+      if (!inside) {
+        return yield* unreadable(
+          `The compass file ${file} must be inside this thread's workspace or ~/.local/share/coordinator.`,
+        );
+      }
+      const info = yield* fs.stat(resolved).pipe(Effect.mapError(cannotRead));
       if (info.type !== "File") return yield* unreadable(`The compass path ${file} is not a file.`);
       const bytes = yield* Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* fs.open(file);
+          const handle = yield* fs.open(resolved);
           // One byte past the cap tells a file of exactly the cap from a longer one.
           const buffer = new Uint8Array(COMPASS_MAX_BYTES + 1);
           let filled = 0;
@@ -363,7 +411,7 @@ export const layer = Layer.effect(
           const compass =
             input.compassPath === undefined
               ? null
-              : yield* readCompass(input.compassPath, dateOf(nowMs));
+              : yield* readCompass(input.compassPath, caller.threadId, dateOf(nowMs));
           const sendAt =
             input.when === "now"
               ? nowMs

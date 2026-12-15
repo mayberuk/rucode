@@ -6,11 +6,14 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -19,6 +22,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema } from "effect/ai";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
@@ -126,13 +131,25 @@ const conversation = (
 interface Files {
   readonly files?: Readonly<Record<string, Uint8Array | string>>;
   readonly directories?: ReadonlyArray<string>;
+  /** Symlinks, as link path to the path it points at. */
+  readonly links?: Readonly<Record<string, string>>;
 }
+
+const WORKSPACE = "/work";
+const HOME = "/home/test";
+const COORDINATOR_DIR = `${HOME}/.local/share/coordinator`;
+const coordinatorProjectId = "project-coord";
 
 const makeHarness = (
   options: {
     readonly window?: Window | null;
     readonly failSends?: number;
     readonly pages?: (call: ReadCall["input"], index: number) => Page;
+    /** The coordinator thread's workspace; null means the thread or its project is gone. */
+    readonly workspace?: string | null;
+    readonly worktreePath?: string | null;
+    readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
+    readonly home?: string;
   } & Files = {},
 ) =>
   Effect.gen(function* () {
@@ -194,30 +211,74 @@ const makeHarness = (
     };
 
     const compassBytesRead = { value: 0 };
-    const fileSystem = FileSystem.layerNoop({
-      stat: (path) =>
-        (options.directories ?? []).includes(path)
-          ? Effect.succeed({ type: "Directory" } as never)
-          : options.files?.[path] !== undefined
-            ? Effect.succeed({ type: "File" } as never)
-            : Effect.fail(new Error("no such file") as never),
-      open: (path) => {
-        const content = options.files?.[path];
-        if (content === undefined) return Effect.fail(new Error("no such file") as never);
-        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-        let cursor = 0;
-        return Effect.succeed({
-          read: (buffer: Uint8Array) =>
-            Effect.sync(() => {
-              const count = Math.min(buffer.length, bytes.length - cursor);
-              buffer.set(bytes.subarray(cursor, cursor + count));
-              cursor += count;
-              compassBytesRead.value += count;
-              return count;
-            }),
-        } as never);
-      },
-    });
+    const workspace = options.workspace === undefined ? WORKSPACE : options.workspace;
+    const known = new Set([
+      ...(options.directories ?? []),
+      ...Object.keys(options.files ?? {}),
+      ...(workspace === null ? [] : [workspace]),
+      ...(options.worktreePath === undefined || options.worktreePath === null
+        ? []
+        : [options.worktreePath]),
+      COORDINATOR_DIR,
+    ]);
+    const posix = yield* Path.Path.pipe(Effect.provide(Path.layer));
+    const realOf = (path: string) => {
+      const normal = posix.normalize(path);
+      for (const [link, target] of Object.entries(options.links ?? {})) {
+        if (normal === link) return posix.normalize(target);
+        if (normal.startsWith(`${link}/`)) {
+          return posix.join(target, normal.slice(link.length));
+        }
+      }
+      return normal;
+    };
+    const fileSystem =
+      options.fileSystem ??
+      FileSystem.layerNoop({
+        realPath: (path) => {
+          const real = realOf(path);
+          return known.has(real)
+            ? Effect.succeed(real)
+            : Effect.fail(new Error("no such file") as never);
+        },
+        stat: (path) =>
+          (options.directories ?? []).includes(path) || path === workspace
+            ? Effect.succeed({ type: "Directory" } as never)
+            : options.files?.[path] !== undefined
+              ? Effect.succeed({ type: "File" } as never)
+              : Effect.fail(new Error("no such file") as never),
+        open: (path) => {
+          const content = options.files?.[path];
+          if (content === undefined) return Effect.fail(new Error("no such file") as never);
+          const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+          let cursor = 0;
+          return Effect.succeed({
+            read: (buffer: Uint8Array) =>
+              Effect.sync(() => {
+                const count = Math.min(buffer.length, bytes.length - cursor);
+                buffer.set(bytes.subarray(cursor, cursor + count));
+                cursor += count;
+                compassBytesRead.value += count;
+                return count;
+              }),
+          } as never);
+        },
+      });
+
+    const threads = {
+      getThreadShell: (threadId: ThreadId) =>
+        Effect.succeed(
+          threadId === coordinatorThread && workspace !== null
+            ? { projectId: coordinatorProjectId, worktreePath: options.worktreePath ?? null }
+            : null,
+        ),
+    };
+    const projects = {
+      getById: () =>
+        Effect.succeed(
+          workspace === null ? Option.none() : Option.some({ workspaceRoot: workspace }),
+        ),
+    };
 
     const context = yield* Layer.build(
       layer.pipe(
@@ -227,8 +288,17 @@ const makeHarness = (
               OrchestratorMcpService,
               orchestrator as unknown as OrchestratorMcpService["Service"],
             ),
+            Layer.succeed(
+              ThreadManagementService.ThreadManagementService,
+              threads as unknown as ThreadManagementService.ThreadManagementService["Service"],
+            ),
+            Layer.succeed(
+              ProjectService.ProjectService,
+              projects as unknown as ProjectService.ProjectService["Service"],
+            ),
             fileSystem,
             Path.layer,
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: options.home ?? HOME } })),
           ),
         ),
       ),
@@ -427,10 +497,10 @@ const refusal = <A>(effect: Effect.Effect<A, CoordinatorError>) =>
 it.effect(
   "refuses a compass path that is not absolute, missing or a directory, and arms nothing",
   () =>
-    scenario({ window: lapseIn(40), directories: ["/notes"] }, (h) =>
+    scenario({ window: lapseIn(40), directories: ["/work/notes"] }, (h) =>
       Effect.gen(function* () {
         const coordinator = h.as(coordinatorScope);
-        for (const compassPath of ["notes/compass.md", "/notes/missing.md", "/notes"]) {
+        for (const compassPath of ["notes/compass.md", "/work/notes/missing.md", "/work/notes"]) {
           expect(yield* refusal(coordinator.arm({ ...armLater, compassPath }))).toBe(
             "source_unreadable",
           );
@@ -443,12 +513,201 @@ it.effect(
     ),
 );
 
+const refusedCompass = (
+  options: Parameters<typeof makeHarness>[0],
+  compassPath: string,
+  after: (h: Effect.Success<ReturnType<typeof makeHarness>>) => Effect.Effect<void> = () =>
+    Effect.void,
+) =>
+  scenario({ window: lapseIn(40), ...options }, (h) =>
+    Effect.gen(function* () {
+      const reason = yield* refusal(h.as(coordinatorScope).arm({ ...armLater, compassPath }));
+      expect(reason).toBe("source_unreadable");
+      expect(yield* h.armed).toBeNull();
+      yield* TestClock.adjust(3 * 60 * MINUTE);
+      expect(h.delivered).toHaveLength(0);
+      yield* after(h);
+    }),
+  );
+
+const compassRead = (
+  options: Parameters<typeof makeHarness>[0],
+  compassPath: string,
+  expected: string,
+) =>
+  scenario({ window: lapseIn(40), ...options }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm({ note: "n", compassPath, when: "now" });
+      expect(sentText(h.delivered.at(-1))).toContain(expected);
+    }),
+  );
+
+it.effect("reads a compass inside the thread's workspace", () =>
+  compassRead(
+    { files: { "/work/docs/compass.md": "In the workspace." } },
+    "/work/docs/compass.md",
+    "In the workspace.",
+  ),
+);
+
+it.effect("reads a compass inside ~/.local/share/coordinator under the process home", () =>
+  compassRead(
+    { files: { [`${COORDINATOR_DIR}/COMPASS.md`]: "In the coordinator folder." } },
+    `${COORDINATOR_DIR}/COMPASS.md`,
+    "In the coordinator folder.",
+  ),
+);
+
+it.effect("takes the home directory from the environment, not a fixed user", () =>
+  compassRead(
+    {
+      home: "/srv/other",
+      directories: ["/srv/other/.local/share/coordinator"],
+      files: { "/srv/other/.local/share/coordinator/COMPASS.md": "Other home." },
+    },
+    "/srv/other/.local/share/coordinator/COMPASS.md",
+    "Other home.",
+  ),
+);
+
+it.effect("refuses a compass outside the workspace and the coordinator folder", () =>
+  refusedCompass({ files: { "/etc/secret.md": "Secret." } }, "/etc/secret.md"),
+);
+
+it.effect("names the two allowed places when it refuses a compass outside them", () =>
+  scenario({ window: lapseIn(40), files: { "/etc/secret.md": "Secret." } }, (h) =>
+    Effect.gen(function* () {
+      const error = yield* h
+        .as(coordinatorScope)
+        .arm({ ...armLater, compassPath: "/etc/secret.md" })
+        .pipe(Effect.flip);
+      expect(error.reason).toBe("source_unreadable");
+      expect(error.detail).toContain("thread's workspace");
+      expect(error.detail).toContain("~/.local/share/coordinator");
+    }),
+  ),
+);
+
+it.effect("refuses a .. path that resolves outside both roots", () =>
+  refusedCompass({ files: { "/etc/secret.md": "Secret." } }, "/work/../etc/secret.md"),
+);
+
+it.effect("accepts a .. path that resolves inside the workspace", () =>
+  compassRead(
+    { files: { "/work/compass.md": "Inside." }, directories: ["/work/sub"] },
+    "/work/sub/../compass.md",
+    "Inside.",
+  ),
+);
+
+it.effect("refuses a symlink inside the workspace that points outside both roots", () =>
+  refusedCompass(
+    { files: { "/etc/secret.md": "Secret." }, links: { "/work/link.md": "/etc/secret.md" } },
+    "/work/link.md",
+  ),
+);
+
+it.effect("accepts a symlink outside the roots when its real path is inside one", () =>
+  compassRead(
+    { files: { "/work/compass.md": "Linked in." }, links: { "/tmp/link.md": "/work/compass.md" } },
+    "/tmp/link.md",
+    "Linked in.",
+  ),
+);
+
+it.effect("refuses a sibling directory whose name starts with the workspace's name", () =>
+  refusedCompass({ files: { "/work-evil/compass.md": "Evil." } }, "/work-evil/compass.md"),
+);
+
+it.effect("refuses a sibling of ~/.local/share/coordinator that shares its name prefix", () =>
+  refusedCompass(
+    { files: { [`${COORDINATOR_DIR}-evil/COMPASS.md`]: "Evil." } },
+    `${COORDINATOR_DIR}-evil/COMPASS.md`,
+  ),
+);
+
+it.effect("compares against the real path of a workspace that is itself a symlink", () =>
+  compassRead(
+    {
+      workspace: "/ws-link",
+      directories: ["/real-ws"],
+      links: { "/ws-link": "/real-ws" },
+      files: { "/real-ws/compass.md": "Through the root link." },
+    },
+    "/ws-link/compass.md",
+    "Through the root link.",
+  ),
+);
+
+it.effect("uses the thread's worktree as its workspace when it has one", () =>
+  Effect.gen(function* () {
+    const options = {
+      worktreePath: "/wt",
+      files: { "/wt/compass.md": "In the worktree.", "/work/compass.md": "In the project." },
+    };
+    yield* compassRead(options, "/wt/compass.md", "In the worktree.");
+    yield* refusedCompass(options, "/work/compass.md");
+  }),
+);
+
+it.effect("still allows ~/.local/share/coordinator when the thread's workspace is gone", () =>
+  Effect.gen(function* () {
+    const options = {
+      workspace: null,
+      files: { "/work/compass.md": "Gone.", [`${COORDINATOR_DIR}/COMPASS.md`]: "Home only." },
+    };
+    yield* compassRead(options, `${COORDINATOR_DIR}/COMPASS.md`, "Home only.");
+    yield* refusedCompass(options, "/work/compass.md");
+  }),
+);
+
+it.effect("holds on a real file system for .. and symlinks that leave the roots", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "handover-" }));
+      const workspace = `${base}/ws`;
+      const evil = `${base}/ws-evil`;
+      const home = `${base}/home`;
+      const coordinatorDir = `${home}/.local/share/coordinator`;
+      const outside = `${base}/outside`;
+      for (const dir of [workspace, evil, coordinatorDir, outside, `${workspace}/sub`]) {
+        yield* fs.makeDirectory(dir, { recursive: true });
+      }
+      yield* fs.writeFileString(`${workspace}/compass.md`, "Real workspace.");
+      yield* fs.writeFileString(`${coordinatorDir}/COMPASS.md`, "Real home.");
+      yield* fs.writeFileString(`${evil}/compass.md`, "Real evil.");
+      yield* fs.writeFileString(`${outside}/secret.md`, "Real secret.");
+      yield* fs.symlink(`${outside}/secret.md`, `${workspace}/to-secret.md`);
+      yield* fs.symlink(`${outside}`, `${workspace}/to-outside`);
+      yield* fs.symlink(`${workspace}/compass.md`, `${outside}/to-compass.md`);
+      yield* fs.symlink(workspace, `${base}/ws-link`);
+
+      const options = {
+        fileSystem: Layer.succeed(FileSystem.FileSystem, fs),
+        workspace,
+        home,
+      };
+      yield* compassRead(options, `${workspace}/compass.md`, "Real workspace.");
+      yield* compassRead(options, `${coordinatorDir}/COMPASS.md`, "Real home.");
+      yield* compassRead(options, `${workspace}/sub/../compass.md`, "Real workspace.");
+      yield* compassRead(options, `${outside}/to-compass.md`, "Real workspace.");
+      yield* compassRead(options, `${base}/ws-link/compass.md`, "Real workspace.");
+      yield* refusedCompass(options, `${outside}/secret.md`);
+      yield* refusedCompass(options, `${workspace}/../outside/secret.md`);
+      yield* refusedCompass(options, `${workspace}/to-secret.md`);
+      yield* refusedCompass(options, `${workspace}/to-outside/secret.md`);
+      yield* refusedCompass(options, `${evil}/compass.md`);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps the earlier handover when a later arm is refused", () =>
   scenario({ window: lapseIn(40) }, (h) =>
     Effect.gen(function* () {
       const coordinator = h.as(coordinatorScope);
       yield* coordinator.arm({ note: "Keep me.", when: "at-cache-lapse" });
-      yield* coordinator.arm({ ...armLater, compassPath: "/missing.md" }).pipe(Effect.flip);
+      yield* coordinator.arm({ ...armLater, compassPath: "/work/missing.md" }).pipe(Effect.flip);
 
       yield* TestClock.adjust(40 * MINUTE);
       const call = yield* Queue.take(h.attempts);
