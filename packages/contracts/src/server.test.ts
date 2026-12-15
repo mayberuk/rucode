@@ -18,6 +18,7 @@ import {
   ServerConfigProviderStatusDeltasPayload,
   ServerConfigStreamEvent,
   ServerProvider,
+  ServerProviderAuth,
   serverProviderCheckStamps,
   serverProviderDeltas,
   ServerProviders,
@@ -373,6 +374,25 @@ describe("server config forward compatibility", () => {
       },
     });
     expect(Schema.decodeSync(codec)(Schema.encodeSync(codec)(decoded))).toEqual(decoded);
+  });
+});
+
+describe("ServerProviderAuth organizationName", () => {
+  const decodeAuth = Schema.decodeUnknownSync(ServerProviderAuth);
+
+  it("trims the name", () => {
+    expect(decodeAuth({ status: "authenticated", organizationName: "  Sezzle  " })).toEqual({
+      status: "authenticated",
+      organizationName: "Sezzle",
+    });
+  });
+
+  it("leaves the key out when the provider reported no name", () => {
+    expect(Object.keys(decodeAuth({ status: "authenticated" }))).toEqual(["status"]);
+  });
+
+  it("refuses a blank name", () => {
+    expect(() => decodeAuth({ status: "authenticated", organizationName: "   " })).toThrow();
   });
 });
 
