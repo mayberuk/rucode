@@ -27,6 +27,7 @@ import {
   t3SystemAppend,
   withDevices,
 } from "./run.ts";
+import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
@@ -895,3 +896,128 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+const COORDINATOR_ONLY_TOOLS = [
+  "coordinator_overview",
+  "coordinator_handover_context",
+  "coordinator_oversee",
+  "coordinator_release",
+  "coordinator_set_stage",
+  "coordinator_estimate",
+  "coordinator_raise_call",
+  "coordinator_complete_call",
+  "coordinator_check_grant",
+  "coordinator_watch",
+  "coordinator_unwatch",
+  "coordinator_standing_order",
+  "coordinator_gather_evidence",
+  "coordinator_machine",
+  "coordinator_flags",
+  "coordinator_message",
+  "coordinator_handover",
+];
+const OVERSEEN_ONLY_TOOLS = ["coordinator_report_status", "coordinator_attach_evidence"];
+const COORDINATOR_OR_OVERSEEN_TOOLS = ["coordinator_set_hold", "coordinator_record_creation"];
+
+it("lists each coordinator tool only to the role that uses it", () => {
+  const listed = (role?: "coordinator" | "overseen") =>
+    buildBase(template, {
+      model: "claude-sonnet-5-5",
+      keepUserInstructions: false,
+      ...(role === undefined ? {} : { role }),
+    }).t3.map((tool) => tool.name.replace("mcp__t3-code__", ""));
+  const coordinatorTools = (names: ReadonlyArray<string>) =>
+    names.filter((name) => name.startsWith("coordinator_")).toSorted();
+  const withoutCoordinator = (names: ReadonlyArray<string>) =>
+    names.filter((name) => !name.startsWith("coordinator_"));
+
+  assert.deepEqual(coordinatorTools(listed()), []);
+  assert.deepEqual(
+    coordinatorTools(listed("coordinator")),
+    [...COORDINATOR_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
+  );
+  assert.deepEqual(
+    coordinatorTools(listed("overseen")),
+    [...OVERSEEN_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
+  );
+  // A role adds the coordinator tools and takes nothing else away.
+  assert.deepEqual(withoutCoordinator(listed("coordinator")), withoutCoordinator(listed()));
+  assert.deepEqual(withoutCoordinator(listed("overseen")), withoutCoordinator(listed()));
+});
+
+const decodeCoordinatorCase = Schema.decodeUnknownSync(McpToolUseCase);
+const coordinatorCase = (setup: object, prompt = "Wave 3 is merged.") =>
+  decodeCoordinatorCase({
+    id: "coordinator-case",
+    area: "coordinator",
+    kind: "guard",
+    pattern: "coordinator context",
+    experience: "A coordinator thread.",
+    setup: { role: "top", ...setup },
+    prompt,
+    expect: {},
+  });
+const firstTurn = (testCase: McpToolUseCase) =>
+  buildMessages(
+    makeSample(
+      testCase,
+      buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+    ),
+  )[0]?.content.map((block) => String(block.text)) ?? [];
+const COORDINATOR_ENTRY = /^<external_rucode_coordinator>[\s\S]*<\/external_rucode_coordinator>$/;
+
+it("gives a coordinator or overseen thread its context entry before the prompt", () => {
+  const none = firstTurn(coordinatorCase({}));
+  assert.isFalse(none.some((block) => block.includes("external_rucode_coordinator")));
+
+  const coordinator = firstTurn(coordinatorCase({ coordinatorRole: "coordinator" }));
+  assert.equal(
+    coordinator.at(-2),
+    `<external_rucode_coordinator>${COORDINATOR_ROLE_INSTRUCTIONS}</external_rucode_coordinator>`,
+  );
+  assert.equal(coordinator.at(-1), "Wave 3 is merged.");
+  assert.include(coordinator.at(-2), "smith-flag rucode --area");
+
+  const overseen = firstTurn(
+    coordinatorCase({
+      coordinatorRole: "overseen",
+      coordinatorContext: "Report through the tool.",
+    }),
+  );
+  const entry = overseen.at(-2) ?? "";
+  assert.match(entry, COORDINATOR_ENTRY);
+  assert.isTrue(entry.startsWith("<external_rucode_coordinator>Report through the tool.\n"));
+  assert.include(entry, "smith-flag rucode --area");
+  assert.equal(overseen.at(-1), "Wave 3 is merged.");
+});
+
+it("cuts an overseen thread's text under the Codex cap and keeps the friction line", () => {
+  const orders = Array.from({ length: 400 }, (_, i) => `- order ${i}: <keep> tests focused`).join(
+    "\n",
+  );
+  const entry =
+    firstTurn(
+      coordinatorCase({
+        coordinatorRole: "overseen",
+        coordinatorContext: `Header line\n${orders}`,
+      }),
+    ).at(-2) ?? "";
+  const body = entry
+    .replace(/^<external_rucode_coordinator>/, "")
+    .replace(/<\/external_rucode_coordinator>$/, "");
+  assert.isAtMost(new TextEncoder().encode(body).length, 3500);
+  assert.isTrue(body.startsWith("Header line\n- order 0: ‹keep› tests focused\n"));
+  assert.match(
+    body,
+    /\n- order \d+: ‹keep› tests focused\nReport RuCode friction .*smith-flag rucode --area/,
+  );
+  assert.notInclude(body, "<keep>");
+  assert.notInclude(body, "order 399");
+});
+
+it("refuses an overseen case that has no context text", () => {
+  assert.throws(
+    () => firstTurn(coordinatorCase({ coordinatorRole: "overseen" })),
+    /needs coordinatorContext/,
+  );
+});

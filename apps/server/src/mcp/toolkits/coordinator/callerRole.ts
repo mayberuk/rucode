@@ -1,0 +1,56 @@
+import { CoordinatorError } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+export type CoordinatorToolRole = "coordinator" | "overseen" | "coordinator-or-overseen";
+
+const refusals = {
+  coordinator: "only the coordinator thread may call this",
+  overseen: "only a thread the coordinator oversees may call this",
+  "coordinator-or-overseen":
+    "only the coordinator thread or a thread the coordinator oversees may call this",
+} satisfies Record<CoordinatorToolRole, string>;
+
+export const refuseGrant = (detail: string) =>
+  new CoordinatorError({ reason: "grant_refused", detail });
+
+/** Absent when the server runs without a coordinator, so every tool fails the same way there. */
+export const coordinatorService = Effect.serviceOption(CoordinatorService.CoordinatorService).pipe(
+  Effect.flatMap(
+    Option.match({
+      onNone: () =>
+        Effect.fail(
+          new CoordinatorError({
+            reason: "not_configured",
+            detail: "The coordinator is not running here.",
+          }),
+        ),
+      onSome: Effect.succeed,
+    }),
+  ),
+);
+
+/**
+ * Discovery hides a tool from the wrong role; this is the authority. A delegated child shares its
+ * parent's thread id but is never offered these tools, so it is refused here too.
+ */
+export const requireRole = Effect.fn("CoordinatorToolkit.requireRole")(function* (
+  role: CoordinatorToolRole,
+) {
+  const service = yield* coordinatorService;
+  const { thread } = yield* McpInvocationContext.McpInvocationContext;
+  if (thread === undefined || thread.subagent === true) {
+    return yield* refuseGrant(refusals[role]);
+  }
+  const coordinator = role !== "overseen" && (yield* service.isCoordinatorThread(thread.threadId));
+  const overseen =
+    !coordinator && role !== "coordinator" && (yield* service.overseerOf(thread.threadId)) !== null;
+  if (!coordinator && !overseen) return yield* refuseGrant(refusals[role]);
+  return {
+    kind: "thread",
+    threadId: thread.threadId,
+  } satisfies CoordinatorService.CoordinatorCaller;
+});
