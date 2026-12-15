@@ -13,7 +13,7 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { render, type Screen } from "../../../test/render";
+import { render as renderAt, type Screen } from "../../../test/render";
 import { CoordinatorHostLine } from "./CoordinatorHostLine";
 import type { SettledFeed } from "./coordinatorView.logic";
 
@@ -26,6 +26,12 @@ vi.mock("~/hooks/useSettings", async (importOriginal) => ({
 const local = (hours: number, minutes: number) =>
   new Date(2026, 11, 14, hours, minutes).toISOString();
 const NOW = new Date(local(13, 48));
+
+// Pinned so day-aware timestamps do not read "yesterday at" once the real date passes the fixtures' day.
+const render: typeof renderAt = (ui, options) => {
+  vi.setSystemTime(NOW);
+  return renderAt(ui, options);
+};
 const GiB = 1024 ** 3;
 
 const fact = <A,>(

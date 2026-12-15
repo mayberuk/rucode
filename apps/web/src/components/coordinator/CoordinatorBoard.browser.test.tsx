@@ -21,7 +21,7 @@ import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { act, fakeTimers, render, type Screen } from "../../../test/render";
+import { act, fakeTimers, render as renderAt, type Screen } from "../../../test/render";
 import { CoordinatorBoard } from "./CoordinatorBoard";
 import { BOARD_REQUEST_UNCONFIRMED_AFTER_MS } from "./coordinatorBoard.logic";
 import type { CoordinatorFeed, CoordinatorHome } from "./coordinatorView.logic";
@@ -29,6 +29,12 @@ import type { CoordinatorFeed, CoordinatorHome } from "./coordinatorView.logic";
 const local = (hours: number, minutes: number) =>
   new Date(2026, 11, 14, hours, minutes).toISOString();
 const NOW = new Date(local(13, 48));
+
+// Pinned so day-aware timestamps do not read "yesterday at" once the real date passes the fixtures' day.
+const render: typeof renderAt = (ui, options) => {
+  vi.setSystemTime(NOW);
+  return renderAt(ui, options);
+};
 const ENV = EnvironmentId.make("environment-devbox");
 const OTHER = EnvironmentId.make("environment-laptop");
 const COORDINATOR = ThreadId.make("thread-coordinator");

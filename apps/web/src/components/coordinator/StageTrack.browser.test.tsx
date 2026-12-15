@@ -14,7 +14,7 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render, type Screen } from "../../../test/render";
+import { render as renderAt, type Screen } from "../../../test/render";
 import type { ShownFact } from "./coordinatorView.logic";
 import { StageTrack } from "./StageTrack";
 import { UnknownSince } from "./UnknownSince";
@@ -34,6 +34,12 @@ vi.mock("../../rpc/coordinator", async () => {
 });
 
 const AT = "2026-12-14T12:00:00.000Z";
+
+// Pinned so day-aware timestamps do not read "yesterday at" once the real date passes the fixtures' day.
+const render: typeof renderAt = (ui, options) => {
+  vi.setSystemTime(new Date(AT));
+  return renderAt(ui, options);
+};
 
 const known = (stage: CoordinatorStage, step: string | null = null): ShownFact<StageValue> => ({
   kind: "known",

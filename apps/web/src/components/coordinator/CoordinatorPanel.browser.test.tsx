@@ -12,7 +12,7 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { act, render, type Screen } from "../../../test/render";
+import { act, render as renderAt, type Screen } from "../../../test/render";
 import { CoordinatorPanel } from "./CoordinatorPanel";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
 import type { CoordinatorTab } from "./useCoordinator";
@@ -20,6 +20,12 @@ import type { CoordinatorTab } from "./useCoordinator";
 const local = (hours: number, minutes: number) =>
   new Date(2026, 11, 14, hours, minutes).toISOString();
 const NOW = new Date(local(13, 48));
+
+// Pinned so day-aware timestamps do not read "yesterday at" once the real date passes the fixtures' day.
+const render: typeof renderAt = (ui, options) => {
+  vi.setSystemTime(NOW);
+  return renderAt(ui, options);
+};
 const ENV = EnvironmentId.make("environment-devbox");
 const COORDINATOR = ThreadId.make("thread-coordinator");
 const GiB = 1024 ** 3;
