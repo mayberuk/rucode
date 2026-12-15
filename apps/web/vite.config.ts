@@ -8,12 +8,12 @@ import { playwright } from "vite-plus/test/browser-playwright";
 import { defineProject, type TestProjectInlineConfiguration } from "vite-plus/test/config";
 import "vite-plus/test/config";
 import { defineConfig, type Connect, type Plugin } from "vite-plus";
-import * as Hash from "effect/Hash";
 import pkg from "./package.json" with { type: "json" };
 import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
+import { browserTestApiPort } from "../../scripts/lib/browser-test-api-port";
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
@@ -110,9 +110,7 @@ const namedTestFiles = await cliTestFiles();
 const namesBrowserTest = namedTestFiles?.some((file) => /\.browser\.test\.tsx?$/.test(file));
 const namesUnitTest = namedTestFiles?.some((file) => !/\.browser\.test\.tsx?$/.test(file));
 
-// Hash checkout paths to ports 20000-23999; Vitest's fixed port collides under inherited strictPort.
-// Stay below ephemeral ranges: Windows reserves Hyper-V/WSL blocks there and EACCES is not skipped.
-const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 4_000);
+const browserTestPort = browserTestApiPort(process.env, import.meta.dirname);
 
 const browserTestProject = {
   extends: true,
@@ -155,7 +153,7 @@ const browserTestProject = {
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: ["./test/browserSetup.ts"],
-    api: { port: browserTestApiPort, strictPort: false },
+    api: { port: browserTestPort, strictPort: false },
     browser: {
       enabled: true,
       headless: true,
