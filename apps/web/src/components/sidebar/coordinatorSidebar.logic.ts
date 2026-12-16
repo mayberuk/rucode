@@ -21,7 +21,7 @@ export const RUN_MARKS_SHOWN = 16;
 
 const MARK_ORDER: Record<RunMark, number> = { "needs-you": 0, stale: 1, paused: 2, normal: 3 };
 
-export const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThreadRecord> =>
+const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThreadRecord> =>
   feed.snapshot.threads.filter((record) => record.link.releasedAt === null);
 
 const remoteThreads = (feed: SettledFeed): ReadonlyArray<RemoteThread> =>

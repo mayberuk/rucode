@@ -178,6 +178,8 @@ const COORDINATOR_THREAD_REFUSED: ReadonlySet<ThreadActionMenuId> = new Set([
   "delete",
   "settle",
   "move-workspace",
+  "turn-into-project",
+  "continue-elsewhere",
 ]);
 
 export const isCoordinatorMenuId = (id: string): id is CoordinatorMenuId =>
