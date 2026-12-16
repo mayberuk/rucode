@@ -146,7 +146,15 @@ const remote: RemoteThread = {
   spendUsd: null,
   reportedAt: at,
 };
-const empty = { needsYou: [], decided: [], shipping: [], building: [], parked: [], done: [] };
+const empty = {
+  needsYou: [],
+  decided: [],
+  shipping: [],
+  building: [],
+  parked: [],
+  done: [],
+  reviewed: [],
+};
 
 it("ignores historical and resolved calls even with stale aggregate counts", () => {
   const waits = call("a", { repeats: 3 });

@@ -212,6 +212,103 @@ const focusLikeKeyboard = async (element: HTMLElement | null | undefined) => {
 };
 const expand = (title: string) => page.getByRole("button", { name: title, exact: true }).click();
 describe("Desk stage", () => {
+  it("dims a stale row's title and shows the no-word value with a signal icon", async () => {
+    await using screen = await renderTab(
+      live(
+        snapshot([
+          thread("thread-stale", "Gateway review", { health: "stale", lastHeardAt: local(13, 2) }),
+          thread("thread-fresh", "Dispatch wave 2"),
+        ]),
+      ),
+    );
+
+    const staleRow = rowOf(screen, "thread-stale");
+    expect(staleRow).toHaveAttribute("data-stale");
+    expect(page.getByRole("button", { name: "Gateway review", exact: true }).element()).toHaveClass(
+      "text-foreground/60",
+    );
+    expect(
+      staleRow.querySelector("[data-row-value]")?.querySelector(".lucide-signal-zero"),
+    ).not.toBeNull();
+    expect(staleRow.querySelector("[data-row-value]")?.textContent).toBe("46m");
+
+    expect(rowOf(screen, "thread-fresh")).not.toHaveAttribute("data-stale");
+    expect(
+      page.getByRole("button", { name: "Dispatch wave 2", exact: true }).element(),
+    ).toHaveClass("text-foreground/85");
+  });
+
+  it("keeps the track on its recorded stage and shows a claimed done as a Done? chip", async () => {
+    await using screen = await renderTab(
+      live(
+        snapshot([
+          thread("thread-a", "Audit fixes", {
+            stage: fact({ stage: "testing", step: null, stageSource: "dispatch" }),
+            stageClaim: {
+              stage: "done",
+              by: "status-tool",
+              at: local(13, 40),
+              missing: "done-needs-evidence",
+            },
+          }),
+        ]),
+      ),
+    );
+
+    const row = rowOf(screen, "thread-a");
+    await expect.element(page.getByRole("img", { name: "Testing, stage 3 of 6" })).toBeVisible();
+    expect(row.querySelector("[data-stage-label]")).toMatchTextContent("Testing");
+    const chip = row.querySelector<HTMLElement>('[data-stage-claim="done"]');
+    expect(chip).toMatchTextContent("Done? no merge");
+
+    await focusLikeKeyboard(chip);
+    await expect
+      .element(
+        page.getByText(
+          "Reported done at 13:40 by the thread's status; no merged part or pull request yet",
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("shows a claimed ready to merge by the coordinator as a Ready? chip with no pass", async () => {
+    await using screen = await renderTab(
+      live(
+        snapshot([
+          thread("thread-a", "Audit fixes", {
+            stage: fact({ stage: "in-review", step: null, stageSource: "dispatch" }),
+            stageClaim: {
+              stage: "ready-to-merge",
+              by: "coordinator",
+              at: local(13, 41),
+              missing: "passed-needs-evidence",
+            },
+          }),
+        ]),
+      ),
+    );
+
+    await expect.element(page.getByRole("img", { name: "In review, stage 4 of 6" })).toBeVisible();
+    const chip = rowOf(screen, "thread-a").querySelector<HTMLElement>(
+      '[data-stage-claim="ready-to-merge"]',
+    );
+    expect(chip).toMatchTextContent("Ready? no pass");
+    await focusLikeKeyboard(chip);
+    await expect
+      .element(
+        page.getByText(
+          "Reported ready to merge at 13:41 by the coordinator; no passed gate or checks yet",
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("shows no claim chip without a claim", async () => {
+    await using screen = await renderTab(live(snapshot([thread("thread-a", "Audit fixes")])));
+
+    expect(rowOf(screen, "thread-a").querySelector("[data-stage-claim]")).toBeNull();
+  });
+
   it("draws a stage past its budget hollow and shows since a time instead of its name", async () => {
     await using screen = await renderTab(
       live(
@@ -608,11 +705,24 @@ describe("Desk thread pull requests", () => {
       "since 13:02",
     );
   });
-  it("shows unknown for the last stage and PR during a disconnect", async () => {
+  it("shows unknown for the stage, PR and expanded driver during a disconnect", async () => {
     await using screen = await renderTab(
       lost(
         snapshot([
-          thread("local", "Worker", { pullRequests: fact([pullRequest(7, "open", "passing")]) }),
+          thread("local", "Worker", {
+            pullRequests: fact([pullRequest(7, "open", "passing")]),
+            provider: fact(
+              { providerKind: "codex", model: "gpt-5.5" },
+              "rucode-events",
+              local(13, 32),
+            ),
+            stageClaim: {
+              stage: "done",
+              by: "status-tool",
+              at: local(13, 40),
+              missing: "done-needs-evidence",
+            },
+          }),
         ]),
       ),
     );
@@ -621,6 +731,10 @@ describe("Desk thread pull requests", () => {
     ).toBe("unknown");
     expect(rowOf(screen, "local").textContent).not.toMatch(/Change 7|passed|Building/);
     expect(rowOf(screen, "local").textContent).toContain("since 13:47");
+    expect(rowOf(screen, "local").querySelector("[data-stage-claim]")).toBeNull();
+    await expand("Worker");
+    expect(detail(screen, "local", "Driver")?.textContent).toBe("since 13:32");
+    expect(screen.container).not.toMatchTextContent("gpt-5.5");
   });
 });
 describe("Desk thread actions", () => {

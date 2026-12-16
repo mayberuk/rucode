@@ -80,7 +80,7 @@ vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
       snapshot: {
         sources: [],
         threads: [],
-        calls: { open: [] },
+        calls: { open: [], reviewedToday: [] },
         remoteThreads: Array.from({ length: 24 }, (_, n) => ({
           threadId: ThreadId.make("remote-" + n),
           environmentId: EnvironmentId.make("remote"),

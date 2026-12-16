@@ -231,6 +231,183 @@ const setup = () => {
   generation = 0;
 };
 
+describe("Desk call card encodings", () => {
+  const full = waiting("full", {
+    options: [
+      { key: "shared-db", label: "Shared DB" },
+      { key: "docker", label: "Docker" },
+      { key: "sqlite", label: "SQLite" },
+    ],
+    why: [
+      {
+        text: "The repo already pins it",
+        source: { kind: "repo", ref: "https://example.test/db", label: "db.ts" },
+      },
+      { text: "Last time it was fine", source: { kind: "jira", ref: "PM-1", label: "PM-1" } },
+    ],
+    rejected: [
+      { option: "docker", text: "44 minutes per run" },
+      { option: null, text: "Waiting a week" },
+    ],
+    evidence: [
+      { label: "14 jobs idle", tone: "info", source: { kind: "event", ref: "e1", label: "x" } },
+      {
+        label: "Spend near cap",
+        tone: "warn",
+        source: { kind: "measurement", ref: "m1", label: "y" },
+      },
+    ],
+    evidenceNote: "no-work-tool-evidence",
+    outsideGrant: true,
+    comparison: [
+      { label: "Shared DB", value: 7, unit: "min" },
+      { label: "Docker", value: 44, unit: "min" },
+    ],
+  });
+
+  it("marks the recommended option and lists every option", async () => {
+    setup();
+    await setFeed(liveFeed(snapshot({ open: [full] })));
+    await using screen = await render(<Calls />);
+
+    const options = Array.from(screen.container.querySelectorAll("[data-option]"));
+    expect(options.map((el) => el.getAttribute("data-option"))).toEqual([
+      "shared-db",
+      "docker",
+      "sqlite",
+    ]);
+    const marks = Array.from(screen.container.querySelectorAll("[data-option-mark]"), (el) => [
+      el.closest("[data-option]")?.getAttribute("data-option"),
+      el.getAttribute("data-option-mark"),
+      el.getAttribute("aria-label"),
+    ]);
+    expect(marks).toEqual([["shared-db", "recommended", "Recommended"]]);
+
+    await userEvent.hover(screen.container.querySelector('[data-option-mark="recommended"]')!);
+    await expect.element(page.getByText("Recommended")).toBeVisible();
+  });
+
+  it("draws why, rejected, reverse, evidence, grant and note encodings", async () => {
+    setup();
+    await setFeed(liveFeed(snapshot({ open: [full] })));
+    await using screen = await render(<Calls />);
+    const article = screen.container.querySelector("article")!;
+    expect(article.querySelector("[data-evidence-kind]")).toBeNull();
+    await screen.getByRole("button", { name: "Why", exact: true }).click();
+
+    const why = Array.from(article.querySelectorAll("li")).filter((li) =>
+      li.querySelector("[data-evidence-kind]"),
+    );
+    expect(why.map((li) => li.textContent?.trim())).toEqual([
+      "The repo already pins it db.ts",
+      "Last time it was fine PM-1",
+    ]);
+    const link = why[0]!.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://example.test/db");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    expect(why[1]!.querySelector("a")).toBeNull();
+    expect(why[0]!.querySelector("[data-evidence-kind]")!.getAttribute("data-evidence-kind")).toBe(
+      "repo",
+    );
+    expect(why[1]!.querySelector("[data-evidence-kind]")!.getAttribute("data-evidence-kind")).toBe(
+      "jira",
+    );
+
+    const rejected = Array.from(
+      article.querySelectorAll("[data-call-rejected] li"),
+      (li) => li.textContent,
+    );
+    expect(rejected).toEqual(["Docker: 44 minutes per run", "Waiting a week"]);
+
+    const reverse = article.querySelector('[data-call-reverse="reversible"]')!;
+    expect(reverse.textContent).toBe("undo ≈ 5 min");
+    await userEvent.hover(reverse);
+    await expect.element(page.getByText("Re-run 14 jobs")).toBeVisible();
+
+    const chips = Array.from(
+      article.querySelectorAll('[data-evidence-tone="info"], [data-evidence-tone="warn"]'),
+    ).filter((chip) => chip.closest("li") === null);
+    expect(
+      chips.map((chip) => [chip.textContent, chip.getAttribute("data-evidence-tone")]),
+    ).toEqual([
+      ["14 jobs idle", "info"],
+      ["Spend near cap", "warn"],
+    ]);
+    expect(chips[1]!.className).toContain("text-warning-foreground");
+    expect(chips[0]!.className).not.toContain("text-warning-foreground");
+
+    const lock = article.querySelector("[data-call-outside-grant]")!;
+    expect(lock.querySelector(".lucide-lock")).not.toBeNull();
+    expect(lock.textContent).toBe("outside grant");
+    expect(lock.className).toContain("text-warning-foreground");
+    expect(article.querySelector("[data-call-evidence-note]")!.textContent).toBe(
+      "no work-tool evidence",
+    );
+  });
+
+  it("draws the comparison as two labelled bars scaled to the larger value", async () => {
+    setup();
+    await setFeed(liveFeed(snapshot({ open: [full] })));
+    await using screen = await render(<Calls />);
+    expect(screen.container.querySelector("[data-call-comparison]")).toBeNull();
+    await screen.getByRole("button", { name: "Why", exact: true }).click();
+    const comparison = screen.container.querySelector("[data-call-comparison]")!;
+
+    expect(comparison.textContent).toContain("Shared DB");
+    expect(comparison.textContent).toContain("7 min");
+    expect(comparison.textContent).toContain("Docker");
+    expect(comparison.textContent).toContain("44 min");
+    const shares = Array.from(comparison.querySelectorAll("[data-bar-share]"), (bar) =>
+      Number(bar.getAttribute("data-bar-share")),
+    );
+    expect(shares).toEqual([7 / 44, 1]);
+  });
+
+  it("names an irreversible call as unable to be undone, in warning", async () => {
+    setup();
+    await setFeed(
+      liveFeed(
+        snapshot({
+          open: [
+            review("irr", {
+              reverse: {
+                reversible: false,
+                how: "Cannot",
+                cost: "Published packages stay public",
+                undoEstimate: null,
+              },
+            }),
+          ],
+        }),
+      ),
+    );
+    await using screen = await render(<Calls />);
+    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    expect(screen.container.querySelector("[data-call-reverse]")).toBeNull();
+    await screen.getByRole("button", { name: "Ask why" }).click();
+    const chip = screen.container.querySelector<HTMLElement>('[data-call-reverse="irreversible"]')!;
+
+    expect(chip.textContent).toBe("can't undo");
+    await userEvent.keyboard("{Shift}");
+    chip.focus();
+    await expect.element(page.getByText("Published packages stay public")).toBeVisible();
+    expect(chip.className).toContain("text-warning-foreground");
+    expect(screen.container.querySelector('[data-call-reverse="reversible"]')).toBeNull();
+  });
+
+  it("omits the optional chips and bars when the call carries none", async () => {
+    setup();
+    await setFeed(liveFeed(snapshot({ open: [waiting("plain")] })));
+    await using screen = await render(<Calls />);
+
+    await screen.getByRole("button", { name: "Why", exact: true }).click();
+    await expect.element(screen.getByText("undo ≈ 5 min")).toBeVisible();
+    expect(screen.container.querySelector("[data-call-outside-grant]")).toBeNull();
+    expect(screen.container.querySelector("[data-call-evidence-note]")).toBeNull();
+    expect(screen.container.querySelector("[data-call-comparison]")).toBeNull();
+  });
+});
+
 describe("Desk call decisions", () => {
   it("acts on nothing until Approve, then sends the recommended option by default", async () => {
     setup();
@@ -485,6 +662,108 @@ describe("Desk call decisions", () => {
 
     await vi.waitFor(() => expect(screen.container.querySelector("article")).toBeNull());
     expect(screen.container.textContent).not.toContain("Not confirmed");
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    expect(screen.container.querySelector('[data-reviewed-call="call_w1"]')).toMatchTextContent(
+      /Approved at (2:30|14:30)/,
+    );
+    await expect.element(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+});
+
+describe("Desk reviewed today", () => {
+  it("shows action and time for each reviewed call, and Undo only for today's", async () => {
+    setup();
+    await setFeed(
+      liveFeed(
+        snapshot({
+          reviewedToday: [
+            summary("k1", "kept", localIso(14, 13, 49), "Kept one?"),
+            summary("d1", "declined", localIso(13, 23, 30), "Yesterday's?"),
+          ],
+        }),
+      ),
+    );
+    await using screen = await render(<Calls />);
+
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    const today = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
+    const earlier = screen.container.querySelector('[data-reviewed-call="call_d1"]')!;
+
+    expect(today.textContent).toMatch(/Kept at (1:49|13:49)/);
+    expect(earlier.textContent).toContain("Declined at");
+    expect(today.textContent).toContain("Undo");
+    expect(earlier.textContent).not.toContain("Undo");
+  });
+
+  it("sends undo for the reviewed call", async () => {
+    setup();
+    await setFeed(
+      liveFeed(snapshot({ reviewedToday: [summary("k1", "kept", localIso(14, 13, 49))] })),
+    );
+    decideWith(["call_k1"], () => AsyncResult.success({ call: review("k1") }));
+    await using screen = await render(<Calls />);
+
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await screen.getByRole("button", { name: "Undo" }).click();
+
+    expect(rpc.decide).toHaveBeenCalledExactlyOnceWith({
+      environmentId: ENV,
+      input: { callId: "call_k1", decision: { action: "undo" } },
+    });
+    await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    await setFeed(liveFeed(snapshot({ open: [review("k1")] })));
+    expect(screen.container.textContent).not.toContain("Reviewed today");
+    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await expect.element(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
+  });
+
+  it("shows a refused undo's detail on its row", async () => {
+    setup();
+    await setFeed(
+      liveFeed(snapshot({ reviewedToday: [summary("k1", "kept", localIso(14, 13, 49))] })),
+    );
+    decideWith(["call_k1"], () => refusal("Too late to undo"));
+    await using screen = await render(<Calls />);
+
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await screen.getByRole("button", { name: "Undo" }).click();
+
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Too late to undo");
+  });
+
+  it("keeps Reviewed today collapsed until opened", async () => {
+    setup();
+    await setFeed(
+      liveFeed(snapshot({ reviewedToday: [summary("k1", "kept", localIso(14, 13, 49))] })),
+    );
+    await using screen = await render(<Calls />);
+
+    expect(screen.container.textContent).not.toContain("Nothing to coordinate");
+    await expect
+      .element(screen.getByRole("button", { name: /Reviewed today.*1/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(screen.container.querySelector('[data-reviewed-call="call_k1"]')).toBeNull();
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    expect(screen.container.querySelector('[data-reviewed-call="call_k1"]')).not.toBeNull();
+  });
+
+  it("disables Undo on a reviewed call and says Reconnecting on its tooltip", async () => {
+    setup();
+    await setFeed(
+      lostFeed(
+        snapshot({
+          reviewedToday: [summary("k1", "kept", localIso(14, 13, 49), "Kept one?")],
+        }),
+      ),
+    );
+    await using screen = await render(<Calls />);
+
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    const row = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
+    await userEvent.hover(page.elementLocator(row));
+    await userEvent.hover(page.elementLocator(row.querySelector("span[tabindex='0']")!));
+    await expect.element(page.getByText("Reconnecting")).toBeVisible();
   });
 });
 
@@ -622,8 +901,8 @@ describe("Desk call read-only access", () => {
       </CoordinatorReadOnlyProvider>,
     );
     await screen.getByRole("button", { name: /Decided for you/ }).click();
-
-    for (const name of ["Approve", "Not now", "Keep", "Reverse"]) {
+    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    for (const name of ["Approve", "Not now", "Keep", "Reverse", "Undo"]) {
       await expect.element(screen.getByRole("button", { name })).toBeDisabled();
     }
     for (const ask of screen.getByRole("button", { name: "Ask why" }).all()) {

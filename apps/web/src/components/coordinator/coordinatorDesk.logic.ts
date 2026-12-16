@@ -57,5 +57,13 @@ export function groupDesk(snapshot: CoordinatorSnapshot, now: Date) {
       building.push(row);
     }
   }
-  return { needsYou, decided, shipping, building, parked, done };
+  return {
+    needsYou,
+    decided,
+    shipping,
+    building,
+    parked,
+    done,
+    reviewed: snapshot.calls.reviewedToday,
+  };
 }

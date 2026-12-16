@@ -1,30 +1,35 @@
 import {
   AuthOrchestrationOperateScope,
+  type CallSummary,
   type CoordinatorCall,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ChartGanttIcon,
   ChevronRightIcon,
   CircleCheckIcon,
+  HistoryIcon,
   KeyRoundIcon,
   ListChecksIcon,
   PauseIcon,
   Undo2Icon,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { usePrimarySettings } from "~/hooks/useSettings";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { ScrollArea } from "../ui/scroll-area";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
-import { CoordinatorCallCard } from "./CoordinatorCallCard";
+import { CoordinatorCallCard, DecisionNotice, useCallDecision } from "./CoordinatorCallCard";
+import { ReconnectingGate } from "./CoordinatorRulesTab";
 import { CoordinatorThreadRow } from "./CoordinatorThreadRow";
 import { groupDesk, type DeskRow } from "./coordinatorDesk.logic";
 import { CoordinatorReadOnlyProvider, useCoordinatorReadOnly } from "./coordinatorReadOnly";
-import { showFact, type SettledFeed } from "./coordinatorView.logic";
+import { CALL_STATUS_LABELS, showFact, type SettledFeed } from "./coordinatorView.logic";
 import { UnknownSince } from "./UnknownSince";
 import { useCoordinatorNow } from "./useCoordinator";
 
@@ -71,6 +76,59 @@ function Group({
       </h3>
       {children}
     </section>
+  );
+}
+
+function ReviewedRow({
+  environmentId,
+  summary,
+  feed,
+  now,
+}: {
+  environmentId: EnvironmentId;
+  summary: CallSummary;
+  feed: SettledFeed;
+  now: Date;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const detailsId = useId();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const { send, pending, outcome } = useCallDecision(
+    environmentId,
+    summary.id,
+    feed.snapshot.generatedAt,
+  );
+  const readOnly = useCoordinatorReadOnly();
+  const reconnecting = feed.kind === "lost";
+  const disabled = pending || reconnecting || readOnly || outcome?.kind === "decided";
+  const time = formatDayAwareTimestamp(summary.at, timestampFormat, now.getTime(), undefined, m);
+  const action = m(CALL_STATUS_LABELS[summary.status]);
+  const today = new Date(summary.at).toDateString() === now.toDateString();
+
+  return (
+    <div data-reviewed-call={summary.id} className="rounded-lg px-2.5 py-1.5 hover:bg-foreground/5">
+      <div className="flex items-center gap-2">
+        <div id={detailsId} className="min-w-0 flex-1">
+          <p className="wrap-anywhere text-sm text-foreground/85">{summary.question}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">{gt`${{ action }} at ${{ time }}`}</p>
+        </div>
+        {today ? (
+          <ReconnectingGate lost={reconnecting}>
+            <Button
+              size="compact"
+              variant="ghost"
+              aria-describedby={detailsId}
+              disabled={disabled || outcome?.kind === "unconfirmed"}
+              onClick={() => void send({ action: "undo" })}
+            >
+              {gt`Undo`}
+            </Button>
+          </ReconnectingGate>
+        ) : null}
+      </div>
+      <DecisionNotice outcome={outcome} disabled={disabled || !today} onRetry={send} />
+    </div>
   );
 }
 
@@ -124,7 +182,7 @@ export function CoordinatorDesk({
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const readOnly = useCoordinatorReadOnly();
   const groups = groupDesk(feed.snapshot, now);
-  const { needsYou, decided, shipping, building, parked, done } = groups;
+  const { needsYou, decided, shipping, building, parked, done, reviewed } = groups;
   const callCard = (call: CoordinatorCall) => (
     <CoordinatorCallCard
       key={call.id}
@@ -177,6 +235,17 @@ export function CoordinatorDesk({
             </Group>
             <Group label={gt`Done today`} count={done.length} icon={CircleCheckIcon}>
               {done.map(threadRow)}
+            </Group>
+            <Group label={gt`Reviewed today`} count={reviewed.length} icon={HistoryIcon}>
+              {reviewed.map((summary) => (
+                <ReviewedRow
+                  key={summary.id}
+                  environmentId={environmentId}
+                  summary={summary}
+                  feed={feed}
+                  now={now}
+                />
+              ))}
             </Group>
           </div>
         </ScrollArea>

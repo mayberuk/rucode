@@ -12,12 +12,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
+  CircleDashedIcon,
   MessageSquareIcon,
   ArrowUpRightIcon,
   BotIcon,
   ClockIcon,
   MessageCircleQuestionIcon,
   OrbitIcon,
+  SignalZeroIcon,
   UserIcon,
 } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -40,12 +42,15 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   resolvedDecisionChips,
+  runMark,
   showFact,
   spendTone,
   STAGE_LABELS,
+  stageClaimChip,
   type DecisionChip,
   type SettledFeed,
   type ShownFact,
+  type StageClaimChip,
 } from "./coordinatorView.logic";
 import type { DeskRow } from "./coordinatorDesk.logic";
 import { isUrl } from "./CoordinatorCallCard";
@@ -449,6 +454,44 @@ interface DeskRowProps extends Omit<RowProps, "record"> {
   readonly row: DeskRow;
 }
 
+function StageClaim({ claim, now }: { readonly claim: StageClaimChip; readonly now: Date }) {
+  const gt = useGT();
+  const format = useFormatters(now);
+  const time = format.time(claim.at);
+  const done = claim.stage === "done";
+  const missing =
+    claim.missing === "done-needs-evidence"
+      ? gt({ context: "a claimed done stage lacks a merge" })`no merge`
+      : gt({ context: "a claimed ready stage lacks a passed gate" })`no pass`;
+  let tooltip: string;
+  if (claim.by === "status-tool") {
+    tooltip = done
+      ? gt`Reported done at ${{ time }} by the thread's status; no merged part or pull request yet`
+      : gt`Reported ready to merge at ${{ time }} by the thread's status; no passed gate or checks yet`;
+  } else {
+    tooltip = done
+      ? gt`Reported done at ${{ time }} by the coordinator; no merged part or pull request yet`
+      : gt`Reported ready to merge at ${{ time }} by the coordinator; no passed gate or checks yet`;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={200}
+        render={<Badge variant="outline" size="sm" tabIndex={0} data-stage-claim={claim.stage} />}
+      >
+        <CircleDashedIcon aria-hidden />
+        <span className="text-muted-foreground">
+          {done
+            ? gt({ context: "a claimed stage the record does not show" })`Done?`
+            : gt({ context: "a claimed stage the record does not show" })`Ready?`}{" "}
+          {missing}
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup>{tooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
 function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   const gt = useGT();
   const m = useMessages();
@@ -471,6 +514,16 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
       const age =
         ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
       return gt`waits on ${{ label: blocker.label }} · ${{ age }}`;
+    }
+    if (!pullRequest && thread.health === "stale") {
+      const since = thread.lastHeardAt ?? thread.status.observedAt;
+      const age = formatDuration(now.getTime() - Date.parse(since), m);
+      return (
+        <span className="inline-flex items-center gap-1 tabular-nums">
+          <SignalZeroIcon role="img" aria-label={gt`Last heard`} className="size-3" />
+          {age}
+        </span>
+      );
     }
   }
   if (!pullRequest) return null;
@@ -503,6 +556,7 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
           observedAt: thread.reportedAt,
         }
     : showFact(thread.stage, feed, now);
+  const claim = !remote && stage.kind === "known" ? stageClaimChip(thread) : null;
   const pr = feed.kind === "live" ? pullRequest : null;
   const Icon = pr ? PullRequestGlyph.pullRequest : MessageSquareIcon;
   const title = pr?.title || thread.title;
@@ -536,7 +590,9 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
                 {number}
                 {pr.number}
               </span>
-              <span className="truncate text-sm text-foreground/85">{title}</span>
+              <span className="truncate text-sm text-foreground/85 group-data-stale/row:text-foreground/60">
+                {title}
+              </span>
             </TooltipTrigger>
             <TooltipPopup>{title}</TooltipPopup>
           </Tooltip>
@@ -544,7 +600,12 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
           children
         )}
       </div>
-      <div className="flex min-w-0 items-center gap-1.5 ps-5 text-xs text-muted-foreground">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 ps-5 text-xs text-muted-foreground",
+          claim && "flex-wrap gap-x-1",
+        )}
+      >
         <StageTrack stage={stage} size="row" />
         {stage.kind === "unknown" ? (
           <UnknownSince {...stage} />
@@ -553,7 +614,8 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
             {m(STAGE_LABELS[stage.value.stage])}
           </span>
         )}
-        <span data-row-value="" className="ms-auto truncate">
+        {claim ? <StageClaim claim={claim} now={now} /> : null}
+        <span data-row-value="" className="ms-auto truncate empty:hidden">
           <Blocker {...props} />
         </span>
       </div>
@@ -594,6 +656,7 @@ function LocalRow(props: DeskRowProps & RowProps) {
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
   const release = useRelease(record, feed, environmentId);
+  const dim = runMark(record, feed, now) === "stale";
   const readOnly = useCoordinatorReadOnly();
   const coordinatorThreadId = feed.snapshot.coordinatorThreadId;
   const askAboutThis = () => {
@@ -616,6 +679,7 @@ function LocalRow(props: DeskRowProps & RowProps) {
   return (
     <div
       data-thread-row={record.threadId}
+      data-stale={dim ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       className="group/row relative min-w-0 rounded-lg hover:bg-foreground/5 data-expanded:bg-foreground/5"
     >
@@ -628,7 +692,10 @@ function LocalRow(props: DeskRowProps & RowProps) {
                 aria-expanded={expanded}
                 aria-controls={expanded ? detailsId : undefined}
                 onClick={() => setExpanded(!expanded)}
-                className="min-w-0 truncate text-start text-sm text-foreground/85"
+                className={cn(
+                  "min-w-0 truncate text-start text-sm",
+                  dim ? "text-foreground/60" : "text-foreground/85",
+                )}
               />
             }
           >
