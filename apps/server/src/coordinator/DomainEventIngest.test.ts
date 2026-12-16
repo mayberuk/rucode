@@ -1,9 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  CoordinatorDirectoryResult,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderThreadId,
   ProviderTurnId,
@@ -23,9 +25,11 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -1536,6 +1540,101 @@ const workPeer = {
   reachable: true,
   observedAt: START,
 };
+
+const decodeDirectory = Schema.decodeUnknownEffect(CoordinatorDirectoryResult);
+
+it.effect("routes catch-up oversight only after the first peer refresh completes", () =>
+  Effect.gen(function* () {
+    const probing = yield* Deferred.make<void>();
+    const reply = yield* Deferred.make<void>();
+    const live = registryLayer.pipe(
+      Layer.provideMerge(
+        directoryLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(PeerLinks)({
+                enabled: Effect.succeed(true),
+                list: Effect.succeed([
+                  {
+                    environmentId: workPeer.environmentId,
+                    label: workPeer.environmentLabel,
+                    status: "reachable",
+                    urls: ["https://example.com"],
+                    access: "approval-required",
+                    linkedAt: at(START),
+                    expiresAt: DateTime.add(at(START), { days: 30 }),
+                    lastReachedAt: null,
+                    lastError: null,
+                  },
+                ]),
+              }),
+              Layer.mock(PeerMcpClient)({
+                call: () =>
+                  Deferred.succeed(probing, undefined).pipe(
+                    Effect.andThen(Deferred.await(reply)),
+                    Effect.andThen(
+                      decodeDirectory({
+                        environmentId: workPeer.environmentId,
+                        environmentLabel: workPeer.environmentLabel,
+                        threadId: ThreadId.make("thread:work-coordinator"),
+                        profile: {
+                          name: workPeer.name,
+                          scope: { patterns: ["MOBILE-*"], unmatched: false },
+                          providerInstanceId: provider,
+                          model: "model",
+                          dailyBudgetUsd: 50,
+                          createdAt: START,
+                        },
+                      }),
+                    ),
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestratorMcpFailure({
+                          code: "orchestration_error",
+                          message: cause.message,
+                        }),
+                    ),
+                  ),
+              }),
+            ),
+          ),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const driver = ThreadId.make("thread:slow-peer-driver");
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putCursor("domain-events", 0, START);
+      const thread = threadCreated(driver);
+      yield* write(
+        { ...thread, payload: { ...thread.payload, branch: "fix/MOBILE-42" } },
+        commandItem(driver, "dp wave run"),
+        userMessage(worker, "ingest progressed", START),
+      );
+      const changes = yield* watchChanges(registry);
+      const routed = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "record-changed" && change.threadId === driver),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* registry.start();
+      yield* Deferred.await(probing);
+      yield* TestClock.adjust("100 millis");
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      assert.isTrue(Option.isNone(yield* store.getRecord("remote-oversight", driver)));
+
+      yield* Deferred.succeed(reply, undefined);
+      yield* Fiber.join(routed);
+      const remote = yield* store.getRecord("remote-oversight", driver);
+      assert.strictEqual(Option.getOrThrow(remote).body.environmentId, workPeer.environmentId);
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+    }).pipe(Effect.provide(live));
+  }),
+);
+
 it.effect.each(["dispatch", "scope", "unmatched"] as const)(
   "persists only the resolved oversight for %s",
   (kind) => {

@@ -4,6 +4,9 @@ import { RegistryContext } from "@effect/atom-react";
 import {
   EnvironmentId,
   PeerLinkError,
+  type AuthMcpClientAccess,
+  type AuthPairingCredentialResult,
+  type AuthRevokePairingLinkInput,
   type PeerLinkSummary,
   type SameMachineServer,
 } from "@t3tools/contracts";
@@ -29,7 +32,14 @@ const state = vi.hoisted(() => ({
   discover: vi.fn<(id: EnvironmentId) => Effect.Effect<ReadonlyArray<SameMachineServer>, Error>>(),
   link: vi.fn<(target: LinkTarget) => Effect.Effect<void, Error>>(),
   list: vi.fn<(id: EnvironmentId) => { links: Array<PeerLinkSummary> }>(),
-  mint: vi.fn(),
+  mint: vi.fn<
+    (
+      id: EnvironmentId,
+      access: AuthMcpClientAccess,
+    ) => Promise<Result.Result<AuthPairingCredentialResult, unknown>>
+  >(),
+  revoke:
+    vi.fn<(target: { environmentId: EnvironmentId; input: AuthRevokePairingLinkInput }) => void>(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => {
@@ -82,7 +92,11 @@ vi.mock("~/state/peerLinks", () => {
   return {
     peerLinkEnvironment: {
       list: ({ environmentId }: LinkTarget) => list(environmentId),
-      link: { ...command, run: (_: unknown, target: LinkTarget) => state.link(target) },
+      link: {
+        ...command,
+        permissionAtom: (id: EnvironmentId) => linkPermissionAtom(id),
+        run: (_: unknown, target: LinkTarget) => state.link(target),
+      },
       pairLink: command,
     },
     useLinkableMachines: () => [],
@@ -92,7 +106,22 @@ vi.mock("~/state/peerLinks", () => {
 });
 
 vi.mock("~/state/peerPairingCode", () => ({
-  mintPairingCodeOn: state.mint,
+  mintPairingCodeOn: async (id: EnvironmentId, access: AuthMcpClientAccess) =>
+    Result.map(await state.mint(id, access), (minted) => minted.credential),
+  mintPeerPairingCredentialOn: state.mint,
+}));
+
+vi.mock("~/state/auth", () => ({
+  authEnvironment: {
+    revokePairingLink: {
+      label: "test revoke",
+      run: (_: unknown, target: Parameters<typeof state.revoke>[0]) =>
+        Effect.sync(() => {
+          state.revoke(target);
+          return { revoked: true };
+        }),
+    },
+  },
 }));
 
 vi.mock("../coordinator/useCoordinator", () => ({
@@ -103,6 +132,13 @@ const personal = EnvironmentId.make("personal");
 const work = EnvironmentId.make("work");
 const dev = EnvironmentId.make("dev");
 const at = DateTime.makeUnsafe("2026-12-16T12:00:00.000Z");
+const linkPermissionAtom = Atom.family((_: EnvironmentId) => Atom.make(true));
+const mintedCode = (id: EnvironmentId) =>
+  Result.succeed({ id: `grant-${id}`, credential: `code-${id}`, expiresAt: at });
+const mintFailure = {
+  _tag: "PeerPairingCodeError",
+  message: "Your session there cannot create pairing codes. Paste a code from there instead.",
+};
 
 function setup({
   both = true,
@@ -143,9 +179,8 @@ function setup({
         connection: { phase: "connected" },
       }) as EnvironmentPresentation,
   );
-  state.mint
-    .mockReset()
-    .mockImplementation(async (id: EnvironmentId) => Result.succeed(`code-${id}`));
+  state.mint.mockReset().mockImplementation(async (id) => mintedCode(id));
+  state.revoke.mockReset();
   const targetFor = (id: EnvironmentId): SameMachineServer => {
     const other = id === personal ? work : personal;
     return {
@@ -187,6 +222,7 @@ function setup({
     workOrigin,
     targetFor,
     linked,
+    registry,
     ui: (
       <RegistryContext.Provider value={registry}>
         <MachinesSettings />
@@ -274,21 +310,27 @@ describe("Machines settings", () => {
   );
 
   it.each([work, personal])(
-    "opens the pairing code dialog on Retry after minting fails on %s",
+    "cleans up minted codes and opens the pairing code dialog after minting fails on %s",
     async (id) => {
       const { ui, targetFor } = setup();
       const from = id === work ? personal : work;
       const target = targetFor(from);
-      const message =
-        "Your session there cannot create pairing codes. Paste a code from there instead.";
-      state.mint.mockImplementation(async (environmentId: EnvironmentId) =>
-        environmentId === id
-          ? Result.fail({ _tag: "PeerPairingCodeError", message })
-          : Result.succeed("other-code"),
+      state.mint.mockImplementation(async (environmentId) =>
+        environmentId === id ? Result.fail(mintFailure) : mintedCode(environmentId),
       );
       await using screen = await render(ui);
       await screen.getByRole("button", { name: "Link", exact: true }).click();
-      await expect.element(screen.getByRole("alert")).toHaveTextContent(message);
+      await expect.element(screen.getByRole("alert")).toHaveTextContent(mintFailure.message);
+      const initialMints = id === work ? [work] : [work, personal];
+      expect(state.mint.mock.calls).toEqual(initialMints.map((id) => [id, "approval-required"]));
+      if (id === work) {
+        expect(state.revoke).not.toHaveBeenCalled();
+      } else {
+        expect(state.revoke).toHaveBeenCalledExactlyOnceWith({
+          environmentId: work,
+          input: { id: `grant-${work}` },
+        });
+      }
       expect(state.link).not.toHaveBeenCalled();
       await screen.getByRole("button", { name: "Retry" }).click();
       const dialog = page.getByRole("dialog");
@@ -298,7 +340,7 @@ describe("Machines settings", () => {
       await dialog.getByRole("textbox", { name: "Pairing code" }).fill("pasted-code");
       await dialog.getByRole("button", { name: "Link", exact: true }).click();
       await expect.element(dialog).not.toBeInTheDocument();
-      expect(state.mint).toHaveBeenCalledTimes(2);
+      expect(state.mint).toHaveBeenCalledTimes(initialMints.length);
       expect(state.link).toHaveBeenCalledExactlyOnceWith({
         environmentId: from,
         input: {
@@ -312,9 +354,34 @@ describe("Machines settings", () => {
       });
       await screen.getByRole("button", { name: "Link", exact: true }).click();
       await expect.element(screen.getByText("Linked both ways")).toBeVisible();
-      expect(state.mint).toHaveBeenCalledTimes(3);
+      expect(state.mint).toHaveBeenCalledTimes(initialMints.length + 1);
     },
   );
+
+  it("uses the target's link permission when Retry opens the reverse pairing dialog", async () => {
+    const { ui, registry } = setup();
+    state.mint.mockImplementation(async (id) =>
+      id === personal ? Result.fail(mintFailure) : mintedCode(id),
+    );
+    await using screen = await render(ui);
+    await screen.getByRole("button", { name: "Link", exact: true }).click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent(mintFailure.message);
+    registry.set(linkPermissionAtom(personal), false);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    await expect.element(retry).toBeEnabled();
+    registry.set(linkPermissionAtom(work), false);
+    await expect.element(retry).toBeDisabled();
+    registry.set(linkPermissionAtom(work), true);
+    await retry.click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("heading")).toHaveTextContent("Link to socket-personal");
+    await dialog.getByRole("textbox", { name: "Pairing code" }).fill("pasted-code");
+    await dialog.getByRole("button", { name: "Link", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(state.link).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ environmentId: work }),
+    );
+  });
 
   it("shows the server refusal on the login row and retries only the missing direction", async () => {
     const { ui, linked } = setup();

@@ -24,10 +24,12 @@ import { useContext, useRef, useState } from "react";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { useEnvironments } from "~/state/environments";
 import { peerLinkEnvironment } from "~/state/peerLinks";
-import { mintPairingCodeOn } from "~/state/peerPairingCode";
+import { authEnvironment } from "~/state/auth";
+import { mintPeerPairingCredentialOn } from "~/state/peerPairingCode";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { linkSameMachine, sameMachineAtom, sameMachineListAtom } from "~/state/sameMachine";
 import { useEnvironmentsWithScope } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { useCoordinatorFeed } from "../coordinator/useCoordinator";
 import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
@@ -66,6 +68,9 @@ function LinkDiscoveredLogin({
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(sourceId));
   const canLinkBack = useAtomValue(peerLinkEnvironment.link.permissionAtom(targetId));
   const canLinkBoth = canMintOnTarget && canLinkBack;
+  const revokePairingLink = useAtomCommand(authEnvironment.revokePairingLink, {
+    reportFailure: false,
+  });
   const [open, setOpen] = useState(false);
   const [manualTarget, setManualTarget] = useState<SameMachineServer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,29 +78,43 @@ function LinkDiscoveredLogin({
   const inFlight = useRef(false);
   const status = linkStatus(link);
   const dialogTarget =
-    canLinkBoth && manualTarget?.environmentId === sourceId ? (reverse ?? manualTarget) : target;
+    manualTarget?.environmentId === sourceId ? (reverse ?? manualTarget) : target;
+  const dialogEnvironmentId = dialogTarget.environmentId === sourceId ? targetId : sourceId;
+  const useDialog = !canLinkBoth || (manualTarget !== null && !dialogTarget.linked);
+  const canStart = useDialog
+    ? dialogEnvironmentId === sourceId
+      ? canLink
+      : canLinkBack
+    : target.linked || canLink;
 
   const linkBoth = async (back: SameMachineServer) => {
     const missing = [
       { from: sourceId, to: target },
       { from: targetId, to: back },
     ].filter(({ to }) => !to.linked);
-    const codes = Result.all(
-      await Promise.all(
-        missing.map(async ({ to }) =>
-          Result.mapError(await mintPairingCodeOn(to.environmentId, LINK_ACCESS), (cause) => ({
-            to,
-            cause,
-          })),
-        ),
-      ),
-    );
-    if (Result.isFailure(codes)) {
-      setManualTarget(codes.failure.to);
-      return linkRequestFailureMessage(codes.failure.cause, m);
+    const minted: Array<{
+      from: EnvironmentId;
+      to: SameMachineServer;
+      id: string;
+      credential: string;
+    }> = [];
+    for (const { from, to } of missing) {
+      const result = await mintPeerPairingCredentialOn(to.environmentId, LINK_ACCESS);
+      if (Result.isFailure(result)) {
+        for (const grant of minted) {
+          await revokePairingLink({
+            environmentId: grant.to.environmentId,
+            input: { id: grant.id },
+          });
+        }
+        setManualTarget(to);
+        return linkRequestFailureMessage(result.failure, m);
+      }
+      const { id, credential } = result.success;
+      minted.push({ from, to, id, credential });
     }
     const failures = await Promise.all(
-      missing.map(({ from, to }, index) =>
+      minted.map(({ from, to, credential }) =>
         linkSameMachine(registry, {
           environmentId: from,
           input: {
@@ -103,7 +122,7 @@ function LinkDiscoveredLogin({
             expectedEnvironmentId: to.environmentId,
             expectedLabel: to.label,
             ...(to.login === null ? {} : { expectedLogin: to.login }),
-            pairingCode: codes.success[index]!,
+            pairingCode: credential,
             access: LINK_ACCESS,
           },
         }),
@@ -113,9 +132,9 @@ function LinkDiscoveredLogin({
   };
 
   const start = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || !canStart) return;
     setError(null);
-    if (!canLinkBoth || (manualTarget !== null && !dialogTarget.linked)) {
+    if (useDialog) {
       setOpen(true);
       return;
     }
@@ -165,7 +184,7 @@ function LinkDiscoveredLogin({
         </span>
       )}
       {(!complete || error !== null) && (
-        <Button size="compact" disabled={!canLink || busy} onClick={() => void start()}>
+        <Button size="compact" disabled={!canStart || busy} onClick={() => void start()}>
           <LinkIcon aria-hidden />
           {busy
             ? gt`Linking…`
@@ -176,7 +195,7 @@ function LinkDiscoveredLogin({
       )}
       {open && (
         <LinkEnvironmentDialog
-          environmentId={dialogTarget.environmentId === sourceId ? targetId : sourceId}
+          environmentId={dialogEnvironmentId}
           open
           onOpenChange={setOpen}
           prefill={{

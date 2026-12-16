@@ -255,7 +255,7 @@ it.effect(
   },
 );
 
-it.effect("serves cached scope and peers while a slow refresh runs once in the background", () => {
+it.effect("serves stale peers during a slow refresh and caches only its completed result", () => {
   let slow = false;
   const { live, calls } = fixture({ reply: () => (slow ? Effect.never : answer) });
   return Effect.gen(function* () {
@@ -275,6 +275,12 @@ it.effect("serves cached scope and peers while a slow refresh runs once in the b
       { ...peer, reachable: false, observedAt: "1970-01-01T00:01:10.000Z" },
     ]);
     assert.deepStrictEqual(calls, [work, work]);
+    slow = false;
+    yield* TestClock.adjust("50 seconds");
+    assert.deepStrictEqual(yield* directory.peers, [
+      { ...peer, reachable: false, observedAt: "1970-01-01T00:01:10.000Z" },
+    ]);
+    assert.deepStrictEqual(calls, [work, work]);
   }).pipe(Effect.provide(live));
 });
 
@@ -285,7 +291,9 @@ it.effect("marks a directory that never answers unreachable so a turn can start"
     const pending = yield* Effect.forkChild(directory.resolveFor(subject));
     yield* TestClock.adjust("250 millis");
     assert.isDefined(pending.pollUnsafe());
-    assert.deepStrictEqual(yield* Fiber.join(pending), { kind: "none", unreachable: [] });
+    assert.strictEqual((yield* Fiber.join(pending)).kind, "pending");
+    assert.deepStrictEqual(yield* directory.peers, []);
+    assert.strictEqual((yield* directory.resolveFor(subject)).kind, "pending");
     yield* TestClock.adjust("10 seconds");
     assert.deepStrictEqual(yield* directory.resolveFor(subject), {
       kind: "none",

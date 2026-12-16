@@ -42,8 +42,9 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts";
 import { ProjectService } from "../project/ProjectService.ts";
+import { withoutParentSpan } from "../serverActivation.ts";
 import { UsageService } from "../usage/UsageService.ts";
-import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
+import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink } from "./autoOversee.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
@@ -591,9 +592,16 @@ const make = Effect.gen(function* () {
     return true;
   });
 
+  const scope = yield* Effect.scope;
+  const pendingOversight = new Set<ThreadId>();
   const autoOversee: IngestHost["autoOversee"] = Effect.fn("CoordinatorRegistry.autoOversee")(
     function* (threadId, reason) {
-      if (Option.isNone(directory) || links.has(threadId) || threadId === coordinatorThreadId)
+      if (
+        Option.isNone(directory) ||
+        links.has(threadId) ||
+        pendingOversight.has(threadId) ||
+        threadId === coordinatorThreadId
+      )
         return;
       const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
       if (thread === null) return;
@@ -616,35 +624,52 @@ const make = Effect.gen(function* () {
         branch: thread.branch,
         title: thread.title,
       });
-      yield* writeLock.withPermit(
-        Effect.gen(function* () {
-          if (owner !== coordinatorThreadId || Option.isSome(yield* remoteOf(threadId))) return;
-          const now = yield* nowIso;
-          const link = autoLink(
-            threadId,
-            reason,
-            { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
-            now,
-            resolution,
-          );
-          if (link === null) return;
-          if ("environmentId" in link) {
-            yield* store
-              .putRecord({
-                kind: "remote-oversight",
-                id: threadId,
-                threadId,
-                status: "active",
-                createdAt: now,
-                updatedAt: now,
-                body: link,
-              })
-              .pipe(Effect.mapError(storeFailed));
-            return;
-          }
-          yield* writeLink(link);
-        }),
-      );
+      const persist = (resolution: Resolution) =>
+        writeLock.withPermit(
+          Effect.gen(function* () {
+            if (owner !== coordinatorThreadId || Option.isSome(yield* remoteOf(threadId))) return;
+            const now = yield* nowIso;
+            const link = autoLink(
+              threadId,
+              reason,
+              { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
+              now,
+              resolution,
+            );
+            if (link === null) return;
+            if ("environmentId" in link) {
+              yield* store
+                .putRecord({
+                  kind: "remote-oversight",
+                  id: threadId,
+                  threadId,
+                  status: "active",
+                  createdAt: now,
+                  updatedAt: now,
+                  body: link,
+                })
+                .pipe(Effect.mapError(storeFailed));
+              yield* emit({ kind: "record-changed", threadId });
+              return;
+            }
+            yield* writeLink(link);
+          }),
+        );
+      if (resolution.kind !== "pending") return yield* persist(resolution);
+      pendingOversight.add(threadId);
+      yield* withoutParentSpan(
+        resolution.ready.pipe(
+          Effect.flatMap(persist),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("routing deferred oversight failed", { threadId, cause }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              pendingOversight.delete(threadId);
+            }),
+          ),
+        ),
+      ).pipe(Effect.forkIn(scope));
     },
   );
 

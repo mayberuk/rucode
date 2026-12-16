@@ -4,6 +4,7 @@ import {
   type PeerLinkSummary,
 } from "@t3tools/contracts";
 import { pickCoordinatorForSubject } from "@t3tools/shared/coordinator";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -11,6 +12,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { withoutParentSpan } from "../serverActivation.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
@@ -26,7 +28,11 @@ export class CoordinatorDirectory extends Context.Service<
   CoordinatorDirectory,
   {
     readonly peers: Effect.Effect<readonly CoordinatorPeer[]>;
-    readonly resolveFor: (subject: Subject) => Effect.Effect<Resolution>;
+    readonly resolveFor: (
+      subject: Subject,
+    ) => Effect.Effect<
+      Resolution | { readonly kind: "pending"; readonly ready: Effect.Effect<Resolution> }
+    >;
   }
 >()("t3/coordinator/CoordinatorDirectory") {}
 
@@ -34,8 +40,12 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks;
   const client = yield* PeerMcpClient;
   const store = yield* CoordinatorStore;
-  let previous = new Map<string, CoordinatorPeer | undefined>();
-  const observe = Effect.fn("CoordinatorDirectory.observe")(function* (link: PeerLinkSummary) {
+  let cache: { peers: readonly CoordinatorPeer[]; expiresAt: number } | undefined;
+  let refreshing: { fiber: Fiber.Fiber<readonly CoordinatorPeer[]>; waitUntil: number } | undefined;
+  const observe = Effect.fn("CoordinatorDirectory.observe")(function* (
+    link: PeerLinkSummary,
+    last: CoordinatorPeer | undefined,
+  ) {
     const { environmentId } = link;
     const response =
       link.status === "reachable"
@@ -51,7 +61,6 @@ const make = Effect.gen(function* () {
         : Option.none();
     const observedAt = DateTime.formatIso(yield* DateTime.now);
     if (Option.isNone(response) || response.value.environmentId !== environmentId) {
-      const last = previous.get(environmentId);
       return {
         environmentId,
         environmentLabel: last?.environmentLabel ?? link.label,
@@ -75,42 +84,52 @@ const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const refresh = Effect.gen(function* () {
     const listed = yield* links.list.pipe(Effect.orElseSucceed(() => []));
-    // Matching scopes use link order, regardless of the order in which peers answer.
-    const current = new Map(
-      listed.map(({ environmentId }) => [environmentId, previous.get(environmentId)]),
-    );
-    previous = current;
-    yield* Effect.forEach(
+    const previous = new Map(cache?.peers.map((peer) => [peer.environmentId, peer]));
+    const observed = yield* Effect.forEach(
       listed,
-      (link) =>
-        observe(link).pipe(
-          Effect.map((peer) => {
-            if (peer === null) current.delete(link.environmentId);
-            else current.set(link.environmentId, peer);
+      (link) => observe(link, previous.get(link.environmentId)),
+      { concurrency: "unbounded" },
+    );
+    const peers = observed.filter((peer) => peer !== null);
+    cache = { peers, expiresAt: (yield* Clock.currentTimeMillis) + 60_000 };
+    return peers;
+  });
+  const startRefresh = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (refreshing === undefined && (cache === undefined || now >= cache.expiresAt)) {
+      const fiber = yield* withoutParentSpan(refresh).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            refreshing = undefined;
           }),
         ),
-      { concurrency: "unbounded", discard: true },
-    );
+        Effect.forkIn(scope, { uninterruptible: false }),
+      );
+      refreshing = { fiber, waitUntil: now + 100 };
+    }
+    return { running: refreshing, now };
+  }).pipe(Effect.uninterruptible);
+  const readPeers: Effect.Effect<
+    | { readonly peers: readonly CoordinatorPeer[] }
+    | { readonly ready: Effect.Effect<readonly CoordinatorPeer[]> }
+  > = Effect.gen(function* () {
+    if (!(yield* links.enabled)) return { peers: [] };
+    const { running, now } = yield* startRefresh;
+    if (running !== undefined) {
+      const ready = Fiber.join(running.fiber);
+      const wait = running.waitUntil - now;
+      if (wait > 0) {
+        const completed = yield* ready.pipe(Effect.timeoutOption(wait));
+        if (Option.isSome(completed)) return { peers: completed.value };
+      }
+      if (cache === undefined) return { ready };
+    }
+    return { peers: cache?.peers ?? [] };
   });
-  // Only the first lookup in a cache window waits briefly for fresh routing data.
-  // The directory scope owns the refresh so a slow peer cannot hold up later reads.
-  const refreshOnce = yield* Effect.cachedWithTTL(
-    refresh.pipe(
-      Effect.forkIn(scope),
-      Effect.flatMap(Fiber.join),
-      Effect.timeoutOption("100 millis"),
-    ),
-    "60 seconds",
-  );
-  const enabledPeers = Effect.gen(function* () {
-    if (!(yield* links.enabled)) return [];
-    yield* refreshOnce;
-    return [...previous.values()].filter((peer) => peer !== undefined);
-  });
-  const resolveFor = Effect.fn("CoordinatorDirectory.resolveFor")(function* (
+  const resolve = Effect.fnUntraced(function* (
     subject: Subject,
+    known: readonly CoordinatorPeer[],
   ): Effect.fn.Return<Resolution> {
-    const known = yield* enabledPeers;
     const local = yield* store.getSetting("coordinatorProfile").pipe(
       Effect.map(Option.getOrNull),
       Effect.orElseSucceed(() => null),
@@ -128,7 +147,22 @@ const make = Effect.gen(function* () {
     if (peer !== undefined) return { kind: "peer", peer };
     return { kind: "none", unreachable: known.filter((peer) => !peer.reachable) };
   });
-  return CoordinatorDirectory.of({ peers: enabledPeers, resolveFor });
+  const resolveFor = Effect.fn("CoordinatorDirectory.resolveFor")(function* (subject: Subject) {
+    const read = yield* readPeers;
+    if ("peers" in read) return yield* resolve(subject, read.peers);
+    return {
+      kind: "pending" as const,
+      ready: read.ready.pipe(
+        Effect.flatMap((peers) =>
+          links.enabled.pipe(Effect.flatMap((enabled) => resolve(subject, enabled ? peers : []))),
+        ),
+      ),
+    };
+  });
+  return CoordinatorDirectory.of({
+    peers: readPeers.pipe(Effect.map((read) => ("peers" in read ? read.peers : []))),
+    resolveFor,
+  });
 });
 
 export const layer = Layer.effect(CoordinatorDirectory, make);
