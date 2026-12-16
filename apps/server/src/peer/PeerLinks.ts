@@ -277,7 +277,7 @@ const FIRST_LOGIN_UID = 1000;
 const PROC_TCP_LISTEN = "0A";
 
 /** Who owns the socket listening on a loopback port. */
-export type LoopbackListenerOwner =
+type LoopbackListenerOwner =
   | { readonly _tag: "unsupported" }
   | { readonly _tag: "unreadable" }
   | { readonly _tag: "none" }
@@ -355,7 +355,7 @@ export const listenerLogin = (owner: LoopbackListenerOwner) =>
  * owner is the login the person expects. Where the owner cannot be read at all, as on macOS,
  * the machine key stays the only check.
  */
-export const loopbackOwnerRefusal = (
+const loopbackOwnerRefusal = (
   origin: string,
   owner: LoopbackListenerOwner,
   expectedLogin: string | undefined,
