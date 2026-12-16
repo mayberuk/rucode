@@ -29,18 +29,17 @@ export function groupDesk(snapshot: CoordinatorSnapshot, now: Date) {
     const remote = "environmentId" in thread;
     const prs = remote ? thread.pullRequests : (thread.pullRequests.value ?? []);
     const open = prs.filter((pr) => pr.state === "open");
+    const row = { thread, pullRequest: null };
     if (open.length) {
-      const checksUnknown =
-        !remote && readFact(thread.pullRequests, snapshot.sources, now).kind === "unknown";
-      for (const pullRequest of open) {
-        shipping.push({
-          thread,
-          pullRequest: checksUnknown ? { ...pullRequest, checks: "unknown" } : pullRequest,
-        });
+      if (!remote && readFact(thread.pullRequests, snapshot.sources, now).kind === "unknown") {
+        shipping.push(row);
+      } else {
+        for (const pullRequest of open) {
+          shipping.push({ thread, pullRequest });
+        }
       }
       continue;
     }
-    const row = { thread, pullRequest: null };
     const stage = remote ? thread.stage : thread.stage.value?.stage;
     const stageAt = remote ? thread.reportedAt : thread.stage.observedAt;
     if (

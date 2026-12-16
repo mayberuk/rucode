@@ -200,7 +200,7 @@ it("ships all open requests before holds or merges including matching thread ids
     ],
   });
 });
-it("ships an open request from a silent source with unknown checks", () => {
+it("ships one thread row for an open request from a silent source", () => {
   const request = pullRequest({});
   const thread = record({ pullRequests: fact([request]) });
   expect(
@@ -213,7 +213,27 @@ it("ships an open request from a silent source with unknown checks", () => {
     ),
   ).toEqual({
     ...empty,
-    shipping: [{ thread, pullRequest: { ...request, checks: "unknown" } }],
+    shipping: [{ thread, pullRequest: null }],
+  });
+});
+it("ships one thread row for two open requests from a silent source", () => {
+  const thread = record({
+    pullRequests: fact([
+      pullRequest({}),
+      pullRequest({ number: 232, checks: "failing", url: "https://example.test/pull/232" }),
+    ]),
+  });
+  expect(
+    groupDesk(
+      snapshot({
+        threads: [thread],
+        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
+      }),
+      now,
+    ),
+  ).toEqual({
+    ...empty,
+    shipping: [{ thread, pullRequest: null }],
   });
 });
 it.each([

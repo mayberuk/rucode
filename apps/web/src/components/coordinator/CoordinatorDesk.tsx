@@ -193,26 +193,20 @@ export function CoordinatorDesk({
       reconnecting={feed.kind === "lost"}
     />
   );
-  const threadRow = (row: DeskRow) => {
-    const { thread, pullRequest } = row;
-    const remote = "environmentId" in thread;
-    const pullRequestUnknown =
-      pullRequest && !remote && showFact(thread.pullRequests, feed, now).kind === "unknown";
-    return (
-      <CoordinatorThreadRow
-        key={JSON.stringify([
-          remote ? thread.environmentId : environmentId,
-          thread.threadId,
-          pullRequest?.repository,
-          pullRequest?.number,
-        ])}
-        row={pullRequestUnknown ? { thread, pullRequest: null } : row}
-        environmentId={environmentId}
-        feed={feed}
-        now={now}
-      />
-    );
-  };
+  const threadRow = (row: DeskRow) => (
+    <CoordinatorThreadRow
+      key={JSON.stringify([
+        "environmentId" in row.thread ? row.thread.environmentId : environmentId,
+        row.thread.threadId,
+        row.pullRequest?.repository,
+        row.pullRequest?.number,
+      ])}
+      row={row}
+      environmentId={environmentId}
+      feed={feed}
+      now={now}
+    />
+  );
   return (
     <CoordinatorReadOnlyProvider value={denied || readOnly}>
       <section
