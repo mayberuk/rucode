@@ -68,6 +68,11 @@ const feedAtomFamily = Atom.family((environmentId: EnvironmentId) => {
   });
 });
 
+/** Asks the server for the snapshot again, for a command whose reply was lost. */
+export function refreshCoordinatorFeed(environmentId: EnvironmentId): void {
+  appAtomRegistry.refresh(coordinatorSnapshotAtomFamily({ environmentId, input: {} }));
+}
+
 export function useCoordinatorFeed(environmentId: EnvironmentId | null): FeedWithLossTime {
   return useAtomValue(environmentId === null ? idleFeedAtom : feedAtomFamily(environmentId));
 }

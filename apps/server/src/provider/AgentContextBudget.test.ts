@@ -168,6 +168,19 @@ it.effect(
     }).pipe(Effect.provide(layerAdvertisedTools)),
 );
 
+it.effect("coordinator tool descriptions name the call rules and the remote question route", () =>
+  Effect.gen(function* () {
+    const mcp = yield* McpServer.McpServer;
+    const description = (name: string) =>
+      mcp.tools.find(({ tool }) => tool.name === name)?.tool.description;
+    expect(description("coordinator_raise_call")).toContain("outsideGrantReason");
+    expect(description("coordinator_complete_call")).toContain("answered-in-chat");
+    expect(description("coordinator_report_status")).toContain(
+      "Questions reach a coordinator on another server too.",
+    );
+  }).pipe(Effect.provide(layerAdvertisedTools)),
+);
+
 // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth
 // needs the agent-context-increase label. Lower the values when the text shrinks.
 it.effect("agent context matches the committed budget", () =>

@@ -20,6 +20,7 @@ import { useState } from "react";
 import { upsertCoordinatorGrantEntry } from "../../rpc/coordinator";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -47,6 +48,8 @@ import type { SettledFeed } from "./coordinatorView.logic";
 import { UnknownSince } from "./UnknownSince";
 import { CoordinatorReadOnlyProvider, useCoordinatorReadOnly } from "./coordinatorReadOnly";
 import { useCoordinatorFeed } from "./useCoordinator";
+
+const PERMISSIONS_SECTION_ID = "coordinator-permissions";
 
 const GRANT_ICONS: Record<GrantAction, LucideIcon> = {
   merge: PullRequestGlyph.merged,
@@ -86,7 +89,7 @@ const entryInput = (
 });
 
 const ROW_GRID =
-  "grid grid-cols-[1rem_minmax(0,1fr)_auto_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 py-1.5 hover:bg-foreground/5";
+  "grid grid-cols-[1rem_minmax(0,1fr)_auto_auto] items-center gap-x-2.5 gap-y-0.5 px-4 py-2";
 
 function LimitChips({ entry }: { readonly entry: GrantEntry }) {
   const gt = useGT();
@@ -337,7 +340,7 @@ function YoursRow({
   return (
     <div
       data-grant={entry.id}
-      className="flex items-center gap-2.5 rounded-lg px-2.5 py-1 text-sm text-muted-foreground hover:bg-foreground/5"
+      className="flex items-center gap-2.5 px-4 py-2 text-sm text-muted-foreground"
     >
       <LockIcon aria-hidden className="size-3.5 shrink-0 opacity-70" />
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
@@ -370,15 +373,16 @@ function GrantBody({
   const yours = entries.filter((entry) => entry.section === "still-yours");
 
   return (
-    <div className="flex flex-col">
-      <div className="flex items-center gap-3 px-2.5 pb-2 pt-1.5">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-medium leading-5">{gt`What I may do`}</h2>
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <LockIcon aria-hidden className="size-3" />
-            {gt`you set · agents read-only`}
-          </p>
-        </div>
+    <SettingsSection
+      id={PERMISSIONS_SECTION_ID}
+      title={gt`Permissions`}
+      description={
+        <span className="inline-flex items-center gap-1.5">
+          <LockIcon aria-hidden className="size-3" />
+          {gt`you set · agents read-only`}
+        </span>
+      }
+      headerAction={
         <CoordinatorReadOnlyProvider value={readOnly && !editing}>
           <ReconnectingGate lost={lost && !editing}>
             <Button
@@ -393,8 +397,8 @@ function GrantBody({
             </Button>
           </ReconnectingGate>
         </CoordinatorReadOnlyProvider>
-      </div>
-
+      }
+    >
       <SectionHeading title={gt`Without asking`} count={allowed.length} aside={gt`used today`} />
       {allowed.map((entry) => (
         <AllowedRow
@@ -416,14 +420,20 @@ function GrantBody({
           editing={editing}
         />
       ))}
-    </div>
+    </SettingsSection>
   );
 }
 
 export function CoordinatorGrantTab({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const feed = useCoordinatorFeed(environmentId);
 
-  if (feed.kind === "loading") return <TabSkeleton />;
-  if (feed.kind !== "live" && feed.kind !== "lost") return <FeedNotice feed={feed} />;
-  return <GrantBody feed={feed} environmentId={environmentId} />;
+  if (feed.kind === "live" || feed.kind === "lost") {
+    return <GrantBody feed={feed} environmentId={environmentId} />;
+  }
+  return (
+    <SettingsSection id={PERMISSIONS_SECTION_ID} title={gt`Permissions`}>
+      {feed.kind === "loading" ? <TabSkeleton /> : <FeedNotice feed={feed} />}
+    </SettingsSection>
+  );
 }

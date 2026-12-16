@@ -239,6 +239,48 @@ describe("COORDINATOR_ROLE_INSTRUCTIONS", () => {
     assert.isBelow(byteLength(COORDINATOR_ROLE_INSTRUCTIONS), 3500);
   });
 
+  it.each([
+    [
+      "grant-covered calls are decided and logged",
+      "Decide what the grant covers yourself, waivers included, without asking Biruk; log a direction-class decision as a call with its grantRequest.",
+    ],
+    [
+      "a direction call needs a grant request or a reason",
+      "A direction call needs grantRequest, or outsideGrantReason when no grant action fits.",
+    ],
+    [
+      "no repeated questions, and chat answers close the call",
+      "Never raise the same question twice. Close a call Biruk answered in chat with `coordinator_complete_call` done answered-in-chat.",
+    ],
+    [
+      "searches, logs and test runs are delegated",
+      "Delegate searches, log reads and test runs to a subagent or `coordinator_gather_evidence`, and read only the results.",
+    ],
+    [
+      "holds snooze and only merged threads settle",
+      "A hold snoozes its thread. Only threads with at least one merged pull request and none open settle on their own. Never ask Biruk to tidy.",
+    ],
+    [
+      "out-of-scope threads go to the covering coordinator",
+      "Hand threads outside your scope to the coordinator that covers them.",
+    ],
+    [
+      "rotation is automatic and a note can still be armed",
+      "RuCode rotates your session, so never hand over for context size. `coordinator_handover` can still arm a successor note.",
+    ],
+  ])("states that %s", (_rule, line) => {
+    assert.include(COORDINATOR_ROLE_INSTRUCTIONS.split("\n"), line);
+  });
+
+  // The coordinator's turn context also holds up to eight open calls and the other coordinators.
+  it("leaves 1,100 bytes of the context cap for waiting calls and peers", () => {
+    assert.isAtMost(byteLength(COORDINATOR_ROLE_INSTRUCTIONS), 2_400);
+  });
+
+  it("no longer asks for a handover at a context size", () => {
+    assert.notMatch(COORDINATOR_ROLE_INSTRUCTIONS, /300[,.]?000|300k|at-cache-lapse|Re-arm/);
+  });
+
   it("ends with the RuCode friction line and survives the sanitiser unchanged", () => {
     assert.isTrue(COORDINATOR_ROLE_INSTRUCTIONS.endsWith(`\n${RUCODE_FLAG_INSTRUCTION}`));
     assert.equal(COORDINATOR_ROLE_INSTRUCTIONS.split("\n").at(-1), RUCODE_FLAG_INSTRUCTION);
