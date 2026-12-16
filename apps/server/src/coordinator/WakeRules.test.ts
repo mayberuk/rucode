@@ -603,14 +603,17 @@ describe("holds, snoozes and effects", () => {
   it.effect("starts the agent-message rule at batch with no last fire or fire history", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;
-      assert.deepStrictEqual((yield* rules.states).find(({ id }) => id === "agent-message"), {
-        id: "agent-message",
-        effect: "batch",
-        defaultEffect: "batch",
-        snoozedUntil: null,
-        lastFiredAt: null,
-        firesToday: [],
-      });
+      assert.deepStrictEqual(
+        (yield* rules.states).find(({ id }) => id === "agent-message"),
+        {
+          id: "agent-message",
+          effect: "batch",
+          defaultEffect: "batch",
+          snoozedUntil: null,
+          lastFiredAt: null,
+          firesToday: [],
+        },
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -100,7 +100,9 @@ describe("environment summary subscriptions", () => {
 
       h.registry.set(h.configs(FIRST), firstConfig);
       h.registry.set(h.catalog, { isReady: true, entries: new Map([[SECOND, entry(SECOND)]]) });
-      expect(h.registry.get(h.identitiesAtom)).toEqual([{ environmentId: SECOND, label: "second" }]);
+      expect(h.registry.get(h.identitiesAtom)).toEqual([
+        { environmentId: SECOND, label: "second" },
+      ]);
       expect(
         h.registry.get(h.environmentsAtom).map(({ environmentLabel }) => environmentLabel),
       ).toEqual(["second"]);

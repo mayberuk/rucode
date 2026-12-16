@@ -53,7 +53,11 @@ it.effect.each(["PermissionDenied", "NotFound"] as const)(
       expect(
         yield* linux(
           Effect.fail(
-            PlatformError.systemError({ _tag: tag, module: "FileSystem", method: "readFileString" }),
+            PlatformError.systemError({
+              _tag: tag,
+              module: "FileSystem",
+              method: "readFileString",
+            }),
           ),
         ),
       ).toBeNull();
@@ -95,7 +99,10 @@ const darwin = (
     Effect.provide(NodeCrypto.layerDigest),
   );
 
-const processOutput = (stdout: string, code: number | null = 0): ProcessRunner.ProcessRunOutput => ({
+const processOutput = (
+  stdout: string,
+  code: number | null = 0,
+): ProcessRunner.ProcessRunOutput => ({
   stdout,
   stderr: "",
   code: code === null ? null : ExitCode(code),

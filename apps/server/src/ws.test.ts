@@ -6266,7 +6266,9 @@ const txCleanupRpcs = WsRpcGroup.omit(
 const identityConfigTags = [WS_METHODS.serverGetConfig, WS_METHODS.subscribeServerConfig] as const;
 const identityConfigRpcs = WsRpcGroup.omit(
   ...[...WsRpcGroup.requests.keys()].filter(
-    (tag): tag is Exclude<
+    (
+      tag,
+    ): tag is Exclude<
       keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
       (typeof identityConfigTags)[number]
     > => !(identityConfigTags as ReadonlyArray<string>).includes(tag),
@@ -6303,9 +6305,9 @@ it.effect.each(identityConfigTags)("requires orchestration read scope for %s", (
         ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer([]))),
       ),
     );
-    const denied = yield* (method === WS_METHODS.serverGetConfig
+    const denied = yield* method === WS_METHODS.serverGetConfig
       ? client[method]({}).pipe(Effect.flip)
-      : client[method]({}).pipe(Stream.runHead, Effect.flip));
+      : client[method]({}).pipe(Stream.runHead, Effect.flip);
     assert.instanceOf(denied, EnvironmentAuthorizationError);
     assert.equal(denied.requiredScope, AuthOrchestrationReadScope);
   }).pipe(

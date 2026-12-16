@@ -58,7 +58,12 @@ describe("environmentDisplayLabel", () => {
       all: [personal, dev],
       expected: "Personal server",
     },
-    { name: "the dev server itself", entry: dev, all: [dev, personal, work], expected: "Dev server" },
+    {
+      name: "the dev server itself",
+      entry: dev,
+      all: [dev, personal, work],
+      expected: "Dev server",
+    },
     {
       name: "shared null keys",
       entry: { ...personal, machineKey: null },

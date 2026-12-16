@@ -514,30 +514,29 @@ test("fails with a decode error naming the kind when a stored body does not deco
     assert.deepEqual(yield* store.listRecords({ kind: "wake", limit: 10 }), []);
   }));
 
-for (const [name, body] of [
+it.effect.each([
   ["unknown stage", JSON.stringify({ ...remoteThread, stage: "deploying" })],
   ["missing fields", JSON.stringify({ stage: "testing" })],
   ["invalid JSON", "{broken"],
-] as const) {
-  test(`names the remote-thread kind when a stored body has ${name}`, () =>
-    Effect.gen(function* () {
-      const store = yield* CoordinatorStore;
-      yield* rawRecord("remote-thread", "remote-env:thread-1", body);
-      const reads: ReadonlyArray<Effect.Effect<unknown, CoordinatorStoreError>> = [
-        store.getRecord("remote-thread", "remote-env:thread-1"),
-        store.listRecords({ kind: "remote-thread", limit: 10 }),
-      ];
-      for (const read of reads) {
-        const result = yield* Effect.result(read);
-        const error = result._tag === "Failure" ? result.failure : undefined;
-        assert.strictEqual(error?._tag, "PersistenceDecodeError");
-        assert.strictEqual(
-          error?._tag === "PersistenceDecodeError" ? error.operation : undefined,
-          "decodeCoordinatorRecord:remote-thread",
-        );
-      }
-    }));
-}
+] as const)("names the remote-thread kind when a stored body has %s", ([, body]) =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    yield* rawRecord("remote-thread", "remote-env:thread-1", body);
+    const reads: ReadonlyArray<Effect.Effect<unknown, CoordinatorStoreError>> = [
+      store.getRecord("remote-thread", "remote-env:thread-1"),
+      store.listRecords({ kind: "remote-thread", limit: 10 }),
+    ];
+    for (const read of reads) {
+      const result = yield* Effect.result(read);
+      const error = result._tag === "Failure" ? result.failure : undefined;
+      assert.strictEqual(error?._tag, "PersistenceDecodeError");
+      assert.strictEqual(
+        error?._tag === "PersistenceDecodeError" ? error.operation : undefined,
+        "decodeCoordinatorRecord:remote-thread",
+      );
+    }
+  }).pipe(Effect.provide(database)),
+);
 
 test("refuses to write a body that does not encode and stores nothing", () =>
   Effect.gen(function* () {

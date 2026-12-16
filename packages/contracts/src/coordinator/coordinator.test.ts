@@ -40,6 +40,16 @@ import {
 const T0 = "2026-12-13T09:00:00.000Z";
 const T1 = "2026-12-13T09:05:00.000Z";
 
+const decodeSnapshot = Schema.decodeSync(CoordinatorSnapshot);
+const encodeSnapshot = Schema.encodeSync(CoordinatorSnapshot);
+const decodeProfile = Schema.decodeSync(CoordinatorProfile);
+const decodeUnknownProfile = Schema.decodeUnknownEffect(CoordinatorProfile);
+const decodeRemoteOversight = Schema.decodeSync(RemoteOversight);
+const decodeSession = Schema.decodeSync(CoordinatorSession);
+const decodeCall = Schema.decodeSync(CoordinatorCall);
+const decodeRaiseCallParameters = Schema.decodeSync(RaiseCallParameters);
+const decodeRuleId = Schema.decodeSync(RuleId);
+
 const roundTrip = <S extends Schema.Top>(schema: S, value: S["Type"]) => {
   const encoded = Schema.encodeUnknownSync(schema as never)(value);
   return Schema.decodeUnknownSync(schema as never)(encoded);
@@ -429,8 +439,8 @@ describe("coordinator contracts", () => {
       ],
       peers: [peer],
     };
-    const decoded = Schema.decodeSync(CoordinatorSnapshot)(input);
-    assert.deepStrictEqual(Schema.encodeSync(CoordinatorSnapshot)(decoded), input);
+    const decoded = decodeSnapshot(input);
+    assert.deepStrictEqual(encodeSnapshot(decoded), input);
     assert.deepStrictEqual(roundTrip(CoordinatorSnapshot, decoded), input);
   });
 
@@ -442,17 +452,11 @@ describe("coordinator contracts", () => {
       remoteThreads: [],
       peers: [],
     };
-    assert.deepStrictEqual(
-      roundTrip(CoordinatorSnapshot, Schema.decodeSync(CoordinatorSnapshot)(input)),
-      input,
-    );
+    assert.deepStrictEqual(roundTrip(CoordinatorSnapshot, decodeSnapshot(input)), input);
   });
 
   it("decodes a legacy snapshot without adding the optional keys", () => {
-    assert.deepStrictEqual<unknown>(
-      Schema.decodeSync(CoordinatorSnapshot)(snapshotFixture),
-      snapshotFixture,
-    );
+    assert.deepStrictEqual<unknown>(decodeSnapshot(snapshotFixture), snapshotFixture);
   });
 
   it.each(["profile", "session", "remoteThreads", "peers"] as const)(
@@ -465,10 +469,10 @@ describe("coordinator contracts", () => {
     { name: "P".repeat(40), dailyBudgetUsd: 93.5 },
   ])("keeps the accepted profile name and budget unchanged: %j", (fields) => {
     const input = { ...profile, ...fields };
-    assert.deepStrictEqual(Schema.decodeSync(CoordinatorProfile)(input), input);
+    assert.deepStrictEqual(decodeProfile(input), input);
   });
 
-  it.each([
+  it.effect.each([
     ["empty name", { name: "" }],
     ["overlong name", { name: "P".repeat(41) }],
     ["missing name", { name: undefined }],
@@ -478,15 +482,12 @@ describe("coordinator contracts", () => {
     ["missing budget", { dailyBudgetUsd: undefined }],
     ["string budget", { dailyBudgetUsd: "12" }],
     ["infinite budget", { dailyBudgetUsd: Infinity }],
-  ] as const)("refuses a profile with %s with a schema error", (_name, fields) => {
-    const result = Effect.runSync(
-      Effect.result(Schema.decodeUnknownEffect(CoordinatorProfile)({ ...profile, ...fields })),
-    );
-    assert.strictEqual(
-      result._tag === "Failure" ? result.failure._tag : result._tag,
-      "SchemaError",
-    );
-  });
+  ] as const)("refuses a profile with %s with a schema error", ([, fields]) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(decodeUnknownProfile({ ...profile, ...fields }));
+      assert.strictEqual(error._tag, "SchemaError");
+    }),
+  );
 
   it("accepts an empty scope and preserves its unmatched flag", () => {
     const input = { patterns: [], unmatched: true };
@@ -516,7 +517,7 @@ describe("coordinator contracts", () => {
       createdAt: T0,
       releasedAt,
     };
-    const decoded = Schema.decodeSync(RemoteOversight)(input);
+    const decoded = decodeRemoteOversight(input);
     assert.deepStrictEqual(roundTrip(RemoteOversight, decoded), input);
   });
 
@@ -542,7 +543,7 @@ describe("coordinator contracts", () => {
         usedTokens: null,
         carriedOverItems: null,
       };
-      assert.deepStrictEqual<unknown>(Schema.decodeSync(CoordinatorSession)(input), input);
+      assert.deepStrictEqual<unknown>(decodeSession(input), input);
     },
   );
 
@@ -555,7 +556,7 @@ describe("coordinator contracts", () => {
     [2, "chat"],
   ] as const)("round-trips %i call repeats answered in %s", (repeats, answeredIn) => {
     const input = { ...callFixture, repeats, answeredIn };
-    const decoded = Schema.decodeSync(CoordinatorCall)(input);
+    const decoded = decodeCall(input);
     assert.deepStrictEqual(roundTrip(CoordinatorCall, decoded), input);
   });
 
@@ -589,12 +590,12 @@ describe("coordinator contracts", () => {
     };
 
     it("accepts a legacy draft with the reason omitted", () => {
-      assert.deepStrictEqual<unknown>(Schema.decodeSync(RaiseCallParameters)(draft), draft);
+      assert.deepStrictEqual<unknown>(decodeRaiseCallParameters(draft), draft);
     });
 
     it.each(["x", "x".repeat(280)])("retains the reason %s", (outsideGrantReason) => {
       const input = { ...draft, outsideGrantReason };
-      assert.deepStrictEqual<unknown>(Schema.decodeSync(RaiseCallParameters)(input), input);
+      assert.deepStrictEqual<unknown>(decodeRaiseCallParameters(input), input);
     });
 
     it.each(["", "x".repeat(281), null, 2])(
@@ -606,7 +607,7 @@ describe("coordinator contracts", () => {
   });
 
   it("accepts agent-message as a rule id", () => {
-    assert.strictEqual(Schema.decodeSync(RuleId)("agent-message"), "agent-message");
+    assert.strictEqual(decodeRuleId("agent-message"), "agent-message");
   });
 
   it("round-trips a snapshot holding one of every entity", () => {
