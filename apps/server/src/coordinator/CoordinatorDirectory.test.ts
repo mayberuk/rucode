@@ -64,14 +64,7 @@ const peer = {
   reachable: true,
   observedAt: epoch,
 };
-const offline = {
-  environmentId: work,
-  environmentLabel: "stored label",
-  name: "Coordinator",
-  scope: { patterns: [], unmatched: false },
-  reachable: false,
-  observedAt: epoch,
-};
+
 const failure = new OrchestratorMcpFailure({ code: "orchestration_error", message: "No answer" });
 const isLinkError = Schema.is(PeerLinkError);
 const decode = Schema.decodeUnknownEffect(CoordinatorDirectoryResult);
@@ -159,15 +152,16 @@ it.effect.each([null, "", "gitlab.sezzle.com/invalid"])(
 );
 
 it.effect.each(["expired", "unreachable"] as const)(
-  "does not call a link listed as %s",
+  "does not call or list a never-seen link listed as %s",
   (status) => {
     const { live, calls } = fixture({ links: [link(work, status)] });
     return Effect.gen(function* () {
       const directory = yield* CoordinatorDirectory;
       assert.deepStrictEqual(yield* directory.resolveFor(subject), {
         kind: "none",
-        unreachable: [offline],
+        unreachable: [],
       });
+      assert.deepStrictEqual(yield* directory.peers, []);
       assert.deepStrictEqual(calls, []);
     }).pipe(Effect.provide(live));
   },
@@ -185,11 +179,11 @@ it.effect.each([
   return Effect.gen(function* () {
     const directory = yield* CoordinatorDirectory;
     const healthy = { ...peer, environmentId: other };
-    assert.deepStrictEqual(yield* directory.peers, [offline, healthy]);
+    assert.deepStrictEqual(yield* directory.peers, [healthy]);
     assert.deepStrictEqual(yield* directory.resolveFor(subject), { kind: "peer", peer: healthy });
     assert.deepStrictEqual(yield* directory.resolveFor({ ...subject, repository: null }), {
       kind: "none",
-      unreachable: [offline],
+      unreachable: [],
     });
     assert.deepStrictEqual(calls.toSorted(), [other, work]);
   }).pipe(Effect.provide(live));
@@ -240,9 +234,14 @@ it.effect(
       assert.deepStrictEqual(yield* directory.peers, [peer]);
       assert.deepStrictEqual(calls, [work]);
       yield* TestClock.adjust(1);
+      yield* (yield* CoordinatorStore.CoordinatorStore).putSetting(
+        "coordinatorProfile",
+        { ...personal, scope: { patterns: [], unmatched: true } },
+        epoch,
+      );
       assert.deepStrictEqual(yield* directory.resolveFor(subject), {
-        kind: "none",
-        unreachable: [{ ...peer, reachable: false, observedAt: "1970-01-01T00:01:00.000Z" }],
+        kind: "unreachable",
+        peer: { ...peer, reachable: false, observedAt: "1970-01-01T00:01:00.000Z" },
       });
       assert.deepStrictEqual(calls, [work, work]);
       down = false;
@@ -297,7 +296,7 @@ it.effect("marks a directory that never answers unreachable so a turn can start"
     yield* TestClock.adjust("10 seconds");
     assert.deepStrictEqual(yield* directory.resolveFor(subject), {
       kind: "none",
-      unreachable: [{ ...offline, observedAt: "1970-01-01T00:00:10.000Z" }],
+      unreachable: [],
     });
     assert.deepStrictEqual(calls, [work]);
   }).pipe(Effect.provide(live));

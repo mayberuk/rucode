@@ -604,10 +604,17 @@ export const layer = Layer.effect(
         const limit = change.autoCompactThreshold ?? change.maxTokens;
         const capacity = limit != null && limit > 0 ? limit : Infinity;
         const immediate = usedTokens >= 250000 || usedTokens * 100 >= capacity * 85;
+        const belowArm = usedTokens < 150000 && usedTokens * 100 < capacity * 60;
         const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");
         const expires = Number.isFinite(expiresAt) ? expiresAt : null;
         if (armed !== null) {
           if (armed.retry) return;
+          // Start fresh or a provider compaction already shrank the session; sending would wipe it again.
+          if (armed.carriedOverItems !== null && belowArm) {
+            yield* FiberHandle.clear(timer);
+            armed = null;
+            return;
+          }
           if (immediate) {
             yield* schedule({ ...armed, sendAt: yield* Clock.currentTimeMillis }, "now");
           } else if (
@@ -619,7 +626,7 @@ export const layer = Layer.effect(
           }
           return;
         }
-        if (usedTokens < 150000 && usedTokens * 100 < capacity * 60) return;
+        if (belowArm) return;
         const { text } = yield* service.handoverContext({ kind: "thread", threadId });
         yield* armFor(threadId, text, immediate ? "now" : "at-cache-lapse", expires);
       }, lock.withPermit);

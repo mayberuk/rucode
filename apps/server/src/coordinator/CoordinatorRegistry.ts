@@ -21,6 +21,8 @@ import {
   type SourceHealth,
   type StageValue,
   type StatusNeeds,
+  type EnvironmentId,
+  isDispatchPairSeatThreadId,
   type ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
@@ -135,6 +137,14 @@ export class CoordinatorRegistry extends Context.Service<
       readonly createdBy: "person" | "coordinator";
     }) => Effect.Effect<OverseenLink, CoordinatorError>;
     readonly release: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
+    /**
+     * Ends routed oversight whose coordinator is gone (removed, or the machines unlinked), unlike a
+     * person's release, so automatic oversight may route the thread again.
+     */
+    readonly endRemoteOversight: (
+      threadId: ThreadId,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<void, CoordinatorError>;
     readonly setCoordinatorThread: (
       threadId: ThreadId | null,
       writeSettings?: Effect.Effect<void, CoordinatorError>,
@@ -627,7 +637,12 @@ const make = Effect.gen(function* () {
       const persist = (resolution: Resolution) =>
         writeLock.withPermit(
           Effect.gen(function* () {
-            if (owner !== coordinatorThreadId || Option.isSome(yield* remoteOf(threadId))) return;
+            const remote = yield* remoteOf(threadId);
+            if (
+              owner !== coordinatorThreadId ||
+              (Option.isSome(remote) && remote.value.status !== "ended")
+            )
+              return;
             const now = yield* nowIso;
             const link = autoLink(
               threadId,
@@ -1145,6 +1160,38 @@ const make = Effect.gen(function* () {
         }),
       );
     }),
+    endRemoteOversight: Effect.fn("CoordinatorRegistry.endRemoteOversight")(
+      function* (threadId, environmentId) {
+        const ended = yield* writeLock.withPermit(
+          Effect.gen(function* () {
+            const existing = yield* remoteOf(threadId);
+            if (
+              Option.isNone(existing) ||
+              existing.value.status !== "active" ||
+              existing.value.body.environmentId !== environmentId
+            )
+              return null;
+            const now = yield* nowIso;
+            yield* store
+              .putRecord({
+                ...existing.value,
+                status: "ended",
+                updatedAt: now,
+                body: { ...existing.value.body, releasedAt: now },
+              })
+              .pipe(Effect.mapError(storeFailed));
+            yield* emit({ kind: "record-changed", threadId });
+            return existing.value.body.matchedBy;
+          }),
+        );
+        if (ended === "scope") yield* autoOversee(threadId, "launched-by-coordinator");
+        if (ended === "dispatch")
+          yield* autoOversee(
+            threadId,
+            isDispatchPairSeatThreadId(threadId) ? "dispatch-pair" : "dispatch-driver",
+          );
+      },
+    ),
     release: Effect.fn("CoordinatorRegistry.release")(function* (threadId) {
       yield* writeLock.withPermit(
         Effect.gen(function* () {

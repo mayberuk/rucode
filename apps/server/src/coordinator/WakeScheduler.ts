@@ -249,13 +249,16 @@ const make = Effect.gen(function* () {
     });
     if (at === null) return;
     nextAt = Math.max(at.getTime(), retryAt ?? 0);
-    // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
+    // Snoozed or panel messages can ride along with another wake, but cannot trigger one themselves.
     if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
-      const rule = yield* store
-        .getRecord("rule-state", "agent-message")
-        .pipe(Effect.orElseSucceed(Option.none));
-      const until = Option.getOrNull(rule)?.body.snoozedUntil;
-      if (until != null) nextAt = Math.max(nextAt, Date.parse(until));
+      const rule = Option.getOrNull(
+        yield* store
+          .getRecord("rule-state", "agent-message")
+          .pipe(Effect.orElseSucceed(Option.none)),
+      );
+      if (rule?.body.effect === "panel") nextAt = null;
+      else if (rule?.body.snoozedUntil != null)
+        nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
     }
   });
 

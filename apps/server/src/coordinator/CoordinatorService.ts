@@ -519,9 +519,24 @@ const fresh = <A>(fact: Fact<A>, sources: ReadonlyArray<SourceHealth>, now: Date
 
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)) as IsoDateTime;
 
+const comparable = (snapshot: CoordinatorSnapshot) =>
+  JSON.stringify({
+    ...snapshot,
+    generatedAt: null,
+    peers: snapshot.peers?.map((peer) => ({ ...peer, observedAt: null })),
+  });
 const sameSnapshot = (left: CoordinatorSnapshot, right: CoordinatorSnapshot) =>
-  JSON.stringify({ ...left, generatedAt: null }) ===
-  JSON.stringify({ ...right, generatedAt: null });
+  comparable(left) === comparable(right);
+
+/** The desk shows only that a wake happened; the full digest and its messages stay server-side. */
+const wakeSummary = (wake: WakeDigest | null): WakeDigest | null =>
+  wake === null
+    ? null
+    : {
+        ...wake,
+        text: wake.text.split("\n", 1)[0] ?? "",
+        items: wake.items.map(({ message: _message, ...item }) => item),
+      };
 
 const emptySnapshot = (observedAt: IsoDateTime): CoordinatorSnapshot => ({
   generatedAt: observedAt,
@@ -1065,7 +1080,7 @@ const make = Effect.gen(function* () {
       spend: fresh(yield* reads.spend, sources, now),
       modelMix: fresh(yield* reads.modelMix, sources, now),
       flags: { open: openFlags.length, latest: openFlags.slice(-LATEST_FLAGS) },
-      lastWake: yield* scheduler.lastWake,
+      lastWake: wakeSummary(yield* scheduler.lastWake),
       delegate: fresh(yield* reads.delegate, sources, now),
     };
     return snapshot;
@@ -1447,6 +1462,13 @@ const make = Effect.gen(function* () {
           const supersededCalls = yield* supersedeOpenCalls;
           const removal = { threadId, commandId, released, supersededCalls };
           const at = yield* nowIso;
+          const remotes = yield* store.listRecords({
+            kind: "remote-thread",
+            status: "active",
+            limit: -1,
+          });
+          for (const remote of remotes)
+            yield* store.putRecord({ ...remote, status: "released", updatedAt: at });
           yield* store.putSetting("coordinatorProfile", null, at);
           yield* store.putSetting("coordinatorRemoval", removal, at);
           return removal;

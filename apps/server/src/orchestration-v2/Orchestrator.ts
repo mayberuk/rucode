@@ -215,6 +215,7 @@ import {
   type OlderSettledThreadsQuery,
   type ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
+import { CoordinatorThread } from "./IdleCompaction.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -1874,6 +1875,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
+  const coordinatorThread = yield* CoordinatorThread;
+  // Removing the coordinator clears this id before it settles the thread, so only Remove can put it away.
+  const refuseCoordinatorThread = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      {
+        readonly type:
+          | "thread.archive"
+          | "thread.delete"
+          | "thread.settle"
+          | "thread.workspace.move";
+      }
+    >,
+  ) {
+    if (command.threadId !== (yield* coordinatorThread.read)) return;
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause:
+        "This thread is the coordinator. Remove the coordinator in Settings before archiving, deleting, settling or moving it.",
+    });
+  });
   const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
   const externalSessionHolds = yield* ExternalSessionHolds;
   const launchFence = yield* LaunchFence;
@@ -4878,6 +4901,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
       });
     }
+    if (
+      command.type === "thread.archive" ||
+      command.type === "thread.settle" ||
+      command.type === "thread.workspace.move"
+    )
+      yield* refuseCoordinatorThread(command);
     if (
       command.type === "thread.pull-request.watch" &&
       command.watching &&
@@ -17755,6 +17784,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       }
       case "thread.delete": {
+        yield* refuseCoordinatorThread(command);
         const now = yield* DateTime.now;
         const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
           deletion: typeof command,

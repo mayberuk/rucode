@@ -13,7 +13,7 @@ interface Send {
   readonly messageId: MessageId;
   readonly createdBy: "agent" | "user";
   readonly linked: boolean;
-  readonly freshContext: boolean;
+  readonly selfRefresh: boolean;
   readonly senderThreadId: ThreadId | null;
   readonly senderTitle: string;
   readonly environmentLabel: string;
@@ -38,7 +38,7 @@ export const layerInstall = Layer.effectDiscard(
     const registry = yield* CoordinatorRegistry;
     const batch = Effect.fn("AgentMessageGate.batch")(function* (send: Send) {
       if (
-        send.freshContext ||
+        send.selfRefresh ||
         (send.createdBy !== "agent" && !send.linked) ||
         send.threadId !== (yield* registry.coordinatorThreadId)
       )

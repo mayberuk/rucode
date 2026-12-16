@@ -1399,6 +1399,21 @@ it.effect("moves the lapse without overwriting the first automatic note", () =>
   ),
 );
 
+it.effect(
+  "disarms an automatic handover once the session has already shrunk below the arm threshold",
+  () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        yield* h.usage(160000);
+        expect(yield* h.armed).not.toBeNull();
+        yield* h.usage(12000);
+        expect(yield* h.armed).toBeNull();
+        yield* TestClock.adjust(60 * MINUTE);
+        expect(h.delivered).toEqual([]);
+      }),
+    ),
+);
+
 it.effect.each([null, "bad date"])(
   "uses the measured cache window for %s expiry",
   (promptCacheExpiresAt) =>

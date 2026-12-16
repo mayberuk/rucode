@@ -20,6 +20,7 @@ import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 export type Resolution =
   | { readonly kind: "local" }
   | { readonly kind: "peer"; readonly peer: CoordinatorPeer }
+  | { readonly kind: "unreachable"; readonly peer: CoordinatorPeer }
   | { readonly kind: "none"; readonly unreachable: readonly CoordinatorPeer[] };
 
 type Subject = Parameters<typeof pickCoordinatorForSubject>[1];
@@ -61,14 +62,8 @@ const make = Effect.gen(function* () {
         : Option.none();
     const observedAt = DateTime.formatIso(yield* DateTime.now);
     if (Option.isNone(response) || response.value.environmentId !== environmentId) {
-      return {
-        environmentId,
-        environmentLabel: last?.environmentLabel ?? link.label,
-        name: last?.name ?? "Coordinator",
-        scope: last?.scope ?? { patterns: [], unmatched: false },
-        reachable: false,
-        observedAt,
-      } satisfies CoordinatorPeer;
+      if (last === undefined) return null;
+      return { ...last, reachable: false, observedAt } satisfies CoordinatorPeer;
     }
     const { environmentLabel, profile } = response.value;
     if (profile === null) return null;
@@ -134,17 +129,17 @@ const make = Effect.gen(function* () {
       Effect.map(Option.getOrNull),
       Effect.orElseSucceed(() => null),
     );
-    const reachable = known.filter((peer) => peer.reachable);
+    // An unreachable peer keeps its last scope, so its threads wait for it instead of falling to a local catch-all.
     const key = pickCoordinatorForSubject(
       [
         ...(local === null ? [] : [{ key: "local", scope: local.scope }]),
-        ...reachable.map((peer) => ({ key: "peer:" + peer.environmentId, scope: peer.scope })),
+        ...known.map((peer) => ({ key: "peer:" + peer.environmentId, scope: peer.scope })),
       ],
       subject,
     );
     if (key === "local") return { kind: "local" };
-    const peer = reachable.find((candidate) => "peer:" + candidate.environmentId === key);
-    if (peer !== undefined) return { kind: "peer", peer };
+    const peer = known.find((candidate) => "peer:" + candidate.environmentId === key);
+    if (peer !== undefined) return { kind: peer.reachable ? "peer" : "unreachable", peer };
     return { kind: "none", unreachable: known.filter((peer) => !peer.reachable) };
   });
   const resolveFor = Effect.fn("CoordinatorDirectory.resolveFor")(function* (subject: Subject) {

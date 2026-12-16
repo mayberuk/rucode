@@ -4979,7 +4979,7 @@ describe("OrchestratorMcpService thread lookup", () => {
     );
 
   it.effect(
-    "batches coordinator sends once per request, including panel, and dispatches other and fresh sends",
+    "batches coordinator sends once per request, including panel and an agent's fresh send, and dispatches other sends",
     () =>
       Effect.gen(function* () {
         const sender = liveThreadShell(ThreadId.make("thread:worker"));
@@ -5086,11 +5086,11 @@ describe("OrchestratorMcpService thread lookup", () => {
               clientRequestId: "fresh",
               freshContext: true,
             })).delivery,
-            "started",
+            "batched",
           );
-          assert.equal(yield* Ref.get(sent), 2);
+          assert.equal(yield* Ref.get(sent), 1);
           const items = yield* (yield* WakeScheduler).pending;
-          assert.lengthOf(items, 3);
+          assert.lengthOf(items, 4);
           assert.equal(items[0]?.message?.senderThreadId, sender.id);
           assert.equal(items[0]?.message?.text, input.message);
           assert.deepEqual(items[1]?.message, {

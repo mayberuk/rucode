@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as TestClock from "effect/testing/TestClock";
@@ -73,7 +74,7 @@ it.effect.each([
     outcome: "not_configured",
     reply: refused("not_configured"),
     message:
-      "Recorded here. Work on Box refused the report. Set up a coordinator on Box to receive status reports.",
+      "Recorded here. Work on Box has no coordinator now, so this thread no longer reports there.",
   },
   {
     outcome: "tool hidden",
@@ -179,7 +180,11 @@ it.effect.each([
           CoordinatorStore.layer,
           usageTestLayer,
           Layer.mock(EventSinkV2)({}),
+          Layer.mock(PeerLinks)({
+            list: Effect.succeed([{ environmentId: remote.environmentId } as never]),
+          }),
           Layer.mock(ProjectionStoreV2)({
+            findThread: () => Effect.succeed(null),
             getThreadShell: (id) => {
               assert.strictEqual(id, threadId);
               return Effect.succeed({ status: "running" } as never);
@@ -234,6 +239,17 @@ it.effect.each([
       Layer.provide(SqlitePersistence.layerMemory),
     );
     return Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const oversight = {
+        kind: "remote-oversight",
+        id: threadId,
+        threadId,
+        status: "active",
+        createdAt: epoch,
+        updatedAt: epoch,
+        body: remote,
+      } as const;
+      yield* store.putRecord(oversight);
       const service = yield* Forward.PeerStatusForward;
       const result = service.report(threadId, first, remote);
       const recorded = { recorded: true, stageIgnored: null, overseer: null } as const;
@@ -260,6 +276,10 @@ it.effect.each([
         );
       }
       assert.strictEqual(calls, outcome === "success" ? 1 : 2);
+      assert.strictEqual(
+        Option.getOrThrow(yield* store.getRecord("remote-oversight", threadId)).status,
+        outcome === "not_configured" ? "ended" : "active",
+      );
       assert.deepStrictEqual(yield* (yield* CoordinatorStore.CoordinatorStore).listLinks(), []);
     }).pipe(Effect.provide(layer));
   },

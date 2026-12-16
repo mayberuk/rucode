@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   CoordinatorError,
+  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
@@ -21,6 +22,7 @@ import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
 import * as Hygiene from "./ThreadHygiene.ts";
@@ -74,6 +76,8 @@ const link = (state: "merged" | "closed" | "open" | null, number = 1) => ({
           isDraft: false,
           updatedAt: until,
           syncedAt: until,
+          ...(state === "merged" ? { mergedAt: later } : {}),
+          ...(state === "closed" ? { closedAt: until } : {}),
         },
   stack: null,
 });
@@ -103,6 +107,7 @@ const settlement = {
   type: "thread.auto-settle",
   threadId: worker,
   snapshotAt: at(),
+  settledAt: at(),
   commandId: "server:auto-settle:worker:01010101-0101-4101-8101-010101010101",
 };
 const snooze = {
@@ -139,6 +144,7 @@ const makeHarness = (restored?: {
       failDispatch: false,
       failRead: false,
       missing: false,
+      settings: DEFAULT_SERVER_SETTINGS,
       ...restored,
     };
     const deps = Layer.mergeAll(
@@ -166,6 +172,9 @@ const makeHarness = (restored?: {
           expect(id).toBe(worker);
           return Effect.succeed(state.candidate === null ? [] : [state.candidate]);
         },
+      }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.sync(() => state.settings),
       }),
       Layer.mock(TerminalManager.TerminalManager)({
         hasActiveSubprocess: (input) => {
@@ -310,6 +319,24 @@ it.effect("settles merged and closed work once at exactly ten idle minutes", () 
   }),
 );
 
+it.effect.each([
+  ["auto-settle on merge is off", { sidebarAutoSettleOnMerge: false }],
+  [
+    "auto-settle on merge is off and pull request threads are kept",
+    { sidebarAutoSettleOnMerge: false, sidebarAutoSettleKeepPullRequests: true },
+  ],
+] as const)("leaves merged work open when %s", ([_, settings]) =>
+  Effect.gen(function* () {
+    const { state, commands, merge } = yield* setup;
+    state.settings = { ...DEFAULT_SERVER_SETTINGS, ...settings };
+    state.pullRequests = [pr("merged")];
+    state.candidate = { ...candidate, pullRequests: [link("merged")] };
+    yield* merge;
+    yield* TestClock.adjust(3600000);
+    expect(commands).toEqual([]);
+  }),
+);
+
 it.effect("settles immediately on merge after ten minutes with no newer activity", () =>
   Effect.gen(function* () {
     const { state, commands, merge } = yield* setup;
@@ -392,7 +419,7 @@ it.effect.each([
     yield* TestClock.adjust(600000);
     expect(commands).toEqual([]);
     yield* TestClock.adjust(1);
-    expect(commands).toEqual([settlement]);
+    expect(commands).toEqual([{ ...settlement, settledAt: at(1) }]);
   }),
 );
 

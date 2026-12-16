@@ -964,10 +964,16 @@ describe("thread changes", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a person acting on a call wakes now", () =>
+  it.effect("a person acting on a call wakes now, and the coordinator raising one does not", () =>
     Effect.gen(function* () {
-      const { rig } = yield* begin;
+      const { rig, rules } = yield* begin;
       const callId = CoordinatorCallId.make("call_merge");
+      yield* PubSub.publish(rig.calls, {
+        kind: "decision-opened",
+        callId,
+        threadId: worker,
+        question: "Merge #12?",
+      });
       yield* PubSub.publish(rig.calls, { kind: "call-changed", callId });
       yield* PubSub.publish(rig.calls, {
         kind: "person-acted-on-call",
@@ -978,6 +984,7 @@ describe("thread changes", () => {
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
         "- Fix the sidebar: the person asked to reverse call call_merge [person-acted-on-call; person at 10:30Z]",
       ]);
+      assert.lengthOf((yield* firesOf(rules, "decision-opened")).firesToday, 1);
     }).pipe(Effect.provide(testLayer)),
   );
 });
@@ -1100,7 +1107,7 @@ it.effect("batches snoozed, panel and held messages once and only wakes urgently
         messageId: MessageId.make(`message:${text}`),
         createdBy: "agent",
         linked: false,
-        freshContext: false,
+        selfRefresh: false,
         senderThreadId: worker,
         senderTitle: "Fix the sidebar",
         environmentLabel: "local",
@@ -1134,6 +1141,7 @@ it.effect("batches snoozed, panel and held messages once and only wakes urgently
     yield* rules.setEffect(person, "agent-message", "panel");
     assert.isString(yield* send("panel"));
     assert.isString(yield* send("panel"));
+    assert.isNull(yield* scheduler.nextBatchAt);
     yield* rules.setEffect(person, "agent-message", "now");
     const hold = { until: at(7200), reason: "review", setBy: "person" } as const;
     yield* Ref.update(rig.records, (records) =>

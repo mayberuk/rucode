@@ -151,6 +151,8 @@ interface Fire {
   readonly heldBy?: ReadonlyArray<ThreadId>;
   /** A condition that fires once ever, recorded under this key so a restart cannot repeat it. */
   readonly onceKey?: string;
+  /** Shown on the panel but never wakes, whatever the rule's effect: the coordinator caused it. */
+  readonly panelOnly?: boolean;
 }
 
 type RuleState = CoordinatorStore.CoordinatorRecordBody<"rule-state">;
@@ -230,7 +232,7 @@ const make = Effect.gen(function* () {
     record?.hold != null && Date.parse(record.hold.until) > nowMs;
 
   const recordFire = Effect.fn("WakeRules.recordFire")(function* (
-    input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source">,
+    input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source" | "panelOnly">,
     recordId: string,
     text: string,
     nowMs: number,
@@ -239,7 +241,7 @@ const make = Effect.gen(function* () {
     const now = yield* nowIso;
     const { state, unreadableSince } = yield* readRuleState(input.ruleId);
     const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
-    const outcome = held ? "held" : snoozed ? "snoozed" : state.effect;
+    const outcome = held ? "held" : snoozed ? "snoozed" : input.panelOnly ? "panel" : state.effect;
     yield* store.putRecord({
       kind: "rule-fire",
       id: recordId,
@@ -636,6 +638,7 @@ const make = Effect.gen(function* () {
         source: "coordinator",
         observedAt: yield* nowIso,
         onceKey: change.callId,
+        panelOnly: true,
       });
     }
     if (change.kind !== "person-acted-on-call") return;

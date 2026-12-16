@@ -790,15 +790,27 @@ export const RemoteOversight = Schema.Struct({
 });
 export type RemoteOversight = typeof RemoteOversight.Type;
 
+export const REMOTE_THREAD_TITLE_MAX = 300;
+export const REMOTE_THREAD_PULL_REQUESTS_MAX = 20;
+const RemotePullRequest = Schema.Struct({
+  ...CoordinatorPullRequest.fields,
+  title: Text(REMOTE_THREAD_TITLE_MAX),
+  repository: Text(300),
+  url: Text(2000),
+});
+
+/** Sent by a linked server, so every field that reaches the snapshot is bounded. */
 export const RemoteThread = Schema.Struct({
   environmentId: EnvironmentId,
-  environmentLabel: Schema.String,
+  environmentLabel: Text(200),
   threadId: ThreadId,
-  title: Schema.String,
+  title: Text(REMOTE_THREAD_TITLE_MAX),
   stage: Schema.NullOr(CoordinatorStage),
-  waitingOn: Schema.NullOr(Schema.String),
-  question: Schema.NullOr(Schema.String),
-  pullRequests: Schema.Array(CoordinatorPullRequest),
+  waitingOn: Schema.NullOr(Text(280)),
+  question: Schema.NullOr(Text(280)),
+  pullRequests: Schema.Array(RemotePullRequest).check(
+    Schema.isMaxLength(REMOTE_THREAD_PULL_REQUESTS_MAX),
+  ),
   spendUsd: Schema.NullOr(Schema.Number),
   reportedAt: IsoDateTime,
 });

@@ -246,6 +246,26 @@ describe("autoLink", () => {
       autoLink(child, "dispatch-driver", state(), NOW, { kind: "none", unreachable: [] }),
     );
   });
+  it("keeps a launched thread that no coordinator covers with the coordinator that launched it", () => {
+    assert.deepStrictEqual(
+      autoLink(child, "launched-by-coordinator", state(), NOW, { kind: "none", unreachable: [] }),
+      {
+        threadId: child,
+        overseerThreadId: coordinator,
+        reason: "launched-by-coordinator",
+        createdAt: NOW,
+        createdBy: "auto",
+        releasedAt: null,
+      },
+    );
+  });
+  it.each(["dispatch-driver", "launched-by-coordinator"] as const)(
+    "defers %s while the peer that covers it is unreachable",
+    (reason) => {
+      const offline = { kind: "unreachable", peer: { ...remote.peer, reachable: false } } as const;
+      assert.isNull(autoLink(child, reason, state(), NOW, offline));
+    },
+  );
   it("never moves a person's choice or a released link to a peer", () => {
     assert.isNull(
       autoLink(

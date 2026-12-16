@@ -299,7 +299,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Send to any thread within your modes. Sends to a coordinator are batched until its next wake unless `freshContext`. `mode:auto` starts, steers or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A finished child starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Send to any thread within your modes. Coordinator sends are batched per wake. `mode:auto` starts, steers or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A finished child starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,

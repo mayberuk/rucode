@@ -99,7 +99,10 @@ export function lineageReason(
   return null;
 }
 
-/** The link an automatic trigger adds, or null when the thread already has one, released or not. */
+/**
+ * The link an automatic trigger adds, or null when the thread already has one, released or not, or
+ * when the coordinator its scope names is unreachable: a later event on the thread tries again.
+ */
 export function autoLink(
   threadId: ThreadId,
   reason: OverseenReason,
@@ -111,7 +114,8 @@ export function autoLink(
   if (
     threadId === coordinator ||
     state.linkOf(threadId) !== undefined ||
-    resolution.kind === "none"
+    resolution.kind === "unreachable" ||
+    (resolution.kind === "none" && reason !== "launched-by-coordinator")
   )
     return null;
   if (resolution.kind === "peer")

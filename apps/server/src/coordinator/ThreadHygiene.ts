@@ -1,4 +1,5 @@
 import { CommandId, type IsoDateTime, type ThreadId } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -16,8 +17,10 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import {
   automaticSettlementCommandId,
   isAutoSettlementCandidate,
+  resolveAutoSettlementAt,
   threadActivityAtMs,
 } from "../orchestration-v2/ThreadSettlementService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
 
@@ -37,6 +40,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const terminals = yield* TerminalManager.TerminalManager;
   const random = yield* SecureRandom.SecureRandom;
+  const settingsService = yield* ServerSettings.ServerSettingsService;
   const coordinator = yield* CoordinatorThread;
   const previous = coordinator.read;
   yield* Effect.acquireRelease(
@@ -119,11 +123,25 @@ const make = Effect.gen(function* () {
     if (settled.get(threadId) === snapshot) return Infinity;
     if (yield* terminals.hasActiveSubprocess({ threadId })) return retryAt;
     if (threadId === (yield* registry.coordinatorThreadId)) return Infinity;
+    const settings = resolveProjectSettings(
+      yield* settingsService.getSettings,
+      candidate.projectId,
+    ).settings;
+    const settledAt = resolveAutoSettlementAt({
+      thread: candidate,
+      pullRequest: null,
+      nowMs: now,
+      autoSettleAfterDays: settings.sidebarAutoSettleAfterDays,
+      autoSettleOnMerge: settings.sidebarAutoSettleOnMerge,
+      autoSettleKeepPullRequests: settings.sidebarAutoSettleKeepPullRequests,
+    });
+    if (settledAt === null) return Infinity;
     yield* threads.dispatch({
       type: "thread.auto-settle",
       threadId,
       commandId: automaticSettlementCommandId(threadId, yield* random.uuidV4()),
       snapshotAt: candidate.updatedAt,
+      settledAt,
     });
     settled.set(threadId, snapshot);
     return Infinity;

@@ -2162,11 +2162,16 @@ describe("removing a coordinator", () => {
         ).map(storedCall);
         for (const body of calls)
           yield* store.putRecord({ ...base, kind: "call", id: body.id, status: body.status, body });
+        yield* store.putRecord(remoteRow);
         yield* store.putSetting("coordinatorThreadId", coordinator, at(-10));
         const service = yield* startService;
         const rig = yield* Rig;
         rig.lifecycle.active = true;
         assert.deepStrictEqual(yield* service.remove(person), { released: 2, supersededCalls: 2 });
+        assert.strictEqual(
+          Option.getOrThrow(yield* store.getRecord("remote-thread", remoteRow.id)).status,
+          "released",
+        );
         assert.deepStrictEqual(rig.lifecycle.operations, ["interrupt", "wait", "settle"]);
         assert.isFalse(rig.lifecycle.active);
         assert.deepStrictEqual(yield* store.listLinks(), [

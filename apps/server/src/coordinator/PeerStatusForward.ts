@@ -2,6 +2,8 @@ import {
   type CoordinatorError,
   type CoordinatorPullRequest,
   PeerReportResult,
+  REMOTE_THREAD_PULL_REQUESTS_MAX,
+  REMOTE_THREAD_TITLE_MAX,
   type RemoteOversight,
   type RemoteThread,
   type ReportStatusParameters,
@@ -18,6 +20,7 @@ import * as Schema from "effect/Schema";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
 import { isPeerCallFailure, PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
@@ -46,6 +49,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment;
   const client = yield* PeerMcpClient;
   const directory = yield* CoordinatorDirectory;
+  const links = yield* PeerLinks;
 
   const report = Effect.fn("PeerStatusForward.report")(function* (
     threadId: ThreadId,
@@ -63,7 +67,7 @@ const make = Effect.gen(function* () {
       const watch = link.watch ?? link.endedWatch;
       pullRequests.push({
         number: link.number,
-        title: link.snapshot?.title ?? `#${link.number}`,
+        title: (link.snapshot?.title ?? `#${link.number}`).slice(0, REMOTE_THREAD_TITLE_MAX),
         repository: `${link.host}/${link.repository}`,
         state: link.snapshot?.state ?? "open",
         mergedAt: link.snapshot?.mergedAt ?? null,
@@ -108,13 +112,13 @@ const make = Effect.gen(function* () {
     const waitingOn = input.needs === "nothing" ? null : (input.needsDetail ?? input.needs);
     const body: RemoteThread = {
       threadId,
-      title: projection?.thread.title ?? threadId,
+      title: (projection?.thread.title ?? threadId).slice(0, REMOTE_THREAD_TITLE_MAX),
       environmentId: self.environmentId,
-      environmentLabel: self.label,
+      environmentLabel: self.label.slice(0, 200),
       stage: stage ?? null,
       waitingOn,
       question: input.needs === "nothing" ? null : (input.needsDetail ?? input.update),
-      pullRequests,
+      pullRequests: pullRequests.slice(-REMOTE_THREAD_PULL_REQUESTS_MAX),
       spendUsd,
       reportedAt,
     };
@@ -141,6 +145,20 @@ const make = Effect.gen(function* () {
         : isPeerCallFailure(failure)
           ? failure.reason
           : failure.code;
+    const linked = yield* links.list.pipe(
+      Effect.map((listed) => listed.some((link) => link.environmentId === remote.environmentId)),
+      Effect.orElseSucceed(() => true),
+    );
+    if (code === "not_configured" || !linked) {
+      yield* registry.endRemoteOversight(threadId, remote.environmentId);
+      return {
+        ...result,
+        woke: false,
+        message: linked
+          ? `Recorded here. ${coordinator} has no coordinator now, so this thread no longer reports there.`
+          : `Recorded here. This machine is no longer linked to ${label}, so this thread no longer reports to ${coordinator}.`,
+      };
+    }
     if (code === "timeout" || code === "transport") {
       return {
         ...result,
@@ -153,9 +171,7 @@ const make = Effect.gen(function* () {
       case "grant_refused":
         action = "Link the machines again to restore status forwarding.";
         break;
-      case "not_configured":
-        action = `Set up a coordinator on ${label} to receive status reports.`;
-        break;
+
       case "capability_denied":
         action = `Check the link permissions on ${label} or link the machines again.`;
         break;

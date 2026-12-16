@@ -15,7 +15,7 @@ const message = {
   messageId: MessageId.make("message:agent"),
   createdBy: "agent",
   linked: false,
-  freshContext: false,
+  selfRefresh: false,
   senderThreadId: sender,
   senderTitle: "Build",
   environmentLabel: "local",
@@ -49,7 +49,7 @@ it.effect(
       yield* Effect.gen(function* () {
         yield* Layer.build(install);
         assert.isNull(yield* gate.batch({ ...message, createdBy: "user" }));
-        assert.isNull(yield* gate.batch({ ...message, freshContext: true }));
+        assert.isNull(yield* gate.batch({ ...message, selfRefresh: true }));
         assert.isNull(yield* gate.batch({ ...message, threadId: sender }));
         assert.equal(
           yield* gate.batch(message),
