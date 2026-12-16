@@ -2560,6 +2560,7 @@ export const layerWsRpc = (
         return {
           environment,
           auth,
+          host: { login: yield* HostProcess.Username },
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
           keybindingsConfigPath: config.keybindingsConfigPath,

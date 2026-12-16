@@ -102,7 +102,10 @@ export const EstimateParameters = Schema.Struct({
 });
 export const EstimateResult = Schema.Struct({ nextExpected: Fact(NextExpectedEvent) });
 
-export const RaiseCallParameters = CallDraft;
+export const RaiseCallParameters = Schema.Struct({
+  ...CallDraft.fields,
+  outsideGrantReason: Schema.optionalKey(Schema.String.check(Schema.isBetweenLength(1, 280))),
+});
 export const RaiseCallResult = Schema.Struct({
   call: CoordinatorCall,
   mayAct: Schema.Boolean,

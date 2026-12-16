@@ -6,6 +6,7 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
@@ -29,6 +30,7 @@ import {
   OrchestrationV2ThreadFamily,
   OrchestrationV2WorktreeThreadIds,
   EnvironmentId,
+  EnvironmentAuthorizationError,
   EventId,
   GitManagerError,
   PluginCardError,
@@ -2376,6 +2378,7 @@ it.effect("a scratch folder whose Git check recovers after the snapshot reaches 
     const snapshot = yield* Queue.take(responses);
     if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
     assert.isUndefined(snapshot.config.scratchWorkspaceRoot);
+    assert.deepEqual(snapshot.config.host, { login: null });
     yield* server.write(0, { _tag: "Ack", requestId });
 
     yield* Deferred.succeed(gitAnswers, undefined);
@@ -2385,6 +2388,7 @@ it.effect("a scratch folder whose Git check recovers after the snapshot reaches 
 
     yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
   }).pipe(
+    Effect.provideService(HostProcess.Username, null),
     Effect.provide(
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
@@ -5750,6 +5754,8 @@ it.effect(
       if (legacyBootstrap.type !== "snapshot" || compactBootstrap.type !== "compactSnapshot") {
         return yield* Effect.die("Missing initial bootstrap snapshots");
       }
+      assert.deepEqual(legacyBootstrap.config.host, { login: "work" });
+      assert.deepEqual(compactBootstrap.config.host, { login: "work" });
 
       const legacyBootstrapWire = JSON.stringify(encodeServerConfigEventJson(legacyBootstrap));
       const compactBootstrapWire = JSON.stringify(encodeServerConfigEventJson(compactBootstrap));
@@ -5759,6 +5765,7 @@ it.effect(
         return yield* Effect.die("Expected compactSnapshot after wire round-trip");
       }
       assert.deepEqual(decodedCompactBootstrap.config.keybindings, []);
+      assert.deepEqual(decodedCompactBootstrap.config.host, { login: "work" });
       assert.equal(decodedCompactBootstrap.config.keybindingsOverridesOnly, true);
       assert.equal(
         Object.keys(decodedCompactBootstrap.config.modelCapabilityProfiles ?? {}).length,
@@ -5949,6 +5956,7 @@ it.effect(
       yield* server.write(0, { _tag: "Interrupt", requestId: legacyRequestId, interruptors: [] });
       yield* server.write(0, { _tag: "Interrupt", requestId: compactRequestId, interruptors: [] });
     }).pipe(
+      Effect.provideService(HostProcess.Username, "work"),
       Effect.provide(
         Layer.mergeAll(
           Layer.fresh(layerConfigSources),
@@ -6252,6 +6260,62 @@ const txCleanupRpcs = WsRpcGroup.omit(
       keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
       (typeof txCleanupTags)[number]
     > => !(txCleanupTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+const identityConfigTags = [WS_METHODS.serverGetConfig, WS_METHODS.subscribeServerConfig] as const;
+const identityConfigRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (tag): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof identityConfigTags)[number]
+    > => !(identityConfigTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+it.effect.each(identityConfigTags)("requires orchestration read scope for %s", (method) =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const client = yield* RpcTest.makeClient(identityConfigRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("identity-scope-test"),
+            subject: "identity-scope-test",
+            method: "browser-session-cookie",
+            scopes: [],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer([]))),
+      ),
+    );
+    const denied = yield* (method === WS_METHODS.serverGetConfig
+      ? client[method]({}).pipe(Effect.flip)
+      : client[method]({}).pipe(Stream.runHead, Effect.flip));
+    assert.instanceOf(denied, EnvironmentAuthorizationError);
+    assert.equal(denied.requiredScope, AuthOrchestrationReadScope);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
   ),
 );
 
@@ -6936,6 +7000,7 @@ it.effect(
 
       const serverConfig = yield* client[WS_METHODS.serverGetConfig]({});
       assert.strictEqual(serverConfig.threadFindServerSkills, true);
+      assert.deepEqual(serverConfig.host, { login: "biruk" });
 
       yield* client[ORCHESTRATION_V2_WS_METHODS.searchThread]({
         threadId,
@@ -6974,7 +7039,11 @@ it.effect(
         receivedStreamInputs.map((entry) => entry.skills),
         [[{ name: "project-skill", displayName: "Project Skill" }]],
       );
-    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+    }).pipe(
+      Effect.provideService(HostProcess.Username, "biruk"),
+      Effect.provide(layerWorkflowRpcTest),
+      Effect.scoped,
+    ),
 );
 
 const vcsRefreshStatusRpcs = WsRpcGroup.omit(

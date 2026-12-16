@@ -1,15 +1,25 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ORCHESTRATION_PROTOCOL_VERSION, SLACK_DEFAULT_COMMAND } from "@t3tools/contracts";
+import {
+  EnvironmentHttpApi,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  SLACK_DEFAULT_COMMAND,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
@@ -23,6 +33,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
+import { layerServerEnvironmentHttpApi } from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
@@ -80,7 +91,119 @@ const makeServerConfig = Effect.fn(function* (baseDir: string) {
   } satisfies ServerConfig.ServerConfig["Service"];
 });
 
+class MetadataApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.metadata) {}
+
+const readPublicDescriptor = Effect.fn(function* (input: {
+  readonly login: string;
+  readonly environmentName: string;
+  readonly devUrl?: URL;
+  readonly unavailableId?: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-machine-descriptor-" });
+  const config = yield* makeServerConfig(baseDir);
+  yield* fs.makeDirectory(config.stateDir, { recursive: true });
+  const environment = yield* ServerEnvironment.layer.pipe(
+    Layer.provide(layerEmptySecretStore),
+    Layer.provide(ServerSettings.layerTest({ environmentName: input.environmentName })),
+    Layer.provide(ServerConfig.layer({ ...config, devUrl: input.devUrl })),
+    Layer.build,
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.Username, input.login),
+    Effect.provideService(FileSystem.FileSystem, {
+      ...fs,
+      exists: (path) => (path === "/etc/machine-info" ? Effect.succeed(true) : fs.exists(path)),
+      readFileString: (path) => {
+        switch (path) {
+          case "/etc/machine-info":
+            return Effect.succeed('PRETTY_HOSTNAME="devbox"\n');
+          case "/etc/machine-id":
+            return input.unavailableId
+              ? Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "PermissionDenied",
+                    module: "FileSystem",
+                    method: "readFileString",
+                  }),
+                )
+              : Effect.succeed("00000000000000000000000000000001\n");
+          default:
+            return fs.readFileString(path);
+        }
+      },
+    }),
+    Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({})),
+  );
+  const { handler } = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      HttpRouter.toWebHandler(
+        HttpApiBuilder.layer(MetadataApi).pipe(
+          Layer.provide(layerServerEnvironmentHttpApi),
+          Layer.provide(Layer.succeedContext(environment)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      ),
+    ),
+    ({ dispose }) => Effect.promise(() => dispose()),
+  );
+  const response = yield* Effect.promise(() =>
+    handler(new Request("http://localhost/.well-known/t3/environment")),
+  );
+  expect(response.status).toBe(200);
+  return (yield* Effect.promise(() => response.json())) as Record<string, unknown>;
+});
+
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmentLive", (it) => {
+  it.effect("publishes a shared machine key without either OS login on the public route", () =>
+    Effect.gen(function* () {
+      const [personal, work] = yield* Effect.all(
+        [
+          readPublicDescriptor({ login: "biruk", environmentName: "Personal server" }),
+          readPublicDescriptor({ login: "work", environmentName: "Work server" }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const host = { machineKey: "56f9032bb6288093c17f4efbb656de2c", machineLabel: "devbox" };
+      expect(personal.environmentId).not.toBe(work.environmentId);
+      expect([personal.label, personal.host, personal.devServer]).toEqual([
+        "Personal server",
+        host,
+        false,
+      ]);
+      expect([work.label, work.host, work.devServer]).toEqual(["Work server", host, false]);
+      expect(personal).not.toHaveProperty("login");
+      expect(work).not.toHaveProperty("login");
+    }),
+  );
+
+  it.effect("answers the public route with a null key when the machine id is unreadable", () =>
+    Effect.gen(function* () {
+      const descriptor = yield* readPublicDescriptor({
+        login: "biruk",
+        environmentName: "Personal server",
+        unavailableId: true,
+      });
+      expect(descriptor.host).toEqual({ machineKey: null, machineLabel: "devbox" });
+      expect(descriptor.devServer).toBe(false);
+    }),
+  );
+
+  it.effect("marks a server with a development URL on the public route", () =>
+    Effect.gen(function* () {
+      const descriptor = yield* readPublicDescriptor({
+        login: "biruk",
+        environmentName: "Dev server",
+        devUrl: new URL("http://localhost:5173"),
+      });
+      expect(descriptor.host).toEqual({
+        machineKey: "56f9032bb6288093c17f4efbb656de2c",
+        machineLabel: "devbox",
+      });
+      expect(descriptor.devServer).toBe(true);
+    }),
+  );
+
   it.effect("publishes proven install ownership only for manually updated servers", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

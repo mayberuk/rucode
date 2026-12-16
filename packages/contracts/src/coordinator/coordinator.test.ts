@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -12,7 +13,11 @@ import {
   COORDINATOR_WS_METHODS,
   CoordinatorCall,
   CoordinatorError,
+  CoordinatorPeer,
+  CoordinatorProfile,
   CoordinatorRpcs,
+  CoordinatorScope,
+  CoordinatorSession,
   CoordinatorSetSettingsInput,
   CoordinatorSnapshot,
   CoordinatorStage,
@@ -25,6 +30,8 @@ import {
   Fact,
   GrantRequest,
   RaiseCallParameters,
+  RemoteOversight,
+  RemoteThread,
   RuleId,
   StageValue,
   TurnContext,
@@ -354,7 +361,254 @@ const snapshotFixture = {
   ),
 } satisfies typeof CoordinatorSnapshot.Encoded;
 
+const profile = {
+  name: "Work",
+  scope: { patterns: ["gitlab.sezzle.com/*", "MOBILE-*"], unmatched: false },
+  providerInstanceId: "work-claude",
+  model: "opus",
+  dailyBudgetUsd: 10.25,
+  createdAt: T0,
+} satisfies typeof CoordinatorProfile.Encoded;
+
+const remoteThread = {
+  environmentId: "remote-env",
+  environmentLabel: "Devbox Work",
+  threadId: "remote-thread",
+  title: "Checkout fix",
+  stage: "testing",
+  waitingOn: "Tests",
+  question: "Retry?",
+  pullRequests: [
+    {
+      number: 12,
+      title: "Checkout fix",
+      repository: "gitlab.sezzle.com/team/checkout",
+      state: "open",
+      checks: "pending",
+      url: "https://gitlab.sezzle.com/team/checkout/-/merge_requests/12",
+    },
+  ],
+  spendUsd: 1.25,
+  reportedAt: T1,
+} satisfies typeof RemoteThread.Encoded;
+
+const peer = {
+  environmentId: "remote-env",
+  environmentLabel: "Devbox Work",
+  name: "Work",
+  scope: profile.scope,
+  reachable: false,
+  observedAt: T1,
+} satisfies typeof CoordinatorPeer.Encoded;
+
+const session = {
+  threadId: "thread-0",
+  sessionStartedAt: T0,
+  usedTokens: 150_000,
+  rotation: "armed",
+  carriedOverItems: 0,
+} satisfies typeof CoordinatorSession.Encoded;
+
 describe("coordinator contracts", () => {
+  it("round-trips all four optional snapshot fields and both remote threads in order", () => {
+    const input = {
+      ...snapshotFixture,
+      profile,
+      session,
+      remoteThreads: [
+        remoteThread,
+        {
+          ...remoteThread,
+          threadId: "remote-unreported",
+          stage: null,
+          waitingOn: null,
+          question: null,
+          pullRequests: [],
+          spendUsd: null,
+        },
+      ],
+      peers: [peer],
+    };
+    const decoded = Schema.decodeSync(CoordinatorSnapshot)(input);
+    assert.deepStrictEqual(Schema.encodeSync(CoordinatorSnapshot)(decoded), input);
+    assert.deepStrictEqual(roundTrip(CoordinatorSnapshot, decoded), input);
+  });
+
+  it("round-trips an explicitly empty coordinator snapshot extension", () => {
+    const input = {
+      ...snapshotFixture,
+      profile: null,
+      session: null,
+      remoteThreads: [],
+      peers: [],
+    };
+    assert.deepStrictEqual(
+      roundTrip(CoordinatorSnapshot, Schema.decodeSync(CoordinatorSnapshot)(input)),
+      input,
+    );
+  });
+
+  it("decodes a legacy snapshot without adding the optional keys", () => {
+    assert.deepStrictEqual<unknown>(
+      Schema.decodeSync(CoordinatorSnapshot)(snapshotFixture),
+      snapshotFixture,
+    );
+  });
+
+  it.each(["profile", "session", "remoteThreads", "peers"] as const)(
+    "refuses a malformed %s even when the other new keys are omitted",
+    (key) => assert.isTrue(refuses(CoordinatorSnapshot, { ...snapshotFixture, [key]: {} })),
+  );
+
+  it.each([
+    { name: "P", dailyBudgetUsd: 0.01 },
+    { name: "P".repeat(40), dailyBudgetUsd: 93.5 },
+  ])("keeps the accepted profile name and budget unchanged: %j", (fields) => {
+    const input = { ...profile, ...fields };
+    assert.deepStrictEqual(Schema.decodeSync(CoordinatorProfile)(input), input);
+  });
+
+  it.each([
+    ["empty name", { name: "" }],
+    ["overlong name", { name: "P".repeat(41) }],
+    ["missing name", { name: undefined }],
+    ["non-string name", { name: 12 }],
+    ["zero budget", { dailyBudgetUsd: 0 }],
+    ["negative budget", { dailyBudgetUsd: -0.01 }],
+    ["missing budget", { dailyBudgetUsd: undefined }],
+    ["string budget", { dailyBudgetUsd: "12" }],
+    ["infinite budget", { dailyBudgetUsd: Infinity }],
+  ] as const)("refuses a profile with %s with a schema error", (_name, fields) => {
+    const result = Effect.runSync(
+      Effect.result(Schema.decodeUnknownEffect(CoordinatorProfile)({ ...profile, ...fields })),
+    );
+    assert.strictEqual(
+      result._tag === "Failure" ? result.failure._tag : result._tag,
+      "SchemaError",
+    );
+  });
+
+  it("accepts an empty scope and preserves its unmatched flag", () => {
+    const input = { patterns: [], unmatched: true };
+    assert.deepStrictEqual(roundTrip(CoordinatorScope, input), input);
+  });
+
+  it.each([
+    { unmatched: false },
+    { patterns: ["MOBILE-*"] },
+    { patterns: "MOBILE-*", unmatched: false },
+    { patterns: [1], unmatched: false },
+    { patterns: [""], unmatched: false },
+    { patterns: ["not a glob"], unmatched: false },
+    { patterns: ["MOBILE-?"], unmatched: false },
+    { patterns: ["MOBILE-*"], unmatched: "false" },
+  ])("refuses an invalid scope: %j", (input) => assert.isTrue(refuses(CoordinatorScope, input)));
+
+  it.each([
+    ["scope", null],
+    ["dispatch", null],
+    ["person", T1],
+  ] as const)("round-trips remote oversight matched by %s", (matchedBy, releasedAt) => {
+    const input = {
+      environmentId: "desk-env",
+      coordinatorName: "Work",
+      matchedBy,
+      createdAt: T0,
+      releasedAt,
+    };
+    const decoded = Schema.decodeSync(RemoteOversight)(input);
+    assert.deepStrictEqual(roundTrip(RemoteOversight, decoded), input);
+  });
+
+  it("refuses an unknown remote oversight source", () => {
+    assert.isTrue(
+      refuses(RemoteOversight, {
+        environmentId: "desk-env",
+        coordinatorName: "Work",
+        matchedBy: "provider",
+        createdAt: T0,
+        releasedAt: null,
+      }),
+    );
+  });
+
+  it.each(["idle", "sent"] as const)(
+    "preserves a %s session with no recorded usage",
+    (rotation) => {
+      const input = {
+        ...session,
+        rotation,
+        sessionStartedAt: null,
+        usedTokens: null,
+        carriedOverItems: null,
+      };
+      assert.deepStrictEqual<unknown>(Schema.decodeSync(CoordinatorSession)(input), input);
+    },
+  );
+
+  it("refuses an unknown rotation state", () => {
+    assert.isTrue(refuses(CoordinatorSession, { ...session, rotation: "rotating" }));
+  });
+
+  it.each([
+    [1, "desk"],
+    [2, "chat"],
+  ] as const)("round-trips %i call repeats answered in %s", (repeats, answeredIn) => {
+    const input = { ...callFixture, repeats, answeredIn };
+    const decoded = Schema.decodeSync(CoordinatorCall)(input);
+    assert.deepStrictEqual(roundTrip(CoordinatorCall, decoded), input);
+  });
+
+  it.each([
+    { repeats: 0 },
+    { repeats: -1 },
+    { repeats: 1.5 },
+    { repeats: "1" },
+    { repeats: null },
+    { answeredIn: "thread" },
+    { answeredIn: null },
+  ])("refuses invalid optional call fields: %j", (fields) => {
+    assert.isTrue(refuses(CoordinatorCall, { ...callFixture, ...fields }));
+  });
+
+  describe("raise-call outside grant reason", () => {
+    const draft = {
+      threadId: callFixture.threadId,
+      class: callFixture.class,
+      question: callFixture.question,
+      options: callFixture.options,
+      recommended: callFixture.recommended,
+      why: callFixture.why,
+      rejected: callFixture.rejected,
+      reverse: callFixture.reverse,
+      evidence: callFixture.evidence,
+      evidenceNote: callFixture.evidenceNote,
+      comparison: callFixture.comparison,
+      dispatchDecision: callFixture.dispatchDecision,
+      grantRequest: null,
+    };
+
+    it("accepts a legacy draft with the reason omitted", () => {
+      assert.deepStrictEqual<unknown>(Schema.decodeSync(RaiseCallParameters)(draft), draft);
+    });
+
+    it.each(["x", "x".repeat(280)])("retains the reason %s", (outsideGrantReason) => {
+      const input = { ...draft, outsideGrantReason };
+      assert.deepStrictEqual<unknown>(Schema.decodeSync(RaiseCallParameters)(input), input);
+    });
+
+    it.each(["", "x".repeat(281), null, 2])(
+      "refuses an invalid reason %j",
+      (outsideGrantReason) => {
+        assert.isTrue(refuses(RaiseCallParameters, { ...draft, outsideGrantReason }));
+      },
+    );
+  });
+
+  it("accepts agent-message as a rule id", () => {
+    assert.strictEqual(Schema.decodeSync(RuleId)("agent-message"), "agent-message");
+  });
+
   it("round-trips a snapshot holding one of every entity", () => {
     assert.deepStrictEqual(
       roundTrip(CoordinatorSnapshot, snapshotFixture as never),

@@ -21,6 +21,7 @@ import {
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { hasRelayRoute } from "../connection/routes.ts";
+import { environmentDisplayLabel, groupEnvironmentsByMachine } from "../machineIdentity.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -268,10 +269,11 @@ export interface EnvironmentConnectionSummary {
 export function projectEnvironmentConnectionSummary(
   environmentId: EnvironmentId,
   environment: EnvironmentPresentation,
+  environmentLabel = environment.entry.target.label,
 ): EnvironmentConnectionSummary {
   return {
     environmentId,
-    environmentLabel: environment.entry.target.label,
+    environmentLabel,
     displayUrl: connectionCatalogDisplayUrl(environment.entry) ?? "",
     isRelayManaged: hasRelayRoute(environment.entry),
     isEnabled: environment.entry.enabled,
@@ -313,12 +315,26 @@ export function createEnvironmentSummaryAtoms(input: {
       : next;
   });
   const identitiesAtom = Atom.make((get) => {
-    const next = orderedCatalogEntries(get(input.catalogValueAtom).entries).map(
-      ([environmentId, entry]) => ({
-        environmentId,
-        label: entry.target.label,
-      }),
+    const entries = orderedCatalogEntries(get(input.catalogValueAtom).entries).map(
+      ([environmentId, entry]) => {
+        const config = get(input.presentationAtom(environmentId))?.serverConfig;
+        return {
+          environmentId,
+          label: entry.target.label,
+          machineKey: config?.environment.host?.machineKey ?? null,
+          machineLabel: config?.environment.host?.machineLabel ?? null,
+          login: config?.host?.login ?? null,
+          devServer: config?.environment.devServer ?? false,
+        };
+      },
     );
+    const groups = new Map(
+      groupEnvironmentsByMachine(entries).map(({ machineKey, logins }) => [machineKey, logins]),
+    );
+    const next = entries.map((entry) => ({
+      environmentId: entry.environmentId,
+      label: environmentDisplayLabel(entry, groups.get(entry.machineKey) ?? []),
+    }));
     const previous = Option.getOrNull(
       get.self<ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>>(),
     );
@@ -332,11 +348,20 @@ export function createEnvironmentSummaryAtoms(input: {
       ? previous
       : next;
   });
+  const labelsAtom = identitiesAtom.pipe(
+    Atom.map(
+      (identities) => new Map(identities.map(({ environmentId, label }) => [environmentId, label])),
+    ),
+  );
   const environmentAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const presentation = get(input.presentationAtom(environmentId));
       if (presentation === null) return null;
-      const next = projectEnvironmentConnectionSummary(environmentId, presentation);
+      const next = projectEnvironmentConnectionSummary(
+        environmentId,
+        presentation,
+        get(labelsAtom).get(environmentId),
+      );
       const previous = Option.getOrNull(get.self<EnvironmentConnectionSummary | null>());
       if (
         previous !== null &&

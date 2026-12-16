@@ -14,6 +14,34 @@ const descriptor = {
 } as const;
 
 describe("ExecutionEnvironmentDescriptor", () => {
+  it("decodes the full legacy descriptor with no host or dev marker", () => {
+    expect(decodeDescriptor(descriptor)).toEqual(descriptor);
+  });
+
+  it.each([
+    { machineKey: "56f9032bb6288093c17f4efbb656de2c", devServer: false },
+    { machineKey: null, devServer: true },
+  ])(
+    "keeps the public host and dev marker with machine key $machineKey",
+    ({ machineKey, devServer }) => {
+      const host = { machineKey, machineLabel: "devbox" };
+      expect(
+        decodeDescriptor({ ...descriptor, host: { ...host, login: "biruk" }, devServer }),
+      ).toEqual({ ...descriptor, host, devServer });
+    },
+  );
+
+  it.each([
+    { host: null },
+    { host: { machineLabel: "devbox" } },
+    { host: { machineKey: null } },
+    { host: { machineKey: 4, machineLabel: "devbox" } },
+    { host: { machineKey: null, machineLabel: false } },
+    { devServer: "true" },
+  ])("rejects malformed machine identity fields %j", (fields) => {
+    expect(() => decodeDescriptor({ ...descriptor, ...fields })).toThrow();
+  });
+
   it("decodes old, recognized and future manual installation descriptors", () => {
     expect(decodeDescriptor(descriptor).capabilities.serverInstallation).toBeUndefined();
     for (const installation of [

@@ -21,6 +21,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { resolveServerAuthPolicy } from "../auth/EnvironmentAuthPolicy.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAlwaysOn } from "../cloud/alwaysOn.ts";
@@ -35,6 +36,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { SlackFixtureState } from "../slack/SlackFixture.ts";
 import { SLACK_FIXTURE_ENV } from "../slack/SlackLayer.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
+import { readMachineKey } from "./MachineKey.ts";
 import { makeStaleWhileRevalidate } from "./staleWhileRevalidate.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
@@ -209,11 +211,14 @@ export const make = Effect.gen(function* () {
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const environmentId = yield* identity.getEnvironmentId;
   const cwdBaseName = path.basename(serverConfig.cwd).trim();
+  const authPolicy: string = resolveServerAuthPolicy(serverConfig);
+  const devServer = serverConfig.devUrl !== undefined || authPolicy === "development";
   // Host label and machine probes spawn OS commands; run them concurrently with startup and join on descriptor reads.
   const hostMetadataFiber = yield* Effect.all(
     {
       label: resolveServerEnvironmentLabel({ cwdBaseName }),
       machine: detectServerEnvironmentMachineKind(),
+      machineKey: readMachineKey,
     },
     { concurrency: "unbounded" },
   ).pipe(Effect.forkScoped);
@@ -237,6 +242,7 @@ export const make = Effect.gen(function* () {
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
     environmentId,
     serverVersion: packageJson.version,
+    devServer,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {
@@ -435,7 +441,7 @@ export const make = Effect.gen(function* () {
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
       const [
-        { label: machineLabel, machine },
+        { label: machineLabel, machine, machineKey },
         { agentActivityPublishing, alwaysOn },
         name,
         slackGatewayAvailable,
@@ -448,6 +454,7 @@ export const make = Effect.gen(function* () {
       return {
         ...baseDescriptor,
         label: name || machineLabel,
+        host: { machineKey, machineLabel },
         platform: {
           os: platformOs(hostPlatform),
           arch: platformArch(hostArchitecture),

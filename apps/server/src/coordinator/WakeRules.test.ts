@@ -591,9 +591,24 @@ describe("holds, snoozes and effects", () => {
         "deadline-passed": "batch",
         "routing-drift": "batch",
         "person-messaged-thread": "batch",
+        "agent-message": "batch",
         "person-acted-on-call": "now",
         "watch-due": "batch",
         "friction-flag-opened": "batch",
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("starts the agent-message rule at batch with no last fire or fire history", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      assert.deepStrictEqual((yield* rules.states).find(({ id }) => id === "agent-message"), {
+        id: "agent-message",
+        effect: "batch",
+        defaultEffect: "batch",
+        snoozedUntil: null,
+        lastFiredAt: null,
+        firesToday: [],
       });
     }).pipe(Effect.provide(testLayer)),
   );

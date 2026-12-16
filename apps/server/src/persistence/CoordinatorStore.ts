@@ -1,5 +1,6 @@
 import {
   CoordinatorCall,
+  CoordinatorProfile,
   CoordinatorRuleState,
   CoordinatorSource,
   CoordinatorStage,
@@ -12,6 +13,8 @@ import {
   GrantEntryId,
   IsoDateTime,
   OverseenLink,
+  RemoteOversight,
+  RemoteThread,
   RoutingTarget,
   RuleId,
   StandingOrder,
@@ -81,6 +84,8 @@ const RecordKindSchema = Schema.Literals([
   "rule-state",
   "flag-overlay",
   "dead-letter",
+  "remote-oversight",
+  "remote-thread",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
@@ -97,6 +102,8 @@ const recordBodySchemas = {
   "rule-state": RuleStateBody,
   "flag-overlay": FlagOverlay,
   "dead-letter": DeadLetter,
+  "remote-oversight": RemoteOversight,
+  "remote-thread": RemoteThread,
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =
@@ -114,6 +121,7 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 
 const settingSchemas = {
   coordinatorThreadId: Schema.NullOr(ThreadId),
+  coordinatorProfile: Schema.NullOr(CoordinatorProfile),
   coordinatorSince: Schema.NullOr(Schema.String),
   dailyBudgetUsd: Schema.Number,
   routingTarget: Schema.NullOr(RoutingTarget),

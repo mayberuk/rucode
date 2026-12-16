@@ -81,6 +81,7 @@ const RULE_ICONS: Record<RuleId, LucideIcon> = {
   "deadline-passed": CalendarClockIcon,
   "routing-drift": ArrowRightLeftIcon,
   "person-messaged-thread": MessageSquareIcon,
+  "agent-message": MessageSquareIcon,
   "person-acted-on-call": HandIcon,
   "watch-due": EyeIcon,
   "friction-flag-opened": FlagIcon,

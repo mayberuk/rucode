@@ -262,6 +262,10 @@ export type ExecutionEnvironmentCapabilities = typeof ExecutionEnvironmentCapabi
 export const ExecutionEnvironmentDescriptor = Schema.Struct({
   environmentId: EnvironmentId,
   label: TrimmedNonEmptyString,
+  host: Schema.optionalKey(
+    Schema.Struct({ machineKey: Schema.NullOr(Schema.String), machineLabel: Schema.String }),
+  ),
+  devServer: Schema.optionalKey(Schema.Boolean),
   platform: ExecutionEnvironmentPlatform,
   serverVersion: TrimmedNonEmptyString,
   orchestrationProtocolVersion: Schema.optionalKey(Schema.Int),

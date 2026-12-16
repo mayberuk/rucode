@@ -99,6 +99,7 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
   "deadline-passed": "batch",
   "routing-drift": "batch",
   "person-messaged-thread": "batch",
+  "agent-message": "batch",
   "watch-due": "batch",
   "friction-flag-opened": "batch",
   "pause-reached-end": "panel",
