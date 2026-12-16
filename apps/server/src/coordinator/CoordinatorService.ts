@@ -1290,7 +1290,16 @@ const make = Effect.gen(function* () {
         return yield* refuse("already-exists");
       }
       const { projectId } = yield* folders.ensureScratchProject.pipe(
-        sourceFailure("Cannot prepare the scratch project."),
+        Effect.mapError(
+          (error) =>
+            new CoordinatorError({
+              reason: "source_unreadable",
+              detail:
+                error._tag === "ScratchUnavailableError"
+                  ? error.message
+                  : "Cannot prepare the scratch project.",
+            }),
+        ),
       );
       const threadId = ThreadId.make(yield* randomUuidV4);
       yield* threads

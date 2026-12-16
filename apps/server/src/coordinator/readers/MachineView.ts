@@ -264,6 +264,10 @@ const readReferee = Effect.fnUntraced(function* () {
         onFailure: (error): RefereeOutcome => ({ _tag: "failed", detail: error.message }),
         onSuccess: (output): RefereeOutcome => {
           if (output.timedOut) return { _tag: "failed", detail: "dp referee status timed out" };
+          // A dp built without the referee command means this host has none.
+          if (output.code === 64 && /^ERROR_CODE=unknown_command$/m.test(output.stderr)) {
+            return { _tag: "skipped" };
+          }
           if (output.code !== 0 || output.stdoutInvalidUtf8) {
             const reason = output.stderr.trim().split("\n")[0] ?? "";
             return {

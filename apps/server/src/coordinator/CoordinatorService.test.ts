@@ -1751,9 +1751,13 @@ describe("coordinator profiles", () => {
         const state = (yield* Rig).lifecycle;
         state.failure = failure;
         const service = yield* startService;
+        const refused = yield* service.create(person, createInput).pipe(Effect.flip);
+        assert.strictEqual(refused.reason, "source_unreadable");
         assert.strictEqual(
-          yield* refusalOf(service.create(person, createInput)),
-          "source_unreadable",
+          refused.detail,
+          failure === "scratch"
+            ? "Threads without a project are not available on this environment."
+            : "Cannot create the coordinator thread.",
         );
         assert.deepStrictEqual(
           state.operations,

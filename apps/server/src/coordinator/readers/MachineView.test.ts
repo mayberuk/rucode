@@ -895,6 +895,25 @@ describe("sampleMachine", () => {
     }),
   );
 
+  it.effect("reports the host without a referee when dp has no referee command", () =>
+    Effect.gen(function* () {
+      const { fact } = yield* measure({
+        reply: runOutput({
+          code: 64,
+          stderr: 'dp: unknown command "referee"\nERROR_CODE=unknown_command\n',
+        }),
+      });
+      assert.strictEqual(fact.source, "host");
+      assert.strictEqual(fact.value?.cores.total, 2);
+      assert.deepStrictEqual(fact.value?.jobs, []);
+      assert.isNull(fact.value?.memory.agentsBytes);
+      assert.deepStrictEqual(
+        fact.sources.map((entry) => [entry.source, entry.state]),
+        [["host", "live"]],
+      );
+    }),
+  );
+
   const timeoutError = new ProcessTimeoutError({
     command: "dp",
     argumentCount: 3,
