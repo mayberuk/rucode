@@ -174,12 +174,28 @@ it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
     expect(mcp.tools.map(({ tool }) => tool.name)).toEqual(
-      expect.arrayContaining(["t3_slack_read", "t3_slack_search"]),
+      expect.arrayContaining(["t3_slack_read", "t3_slack_search", "coordinator_directory"]),
     );
     const measured = {
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
+      coordinatorDirectoryJsonBytes: utf8Bytes(
+        JSON.stringify(
+          mcp.tools
+            .filter(
+              ({ tool, annotations }) =>
+                tool.name === "coordinator_directory" &&
+                Context.getOrUndefined(annotations, McpSchema.EnabledWhen) ===
+                  McpInvocationContext.linkedCallersOnly,
+            )
+            .map(({ tool }) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+            })),
+        ),
+      ),
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
           mcp.tools

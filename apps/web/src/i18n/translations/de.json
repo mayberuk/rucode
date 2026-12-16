@@ -9632,6 +9632,8 @@
   "ee22957b5fbb641a": "Diese Verbindung kann keine Host-Dateien durchsuchen.",
   "41641060bcd240e1": ["Die Suche ist auf ", ["count"], " Zeichen begrenzt."],
   "78d84dfb70888176": "Die Anfrage an die Umgebung ist fehlgeschlagen.",
+  "09a7b9ae33ef1f97": "A same-machine link needs a loopback address.",
+  "c5af5f33230b3ca6": "The link request timed out.",
   "aaef714545c093db": "Repository wird initialisiert",
   "19002185afc9bed1": "Repository wird veröffentlicht",
   "a77f3a8c8a54e566": "Pull-Request-Thread wird vorbereitet",
@@ -19067,6 +19069,7 @@
   "97f7b4eb0cb13847": [["source"], " und ", ["target"], " in beide Richtungen verknüpft"],
   "eb9b861bbe2728a8": [["label"], " verknüpft"],
   "f9d267be945341da": [["target"], " konnte nicht zurück mit ", ["source"], " verknüpft werden"],
+  "39d188b887efead6": ["Link to ", ["login"]],
   "e01e1cfb9b6fd380": [["source"], " mit ", ["target"], " verknüpfen"],
   "bda91b2c8428f104": [
     ["via"],
@@ -19096,8 +19099,10 @@
     ", um die Sitzung auch dort zu beenden."
   ],
   "135dc50eb50cd920": "Verknüpfung konnte nicht vergessen werden",
+  "43334d42260449b5": "Link a same-machine server",
   "130e51beb6cf5aad": "Umgebung verknüpfen",
   "122c3e355699e69d": "Agenten hier können dort dann Threads starten, ihnen Nachrichten senden und auf sie warten. Sie erscheint unter „Autorisierte Clients“ in „Freigabe & Zugriff“ dieser Umgebung und kann dort widerrufen werden.",
+  "9c235b0b97c2b5c5": "Get the pairing code from Sharing & access on that login.",
   "dc9a0b68d101e904": "Bereits verknüpft. Erneutes Verknüpfen verlängert sie mit dem gewählten Zugriff.",
   "9920fdb274a59504": "Bevorzugen",
   "ca272a649715dd4d": "Normal",
@@ -19120,6 +19125,28 @@
   "e9be5e698b7d57ed": "RuCode startet neu und führt wieder einen Server auf diesem Computer aus.",
   "ad4c0dc7cb149010": "Neu starten und ausschalten",
   "6cf55bab5d92fa90": "Neu starten und einschalten",
+  "d42a10ec9085c71b": "macOS",
+  "7c89d695976b50a1": "Linux",
+  "f615e0f760d3aeef": "Windows",
+  "13d82488bcde6314": "Couldn't find the return address on this machine.",
+  "ca4c9a2f87404e30": "Machines",
+  "ec19ebee886e7a4d": "Looking for other logins",
+  "04d8e12c180de9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " temporary dev server"],
+        "other": [["count"], " temporary dev servers"]
+      }
+    ]
+  ],
+  "3bd128cabc27ce69": "Linked both ways",
+  "f25ecbab47d3c70e": "Found on this machine",
+  "1a6bdf55a43b519d": "You're here",
+  "09b71cfffe3a61b9": "Couldn't look for other logins",
+  "fdddec5ee92ebeff": "Linked environments off",
+  "4bfe603b7dcac995": "Connections",
   "46d479d1b152442f": [["server"], " gespeichert"],
   "d4a54e392cc7b9aa": [["server"], " hinzugefügt"],
   "f59c4eab59b5c8dd": "MCP-Server hinzufügen",
@@ -22932,6 +22959,7 @@
   ],
   "9fdef80911241ed1": "Mehr",
   "e5477d441f3585ce": "Notizen",
+  "c4da6ad1f00f23f9": "Machines, pressure warning",
   "3cf4fc905fe85362": "Plan",
   "e933f4ce5e6ec5c7": "Ausliefern",
   "e2eb5456146bc84f": ["Phasen: ", ["names"]],
@@ -23025,6 +23053,7 @@
     " GB Speicher"
   ],
   "024b1d7ec9d5793a": "nicht erreichbar",
+  "52c931a177c5ec54": "Pressure",
   "4e36ecfa529e06a6": "Genehmigung",
   "853f8ef3cf7eddc8": "Eingabe",
   "70494bb74704e241": [["role"], " · ", ["status"], " · ", ["model"]],

@@ -1,5 +1,6 @@
 import { StandingOrderId, ThreadId, WatchId, type IsoDateTime } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import { RUCODE_FLAG_INSTRUCTION } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,7 +12,12 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { StandingOrders, layer as ordersLayer } from "./StandingOrders.ts";
 
 const START = "2026-12-13T10:30:00.000Z";
-const overseer = { threadId: ThreadId.make("thread:coordinator"), title: "Coordinator" };
+const overseer = {
+  name: "Personal",
+  environmentLabel: "devbox · biruk",
+  threadId: ThreadId.make("thread:coordinator"),
+  title: "Coordinator",
+};
 const worker = ThreadId.make("thread:worker");
 const otherWorker = ThreadId.make("thread:other");
 const person = { kind: "person" } as const;
@@ -285,7 +291,7 @@ describe("the turn context", () => {
         assert.deepStrictEqual(context, {
           key: "rucode_coordinator",
           text: [
-            'You are overseen by the coordinator thread "Coordinator".',
+            "You are overseen by the Personal coordinator on devbox · biruk.",
             "Report your status through coordinator_report_status.",
             "Send questions to the coordinator.",
             "Standing orders:",
@@ -310,7 +316,7 @@ describe("the turn context", () => {
       assert.strictEqual(
         context!.text,
         [
-          'You are overseen by the coordinator thread "Coordinator".',
+          "You are overseen by the Personal coordinator on devbox · biruk.",
           "Report your status through coordinator_report_status.",
           "Send questions to the coordinator.",
         ].join("\n"),
@@ -351,7 +357,7 @@ describe("the turn context", () => {
     Effect.gen(function* () {
       const orders = yield* begin;
       const context = yield* orders.turnContextFor(worker, {
-        threadId: overseer.threadId,
+        ...overseer,
         title: `  Plan\n\n  the   release ${"x".repeat(200)}`,
       });
       const expected = `Plan the release ${"x".repeat(200)}`.slice(0, 120);
@@ -359,7 +365,7 @@ describe("the turn context", () => {
       assert.strictEqual(context!.overseer!.title, expected);
       assert.strictEqual(
         context!.text.split("\n")[0],
-        `You are overseen by the coordinator thread "${expected}".`,
+        `You are overseen by the Personal coordinator on devbox · biruk.`,
       );
     }).pipe(Effect.provide(testLayer)),
   );
@@ -392,3 +398,33 @@ describe("the turn context", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect.each([
+  [
+    true,
+    "Your coordinator is Work on devbox · work. Report status with coordinator_report_status; RuCode forwards it. Send questions there with coordinator_report_status.\n" +
+      RUCODE_FLAG_INSTRUCTION,
+  ],
+  [
+    false,
+    "No coordinator is reachable right now (Work on devbox · work is unreachable). Carry on with your task and put questions to the person in this thread.",
+  ],
+] as const)(
+  "gives a remote thread only the applicable instructions when reachable is %s",
+  ([reachable, text]) =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const entry = yield* orders.turnContextFor(worker, {
+        name: "Work",
+        environmentLabel: "devbox · work",
+        reachable,
+      });
+      assert.deepStrictEqual(entry, {
+        key: "rucode_coordinator",
+        text,
+        overseer: null,
+        standingOrders: [],
+      });
+      assert.isAtMost(byteLength(entry!.text), 3500);
+    }).pipe(Effect.provide(testLayer)),
+);

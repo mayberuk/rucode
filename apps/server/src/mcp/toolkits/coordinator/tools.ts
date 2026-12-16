@@ -5,6 +5,7 @@ import {
   CheckGrantResult,
   CompleteCallParameters,
   CompleteCallResult,
+  CoordinatorDirectoryResult,
   CoordinatorError,
   EstimateParameters,
   EstimateResult,
@@ -82,6 +83,17 @@ const ReportStatusTool = visibleTo(
 
 // The no-argument tools omit `parameters`: an explicit empty struct advertises `{not: {type: null}}`,
 // which is not a valid MCP input schema.
+const DirectoryTool = visibleTo(
+  Tool.make("coordinator_directory", {
+    ...shared,
+    description: "Read this server's coordinator profile and thread id.",
+    success: CoordinatorDirectoryResult,
+  }),
+  McpInvocationContext.linkedCallersOnly,
+  "Read the coordinator directory",
+  true,
+);
+
 const OverviewTool = visibleTo(
   Tool.make("coordinator_overview", {
     ...shared,
@@ -314,6 +326,7 @@ const FlagsTool = visibleTo(
 
 export const CoordinatorToolkit = Toolkit.make(
   ReportStatusTool,
+  DirectoryTool,
   OverviewTool,
   HandoverContextTool,
   OverseeTool,

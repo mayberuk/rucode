@@ -1,11 +1,19 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, PositiveInt, ProjectId, ThreadId } from "../baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+} from "../baseSchemas.ts";
 import {
   CallDraft,
   CallOption,
   CoordinatorCall,
   CoordinatorCallId,
+  CoordinatorProfile,
   CoordinatorSnapshot,
   CoordinatorStage,
   CoordinatorWatch,
@@ -32,6 +40,14 @@ const NoResult = Schema.Struct({});
 
 const StageRefusal = Schema.Literals(["done-needs-evidence", "passed-needs-evidence"]);
 const OverseerRef = Schema.Struct({ threadId: ThreadId, title: Schema.String });
+
+export const CoordinatorDirectoryResult = Schema.Struct({
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.String,
+  profile: Schema.NullOr(CoordinatorProfile),
+  threadId: Schema.NullOr(ThreadId),
+});
+export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
 export const ReportStatusParameters = Schema.Struct({
   stage: Schema.optionalKey(CoordinatorStage),

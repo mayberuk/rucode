@@ -1,8 +1,11 @@
 import * as Layer from "effect/Layer";
 
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as AgentMessageGate from "./AgentMessageGate.ts";
 import { layer as callsLayer } from "./CoordinatorCalls.ts";
+import { layer as directoryLayer } from "./CoordinatorDirectory.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
 import { layer as registryLayer } from "./CoordinatorRegistry.ts";
 import * as CoordinatorService from "./CoordinatorService.ts";
@@ -12,6 +15,10 @@ import { layer as ordersLayer } from "./StandingOrders.ts";
 import * as ThreadHygiene from "./ThreadHygiene.ts";
 import { layer as rulesLayer } from "./WakeRules.ts";
 import { cacheWindowLayer, deliveryLayer, layer as schedulerLayer } from "./WakeScheduler.ts";
+
+const directory = directoryLayer.pipe(
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+);
 
 const readings = CoordinatorService.readsLayer.pipe(
   Layer.provideMerge(CoordinatorService.inputsLayer),
@@ -34,5 +41,6 @@ export const CoordinatorLive = Layer.merge(
   Layer.provideMerge(readings),
   Layer.provideMerge(ThreadHygiene.layer),
   Layer.provideMerge(foundation),
+  Layer.provideMerge(directory),
   Layer.provideMerge(CoordinatorStore.layer),
 );

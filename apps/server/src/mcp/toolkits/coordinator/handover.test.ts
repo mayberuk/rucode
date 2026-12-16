@@ -1373,7 +1373,12 @@ it.effect.each([150000, 150001, 249999])(
         expect(h.delivered).toEqual([]);
         yield* TestClock.adjust(1);
         expect(h.delivered).toEqual([automaticSend]);
-        expect(yield* h.rotation).toEqual({ rotation: "sent", usedTokens, carriedOverItems: 3 });
+        expect(yield* h.rotation).toEqual({
+          rotation: "sent",
+          boundaryMessageId: sentMessageId,
+          usedTokens,
+          carriedOverItems: 3,
+        });
       }),
     ),
 );
@@ -1419,6 +1424,7 @@ it.effect("sends once for three concurrent threshold updates and ignores a stale
       expect(yield* h.armed).toBeNull();
       expect(yield* h.rotation).toEqual({
         rotation: "sent",
+        boundaryMessageId: sentMessageId,
         usedTokens: 250000,
         carriedOverItems: 3,
       });
@@ -1475,12 +1481,18 @@ it.effect("holds rotation through a queued wake until the handover run starts", 
       yield* h.usage(null, fresh);
       expect(yield* h.rotation).toEqual({
         rotation: "idle",
+        boundaryMessageId: sentMessageId,
         usedTokens: null,
         carriedOverItems: 3,
       });
       yield* h.usage(32, fresh);
       yield* h.usage(300000);
-      expect(yield* h.rotation).toEqual({ rotation: "idle", usedTokens: 32, carriedOverItems: 3 });
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        boundaryMessageId: sentMessageId,
+        usedTokens: 32,
+        carriedOverItems: 3,
+      });
       yield* h.usage(150000, fresh);
       expect(yield* h.rotation).toEqual({
         rotation: "armed",
@@ -1513,6 +1525,7 @@ it.effect.each([
       expect(yield* h.rotation).toEqual({
         usedTokens: send,
         rotation: "sent",
+        boundaryMessageId: sentMessageId,
         carriedOverItems: 3,
       });
       yield* TestClock.adjust(11 * MINUTE);
@@ -1555,6 +1568,7 @@ it.effect("keeps a failed immediate delivery armed for one retry despite further
       expect(h.delivered).toEqual([automaticSend]);
       expect(yield* h.rotation).toEqual({
         rotation: "sent",
+        boundaryMessageId: sentMessageId,
         usedTokens: 300000,
         carriedOverItems: 3,
       });
@@ -1616,6 +1630,7 @@ it.effect("sends immediately at the absolute cutoff without waiting for the laps
       expect(h.delivered).toEqual([automaticSend]);
       expect(yield* h.rotation).toEqual({
         rotation: "sent",
+        boundaryMessageId: sentMessageId,
         usedTokens: 250000,
         carriedOverItems: 3,
       });

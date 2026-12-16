@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   CoordinatorCallId,
   CoordinatorError,
   GrantEntryId,
@@ -24,7 +25,10 @@ import {
   type SourceHealth,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  COORDINATOR_ROLE_INSTRUCTIONS,
+  RUCODE_FLAG_INSTRUCTION,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -53,6 +57,7 @@ import { CoordinatorCalls } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import {
   CoordinatorRegistry,
+  CoordinatorRotation,
   layer as registryLayer,
   type RegistryChange,
 } from "./CoordinatorRegistry.ts";
@@ -67,7 +72,9 @@ import {
 } from "./CoordinatorService.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
-import { StandingOrders } from "./StandingOrders.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
+import { StandingOrders, layer as realOrders } from "./StandingOrders.ts";
 import { WakeRules } from "./WakeRules.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
@@ -2055,3 +2062,171 @@ describe("removing a coordinator", () => {
     }).pipe(Effect.provide(profileLayer)),
   );
 });
+
+const remotePeer = {
+  environmentId: EnvironmentId.make("work"),
+  environmentLabel: "devbox · work",
+  name: "Work",
+  scope: { patterns: ["gitlab.sezzle.com/*"], unmatched: false },
+  reachable: true,
+  observedAt: at(0),
+};
+const localEnvironment = { environmentId: EnvironmentId.make("local"), label: "devbox · biruk" };
+const contextLayer = (
+  peers: readonly (typeof remotePeer)[],
+  open: readonly CoordinatorCall[] = [],
+) =>
+  Layer.unwrap(
+    TestClock.setTime(START).pipe(
+      Effect.as(
+        serviceLayer.pipe(
+          Layer.provideMerge(readsLayer),
+          Layer.provideMerge(
+            Layer.mergeAll(
+              realOrders,
+              Layer.mock(CoordinatorDirectory)({ peers: Effect.succeed(peers) }),
+              Layer.mock(ServerEnvironment)({
+                getDescriptor: Effect.succeed(localEnvironment as never),
+              }),
+              Layer.mock(CoordinatorCalls)({
+                open: Effect.succeed(open),
+                reviewedToday: Effect.succeed([]),
+                implementationToday: Effect.succeed([]),
+                changes: Stream.empty,
+              }),
+            ),
+          ),
+          Layer.provideMerge(Layer.mergeAll(doubles, inputs, CoordinatorStore.layer)),
+          Layer.provideMerge(rigLayer),
+          Layer.provideMerge(SqlitePersistence.layerMemory),
+        ),
+      ),
+    ),
+  );
+it.effect(
+  "returns the local directory without a recursive snapshot and includes peers on the desk",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* CoordinatorService;
+      yield* (yield* CoordinatorStore.CoordinatorStore).putSetting(
+        "coordinatorProfile",
+        createdProfile,
+        at(0),
+      );
+      assert.deepStrictEqual(yield* service.directory(), {
+        environmentId: localEnvironment.environmentId,
+        environmentLabel: "devbox · biruk",
+        profile: createdProfile,
+        threadId: coordinator,
+      });
+      assert.deepStrictEqual((yield* service.snapshot(person)).peers, [remotePeer]);
+      assert.strictEqual(
+        (yield* service.turnContextFor(worker))?.text.split("\n")[0],
+        "You are overseen by the Work coordinator on devbox · biruk.",
+      );
+    }).pipe(Effect.provide(contextLayer([remotePeer]))),
+);
+it.effect("renders waiting calls and the linked coordinator on the coordinator's own turn", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    assert.deepStrictEqual(yield* service.turnContextFor(coordinator), {
+      key: "rucode_coordinator",
+      overseer: null,
+      standingOrders: [],
+      text: [
+        COORDINATOR_ROLE_INSTRUCTIONS,
+        "Waiting for the person:",
+        "- call_waits-for-you: Proceed?",
+        "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat",
+        "Other coordinators: Work on devbox · work covers gitlab.sezzle.com/*. Send it threads outside your scope with t3_thread_send (environmentId work).",
+      ].join("\n"),
+    });
+  }).pipe(
+    Effect.provide(
+      contextLayer([remotePeer], [storedCall("waits-for-you"), storedCall("to-review")]),
+    ),
+  ),
+);
+it.effect.each(["online", "offline", "unlinked", "released"] as const)(
+  "reads %s remote oversight from the thread's own record",
+  (state) =>
+    Effect.gen(function* () {
+      const service = yield* CoordinatorService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putRecord({
+        kind: "remote-oversight",
+        id: other,
+        threadId: other,
+        status: state === "released" ? "released" : "active",
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: {
+          environmentId: remotePeer.environmentId,
+          coordinatorName: "Work",
+          matchedBy: "scope",
+          createdAt: at(0),
+          releasedAt: state === "released" ? at(0) : null,
+        },
+      });
+      const entry = yield* service.turnContextFor(other);
+      const label = state === "unlinked" ? "work" : "devbox · work";
+      assert.deepStrictEqual(
+        entry,
+        state === "released"
+          ? null
+          : {
+              key: "rucode_coordinator",
+              overseer: null,
+              standingOrders: [],
+              text:
+                state === "online"
+                  ? "Your coordinator is Work on devbox · work. Report status with coordinator_report_status; RuCode forwards it. Send questions there with coordinator_report_status.\n" +
+                    RUCODE_FLAG_INSTRUCTION
+                  : "No coordinator is reachable right now (Work on " +
+                    label +
+                    " is unreachable). Carry on with your task and put questions to the person in this thread.",
+            },
+      );
+    }).pipe(
+      Effect.provide(
+        contextLayer(
+          state === "unlinked" ? [] : [{ ...remotePeer, reachable: state !== "offline" }],
+        ),
+      ),
+    ),
+);
+it.effect.each([
+  ["armed", undefined, 3, null],
+  ["sent", MessageId.make("message:pending"), 2, null],
+  ["sent", freshMessage, 2, 2],
+  ["idle", freshMessage, 0, 0],
+  ["idle", MessageId.make("message:older"), 4, null],
+] as const)(
+  "matches %s carry count to the fresh boundary %s",
+  ([rotation, boundaryMessageId, carriedOverItems, expected]) =>
+    Effect.gen(function* () {
+      const service = yield* startService;
+      const { threadId } = yield* service.create(person, createInput);
+      (yield* Rig).lifecycle.usedTokens = 234;
+      const snapshot = yield* service.snapshot(person).pipe(
+        Effect.provideService(CoordinatorRotation, {
+          read: (id) => {
+            assert.strictEqual(id, threadId);
+            return Effect.succeed({
+              rotation,
+              usedTokens: 0,
+              carriedOverItems,
+              ...(boundaryMessageId === undefined ? {} : { boundaryMessageId }),
+            });
+          },
+        }),
+      );
+      assert.deepStrictEqual(snapshot.session, {
+        threadId,
+        sessionStartedAt: at(8),
+        rotation,
+        usedTokens: 0,
+        carriedOverItems: expected,
+      });
+    }).pipe(Effect.provide(profileLayer)),
+);

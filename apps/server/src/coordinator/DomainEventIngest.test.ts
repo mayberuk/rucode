@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -28,6 +29,10 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
+import { ProjectService } from "../project/ProjectService.ts";
+import { CoordinatorDirectory, layer as directoryLayer } from "./CoordinatorDirectory.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -54,7 +59,33 @@ const stores = Layer.mergeAll(
   usageTestLayer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
-const testLayer = registryLayer.pipe(Layer.provideMerge(infra));
+const testLayer = registryLayer.pipe(
+  Layer.provideMerge(
+    directoryLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(PeerLinks)({ enabled: Effect.succeed(true), list: Effect.succeed([]) }),
+          Layer.mock(PeerMcpClient)({}),
+        ),
+      ),
+      Layer.provideMerge(infra),
+    ),
+  ),
+);
+const setProfile = Effect.flatMap(CoordinatorStore.CoordinatorStore, (store) =>
+  store.putSetting(
+    "coordinatorProfile",
+    {
+      name: "Personal",
+      scope: { patterns: [], unmatched: true },
+      providerInstanceId: provider,
+      model: "model",
+      dailyBudgetUsd: 50,
+      createdAt: START,
+    },
+    START,
+  ),
+);
 
 const threadCreated = (
   id: ThreadId,
@@ -201,6 +232,7 @@ const pullRequestLink = (state: "open" | "merged" | "closed"): ThreadPullRequest
   linkedAt: START,
   snapshot: {
     state,
+    mergedAt: state === "merged" ? "2026-12-12T11:11:11.000Z" : null,
     title: "Coordinator registry",
     headBranch: "coord-core",
     baseBranch: "main",
@@ -362,6 +394,7 @@ const prepare = Effect.gen(function* () {
   yield* write(threadCreated(coordinator), threadCreated(worker));
   const registry = yield* CoordinatorRegistry;
   yield* registry.setCoordinatorThread(coordinator);
+  yield* setProfile;
   yield* registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" });
   return registry;
 });
@@ -652,6 +685,7 @@ describe("cursor", () => {
       );
       const registry = yield* CoordinatorRegistry;
       yield* registry.setCoordinatorThread(coordinator);
+      yield* setProfile;
       yield* registry.oversee({
         threadId: worker,
         reason: "marked-by-person",
@@ -742,6 +776,7 @@ describe("cursor", () => {
       );
       const registry = Context.get(context, CoordinatorRegistry);
       yield* registry.setCoordinatorThread(coordinator);
+      yield* setProfile;
       yield* registry.oversee({
         threadId: worker,
         reason: "marked-by-person",
@@ -1177,6 +1212,7 @@ describe("thread facts from events", () => {
           title: "Coordinator registry",
           repository: "github.com/mayberuk/rucode",
           state: "merged",
+          mergedAt: "2026-12-12T11:11:11.000Z",
           checks: "unknown",
           url: "https://github.com/mayberuk/rucode/pull/12",
         },
@@ -1330,6 +1366,7 @@ it.effect.each(["merged", "closed"] as const)(
           title: "Coordinator registry",
           checks: "unknown",
           state,
+          mergedAt: state === "merged" ? "2026-12-12T11:11:11.000Z" : null,
           url: "https://github.com/mayberuk/rucode/pull/12",
         },
       ]);
@@ -1489,4 +1526,83 @@ it.effect("reports the start of a new running coordinator turn before usage arri
       turnStartedAt: START,
     });
   }).pipe(Effect.provide(testLayer)),
+);
+
+const workPeer = {
+  environmentId: EnvironmentId.make("work"),
+  environmentLabel: "devbox · work",
+  name: "Work",
+  scope: { patterns: ["gitlab.sezzle.com/*"], unmatched: false },
+  reachable: true,
+  observedAt: START,
+};
+it.effect.each(["dispatch", "scope", "unmatched"] as const)(
+  "persists only the resolved oversight for %s",
+  (kind) => {
+    const driver = ThreadId.make("thread:remote");
+    const subjectLayer = registryLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectService)({
+            getShell: (id) => {
+              assert.strictEqual(id, "project:coordinator");
+              return Effect.succeedSome({
+                repositoryIdentity: { canonicalKey: "gitlab.sezzle.com/team/app" },
+              } as never);
+            },
+          }),
+          Layer.mock(CoordinatorDirectory)({
+            resolveFor: (subject) => {
+              assert.deepStrictEqual(subject, {
+                repository: "gitlab.sezzle.com/team/app",
+                branch: "fix/MOBILE-42",
+                title: "Title of thread:remote",
+              });
+              return Effect.succeed(
+                kind === "unmatched"
+                  ? { kind: "none", unreachable: [] }
+                  : { kind: "peer", peer: workPeer },
+              );
+            },
+          }),
+        ),
+      ),
+      Layer.provideMerge(infra),
+    );
+    return Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const event = threadCreated(
+        driver,
+        kind === "scope" ? { parent: coordinator, createdBy: "agent" } : {},
+      );
+      yield* write(
+        { ...event, payload: { ...event.payload, branch: "fix/MOBILE-42" } },
+        commandItem(driver, "dp wave run"),
+        userMessage(worker, "after", START),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      assert.deepStrictEqual(
+        yield* store.getRecord("remote-oversight", driver),
+        kind === "unmatched"
+          ? Option.none()
+          : Option.some({
+              kind: "remote-oversight" as const,
+              id: driver,
+              threadId: driver,
+              status: "active",
+              createdAt: START,
+              updatedAt: START,
+              body: {
+                environmentId: workPeer.environmentId,
+                coordinatorName: "Work",
+                matchedBy: kind,
+                createdAt: START,
+                releasedAt: null,
+              } as const,
+            }),
+      );
+    }).pipe(Effect.provide(subjectLayer));
+  },
 );

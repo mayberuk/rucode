@@ -148,6 +148,10 @@
       "types": "./src/linkRequest.ts",
       "default": "./src/linkRequest.ts"
     },
+    "./machine-identity": {
+      "types": "./src/machineIdentity.ts",
+      "default": "./src/machineIdentity.ts"
+    },
     "./linked-thread": {
       "types": "./src/linkedThread.ts",
       "default": "./src/linkedThread.ts"

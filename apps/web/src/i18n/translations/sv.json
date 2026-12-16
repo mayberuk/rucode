@@ -9496,6 +9496,8 @@
   "ee22957b5fbb641a": "Den här anslutningen kan inte söka i värdens filer.",
   "41641060bcd240e1": ["Sökningen är begränsad till ", ["count"], " tecken."],
   "78d84dfb70888176": "Miljöbegäran misslyckades.",
+  "09a7b9ae33ef1f97": "A same-machine link needs a loopback address.",
+  "c5af5f33230b3ca6": "The link request timed out.",
   "aaef714545c093db": "Initierar repo",
   "19002185afc9bed1": "Publicerar repo",
   "a77f3a8c8a54e566": "Förbereder pull request-tråd",
@@ -18884,6 +18886,7 @@
   "97f7b4eb0cb13847": ["Länkade ", ["source"], " och ", ["target"], " åt båda håll"],
   "eb9b861bbe2728a8": ["Länkade ", ["label"]],
   "f9d267be945341da": ["Kunde inte länka ", ["target"], " tillbaka till ", ["source"]],
+  "39d188b887efead6": ["Link to ", ["login"]],
   "e01e1cfb9b6fd380": ["Länka ", ["source"], " till ", ["target"]],
   "bda91b2c8428f104": [
     ["via"],
@@ -18908,8 +18911,10 @@
     " för att avsluta sessionen där också."
   ],
   "135dc50eb50cd920": "Kunde inte glömma länken",
+  "43334d42260449b5": "Link a same-machine server",
   "130e51beb6cf5aad": "Länka en miljö",
   "122c3e355699e69d": "Agenter här kan sedan starta, skicka meddelanden till och vänta på trådar där. Den visas under Auktoriserade klienter i miljöns Delning och åtkomst, där den kan återkallas.",
+  "9c235b0b97c2b5c5": "Get the pairing code from Sharing & access on that login.",
   "dc9a0b68d101e904": "Redan länkad. Om du länkar igen förnyas den med den åtkomst du väljer.",
   "9920fdb274a59504": "Föredra",
   "ca272a649715dd4d": "Normal",
@@ -18932,6 +18937,28 @@
   "e9be5e698b7d57ed": "RuCode startar om och börjar köra en server på den här datorn igen.",
   "ad4c0dc7cb149010": "Starta om och stäng av",
   "6cf55bab5d92fa90": "Starta om och aktivera",
+  "d42a10ec9085c71b": "macOS",
+  "7c89d695976b50a1": "Linux",
+  "f615e0f760d3aeef": "Windows",
+  "13d82488bcde6314": "Couldn't find the return address on this machine.",
+  "ca4c9a2f87404e30": "Machines",
+  "ec19ebee886e7a4d": "Looking for other logins",
+  "04d8e12c180de9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " temporary dev server"],
+        "other": [["count"], " temporary dev servers"]
+      }
+    ]
+  ],
+  "3bd128cabc27ce69": "Linked both ways",
+  "f25ecbab47d3c70e": "Found on this machine",
+  "1a6bdf55a43b519d": "You're here",
+  "09b71cfffe3a61b9": "Couldn't look for other logins",
+  "fdddec5ee92ebeff": "Linked environments off",
+  "4bfe603b7dcac995": "Connections",
   "46d479d1b152442f": [["server"], " sparades"],
   "d4a54e392cc7b9aa": [["server"], " lades till"],
   "f59c4eab59b5c8dd": "Lägg till en MCP-server",
@@ -22732,6 +22759,7 @@
   ],
   "9fdef80911241ed1": "Mer",
   "e5477d441f3585ce": "Anteckningar",
+  "c4da6ad1f00f23f9": "Machines, pressure warning",
   "3cf4fc905fe85362": "Plan",
   "e933f4ce5e6ec5c7": "Leverera",
   "e2eb5456146bc84f": ["Steg: ", ["names"]],
@@ -22824,6 +22852,7 @@
     " GB minne"
   ],
   "024b1d7ec9d5793a": "kan inte nås",
+  "52c931a177c5ec54": "Pressure",
   "4e36ecfa529e06a6": "Godkännande",
   "853f8ef3cf7eddc8": "Indata",
   "70494bb74704e241": [["role"], " · ", ["status"], " · ", ["model"]],

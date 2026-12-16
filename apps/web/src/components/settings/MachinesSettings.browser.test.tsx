@@ -1,0 +1,364 @@
+import "~/index.css";
+
+import { RegistryContext } from "@effect/atom-react";
+import {
+  EnvironmentId,
+  PeerLinkError,
+  type PeerLinkSummary,
+  type SameMachineServer,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { render } from "../../../test/render";
+import type { EnvironmentPresentation } from "~/state/environments";
+import type { peerLinkEnvironment } from "~/state/peerLinks";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { MachinesSettings } from "./MachinesSettings";
+
+type LinkTarget = Parameters<typeof peerLinkEnvironment.link.run>[1];
+
+const state = vi.hoisted(() => ({
+  environments: [] as Array<EnvironmentPresentation>,
+  discover: vi.fn<(id: EnvironmentId) => Effect.Effect<ReadonlyArray<SameMachineServer>, Error>>(),
+  link: vi.fn<(target: LinkTarget) => Effect.Effect<void, Error>>(),
+  list: vi.fn<(id: EnvironmentId) => { links: Array<PeerLinkSummary> }>(),
+  mint: vi.fn(),
+}));
+
+vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const Effect = await import("effect/Effect");
+  const discovery = Atom.family((id: EnvironmentId) =>
+    Atom.make(Effect.suspend(() => state.discover(id))),
+  );
+  return {
+    ...actual,
+    createEnvironmentQueryAtomFamily: ((runtime, options) =>
+      options.label === "environment-data:same-machine"
+        ? ({ environmentId }: { environmentId: EnvironmentId }) => discovery(environmentId)
+        : actual.createEnvironmentQueryAtomFamily(
+            runtime,
+            options,
+          )) as typeof actual.createEnvironmentQueryAtomFamily,
+  };
+});
+
+vi.mock(import("~/state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: () => ({
+    environments: state.environments,
+    isReady: true,
+    networkStatus: "online",
+    presentationById: new Map(),
+  }),
+  useEnvironment: (id) => state.environments.find((entry) => entry.environmentId === id) ?? null,
+}));
+
+vi.mock("~/state/primaryEnvironment", async (original) => ({
+  ...(await original<typeof import("~/state/primaryEnvironment")>()),
+  localEnvironmentIdAtom: Atom.make<EnvironmentId | null>(null),
+}));
+
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  usePreparedConnection: () => Option.none(),
+  useEnvironmentScope: () => false,
+  useEnvironmentsWithScope: (environments) =>
+    new Set(environments.map(({ environmentId }) => environmentId)),
+}));
+
+vi.mock("~/state/peerLinks", () => {
+  const allowed = Atom.make(true);
+  const command = { label: "test link", permissionAtom: () => allowed };
+  const list = Atom.family((id: EnvironmentId) => Atom.make(Effect.sync(() => state.list(id))));
+  return {
+    peerLinkEnvironment: {
+      list: ({ environmentId }: LinkTarget) => list(environmentId),
+      link: { ...command, run: (_: unknown, target: LinkTarget) => state.link(target) },
+      pairLink: command,
+    },
+    useLinkableMachines: () => [],
+    useLinkThroughRoutes: () => new Map(),
+    useLinkBackOffers: () => ({ offerFor: () => ({ kind: "hidden" }), source: null }),
+  };
+});
+
+vi.mock("~/state/peerPairingCode", () => ({
+  mintPairingCodeOn: state.mint,
+}));
+
+vi.mock("../coordinator/useCoordinator", () => ({
+  useCoordinatorFeed: () => ({ kind: "loading" }),
+}));
+
+const personal = EnvironmentId.make("personal");
+const work = EnvironmentId.make("work");
+const dev = EnvironmentId.make("dev");
+const at = DateTime.makeUnsafe("2026-12-16T12:00:00.000Z");
+
+function setup({
+  both = true,
+  login = "socket-work",
+  disabled = false,
+  devServer = false,
+}: {
+  both?: boolean;
+  login?: string | null;
+  disabled?: boolean;
+  devServer?: boolean;
+} = {}) {
+  const port = 20_000 + (crypto.getRandomValues(new Uint16Array(1))[0]! % 30_000);
+  const personalOrigin = `http://127.0.0.1:${port}`;
+  const workOrigin = `http://127.0.0.1:${port + 1}`;
+  const origins = new Map([
+    [personal, personalOrigin],
+    [work, workOrigin],
+    [dev, `http://127.0.0.1:${port + 2}`],
+  ]);
+  const linked = new Set<EnvironmentId>();
+  state.environments = [...(both ? [personal, work] : [personal]), ...(devServer ? [dev] : [])].map(
+    (environmentId) =>
+      ({
+        environmentId,
+        label: `Saved ${environmentId}`,
+        displayUrl: origins.get(environmentId) ?? null,
+        serverConfig: {
+          environment: {
+            platform: { os: "linux", machine: "server" },
+            host: { machineKey: "machine", machineLabel: "Devbox" },
+            capabilities: { peerLinks: true },
+            devServer: environmentId === dev,
+          },
+          host: { login: `config-${environmentId}` },
+          settings: { linkedEnvironmentsEnabled: !disabled },
+        },
+        connection: { phase: "connected" },
+      }) as EnvironmentPresentation,
+  );
+  state.mint
+    .mockReset()
+    .mockImplementation(async (id: EnvironmentId) => Result.succeed(`code-${id}`));
+  const targetFor = (id: EnvironmentId): SameMachineServer => {
+    const other = id === personal ? work : personal;
+    return {
+      environmentId: other,
+      label: `Server ${other}`,
+      origin: origins.get(other)!,
+      login: other === work ? login : "socket-personal",
+      linked: linked.has(id),
+    };
+  };
+  state.discover.mockReset().mockImplementation((id) => Effect.succeed([targetFor(id)]));
+  state.link.mockReset().mockImplementation(({ environmentId }) =>
+    Effect.sync(() => {
+      linked.add(environmentId);
+    }),
+  );
+  state.list.mockReset().mockImplementation((id) => {
+    if (!linked.has(id)) return { links: [] };
+    const target = targetFor(id);
+    return {
+      links: [
+        {
+          environmentId: target.environmentId,
+          label: target.label,
+          urls: [target.origin],
+          access: "approval-required",
+          linkedAt: at,
+          expiresAt: DateTime.add(at, { days: 30 }),
+          lastReachedAt: at,
+          lastError: null,
+          status: "reachable",
+        },
+      ],
+    };
+  });
+  const registry = AtomRegistry.make({ initialValues: [[localEnvironmentIdAtom, personal]] });
+  return {
+    personalOrigin,
+    workOrigin,
+    targetFor,
+    linked,
+    ui: (
+      <RegistryContext.Provider value={registry}>
+        <MachinesSettings />
+      </RegistryContext.Provider>
+    ),
+  };
+}
+
+describe("Machines settings", () => {
+  it("shows the discovered socket owner and links both ways with codes minted on the two sessions", async () => {
+    const { ui, personalOrigin, workOrigin } = setup();
+    await using screen = await render(ui);
+    const machine = screen.getByRole("region", { name: "Devbox" });
+    await expect.element(machine.getByText("This machine")).toBeVisible();
+    await expect.element(machine.getByText("You're here")).toBeVisible();
+    await expect.element(machine.getByText("socket-work", { exact: true })).toBeVisible();
+    await expect.element(machine.getByText("Found on this machine")).toBeVisible();
+    await machine.getByRole("button", { name: "Link", exact: true }).click();
+    await expect.element(machine.getByText("Linked both ways")).toBeVisible();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(state.mint).toHaveBeenCalledTimes(2);
+    expect(state.mint).toHaveBeenCalledWith(personal, "approval-required");
+    expect(state.mint).toHaveBeenCalledWith(work, "approval-required");
+    expect(state.link.mock.calls).toEqual(
+      expect.arrayContaining([
+        [
+          {
+            environmentId: personal,
+            input: {
+              access: "approval-required",
+              url: workOrigin,
+              expectedEnvironmentId: work,
+              expectedLabel: "Server work",
+              expectedLogin: "socket-work",
+              pairingCode: "code-work",
+            },
+          },
+        ],
+        [
+          {
+            environmentId: work,
+            input: {
+              access: "approval-required",
+              url: personalOrigin,
+              expectedEnvironmentId: personal,
+              expectedLabel: "Server personal",
+              expectedLogin: "socket-personal",
+              pairingCode: "code-personal",
+            },
+          },
+        ],
+      ]),
+    );
+    expect(state.link).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["socket-work", null])(
+    "asks only for a code without a second session, for login %s",
+    async (login) => {
+      const { ui, workOrigin } = setup({ both: false, login });
+      await using screen = await render(ui);
+      await screen.getByRole("button", { name: "Link", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await expect
+        .element(dialog.getByRole("heading"))
+        .toHaveTextContent(login === null ? "Link a same-machine server" : `Link to ${login}`);
+      await expect.element(dialog).not.toHaveTextContent("127.0.0.1");
+      expect(dialog.getByRole("textbox").elements()).toHaveLength(1);
+      await dialog.getByRole("textbox", { name: "Pairing code" }).fill("manual-code");
+      await dialog.getByRole("button", { name: "Link", exact: true }).click();
+      await expect.element(screen.getByText("Linked", { exact: true })).toBeVisible();
+      expect(state.mint).not.toHaveBeenCalled();
+      expect(state.link).toHaveBeenCalledExactlyOnceWith({
+        environmentId: personal,
+        input: {
+          url: workOrigin,
+          expectedEnvironmentId: work,
+          expectedLabel: "Server work",
+          pairingCode: "manual-code",
+          access: "approval-required",
+          ...(login === null ? {} : { expectedLogin: login }),
+        },
+      });
+    },
+  );
+
+  it("shows the server refusal on the login row and retries only the missing direction", async () => {
+    const { ui, linked } = setup();
+    const refusal = "The listening login changed, so the link was removed.";
+    state.link.mockImplementationOnce(() =>
+      Effect.fail(new PeerLinkError({ reason: "pairing_rejected", message: refusal })),
+    );
+    await using screen = await render(ui);
+    await screen.getByRole("button", { name: "Link", exact: true }).click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent(refusal);
+    expect(linked).toEqual(new Set([work]));
+    await screen.getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByText("Linked both ways")).toBeVisible();
+    expect(state.link.mock.calls.map(([call]) => call.environmentId)).toEqual([
+      personal,
+      work,
+      personal,
+    ]);
+  });
+
+  it("shows a discovery skeleton, keeps known machines on failure, and retries to an empty result", async () => {
+    const { ui } = setup({ both: false });
+    const pending = Promise.withResolvers<void>();
+    state.discover
+      .mockImplementationOnce(() =>
+        Effect.promise(() => pending.promise).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new PeerLinkError({ reason: "unreachable", message: "Discovery unavailable" }),
+            ),
+          ),
+        ),
+      )
+      .mockImplementation(() => Effect.succeed([]));
+    await using screen = await render(ui);
+    const skeleton = screen.getByRole("status", { name: "Looking for other logins" });
+    await expect.element(skeleton).toBeVisible();
+    pending.resolve();
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Couldn't look for other logins");
+    await expect.element(screen.getByRole("heading", { name: "Devbox" })).toBeVisible();
+    await expect.element(skeleton).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+    await expect.element(skeleton).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Found on this machine")).not.toBeInTheDocument();
+    expect(state.discover.mock.calls).toEqual([[personal], [personal]]);
+  });
+
+  it("shows the disabled note and keeps temporary dev servers collapsed", async () => {
+    const { ui } = setup({ both: false, disabled: true, devServer: true });
+    await using screen = await render(ui);
+    await expect.element(screen.getByText("Linked environments off")).toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: "Connections" }))
+      .toHaveAttribute("href", "/settings/connections");
+    await expect.element(screen.getByRole("heading", { name: "Devbox" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "1 temporary dev server" }))
+      .toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText("config-dev")).not.toBeInTheDocument();
+    expect(state.discover).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "re-reads link status on timeout when the write persisted=%s",
+    async (persisted) => {
+      const { ui, linked } = setup();
+      state.link.mockImplementationOnce(() =>
+        Effect.suspend(() => {
+          if (persisted) linked.add(personal);
+          return Effect.fail(new Cause.TimeoutError());
+        }),
+      );
+      await using screen = await render(ui);
+      await screen.getByRole("button", { name: "Link", exact: true }).click();
+      if (persisted) {
+        await expect.element(screen.getByText("Linked both ways")).toBeVisible();
+        await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+      } else {
+        await expect
+          .element(screen.getByRole("alert"))
+          .toHaveTextContent("The link request timed out.");
+        await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+      }
+      expect(state.list).toHaveBeenCalledWith(personal);
+    },
+  );
+});

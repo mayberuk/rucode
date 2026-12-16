@@ -8731,6 +8731,8 @@
   "ee22957b5fbb641a": "此连接无法搜索主机文件。",
   "41641060bcd240e1": ["搜索最多 ", ["count"], " 个字符。"],
   "78d84dfb70888176": "环境请求失败。",
+  "09a7b9ae33ef1f97": "A same-machine link needs a loopback address.",
+  "c5af5f33230b3ca6": "The link request timed out.",
   "aaef714545c093db": "正在初始化仓库",
   "19002185afc9bed1": "正在发布仓库",
   "a77f3a8c8a54e566": "正在准备 PR 会话",
@@ -17651,6 +17653,7 @@
   "97f7b4eb0cb13847": ["已双向关联 ", ["source"], " 和 ", ["target"]],
   "eb9b861bbe2728a8": ["已关联 ", ["label"]],
   "f9d267be945341da": ["无法将 ", ["target"], " 反向关联到 ", ["source"]],
+  "39d188b887efead6": ["Link to ", ["login"]],
   "e01e1cfb9b6fd380": ["将 ", ["source"], " 关联到 ", ["target"]],
   "bda91b2c8428f104": [
     ["via"],
@@ -17675,8 +17678,10 @@
     " 的“共享与访问”中撤销“RuCode · …”，以同时结束那里的连接。"
   ],
   "135dc50eb50cd920": "无法移除关联",
+  "43334d42260449b5": "Link a same-machine server",
   "130e51beb6cf5aad": "关联环境",
   "122c3e355699e69d": "这里的智能体随后就能在该环境中启动会话、发送消息并等待结果。此连接将显示在该环境“共享与访问”的“已授权客户端”中，可在那里撤销。",
+  "9c235b0b97c2b5c5": "Get the pairing code from Sharing & access on that login.",
   "dc9a0b68d101e904": "已关联。再次关联将使用你选择的访问权限续期。",
   "9920fdb274a59504": "优先",
   "ca272a649715dd4d": "普通",
@@ -17699,6 +17704,28 @@
   "e9be5e698b7d57ed": "RuCode 将重启，并重新在本机上运行服务器。",
   "ad4c0dc7cb149010": "重启并关闭",
   "6cf55bab5d92fa90": "重启并开启",
+  "d42a10ec9085c71b": "macOS",
+  "7c89d695976b50a1": "Linux",
+  "f615e0f760d3aeef": "Windows",
+  "13d82488bcde6314": "Couldn't find the return address on this machine.",
+  "ca4c9a2f87404e30": "Machines",
+  "ec19ebee886e7a4d": "Looking for other logins",
+  "04d8e12c180de9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " temporary dev server"],
+        "other": [["count"], " temporary dev servers"]
+      }
+    ]
+  ],
+  "3bd128cabc27ce69": "Linked both ways",
+  "f25ecbab47d3c70e": "Found on this machine",
+  "1a6bdf55a43b519d": "You're here",
+  "09b71cfffe3a61b9": "Couldn't look for other logins",
+  "fdddec5ee92ebeff": "Linked environments off",
+  "4bfe603b7dcac995": "Connections",
   "46d479d1b152442f": ["已保存 ", ["server"]],
   "d4a54e392cc7b9aa": ["已添加 ", ["server"]],
   "f59c4eab59b5c8dd": "添加 MCP 服务器",
@@ -21349,6 +21376,7 @@
   ],
   "9fdef80911241ed1": "更多",
   "e5477d441f3585ce": "备注",
+  "c4da6ad1f00f23f9": "Machines, pressure warning",
   "3cf4fc905fe85362": "计划",
   "e933f4ce5e6ec5c7": "交付",
   "e2eb5456146bc84f": ["阶段：", ["names"]],
@@ -21431,6 +21459,7 @@
     " GB"
   ],
   "024b1d7ec9d5793a": "无法连接",
+  "52c931a177c5ec54": "Pressure",
   "4e36ecfa529e06a6": "待批准",
   "853f8ef3cf7eddc8": "待输入",
   "70494bb74704e241": [["role"], " · ", ["status"], " · ", ["model"]],

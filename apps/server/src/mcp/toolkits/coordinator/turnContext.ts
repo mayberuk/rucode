@@ -1,7 +1,6 @@
 import type { CoordinatorError, ThreadId } from "@t3tools/contracts";
 import {
   COORDINATOR_APP_CONTEXT_KEY,
-  COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
   byteLength,
   coordinatorContextText,
@@ -48,16 +47,13 @@ const providerFor =
   (service: CoordinatorService.CoordinatorService["Service"]): TurnContextHolder["provider"] =>
   (threadId) =>
     Effect.gen(function* () {
-      if (yield* service.isCoordinatorThread(threadId)) {
-        return [
-          {
-            key: COORDINATOR_APP_CONTEXT_KEY,
-            text: coordinatorContextText(COORDINATOR_ROLE_INSTRUCTIONS),
-          },
-        ];
-      }
       const turnContext = yield* service.turnContextFor(threadId);
       if (turnContext === null) return [];
+      if (turnContext.overseer === null) {
+        return [
+          { key: COORDINATOR_APP_CONTEXT_KEY, text: coordinatorContextText(turnContext.text) },
+        ];
+      }
       // The friction line is reserved before the cut so it is never the part dropped.
       const body = coordinatorContextText(
         turnContext.text,

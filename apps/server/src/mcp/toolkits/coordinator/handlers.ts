@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { McpInvocationContext } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   coordinatorService,
@@ -33,6 +34,13 @@ const handler = <P, A, R>(
   );
 
 const handlers = {
+  coordinator_directory: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      if ((yield* McpInvocationContext).client?.linked !== true)
+        return yield* refuseGrant("Only a linked environment may read the coordinator directory.");
+      return yield* (yield* coordinatorService).directory();
+    }),
+  ),
   coordinator_report_status: handler("overseen", (service, caller, input) =>
     service.reportStatus(caller, caller.threadId, input),
   ),

@@ -5,6 +5,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   type CoordinatorCreateInput,
   type CoordinatorUpdateInput,
+  type CoordinatorDirectoryResult,
   type CoordinatorProfile,
   type CoordinatorSession,
   type BoardRow,
@@ -71,11 +72,13 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./CoordinatorGrant.ts";
-import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
+import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
@@ -88,7 +91,7 @@ import {
 } from "./readers/FlagsReader.ts";
 import { sampleAccountUsage, withSampledAccounts } from "./readers/AccountGroups.ts";
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
-import { StandingOrders } from "./StandingOrders.ts";
+import { StandingOrders, coordinatorTurnContext } from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
@@ -195,6 +198,7 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: { readonly limit?: number },
     ) => Effect.Effect<ReadonlyArray<WakeDigest>, CoordinatorError>;
+    readonly directory: () => Effect.Effect<CoordinatorDirectoryResult, CoordinatorError>;
     readonly profile: Effect.Effect<CoordinatorProfile | null, CoordinatorError>;
     readonly create: (
       caller: CoordinatorCaller,
@@ -377,6 +381,7 @@ export const unavailable: CoordinatorService["Service"] = {
   board: refuseUnconfigured,
   listCalls: refuseUnconfigured,
   listWakes: refuseUnconfigured,
+  directory: refuseUnconfigured,
   profile: Effect.succeed(null),
   create: refuseUnconfigured,
   update: refuseUnconfigured,
@@ -498,6 +503,7 @@ const emptySnapshot = (observedAt: IsoDateTime): CoordinatorSnapshot => ({
   generatedAt: observedAt,
   coordinatorThreadId: null,
   profile: null,
+  peers: [],
   session: null,
   sources: [],
   threads: [],
@@ -746,6 +752,21 @@ const make = Effect.gen(function* () {
     .getSetting("coordinatorProfile")
     .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
 
+  const environment = yield* Effect.serviceOption(ServerEnvironment);
+  const linked = yield* Effect.serviceOption(CoordinatorDirectory);
+  const peers = Option.isSome(linked) ? linked.value.peers : Effect.succeed([]);
+  // Reading a snapshot here would ask the caller for its own directory again.
+  const directory = Effect.fn("CoordinatorService.directory")(function* () {
+    if (Option.isNone(environment)) return yield* notConfigured();
+    const { environmentId, label } = yield* environment.value.getDescriptor;
+    return {
+      environmentId,
+      environmentLabel: label,
+      profile: yield* profile,
+      threadId: yield* registry.coordinatorThreadId,
+    };
+  });
+
   const legacyProfile = Effect.fn("CoordinatorService.legacyProfile")(function* (
     threadId: ThreadId,
     dailyBudgetUsd = DEFAULT_DAILY_BUDGET_USD,
@@ -800,8 +821,9 @@ const make = Effect.gen(function* () {
           : (yield* threads.getMessagesById(threadId, [boundary.userMessageId])).get(
               boundary.userMessageId,
             );
+      const rotation = yield* readRotation(threadId);
       const turn =
-        thread.activeProviderThreadId === null
+        rotation.usedTokens !== null || thread.activeProviderThreadId === null
           ? undefined
           : (yield* threads.getThreadRecords(threadId, ["providerTurns"], {
               providerTurnThreadIds: [thread.activeProviderThreadId],
@@ -810,9 +832,12 @@ const make = Effect.gen(function* () {
       return {
         threadId,
         sessionStartedAt: message === undefined ? null : DateTime.formatIso(message.createdAt),
-        usedTokens: turn?.tokenUsage?.usedTokens ?? null,
-        rotation: "idle",
-        carriedOverItems: null,
+        usedTokens: rotation.usedTokens ?? turn?.tokenUsage?.usedTokens ?? null,
+        rotation: rotation.rotation,
+        carriedOverItems:
+          message !== undefined && rotation.boundaryMessageId === boundary?.userMessageId
+            ? rotation.carriedOverItems
+            : null,
       } satisfies CoordinatorSession;
     },
     Effect.orElseSucceed(() => null),
@@ -927,6 +952,7 @@ const make = Effect.gen(function* () {
       generatedAt,
       coordinatorThreadId,
       profile: yield* profile,
+      peers: yield* peers,
       session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
       threads,
@@ -1674,8 +1700,33 @@ const make = Effect.gen(function* () {
   const turnContextFor = Effect.fn("CoordinatorService.turnContextFor")(function* (
     threadId: ThreadId,
   ) {
+    if (threadId === (yield* registry.coordinatorThreadId)) {
+      return {
+        key: "rucode_coordinator",
+        text: coordinatorTurnContext(yield* calls.open, yield* peers),
+        overseer: null,
+        standingOrders: [],
+      } satisfies TurnContext;
+    }
     const overseer = yield* overseerOf(threadId);
-    return overseer === null ? null : yield* orders.turnContextFor(threadId, overseer);
+    if (overseer !== null) {
+      const name = (yield* profile)?.name ?? "Coordinator";
+      const environmentLabel = Option.isSome(environment)
+        ? (yield* environment.value.getDescriptor).label
+        : "this server";
+      return yield* orders.turnContextFor(threadId, { ...overseer, name, environmentLabel });
+    }
+    const remote = yield* store
+      .getRecord("remote-oversight", threadId)
+      .pipe(Effect.mapError(storeFailed));
+    if (Option.isNone(remote) || remote.value.body.releasedAt !== null) return null;
+    const { environmentId, coordinatorName } = remote.value.body;
+    const peer = (yield* peers).find((entry) => entry.environmentId === environmentId);
+    return yield* orders.turnContextFor(threadId, {
+      name: peer?.reachable ? peer.name : coordinatorName,
+      environmentLabel: peer?.environmentLabel ?? environmentId,
+      reachable: peer?.reachable ?? false,
+    });
   });
 
   const isCoordinatorThread = Effect.fn("CoordinatorService.isCoordinatorThread")(function* (
@@ -1691,6 +1742,7 @@ const make = Effect.gen(function* () {
     board,
     listCalls,
     listWakes,
+    directory,
     profile,
     create,
     update,

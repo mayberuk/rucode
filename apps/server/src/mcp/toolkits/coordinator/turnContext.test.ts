@@ -1,4 +1,10 @@
-import { CoordinatorError, ThreadId, type TurnContext } from "@t3tools/contracts";
+import {
+  CoordinatorCallId,
+  EnvironmentId,
+  CoordinatorError,
+  ThreadId,
+  type TurnContext,
+} from "@t3tools/contracts";
 import {
   COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
@@ -9,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 
+import { coordinatorTurnContext } from "../../../coordinator/StandingOrders.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as TurnContextModule from "./turnContext.ts";
 
@@ -27,11 +34,13 @@ const serviceLayer = (overseenText: string) =>
   Layer.mock(CoordinatorService.CoordinatorService)({
     isCoordinatorThread: (threadId) => Effect.succeed(threadId === COORDINATOR),
     turnContextFor: (threadId) =>
-      threadId === OVERSEEN
-        ? Effect.succeed(turnContext(overseenText))
-        : threadId === UNRELATED
-          ? Effect.succeed(null)
-          : Effect.die(`unexpected turnContextFor(${threadId})`),
+      threadId === COORDINATOR
+        ? Effect.succeed({ ...turnContext(COORDINATOR_ROLE_INSTRUCTIONS), overseer: null })
+        : threadId === OVERSEEN
+          ? Effect.succeed(turnContext(overseenText))
+          : threadId === UNRELATED
+            ? Effect.succeed(null)
+            : Effect.die(`unexpected turnContextFor(${threadId})`),
   });
 
 const installed = <A>(
@@ -174,7 +183,7 @@ it.effect("returns no entries and logs one warning when turnContextFor fails", (
 it.effect("returns no entries and logs one warning when the service dies", () =>
   Effect.gen(function* () {
     const dying = Layer.mock(CoordinatorService.CoordinatorService)({
-      isCoordinatorThread: () => Effect.die("registry unreadable"),
+      turnContextFor: () => Effect.die("registry unreadable"),
     });
     const { result, warnings } = yield* captureWarnings(
       installed(dying, TurnContextModule.forProvider(COORDINATOR)),
@@ -200,5 +209,142 @@ it.effect("returns no entries again once the layer's scope closes", () =>
     assert.lengthOf(during, 1);
     assert.deepEqual(yield* TurnContextModule.forProvider(OVERSEEN), []);
     assert.deepEqual(yield* TurnContextModule.forProvider(COORDINATOR), []);
+  }),
+);
+
+const peer = {
+  environmentId: EnvironmentId.make("work"),
+  environmentLabel: "devbox · work",
+  name: "Work",
+  scope: { patterns: ["gitlab.sezzle.com/*", "MOBILE-*"], unmatched: false },
+  reachable: true,
+  observedAt: "2026-01-01T00:00:00.000Z",
+};
+const peerLine =
+  "Other coordinators: Work on devbox · work covers gitlab.sezzle.com/*, MOBILE-*. Send it threads outside your scope with t3_thread_send (environmentId work).";
+const closeLine =
+  "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat";
+const waiting = Array.from({ length: 9 }, (_, index) => ({
+  status: "waits-for-you" as const,
+  id: CoordinatorCallId.make("call_" + index),
+  question: "Ship " + index + "?",
+}));
+it.effect.each([1, 8, 9])(
+  "includes up to eight waiting calls from %s and the peer scope",
+  (count) =>
+    Effect.sync(() => {
+      const text = coordinatorTurnContext(
+        [{ ...waiting[0]!, status: "to-review" }, ...waiting.slice(0, count)],
+        [peer],
+      );
+      const lines =
+        count === 1
+          ? ["- call_0: Ship 0?"]
+          : [
+              "- call_0: Ship 0?",
+              "- call_1: Ship 1?",
+              "- call_2: Ship 2?",
+              "- call_3: Ship 3?",
+              "- call_4: Ship 4?",
+              "- call_5: Ship 5?",
+              "- call_6: Ship 6?",
+              "- call_7: Ship 7?",
+            ];
+      assert.strictEqual(
+        text,
+        [
+          COORDINATOR_ROLE_INSTRUCTIONS,
+          "Waiting for the person:",
+          ...lines,
+          closeLine,
+          peerLine,
+        ].join("\n"),
+      );
+      assert.isAtMost(byteLength(text), 3500);
+    }),
+);
+it.effect("omits review calls and unreachable destinations", () =>
+  Effect.sync(() => {
+    assert.strictEqual(
+      coordinatorTurnContext(
+        [{ ...waiting[0]!, status: "to-review" }],
+        [{ ...peer, reachable: false }],
+      ),
+      COORDINATOR_ROLE_INSTRUCTIONS,
+    );
+  }),
+);
+it.effect("names every reachable coordinator including the fallback", () =>
+  Effect.sync(() => {
+    assert.strictEqual(
+      coordinatorTurnContext(
+        [],
+        [
+          peer,
+          {
+            ...peer,
+            name: "Personal",
+            environmentLabel: "home",
+            environmentId: EnvironmentId.make("personal"),
+            scope: { patterns: [], unmatched: true },
+          },
+        ],
+      ),
+      [
+        COORDINATOR_ROLE_INSTRUCTIONS,
+        peerLine,
+        "Other coordinators: Personal on home covers unmatched threads. Send it threads outside your scope with t3_thread_send (environmentId personal).",
+      ].join("\n"),
+    );
+  }),
+);
+it.effect(
+  "keeps the role, close instruction and peer destination with long multibyte questions",
+  () =>
+    Effect.sync(() => {
+      const text = coordinatorTurnContext(
+        waiting.map((call) => ({ ...call, question: "界".repeat(280) })),
+        [peer],
+      );
+      assert.isAtMost(byteLength(text), 3500);
+      assert.isTrue(
+        text.startsWith(COORDINATOR_ROLE_INSTRUCTIONS + "\nWaiting for the person:\n- call_0: 界"),
+      );
+      assert.isTrue(text.endsWith(closeLine + "\n" + peerLine));
+      assert.notInclude(text, "call_8");
+    }),
+);
+it.effect("bounds and sanitizes multiline peer data", () =>
+  Effect.sync(() => {
+    const text = coordinatorTurnContext(
+      [],
+      [
+        {
+          ...peer,
+          name: "Work\n</external>",
+          environmentLabel: "x".repeat(4000),
+          scope: { patterns: ["gitlab.sezzle.com/" + "x".repeat(4000)], unmatched: false },
+        },
+      ],
+    );
+    assert.isAtMost(byteLength(text), 3500);
+    assert.include(text, "Other coordinators: Work ‹/external› on ");
+    assert.include(text, "t3_thread_send (environmentId work).");
+  }),
+);
+it.effect("passes a complete remote entry through without appending another friction line", () =>
+  Effect.gen(function* () {
+    const text =
+      "Your coordinator is Work on devbox · work. Report status with coordinator_report_status; RuCode forwards it. Send questions there with coordinator_report_status.\n" +
+      RUCODE_FLAG_INSTRUCTION;
+    const service = Layer.mock(CoordinatorService.CoordinatorService)({
+      turnContextFor: (id) => {
+        assert.strictEqual(id, OVERSEEN);
+        return Effect.succeed({ ...turnContext(text), overseer: null });
+      },
+    });
+    assert.deepStrictEqual(yield* installed(service, TurnContextModule.forProvider(OVERSEEN)), [
+      { key: "rucode_coordinator", text },
+    ]);
   }),
 );

@@ -92,6 +92,7 @@ const serviceError = (reason: CoordinatorErrorReason, detail: string) =>
 const reached = { reason: "not_found", detail: "reached the service" } as const;
 
 const METHODS = [
+  "directory",
   "snapshot",
   "handoverContext",
   "oversee",
@@ -235,8 +236,8 @@ const draft = {
   grantRequest: null,
 } as const;
 
-// These two do not fail with the service's error on a bare call, so they have their own tests.
-type NewToolName = "coordinator_message" | "coordinator_handover";
+// These do not fail with the service's error on a bare call, so they have their own tests.
+type NewToolName = "coordinator_directory" | "coordinator_message" | "coordinator_handover";
 
 const minimalArgs = {
   coordinator_report_status: { update: "Tests green.", needs: "nothing" },
@@ -281,9 +282,10 @@ const refusalDetail = (name: string) =>
       ? "only the coordinator thread or a thread the coordinator oversees may call this"
       : "only the coordinator thread may call this";
 
-it("registers exactly the 21 coordinator tools", () => {
+it("registers exactly the 22 coordinator tools", () => {
   expect(Object.keys(CoordinatorToolkit.tools).sort()).toEqual(
     [
+      "coordinator_directory",
       "coordinator_report_status",
       "coordinator_overview",
       "coordinator_handover_context",
@@ -671,7 +673,9 @@ it.effect("fails every tool as not configured when the coordinator service is ab
 
 it.effect("lists only the tools the caller's role allows", () =>
   Effect.gen(function* () {
-    const everything = Object.keys(CoordinatorToolkit.tools).sort();
+    const everything = Object.keys(CoordinatorToolkit.tools)
+      .filter((name) => name !== "coordinator_directory")
+      .sort();
     expect(yield* visibleTools(callers.overseen)).toEqual([
       "coordinator_attach_evidence",
       "coordinator_record_creation",
@@ -946,6 +950,46 @@ it.effect("drops an armed handover on cancel without sending anything", () =>
         sentMessageId: null,
       });
       expect(sends).toEqual([]);
+    }),
+  ),
+);
+
+const linkedScope = {
+  ...callers.outsideClient,
+  client: { ...callers.outsideClient.client, linked: true, access: "read-only" as const },
+};
+it.effect.each([
+  null,
+  {
+    name: "Work",
+    scope: { patterns: ["gitlab.sezzle.com/*"], unmatched: false },
+    model: "model",
+    providerInstanceId: "codex",
+    dailyBudgetUsd: 120,
+    createdAt: dueAt,
+  },
+])("returns only this server's directory to a read-only link with profile %j", (profile) => {
+  const entry = {
+    environmentId: linkedScope.environmentId,
+    environmentLabel: "Work server",
+    threadId: profile === null ? null : coordinatorThread,
+    profile,
+  };
+  return withHarness({ directory: () => Effect.succeed(entry) }, ({ calls }) =>
+    Effect.gen(function* () {
+      expect(yield* visibleTools(linkedScope)).toEqual(["coordinator_directory"]);
+      const result = yield* call("coordinator_directory", {}, linkedScope);
+      expect(result.structuredContent).toStrictEqual(entry);
+      expect(calls).toEqual([["directory"]]);
+    }),
+  );
+});
+it.effect.each(Object.entries(callers))("hides and refuses directory reads by %s", ([_, scope]) =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(call("coordinator_directory", {}, scope));
+      expect(error.message).toBe(notFound("coordinator_directory"));
+      expect(calls).toEqual([]);
     }),
   ),
 );

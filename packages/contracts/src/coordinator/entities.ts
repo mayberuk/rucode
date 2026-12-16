@@ -238,6 +238,7 @@ export const CoordinatorPullRequest = Schema.Struct({
   title: Schema.String,
   repository: Schema.String,
   state: Schema.Literals(["open", "merged", "closed"]),
+  mergedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   checks: Schema.Literals(["passing", "failing", "pending", "unknown"]),
   url: Schema.String,
 });

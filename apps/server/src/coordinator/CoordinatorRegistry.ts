@@ -11,6 +11,7 @@ import {
   type CoordinatorThreadGroup,
   type Fact,
   type Hold,
+  type MessageId,
   type NextExpectedEvent,
   type OrchestrationV2AppThread,
   type OverseenLink,
@@ -39,7 +40,10 @@ import * as Stream from "effect/Stream";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts";
+import { ProjectService } from "../project/ProjectService.ts";
 import { UsageService } from "../usage/UsageService.ts";
+import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { autoLink } from "./autoOversee.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
@@ -90,7 +94,9 @@ export type RegistryChange =
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
 
-type Rotation = Pick<CoordinatorSession, "rotation" | "usedTokens" | "carriedOverItems">;
+type Rotation = Pick<CoordinatorSession, "rotation" | "usedTokens" | "carriedOverItems"> & {
+  readonly boundaryMessageId?: MessageId;
+};
 
 export const idleRotation: Rotation = {
   rotation: "idle",
@@ -288,6 +294,7 @@ function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullRequest {
     title: link.snapshot?.title ?? `#${link.number}`,
     repository: `${link.host}/${link.repository}`,
     state: link.snapshot?.state ?? "open",
+    mergedAt: link.snapshot?.mergedAt ?? null,
     checks,
     url: link.url,
   };
@@ -362,6 +369,9 @@ const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const usage = yield* UsageService;
+  const directory = yield* Effect.serviceOption(CoordinatorDirectory);
+  const projects = yield* Effect.serviceOption(ProjectService);
+  const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
   const ingestContext = yield* Effect.context<
     EventSink.EventSinkV2 | ProjectionStore.ProjectionStoreV2 | CoordinatorStore.CoordinatorStore
   >();
@@ -562,18 +572,81 @@ const make = Effect.gen(function* () {
     return link;
   });
 
-  const autoOversee: IngestHost["autoOversee"] = (threadId, reason) =>
-    writeLock.withPermit(
-      Effect.gen(function* () {
-        const link = autoLink(
-          threadId,
-          reason,
-          { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
-          yield* nowIso,
-        );
-        if (link !== null) yield* writeLink(link);
-      }),
-    );
+  const remoteOf = (threadId: ThreadId) =>
+    store.getRecord("remote-oversight", threadId).pipe(Effect.mapError(storeFailed));
+  const releaseRemote = Effect.fn("CoordinatorRegistry.releaseRemote")(function* (
+    threadId: ThreadId,
+  ) {
+    const existing = yield* remoteOf(threadId);
+    if (Option.isNone(existing) || existing.value.body.releasedAt !== null) return false;
+    const now = yield* nowIso;
+    yield* store
+      .putRecord({
+        ...existing.value,
+        status: "released",
+        updatedAt: now,
+        body: { ...existing.value.body, releasedAt: now },
+      })
+      .pipe(Effect.mapError(storeFailed));
+    return true;
+  });
+
+  const autoOversee: IngestHost["autoOversee"] = Effect.fn("CoordinatorRegistry.autoOversee")(
+    function* (threadId, reason) {
+      if (Option.isNone(directory) || links.has(threadId) || threadId === coordinatorThreadId)
+        return;
+      const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+      if (thread === null) return;
+      const project = Option.isSome(projects)
+        ? yield* projects.value.getShell(thread.projectId).pipe(Effect.mapError(unreadable))
+        : Option.none();
+      let repository: string | null = null;
+      if (Option.isSome(project)) {
+        const identity =
+          project.value.repositoryIdentity ??
+          (Option.isSome(enrichment)
+            ? yield* enrichment.value.readRepositoryIdentity(project.value.workspaceRoot)
+            : null);
+        repository = identity?.canonicalKey ?? null;
+      }
+      // Peer probes must not hold the lock used by a person's release or override.
+      const owner = coordinatorThreadId;
+      const resolution = yield* directory.value.resolveFor({
+        repository,
+        branch: thread.branch,
+        title: thread.title,
+      });
+      yield* writeLock.withPermit(
+        Effect.gen(function* () {
+          if (owner !== coordinatorThreadId || Option.isSome(yield* remoteOf(threadId))) return;
+          const now = yield* nowIso;
+          const link = autoLink(
+            threadId,
+            reason,
+            { coordinatorThreadId, coordinatorSince, linkOf: (id) => links.get(id) },
+            now,
+            resolution,
+          );
+          if (link === null) return;
+          if ("environmentId" in link) {
+            yield* store
+              .putRecord({
+                kind: "remote-oversight",
+                id: threadId,
+                threadId,
+                status: "active",
+                createdAt: now,
+                updatedAt: now,
+                body: link,
+              })
+              .pipe(Effect.mapError(storeFailed));
+            return;
+          }
+          yield* writeLink(link);
+        }),
+      );
+    },
+  );
 
   const priceThread = Effect.fnUntraced(function* (threadId: ThreadId) {
     const { runs, attempts, providerTurns } = yield* projections.getThreadRecords(threadId, [
@@ -1034,7 +1107,7 @@ const make = Effect.gen(function* () {
               detail: `thread ${threadId} is already overseen (${existing.reason}); release it first`,
             });
           }
-          return yield* writeLink({
+          const link = yield* writeLink({
             threadId,
             overseerThreadId: coordinatorThreadId,
             reason,
@@ -1042,6 +1115,8 @@ const make = Effect.gen(function* () {
             createdBy,
             releasedAt: null,
           });
+          yield* releaseRemote(threadId);
+          return link;
         }),
       );
     }),
@@ -1049,7 +1124,10 @@ const make = Effect.gen(function* () {
       yield* writeLock.withPermit(
         Effect.gen(function* () {
           const link = activeLink(threadId);
-          if (link === undefined) return yield* notFound(threadId);
+          if (link === undefined) {
+            if (yield* releaseRemote(threadId)) return;
+            return yield* notFound(threadId);
+          }
           const released = { ...link, releasedAt: yield* nowIso };
           yield* store.putLink(released).pipe(Effect.mapError(storeFailed));
           links.set(threadId, released);

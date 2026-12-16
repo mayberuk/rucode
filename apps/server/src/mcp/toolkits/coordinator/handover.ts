@@ -243,6 +243,7 @@ export const layer = Layer.effect(
     let handoverRun: RunId | null = null;
     let lastTurn: number | null = null;
     let carriedOverItems: number | null = null;
+    let boundaryMessageId: MessageId | null = null;
     const timer = yield* FiberHandle.make<void, never>();
     const lock = yield* Semaphore.make(1);
 
@@ -366,6 +367,7 @@ export const layer = Layer.effect(
         return {
           rotation: armed !== null ? "armed" : handoverRun !== null ? "sent" : "idle",
           usedTokens,
+          ...(armed === null && boundaryMessageId !== null ? { boundaryMessageId } : {}),
           carriedOverItems: armed === null ? carriedOverItems : armed.carriedOverItems,
         };
       });
@@ -381,6 +383,7 @@ export const layer = Layer.effect(
       lastTurn = null;
       usedTokens = null;
       carriedOverItems = null;
+      boundaryMessageId = null;
     });
 
     const send = Effect.fn("CoordinatorHandover.send")(function* (state: Armed) {
@@ -408,6 +411,7 @@ export const layer = Layer.effect(
         if (result.success !== null) {
           handoverRun = result.success.runId ?? null;
           carriedOverItems = state.carriedOverItems;
+          boundaryMessageId = result.success.messageId;
         }
         return result.success?.messageId ?? null;
       }
@@ -579,6 +583,7 @@ export const layer = Layer.effect(
           if (owner === change.threadId && handoverRun === change.runId) {
             handoverRun = null;
             carriedOverItems = null;
+            boundaryMessageId = null;
           }
           return;
         }

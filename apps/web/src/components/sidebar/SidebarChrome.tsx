@@ -1,4 +1,5 @@
 import { Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -7,6 +8,7 @@ import {
   EllipsisIcon,
   LayoutDashboardIcon,
   NotebookTextIcon,
+  ServerIcon,
   SettingsIcon,
   SlackIcon,
 } from "lucide-react";
@@ -18,6 +20,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -61,7 +64,7 @@ import { useJarvisEnabled } from "../jarvis/useJarvisToday";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
-import { SidebarMachineLines } from "./SidebarMachineLines";
+import { SidebarMachineLines, useSidebarMachines } from "./SidebarMachineLines";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -233,12 +236,14 @@ function SidebarUtilityItem({
   onClick,
   count,
   indicator,
+  expanded,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
   count?: { text: string; accessibleLabel: string } | undefined;
   indicator?: { accessibleLabel: string } | undefined;
+  expanded?: boolean;
 }) {
   return (
     <SidebarMenuItem className="-me-0.5 shrink-0">
@@ -246,6 +251,8 @@ function SidebarUtilityItem({
         render={
           <SidebarMenuButton
             aria-label={count?.accessibleLabel ?? indicator?.accessibleLabel ?? label}
+            aria-expanded={expanded}
+            isActive={expanded ?? false}
             onClick={onClick}
             size={count ? "default" : "icon"}
           >
@@ -421,16 +428,17 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   hiddenDecisionCount,
+  isOnUtilityPage,
+  machinesItem,
 }: {
   hiddenDecisionCount: number;
+  isOnUtilityPage: boolean;
+  machinesItem: ReactNode;
 }) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
-  });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -495,6 +503,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             />
           ) : null}
           <SidebarSlackItem closeMobileSidebar={closeMobileSidebar} />
+          {machinesItem}
           <SidebarJarvisItem closeMobileSidebar={closeMobileSidebar} />
           <SidebarBoardItem
             closeMobileSidebar={closeMobileSidebar}
@@ -522,16 +531,39 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
 }: {
   hiddenDecisionCount?: number;
 }) {
+  const gt = useGT();
+  const isOnUtilityPage = useLocation({
+    select: (location) => isSidebarUtilityPage(location.pathname),
+  });
+  const [machinesOpen, setMachinesOpen] = useLocalStorage(
+    "t3code:sidebar-machines-open",
+    false,
+    Schema.Boolean,
+  );
+  const { machines, warns } = useSidebarMachines(!isOnUtilityPage);
+
   return (
     <SidebarFooter>
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
-        <SidebarMachineLines />
+        {machinesOpen && !isOnUtilityPage ? <SidebarMachineLines machines={machines} /> : null}
         <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
-      <SidebarUtilityMenu hiddenDecisionCount={hiddenDecisionCount} />
+      <SidebarUtilityMenu
+        hiddenDecisionCount={hiddenDecisionCount}
+        isOnUtilityPage={isOnUtilityPage}
+        machinesItem={
+          <SidebarUtilityItem
+            icon={<ServerIcon />}
+            label={gt`Machines`}
+            expanded={machinesOpen}
+            indicator={warns ? { accessibleLabel: gt`Machines, pressure warning` } : undefined}
+            onClick={() => setMachinesOpen((open) => !open)}
+          />
+        }
+      />
     </SidebarFooter>
   );
 });

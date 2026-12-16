@@ -4,10 +4,13 @@ import {
   type IsoDateTime,
   type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
+  type RemoteOversight,
   type OverseenLink,
   type OverseenReason,
   type ThreadId,
 } from "@t3tools/contracts";
+
+import type { Resolution } from "./CoordinatorDirectory.ts";
 
 const DISPATCH_COMMAND =
   /(?:^|[\s;&|(`/])(?:dp\s+(?:wave\s+(?:run|gate)|initiative)\b|\/dispatch:(?:(plan)|initiative|execute)\b)/;
@@ -72,7 +75,9 @@ export function lineageReason(
   state: OverseeState,
 ): OverseenReason | null {
   const coordinator = state.coordinatorThreadId;
-  if (coordinator === null || candidate.threadId === coordinator) return null;
+  if (candidate.threadId === coordinator) return null;
+  if (isDispatchPairSeatThreadId(candidate.threadId)) return "dispatch-pair";
+  if (coordinator === null) return null;
   const launchers = createdByCoordinatorEra(candidate, state)
     ? [
         candidate.relationshipToParent === "fork" ? null : candidate.parentThreadId,
@@ -91,7 +96,7 @@ export function lineageReason(
       return "launched-by-coordinator";
     }
   }
-  return isDispatchPairSeatThreadId(candidate.threadId) ? "dispatch-pair" : null;
+  return null;
 }
 
 /** The link an automatic trigger adds, or null when the thread already has one, released or not. */
@@ -100,10 +105,24 @@ export function autoLink(
   reason: OverseenReason,
   state: OverseeState,
   now: IsoDateTime,
-): OverseenLink | null {
+  resolution: Resolution,
+): OverseenLink | RemoteOversight | null {
   const coordinator = state.coordinatorThreadId;
-  if (coordinator === null || threadId === coordinator) return null;
-  if (state.linkOf(threadId) !== undefined) return null;
+  if (
+    threadId === coordinator ||
+    state.linkOf(threadId) !== undefined ||
+    resolution.kind === "none"
+  )
+    return null;
+  if (resolution.kind === "peer")
+    return {
+      environmentId: resolution.peer.environmentId,
+      coordinatorName: resolution.peer.name,
+      matchedBy: reason === "launched-by-coordinator" ? "scope" : "dispatch",
+      createdAt: now,
+      releasedAt: null,
+    };
+  if (coordinator === null) return null;
   return {
     threadId,
     overseerThreadId: coordinator,

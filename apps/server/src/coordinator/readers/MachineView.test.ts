@@ -752,6 +752,45 @@ describe("sampleMachine", () => {
         assert.isNull(fact.value?.groups);
       }),
     );
+
+    it.effect(
+      "keeps the host totals and leaves out login usage when neither login's process can be sampled",
+      () =>
+        Effect.gen(function* () {
+          const { fact } = yield* measure({
+            reply: dpStatus([]),
+            world: procs([
+              { pid: 2, uid: 1000, kb: 2048, stat: [null, null] },
+              { pid: 3, uid: 1001, kb: 1024, stat: [null, null] },
+            ]),
+          });
+          assert.deepStrictEqual(fact.value?.cores, { total: 2, busy: 0.75, perCore: [0.75, 0] });
+          assert.deepStrictEqual(fact.value?.memory, {
+            totalBytes: 16_000_000_000,
+            usedBytes: 12_000_000_000,
+            agentsBytes: 1_000_000_000,
+          });
+          assert.isNull(fact.value?.groups);
+        }),
+    );
+
+    it.effect(
+      "leaves out an unsampled login without losing measured zero CPU for another login",
+      () =>
+        Effect.gen(function* () {
+          const { fact } = yield* measure({
+            reply: dpStatus([]),
+            world: procs([
+              { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 50, 0), stat(2, 50, 0)] },
+              { pid: 3, uid: 1001, kb: 1024, stat: [null, stat(3, 100, 0)] },
+            ]),
+          });
+          assert.deepStrictEqual(fact.value?.groups, {
+            kind: "login",
+            rows: [{ label: "alice", threads: 0, memoryBytes: 2_097_152 }],
+          });
+        }),
+    );
   });
 
   it.effect("gives no CPU use when the job's cgroup cannot be found", () =>
