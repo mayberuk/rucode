@@ -1,7 +1,12 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type {
+  CoordinatorSnapshot,
+  EnvironmentId,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import type { DraftId } from "./composerDraftStore";
 
@@ -90,16 +95,6 @@ export function buildDraftThreadRouteParams(draftId: DraftId): {
   return { draftId };
 }
 
-export function resolveThreadRouteRef(
-  params: Partial<Record<"environmentId" | "threadId", string | undefined>>,
-): ScopedThreadRef | null {
-  if (!params.environmentId || !params.threadId) {
-    return null;
-  }
-
-  return scopeThreadRef(params.environmentId as EnvironmentId, params.threadId as ThreadId);
-}
-
 export function resolveThreadRouteTarget(
   params: Partial<Record<"environmentId" | "threadId" | "draftId", string | undefined>>,
 ): ThreadRouteTarget | null {
@@ -118,6 +113,12 @@ export function resolveThreadRouteTarget(
     kind: "draft",
     draftId: params.draftId as DraftId,
   };
+}
+
+export function resolveCoordinatorThreadId(
+  snapshot: Pick<CoordinatorSnapshot, "coordinatorThreadId" | "profile">,
+): ThreadId | null {
+  return snapshot.profile === null ? null : snapshot.coordinatorThreadId;
 }
 
 export function resolveActiveThreadRouteRef(

@@ -3,7 +3,11 @@ import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
-import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
+import {
+  readThreadRouteTarget,
+  subscribeThreadRouteTarget,
+} from "../../hooks/useThreadRouteTarget";
+import type { ThreadRouteTarget } from "../../threadRoutes";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -78,9 +82,7 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     // Only an entry that is exactly the return location can be stepped back to.
     appModalReturnHistoryIndex =
       href === router.state.location.href ? router.state.location.state.__TSR_index : null;
-    appModalReturnThreadTarget = resolveThreadRouteTarget(
-      router.state.matches.at(-1)?.params ?? {},
-    );
+    appModalReturnThreadTarget = readThreadRouteTarget(router);
     if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
   };
   record();
@@ -91,10 +93,10 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       router.history.go(fromLocation.state.__TSR_index - toLocation.state.__TSR_index);
     }
   });
-  const unsubscribeResolved = router.subscribe("onResolved", record);
+  const unsubscribeRoute = subscribeThreadRouteTarget(router, record);
   return () => {
     unsubscribeLoad();
-    unsubscribeResolved();
+    unsubscribeRoute();
   };
 }
 

@@ -273,8 +273,9 @@ vi.mock("../state/server", () => ({
   environmentServerConfigsAtom: {},
   primaryServerSettingsAtom: "primary-settings",
 }));
-vi.mock("../threadRoutes", () => ({
-  resolveThreadRouteTarget: () => testState.openDraftRoute,
+vi.mock("./useThreadRouteTarget", () => ({
+  readThreadRouteTarget: () => testState.openDraftRoute,
+  useThreadRouteTarget: () => testState.openDraftRoute,
 }));
 vi.mock("../uiStateStore", () => ({
   legacyProjectCwdPreferenceKey: () => "remote-project",

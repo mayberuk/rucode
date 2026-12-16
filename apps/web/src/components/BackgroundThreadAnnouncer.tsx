@@ -6,9 +6,10 @@ import type { AtomRegistry } from "effect/reactivity";
 
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createLiveRegion } from "../hooks/useLiveRegion";
+import { readThreadRouteTarget, subscribeThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
-import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "../threadRoutes";
+import { resolveActiveThreadRouteRef } from "../threadRoutes";
 import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
@@ -20,8 +21,8 @@ import {
 const backgroundThreadLiveRegion = createLiveRegion();
 const attachBackgroundThreadRegion = backgroundThreadLiveRegion.attach;
 
-function readOpenThreadKey(router: AnyRouter): string | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+function readOpenThreadKey(router: AnyRouter, registry: AtomRegistry.AtomRegistry): string | null {
+  const target = readThreadRouteTarget(router, registry);
   const draft =
     target?.kind === "draft"
       ? useComposerDraftStore.getState().getDraftSession(target.draftId)
@@ -36,7 +37,7 @@ export function startBackgroundThreadAnnouncements(
   router: AnyRouter,
 ): () => void {
   let memory: BackgroundThreadMemory = new Map();
-  let openThreadKey = readOpenThreadKey(router);
+  let openThreadKey = readOpenThreadKey(router, registry);
 
   const update = () => {
     const threads = registry.get(environmentThreadShells.quietThreadShellsAtom);
@@ -64,7 +65,7 @@ export function startBackgroundThreadAnnouncements(
 
   // The draft store changes on every keystroke; only a new open thread matters here.
   const updateOpenThread = () => {
-    const next = readOpenThreadKey(router);
+    const next = readOpenThreadKey(router, registry);
     if (next === openThreadKey) return;
     openThreadKey = next;
     update();
@@ -73,7 +74,7 @@ export function startBackgroundThreadAnnouncements(
   const unsubscribes = [
     registry.subscribe(environmentThreadShells.quietThreadShellsAtom, update),
     registry.subscribe(liveShellEnvironmentIdsAtom, update),
-    router.subscribe("onResolved", updateOpenThread),
+    subscribeThreadRouteTarget(router, updateOpenThread, registry),
     useComposerDraftStore.subscribe(updateOpenThread),
   ];
   update();

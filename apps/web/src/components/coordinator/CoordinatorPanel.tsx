@@ -1,8 +1,10 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CompassIcon, ServerOffIcon, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { resolveCoordinatorThreadId } from "../../threadRoutes";
 import { ThreadRouteView } from "../ThreadRouteView";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -55,8 +57,8 @@ export function CoordinatorPanel({ environmentId }: { environmentId: Environment
       </PanelMessage>
     );
   }
-  const threadId = feed.snapshot.coordinatorThreadId;
-  if (!threadId || feed.snapshot.profile === null)
+  const threadId = resolveCoordinatorThreadId(feed.snapshot);
+  if (!threadId)
     return (
       <PanelMessage icon={CompassIcon} title={gt`No coordinator on this login`}>
         <Button
@@ -65,5 +67,9 @@ export function CoordinatorPanel({ environmentId }: { environmentId: Environment
         >{gt`Settings › Coordinators`}</Button>
       </PanelMessage>
     );
-  return <ThreadRouteView target={{ kind: "server", threadRef: { environmentId, threadId } }} />;
+  return (
+    <ThreadRouteView
+      target={{ kind: "server", threadRef: scopeThreadRef(environmentId, threadId) }}
+    />
+  );
 }

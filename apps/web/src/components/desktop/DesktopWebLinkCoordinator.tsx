@@ -28,7 +28,8 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { resolveThreadRouteTarget } from "../../threadRoutes";
+import { readThreadRouteRef, readThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
+import type { ThreadRouteTarget } from "../../threadRoutes";
 import { assetEnvironment } from "../../state/assets";
 import { readProject, readThreadShell } from "../../state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/environments";
@@ -56,8 +57,7 @@ const projectsSettled = (): Promise<void> =>
     ),
   );
 
-function routeThreadRef(routeParams: Record<string, string | undefined>): ScopedThreadRef | null {
-  const target = resolveThreadRouteTarget(routeParams);
+function routeThreadRef(target: ThreadRouteTarget | null): ScopedThreadRef | null {
   if (target === null) return null;
   if (target.kind === "server") return target.threadRef;
   const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
@@ -176,7 +176,6 @@ export function DesktopWebLinkCoordinator() {
   };
 
   const openInBrowser = useEffectEvent(async (url: string) => {
-    const routeParams = router.state.matches.at(-1)?.params ?? {};
     const isFile = url.startsWith("file:");
     // Only this machine's environment serves files, so fail before starting a thread.
     if (isFile && httpBaseUrl === null) {
@@ -184,7 +183,7 @@ export function DesktopWebLinkCoordinator() {
       return;
     }
     const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
-    const activeThreadRef = routeThreadRef(routeParams);
+    const activeThreadRef = routeThreadRef(readThreadRouteTarget(router));
     const threadRef =
       threadShowingBrowser(activeThreadRef, isFile ? primaryEnvironmentId : null) ??
       (await startThread(
@@ -226,9 +225,7 @@ export function DesktopWebLinkCoordinator() {
       await router.navigate({ href: appPath });
       return;
     }
-    const routeParams = router.state.matches.at(-1)?.params ?? {};
-    const routeTarget = resolveThreadRouteTarget(routeParams);
-    const activeThreadRef = routeTarget?.kind === "server" ? routeTarget.threadRef : undefined;
+    const activeThreadRef = readThreadRouteRef(router) ?? undefined;
     const activeThread = activeThreadRef ? readThreadShell(activeThreadRef) : null;
     const activeProject =
       activeThread && activeThreadRef
