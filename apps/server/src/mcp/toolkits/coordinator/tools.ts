@@ -91,7 +91,7 @@ const DirectoryTool = visibleTo(
     description: "Read this server's coordinator profile and thread id.",
     success: CoordinatorDirectoryResult,
   }),
-  McpInvocationContext.linkedCallersOnly,
+  McpInvocationContext.linkedOutsideCallersOnly,
   "Read the coordinator directory",
   true,
 );
@@ -103,7 +103,7 @@ const PeerReportTool = visibleTo(
     parameters: RemoteThread,
     success: PeerReportResult,
   }),
-  McpInvocationContext.linkedCallersOnly,
+  McpInvocationContext.linkedOutsideCallersOnly,
   "Receive a linked thread's status",
   false,
 );
