@@ -631,15 +631,27 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
 
-export const OrchestratorMcpThreadSendResult = Schema.Struct({
+const sentMessage = {
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
   messageId: MessageId,
-  runId: RunId,
   taskId: Schema.optional(NodeId),
-  status: OrchestrationV2RunStatus,
-  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
-});
+};
+export const OrchestratorMcpThreadSendResult = Schema.Union([
+  Schema.Struct({
+    ...sentMessage,
+    runId: RunId,
+    status: OrchestrationV2RunStatus,
+    delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
+  }),
+  Schema.Struct({
+    ...sentMessage,
+    delivery: Schema.Literal("batched"),
+    note: Schema.optionalKey(Schema.String),
+    runId: Schema.optionalKey(RunId),
+    status: Schema.optionalKey(OrchestrationV2RunStatus),
+  }),
+]);
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({

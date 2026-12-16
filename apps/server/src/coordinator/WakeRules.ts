@@ -431,22 +431,72 @@ const make = Effect.gen(function* () {
     return null;
   });
 
+  const failures = new Map<string, { run: DispatchRunView; due: number }>();
+  const rememberFailure = (run: DispatchRunView) => {
+    const key = JSON.stringify([run.dir, run.part, run.wave, run.run, run.lastRowAt]);
+    failures.set(key, {
+      run,
+      due: Date.parse(run.lastRowAt) + Math.max(600, 3 * run.everySeconds) * 1000,
+    });
+  };
+
+  const restoreFailures = Effect.gen(function* () {
+    for (const { view } of yield* store.listDispatchRuns({ state: "settled" })) {
+      if (view.role === "wave-run" && (view.outcome === "failed" || view.outcome === "aborted"))
+        rememberFailure(view);
+    }
+  });
+
+  const checkFailures = Effect.fn("WakeRules.checkFailures")(function* (nowMs: number) {
+    let refreshed = false;
+    for (const [key, { run, due }] of failures) {
+      if (nowMs < due) continue;
+      if (!refreshed) {
+        yield* ingest.refresh;
+        refreshed = true;
+      }
+      const recovery = yield* ingest.latestLaunchAfter(
+        run.dir,
+        run.part,
+        run.wave,
+        run.lastRowAt,
+        DateTime.formatIso(DateTime.makeUnsafe(due)),
+      );
+      if (recovery === null) {
+        const record = yield* threadForRun(run);
+        const where = `dispatch part ${run.part} wave ${run.wave}`;
+        yield* fire({
+          ruleId: "thread-failed",
+          threadId: record?.threadId ?? null,
+          threadTitle: record?.title ?? where,
+          kind: "run-failed",
+          text: `${where} failed${run.outcome === null ? "" : ` (${run.outcome})`}`,
+          source: "dispatch-feed",
+          observedAt: run.lastRowAt,
+          onceKey: `dispatch:${key}`,
+        });
+      }
+      failures.delete(key);
+    }
+  });
+
   const onDispatchChange = Effect.fn("WakeRules.onDispatchChange")(function* (
     change: DispatchFeedChange,
   ) {
     const run = change.run;
     const where = `dispatch part ${run.part} wave ${run.wave}`;
-    if (change.kind === "run-failed" || change.kind === "run-silent") {
+    if (change.kind === "run-failed") {
+      rememberFailure(run);
+      return;
+    }
+    if (change.kind === "run-silent") {
       const record = yield* threadForRun(run);
       return yield* fire({
-        ruleId: change.kind === "run-failed" ? "thread-failed" : "process-silent",
+        ruleId: "process-silent",
         threadId: record?.threadId ?? null,
         threadTitle: record?.title ?? where,
         kind: change.kind,
-        text:
-          change.kind === "run-failed"
-            ? `${where} failed${run.outcome === null ? "" : ` (${run.outcome})`}`
-            : `${where} went silent; its process is ${run.silenceConfirmed ?? "unknown"}`,
+        text: `${where} went silent; its process is ${run.silenceConfirmed ?? "unknown"}`,
         source: "dispatch-feed",
         observedAt: run.lastRowAt,
       });
@@ -468,6 +518,18 @@ const make = Effect.gen(function* () {
   });
 
   const onCallChange = Effect.fn("WakeRules.onCallChange")(function* (change: CallChange) {
+    if (change.kind === "decision-opened") {
+      return yield* fire({
+        ruleId: "decision-opened",
+        threadId: change.threadId,
+        threadTitle: change.threadId === null ? null : yield* titleOf(change.threadId),
+        kind: "call",
+        text: change.question,
+        source: "coordinator",
+        observedAt: yield* nowIso,
+        onceKey: change.callId,
+      });
+    }
     if (change.kind !== "person-acted-on-call") return;
     const verb = { approve: "approved", reverse: "asked to reverse", "ask-why": "asked why about" }[
       change.action
@@ -670,6 +732,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((machine) => checkMachine(machine, nowMs)),
       guarded("machine"),
     );
+    yield* checkFailures(nowMs).pipe(guarded("dispatch failures"));
     yield* checkFlags(now).pipe(guarded("flags"));
     yield* checkModelMix(nowMs).pipe(guarded("model mix"));
     yield* checkWatches(nowMs).pipe(guarded("watches"));
@@ -728,6 +791,7 @@ const make = Effect.gen(function* () {
       yield* follow(registry.changes, onRegistryChange);
       yield* follow(ingest.changes, onDispatchChange);
       yield* follow(calls.changes, onCallChange);
+      yield* restoreFailures.pipe(guarded("restore dispatch failures"));
       yield* tick.pipe(
         Effect.repeat(Schedule.spaced(TICK)),
         Effect.forkScoped({ startImmediately: true }),

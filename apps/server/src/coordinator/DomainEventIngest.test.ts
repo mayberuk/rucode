@@ -192,7 +192,7 @@ const commandItem = (threadId: ThreadId, input: string) =>
     },
   }) satisfies OrchestrationV2DomainEvent;
 
-const pullRequestLink = (state: "open" | "merged"): ThreadPullRequestLink => ({
+const pullRequestLink = (state: "open" | "merged" | "closed"): ThreadPullRequestLink => ({
   host: "github.com",
   repository: "mayberuk/rucode",
   number: 12,
@@ -1145,6 +1145,13 @@ describe("thread facts from events", () => {
 
       yield* write(pullRequestEvent(worker, pullRequestLink("merged")));
       assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "pull-request-state",
+        threadId: worker,
+        repository: "github.com/mayberuk/rucode",
+        number: 12,
+        state: "merged",
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), {
         kind: "pull-request-checks",
         threadId: worker,
         number: 12,
@@ -1258,8 +1265,15 @@ describe("thread spend", () => {
   it.effect("prices a finished provider turn of an overseen thread through the usage service", () =>
     Effect.gen(function* () {
       const { registry, changes } = yield* started;
+      const turn = turnEvent("model-a", 1_000_000, 200_000);
       yield* write(
-        turnEvent("model-a", 1_000_000, 200_000),
+        {
+          ...turn,
+          payload: {
+            ...turn.payload,
+            tokenUsage: { usedTokens: 250000, updatedAt: START },
+          },
+        },
         userMessage(worker, "sentinel", "2026-12-13T10:00:01.000Z"),
       );
       yield* Queue.take(changes);
@@ -1276,3 +1290,180 @@ describe("thread spend", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect.each(["merged", "closed"] as const)(
+  "emits %s only on transition for link updates",
+  (state) =>
+    Effect.gen(function* () {
+      const { changes, registry } = yield* started;
+      const terminal = pullRequestEvent(worker, pullRequestLink(state));
+      yield* write(
+        pullRequestEvent(worker, pullRequestLink("open")),
+        terminal,
+        { ...terminal, id: EventId.make("duplicate") },
+        userMessage(worker, "done", START),
+      );
+      const checks = {
+        kind: "pull-request-checks",
+        threadId: worker,
+        repository: "github.com/mayberuk/rucode",
+        number: 12,
+        checks: "unknown",
+      };
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 5), [
+        checks,
+        {
+          kind: "pull-request-state",
+          threadId: worker,
+          repository: "github.com/mayberuk/rucode",
+          number: 12,
+          state,
+        },
+        checks,
+        checks,
+        personMessage(worker, START),
+      ]);
+      assert.deepStrictEqual((yield* registry.hygieneFor(worker))?.pullRequests, [
+        {
+          number: 12,
+          repository: "github.com/mayberuk/rucode",
+          title: "Coordinator registry",
+          checks: "unknown",
+          state,
+          url: "https://github.com/mayberuk/rucode/pull/12",
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "reports both terminal transitions from a sync, ignoring open, dismissed and unchanged links",
+  () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const sync = {
+        ...threadCreated(worker, {
+          pullRequests: [
+            pullRequestLink("merged"),
+            { ...pullRequestLink("closed"), repository: "another/repo" },
+            { ...pullRequestLink("open"), number: 19 },
+            { ...pullRequestLink("merged"), number: 20, source: "stack-dismissed" },
+          ],
+        }),
+        id: EventId.make("sync"),
+        type: "thread.pull-request-synced" as const,
+      };
+      yield* write(
+        sync,
+        { ...sync, id: EventId.make("duplicate") },
+        userMessage(worker, "done", START),
+      );
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 3), [
+        {
+          kind: "pull-request-state",
+          threadId: worker,
+          repository: "github.com/mayberuk/rucode",
+          number: 12,
+          state: "merged",
+        },
+        {
+          kind: "pull-request-state",
+          threadId: worker,
+          repository: "github.com/another/repo",
+          number: 12,
+          state: "closed",
+        },
+        personMessage(worker, START),
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports live coordinator usage independently of final spend", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const base = spendTurn("live");
+    const { turnTokenUsage: _, ...payload } = base.payload;
+    const expires = "2026-12-13T11:00:00.000Z";
+    yield* write({
+      ...base,
+      threadId: coordinator,
+      payload: {
+        ...payload,
+        status: "running",
+        completedAt: null,
+        tokenUsage: {
+          usedTokens: 150000,
+          autoCompactThreshold: 270000,
+          maxTokens: 300000,
+          promptCacheExpiresAt: expires,
+          updatedAt: START,
+        },
+      },
+    });
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-context",
+      threadId: coordinator,
+      usedTokens: 150000,
+      autoCompactThreshold: 270000,
+      maxTokens: 300000,
+      promptCacheExpiresAt: expires,
+      turnStartedAt: START,
+    });
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports zero usage with missing limits and no cache expiry", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const base = spendTurn("empty");
+    yield* write({
+      ...base,
+      threadId: coordinator,
+      payload: { ...base.payload, tokenUsage: { usedTokens: 0, updatedAt: START } },
+    });
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-context",
+      threadId: coordinator,
+      usedTokens: 0,
+      promptCacheExpiresAt: null,
+      turnStartedAt: START,
+    });
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each(["worker", "spend only"] as const)("ignores %s for coordinator rotation", (kind) =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const event = spendTurn("other");
+    yield* write(
+      kind === "worker"
+        ? {
+            ...event,
+            payload: { ...event.payload, tokenUsage: { usedTokens: 250000, updatedAt: START } },
+          }
+        : { ...event, threadId: coordinator },
+      userMessage(worker, "done", START),
+    );
+    assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports the start of a new running coordinator turn before usage arrives", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const base = spendTurn("start");
+    const { turnTokenUsage: _, ...payload } = base.payload;
+    yield* write({
+      ...base,
+      threadId: coordinator,
+      payload: { ...payload, status: "running", completedAt: null },
+    });
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-context",
+      threadId: coordinator,
+      usedTokens: null,
+      promptCacheExpiresAt: null,
+      turnStartedAt: START,
+    });
+  }).pipe(Effect.provide(testLayer)),
+);

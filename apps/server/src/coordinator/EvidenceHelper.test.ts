@@ -6,11 +6,11 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  type CallDraft,
   type CoordinatorCall,
   type EvidenceSource,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
+  type RaiseCallParameters,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -113,7 +113,7 @@ const source: EvidenceSource = {
   label: "Architecture doc",
 };
 
-const draft = (): CallDraft => ({
+const draft = (): RaiseCallParameters => ({
   threadId: worker,
   class: "direction",
   question: "Merge the grant docs now?",
@@ -138,6 +138,7 @@ const draft = (): CallDraft => ({
   comparison: null,
   dispatchDecision: null,
   grantRequest: null,
+  outsideGrantReason: "Merging is left to the person.",
 });
 
 /** The coordinator thread exists and is set; each launch creates `thread:helper` and records its input. */

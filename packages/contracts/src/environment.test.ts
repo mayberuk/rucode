@@ -1,9 +1,10 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { ExecutionEnvironmentDescriptor, SameMachineServer } from "./environment.ts";
 
 const decodeDescriptor = Schema.decodeUnknownSync(ExecutionEnvironmentDescriptor);
+const decodeSameMachineServer = Schema.decodeUnknownSync(SameMachineServer);
 
 const descriptor = {
   environmentId: "environment-1",
@@ -75,5 +76,34 @@ describe("ExecutionEnvironmentDescriptor", () => {
         }).capabilities.serverInstallation,
       ).toBeUndefined();
     }
+  });
+});
+
+describe("SameMachineServer", () => {
+  const server = {
+    environmentId: "environment-work",
+    label: "devbox",
+    origin: "http://127.0.0.1:3774",
+    login: "work",
+    linked: false,
+  } as const;
+
+  it.each([
+    { login: "work", linked: false },
+    { login: null, linked: true },
+  ])("decodes a server with login $login and linked $linked", (fields) => {
+    expect(decodeSameMachineServer({ ...server, ...fields })).toEqual({ ...server, ...fields });
+  });
+
+  it.each([
+    { environmentId: undefined },
+    { origin: "" },
+    { origin: undefined },
+    { login: undefined },
+    { login: 1000 },
+    { linked: undefined },
+    { linked: "false" },
+  ])("rejects a server with %j", (fields) => {
+    expect(() => decodeSameMachineServer({ ...server, ...fields })).toThrow();
   });
 });

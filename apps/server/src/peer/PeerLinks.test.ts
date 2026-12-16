@@ -1,5 +1,10 @@
 import { NodeHttpServer } from "@effect/platform-node";
-import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -8,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -632,7 +638,7 @@ it.effect(
       Effect.gen(function* () {
         const impostor = yield* serveApart(descriptorOf("environment-impostor", "Impostor"));
         const b = yield* serveB(box);
-        const a = yield* makeA(laptop);
+        const a = yield* makeA(laptop).pipe(resolveToLoopback);
         const pairing = yield* b.auth.issuePairingCredential();
         const linked = yield* a.links.link({
           url: impostor.url,
@@ -671,6 +677,325 @@ it.effect(
         expect(
           yield* a.links.link({ url: b.url, pairingCode: renewal.credential, access: "auto" }),
         ).toMatchObject({ urls: [b.url] });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const MACHINE_KEY = "56f9032bb6288093c17f4efbb656de2c";
+const onThisMachine = (descriptor: ExecutionEnvironmentDescriptor, machineKey = MACHINE_KEY) => ({
+  ...descriptor,
+  host: { machineKey, machineLabel: "devbox" },
+});
+const laptopHere = onThisMachine(laptop);
+const boxHere = onThisMachine(box);
+
+const resolveToLoopback = Effect.provideService(PeerNameLookup.Resolver, {
+  concurrent: 4,
+  lookup: () => Promise.resolve(LOOPBACK),
+});
+
+/** The served peer at this machine's own loopback name, which the linking side treats as itself. */
+const atOwnLoopback = (peer: ServedPeer) => peer.url.replace("127.0.0.1", "localhost");
+const portOf = (peer: ServedPeer) => Number(new URL(peer.url).port);
+
+const PROC_HEADER =
+  "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode";
+/** One `/proc/net/tcp` or `tcp6` row: `address` in the kernel's hex, `state` 0A for listening. */
+const procRow = (row: {
+  readonly address: string;
+  readonly port: number;
+  readonly uid: string | number;
+  readonly state?: string;
+}) =>
+  `   0: ${row.address}:${row.port.toString(16).toUpperCase().padStart(4, "0")} 00000000:0000 ${row.state ?? "0A"} 00000000:00000000 00:00000000 00000000  ${row.uid}        0 4242 1 0000000000000000 100 0 0 10 0`;
+const procTable = (rows: ReadonlyArray<Parameters<typeof procRow>[0]>) =>
+  [PROC_HEADER, ...rows.map(procRow), ""].join("\n");
+const PASSWD = [
+  "root:x:0:0:root:/root:/bin/bash",
+  "systemd-oom:x:999:999:OOM killer:/:/usr/sbin/nologin",
+  "biruk:x:1000:1000::/home/biruk:/bin/zsh",
+  "work:x:1002:1002::/home/work:/bin/zsh",
+  "",
+].join("\n");
+const IPV4_LOOPBACK = "0100007F";
+
+/** Host files as Linux would show them; a path left out fails to read. */
+const hostFiles =
+  (files: Readonly<Record<string, string>>) =>
+  (path: string): Effect.Effect<string, PlatformError.PlatformError> =>
+    path in files
+      ? Effect.succeed(files[path]!)
+      : Effect.fail(
+          PlatformError.systemError({
+            _tag: "NotFound",
+            module: "FileSystem",
+            method: "readFileString",
+            pathOrDescriptor: path,
+          }),
+        );
+const linuxListener = (port: number, uid: number | string, address = IPV4_LOOPBACK) =>
+  hostFiles({
+    "/proc/net/tcp": procTable([{ address, port, uid }]),
+    "/proc/net/tcp6": procTable([]),
+    "/etc/passwd": PASSWD,
+  });
+
+const onLinux =
+  (files: (path: string) => Effect.Effect<string, PlatformError.PlatformError>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(PeerLinks.HostFiles, files),
+      Effect.provideService(HostProcess.Platform, "linux"),
+    );
+
+it.effect(
+  "links a picked server at this machine's loopback when it proves this machine's key and its port's owner is the login expected",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(boxHere);
+        const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+        const url = atOwnLoopback(b);
+        const linkAt = (
+          files: (path: string) => Effect.Effect<string, PlatformError.PlatformError>,
+          expectedLogin: string,
+        ) =>
+          b.auth.issuePairingCredential().pipe(
+            Effect.flatMap((pairing) =>
+              a.links.link({
+                url,
+                pairingCode: pairing.credential,
+                access: "auto",
+                expectedEnvironmentId: box.environmentId,
+                expectedLabel: "Box",
+                expectedLogin,
+              }),
+            ),
+            onLinux(files),
+          );
+
+        // The first uid Linux gives a person's login.
+        const linked = yield* linkAt(linuxListener(portOf(b), 1000), "biruk");
+        expect(linked).toMatchObject({ environmentId: box.environmentId, urls: [url] });
+        expect((yield* linkedSessions(b)).length).toBe(1);
+        expect(yield* probe(a)).toEqual({ caller: "RuCode · Laptop", modes: "auto/default" });
+
+        // A wildcard listener takes loopback connections too, in either table.
+        expect(yield* linkAt(linuxListener(portOf(b), 1002, "00000000"), "work")).toMatchObject({
+          urls: [url],
+        });
+        expect(
+          yield* linkAt(
+            hostFiles({
+              "/proc/net/tcp": procTable([]),
+              "/proc/net/tcp6": procTable([
+                { address: "0".repeat(32), port: portOf(b), uid: 1000 },
+              ]),
+              "/etc/passwd": PASSWD,
+            }),
+            "biruk",
+          ),
+        ).toMatchObject({ urls: [url] });
+        expect(
+          yield* linkAt(
+            hostFiles({
+              "/proc/net/tcp": procTable([]),
+              "/proc/net/tcp6": procTable([
+                { address: "0000000000000000FFFF00000100007F", port: portOf(b), uid: 1000 },
+              ]),
+              "/etc/passwd": PASSWD,
+            }),
+            "biruk",
+          ),
+        ).toMatchObject({ urls: [url] });
+        // A kernel without IPv6 has no tcp6 table.
+        expect(
+          yield* linkAt(
+            hostFiles({
+              "/proc/net/tcp": procTable([{ address: IPV4_LOOPBACK, port: portOf(b), uid: 1000 }]),
+              "/etc/passwd": PASSWD,
+            }),
+            "biruk",
+          ),
+        ).toMatchObject({ urls: [url] });
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "refuses a loopback server that does not prove both the expected environment and this machine's key, with the loopback error",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(boxHere);
+        const url = atOwnLoopback(b);
+        const loopbackError = `This environment could not reach Box: ${new URL(url).origin} is this machine, not Box.`;
+        const refusedFor = (
+          here: ExecutionEnvironmentDescriptor,
+          there: ExecutionEnvironmentDescriptor,
+          expectedEnvironmentId = box.environmentId,
+        ) =>
+          Effect.gen(function* () {
+            yield* Ref.set(b.descriptor, there);
+            const a = yield* makeA(here).pipe(resolveToLoopback);
+            const pairing = yield* b.auth.issuePairingCredential();
+            return yield* a.links
+              .link({
+                url,
+                pairingCode: pairing.credential,
+                access: "auto",
+                expectedEnvironmentId,
+                expectedLabel: "Box",
+                expectedLogin: "biruk",
+              })
+              .pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip);
+          });
+
+        for (const [here, there, expected] of [
+          [laptopHere, onThisMachine(box, "ffffffffffffffffffffffffffffffff"), box.environmentId],
+          [
+            laptopHere,
+            { ...box, host: { machineKey: null, machineLabel: "devbox" } },
+            box.environmentId,
+          ],
+          [laptopHere, box, box.environmentId],
+          [
+            { ...laptop, host: { machineKey: null, machineLabel: "devbox" } },
+            boxHere,
+            box.environmentId,
+          ],
+          [laptop, boxHere, box.environmentId],
+          [laptopHere, boxHere, EnvironmentId.make("environment-elsewhere")],
+        ] as const) {
+          const refused = yield* refusedFor(here, there, expected);
+          expect(refused).toMatchObject({ reason: "unreachable", message: loopbackError });
+          expect(refused.answeredAs).toBeUndefined();
+        }
+        expect(yield* linkedSessions(b)).toEqual([]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "refuses a same-key loopback server whose port is not owned by the person's login, saying why",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(boxHere);
+        const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+        const url = atOwnLoopback(b);
+        const origin = new URL(url).origin;
+        const port = portOf(b);
+        const refusal = (
+          files: (path: string) => Effect.Effect<string, PlatformError.PlatformError>,
+          expectedLogin: string | null = "biruk",
+        ) =>
+          Effect.gen(function* () {
+            const pairing = yield* b.auth.issuePairingCredential();
+            const refused = yield* a.links
+              .link({
+                url,
+                pairingCode: pairing.credential,
+                access: "auto",
+                expectedEnvironmentId: box.environmentId,
+                expectedLabel: "Box",
+                ...(expectedLogin === null ? {} : { expectedLogin }),
+              })
+              .pipe(onLinux(files), Effect.flip);
+            return [refused.reason, refused.message];
+          });
+        const because = (why: string) => [
+          "unreachable",
+          `This environment could not reach Box: ${why}`,
+        ];
+        const withTables = (tcp: string, tcp6 = procTable([])) =>
+          hostFiles({ "/proc/net/tcp": tcp, "/proc/net/tcp6": tcp6, "/etc/passwd": PASSWD });
+
+        expect(yield* refusal(withTables(procTable([])))).toEqual(
+          because(`Nothing on this machine listens at ${origin}.`),
+        );
+        expect(
+          yield* refusal(
+            withTables(procTable([{ address: IPV4_LOOPBACK, port: port + 1, uid: 1000 }])),
+          ),
+        ).toEqual(because(`Nothing on this machine listens at ${origin}.`));
+        expect(
+          yield* refusal(
+            withTables(procTable([{ address: IPV4_LOOPBACK, port, uid: 1000, state: "01" }])),
+          ),
+        ).toEqual(because(`Nothing on this machine listens at ${origin}.`));
+        expect(
+          yield* refusal(withTables(procTable([{ address: "0501A8C0", port, uid: 1000 }]))),
+        ).toEqual(because(`Nothing on this machine listens at ${origin}.`));
+        expect(yield* refusal(linuxListener(port, 0))).toEqual(
+          because(`${origin} is run by root or a system account, not a person's login.`),
+        );
+        expect(yield* refusal(linuxListener(port, 999))).toEqual(
+          because(`${origin} is run by root or a system account, not a person's login.`),
+        );
+        expect(yield* refusal(linuxListener(port, 1001))).toEqual(
+          because(`${origin} is run by an account this machine cannot name.`),
+        );
+        expect(
+          yield* refusal(
+            hostFiles({
+              "/proc/net/tcp": procTable([{ address: IPV4_LOOPBACK, port, uid: 1000 }]),
+              "/proc/net/tcp6": procTable([]),
+            }),
+          ),
+        ).toEqual(because(`${origin} is run by an account this machine cannot name.`));
+        expect(yield* refusal(linuxListener(port, 1002))).toEqual(
+          because(`${origin} is run by work, not biruk.`),
+        );
+        expect(yield* refusal(linuxListener(port, 1000), null)).toEqual(
+          because(`${origin} is run by biruk, and the link did not say which login to expect.`),
+        );
+        expect(
+          yield* refusal(
+            withTables(
+              procTable([{ address: IPV4_LOOPBACK, port, uid: 1000 }]),
+              procTable([{ address: "0".repeat(32), port, uid: 1002 }]),
+            ),
+          ),
+        ).toEqual(because(`More than one login listens at ${origin}.`));
+        expect(
+          yield* refusal(hostFiles({ "/proc/net/tcp6": procTable([]), "/etc/passwd": PASSWD })),
+        ).toEqual(because(`This machine could not read which login listens at ${origin}.`));
+        expect(
+          yield* refusal(withTables(procTable([{ address: IPV4_LOOPBACK, port, uid: "-1" }]))),
+        ).toEqual(because(`This machine could not read which login listens at ${origin}.`));
+        // None of them spent a pairing code on a session.
+        expect(yield* linkedSessions(b)).toEqual([]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "without /proc, links a same-key loopback server on the machine key alone and reads no host file",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(boxHere);
+        const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+        const pairing = yield* b.auth.issuePairingCredential();
+        const linked = yield* a.links
+          .link({
+            url: atOwnLoopback(b),
+            pairingCode: pairing.credential,
+            access: "auto",
+            expectedEnvironmentId: box.environmentId,
+          })
+          .pipe(
+            Effect.provideService(PeerLinks.HostFiles, (path) =>
+              Effect.die(`read ${path} on a machine without /proc`),
+            ),
+            Effect.provideService(HostProcess.Platform, "darwin"),
+          );
+        expect(linked).toMatchObject({
+          environmentId: box.environmentId,
+          urls: [atOwnLoopback(b)],
+        });
+        expect((yield* linkedSessions(b)).length).toBe(1);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

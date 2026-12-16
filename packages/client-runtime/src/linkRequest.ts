@@ -88,11 +88,16 @@ export interface LinkableMachine {
   readonly linked: boolean;
   /**
    * Where the client knows it answers, most preferred first: the addresses it
-   * reports, then its saved routes, then its T3 Connect address. The server
-   * keeps only those that answer as this machine. Empty for a machine reached
-   * only over SSH or loopback, which name this client's device.
+   * reports, then its saved routes, then its T3 Connect address. Loopback
+   * addresses stay only for a `sameMachine` one; the server keeps only those
+   * that answer as this machine.
    */
   readonly urls: ReadonlyArray<string>;
+  /**
+   * Runs on the same machine as the thread's environment, by machine key, so its loopback
+   * addresses stay: the server links over loopback only once that server proves the key.
+   */
+  readonly sameMachine?: true;
 }
 
 /** A loopback address names whichever machine opens it: the linking server, not this one. */
@@ -119,6 +124,16 @@ export function linkableMachines(input: {
   const linkedIds = new Set(
     input.links.flatMap((link) => (link.status === "expired" ? [] : [link.environmentId])),
   );
+  const hereKey =
+    input.environments.find(
+      (environment) => environment.environmentId === input.threadEnvironmentId,
+    )?.serverConfig?.environment.host?.machineKey ?? null;
+  const onThisMachine = (machineKey: string | null | undefined) =>
+    hereKey !== null && machineKey === hereKey;
+  const addresses = (urls: ReadonlyArray<string>, sameMachine: boolean) => ({
+    urls: sameMachine ? urls : urls.filter((url) => !isLoopbackUrl(url)),
+    ...(sameMachine ? { sameMachine: true as const } : {}),
+  });
   const saved = input.environments
     .filter((environment) => environment.environmentId !== input.threadEnvironmentId)
     .map((environment) => {
@@ -137,13 +152,16 @@ export function linkableMachines(input: {
         connected: environment.connection.phase === "connected",
         connectOnly: false,
         linked: linkedIds.has(environment.environmentId),
-        urls: [
-          ...new Set([
-            ...reported,
-            ...routes,
-            ...(connect === undefined ? [] : [connect.httpBaseUrl]),
-          ]),
-        ].filter((url) => !isLoopbackUrl(url)),
+        ...addresses(
+          [
+            ...new Set([
+              ...reported,
+              ...routes,
+              ...(connect === undefined ? [] : [connect.httpBaseUrl]),
+            ]),
+          ],
+          onThisMachine(environment.serverConfig?.environment.host?.machineKey),
+        ),
       };
     });
   const savedIds = new Set<string>(saved.map((machine) => machine.environmentId));
@@ -164,7 +182,10 @@ export function linkableMachines(input: {
         connected: false,
         connectOnly: true,
         linked: linkedIds.has(environment.environmentId),
-        urls: [environment.endpoint.httpBaseUrl].filter((url) => !isLoopbackUrl(url)),
+        ...addresses(
+          [environment.endpoint.httpBaseUrl],
+          onThisMachine(descriptor?.host?.machineKey),
+        ),
       };
     });
   return [...saved, ...connectOnly];

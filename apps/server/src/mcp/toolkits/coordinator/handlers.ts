@@ -67,7 +67,7 @@ const handlers = {
     service.estimate(caller, threadId, estimate),
   ),
   coordinator_raise_call: handler("coordinator", (service, caller, input) =>
-    service.raiseCall(caller, input),
+    service.raiseCall(caller, { ...input, grantRequest: input.grantRequest ?? null }),
   ),
   coordinator_complete_call: handler("coordinator", (service, caller, { callId, ...input }) =>
     Effect.map(service.completeCall(caller, callId, input), (call) => ({ call })),

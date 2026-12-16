@@ -148,7 +148,6 @@ export class WakeScheduler extends Context.Service<
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     /** Adds one fire to the pending batch; an urgent fire flushes the whole batch with it. */
     readonly enqueue: (item: WakeItem, urgent: boolean) => Effect.Effect<void, CoordinatorError>;
-    /** One item per rule and thread. */
     readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
     readonly nextBatchAt: Effect.Effect<IsoDateTime | null>;
     /** The window last read for planning, null until a batch was planned. */

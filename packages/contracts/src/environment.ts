@@ -281,6 +281,18 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;
 
+/** Another RuCode server on this machine, found on a loopback port with this machine's key. */
+export const SameMachineServer = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  /** Its loopback base URL, such as `http://127.0.0.1:3774`. */
+  origin: TrimmedNonEmptyString,
+  /** The OS login that owns its listening socket; null where this machine cannot tell. */
+  login: Schema.NullOr(Schema.String),
+  linked: Schema.Boolean,
+});
+export type SameMachineServer = typeof SameMachineServer.Type;
+
 export const RepositoryIdentityLocator = Schema.Struct({
   source: Schema.Literal("git-remote"),
   remoteName: GitRefName,

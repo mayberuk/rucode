@@ -1,4 +1,4 @@
-import type { CallDraft } from "@t3tools/contracts";
+import type { RaiseCallParameters } from "@t3tools/contracts";
 
 interface CallLintIssue {
   readonly field: string;
@@ -27,7 +27,7 @@ const hasBareId = (text: string): boolean =>
 const isCommandForPerson = (text: string): boolean =>
   BACKTICK_SPAN.test(text) || FENCE.test(text) || SHELL_PROMPT_LINE.test(text);
 
-export function lintCallCard(draft: CallDraft): ReadonlyArray<CallLintIssue> {
+export function lintCallCard(draft: RaiseCallParameters): ReadonlyArray<CallLintIssue> {
   const issues: CallLintIssue[] = [];
   const report = (field: string, problem: CallLintIssue["problem"]) => {
     if (!issues.some((issue) => issue.field === field && issue.problem === problem)) {
@@ -45,12 +45,16 @@ export function lintCallCard(draft: CallDraft): ReadonlyArray<CallLintIssue> {
     if (isCommandForPerson(value)) report(field, "command-for-person");
   };
 
-  const source = (field: string, value: CallDraft["why"][number]["source"]) => {
+  const source = (field: string, value: RaiseCallParameters["why"][number]["source"]) => {
     if (value.ref.trim() === "") report(`${field}.ref`, "missing");
     text(`${field}.label`, value.label, 80);
   };
 
   text("question", draft.question, 280);
+  if (draft.outsideGrantReason !== undefined) {
+    if (draft.outsideGrantReason.trim() === "") report("outsideGrantReason", "missing");
+    else if (draft.outsideGrantReason.length > 280) report("outsideGrantReason", "too-long");
+  }
 
   if (draft.options.length < 2 || draft.options.length > 4) report("options", "count");
   draft.options.forEach((option, index) => text(`options[${index}].label`, option.label, 80));

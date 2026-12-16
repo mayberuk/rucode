@@ -3,6 +3,9 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   CoordinatorCallId,
+  CoordinatorCreateInput,
+  CoordinatorUpdateInput,
+  ProviderInstanceId,
   CoordinatorError,
   GrantEntryId,
   StandingOrderId,
@@ -19,7 +22,9 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
@@ -36,6 +41,10 @@ const coordinatorMethods = [
   WS_METHODS.coordinatorGetBoard,
   WS_METHODS.coordinatorListCalls,
   WS_METHODS.coordinatorListWakes,
+  WS_METHODS.coordinatorCreate,
+  WS_METHODS.coordinatorUpdate,
+  WS_METHODS.coordinatorStartFresh,
+  WS_METHODS.coordinatorRemove,
   WS_METHODS.coordinatorSetCoordinatorThread,
   WS_METHODS.coordinatorOversee,
   WS_METHODS.coordinatorRelease,
@@ -60,6 +69,18 @@ const callId = CoordinatorCallId.make("call_one");
 const grantId = GrantEntryId.make("grant_one");
 const orderId = StandingOrderId.make("order_one");
 const watchId = WatchId.make("watch_one");
+
+const createInput = {
+  name: "Work",
+  scope: { patterns: ["gitlab.sezzle.com/*", "MOBILE-*"], unmatched: false },
+  providerInstanceId: ProviderInstanceId.make("codex-work"),
+  model: "model-b",
+  dailyBudgetUsd: 0.01,
+};
+const profile = { ...createInput, createdAt: at };
+const updateInput = { name: "Home", scope: { patterns: [], unmatched: true }, dailyBudgetUsd: 25 };
+const decodeCreate = Schema.decodeUnknownOption(CoordinatorCreateInput);
+const decodeUpdate = Schema.decodeUnknownOption(CoordinatorUpdateInput);
 
 const unknownFact = <A>(source: Fact<A>["source"]): Fact<A> => ({
   value: null,
@@ -188,6 +209,16 @@ const makeRig = Effect.gen(function* () {
       note(`listCalls ${JSON.stringify(input)}`, caller).pipe(Effect.as([call])),
     listWakes: (caller, input) =>
       note(`listWakes ${JSON.stringify(input)}`, caller).pipe(Effect.as([])),
+    create: (caller, input) => {
+      expect(input).toEqual(createInput);
+      return note("create", caller).pipe(Effect.as({ profile, threadId: worker }));
+    },
+    update: (caller, input) => {
+      expect(input).toEqual(updateInput);
+      return note("update", caller).pipe(Effect.as({ ...profile, ...updateInput }));
+    },
+    startFresh: (caller) => note("startFresh", caller).pipe(Effect.as({ threadId: worker })),
+    remove: (caller) => note("remove", caller).pipe(Effect.as({ released: 3, supersededCalls: 2 })),
     setCoordinatorThread: (caller, threadId) => note(`setCoordinatorThread ${threadId}`, caller),
     oversee: (caller, input) =>
       note(`oversee ${input.threadId} ${input.reason ?? "default"}`, caller).pipe(Effect.as(link)),
@@ -269,6 +300,10 @@ it.effect(
       const { seen, clientWith } = yield* makeRig;
       const reader = yield* clientWith([AuthOrchestrationReadScope]);
       const attempts = {
+        [WS_METHODS.coordinatorCreate]: reader[WS_METHODS.coordinatorCreate](createInput),
+        [WS_METHODS.coordinatorUpdate]: reader[WS_METHODS.coordinatorUpdate](updateInput),
+        [WS_METHODS.coordinatorStartFresh]: reader[WS_METHODS.coordinatorStartFresh]({}),
+        [WS_METHODS.coordinatorRemove]: reader[WS_METHODS.coordinatorRemove]({}),
         [WS_METHODS.coordinatorSetCoordinatorThread]: reader[
           WS_METHODS.coordinatorSetCoordinatorThread
         ]({ threadId: worker }),
@@ -484,4 +519,62 @@ it.effect("setting a hold passes the time and reason, and clearing one passes cl
       `setHold {"threadId":"${worker}","clear":true}@person`,
     ]);
   }),
+);
+
+it.effect("routes all four profile RPCs as the person and returns the complete result", () =>
+  Effect.gen(function* () {
+    const { seen, clientWith } = yield* makeRig;
+    const client = yield* clientWith([AuthOrchestrationOperateScope]);
+    expect(yield* client["coordinator.create"](createInput)).toEqual({ profile, threadId: worker });
+    expect(yield* client["coordinator.update"](updateInput)).toEqual({
+      ...profile,
+      ...updateInput,
+    });
+    expect(yield* client["coordinator.startFresh"]({})).toEqual({ threadId: worker });
+    expect(yield* client["coordinator.remove"]({})).toEqual({ released: 3, supersededCalls: 2 });
+    expect(yield* Ref.get(seen)).toEqual([
+      "create@person",
+      "update@person",
+      "startFresh@person",
+      "remove@person",
+    ]);
+  }),
+);
+
+it.effect.each([1, 40])("accepts a %s-character name and a positive fractional budget", (length) =>
+  Effect.sync(() => {
+    const name = "a".repeat(length);
+    const input = { ...createInput, name };
+    expect(decodeCreate(input)).toEqual(Option.some(input));
+    expect(decodeUpdate(input)).toEqual(
+      Option.some({ name, scope: createInput.scope, dailyBudgetUsd: 0.01 }),
+    );
+  }),
+);
+
+it.effect.each([
+  { label: "empty name", patch: { name: "" } },
+  { label: "41-character name", patch: { name: "a".repeat(41) } },
+  { label: "zero budget", patch: { dailyBudgetUsd: 0 } },
+  { label: "negative budget", patch: { dailyBudgetUsd: -1 } },
+  { label: "non-finite budget", patch: { dailyBudgetUsd: Infinity } },
+  { label: "malformed pattern", patch: { scope: { patterns: ["wrong"], unmatched: true } } },
+  { label: "missing unmatched flag", patch: { scope: { patterns: [] } } },
+] as const)("refuses a profile with $label on create and update", ({ patch }) =>
+  Effect.sync(() => {
+    expect(decodeCreate({ ...createInput, ...patch })).toEqual(Option.none());
+    expect(decodeUpdate(patch)).toEqual(Option.none());
+  }),
+);
+it.effect.each(Object.keys(createInput))("requires %s on create", (key) =>
+  Effect.sync(() => {
+    expect(decodeCreate({ ...createInput, [key]: undefined })).toEqual(Option.none());
+  }),
+);
+it.effect.each([{ providerInstanceId: "" }, { providerInstanceId: "bad id" }, { model: " " }])(
+  "refuses an invalid model selection %s",
+  (patch) =>
+    Effect.sync(() => {
+      expect(decodeCreate({ ...createInput, ...patch })).toEqual(Option.none());
+    }),
 );

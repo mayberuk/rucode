@@ -298,6 +298,38 @@ describe("pacing a batch to the cache window", () => {
 });
 
 describe("delivering a digest", () => {
+  it.effect("persists a full 4000-character message and flushes it only once after restart", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const rig = yield* Rig;
+      const body = "a".repeat(4000);
+      const message = item({
+        ruleId: "agent-message",
+        fact: { kind: "agent-message", text: "sent a message" },
+        message: {
+          senderThreadId: worker,
+          senderTitle: "Worker",
+          environmentLabel: "local",
+          text: body,
+        },
+      });
+      yield* Effect.flatMap(WakeScheduler, (scheduler) => scheduler.enqueue(message, false)).pipe(
+        Effect.provide(schedulerLayer),
+      );
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        assert.deepStrictEqual(yield* scheduler.pending, [message]);
+        yield* scheduler.start();
+        yield* TestClock.adjust("39 minutes");
+        const sent = yield* Queue.take(rig.sent);
+        assert.equal(sent.text.split(body).length, 2);
+        yield* TestClock.adjust("1 hour");
+        assert.equal(yield* Queue.size(rig.sent), 0);
+        assert.deepEqual((yield* scheduler.listWakes(1))[0]?.items, [message]);
+      }).pipe(Effect.provide(schedulerLayer));
+    }).pipe(Effect.provide(infra)),
+  );
+
   it.effect("with no coordinator thread set, keeps the batch and delivers nothing", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;

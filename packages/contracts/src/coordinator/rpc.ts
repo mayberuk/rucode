@@ -6,7 +6,8 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
 } from "../auth.ts";
-import { IsoDateTime, ThreadId } from "../baseSchemas.ts";
+import { ProviderInstanceId } from "../providerInstance.ts";
+import { IsoDateTime, ThreadId, TrimmedNonEmptyString, NonNegativeInt } from "../baseSchemas.ts";
 import {
   BoardRow,
   CallDecision,
@@ -14,6 +15,7 @@ import {
   CoordinatorCall,
   CoordinatorCallId,
   CoordinatorError,
+  CoordinatorProfile,
   CoordinatorSnapshot,
   GrantEntry,
   GrantEntryId,
@@ -32,6 +34,10 @@ export const COORDINATOR_WS_METHODS = {
   coordinatorGetBoard: "coordinator.getBoard",
   coordinatorListCalls: "coordinator.listCalls",
   coordinatorListWakes: "coordinator.listWakes",
+  coordinatorCreate: "coordinator.create",
+  coordinatorUpdate: "coordinator.update",
+  coordinatorStartFresh: "coordinator.startFresh",
+  coordinatorRemove: "coordinator.remove",
   coordinatorSetCoordinatorThread: "coordinator.setCoordinatorThread",
   coordinatorOversee: "coordinator.oversee",
   coordinatorRelease: "coordinator.release",
@@ -55,6 +61,10 @@ export const COORDINATOR_RPC_SCOPES = {
   [COORDINATOR_WS_METHODS.coordinatorGetBoard]: AuthOrchestrationReadScope,
   [COORDINATOR_WS_METHODS.coordinatorListCalls]: AuthOrchestrationReadScope,
   [COORDINATOR_WS_METHODS.coordinatorListWakes]: AuthOrchestrationReadScope,
+  [COORDINATOR_WS_METHODS.coordinatorCreate]: AuthOrchestrationOperateScope,
+  [COORDINATOR_WS_METHODS.coordinatorUpdate]: AuthOrchestrationOperateScope,
+  [COORDINATOR_WS_METHODS.coordinatorStartFresh]: AuthOrchestrationOperateScope,
+  [COORDINATOR_WS_METHODS.coordinatorRemove]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorSetCoordinatorThread]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorOversee]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorRelease]: AuthOrchestrationOperateScope,
@@ -100,6 +110,20 @@ export const CoordinatorListWakesInput = Schema.Struct({
   ),
 });
 
+export const CoordinatorCreateInput = Schema.Struct({
+  name: CoordinatorProfile.fields.name,
+  scope: CoordinatorProfile.fields.scope,
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+  dailyBudgetUsd: CoordinatorProfile.fields.dailyBudgetUsd,
+});
+export type CoordinatorCreateInput = typeof CoordinatorCreateInput.Type;
+export const CoordinatorUpdateInput = Schema.Struct({
+  name: Schema.optionalKey(CoordinatorProfile.fields.name),
+  scope: Schema.optionalKey(CoordinatorProfile.fields.scope),
+  dailyBudgetUsd: Schema.optionalKey(CoordinatorProfile.fields.dailyBudgetUsd),
+});
+export type CoordinatorUpdateInput = typeof CoordinatorUpdateInput.Type;
 export const CoordinatorSetCoordinatorThreadInput = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
 });
@@ -142,7 +166,7 @@ export const CoordinatorSetHoldInput = Schema.Struct({
   ),
 });
 export const CoordinatorSetSettingsInput = Schema.Struct({
-  dailyBudgetUsd: Schema.optionalKey(Schema.Number),
+  dailyBudgetUsd: Schema.optionalKey(CoordinatorProfile.fields.dailyBudgetUsd),
   routingTarget: Schema.optionalKey(RoutingTarget),
   flagsFilePath: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
@@ -172,6 +196,26 @@ const CoordinatorListCallsRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorListC
 const CoordinatorListWakesRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorListWakes, {
   payload: CoordinatorListWakesInput,
   success: Schema.Struct({ wakes: Schema.Array(WakeDigest) }),
+  error,
+});
+const CoordinatorCreateRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorCreate, {
+  payload: CoordinatorCreateInput,
+  success: Schema.Struct({ profile: CoordinatorProfile, threadId: ThreadId }),
+  error,
+});
+const CoordinatorUpdateRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorUpdate, {
+  payload: CoordinatorUpdateInput,
+  success: CoordinatorProfile,
+  error,
+});
+const CoordinatorStartFreshRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorStartFresh, {
+  payload: NoFields,
+  success: CoordinatorThreadInput,
+  error,
+});
+const CoordinatorRemoveRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorRemove, {
+  payload: NoFields,
+  success: Schema.Struct({ released: NonNegativeInt, supersededCalls: NonNegativeInt }),
   error,
 });
 const CoordinatorSetCoordinatorThreadRpc = Rpc.make(
@@ -263,6 +307,10 @@ export const CoordinatorRpcs = [
   CoordinatorGetBoardRpc,
   CoordinatorListCallsRpc,
   CoordinatorListWakesRpc,
+  CoordinatorCreateRpc,
+  CoordinatorUpdateRpc,
+  CoordinatorStartFreshRpc,
+  CoordinatorRemoveRpc,
   CoordinatorSetCoordinatorThreadRpc,
   CoordinatorOverseeRpc,
   CoordinatorReleaseRpc,

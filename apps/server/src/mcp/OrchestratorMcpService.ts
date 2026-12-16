@@ -116,6 +116,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -4068,6 +4069,29 @@ const make = Effect.gen(function* () {
         requestKey: key,
         operation: "thread-send",
       });
+      const gate = yield* AgentMessageGate;
+      const linked = scope.client?.senderThread;
+      const note = yield* gate
+        .batch({
+          threadId: input.threadId,
+          createdBy: "agent",
+          linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
+          freshContext: input.freshContext === true,
+          senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
+          senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",
+          environmentLabel: scope.client?.linked ? scope.client.label : "local",
+          text: input.message,
+        })
+        .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+      if (note !== null) {
+        return {
+          threadId: input.threadId,
+          link: threadLinkFor(scope, input.threadId, target.thread.title),
+          messageId,
+          delivery: "batched",
+          note,
+        } satisfies OrchestratorMcpThreadSendResult;
+      }
       const result = yield* threadManagement
         .sendToThread({
           projectId: target.thread.projectId,

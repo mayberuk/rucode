@@ -154,6 +154,7 @@ class Rig extends Context.Service<
   {
     readonly records: Ref.Ref<ReadonlyMap<ThreadId, CoordinatorThreadRecord>>;
     readonly registry: PubSub.PubSub<RegistryChange>;
+    readonly recovery: Ref.Ref<"launch" | "heartbeat" | null>;
     readonly dispatch: PubSub.PubSub<DispatchFeedChange>;
     readonly calls: PubSub.PubSub<CallChange>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
@@ -173,6 +174,7 @@ const rigLayer = Layer.effect(
         new Map([parent, worker, other].map((id) => [id, record(id)])),
       ),
       registry: yield* PubSub.unbounded<RegistryChange>(),
+      recovery: yield* Ref.make<"launch" | "heartbeat" | null>(null),
       dispatch: yield* PubSub.unbounded<DispatchFeedChange>(),
       calls: yield* PubSub.unbounded<CallChange>(),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
@@ -213,7 +215,19 @@ const doubles = Layer.unwrap(
           }),
         changes: Stream.fromPubSub(rig.registry),
       }),
-      Layer.mock(DispatchFeedIngest)({ changes: Stream.fromPubSub(rig.dispatch) }),
+      Layer.mock(DispatchFeedIngest)({
+        changes: Stream.fromPubSub(rig.dispatch),
+        refresh: Effect.void,
+        latestLaunchAfter: (dir, part, wave, after, until) =>
+          Effect.map(Ref.get(rig.recovery), (recovery) => {
+            assert.deepStrictEqual(
+              [dir, part, wave, after],
+              ["/work/sidebar", "coord-core", 5, at(-60)],
+            );
+            if (recovery !== null) assert.equal(until, at(540));
+            return recovery === null ? null : { kind: recovery, at: at(120) };
+          }),
+      }),
       Layer.mock(CoordinatorCalls)({ changes: Stream.fromPubSub(rig.calls) }),
       Layer.mock(StandingOrders)({
         watches: Ref.get(rig.watches),
@@ -793,23 +807,71 @@ describe("thread changes", () => {
 });
 
 describe("dispatch runs", () => {
-  it.effect(
-    "a failed or silent run wakes now, under its overseen thread when one works there",
-    () =>
+  it.effect("a failed wave waits ten minutes while silence still wakes immediately", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, { kind: "run-failed", run: run() });
+      yield* ticks(17);
+      assert.equal(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: dispatch part coord-core wave 5 failed (failed) [thread-failed; dispatch-feed at 10:29Z]",
+      ]);
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
+        kind: "run-silent",
+        run: run({ part: "elsewhere", wave: 1, dir: "/work/none", silenceConfirmed: "gone" }),
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- dispatch part elsewhere wave 1: dispatch part elsewhere wave 1 went silent; its process is gone [process-silent; dispatch-feed at 10:29Z]",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each(["launch", "heartbeat"] as const)(
+    "a later %s in the same wave cancels the failure",
+    (kind) =>
       Effect.gen(function* () {
-        const { rig } = yield* begin;
+        const { rig, rules } = yield* begin;
         yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, { kind: "run-failed", run: run() });
-        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-          "- Fix the sidebar: dispatch part coord-core wave 5 failed (failed) [thread-failed; dispatch-feed at 10:29Z]",
-        ]);
-        yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
-          kind: "run-silent",
-          run: run({ part: "elsewhere", wave: 1, dir: "/work/none", silenceConfirmed: "gone" }),
-        });
-        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-          "- dispatch part elsewhere wave 1: dispatch part elsewhere wave 1 went silent; its process is gone [process-silent; dispatch-feed at 10:29Z]",
-        ]);
+        yield* ticks(6);
+        yield* Ref.set(rig.recovery, kind);
+        yield* ticks(13);
+        assert.deepStrictEqual((yield* firesOf(rules, "thread-failed")).firesToday, []);
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("waits three long heartbeat intervals and fires only once", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
+        kind: "run-failed",
+        run: run({ everySeconds: 300 }),
+      });
+      yield* ticks(27);
+      assert.equal(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.include((yield* nextMessage).text, "thread-failed");
+      yield* ticks(2);
+      assert.lengthOf((yield* firesOf(rules, "thread-failed")).firesToday, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a due failure survives restart and its fire survives another restart", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putDispatchRun({ pid: 123, openedAt: at(-90), view: run() });
+      yield* TestClock.setTime(START + 600_000);
+      yield* (yield* WakeScheduler).start();
+      const startRules = Effect.gen(function* () {
+        yield* (yield* WakeRules).start();
+        yield* ticks(1);
+      }).pipe(Effect.scoped, Effect.provide(rulesLayer));
+      yield* startRules;
+      assert.equal(yield* Queue.size((yield* Rig).sent), 1);
+      assert.include((yield* nextMessage).text, "thread-failed");
+      yield* startRules;
+      assert.equal(yield* Queue.size((yield* Rig).sent), 0);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("an opened decision wakes now only when it maps to an overseen thread", () =>

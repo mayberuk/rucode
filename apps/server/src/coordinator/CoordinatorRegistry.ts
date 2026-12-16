@@ -6,6 +6,7 @@ import {
   RunId,
   type CoordinatorPullRequest,
   type CoordinatorSource,
+  type CoordinatorSession,
   type CoordinatorStage,
   type CoordinatorThreadGroup,
   type Fact,
@@ -68,8 +69,42 @@ export type RegistryChange =
       readonly repository: string;
       readonly checks: CoordinatorPullRequest["checks"];
     }
+  | {
+      readonly kind: "pull-request-state";
+      readonly threadId: ThreadId;
+      readonly number: number;
+      readonly repository: string;
+      readonly state: "merged" | "closed";
+    }
+  | {
+      readonly kind: "coordinator-context";
+      readonly threadId: ThreadId;
+      readonly usedTokens: number | null;
+      readonly turnStartedAt: IsoDateTime | null;
+      readonly promptCacheExpiresAt: string | null;
+      readonly autoCompactThreshold?: number;
+      readonly maxTokens?: number | null;
+    }
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
+
+type Rotation = Pick<CoordinatorSession, "rotation" | "usedTokens" | "carriedOverItems">;
+
+export const idleRotation: Rotation = {
+  rotation: "idle",
+  usedTokens: null,
+  carriedOverItems: null,
+};
+
+// The MCP toolkit owns the timer and is built after the snapshot service.
+export class CoordinatorRotation extends Context.Reference<{
+  read: (threadId: ThreadId) => Effect.Effect<Rotation>;
+}>("t3/coordinator/CoordinatorRotation", {
+  defaultValue: () => ({ read: () => Effect.succeed(idleRotation) }),
+}) {}
+
+export const readRotation = (threadId: ThreadId) =>
+  Effect.flatMap(CoordinatorRotation, (holder) => holder.read(threadId));
 
 type StageRefusal = "done-needs-evidence" | "passed-needs-evidence";
 
@@ -116,6 +151,14 @@ export class CoordinatorRegistry extends Context.Service<
       threadId: ThreadId,
       input: { readonly label: string; readonly dueAt: IsoDateTime },
     ) => Effect.Effect<{ readonly nextExpected: Fact<NextExpectedEvent> }, CoordinatorError>;
+    readonly overseenThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
+    readonly hygieneFor: (threadId: ThreadId) => Effect.Effect<
+      {
+        readonly hold: Hold | null;
+        readonly pullRequests: ReadonlyArray<CoordinatorPullRequest>;
+      } | null,
+      CoordinatorError
+    >;
     readonly changes: Stream.Stream<RegistryChange>;
     /** Health of the `rucode-events` source. */
     readonly sourceHealth: Effect.Effect<SourceHealth>;
@@ -553,6 +596,30 @@ const make = Effect.gen(function* () {
     return { usd, unpricedTurns };
   });
 
+  const storePullRequests = Effect.fn("CoordinatorRegistry.storePullRequests")(function* (
+    threadId: ThreadId,
+    update: (
+      previous: ReadonlyArray<CoordinatorPullRequest>,
+    ) => ReadonlyArray<CoordinatorPullRequest>,
+    observedAt: IsoDateTime,
+  ) {
+    const facts = yield* factsOf(threadId);
+    const previous = decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? [];
+    const next = update(previous);
+    yield* putFact(threadId, "pullRequests", next, "rucode-events", null, observedAt);
+    for (const { number, repository, state } of next) {
+      if (state !== "merged" && state !== "closed") continue;
+      if (
+        previous.some(
+          (pr) => pr.repository === repository && pr.number === number && pr.state === state,
+        )
+      )
+        continue;
+      yield* emit({ kind: "pull-request-state", threadId, number, repository, state });
+    }
+    yield* emit({ kind: "record-changed", threadId });
+  });
+
   const host: IngestHost = {
     coordinatorThreadId: () => coordinatorThreadId,
     coordinatorSince: () => coordinatorSince,
@@ -589,34 +656,26 @@ const make = Effect.gen(function* () {
       );
     }),
     setPullRequest: Effect.fn("CoordinatorRegistry.setPullRequest")(function* (threadId, link) {
-      const facts = yield* factsOf(threadId);
       const entry = pullRequestFact(link);
-      const others = (decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? []).filter(
-        (pullRequest) =>
-          pullRequest.number !== entry.number || pullRequest.repository !== entry.repository,
-      );
-      yield* putFact(
+      yield* storePullRequests(
         threadId,
-        "pullRequests",
-        link.source === "stack-dismissed" ? others : [...others, entry],
-        "rucode-events",
-        null,
+        (previous) => {
+          const others = previous.filter(
+            (pr) => pr.number !== entry.number || pr.repository !== entry.repository,
+          );
+          return link.source === "stack-dismissed" ? others : [...others, entry];
+        },
         yield* nowIso,
       );
-      yield* emit({ kind: "record-changed", threadId });
       return entry;
     }),
     replacePullRequests: Effect.fn("CoordinatorRegistry.replacePullRequests")(
       function* (threadId, links, observedAt) {
-        yield* putFact(
+        yield* storePullRequests(
           threadId,
-          "pullRequests",
-          links.filter((link) => link.source !== "stack-dismissed").map(pullRequestFact),
-          "rucode-events",
-          null,
+          () => links.filter((link) => link.source !== "stack-dismissed").map(pullRequestFact),
           observedAt,
         );
-        yield* emit({ kind: "record-changed", threadId });
       },
     ),
     setWaitingOnPerson: Effect.fn("CoordinatorRegistry.setWaitingOnPerson")(
@@ -1126,6 +1185,17 @@ const make = Effect.gen(function* () {
       yield* putFact(threadId, "nextExpected", nextExpected.value, "coordinator", null, now);
       yield* emit({ kind: "record-changed", threadId });
       return { nextExpected };
+    }),
+    overseenThreadIds: Effect.sync(() =>
+      Array.from(links.keys()).filter((id) => activeLink(id) !== undefined),
+    ),
+    hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
+      if (activeLink(threadId) === undefined) return null;
+      const facts = yield* factsOf(threadId);
+      return {
+        hold: decodeFact("hold", facts.get("hold"))?.value ?? null,
+        pullRequests: decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? [],
+      };
     }),
     changes: Stream.fromPubSub(changes),
     sourceHealth: Ref.get(health),

@@ -12,6 +12,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
   type Project,
+  OrchestratorMcpThreadSendResult,
   OrchestratorMcpTarget,
   type OrchestrationV2ThreadShell,
   type ScheduledTask,
@@ -30,6 +31,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type WakeItem,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -48,6 +50,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Gate from "../coordinator/AgentMessageGate.ts";
+import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
+import { WakeScheduler } from "../coordinator/WakeScheduler.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -83,6 +88,7 @@ import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
@@ -4960,6 +4966,101 @@ describe("OrchestratorMcpService thread lookup", () => {
         ),
       ),
     );
+
+  it.effect(
+    "batches local and linked coordinator sends without a run, dispatching other and fresh sends",
+    () =>
+      Effect.gen(function* () {
+        const sender = liveThreadShell(ThreadId.make("thread:worker"));
+        const target = liveThreadShell(bareId);
+        const other = liveThreadShell(ThreadId.make("thread:other"));
+        const sent = yield* Ref.make(0);
+        const scope: McpInvocationScope = {
+          ...client,
+          client: undefined,
+          thread: {
+            threadId: sender.id,
+            providerSessionId: "session",
+            providerInstanceId: sender.providerInstanceId,
+          },
+        };
+        const items: Array<WakeItem> = [];
+        const install = Gate.layerInstall.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(CoordinatorRegistry)({ coordinatorThreadId: Effect.succeed(target.id) }),
+              Layer.mock(WakeScheduler)({
+                enqueue: (item) =>
+                  Effect.sync(() => {
+                    items.push(item);
+                  }),
+                nextBatchAt: Effect.succeed("2026-12-13T11:09:00.000Z"),
+              }),
+            ),
+          ),
+        );
+        yield* Layer.build(install);
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const input = { threadId: target.id, message: "first\n  second" };
+          const batched = yield* decodeSend(yield* mcp.sendToThread(scope, input));
+          assert.equal(batched.delivery, "batched");
+          assert.isFalse("runId" in batched);
+          assert.isFalse("status" in batched);
+          if (batched.delivery === "batched") assert.include(batched.note!, "11:09Z");
+          yield* mcp.sendToThread(
+            {
+              ...client,
+              client: {
+                ...client.client!,
+                linked: true,
+                label: "Work",
+                senderThread: {
+                  environmentId: EnvironmentId.make("work"),
+                  threadId: other.id,
+                  title: "Remote",
+                },
+              },
+            },
+            input,
+          );
+          assert.equal(yield* Ref.get(sent), 0);
+          assert.equal(
+            (yield* mcp.sendToThread(scope, { ...input, threadId: other.id })).delivery,
+            "started",
+          );
+          assert.equal(
+            (yield* mcp.sendToThread(scope, { ...input, freshContext: true })).delivery,
+            "started",
+          );
+          assert.equal(yield* Ref.get(sent), 2);
+          assert.lengthOf(items, 2);
+          assert.equal(items[0]?.message?.senderThreadId, sender.id);
+          assert.equal(items[0]?.message?.text, input.message);
+          assert.deepEqual(items[1]?.message, {
+            senderThreadId: other.id,
+            senderTitle: "Remote",
+            environmentLabel: "Work",
+            text: input.message,
+          });
+        }).pipe(
+          Effect.provide(
+            service([sender, target, other], sent, {
+              getThreadRecords: () => Effect.succeed(idleThreadProjection(sender)),
+              getProjectThreadRecords: ({ threadId }) =>
+                Effect.succeed(idleThreadProjection(threadId === target.id ? target : other)),
+              sendToThread: () =>
+                Ref.update(sent, (n) => n + 1).pipe(
+                  Effect.as({
+                    delivery: "started",
+                    run: { id: RunId.make("run:1"), status: "running" },
+                  } as ThreadManagementService.ThreadManagementSendResult),
+                ),
+            }),
+          ),
+        );
+      }).pipe(Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) })),
+  );
 
   it.effect("names the threads a thread was handed off from and to when read", () =>
     Effect.gen(function* () {

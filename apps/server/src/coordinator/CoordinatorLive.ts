@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as AgentMessageGate from "./AgentMessageGate.ts";
 import { layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
 import { layer as registryLayer } from "./CoordinatorRegistry.ts";
@@ -8,6 +9,7 @@ import * as CoordinatorService from "./CoordinatorService.ts";
 import { layer as ingestLayer } from "./DispatchFeedIngest.ts";
 import { layer as evidenceLayer } from "./EvidenceHelper.ts";
 import { layer as ordersLayer } from "./StandingOrders.ts";
+import * as ThreadHygiene from "./ThreadHygiene.ts";
 import { layer as rulesLayer } from "./WakeRules.ts";
 import { cacheWindowLayer, deliveryLayer, layer as schedulerLayer } from "./WakeScheduler.ts";
 
@@ -22,11 +24,15 @@ const dependents = Layer.mergeAll(callsLayer, ordersLayer, ingestLayer, evidence
 const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer);
 
 /** Everything the coordinator needs from the server, in one layer; the ingest and wake loops start with it. */
-export const CoordinatorLive = CoordinatorService.layer.pipe(
+export const CoordinatorLive = Layer.merge(
+  CoordinatorService.layer,
+  AgentMessageGate.layerInstall,
+).pipe(
   Layer.provideMerge(rulesLayer),
   Layer.provideMerge(schedulerLayer),
   Layer.provideMerge(CoordinatorService.wakeInputsLayer),
   Layer.provideMerge(readings),
+  Layer.provideMerge(ThreadHygiene.layer),
   Layer.provideMerge(foundation),
   Layer.provideMerge(CoordinatorStore.layer),
 );

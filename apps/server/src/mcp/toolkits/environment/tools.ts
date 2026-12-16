@@ -78,6 +78,8 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
     preferences: Schema.Struct(PreferenceFields),
     /** Absent from older servers. */
     machine: Schema.optionalKey(Machine),
+    /** The OS login this server runs as, answered only to a linked environment. */
+    login: Schema.optionalKey(Schema.String),
   }),
 })
   .annotate(Tool.Readonly, true)

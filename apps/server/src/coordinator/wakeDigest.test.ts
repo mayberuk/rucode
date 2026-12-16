@@ -17,7 +17,39 @@ const item = (overrides: Partial<WakeItem> = {}): WakeItem => ({
   ...overrides,
 });
 
+const message = (senderThreadId: typeof sidebar, senderTitle: string, text: string) =>
+  item({
+    threadId: senderThreadId,
+    threadTitle: senderTitle,
+    ruleId: "agent-message",
+    fact: { kind: "agent-message", text: "sent a message" },
+    message: { senderThreadId, senderTitle, environmentLabel: "devbox", text },
+  });
+
 describe("renderDigest", () => {
+  it("keeps separate messages even from one sender, after the rules", () => {
+    const first = message(sidebar, "Sidebar", "first\n  line");
+    const second = message(docs, "Docs", "second");
+    const third = message(sidebar, "Sidebar", "third");
+    const text = renderDigest([first, second, item(), third], first.observedAt, "urgent");
+    assert.match(
+      text,
+      /deadline-passed[\s\S]*Sidebar.*thread:sidebar.*devbox\nfirst\n  line[\s\S]*Docs.*thread:docs.*devbox\nsecond[\s\S]*Sidebar.*\nthird$/,
+    );
+  });
+
+  it("delivers 12000 characters of message bodies and counts the remainder", () => {
+    const long = message(sidebar, "Sidebar", "x".repeat(4000));
+    const text = renderDigest(
+      [long, long, long, message(docs, "Docs", "overflow")],
+      long.observedAt,
+      "urgent",
+    );
+    assert.equal(text.split("x".repeat(4000)).length, 4);
+    assert.notInclude(text, "overflow");
+    assert.include(text, "8 more characters, read the sender with t3_thread_read");
+  });
+
   it("cites each item's source and observed time under a header with the count and reason", () => {
     const text = renderDigest(
       [

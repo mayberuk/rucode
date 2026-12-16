@@ -13,6 +13,7 @@ import {
   PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
+  type PeerLinksLinkInput,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
@@ -23,6 +24,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -106,13 +109,17 @@ export class PeerLinks extends Context.Service<
   {
     /** Whether the Linked environments beta (Settings → Labs) is on here. */
     readonly enabled: Effect.Effect<boolean>;
-    readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
+    /**
+     * A picked machine at this machine's loopback is linked only when it answers with this
+     * machine's key and, where the OS says, its port's owner is `expectedLogin`.
+     */
+    readonly link: (input: PeerLinksLinkInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
      * Links like `link`, except that a machine whose link has not expired is
      * left as it is, with its pairing code unused.
      */
     readonly linkUnlessLinked: (
-      input: PeerLinkCreateInput,
+      input: PeerLinksLinkInput,
     ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
@@ -243,6 +250,129 @@ export const LoopbackHost = Context.Reference<(host: string) => boolean>(
   { defaultValue: () => isLocalLoopbackHost },
 );
 
+/** Reads host files such as `/proc/net/tcp` in place of the file system. Tests set it. */
+export const HostFiles = Context.Reference<
+  ((path: string) => Effect.Effect<string, PlatformError.PlatformError>) | undefined
+>("t3/peer/PeerLinks/HostFiles", { defaultValue: () => undefined });
+
+/** Linux gives people's logins uids from here up; root and system accounts sit below. */
+const FIRST_LOGIN_UID = 1000;
+const PROC_TCP_LISTEN = "0A";
+
+/** Who owns the socket listening on a loopback port. */
+export type LoopbackListenerOwner =
+  | { readonly _tag: "unsupported" }
+  | { readonly _tag: "unreadable" }
+  | { readonly _tag: "none" }
+  | { readonly _tag: "several" }
+  | { readonly _tag: "owner"; readonly uid: number; readonly login: string | null };
+
+/** Whether a `/proc/net/tcp` or `tcp6` local address takes connections made to loopback. */
+const takesLoopback = (hex: string) =>
+  hex.length === 8
+    ? hex === "00000000" || hex.endsWith("7F")
+    : hex.length === 32 &&
+      (hex === "0".repeat(32) ||
+        hex === `${"0".repeat(24)}01000000` ||
+        (hex.startsWith(`${"0".repeat(16)}FFFF0000`) && hex.endsWith("7F")));
+
+/** The uids of the loopback listeners on `port` in one table, or undefined for a row it cannot read. */
+const listenerUids = (table: string, port: number) => {
+  const uids: Array<number> = [];
+  for (const line of table.split("\n").slice(1)) {
+    const fields = line.trim().split(/\s+/);
+    const [address, portHex] = fields[1]?.split(":") ?? [];
+    if (fields[3] !== PROC_TCP_LISTEN || address === undefined || portHex === undefined) continue;
+    if (Number.parseInt(portHex, 16) !== port || !takesLoopback(address.toUpperCase())) continue;
+    const uid = fields[7];
+    if (uid === undefined || !/^\d+$/.test(uid)) return undefined;
+    uids.push(Number(uid));
+  }
+  return uids;
+};
+
+const passwdLogin = (passwd: string, uid: number) => {
+  for (const line of passwd.split("\n")) {
+    const [name, , id] = line.split(":");
+    if (name !== undefined && name !== "" && id !== undefined && /^\d+$/.test(id)) {
+      if (Number(id) === uid) return name;
+    }
+  }
+  return null;
+};
+
+/**
+ * Reads, once, who owns each loopback listener: a function from a port to its owner. Only
+ * Linux says, through `/proc`; elsewhere every port is `unsupported`.
+ */
+export const readLoopbackOwners = Effect.fn("PeerLinks.readLoopbackOwners")(function* (
+  fileSystem: FileSystem.FileSystem,
+) {
+  if ((yield* HostProcess.Platform) !== "linux") {
+    return (_port: number): LoopbackListenerOwner => ({ _tag: "unsupported" });
+  }
+  const readFile = (yield* HostFiles) ?? ((path: string) => fileSystem.readFileString(path));
+  const tcp = yield* readFile("/proc/net/tcp").pipe(Effect.option);
+  // A kernel without IPv6 has no tcp6. A listener only it would show is then not found, and refused.
+  const tcp6 = yield* readFile("/proc/net/tcp6").pipe(Effect.orElseSucceed(() => ""));
+  const passwd = yield* readFile("/etc/passwd").pipe(Effect.orElseSucceed(() => ""));
+  return (port: number): LoopbackListenerOwner => {
+    if (Option.isNone(tcp)) return { _tag: "unreadable" };
+    const v4 = listenerUids(tcp.value, port);
+    const v6 = listenerUids(tcp6, port);
+    if (v4 === undefined || v6 === undefined) return { _tag: "unreadable" };
+    const uids = new Set([...v4, ...v6]);
+    const [uid] = uids;
+    if (uid === undefined) return { _tag: "none" };
+    if (uids.size > 1) return { _tag: "several" };
+    return { _tag: "owner", uid, login: passwdLogin(passwd, uid) };
+  };
+});
+
+/** The login a person may be shown for a listener: one that is a person's, by a name. */
+export const listenerLogin = (owner: LoopbackListenerOwner) =>
+  owner._tag === "owner" && owner.uid >= FIRST_LOGIN_UID ? owner.login : null;
+
+/**
+ * Why a link must not trust whatever listens at a loopback `origin`, or undefined when its
+ * owner is the login the person expects. Where the owner cannot be read at all, as on macOS,
+ * the machine key stays the only check.
+ */
+export const loopbackOwnerRefusal = (
+  origin: string,
+  owner: LoopbackListenerOwner,
+  expectedLogin: string | undefined,
+) => {
+  switch (owner._tag) {
+    case "unsupported":
+      return undefined;
+    case "unreadable":
+      return `This machine could not read which login listens at ${origin}.`;
+    case "none":
+      return `Nothing on this machine listens at ${origin}.`;
+    case "several":
+      return `More than one login listens at ${origin}.`;
+    case "owner":
+      if (owner.uid < FIRST_LOGIN_UID) {
+        return `${origin} is run by root or a system account, not a person's login.`;
+      }
+      if (owner.login === null) {
+        return `${origin} is run by an account this machine cannot name.`;
+      }
+      if (expectedLogin === undefined) {
+        return `${origin} is run by ${owner.login}, and the link did not say which login to expect.`;
+      }
+      return owner.login === expectedLogin
+        ? undefined
+        : `${origin} is run by ${owner.login}, not ${expectedLogin}.`;
+  }
+};
+
+const originPort = (origin: string) => {
+  const url = new URL(origin);
+  return url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
+};
+
 /** Whether a peer holds a linked agent to its limits and keeps its work within its link. */
 const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapabilities }) =>
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
@@ -256,6 +386,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
+  const fileSystem = yield* FileSystem.FileSystem;
   const enabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
@@ -491,18 +622,35 @@ const make = Effect.gen(function* () {
     urls: ReadonlyArray<string>,
     environmentId: EnvironmentId,
     name: string,
+    expectedLogin: string | undefined,
   ) {
+    const machineKey = (yield* environment.getDescriptor).host?.machineKey ?? null;
     const checked = yield* Effect.forEach(
       urls,
       (url) =>
         Effect.gen(function* () {
           const origin = yield* peerOrigin(url);
-          // Loopback is this machine, where anything may answer as the one picked.
           if (isOwnLoopback(new URL(origin).hostname)) {
-            return yield* new PeerLinkError({
+            const notIt = new PeerLinkError({
               reason: "unreachable",
               message: `${origin} is this machine, not ${name}.`,
             });
+            // Anything here may answer as the one picked, with this machine's key too: both
+            // are public. The login that owns the port is what sets the picked server apart.
+            const descriptor = yield* probe(origin).pipe(Effect.mapError(() => notIt));
+            if (
+              machineKey === null ||
+              descriptor.environmentId !== environmentId ||
+              descriptor.host?.machineKey !== machineKey
+            ) {
+              return yield* notIt;
+            }
+            const owner = (yield* readLoopbackOwners(fileSystem))(originPort(origin));
+            const refusal = loopbackOwnerRefusal(origin, owner, expectedLogin);
+            if (refusal !== undefined) {
+              return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
+            }
+            return { origin, descriptor };
           }
           const descriptor = yield* probe(origin);
           if (descriptor.environmentId !== environmentId) {
@@ -544,7 +692,7 @@ const make = Effect.gen(function* () {
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
-    input: PeerLinkCreateInput,
+    input: PeerLinksLinkInput,
     keepLinked: boolean,
   ) {
     if (!(yield* enabled)) {
@@ -560,6 +708,7 @@ const make = Effect.gen(function* () {
             urls,
             input.expectedEnvironmentId,
             input.expectedLabel ?? input.expectedEnvironmentId,
+            input.expectedLogin,
           );
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;

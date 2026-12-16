@@ -513,6 +513,64 @@ it.effect(
     }),
 );
 
+it.effect("round-trips a merged call and an answer given in chat", () => {
+  const { grantRequest: _request, ...card } = draft;
+  const waiting = {
+    ...card,
+    id: "call_ship",
+    createdAt: dueAt,
+    status: "waits-for-you",
+    chosen: null,
+    grantEntryId: null,
+    outsideGrant: true,
+    actedAt: null,
+    reviewedAt: null,
+    previousStatus: null,
+    askWhy: [],
+    helperThreadId: null,
+    repeats: 3,
+  };
+  const merged = { call: waiting, mayAct: false, merged: true, repeats: 3 };
+  const answer = {
+    done: "answered-in-chat",
+    optionId: "wait",
+    note: "Wait for the freeze to lift.",
+  };
+  const approved = {
+    ...waiting,
+    status: "approved",
+    chosen: "wait",
+    answeredIn: "chat",
+    note: answer.note,
+    reviewedAt: dueAt,
+    previousStatus: "waits-for-you",
+  };
+  return withHarness(
+    { raiseCall: () => Effect.succeed(merged), completeCall: () => Effect.succeed(approved) },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const outsideGrantReason = "Release timing is a person decision.";
+        const raised = yield* call(
+          "coordinator_raise_call",
+          { ...card, outsideGrantReason },
+          callers.coordinator,
+        );
+        expect(raised.structuredContent).toStrictEqual(merged);
+        const completed = yield* call(
+          "coordinator_complete_call",
+          { callId: waiting.id, ...answer },
+          callers.coordinator,
+        );
+        expect(completed.structuredContent).toStrictEqual({ call: approved });
+        const caller = { kind: "thread", threadId: coordinatorThread };
+        expect(calls).toStrictEqual([
+          ["raiseCall", caller, { ...draft, outsideGrantReason }],
+          ["completeCall", caller, waiting.id, answer],
+        ]);
+      }),
+  );
+});
+
 it.effect("returns an invalid call card with the lint list exactly as the service reports it", () =>
   withHarness(
     {

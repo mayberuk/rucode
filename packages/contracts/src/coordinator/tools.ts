@@ -1,8 +1,9 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, ProjectId, ThreadId } from "../baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt, ProjectId, ThreadId } from "../baseSchemas.ts";
 import {
   CallDraft,
+  CallOption,
   CoordinatorCall,
   CoordinatorCallId,
   CoordinatorSnapshot,
@@ -104,20 +105,32 @@ export const EstimateResult = Schema.Struct({ nextExpected: Fact(NextExpectedEve
 
 export const RaiseCallParameters = Schema.Struct({
   ...CallDraft.fields,
+  grantRequest: Schema.optionalKey(CallDraft.fields.grantRequest),
   outsideGrantReason: Schema.optionalKey(Schema.String.check(Schema.isBetweenLength(1, 280))),
 });
+export type RaiseCallParameters = typeof RaiseCallParameters.Type;
 export const RaiseCallResult = Schema.Struct({
   call: CoordinatorCall,
   mayAct: Schema.Boolean,
+  merged: Schema.Boolean,
+  repeats: PositiveInt,
 });
 export type RaiseCallResult = typeof RaiseCallResult.Type;
 
 export const CompleteCallParameters = Schema.Union([
   Schema.Struct({
     callId: CoordinatorCallId,
-    done: Schema.Literals(["reversed", "applied"]),
-    note: Text(280),
-  }),
+    done: Schema.Literals(["reversed", "applied", "answered-in-chat"]),
+    optionId: Schema.optionalKey(CallOption.fields.key),
+    note: CoordinatorCall.fields.note,
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        input.done === "answered-in-chat" ||
+        input.note !== undefined ||
+        "A note is required after applying or reversing a call.",
+    ),
+  ),
   Schema.Struct({ callId: CoordinatorCallId, answerWhy: Text(1000) }),
 ]);
 export type CompleteCallParameters = typeof CompleteCallParameters.Type;

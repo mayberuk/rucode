@@ -190,6 +190,7 @@ export const DispatchRunView = Schema.Struct({
     failed: NonNegativeInt,
   }),
   lastRowAt: IsoDateTime,
+  heartbeatAfterFailure: Schema.optionalKey(IsoDateTime),
   everySeconds: Schema.Number,
   outcome: Schema.NullOr(Schema.String),
   gate: Schema.NullOr(
@@ -492,6 +493,7 @@ const callFields = {
   helperThreadId: Schema.NullOr(ThreadId),
   repeats: Schema.optionalKey(PositiveInt),
   answeredIn: Schema.optionalKey(Schema.Literals(["desk", "chat"])),
+  note: Schema.optionalKey(Text(280)),
 };
 
 export const CoordinatorCall = Schema.Struct(callFields);
@@ -636,6 +638,15 @@ export const WakeItem = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   threadTitle: Schema.NullOr(Schema.String),
   fact: Schema.Struct({ kind: Schema.String, text: Text(160) }),
+  message: Schema.optionalKey(
+    Schema.Struct({
+      senderThreadId: Schema.NullOr(ThreadId),
+      senderTitle: Schema.String,
+      environmentLabel: Schema.String,
+      text: Text(4000),
+      omittedCharacters: Schema.optionalKey(PositiveInt),
+    }),
+  ),
   source: CoordinatorSource,
   observedAt: IsoDateTime,
   count: NonNegativeInt,
@@ -648,7 +659,7 @@ export const WakeDigest = Schema.Struct({
   since: IsoDateTime,
   reason: Schema.Literals(["urgent", "cache-window", "person"]),
   items: Schema.Array(WakeItem),
-  text: Text(1500),
+  text: Text(16000),
   messageId: Schema.NullOr(Schema.String),
 });
 export type WakeDigest = typeof WakeDigest.Type;

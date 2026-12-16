@@ -417,6 +417,23 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       case "provider-turn.updated": {
         const turn = event.payload;
+        const usage = turn.tokenUsage;
+        if (
+          event.threadId === host.coordinatorThreadId() &&
+          (usage !== undefined || (turn.status === "running" && turn.startedAt !== null))
+        ) {
+          yield* host.emit({
+            kind: "coordinator-context",
+            threadId: event.threadId,
+            turnStartedAt: turn.startedAt === null ? null : DateTime.formatIso(turn.startedAt),
+            usedTokens: usage?.usedTokens ?? null,
+            promptCacheExpiresAt: usage?.promptCacheExpiresAt ?? null,
+            ...(usage?.autoCompactThreshold === undefined
+              ? {}
+              : { autoCompactThreshold: usage.autoCompactThreshold }),
+            ...(usage?.maxTokens === undefined ? {} : { maxTokens: usage.maxTokens }),
+          });
+        }
         if (turn.turnTokenUsage === undefined || !TERMINAL_TURN_STATUSES.has(turn.status)) return;
         // Spend is recomputed from the turns on every later event, so a failure here must not hold up the log.
         const recompute = (threadId: ThreadId) =>

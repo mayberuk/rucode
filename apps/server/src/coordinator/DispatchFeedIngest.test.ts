@@ -315,6 +315,31 @@ const seedDurations = (h: Harness, part: string, seconds: ReadonlyArray<number>,
 const nextExpectedOf = (h: Harness) =>
   h.facts().pipe(Effect.map((facts) => facts.get("nextExpected")?.value));
 
+it.effect("finds a wave relaunch or heartbeat after failure across refresh and restart", () =>
+  withHarness((h) =>
+    Effect.gen(function* () {
+      yield* h.append(
+        opened(0),
+        settledRun(10, "failed"),
+        gateOpened(12),
+        opened(13, { pid: 22, part: "elsewhere" }),
+        heartbeat(14, { wave: 2 }),
+      );
+      yield* h.refreshAt(15);
+      const lookup = (source: DispatchFeedIngest["Service"], until = 610) =>
+        source.latestLaunchAfter(DIR, "core", 1, stamp(10), stamp(until));
+      assert.isNull(yield* lookup(h.service));
+      yield* h.append(heartbeat(20), opened(30, { pid: 23 }), opened(620, { pid: 24 }));
+      yield* h.refreshAt(620);
+      assert.deepEqual(yield* lookup(h.service), { kind: "launch", at: stamp(30) });
+      const restarted = yield* h.build;
+      yield* restarted.refresh;
+      assert.deepEqual(yield* lookup(restarted, 25), { kind: "heartbeat", at: stamp(20) });
+      assert.deepEqual(yield* lookup(restarted), { kind: "launch", at: stamp(30) });
+    }),
+  ),
+);
+
 describe("DispatchFeedIngest stages", () => {
   it.effect("walks building, testing and ready-to-merge from the run's feed rows", () =>
     withHarness((h) =>

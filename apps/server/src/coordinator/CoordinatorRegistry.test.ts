@@ -630,3 +630,21 @@ describe("CoordinatorRegistry links", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("reads only current oversight, hold and pull request facts for hygiene", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold: null, pullRequests: [] });
+    const hold = {
+      until: "2026-12-13T10:01:00.000Z",
+      setBy: "coordinator",
+      reason: "review",
+    } as const;
+    yield* registry.setHold(worker, hold);
+    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold, pullRequests: [] });
+    yield* registry.release(worker);
+    assert.isNull(yield* registry.hygieneFor(worker));
+    assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+  }).pipe(Effect.provide(testLayer)),
+);

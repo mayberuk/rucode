@@ -1173,6 +1173,9 @@ const threadSendCommand = Command.make("send", {
             { threadId, message, mode: "queue", ...output },
             OrchestratorMcpThreadSendResult,
           );
+          if (sent.delivery === "batched") {
+            return yield* flags.json ? printJson(sent) : Console.log(sent.note ?? "Batched.");
+          }
           if (flags.wait) {
             return yield* finishRun(tools, {
               threadId,

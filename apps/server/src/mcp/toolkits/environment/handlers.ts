@@ -7,6 +7,7 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -284,8 +285,10 @@ const access = Effect.gen(function* () {
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
-      const { descriptor, settings } = yield* access;
+      const { descriptor, settings, scope } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      // Only a link needs it, to check a same-machine link reached the login the person picked.
+      const login = scope.client?.linked === true ? yield* HostProcess.Username : null;
       return {
         environmentId: descriptor.environmentId,
         label: descriptor.label,
@@ -293,6 +296,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         platform: descriptor.platform,
         preferences: preferences(current),
         machine: yield* machine,
+        ...(login === null ? {} : { login }),
       };
     }),
   ),

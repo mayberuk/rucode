@@ -1,7 +1,19 @@
-import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  type ThreadId,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
+
+// Both background workers are constructed before the coordinator layer is available.
+export class CoordinatorThread extends Context.Reference<{ read: Effect.Effect<ThreadId | null> }>(
+  "t3/orchestration-v2/CoordinatorThread",
+  { defaultValue: () => ({ read: Effect.succeed(null) }) },
+) {}
 
 // Claude Code's idleCompaction defaults to 200K and won't go below 100K. Below
 // that a cold re-read is cheap, so compacting mostly loses context for little
@@ -41,11 +53,13 @@ export function idleCompactionWindow(
     contextTransfers,
   }: IdleCompactionRecords,
   nowMs: number,
+  coordinatorThreadId: ThreadId | null = null,
 ): {
   readonly runId: (typeof runs)[number]["id"];
   readonly startMs: number;
   readonly endMs: number;
 } | null {
+  if (thread.id === coordinatorThreadId) return null;
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
