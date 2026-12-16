@@ -775,15 +775,25 @@ it.effect(
           );
 
         // The first uid Linux gives a person's login.
-        const linked = yield* linkAt(linuxListener(portOf(b), 1000), "biruk");
+        const originalOwner = linuxListener(portOf(b), 1000);
+        const linked = yield* linkAt(originalOwner, "biruk");
         expect(linked).toMatchObject({ environmentId: box.environmentId, urls: [url] });
         expect((yield* linkedSessions(b)).length).toBe(1);
-        expect(yield* probe(a)).toEqual({ caller: "RuCode · Laptop", modes: "auto/default" });
+        expect((yield* a.links.list.pipe(onLinux(originalOwner)))[0]?.status).toBe("reachable");
+        expect(yield* probe(a).pipe(onLinux(originalOwner))).toEqual({
+          caller: "RuCode · Laptop",
+          modes: "auto/default",
+        });
 
         // A wildcard listener takes loopback connections too, in either table.
         expect(yield* linkAt(linuxListener(portOf(b), 1002, "00000000"), "work")).toMatchObject({
           urls: [url],
         });
+        const resolve = a.links.resolve(box.environmentId).pipe(Effect.map((peer) => peer.url));
+        expect(yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1002)))).toBe(url);
+        expect((yield* resolve.pipe(onLinux(originalOwner), Effect.flip)).reason).toBe(
+          "unreachable",
+        );
         expect(
           yield* linkAt(
             hostFiles({
@@ -820,6 +830,75 @@ it.effect(
         ).toMatchObject({ urls: [url] });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { change: "port owner", uid: 1002, descriptor: boxHere },
+  {
+    change: "machine key",
+    uid: 1000,
+    descriptor: onThisMachine(box, "ffffffffffffffffffffffffffffffff"),
+  },
+])(
+  "withholds the loopback token on resolve and unlink after the $change changes",
+  ({ uid, descriptor }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(boxHere);
+        const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+        const url = atOwnLoopback(b);
+        yield* a.links
+          .link({
+            url,
+            pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+            access: "auto",
+            expectedEnvironmentId: box.environmentId,
+            expectedLogin: "biruk",
+          })
+          .pipe(onLinux(linuxListener(portOf(b), 1000)));
+
+        yield* Ref.set(b.descriptor, descriptor);
+        const after = onLinux(linuxListener(portOf(b), uid));
+        const refused = yield* a.links
+          .resolve(box.environmentId)
+          .pipe(after, Effect.asVoid, Effect.flip);
+        expect(refused.reason).toBe("unreachable");
+        expect((yield* a.links.list.pipe(after)).map((link) => link.status)).toEqual([
+          "unreachable",
+        ]);
+        yield* probe(a).pipe(after, Effect.flip);
+        expect(yield* Ref.get(b.bearers)).toEqual([]);
+        expect(yield* a.links.unlink(box.environmentId).pipe(after)).toEqual({
+          removed: true,
+          endedThere: false,
+        });
+        expect(yield* linkedSessions(b)).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a non-loopback route still works when the loopback owner changes", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(boxHere);
+      const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+      yield* a.links
+        .link({
+          url: atOwnLoopback(b),
+          alternateUrls: [b.url],
+          pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+          access: "auto",
+          expectedEnvironmentId: box.environmentId,
+          expectedLogin: "biruk",
+        })
+        .pipe(onLinux(linuxListener(portOf(b), 1000)));
+      const after = onLinux(linuxListener(portOf(b), 1002));
+      expect((yield* a.links.resolve(box.environmentId).pipe(after)).url).toBe(b.url);
+      expect((yield* probe(a).pipe(after)).caller).toBe("RuCode · Laptop");
+      expect((yield* a.links.unlink(box.environmentId).pipe(after)).endedThere).toBe(true);
+      expect(yield* linkedSessions(b)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect(
@@ -978,6 +1057,13 @@ it.effect(
         const b = yield* serveB(boxHere);
         const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
         const pairing = yield* b.auth.issuePairingCredential();
+        const withoutProc = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(PeerLinks.HostFiles, (path) =>
+              Effect.die(`read ${path} on a machine without /proc`),
+            ),
+            Effect.provideService(HostProcess.Platform, "darwin"),
+          );
         const linked = yield* a.links
           .link({
             url: atOwnLoopback(b),
@@ -985,17 +1071,19 @@ it.effect(
             access: "auto",
             expectedEnvironmentId: box.environmentId,
           })
-          .pipe(
-            Effect.provideService(PeerLinks.HostFiles, (path) =>
-              Effect.die(`read ${path} on a machine without /proc`),
-            ),
-            Effect.provideService(HostProcess.Platform, "darwin"),
-          );
+          .pipe(withoutProc);
         expect(linked).toMatchObject({
           environmentId: box.environmentId,
           urls: [atOwnLoopback(b)],
         });
         expect((yield* linkedSessions(b)).length).toBe(1);
+        const resolve = a.links.resolve(box.environmentId).pipe(Effect.map((peer) => peer.url));
+        expect(yield* resolve.pipe(withoutProc)).toBe(atOwnLoopback(b));
+        expect(
+          (yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip)).reason,
+        ).toBe("unreachable");
+        yield* Ref.set(b.descriptor, box);
+        expect((yield* resolve.pipe(withoutProc, Effect.flip)).reason).toBe("unreachable");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

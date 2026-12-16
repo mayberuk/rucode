@@ -165,6 +165,12 @@ interface PeerLinkRow {
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
+const LinkCredential = Schema.fromJsonString(
+  Schema.Struct({ token: Schema.String, expectedLogin: Schema.optionalKey(Schema.String) }),
+);
+type LinkCredential = typeof LinkCredential.Type;
+const decodeCredential = Schema.decodeUnknownOption(LinkCredential);
+const encodeCredential = Schema.encodeEffect(LinkCredential);
 
 /** Fails with a fixed storage error that keeps its cause; the log gets the details. */
 const failStorage = (cause: unknown) =>
@@ -408,6 +414,16 @@ const make = Effect.gen(function* () {
     Effect.orDie,
   );
 
+  const readCredential = (name: string) =>
+    secrets.get(name).pipe(
+      Effect.map(
+        Option.flatMap((bytes): Option.Option<LinkCredential> => {
+          const value = new TextDecoder().decode(bytes);
+          return name.endsWith(".json") ? decodeCredential(value) : Option.some({ token: value });
+        }),
+      ),
+    );
+
   // Only the origin `peerOrigin` checked may receive a pairing code or token:
   // a redirect could forward them anywhere, including plain http.
   // Their connections look names up through the peer gate, so names the resolver does not
@@ -457,13 +473,46 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /** Whether `url` answers as `environmentId`, counting any failure as no. */
+  const isLoopback = (origin: string) => isOwnLoopback(new URL(origin).hostname);
+
   const answersAs = Effect.fn("PeerLinks.answersAs")(function* (
-    url: string,
+    origin: string,
     environmentId: EnvironmentId,
+    expectedLogin: string | undefined,
+    name: string = environmentId,
   ) {
-    const found = yield* probe(url).pipe(Effect.option);
-    return Option.filter(found, (peer) => peer.environmentId === environmentId);
+    if (isLoopback(origin)) {
+      const machineKey = (yield* environment.getDescriptor).host?.machineKey ?? null;
+      const notIt = new PeerLinkError({
+        reason: "unreachable",
+        message: `${origin} is this machine, not ${name}.`,
+      });
+      // Anything here may answer as the one picked, with this machine's key too: both
+      // are public. The login that owns the port is what sets the picked server apart.
+      const descriptor = yield* probe(origin).pipe(Effect.mapError(() => notIt));
+      if (
+        machineKey === null ||
+        descriptor.environmentId !== environmentId ||
+        descriptor.host?.machineKey !== machineKey
+      ) {
+        return yield* notIt;
+      }
+      const owner = (yield* readLoopbackOwners(fileSystem))(originPort(origin));
+      const refusal = loopbackOwnerRefusal(origin, owner, expectedLogin);
+      if (refusal !== undefined) {
+        return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
+      }
+      return descriptor;
+    }
+    const descriptor = yield* probe(origin);
+    if (descriptor.environmentId !== environmentId) {
+      return yield* new PeerLinkError({
+        reason: "unreachable",
+        message: `${origin} answered as another environment, ${descriptor.label}.`,
+        answeredAs: descriptor.label,
+      });
+    }
+    return descriptor;
   });
 
   const toLink = Effect.fn("PeerLinks.toLink")(function* (row: PeerLinkRow) {
@@ -624,42 +673,12 @@ const make = Effect.gen(function* () {
     name: string,
     expectedLogin: string | undefined,
   ) {
-    const machineKey = (yield* environment.getDescriptor).host?.machineKey ?? null;
     const checked = yield* Effect.forEach(
       urls,
       (url) =>
         Effect.gen(function* () {
           const origin = yield* peerOrigin(url);
-          if (isOwnLoopback(new URL(origin).hostname)) {
-            const notIt = new PeerLinkError({
-              reason: "unreachable",
-              message: `${origin} is this machine, not ${name}.`,
-            });
-            // Anything here may answer as the one picked, with this machine's key too: both
-            // are public. The login that owns the port is what sets the picked server apart.
-            const descriptor = yield* probe(origin).pipe(Effect.mapError(() => notIt));
-            if (
-              machineKey === null ||
-              descriptor.environmentId !== environmentId ||
-              descriptor.host?.machineKey !== machineKey
-            ) {
-              return yield* notIt;
-            }
-            const owner = (yield* readLoopbackOwners(fileSystem))(originPort(origin));
-            const refusal = loopbackOwnerRefusal(origin, owner, expectedLogin);
-            if (refusal !== undefined) {
-              return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
-            }
-            return { origin, descriptor };
-          }
-          const descriptor = yield* probe(origin);
-          if (descriptor.environmentId !== environmentId) {
-            return yield* new PeerLinkError({
-              reason: "unreachable",
-              message: `${origin} answered as another environment, ${descriptor.label}.`,
-              answeredAs: descriptor.label,
-            });
-          }
+          const descriptor = yield* answersAs(origin, environmentId, expectedLogin, name);
           return { origin, descriptor };
         }).pipe(Effect.result),
       { concurrency: "unbounded" },
@@ -756,9 +775,17 @@ const make = Effect.gen(function* () {
     };
     // The token goes under a name of its own before the row points at it,
     // so the row and its token are replaced together.
-    const secretName = yield* newSecretName;
+    const expectedLogin = origins.some(isLoopback) ? input.expectedLogin : undefined;
+    const name = yield* newSecretName;
+    const secretName = expectedLogin === undefined ? name : `${name}.json`;
+    const secret =
+      expectedLogin === undefined
+        ? issued.access_token
+        : yield* encodeCredential({ token: issued.access_token, expectedLogin }).pipe(
+            Effect.catch(() => failStorage("Could not encode the peer link credential.")),
+          );
     yield* secrets
-      .set(secretName, new TextEncoder().encode(issued.access_token))
+      .set(secretName, new TextEncoder().encode(secret))
       .pipe(Effect.catch(failStorage));
     // A token no row names could never be removed.
     const previous = yield* Effect.gen(function* () {
@@ -809,33 +836,35 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
-    link: PeerLink,
+    row: PeerLinkRow,
     now: DateTime.Utc,
-  ): Effect.fn.Return<PeerLinkSummary> {
-    if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    denial: string | undefined,
+  ): Effect.fn.Return<PeerLinkSummary, PeerLinkError> {
+    const link = yield* toLink(row);
+    const expired = DateTime.isLessThanOrEqualTo(link.expiresAt, now);
+    if (denial !== undefined) {
+      return { ...link, status: expired ? "expired" : "unreachable", lastError: denial };
+    }
+    if (expired) return { ...link, status: "expired" };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
+    const expectedLogin = link.urls.some(isLoopback)
+      ? Option.getOrUndefined(
+          yield* readCredential(row.secret_name).pipe(Effect.orElseSucceed(Option.none)),
+        )?.expectedLogin
+      : undefined;
     const answered = yield* Effect.raceAll(
-      link.urls.map((url) =>
-        answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
-      ),
+      link.urls.map((url) => answersAs(url, link.environmentId, expectedLogin)),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const rows = yield* readRows;
     const now = yield* DateTime.now;
     const denial = yield* policyDenial;
-    if (denial !== undefined) {
-      return links.map((link) => ({
-        ...link,
-        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
-        lastError: denial,
-      }));
-    }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    return yield* Effect.forEach(rows, (row) => statusOf(row, now, denial), {
       concurrency: "unbounded",
     });
   });
@@ -862,15 +891,19 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
+    function* (
+      environmentId: EnvironmentId,
+      urlsJson: string,
+      { token, expectedLogin }: LinkCredential,
+    ) {
       const urls = yield* decodeUrls(urlsJson);
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
       yield* Effect.raceAll(
         urls.map((url) =>
           // An address can change hands after linking; only the linked peer may see the token.
-          answersAs(url, environmentId).pipe(
-            Effect.flatMap(Effect.fromOption),
+          answersAs(url, environmentId, expectedLogin).pipe(
+            Effect.mapError((error) => error.reason),
             Effect.andThen(clientFor(url)),
             Effect.flatMap((client) =>
               client.mcpOAuth
@@ -898,22 +931,16 @@ const make = Effect.gen(function* () {
       let endedThere = false;
       for (const row of deleted) {
         // Unreadable only skips the revocation; the secret is still removed below.
-        const token = yield* secrets
-          .get(row.secret_name)
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
-                Effect.as(Option.none()),
-              ),
+        const credential = yield* readCredential(row.secret_name).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
+              Effect.as(Option.none()),
             ),
-          );
+          ),
+        );
         yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
-        if (Option.isSome(token)) {
-          endedThere = yield* revokeAtPeer(
-            environmentId,
-            row.urls_json,
-            new TextDecoder().decode(token.value),
-          );
+        if (Option.isSome(credential)) {
+          endedThere = yield* revokeAtPeer(environmentId, row.urls_json, credential.value);
         }
       }
       return { removed: deleted.length > 0, endedThere };
@@ -939,7 +966,7 @@ const make = Effect.gen(function* () {
           message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
         });
       }
-      const stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+      const stored = yield* readCredential(row.value.secret_name).pipe(Effect.catch(failStorage));
       if (Option.isNone(stored)) {
         // An unlink between the two reads removes the row before its secret.
         if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
@@ -956,8 +983,7 @@ const make = Effect.gen(function* () {
           ? Option.none()
           : yield* Effect.raceAll(
               link.urls.map((url) =>
-                answersAs(url, environmentId).pipe(
-                  Effect.flatMap(Effect.fromOption),
+                answersAs(url, environmentId, stored.value.expectedLogin).pipe(
                   Effect.map((peer) => ({ url, peer })),
                 ),
               ),
@@ -980,7 +1006,7 @@ const make = Effect.gen(function* () {
       return {
         link: yield* withLabel(link, peer.label),
         url,
-        token: new TextDecoder().decode(stored.value),
+        token: stored.value.token,
         capabilities: peer.capabilities,
       };
     },

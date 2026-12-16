@@ -469,7 +469,7 @@ it.effect(
         expect(yield* stored).toBe(true);
         expect((yield* workServer.linkedSessions).length).toBe(1);
 
-        yield* here.links.unlink(work.environmentId);
+        yield* here.links.unlink(work.environmentId).pipe(onLinux([[workServer.port, 1002]]));
         // The port's owner checked out before pairing, then another login answers over the link.
         yield* Ref.set(workServer.answer, "intruder");
         const other = yield* linkWork("work").pipe(onLinux([[workServer.port, 1002]]), Effect.flip);
