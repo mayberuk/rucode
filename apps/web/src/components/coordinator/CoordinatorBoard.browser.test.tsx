@@ -760,7 +760,9 @@ describe("CoordinatorBoard without a coordinator", () => {
     await using screen = await renderBoard({ kind: "unavailable", reason: "not-configured" }, load);
 
     await expect.element(page.getByText("No coordinator on this machine")).toBeVisible();
-    expect(screen.container.querySelector('a[href="/"]')?.textContent).toBe("Back to threads");
+    expect(screen.container.querySelector('a[href="/settings/coordinators"]')?.textContent).toBe(
+      "Settings › Coordinators",
+    );
     expect(load).not.toHaveBeenCalled();
     expect(rowIds(screen)).toEqual([]);
   });
@@ -770,7 +772,7 @@ describe("CoordinatorBoard without a coordinator", () => {
     await using screen = await renderBoard(live(snapshot([], { coordinatorThreadId: null })), load);
 
     await expect.element(page.getByText("No coordinator on this machine")).toBeVisible();
-    expect(screen.container.querySelector('a[href="/"]')).not.toBeNull();
+    expect(screen.container.querySelector('a[href="/settings/coordinators"]')).not.toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
 

@@ -312,12 +312,12 @@ function NoCoordinator() {
       <EmptyHeader>
         <EmptyTitle>{gt`No coordinator on this machine`}</EmptyTitle>
         <EmptyDescription>
-          {gt`Make a thread the coordinator from its menu, then the board lists everything it oversees.`}
+          {gt`Create a coordinator in Settings › Coordinators, then the board lists everything it oversees.`}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button render={<Link to="/" />} size="sm" variant="outline">
-          {gt`Back to threads`}
+        <Button size="sm" render={<Link to="/settings/coordinators" />}>
+          {gt`Settings › Coordinators`}
         </Button>
       </EmptyContent>
     </Empty>
