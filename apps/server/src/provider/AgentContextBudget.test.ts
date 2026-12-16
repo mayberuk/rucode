@@ -206,7 +206,7 @@ it.effect("agent context matches the committed budget", () =>
                 (tool.name === "coordinator_directory" ||
                   tool.name === "coordinator_peer_report") &&
                 Context.getOrUndefined(annotations, McpSchema.EnabledWhen) ===
-                  McpInvocationContext.linkedCallersOnly,
+                  McpInvocationContext.linkedOutsideCallersOnly,
             )
             .map(({ tool }) => ({
               name: tool.name,
@@ -224,6 +224,7 @@ it.effect("agent context matches the committed budget", () =>
               return (
                 enabledWhen !== McpInvocationContext.hiddenFromThreads &&
                 enabledWhen !== McpInvocationContext.linkedCallersOnly &&
+                enabledWhen !== McpInvocationContext.linkedOutsideCallersOnly &&
                 enabledWhen !== McpInvocationContext.coordinatorOnly
               );
             })
