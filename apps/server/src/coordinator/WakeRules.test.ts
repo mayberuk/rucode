@@ -16,7 +16,7 @@ import {
   type HostJob,
   type HostView,
   type ModelMix,
-  type RuleId,
+  RuleId,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -28,6 +28,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -610,6 +611,45 @@ describe("holds, snoozes and effects", () => {
         lastFiredAt: null,
         firesToday: [],
       });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("one undecodable rule-state record leaves every rule listed and is not rewritten", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const sql = yield* SqlClient.SqlClient;
+      const body = JSON.stringify({ id: "routing-drift", effect: "loudly" });
+      yield* rules.setEffect(person, "thread-failed", "panel");
+      yield* sql`
+        INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
+        VALUES ('rule-state', 'routing-drift', ${at(0)}, ${at(0)}, ${body})
+      `;
+
+      const states = yield* rules.states;
+
+      assert.deepStrictEqual(states.map(({ id }) => id).toSorted(), [...RuleId.literals].toSorted());
+      assert.deepStrictEqual(
+        states.filter((state) => state.unreadableSince !== undefined).map(({ id }) => id),
+        ["routing-drift"],
+      );
+      const { unreadableSince, ...corrupt } = states.find(({ id }) => id === "routing-drift")!;
+      assert.isString(unreadableSince);
+      assert.deepStrictEqual(corrupt, {
+        id: "routing-drift",
+        effect: "batch",
+        defaultEffect: "batch",
+        snoozedUntil: null,
+        lastFiredAt: null,
+        firesToday: [],
+      });
+      assert.strictEqual(states.find(({ id }) => id === "thread-failed")?.effect, "panel");
+      assert.deepStrictEqual(
+        yield* sql`
+          SELECT body_json AS "body", updated_at AS "updatedAt" FROM coordinator_records
+          WHERE kind = 'rule-state' AND id = 'routing-drift'
+        `,
+        [{ body, updatedAt: at(0) }],
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 });
