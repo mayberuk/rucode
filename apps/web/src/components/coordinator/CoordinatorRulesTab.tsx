@@ -209,7 +209,7 @@ export function SectionHeading({
   );
 }
 
-export function SectionCount({ count }: { readonly count: number }) {
+function SectionCount({ count }: { readonly count: number }) {
   return <span className="text-xs tabular-nums text-muted-foreground">{count}</span>;
 }
 
