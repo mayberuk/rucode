@@ -1,100 +1,98 @@
 # The coordinator
 
-The coordinator is a thread that watches the other threads you hand it. It keeps a board of their stages, makes small calls on your behalf within limits you set, and asks you about anything that needs a person. Every call it makes is recorded, so you can review it later and undo it if it was wrong.
+A coordinator watches the threads you hand it. It keeps track of where each one stands, makes small calls on your behalf within limits you set, and asks you about anything that needs a person. Every call it makes is recorded, so you can review it later and undo it if it was wrong.
 
-You can have a coordinator and still work in threads as usual. Threads you don't hand over are never watched.
+A coordinator is its own place, not one of your threads. It has one row in the sidebar and never needs closing. Threads it doesn't cover are never watched.
 
-## Set the coordinator
+## Create a coordinator
 
-Open a thread's menu and choose **Make coordinator**. That thread becomes the coordinator, and the coordinator panel starts listing what it oversees.
+Open **Settings → Coordinators and machines** and choose **Create**. Give it:
 
-To undo it, open the same menu on the coordinator thread and choose **Stop being coordinator**. The thread goes back to being an ordinary thread.
+- a **name**, such as Personal or Work
+- a **provider** and **model**
+- a **scope**: which work it covers
+- a **daily budget** in US dollars
 
-These menu items show only while RuCode is connected to the server's coordinator feed. If you don't see them, check the connection to the server.
+Each login has one coordinator, so two coordinators take two logins or two machines.
 
-## Coordinate a thread
+**Edit** changes the name, scope or budget. If you had a coordinator thread before coordinators had their own page, it appears as **Coordinator**, covering anything unmatched.
 
-A thread joins the coordinator in three ways:
+## Scope
 
-- The coordinator starts it.
-- [Dispatch](./dispatch-pairs.md), the tool that runs work for you, runs it.
-- You choose **Coordinate this** in its menu.
+A scope is a list of patterns:
 
-To release a thread, open its menu and choose **Stop coordinating**. The coordinator stops watching it. To put it back, choose **Coordinate this** again.
+- a repository pattern such as `github.com/owner/*`
+- a ticket key such as `MOBILE-*`, matched against a thread's branch and title
 
-## Read the panel
+Turn on **Anything unmatched** to also cover work that no other coordinator's patterns claim. A matching pattern always wins over **Anything unmatched**.
 
-The coordinator panel has four tabs:
+## Start fresh or remove
 
-- **Threads** lists everything the coordinator oversees, with each thread's stage and when it last reported.
-- **Calls** lists the decisions the coordinator made or needs from you. See [Calls](#calls-what-waits-for-you).
+- **Start fresh** makes the coordinator's next turn open a new session. The chat stays.
+- **Remove** releases its threads, closes its open calls and moves its chat to **Settled**. Your permissions and rules stay, and you can create a coordinator again at any time.
+
+You don't have to start fresh to keep a long conversation cheap. RuCode moves the coordinator to a fresh session by itself as the conversation grows, carries over what it is tracking, and marks the spot in the chat.
+
+## Which threads it watches
+
+A thread joins by itself when the coordinator starts it or [dispatch](./dispatch-pairs.md), the tool that runs work for you, runs it. The scopes decide which coordinator gets it.
+
+You can also choose **Coordinate this** in a thread's menu to give it to that server's coordinator, whatever the scope says. **Stop coordinating** releases it.
+
+While a coordinator holds a thread, the thread is snoozed until the hold ends. Once a watched thread's pull requests are all merged or closed, with at least one merged, and it has been quiet for a while, it is settled. You can unsettle it.
+
+## The desk
+
+Choose the coordinator in the sidebar, or **Open … coordinator** in the command palette, to see its chat with the desk beside it.
+
+| Group               | What is in it                                                      |
+| ------------------- | ------------------------------------------------------------------ |
+| **Needs you**       | Calls the coordinator can't make alone.                            |
+| **Decided for you** | Calls it made that you can still review.                           |
+| **Shipping**        | Open pull requests, each with its stage and what it is waiting on. |
+| **Building**        | Work in progress without an open pull request.                     |
+| **Parked**          | Paused, blocked or held work.                                      |
+| **Done today**      | What merged or finished today.                                     |
+
+The bottom of the desk shows today's spend against the daily budget, with links to **Rules**, **Permissions** and the **Board**.
+
+A thread's stage shows **unknown since** a time when the coordinator hasn't heard from the thread's source since then. It doesn't mean the thread failed. Check the thread directly if the time is old.
+
+## Calls
+
+For a call that needs you, choose an option, then **Approve**, or choose **Not now** to decline it. You can also just answer in the chat, and the coordinator closes the call. Asking the same question again adds to the open call instead of making another.
+
+For a call the coordinator already made:
+
+- **Keep** accepts it.
+- **Reverse** undoes it.
+- **Ask why** opens a box for a question. The coordinator answers on the card.
+
+Each call says whether it can be undone, sometimes with a rough cost. Hover over that chip to read what undoing would involve.
+
+## Messages from agents
+
+What you type reaches the coordinator at once. Messages from agents are held and delivered together at its next wake, and the sender is told when that is. An agent that is blocked raises a question instead.
+
+## Rules and permissions
+
+Under **Settings → Coordinators and machines**:
+
 - **Rules** lists standing orders and watches, and when each one last fired.
-- **What I may do** lists what the coordinator is allowed to do without asking. See [What it may do](#what-it-may-do-without-asking).
+- **Permissions** lists what the coordinator may do without asking, and what is still yours, such as merging, publishing, using secrets and posting in your name.
 
-**Open board** opens the full board, which lays out the same threads for the machine the coordinator runs on. See [The board and machine lines](#the-board-and-machine-lines).
+You set these. Agents can read them but can't change them.
 
-## Unknown since
+## Coordinators across servers
 
-A thread's stage shows **unknown since** followed by a time when the coordinator hasn't heard from the thread's source since then. Hover over the signal icon to see which source has gone quiet.
+With [linked environments](./remote-access.md) on, a coordinator on one server can cover work on another. An agent on a linked server reports to the coordinator whose scope matches its thread, and that report shows on the coordinator's desk. The coordinator knows only what the agent reports; its rules and permissions don't reach across.
 
-This does not mean the thread failed. It means the coordinator doesn't know its current stage, so the stage track stays empty instead of showing the last stage it saw. Check the thread directly if the time is old.
+Coordinators on linked servers see each other's name and scope, and can message each other to hand work over. If no coordinator can be reached, the agent is told so.
 
-## Calls: what waits for you
+## Machines
 
-The **Calls** tab sorts the coordinator's decisions into two groups.
+The **Machines** button at the bottom of the sidebar shows or hides each machine's load. A dot on the button means a machine is near its limit. A machine the coordinator can't reach says **unreachable**.
 
-**Waits for you** holds decisions the coordinator can't make alone. Choose one option, then:
+**Settings → Coordinators and machines** lists your machines and the logins on each. When two logins share a machine, RuCode names each as machine · login. Temporary dev servers are tucked behind a count.
 
-- **Approve** sends your choice to the coordinator.
-- **Not now** declines the call. It leaves **Waits for you** and shows as **Declined**.
-
-**To review** holds decisions the coordinator already made. Each one has three actions:
-
-- **Keep** accepts the call. It moves to **Kept**.
-- **Reverse** undoes the call. It moves to **Reversed**.
-- **Ask why** opens a box for a question. The coordinator answers on the card. The call itself doesn't change.
-
-Every call shows an undo chip:
-
-- **undo** means the call can be undone, and no cost estimate is given.
-- **undo ≈ {estimate}** means the call can be undone, with a rough cost on the chip.
-- **can't undo** means the call can't be reversed.
-
-Hover over any chip to read what undoing would involve.
-
-When you have nothing left to review, the tab shows **Nothing to review**. **Reviewed today** counts the calls you have already handled.
-
-Each call also has a status:
-
-| Status            | Meaning                                                          |
-| ----------------- | ---------------------------------------------------------------- |
-| **Waits for you** | The coordinator needs your choice.                               |
-| **To review**     | The coordinator made the call. You can still keep or reverse it. |
-| **Logged**        | Recorded without a decision from you.                            |
-| **Approved**      | You approved the coordinator's choice.                           |
-| **Declined**      | You chose not to approve it.                                     |
-| **Kept**          | You accepted the call.                                           |
-| **Reversed**      | The call was undone.                                             |
-| **Superseded**    | A later call replaced it.                                        |
-
-## What it may do without asking
-
-The **What I may do** tab has two sections:
-
-- **Without asking** lists what the coordinator is allowed to do on its own, with how many times it used each today.
-- **Still yours** lists what always needs you, such as merging, publishing, using secrets, and posting in your name. Nothing in this section changes unless you change it.
-
-You set these lists. Agents can read them but can't change them.
-
-## The board and machine lines
-
-The board groups every thread the coordinator oversees:
-
-- **Needs you** holds threads waiting on a decision.
-- **Watching** holds threads the coordinator is following.
-- **On track** holds threads progressing normally.
-- **Paused** and **Done** hold the rest.
-
-Each machine has a line in the sidebar showing how many of its CPU threads are busy and how much memory it uses. The host line, in the panel and on the board, adds the disk usage of the machine the coordinator runs on. The line turns to a warning as the machine gets busy, and to a stronger warning when it is nearly full. If the coordinator can't reach a machine, its line says **unreachable**.
-
-Open the board from the panel's **Open board** control whenever you want the full picture.
+A login that RuCode finds on the same computer shows **Found on this machine**. Choose **Link** to link the two, with no address to type. If you're signed in to both, one click links them both ways. Otherwise RuCode asks for a pairing code from the other login.

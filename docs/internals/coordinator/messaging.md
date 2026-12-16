@@ -57,18 +57,23 @@ and treated as no entries so it can never stop a turn from starting.
   through `coordinator_report_status` is refused once Biruk has messaged that thread after the
   report. Either way the coordinator gets `already-answered`, with who answered first and when.
 
-## The handover fires at the cache lapse
+## Sessions rotate on context size
 
-- The handover swaps the coordinator onto a fresh session. Sent on the next wake it would start a
-  cold turn on the full old context, which is the cost the swap exists to avoid. It is sent once the
-  prompt cache has lapsed instead, so the old context is never paid for twice
+- RuCode swaps the coordinator onto a fresh session in the same thread. Leaving it to the
+  provider's auto-compaction was rejected: on the first day the coordinator ran at a median of 246k
+  context tokens and was compacted at about 367k, five times.
+- At 150k used tokens, or 60% of the model's limit, the swap is armed for the cache lapse. At
+  250k, or 85%, it is sent at once
   ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
-- A model call after arming moves the lapse later, so the send time is re-read before it fires.
-  With the window unknown it waits the longest window there is, from the last model call.
-- The note carries no copy of the state store. The fresh session reads live state through the
-  coordinator's overview and handover-context tools.
-- The armed handover lives in memory: a server restart drops it, and one server holds one. The
-  coordinator re-arms after a restart if it still wants the swap.
+- Waiting for the lapse matters because a swap sent on the next wake would first pay for a cold
+  turn on the full old context, which is the cost the swap exists to avoid. A model call after
+  arming moves the lapse later, so the send time is re-read before it fires. With the window
+  unknown it waits the longest window there is.
+- The automatic note is built from the coordinator's store. A handover the coordinator arms
+  itself carries its own note instead, and reads live state through the overview and
+  handover-context tools. The person's **Start fresh** carries no note.
+- The armed handover lives in memory: a server restart drops it. The next turn that reports usage
+  past a threshold arms it again.
 
 ## Where the grant is enforced
 

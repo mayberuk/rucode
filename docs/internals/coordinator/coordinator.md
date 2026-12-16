@@ -6,6 +6,34 @@ from dispatch's run feed, and it wakes the coordinator thread only when a rule s
 holds the decisions that are easy to undo by accident. The code is the reference for everything
 else.
 
+## One coordinator per login
+
+- The wake batch, grant, rules, cursors and standing orders are all kept per server, so a server
+  has at most one coordinator. Several per server would need every one of them keyed.
+- The profile is a setting in the coordinator's key-value table (`coordinator_kv`), and remote
+  records are new record kinds in the existing tables. This needs no database migration, which
+  the fork [does not add](../legacy-orchestration-migration.md).
+- The profile owns one hidden thread for life. A fresh session replaces the provider session
+  inside that thread ([rotation](messaging.md#sessions-rotate-on-context-size)), so idle
+  compaction and auto-settlement skip it.
+- Removing a coordinator releases its threads, supersedes its open calls and settles its thread.
+  The grant, rules and standing orders belong to the login and survive. An interrupted removal is
+  saved and finished before anything else is created.
+
+## Across servers
+
+Each server keeps its own coordinator and facts. Linked servers share only what goes over
+[peer links](../05_remote.md#peer-links): a directory of coordinator names and scopes, and status
+reports. Streaming one server's events to another was rejected as a second sync protocol.
+
+- A thread routed by scope to a peer's coordinator gets a `remote-oversight` record on its own
+  server. Its status reports are recorded there and forwarded to the peer, which keeps them as
+  `remote-thread` records for the desk.
+- A remote thread is report-only. The coordinator's server has none of its events, so it gets no
+  health tracking, grant facts or hygiene from that side.
+- An unreachable coordinator is said to be unreachable, in the thread's turn context and in the
+  report's result. It is never treated as absent and replaced by the local one.
+
 ## Event cursor
 
 - The cursor lives in the coordinator's own table, not in a position shared with other readers.
@@ -86,6 +114,27 @@ A restart that cuts a run short starts a continuation of it. The continuation na
   five-minute window with source `assumed`. It has no lapse time, so the batch flushes at once: there
   is no cache entry to protect. `wakePacing.test.ts` pins this behaviour.
 
+## What wakes it
+
+Each rule here exists because the first day's cost was mostly wakes nobody needed.
+
+- A message to the coordinator from an agent or a linked server is held for the next batch and
+  delivered in full there. The sender is told when, and to raise a question if it is blocked. The
+  person's own messages are never held.
+- A failed dispatch wave wakes the coordinator only once the driver stalls: no newer launch and no
+  heartbeat for the same wave within the longer of 10 minutes and three heartbeat intervals.
+  Drivers usually retry a failed wave themselves.
+
+## Calls
+
+- A direction call must name the grant action it needs or say why it falls outside the grant. An
+  action the grant allows becomes a call to review, not one that waits for the person. Without
+  this, the coordinator asked for permission it already had.
+- A raise about the same thread with the same question as an open call merges into it and counts
+  the repeat.
+- A call the person answered in chat is closed by the coordinator, so its turn context lists the
+  calls still waiting.
+
 ## Grant enforcement
 
 - The rules are pure: `evaluateGrant` in
@@ -98,7 +147,7 @@ A restart that cuts a run short starts a continuation of it. The continuation na
 - Every acting tool must call that same check, so tools and the panel cannot disagree. A tool that
   acts without calling it is a bypass. Person-only operations
   (grant, rule, settings, flag-status and call-decision edits, marking a dead letter read, and
-  choosing the coordinator thread)
+  creating, editing, resetting or removing the coordinator)
   are refused for thread callers inside the service, not in the transport. Beside that list sit two
   other guards: person-or-coordinator calls admit the person and the coordinator thread, and
   self-or-coordinator calls (a hold, a status report) also admit a thread acting on itself.
