@@ -12,6 +12,8 @@ import {
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { deadlineStore } from "@t3tools/client-runtime/clock";
+import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -44,6 +46,7 @@ const state = vi.hoisted(() => ({
   feeds: new Map<string, unknown>(),
   feedRequests: [] as Array<string | null>,
   now: new Date(0),
+  ticks: new Set<() => void>(),
   resources: new Map<string, unknown>(),
   polled: [] as Array<string>,
 }));
@@ -92,8 +95,12 @@ vi.mock("../../state/presentation", async (importOriginal) => {
 });
 vi.mock("@t3tools/client-runtime/clock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@t3tools/client-runtime/clock")>()),
+  deadlineAfter: (delay: number) => state.now.getTime() + delay,
   secondTick: {
-    subscribe: () => () => {},
+    subscribe: (tick: () => void) => {
+      state.ticks.add(tick);
+      return () => state.ticks.delete(tick);
+    },
     getSnapshot: () => state.now.getTime(),
   },
 }));
@@ -299,6 +306,30 @@ describe("Machines footer", () => {
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     expect(machineList(screen)).toBeNull();
+  });
+
+  it("does not re-render the closed or open footer on a clock tick", async () => {
+    using _preference = machinePreference();
+    setup([[devbox, "devbox"]]);
+    state.feeds.set(devbox, liveFeed(hostView()));
+    const commits = vi.fn();
+    await using screen = await render(
+      <Profiler id="footer" onRender={commits}>
+        {lines(false, true)}
+      </Profiler>,
+    );
+    const tick = async () => {
+      commits.mockClear();
+      await act(() => {
+        state.now = new Date(state.now.getTime() + 1000);
+        for (const notify of state.ticks) notify();
+      });
+      expect(commits).not.toHaveBeenCalled();
+    };
+    await tick();
+    await machinesToggle(screen).click();
+    expect(load(screen, devbox)).not.toBeNull();
+    await tick();
   });
 
   it("preserves either toggle state when a fresh footer mounts", async () => {
@@ -743,11 +774,13 @@ describe("SidebarMachineLines", () => {
     state.feeds.set(laptop, { kind: "unavailable", reason: "not-supported" });
     state.resources.set(laptop, { _tag: "Success", value: sample(), waiting: false });
     state.now = new Date(NOW.getTime() + 45_000);
+    using _clock = vi.spyOn(Date, "now").mockImplementation(() => state.now.getTime());
     await using screen = await render(lines());
+    const expiry = deadlineStore(NOW.getTime() + 45_001);
     expect(load(screen, laptop)?.textContent).toBe("4/8 · 10 GB");
 
     state.now = new Date(NOW.getTime() + 45_001);
-    await refreshReadings();
+    await act(() => expiry.refresh());
 
     expect(load(screen, laptop)).toBeNull();
     expect(lineOf(screen, laptop)?.querySelector("[data-unknown-since]")).not.toBeNull();

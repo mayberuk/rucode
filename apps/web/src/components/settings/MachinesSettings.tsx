@@ -67,10 +67,13 @@ function LinkDiscoveredLogin({
   const canLinkBack = useAtomValue(peerLinkEnvironment.link.permissionAtom(targetId));
   const canLinkBoth = canMintOnTarget && canLinkBack;
   const [open, setOpen] = useState(false);
+  const [manualTarget, setManualTarget] = useState<SameMachineServer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const status = linkStatus(link);
+  const dialogTarget =
+    canLinkBoth && manualTarget?.environmentId === sourceId ? (reverse ?? manualTarget) : target;
 
   const linkBoth = async (back: SameMachineServer) => {
     const missing = [
@@ -78,9 +81,19 @@ function LinkDiscoveredLogin({
       { from: targetId, to: back },
     ].filter(({ to }) => !to.linked);
     const codes = Result.all(
-      await Promise.all(missing.map(({ to }) => mintPairingCodeOn(to.environmentId, LINK_ACCESS))),
+      await Promise.all(
+        missing.map(async ({ to }) =>
+          Result.mapError(await mintPairingCodeOn(to.environmentId, LINK_ACCESS), (cause) => ({
+            to,
+            cause,
+          })),
+        ),
+      ),
     );
-    if (Result.isFailure(codes)) return linkRequestFailureMessage(codes.failure, m);
+    if (Result.isFailure(codes)) {
+      setManualTarget(codes.failure.to);
+      return linkRequestFailureMessage(codes.failure.cause, m);
+    }
     const failures = await Promise.all(
       missing.map(({ from, to }, index) =>
         linkSameMachine(registry, {
@@ -102,7 +115,7 @@ function LinkDiscoveredLogin({
   const start = async () => {
     if (inFlight.current) return;
     setError(null);
-    if (!canLinkBoth) {
+    if (!canLinkBoth || (manualTarget !== null && !dialogTarget.linked)) {
       setOpen(true);
       return;
     }
@@ -163,14 +176,14 @@ function LinkDiscoveredLogin({
       )}
       {open && (
         <LinkEnvironmentDialog
-          environmentId={sourceId}
+          environmentId={dialogTarget.environmentId === sourceId ? targetId : sourceId}
           open
           onOpenChange={setOpen}
           prefill={{
             choice: ANOTHER_ADDRESS,
-            address: target.origin,
-            expected: { environmentId: targetId, label: target.label },
-            sameMachine: { login: target.login, onFailure: setError },
+            address: dialogTarget.origin,
+            expected: { environmentId: dialogTarget.environmentId, label: dialogTarget.label },
+            sameMachine: { login: dialogTarget.login, onFailure: setError },
           }}
         />
       )}

@@ -168,7 +168,7 @@ describe("sidebar footer More menu", () => {
     }
   });
 
-  it("keeps all seven footer items within the sidebar with Jarvis and the largest Slack badge", async () => {
+  it("keeps all seven footer items on one row within the sidebar with Jarvis and the largest Slack badge", async () => {
     setup({ slackEnvironmentId: "local", jarvisEnabled: true });
     using _unseenCount = vi.spyOn(slackEnvironment, "unseenCount").mockReturnValue(Atom.make(120));
     await using _screen = await footer(1);
@@ -184,6 +184,8 @@ describe("sidebar footer More menu", () => {
       .getBoundingClientRect();
     const rects = footerButtons().map((button) => button.getBoundingClientRect());
     expect(rects).toHaveLength(7);
+    const bottoms = rects.map((rect) => rect.bottom);
+    expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(1);
     for (const rect of rects) {
       expect(rect.left).toBeGreaterThanOrEqual(footerRect.left);
       expect(rect.right).toBeLessThanOrEqual(footerRect.right);

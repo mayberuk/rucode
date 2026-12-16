@@ -273,6 +273,49 @@ describe("Machines settings", () => {
     },
   );
 
+  it.each([work, personal])(
+    "opens the pairing code dialog on Retry after minting fails on %s",
+    async (id) => {
+      const { ui, targetFor } = setup();
+      const from = id === work ? personal : work;
+      const target = targetFor(from);
+      const message =
+        "Your session there cannot create pairing codes. Paste a code from there instead.";
+      state.mint.mockImplementation(async (environmentId: EnvironmentId) =>
+        environmentId === id
+          ? Result.fail({ _tag: "PeerPairingCodeError", message })
+          : Result.succeed("other-code"),
+      );
+      await using screen = await render(ui);
+      await screen.getByRole("button", { name: "Link", exact: true }).click();
+      await expect.element(screen.getByRole("alert")).toHaveTextContent(message);
+      expect(state.link).not.toHaveBeenCalled();
+      await screen.getByRole("button", { name: "Retry" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect
+        .element(dialog.getByRole("heading"))
+        .toHaveTextContent(`Link to ${target.login}`);
+      await dialog.getByRole("textbox", { name: "Pairing code" }).fill("pasted-code");
+      await dialog.getByRole("button", { name: "Link", exact: true }).click();
+      await expect.element(dialog).not.toBeInTheDocument();
+      expect(state.mint).toHaveBeenCalledTimes(2);
+      expect(state.link).toHaveBeenCalledExactlyOnceWith({
+        environmentId: from,
+        input: {
+          url: target.origin,
+          expectedEnvironmentId: id,
+          expectedLabel: target.label,
+          expectedLogin: target.login,
+          pairingCode: "pasted-code",
+          access: "approval-required",
+        },
+      });
+      await screen.getByRole("button", { name: "Link", exact: true }).click();
+      await expect.element(screen.getByText("Linked both ways")).toBeVisible();
+      expect(state.mint).toHaveBeenCalledTimes(3);
+    },
+  );
+
   it("shows the server refusal on the login row and retries only the missing direction", async () => {
     const { ui, linked } = setup();
     const refusal = "The listening login changed, so the link was removed.";

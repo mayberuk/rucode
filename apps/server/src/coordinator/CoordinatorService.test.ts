@@ -2074,7 +2074,8 @@ const remotePeer = {
 const localEnvironment = { environmentId: EnvironmentId.make("local"), label: "devbox · biruk" };
 const contextLayer = (
   peers: readonly (typeof remotePeer)[],
-  open: readonly CoordinatorCall[] = [],
+  open: CoordinatorCalls["Service"]["open"] = Effect.succeed([]),
+  failProfile = false,
 ) =>
   Layer.unwrap(
     TestClock.setTime(START).pipe(
@@ -2089,13 +2090,20 @@ const contextLayer = (
                 getDescriptor: Effect.succeed(localEnvironment as never),
               }),
               Layer.mock(CoordinatorCalls)({
-                open: Effect.succeed(open),
+                open,
                 reviewedToday: Effect.succeed([]),
                 implementationToday: Effect.succeed([]),
                 changes: Stream.empty,
               }),
             ),
           ),
+          Layer.updateService(CoordinatorStore.CoordinatorStore, (store) => ({
+            ...store,
+            getSetting: (key) =>
+              failProfile && key === "coordinatorProfile"
+                ? Effect.fail(new PersistenceSqlError({ operation: "getSetting", detail: "busy" }))
+                : store.getSetting(key),
+          })),
           Layer.provideMerge(Layer.mergeAll(doubles, inputs, CoordinatorStore.layer)),
           Layer.provideMerge(rigLayer),
           Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -2143,10 +2151,38 @@ it.effect("renders waiting calls and the linked coordinator on the coordinator's
     });
   }).pipe(
     Effect.provide(
-      contextLayer([remotePeer], [storedCall("waits-for-you"), storedCall("to-review")]),
+      contextLayer(
+        [remotePeer],
+        Effect.succeed([storedCall("waits-for-you"), storedCall("to-review")]),
+      ),
     ),
   ),
 );
+it.effect("keeps the role and peers when waiting calls cannot be read", () =>
+  Effect.gen(function* () {
+    const entry = yield* (yield* CoordinatorService).turnContextFor(coordinator);
+    assert.include(entry?.text, COORDINATOR_ROLE_INSTRUCTIONS);
+    assert.include(entry?.text, "Other coordinators: Work on devbox · work");
+    assert.notInclude(entry?.text, "Waiting for the person:");
+  }).pipe(
+    Effect.provide(
+      contextLayer(
+        [remotePeer],
+        Effect.fail(new CoordinatorError({ reason: "store_failed", detail: "calls unavailable" })),
+      ),
+    ),
+  ),
+);
+
+it.effect("keeps local oversight and standing orders when the profile cannot be read", () =>
+  Effect.gen(function* () {
+    const entry = yield* (yield* CoordinatorService).turnContextFor(worker);
+    assert.strictEqual(entry?.overseer?.threadId, coordinator);
+    assert.include(entry?.text, "Report your status through coordinator_report_status.");
+    assert.include(entry?.text, "Standing orders:");
+  }).pipe(Effect.provide(contextLayer([], undefined, true))),
+);
+
 it.effect.each(["online", "offline", "unlinked", "released"] as const)(
   "reads %s remote oversight from the thread's own record",
   (state) =>

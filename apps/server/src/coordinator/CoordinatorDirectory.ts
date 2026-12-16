@@ -7,6 +7,7 @@ import { pickCoordinatorForSubject } from "@t3tools/shared/coordinator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
@@ -33,7 +34,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks;
   const client = yield* PeerMcpClient;
   const store = yield* CoordinatorStore;
-  let previous = new Map<string, CoordinatorPeer>();
+  let previous = new Map<string, CoordinatorPeer | undefined>();
   const observe = Effect.fn("CoordinatorDirectory.observe")(function* (link: PeerLinkSummary) {
     const { environmentId } = link;
     const response =
@@ -71,19 +72,41 @@ const make = Effect.gen(function* () {
       observedAt,
     } satisfies CoordinatorPeer;
   });
-  const peers = yield* Effect.cachedWithTTL(
-    Effect.gen(function* () {
-      const listed = yield* links.list.pipe(Effect.orElseSucceed(() => []));
-      const entries = yield* Effect.forEach(listed, observe, { concurrency: "unbounded" });
-      const found = entries.filter((entry) => entry !== null);
-      previous = new Map(found.map((peer) => [peer.environmentId, peer]));
-      return found;
-    }),
+  const scope = yield* Effect.scope;
+  const refresh = Effect.gen(function* () {
+    const listed = yield* links.list.pipe(Effect.orElseSucceed(() => []));
+    // Matching scopes use link order, regardless of the order in which peers answer.
+    const current = new Map(
+      listed.map(({ environmentId }) => [environmentId, previous.get(environmentId)]),
+    );
+    previous = current;
+    yield* Effect.forEach(
+      listed,
+      (link) =>
+        observe(link).pipe(
+          Effect.map((peer) => {
+            if (peer === null) current.delete(link.environmentId);
+            else current.set(link.environmentId, peer);
+          }),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+  });
+  // Only the first lookup in a cache window waits briefly for fresh routing data.
+  // The directory scope owns the refresh so a slow peer cannot hold up later reads.
+  const refreshOnce = yield* Effect.cachedWithTTL(
+    refresh.pipe(
+      Effect.forkIn(scope),
+      Effect.flatMap(Fiber.join),
+      Effect.timeoutOption("100 millis"),
+    ),
     "60 seconds",
   );
-  const enabledPeers = Effect.flatMap(links.enabled, (enabled) =>
-    enabled ? peers : Effect.succeed([]),
-  );
+  const enabledPeers = Effect.gen(function* () {
+    if (!(yield* links.enabled)) return [];
+    yield* refreshOnce;
+    return [...previous.values()].filter((peer) => peer !== undefined);
+  });
   const resolveFor = Effect.fn("CoordinatorDirectory.resolveFor")(function* (
     subject: Subject,
   ): Effect.fn.Return<Resolution> {

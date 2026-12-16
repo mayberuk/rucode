@@ -1703,14 +1703,17 @@ const make = Effect.gen(function* () {
     if (threadId === (yield* registry.coordinatorThreadId)) {
       return {
         key: "rucode_coordinator",
-        text: coordinatorTurnContext(yield* calls.open, yield* peers),
+        text: coordinatorTurnContext(
+          yield* calls.open.pipe(Effect.orElseSucceed(() => [])),
+          yield* peers,
+        ),
         overseer: null,
         standingOrders: [],
       } satisfies TurnContext;
     }
     const overseer = yield* overseerOf(threadId);
     if (overseer !== null) {
-      const name = (yield* profile)?.name ?? "Coordinator";
+      const name = (yield* profile.pipe(Effect.orElseSucceed(() => null)))?.name ?? "Coordinator";
       const environmentLabel = Option.isSome(environment)
         ? (yield* environment.value.getDescriptor).label
         : "this server";

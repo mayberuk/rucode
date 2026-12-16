@@ -20,6 +20,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -246,7 +247,7 @@ function SidebarUtilityItem({
   expanded?: boolean;
 }) {
   return (
-    <SidebarMenuItem className="-me-0.5 shrink-0">
+    <SidebarMenuItem className="-me-1 shrink-0">
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton
@@ -254,7 +255,7 @@ function SidebarUtilityItem({
             aria-expanded={expanded}
             isActive={expanded ?? false}
             onClick={onClick}
-            size={count ? "default" : "icon"}
+            size={count ? "default" : "icon-compact"}
           >
             {icon}
             {count ? (
@@ -393,11 +394,15 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
     context: "sidebar footer button that opens a menu of more pages",
   })`More`;
   return (
-    <SidebarMenuItem className="-me-0.5 shrink-0">
+    <SidebarMenuItem className="-me-1 shrink-0">
       <Menu>
         <SharedTooltipTrigger
           label={moreLabel}
-          render={<MenuTrigger render={<SidebarMenuButton size="icon" aria-label={moreLabel} />} />}
+          render={
+            <MenuTrigger
+              render={<SidebarMenuButton size="icon-compact" aria-label={moreLabel} />}
+            />
+          }
         >
           <EllipsisIcon />
         </SharedTooltipTrigger>
@@ -429,11 +434,15 @@ const SidebarMoreMenu = memo(function SidebarMoreMenu({
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   hiddenDecisionCount,
   isOnUtilityPage,
-  machinesItem,
+  machinesOpen,
+  machinesWarn,
+  onToggleMachines,
 }: {
   hiddenDecisionCount: number;
   isOnUtilityPage: boolean;
-  machinesItem: ReactNode;
+  machinesOpen: boolean;
+  machinesWarn: boolean;
+  onToggleMachines: () => void;
 }) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
@@ -503,7 +512,15 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
             />
           ) : null}
           <SidebarSlackItem closeMobileSidebar={closeMobileSidebar} />
-          {machinesItem}
+          <SidebarUtilityItem
+            icon={<ServerIcon />}
+            label={gt`Machines`}
+            expanded={machinesOpen}
+            indicator={
+              machinesWarn ? { accessibleLabel: gt`Machines, pressure warning` } : undefined
+            }
+            onClick={onToggleMachines}
+          />
           <SidebarJarvisItem closeMobileSidebar={closeMobileSidebar} />
           <SidebarBoardItem
             closeMobileSidebar={closeMobileSidebar}
@@ -531,7 +548,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
 }: {
   hiddenDecisionCount?: number;
 }) {
-  const gt = useGT();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
@@ -540,6 +556,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
     false,
     Schema.Boolean,
   );
+  const toggleMachines = useStableCallback(() => setMachinesOpen((open) => !open));
   const { machines, warns } = useSidebarMachines(!isOnUtilityPage);
 
   return (
@@ -554,15 +571,9 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       <SidebarUtilityMenu
         hiddenDecisionCount={hiddenDecisionCount}
         isOnUtilityPage={isOnUtilityPage}
-        machinesItem={
-          <SidebarUtilityItem
-            icon={<ServerIcon />}
-            label={gt`Machines`}
-            expanded={machinesOpen}
-            indicator={warns ? { accessibleLabel: gt`Machines, pressure warning` } : undefined}
-            onClick={() => setMachinesOpen((open) => !open)}
-          />
-        }
+        machinesOpen={machinesOpen}
+        machinesWarn={warns}
+        onToggleMachines={toggleMachines}
       />
     </SidebarFooter>
   );

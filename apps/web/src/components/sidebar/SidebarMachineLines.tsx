@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { secondTick } from "@t3tools/client-runtime/clock";
+import { deadlineAfter, deadlineStore, toServerClock } from "@t3tools/client-runtime/clock";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import {
   worstHostPressureLevel,
@@ -36,6 +36,7 @@ import {
   formatGb,
   lineTones,
   resolveMachine,
+  RESOURCES_BUDGET_MS,
   type MachineFeed,
   type MachineNumbers,
   type MachineState,
@@ -89,6 +90,40 @@ const machineReadingAtom = Atom.family((environmentId: EnvironmentId) => {
   });
 });
 
+function readingDeadline({ feed, resources }: MachineReading) {
+  if (feed.kind === "unavailable" && resources._tag === "Success") {
+    return resources.value.sampledAt + RESOURCES_BUDGET_MS;
+  }
+  if (feed.kind !== "live") return Infinity;
+  const { host, sources } = feed.snapshot;
+  const health = sources.find(({ source }) => source === host.source);
+  return Math.min(
+    host.budgetSeconds === null
+      ? Infinity
+      : Date.parse(host.observedAt) + host.budgetSeconds * 1000,
+    health?.lastHeardAt == null
+      ? Infinity
+      : Date.parse(health.lastHeardAt) + health.budgetSeconds * 1000,
+  );
+}
+
+const machineStateAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const reading = get(machineReadingAtom(environmentId));
+    // Freshness budgets include their final millisecond, on the reporting server's clock.
+    const expiresAt = readingDeadline(reading) + 1 - toServerClock(environmentId, 0);
+    if (Number.isFinite(expiresAt)) {
+      get.addFinalizer(deadlineStore(expiresAt).subscribe(() => get.refreshSelf()));
+    }
+    return resolveMachine(
+      reading.feed,
+      reading.resources,
+      serverNow(environmentId, deadlineAfter(0)),
+      reading.lastGood,
+    );
+  }),
+);
+
 const machineReadingsAtom = Atom.family((key: string) => {
   const environmentIds: ReadonlyArray<EnvironmentId> = JSON.parse(key);
   return Atom.make(
@@ -96,7 +131,7 @@ const machineReadingsAtom = Atom.family((key: string) => {
       new Map(
         environmentIds.map((environmentId) => [
           environmentId,
-          get(machineReadingAtom(environmentId)),
+          get(machineStateAtom(environmentId)),
         ]),
       ),
   );
@@ -112,8 +147,6 @@ const readDocumentVisible = () =>
   typeof document === "undefined" || document.visibilityState !== "hidden";
 
 const readServerDocumentVisible = () => true;
-const subscribeIdleClock = () => () => {};
-const readIdleClock = () => 0;
 
 interface LoginLine {
   readonly id: string;
@@ -164,27 +197,13 @@ export function useSidebarMachines(enabled = true) {
       JSON.stringify(active ? entries.map(({ environmentId }) => environmentId) : []),
     ),
   );
-  const now = useSyncExternalStore(
-    active ? secondTick.subscribe : subscribeIdleClock,
-    active ? secondTick.getSnapshot : readIdleClock,
-    readIdleClock,
-  );
   const machines = groupEnvironmentsByMachine(entries).map(
     ({ machineLabel, logins }): MachineLine => {
       const first = logins[0]!;
       let state: MachineState = { kind: "unreachable" };
       const loginById = new Map<string, { label: string; login: string | null; tone: Tone }>();
       for (const login of logins) {
-        const reading = readings.get(login.environmentId);
-        const candidate =
-          reading === undefined
-            ? { kind: "loading" as const }
-            : resolveMachine(
-                reading.feed,
-                reading.resources,
-                serverNow(login.environmentId, now),
-                reading.lastGood,
-              );
+        const candidate = readings.get(login.environmentId) ?? { kind: "loading" as const };
         if (
           statePriority[candidate.kind] > statePriority[state.kind] ||
           (candidate.kind === "known" &&
