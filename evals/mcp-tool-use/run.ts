@@ -613,6 +613,8 @@ const coordinatorOnly = enabledWhen(McpInvocationContext.coordinatorOnly);
 const overseenOnly = enabledWhen(McpInvocationContext.overseenOnly);
 const visibleToThreads = enabledWhen(McpInvocationContext.visibleToThreads);
 const coordinatorOrOverseen = enabledWhen(McpInvocationContext.coordinatorOrOverseen);
+// Served to a linked server only, so no agent thread is ever offered them.
+const linkedOutsideCallersOnly = enabledWhen(McpInvocationContext.linkedOutsideCallersOnly);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -639,6 +641,7 @@ const visibleT3Tools = (options: {
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
+      !linkedOutsideCallersOnly.has(tool.name) &&
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
       ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
