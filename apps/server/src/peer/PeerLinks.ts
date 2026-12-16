@@ -113,7 +113,10 @@ export class PeerLinks extends Context.Service<
      * A picked machine at this machine's loopback is linked only when it answers with this
      * machine's key and, where the OS says, its port's owner is `expectedLogin`.
      */
-    readonly link: (input: PeerLinksLinkInput) => Effect.Effect<PeerLink, PeerLinkError>;
+    readonly link: (
+      input: PeerLinksLinkInput,
+      source?: "card",
+    ) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
      * Links like `link`, except that a machine whose link has not expired is
      * left as it is, with its pairing code unused.
@@ -475,6 +478,20 @@ const make = Effect.gen(function* () {
 
   const isLoopback = (origin: string) => isOwnLoopback(new URL(origin).hostname);
 
+  const checkOwner = Effect.fn("PeerLinks.checkOwner")(function* (
+    origin: string,
+    expectedLogin: string | undefined,
+    addressOnly: boolean,
+  ) {
+    const owner = (yield* readLoopbackOwners(fileSystem))(originPort(origin));
+    const login = expectedLogin ?? (addressOnly ? (listenerLogin(owner) ?? undefined) : undefined);
+    const refusal = loopbackOwnerRefusal(origin, owner, login);
+    if (refusal !== undefined) {
+      return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
+    }
+    return login;
+  });
+
   const answersAs = Effect.fn("PeerLinks.answersAs")(function* (
     origin: string,
     environmentId: EnvironmentId,
@@ -497,11 +514,7 @@ const make = Effect.gen(function* () {
       ) {
         return yield* notIt;
       }
-      const owner = (yield* readLoopbackOwners(fileSystem))(originPort(origin));
-      const refusal = loopbackOwnerRefusal(origin, owner, expectedLogin);
-      if (refusal !== undefined) {
-        return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
-      }
+      yield* checkOwner(origin, expectedLogin, false);
       return descriptor;
     }
     const descriptor = yield* probe(origin);
@@ -700,19 +713,34 @@ const make = Effect.gen(function* () {
     }
     // Each address is kept once, even when two spellings share an origin.
     const origins = [...new Set(matching.map((found) => found.origin))];
-    return { primary: first.origin, peer: first.descriptor, origins };
+    return { primary: first.origin, peer: first.descriptor, origins, expectedLogin };
   });
 
   /** The peer at `url`, with every address checked for credentials first. */
-  const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
+  const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (
+    urls: ReadonlyArray<string>,
+    expectedLogin: string | undefined,
+    source?: "card",
+  ) {
     const origins = yield* Effect.forEach(urls, peerOrigin);
     const primary = origins[0]!;
-    return { primary, peer: yield* probe(primary), origins };
+    const peer = yield* probe(primary);
+    if (!isLoopback(primary)) return { primary, peer, origins, expectedLogin };
+    const machineKey = (yield* environment.getDescriptor).host?.machineKey;
+    if (machineKey == null || peer.host?.machineKey !== machineKey) {
+      return yield* new PeerLinkError({
+        reason: "unreachable",
+        message: `${primary} did not prove it is on this machine.`,
+      });
+    }
+    const login = yield* checkOwner(primary, expectedLogin, source !== "card");
+    return { primary, peer, origins, expectedLogin: login };
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
     input: PeerLinksLinkInput,
     keepLinked: boolean,
+    source?: "card",
   ) {
     if (!(yield* enabled)) {
       return yield* new PeerLinkError({ reason: "disabled", message: LINKED_ENVIRONMENTS_OFF });
@@ -720,15 +748,19 @@ const make = Effect.gen(function* () {
     const urls = [input.url, ...(input.alternateUrls ?? [])];
     // The user picked a machine: link through the addresses that answer as
     // it, so one that now answers as another never receives the pairing code.
-    const { primary, peer, origins } =
-      input.expectedEnvironmentId === undefined
-        ? yield* answeringAt(urls)
-        : yield* answeringAs(
-            urls,
-            input.expectedEnvironmentId,
-            input.expectedLabel ?? input.expectedEnvironmentId,
-            input.expectedLogin,
-          );
+    const {
+      primary,
+      peer,
+      origins,
+      expectedLogin: login,
+    } = input.expectedEnvironmentId === undefined
+      ? yield* answeringAt(urls, input.expectedLogin, source)
+      : yield* answeringAs(
+          urls,
+          input.expectedEnvironmentId,
+          input.expectedLabel ?? input.expectedEnvironmentId,
+          input.expectedLogin,
+        );
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
@@ -775,7 +807,7 @@ const make = Effect.gen(function* () {
     };
     // The token goes under a name of its own before the row points at it,
     // so the row and its token are replaced together.
-    const expectedLogin = origins.some(isLoopback) ? input.expectedLogin : undefined;
+    const expectedLogin = origins.some(isLoopback) ? login : undefined;
     const name = yield* newSecretName;
     const secretName = expectedLogin === undefined ? name : `${name}.json`;
     const secret =
@@ -821,8 +853,8 @@ const make = Effect.gen(function* () {
     return { link: linked, alreadyLinked: false };
   });
 
-  const link: PeerLinks["Service"]["link"] = (input) =>
-    linkWith(input, false).pipe(Effect.map((result) => result.link));
+  const link: PeerLinks["Service"]["link"] = (input, source) =>
+    linkWith(input, false, source).pipe(Effect.map((result) => result.link));
   const linkUnlessLinked: PeerLinks["Service"]["linkUnlessLinked"] = (input) =>
     linkWith(input, true);
 
@@ -989,9 +1021,15 @@ const make = Effect.gen(function* () {
               ),
             ).pipe(Effect.option);
       if (Option.isNone(answered)) {
+        const missingLogin =
+          stored.value.expectedLogin === undefined &&
+          link.urls.some(isLoopback) &&
+          (yield* HostProcess.Platform) === "linux";
         return yield* new PeerLinkError({
           reason: "unreachable",
-          message: `${link.label} did not answer at ${link.urls.join(", ")}.`,
+          message: missingLogin
+            ? `The link to ${link.label} has no saved login. Link it again with a new pairing code.`
+            : `${link.label} did not answer at ${link.urls.join(", ")}.`,
         });
       }
       const { url, peer } = answered.value;

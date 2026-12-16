@@ -75,7 +75,7 @@ export class WakeRules extends Context.Service<
     readonly agentMessage: (
       item: WakeItem,
       messageId: MessageId,
-    ) => Effect.Effect<boolean, CoordinatorError>;
+    ) => Effect.Effect<void, CoordinatorError>;
     /** Person only. */
     readonly setEffect: (
       caller: GrantCaller,
@@ -229,11 +229,12 @@ const make = Effect.gen(function* () {
     recordId: string,
     text: string,
     nowMs: number,
+    held = false,
   ) {
     const now = yield* nowIso;
     const { state, unreadableSince } = yield* readRuleState(input.ruleId);
     const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
-    const outcome = snoozed ? "snoozed" : state.effect;
+    const outcome = held ? "held" : snoozed ? "snoozed" : state.effect;
     yield* store.putRecord({
       kind: "rule-fire",
       id: recordId,
@@ -274,7 +275,7 @@ const make = Effect.gen(function* () {
     const outcome = yield* store
       .inTransaction(recordFire(input, recordId, text, nowMs))
       .pipe(Effect.mapError(storeFailed));
-    if (outcome === "snoozed" || outcome === "panel") return;
+    if (outcome !== "now" && outcome !== "batch") return;
     yield* scheduler.enqueue(
       {
         ruleId: input.ruleId,
@@ -297,16 +298,13 @@ const make = Effect.gen(function* () {
         const seen = yield* store
           .getRecord("rule-fire", recordId)
           .pipe(Effect.mapError(storeFailed));
-        if (Option.isSome(seen)) {
-          return seen.value.status === "now" || seen.value.status === "batch" ? "queued" : null;
-        }
+        if (Option.isSome(seen)) return "queued";
         const nowMs = yield* Clock.currentTimeMillis;
-        if (item.threadId !== null && holdActive(yield* recordOf(item.threadId), nowMs))
-          return null;
-        const outcome = yield* recordFire(item, recordId, item.fact.text, nowMs).pipe(
+        const held = item.threadId !== null && holdActive(yield* recordOf(item.threadId), nowMs);
+        const outcome = yield* recordFire(item, recordId, item.fact.text, nowMs, held).pipe(
           Effect.mapError(storeFailed),
         );
-        return outcome === "now" || outcome === "batch" ? outcome : null;
+        return outcome === "now" ? "now" : "batch";
       }),
     ),
   );
@@ -846,7 +844,9 @@ const make = Effect.gen(function* () {
       update(caller, ruleId, (state) => ({ ...state, effect })),
     ),
     snooze: Effect.fn("WakeRules.snooze")((caller, ruleId, until) =>
-      update(caller, ruleId, (state) => ({ ...state, snoozedUntil: until })),
+      update(caller, ruleId, (state) => ({ ...state, snoozedUntil: until })).pipe(
+        Effect.andThen(() => (ruleId === "agent-message" ? scheduler.replan : Effect.void)),
+      ),
     ),
   });
 });

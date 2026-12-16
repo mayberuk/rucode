@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   MessageId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -46,6 +47,7 @@ const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 const coordinatorThread = ThreadId.make("coord-1");
 const overseenThread = ThreadId.make("driver-1");
 const strangerThread = ThreadId.make("stranger-1");
+const handoverRun = RunId.make("run:handover");
 const sentMessageId = MessageId.make("handover-message-1");
 
 const threadScope = (
@@ -244,7 +246,7 @@ const makeHarness = (
             } as never);
           }
           delivered.push(call);
-          return { messageId: sentMessageId } as never;
+          return { messageId: sentMessageId, runId: handoverRun } as never;
         }),
     };
 
@@ -1436,22 +1438,29 @@ it.effect("ignores replayed usage from before startup and rotates for a current 
   ),
 );
 
-it.effect("resets only on a later turn and rejects late usage from the old turn", () =>
+it.effect("holds rotation through a queued wake until the handover run starts", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {
       yield* h.usage(250001);
       expect(h.delivered).toEqual([automaticSend]);
       yield* TestClock.adjust(1);
-      yield* h.usage(null, { turnStartedAt: iso(T0 + 1) });
+      const wake = { runId: RunId.make("run:wake"), turnStartedAt: iso(T0 + 1) };
+      yield* h.usage(null, wake);
+      yield* h.usage(260000, wake);
+      expect(h.delivered).toHaveLength(1);
+      expect((yield* h.rotation).rotation).toBe("sent");
+      yield* TestClock.adjust(1);
+      const fresh = { runId: handoverRun, turnStartedAt: iso(T0 + 2) };
+      yield* h.usage(null, fresh);
       expect(yield* h.rotation).toEqual({
         rotation: "idle",
         usedTokens: null,
         carriedOverItems: 3,
       });
-      yield* h.usage(32, { turnStartedAt: iso(T0 + 1) });
+      yield* h.usage(32, fresh);
       yield* h.usage(300000);
       expect(yield* h.rotation).toEqual({ rotation: "idle", usedTokens: 32, carriedOverItems: 3 });
-      yield* h.usage(150000, { turnStartedAt: iso(T0 + 1) });
+      yield* h.usage(150000, fresh);
       expect(yield* h.rotation).toEqual({
         rotation: "armed",
         usedTokens: 150000,

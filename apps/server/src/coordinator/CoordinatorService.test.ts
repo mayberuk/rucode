@@ -1736,7 +1736,7 @@ describe("coordinator profiles", () => {
     }).pipe(Effect.provide(profileLayer)),
   );
 
-  it.effect("does not invent a profile for a missing legacy thread", () =>
+  it.effect("removes a missing legacy thread without inventing a profile", () =>
     Effect.gen(function* () {
       const store = yield* CoordinatorStore.CoordinatorStore;
       yield* store.putSetting("coordinatorThreadId", coordinator, at(-1));
@@ -1744,6 +1744,23 @@ describe("coordinator profiles", () => {
       const service = yield* startService;
       assert.isNull(yield* service.profile);
       assert.deepStrictEqual(yield* store.getSetting("coordinatorProfile"), Option.none());
+      assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
+      assert.deepStrictEqual((yield* Rig).lifecycle.operations, []);
+      yield* service.create(person, createInput);
+    }).pipe(Effect.provide(profileLayer)),
+  );
+
+  it.effect("removes and replaces a coordinator whose thread was deleted", () =>
+    Effect.gen(function* () {
+      const service = yield* startService;
+      const first = yield* service.create(person, createInput);
+      const state = (yield* Rig).lifecycle;
+      state.failure = "missing";
+      assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
+      assert.isNull(yield* service.profile);
+      assert.deepStrictEqual(state.operations, ["scratch", "dispatch"]);
+      const second = yield* service.create(person, createInput);
+      assert.notStrictEqual(second.threadId, first.threadId);
     }).pipe(Effect.provide(profileLayer)),
   );
 

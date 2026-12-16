@@ -176,26 +176,26 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  const findOpen = Effect.fn("CoordinatorCalls.findOpen")(function* (draft: RaiseCallParameters) {
-    if (draft.class !== "direction") return null;
+  const findOpen = Effect.fn("CoordinatorCalls.findOpen")(function* (
+    draft: RaiseCallParameters,
+    status: "waits-for-you" | "to-review",
+  ) {
     const question = normalizeQuestion(draft.question);
-    for (const status of ["waits-for-you", "to-review"] as const) {
-      const candidates = yield* listBy({
-        status,
-        ...(draft.threadId === null ? {} : { threadId: draft.threadId }),
-        limit: Number.MAX_SAFE_INTEGER,
-      });
-      const found = candidates.find(
+    const candidates = yield* listBy({
+      status,
+      ...(draft.threadId === null ? {} : { threadId: draft.threadId }),
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    return (
+      candidates.find(
         (call) =>
           call.class === "direction" &&
           call.threadId === draft.threadId &&
           call.dispatchDecision?.dir === draft.dispatchDecision?.dir &&
           call.dispatchDecision?.id === draft.dispatchDecision?.id &&
           normalizeQuestion(call.question) === question,
-      );
-      if (found !== undefined) return found;
-    }
-    return null;
+      ) ?? null
+    );
   });
 
   const raise = Effect.fn("CoordinatorCalls.raise")(function* (
@@ -226,11 +226,17 @@ const make = Effect.gen(function* () {
       .inTransaction(
         Effect.gen(function* () {
           const now = yield* nowIso;
-          const found = yield* findOpen(draft);
+          const request = draft.class === "direction" ? draft.grantRequest : null;
+          const review = request == null ? null : yield* findOpen(draft, "to-review");
           const verdict =
-            draft.class === "direction" && draft.grantRequest != null
-              ? yield* grant.check(caller, draft.grantRequest, found === null)
-              : null;
+            request == null ? null : yield* grant.check(caller, request, review === null);
+          const status: CallStatus =
+            draft.class === "implementation"
+              ? "logged"
+              : verdict?.allowed
+                ? "to-review"
+                : "waits-for-you";
+          const found = status === "waits-for-you" ? yield* findOpen(draft, status) : review;
           if (found !== null) {
             const repeats = (found.repeats ?? 1) + 1;
             const call = { ...found, repeats };
@@ -239,15 +245,9 @@ const make = Effect.gen(function* () {
               call,
               merged: true,
               repeats,
-              mayAct: call.status === "to-review" && verdict?.allowed === true,
+              mayAct: false,
             };
           }
-          const status: CallStatus =
-            draft.class === "implementation"
-              ? "logged"
-              : verdict?.allowed
-                ? "to-review"
-                : "waits-for-you";
           const call: CoordinatorCall = {
             id: CoordinatorCallId.make(`call_${NodeCrypto.randomUUID()}`),
             createdAt: now,

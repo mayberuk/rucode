@@ -1,8 +1,6 @@
 import {
   ExecutionEnvironmentDescriptor,
-  type PeerLink,
   PeerLinkError,
-  type PeerLinksLinkInput,
   type SameMachineServer,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -49,7 +47,7 @@ export class SameMachineDiscovery extends Context.Service<
      * Links as `PeerLinks.link` does. A link over loopback that expects a login then reads the
      * login over the new link, and is undone when the server names none or another one.
      */
-    readonly link: (input: PeerLinksLinkInput) => Effect.Effect<PeerLink, PeerLinkError>;
+    readonly link: PeerLinks.PeerLinks["Service"]["link"];
   }
 >()("t3/peer/SameMachineDiscovery") {}
 
@@ -115,8 +113,8 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("SameMachineDiscovery.list"));
 
   const link: SameMachineDiscovery["Service"]["link"] = Effect.fn("SameMachineDiscovery.link")(
-    function* (input) {
-      const linked = yield* links.link(input);
+    function* (input, source) {
+      const linked = yield* links.link(input, source);
       const expectedLogin = input.expectedLogin;
       if (
         expectedLogin === undefined ||

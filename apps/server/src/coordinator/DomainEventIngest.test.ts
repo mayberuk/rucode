@@ -1456,11 +1456,13 @@ it.effect("reports the start of a new running coordinator turn before usage arri
     yield* write({
       ...base,
       threadId: coordinator,
+      runId: RunId.make("run:fresh"),
       payload: { ...payload, status: "running", completedAt: null },
     });
     assert.deepStrictEqual(yield* Queue.take(changes), {
       kind: "coordinator-context",
       threadId: coordinator,
+      runId: RunId.make("run:fresh"),
       usedTokens: null,
       promptCacheExpiresAt: null,
       turnStartedAt: START,

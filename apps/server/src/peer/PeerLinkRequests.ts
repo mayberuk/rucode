@@ -328,17 +328,22 @@ const make = Effect.gen(function* () {
       case "link": {
         const [url, ...alternateUrls] = answer.urls;
         return sameMachineDiscovery
-          .link({
-            url,
-            ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
-            pairingCode: answer.pairingCode,
-            access: answer.access,
-            ...(answer.environmentId === undefined
-              ? {}
-              : { expectedEnvironmentId: answer.environmentId }),
-            ...(answer.label === undefined ? {} : { expectedLabel: answer.label }),
-            ...(answer.expectedLogin === undefined ? {} : { expectedLogin: answer.expectedLogin }),
-          })
+          .link(
+            {
+              url,
+              ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
+              pairingCode: answer.pairingCode,
+              access: answer.access,
+              ...(answer.environmentId === undefined
+                ? {}
+                : { expectedEnvironmentId: answer.environmentId }),
+              ...(answer.label === undefined ? {} : { expectedLabel: answer.label }),
+              ...(answer.expectedLogin === undefined
+                ? {}
+                : { expectedLogin: answer.expectedLogin }),
+            },
+            "card",
+          )
           .pipe(
             Effect.map(linkedOutcome),
             Effect.catch((error) =>

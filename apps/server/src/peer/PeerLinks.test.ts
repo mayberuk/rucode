@@ -748,6 +748,52 @@ const onLinux =
       Effect.provideService(HostProcess.Platform, "linux"),
     );
 
+it.effect("checks and pins the loopback owner before spending an address-only pairing code", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(boxHere);
+      const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+      const port = portOf(b);
+      const input = {
+        url: atOwnLoopback(b),
+        pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+        access: "auto",
+      } as const;
+      const owner = linuxListener(port, 1000);
+      const link = a.links.link(input);
+      for (const files of [
+        linuxListener(port, 0),
+        linuxListener(port, 999),
+        linuxListener(port, 1001),
+        hostFiles({}),
+        hostFiles({ "/proc/net/tcp": procTable([]) }),
+        hostFiles({
+          "/proc/net/tcp": procTable(
+            [1000, 1002].map((uid) => ({ address: IPV4_LOOPBACK, port, uid })),
+          ),
+          "/etc/passwd": PASSWD,
+        }),
+      ]) {
+        expect((yield* link.pipe(onLinux(files), Effect.flip)).reason).toBe("unreachable");
+      }
+      expect(yield* a.links.link(input, "card").pipe(onLinux(owner), Effect.flip)).toMatchObject({
+        reason: "unreachable",
+      });
+      expect(
+        yield* a.links.link({ ...input, expectedLogin: "work" }).pipe(onLinux(owner), Effect.flip),
+      ).toMatchObject({ reason: "unreachable" });
+      expect(yield* linkedSessions(b)).toHaveLength(0);
+      yield* link.pipe(onLinux(owner));
+      expect((yield* probe(a).pipe(onLinux(owner))).caller).toBe("RuCode · Laptop");
+      expect(
+        (yield* a.links
+          .resolve(box.environmentId)
+          .pipe(onLinux(linuxListener(port, 1002)), Effect.flip)).reason,
+      ).toBe("unreachable");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect(
   "links a picked server at this machine's loopback when it proves this machine's key and its port's owner is the login expected",
   () =>
@@ -1079,9 +1125,9 @@ it.effect(
         expect((yield* linkedSessions(b)).length).toBe(1);
         const resolve = a.links.resolve(box.environmentId).pipe(Effect.map((peer) => peer.url));
         expect(yield* resolve.pipe(withoutProc)).toBe(atOwnLoopback(b));
-        expect(
-          (yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip)).reason,
-        ).toBe("unreachable");
+        const legacy = yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip);
+        expect(legacy.reason).toBe("unreachable");
+        expect(legacy.message).toMatch(/link .*again/i);
         yield* Ref.set(b.descriptor, box);
         expect((yield* resolve.pipe(withoutProc, Effect.flip)).reason).toBe("unreachable");
       }),

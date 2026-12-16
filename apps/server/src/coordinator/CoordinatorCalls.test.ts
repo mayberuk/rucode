@@ -308,25 +308,41 @@ describe("raising a call", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect(
-    "merges a to-review repeat without charging another grant use and skips closed calls",
-    () =>
-      Effect.gen(function* () {
-        const { calls, grant } = yield* begin;
-        const first = yield* raised(calls);
-        const repeat = yield* calls.raise(asThread, draft());
-        assert.isTrue(repeat.merged);
-        assert.equal(repeat.call.id, first.id);
-        const denied = yield* calls.raise(asThread, draft({ grantRequest: OUTSIDE_GRANT }));
-        assert.equal(denied.call.id, first.id);
-        assert.isFalse(denied.mayAct);
-        assert.equal(
-          (yield* grant.entries).find((entry) => entry.action === "merge")?.usedToday,
-          1,
-        );
-        yield* calls.decide(person, first.id, { action: "keep" });
-        assert.notEqual((yield* raised(calls)).id, first.id);
-      }).pipe(Effect.provide(testLayer)),
+  it.effect("merges a to-review repeat without authorizing or charging another action", () =>
+    Effect.gen(function* () {
+      const { calls, grant } = yield* begin;
+      const first = yield* raised(calls);
+      const repeat = yield* calls.raise(asThread, draft());
+      assert.isTrue(repeat.merged);
+      assert.equal(repeat.call.id, first.id);
+      assert.isFalse(repeat.mayAct);
+      assert.equal((yield* grant.entries).find((entry) => entry.action === "merge")?.usedToday, 1);
+      yield* calls.decide(person, first.id, { action: "keep" });
+      assert.notEqual((yield* raised(calls)).id, first.id);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps denied and outside-grant repeats separate from a to-review call", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const first = yield* raised(calls);
+      const denied = yield* calls.raise(asThread, draft({ grantRequest: OUTSIDE_GRANT }));
+      assert.isFalse(denied.merged);
+      assert.isFalse(denied.mayAct);
+      assert.notEqual(denied.call.id, first.id);
+      assert.equal(denied.call.status, "waits-for-you");
+      const repeat = yield* calls.raise(
+        asThread,
+        draft({
+          grantRequest: null,
+          outsideGrantReason: outside.outsideGrantReason,
+        }),
+      );
+      assert.isTrue(repeat.merged);
+      assert.isFalse(repeat.mayAct);
+      assert.equal(repeat.call.id, denied.call.id);
+      assert.equal((yield* raised(calls)).id, first.id);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("logs an implementation call as done on its run, whatever the grant says", () =>

@@ -425,6 +425,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
           yield* host.emit({
             kind: "coordinator-context",
             threadId: event.threadId,
+            ...(event.runId === undefined ? {} : { runId: event.runId }),
             turnStartedAt: turn.startedAt === null ? null : DateTime.formatIso(turn.startedAt),
             usedTokens: usage?.usedTokens ?? null,
             promptCacheExpiresAt: usage?.promptCacheExpiresAt ?? null,

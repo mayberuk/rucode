@@ -45,7 +45,7 @@ export const layerInstall = Layer.effectDiscard(
         return null;
       const observedAt = DateTime.formatIso(yield* DateTime.now);
       const { senderThreadId, senderTitle, environmentLabel, text } = send;
-      const queued = yield* rules.agentMessage(
+      yield* rules.agentMessage(
         {
           ruleId: "agent-message",
           threadId: senderThreadId,
@@ -66,7 +66,6 @@ export const layerInstall = Layer.effectDiscard(
         },
         send.messageId,
       );
-      if (!queued) return null;
       const at = (yield* scheduler.nextBatchAt) ?? observedAt;
       return `Queued for the coordinator's next wake (about ${at.slice(11, 16)}Z). For a blocking question use coordinator_report_status with a question.`;
     });

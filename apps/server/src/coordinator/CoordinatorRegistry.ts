@@ -79,6 +79,7 @@ export type RegistryChange =
   | {
       readonly kind: "coordinator-context";
       readonly threadId: ThreadId;
+      readonly runId?: RunId;
       readonly usedTokens: number | null;
       readonly turnStartedAt: IsoDateTime | null;
       readonly promptCacheExpiresAt: string | null;

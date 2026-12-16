@@ -150,8 +150,9 @@ export class WakeScheduler extends Context.Service<
     readonly enqueue: (item: WakeItem, urgent: boolean) => Effect.Effect<void, CoordinatorError>;
     readonly enqueueByRule: (
       item: WakeItem,
-      recordFire: Effect.Effect<"batch" | "now" | "queued" | null, CoordinatorError>,
-    ) => Effect.Effect<boolean, CoordinatorError>;
+      recordFire: Effect.Effect<"batch" | "now" | "queued", CoordinatorError>,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly replan: Effect.Effect<void>;
     readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
     readonly nextBatchAt: Effect.Effect<IsoDateTime | null>;
     /** The window last read for planning, null until a batch was planned. */
@@ -246,7 +247,16 @@ const make = Effect.gen(function* () {
       window: window.value ?? ASSUMED_WINDOW,
       now: yield* DateTime.nowAsDate,
     });
-    nextAt = at === null ? null : Math.max(at.getTime(), retryAt ?? 0);
+    if (at === null) return;
+    nextAt = Math.max(at.getTime(), retryAt ?? 0);
+    // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
+    if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
+      const rule = yield* store
+        .getRecord("rule-state", "agent-message")
+        .pipe(Effect.orElseSucceed(Option.none));
+      const until = Option.getOrNull(rule)?.body.snoozedUntil;
+      if (until != null) nextAt = Math.max(nextAt, Date.parse(until));
+    }
   });
 
   const flush = Effect.gen(function* () {
@@ -343,7 +353,7 @@ const make = Effect.gen(function* () {
           .inTransaction(
             Effect.gen(function* () {
               const outcome = yield* recordFire;
-              if (outcome === null || outcome === "queued") return outcome;
+              if (outcome === "queued") return outcome;
               const items = mergeWakeItems([...pending, item]);
               const since = pendingSince ?? (yield* nowIso);
               const immediate = urgent || outcome === "now";
@@ -356,14 +366,13 @@ const make = Effect.gen(function* () {
               error._tag === "CoordinatorError" ? error : storeFailed(error),
             ),
           );
-        if (next === null || next === "queued") return next === "queued";
+        if (next === "queued") return;
         pending = next.items;
         pendingSince = next.since;
         urgent = next.immediate;
         if (next.isUrgent) retryAt = null;
         yield* Queue.offer(signal, undefined);
         yield* plan;
-        return true;
       }).pipe(Effect.uninterruptible),
     );
   });
@@ -373,9 +382,10 @@ const make = Effect.gen(function* () {
       yield* Effect.forkScoped(loop, { startImmediately: true });
     }),
     enqueue: Effect.fn("WakeScheduler.enqueue")((item, isUrgent) =>
-      enqueueByRule(item, Effect.succeed(isUrgent ? "now" : "batch")).pipe(Effect.asVoid),
+      enqueueByRule(item, Effect.succeed(isUrgent ? "now" : "batch")),
     ),
     enqueueByRule,
+    replan: Queue.offer(signal, undefined).pipe(Effect.asVoid),
     pending: Effect.sync(() => pending),
     nextBatchAt: Effect.sync(() => (nextAt === null ? null : isoOf(nextAt))),
     cacheWindow: Effect.sync(() => window),

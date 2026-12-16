@@ -37,7 +37,6 @@ it.effect(
                 Effect.sync(() => {
                   assert.equal(messageId, message.messageId);
                   items.push(item);
-                  return true;
                 }),
             }),
             Layer.mock(WakeScheduler)({

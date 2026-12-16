@@ -916,9 +916,9 @@ describe("dispatch runs", () => {
   );
 });
 
-it.effect("obeys agent-message effects and snooze while recording each fire", () =>
+it.effect("batches snoozed, panel and held messages once and only wakes urgently for now", () =>
   Effect.gen(function* () {
-    const { rules, scheduler } = yield* begin;
+    const { rules, scheduler, rig } = yield* begin;
     yield* Layer.build(Gate.layerInstall);
     const gate = yield* Gate.AgentMessageGate;
     const send = (text: string) =>
@@ -944,17 +944,47 @@ it.effect("obeys agent-message effects and snooze while recording each fire", ()
     assert.include(wake.text, "\nbatch");
     assert.include(wake.text, "\nnow");
     yield* TestClock.adjust(0);
-    yield* rules.snooze(person, "agent-message", at(1800));
-    assert.isNull(yield* send("snoozed"));
-    yield* rules.snooze(person, "agent-message", null);
+    yield* rules.snooze(person, "agent-message", at(3600));
+    assert.isString(yield* send("snoozed"));
+    assert.isString(yield* send("snoozed"));
+    assert.equal(yield* scheduler.nextBatchAt, at(3600));
+    yield* TestClock.adjust("49 minutes");
+    assert.equal(yield* Queue.size(rig.sent), 0);
+    yield* TestClock.adjust("11 minutes");
+    assert.include((yield* nextMessage).text, "\nsnoozed");
+    yield* TestClock.adjust(0);
+    yield* Ref.set(rig.window, {
+      windowSeconds: 300,
+      lastModelCallAt: at(3600),
+      lapsesAt: at(3900),
+    });
     yield* rules.setEffect(person, "agent-message", "panel");
-    assert.isNull(yield* send("panel"));
+    assert.isString(yield* send("panel"));
+    assert.isString(yield* send("panel"));
+    yield* rules.setEffect(person, "agent-message", "now");
+    const hold = { until: at(7200), reason: "review", setBy: "person" } as const;
+    yield* Ref.update(rig.records, (records) =>
+      new Map(records).set(worker, record(worker, { hold })),
+    );
+    assert.isString(yield* send("held"));
+    assert.isString(yield* send("held"));
+    assert.deepEqual(
+      (yield* scheduler.pending).map((item) => item.message?.text),
+      ["panel", "held"],
+    );
+    assert.equal(yield* scheduler.nextBatchAt, at(3870));
+    yield* TestClock.adjust("270 seconds");
+    const batch = yield* nextMessage;
+    assert.include(batch.text, "\npanel");
+    assert.include(batch.text, "\nheld");
+    yield* TestClock.adjust(0);
     assert.deepEqual(yield* scheduler.pending, []);
-    assert.lengthOf((yield* firesOf(rules, "agent-message")).firesToday, 4);
+    assert.lengthOf((yield* firesOf(rules, "agent-message")).firesToday, 5);
     const store = yield* CoordinatorStore.CoordinatorStore;
     const fires = yield* store.listRecords({ kind: "rule-fire", limit: -1 });
     assert.deepEqual(fires.map((fire) => fire.status).toSorted(), [
       "batch",
+      "held",
       "now",
       "panel",
       "snoozed",

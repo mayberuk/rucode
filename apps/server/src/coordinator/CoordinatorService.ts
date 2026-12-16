@@ -1216,19 +1216,20 @@ const make = Effect.gen(function* () {
     const thread = yield* threads
       .getThreadShell(id)
       .pipe(sourceFailure("Cannot read the coordinator thread."));
-    if (thread === null) {
-      return yield* new CoordinatorError({
-        reason: "not_found",
-        detail: "The coordinator thread is missing.",
-      });
-    }
-    return thread;
+    return { threadId: id, thread };
   });
 
   const startFresh = Effect.fn("CoordinatorService.startFresh")(
     function* (caller: CoordinatorCaller) {
       yield* personOnly(caller, "Starting fresh");
-      const { id: threadId, projectId } = yield* coordinatorThread();
+      const { threadId, thread } = yield* coordinatorThread();
+      if (thread === null) {
+        return yield* new CoordinatorError({
+          reason: "not_found",
+          detail: "The coordinator thread is missing.",
+        });
+      }
+      const { projectId } = thread;
       const messageId = MessageId.make(yield* randomUuidV4);
       yield* threads
         .sendToThread({
@@ -1273,8 +1274,9 @@ const make = Effect.gen(function* () {
       yield* personOnly(caller, "Removing a coordinator");
       const resumed = yield* resumeRemoval();
       if (resumed !== null) return resumed;
-      const { id: threadId, projectId, activeRunId } = yield* coordinatorThread();
-      if (activeRunId !== null) {
+      const { threadId, thread } = yield* coordinatorThread();
+      if (thread !== null && thread.activeRunId !== null) {
+        const { projectId, activeRunId } = thread;
         const interrupted = yield* threads
           .interruptThread({
             threadId,

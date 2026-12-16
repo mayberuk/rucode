@@ -4,6 +4,7 @@ import {
   MessageId,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadTimelineItem,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
@@ -239,7 +240,7 @@ export const layer = Layer.effect(
     let sequence = 0;
     let owner: ThreadId | null = null;
     let usedTokens: number | null = null;
-    let sentAt: number | null = null;
+    let handoverRun: RunId | null = null;
     let lastTurn: number | null = null;
     let carriedOverItems: number | null = null;
     const timer = yield* FiberHandle.make<void, never>();
@@ -363,7 +364,7 @@ export const layer = Layer.effect(
       Effect.sync(() => {
         if (owner !== threadId) return Registry.idleRotation;
         return {
-          rotation: armed !== null ? "armed" : sentAt !== null ? "sent" : "idle",
+          rotation: armed !== null ? "armed" : handoverRun !== null ? "sent" : "idle",
           usedTokens,
           carriedOverItems: armed === null ? carriedOverItems : armed.carriedOverItems,
         };
@@ -376,7 +377,7 @@ export const layer = Layer.effect(
       yield* FiberHandle.clear(timer);
       owner = threadId;
       armed = null;
-      sentAt = null;
+      handoverRun = null;
       lastTurn = null;
       usedTokens = null;
       carriedOverItems = null;
@@ -391,14 +392,13 @@ export const layer = Layer.effect(
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
       });
       if (!(yield* state.service.isCoordinatorThread(state.threadId))) return null;
-      const sent = yield* orchestrator.sendToThread(state.scope, {
+      return yield* orchestrator.sendToThread(state.scope, {
         threadId: state.threadId,
         message,
         mode: "queue",
         freshContext: true,
         clientRequestId: `coordinator-handover-${state.token}`,
       });
-      return sent.messageId;
     });
 
     const deliver = Effect.fn("CoordinatorHandover.deliver")(function* (state: Armed) {
@@ -406,10 +406,10 @@ export const layer = Layer.effect(
       armed = null;
       if (result._tag === "Success") {
         if (result.success !== null) {
-          sentAt = yield* Clock.currentTimeMillis;
+          handoverRun = result.success.runId ?? null;
           carriedOverItems = state.carriedOverItems;
         }
-        return result.success;
+        return result.success?.messageId ?? null;
       }
       if (!state.retry) {
         armed = {
@@ -577,9 +577,9 @@ export const layer = Layer.effect(
         if (!Number.isFinite(started) || started < startedAt) return;
         if (!(yield* service.isCoordinatorThread(threadId))) return;
         yield* selectOwner(threadId);
-        if (sentAt !== null) {
-          if (started <= sentAt) return;
-          sentAt = null;
+        if (handoverRun !== null) {
+          if (change.runId !== handoverRun) return;
+          handoverRun = null;
           usedTokens = null;
         }
         if (lastTurn !== null && started < lastTurn) return;
