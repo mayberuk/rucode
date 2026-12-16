@@ -21,8 +21,8 @@ import { act, render, type Screen } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 import type { CoordinatorFeed } from "../coordinator/useCoordinator";
-import { SidebarProvider } from "../ui/sidebar";
-import { SidebarChromeFooter } from "./SidebarChrome";
+import { Sidebar, SidebarContent, SidebarProvider, SidebarTrigger } from "../ui/sidebar";
+import { SidebarChromeFooter, SidebarChromeHeader } from "./SidebarChrome";
 import { SidebarMachineLines, useSidebarMachines } from "./SidebarMachineLines";
 
 const GiB = 1024 ** 3;
@@ -232,7 +232,7 @@ const lines = (hidden = false, footer = false) => (
   <AppAtomRegistryProvider>
     <SidebarProvider>
       <HiddenThreadContext value={hidden}>
-        <div style={{ width: 256 }}>
+        <div className="flex h-svh w-64 flex-col justify-end">
           {footer ? <SidebarChromeFooter /> : <MachineLinesFixture />}
         </div>
       </HiddenThreadContext>
@@ -306,6 +306,70 @@ describe("Machines footer", () => {
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     expect(machineList(screen)).toBeNull();
+  });
+
+  it("keeps the toggle reachable when the machine list and card overflow a short window", async () => {
+    using _preference = machinePreference();
+    setup([
+      [devbox, "devbox"],
+      ...Array.from({ length: 7 }, (_, index) => {
+        const name = `host-${index}`;
+        return [EnvironmentId.make(name), name] as const;
+      }),
+    ]);
+    state.feeds.set(
+      devbox,
+      liveFeed(
+        hostView({
+          groups: {
+            kind: "login",
+            rows: Array.from({ length: 5 }, (_, index) => ({
+              label: `login-${index}`,
+              threads: 3,
+              memoryBytes: 4 * GiB,
+            })),
+          },
+        }),
+      ),
+    );
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(400, 290);
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <SidebarProvider>
+            <Sidebar>
+              <div className="flex min-h-0 flex-1 flex-col">
+                <SidebarChromeHeader isElectron={false} />
+                <SidebarContent fixedHeader={<div className="h-12" />} />
+                <SidebarChromeFooter />
+              </div>
+            </Sidebar>
+            <SidebarTrigger aria-label="Open sidebar" />
+          </SidebarProvider>
+        </AppAtomRegistryProvider>,
+      );
+      await screen.getByRole("button", { name: "Open sidebar" }).click();
+      const toggle = page.getByRole("button", { name: /^Machines/ });
+      await expect.element(toggle).toBeVisible();
+      const closedTop = toggle.element().getBoundingClientRect().top;
+      await toggle.click();
+      await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(toggle.element().getBoundingClientRect().top).toBe(closedTop);
+      const list = document.querySelector<HTMLElement>("[data-machine-lines]")!;
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+
+      await userEvent.hover(page.getByRole("button", { name: /^devbox, / }));
+      const preview = page.getByText("Cores");
+      await expect.element(preview).toBeVisible();
+      const popup = preview.element().closest("[data-slot=preview-card-popup]")!;
+      expect(popup.scrollHeight).toBeGreaterThan(popup.clientHeight);
+      await toggle.click();
+      await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(document.querySelector("[data-machine-lines]")).toBeNull();
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
   });
 
   it("does not re-render the closed or open footer on a clock tick", async () => {

@@ -14,16 +14,19 @@ function PreviewCardPopup({
   align = "start",
   side = "top",
   sideOffset = 6,
+  collisionAvoidance,
   ...props
 }: PreviewCardPrimitive.Popup.Props & {
   align?: PreviewCardPrimitive.Positioner.Props["align"];
   side?: PreviewCardPrimitive.Positioner.Props["side"];
   sideOffset?: PreviewCardPrimitive.Positioner.Props["sideOffset"];
+  collisionAvoidance?: PreviewCardPrimitive.Positioner.Props["collisionAvoidance"];
 }) {
   return (
     <PreviewCardPrimitive.Portal container={usePortalContainer()}>
       <PreviewCardPrimitive.Positioner
         align={align}
+        collisionAvoidance={collisionAvoidance}
         className="z-[140] max-w-(--available-width) data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         data-slot="preview-card-positioner"
         side={side}

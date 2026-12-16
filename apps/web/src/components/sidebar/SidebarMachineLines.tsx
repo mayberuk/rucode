@@ -312,7 +312,11 @@ function SidebarMachineLine({ environmentId, name, state }: MachineLine) {
           <MachineName environmentId={environmentId} name={name} />
           <MachineLoad numbers={numbers} />
         </PreviewCardTrigger>
-        <PreviewCardPopup align="start" side="top">
+        <PreviewCardPopup
+          side="top"
+          collisionAvoidance={{ side: "none" }}
+          className="max-h-(--available-height) overflow-auto"
+        >
           <SidebarMachineCard name={name} numbers={numbers} detail={detail} />
         </PreviewCardPopup>
       </PreviewCard>

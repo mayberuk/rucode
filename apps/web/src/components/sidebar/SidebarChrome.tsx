@@ -487,7 +487,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   };
 
   return (
-    <SidebarMenu className="flex-row flex-wrap items-center">
+    <SidebarMenu className="shrink-0 flex-row flex-wrap items-center">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -560,9 +560,9 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   const { machines, warns } = useSidebarMachines(!isOnUtilityPage);
 
   return (
-    <SidebarFooter>
+    <SidebarFooter className="min-h-0">
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
-      <div className="-mb-1 flex flex-col gap-2 empty:hidden">
+      <div className="-mb-1 flex min-h-0 flex-col gap-2 empty:hidden">
         {machinesOpen && !isOnUtilityPage ? <SidebarMachineLines machines={machines} /> : null}
         <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
