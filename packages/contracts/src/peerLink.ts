@@ -254,6 +254,7 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
       environmentId: Schema.optionalKey(EnvironmentId),
       /** What the client calls that machine. */
       label: Schema.optionalKey(TrimmedNonEmptyString),
+      expectedLogin: Schema.optionalKey(TrimmedNonEmptyString),
       /** The addresses the client knows for that machine, most preferred first. */
       urls: Schema.NonEmptyArray(TrimmedNonEmptyString),
       access: AuthMcpClientAccess,

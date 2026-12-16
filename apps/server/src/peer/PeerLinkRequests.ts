@@ -33,6 +33,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as SameMachineDiscovery from "./SameMachineDiscovery.ts";
 
 type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
 
@@ -84,6 +85,7 @@ export class PeerLinkRequests extends Context.Service<
 const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const peerLinks = yield* PeerLinks.PeerLinks;
+  const sameMachineDiscovery = yield* SameMachineDiscovery.SameMachineDiscovery;
   const random = yield* SecureRandom.SecureRandom;
 
   const readCard = (threadId: ThreadId, turnItemId: TurnItemId) =>
@@ -325,7 +327,7 @@ const make = Effect.gen(function* () {
         );
       case "link": {
         const [url, ...alternateUrls] = answer.urls;
-        return peerLinks
+        return sameMachineDiscovery
           .link({
             url,
             ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
@@ -335,6 +337,7 @@ const make = Effect.gen(function* () {
               ? {}
               : { expectedEnvironmentId: answer.environmentId }),
             ...(answer.label === undefined ? {} : { expectedLabel: answer.label }),
+            ...(answer.expectedLogin === undefined ? {} : { expectedLogin: answer.expectedLogin }),
           })
           .pipe(
             Effect.map(linkedOutcome),
@@ -491,4 +494,6 @@ const outcomeNotice = (
   }
 };
 
-export const layer = Layer.effect(PeerLinkRequests, make);
+export const layer = Layer.effect(PeerLinkRequests, make).pipe(
+  Layer.provide(SameMachineDiscovery.layer),
+);

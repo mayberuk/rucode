@@ -7,6 +7,9 @@ import {
   MessageId,
   NodeId,
   OrchestratorMcpFailure,
+  PeerLinkError,
+  PeerLinkRequestAnswerInput,
+  type PeerLinksLinkInput,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -30,6 +33,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerConfig from "../config.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -77,6 +81,7 @@ const modelSelection = { instanceId, model: "gpt-5.4" };
 const threadId = ThreadId.make("thread:laptop");
 const runId = RunId.make("run:laptop");
 const rootNode = NodeId.make("node:laptop:root");
+const decodeAnswer = Schema.decodeEffect(PeerLinkRequestAnswerInput);
 
 /** The box needs no tools of its own: linking only signs in to its /mcp. */
 const NoTools = Toolkit.make(
@@ -169,6 +174,7 @@ const makeLaptopWith = (
         Layer.merge(Layer.mock(RemoteDelegation.RemoteDelegation)({}), HandoffTestkit.layerUnused),
       ),
       Layer.provide(Layer.succeedContext(answering)),
+      Layer.provide(FetchHttpClient.layer),
       Layer.provide(NodeCrypto.layer),
       Layer.provideMerge(layerThreads),
       Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
@@ -830,6 +836,50 @@ it.live("work another environment's link started may not ask, and no card is sho
       expect(yield* cardOf(a)).toBeUndefined();
     }),
   ),
+);
+
+it.effect.each([
+  { name: "with the user's expected login", login: { expectedLogin: "work" } },
+  { name: "with no expected login", login: {} },
+])("a card links $name", ({ login }) =>
+  Effect.gen(function* () {
+    const linkInputs: PeerLinksLinkInput[] = [];
+    const a = yield* makeLaptopWith((links) => ({
+      ...links,
+      link: (input) => {
+        linkInputs.push(input);
+        return Effect.fail(
+          new PeerLinkError({ reason: "unreachable", message: "Box is unreachable." }),
+        );
+      },
+    }));
+    yield* seedThread(a);
+    yield* a.call({ environmentId: box.environmentId });
+    const card = yield* pendingCard(a);
+    const url = "https://box.example.test";
+    const input = yield* decodeAnswer({
+      threadId,
+      turnItemId: card.id,
+      answer: {
+        type: "link",
+        environmentId: box.environmentId,
+        urls: [url],
+        access: "auto",
+        pairingCode: "pairing-code",
+        ...login,
+      },
+    });
+    yield* a.requests.answer(input);
+    expect(linkInputs).toStrictEqual([
+      {
+        url,
+        expectedEnvironmentId: box.environmentId,
+        access: "auto",
+        pairingCode: "pairing-code",
+        ...login,
+      },
+    ]);
+  }),
 );
 
 it.live(
