@@ -9843,27 +9843,54 @@
   ],
   "348c9c4941e881aa": [
     "Erneut ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " drücken, um diesen Kommentar zu verwerfen"
   ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " speichern · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " neue Zeile · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " abbrechen"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " hinzufügen · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " neue Zeile · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " abbrechen"
   ],
   "3c8a9de1773bb67a": "Kommentar verwerfen?",
@@ -12814,7 +12841,6 @@
   "54749e4dbf685fcb": "Verbinde neu…",
   "1205e85e1eb8de6b": "Zurück zum Koordinator",
   "4ca29a6318dabe2b": "Koordinator-Übersicht",
-  "8bd7c4a230951341": "Initiativenübersicht",
   "0bd6429a03cdd837": "Board",
   "651de4a1f6ea7060": ["seit ", ["time"]],
   "6e353d3f59d3d2da": "Übersicht wird geladen",
@@ -12857,6 +12883,7 @@
   "298141e4bd07819b": "Nach dem Grund fragen",
   "0f7da5bd76842860": "außerhalb der Freigabe",
   "60c76de3ae62f8c1": "kein Nachweis aus Arbeitswerkzeugen",
+  "2614b8d802282577": "Nur Lesezugriff",
   "b2d7430453958c4b": [["action"], " um ", ["time"]],
   "6df1c22606e6f9af": "Wartet auf dich",
   "f8666e8d0ae79995": "Zu prüfen",
@@ -12933,7 +12960,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " Auslösung heute"], "other": [["count"], " Auslösungen heute"] }
+      {
+        "one": [["count"], " Auslösung heute"],
+        "other": [["count"], " Auslösungen heute"]
+      }
     ]
   ],
   "a112b5c69dc0f276": ["Standard: ", ["effect"]],
@@ -13069,6 +13099,7 @@
   "40e17ce68a72bcf3": "Frist verstrichen",
   "4998dfca7dfa8cb1": "Routing weicht vom Ziel ab",
   "669415a090fdbfef": "Du hast einem Thread geschrieben",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "Du hast auf eine Entscheidung reagiert",
   "1d93cde75c10db99": "Beobachtung fällig",
   "39a78dfdedcfc957": "Reibungsmarkierung geöffnet",
@@ -14672,6 +14703,44 @@
     " hinzu."
   ],
   "f5d986fad54b4670": "Zu PATH hinzufügen",
+  "e3c4e0c1fc3529cb": "Erlauben",
+  "d18bddbde349975e": "Ablehnen",
+  "cc78b84cd0ef87d2": "Senden",
+  "868cf870dcb75675": "Beantwortet",
+  "8b8486c091bb3353": [
+    "Beantwortet in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "In ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " beantworten"
+  ],
+  "6afcdc98f6631ac9": "Nicht gesendet. Zum Wiederholen tippen",
+  "b239b76b92a42968": [
+    "Andere Antwort? ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " verwenden"
+  ],
+  "bee677222cd27468": "Panel nicht eingerichtet",
+  "5eb864e2d7dc2779": "Panel-Zugriff widerrufen",
+  "f57bc7fe252044f9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nicht erreichbar"
+  ],
+  "8cf4e057d1f5d498": "Nichts wartet",
   "7f5a37821edc1814": "Erlaubt",
   "86a2917f997a6e61": "Erlauben",
   "7293917d0331ceb3": "Berechtigungen konnten nicht geprüft werden. Wir versuchen es automatisch erneut.",
@@ -22849,6 +22918,7 @@
       }
     ]
   ],
+  "8bd7c4a230951341": "Initiativenübersicht",
   "9b5cad4502dc5df5": [
     "Board, ",
     [
@@ -23935,7 +24005,6 @@
   "8062808b87ce6032": "Modellpreise",
   "cf5409d12fc3f53b": "Alle Anbieter",
   "624edfb10567d447": "Preise nicht geladen",
-  "2614b8d802282577": "Nur Lesezugriff",
   "2ffd304d8c1d42b1": "Gib eine Modell-ID ein.",
   "851047236f2ca6d3": "Für dieses Modell gibt es bereits eine Zeile. Bearbeite seine Preise dort.",
   "7473d7e64ef5e2f7": "Umgebung entfernt",
@@ -24559,7 +24628,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " früherer Agent"], "other": [["hidden"], " frühere Agenten"] }
+      {
+        "one": [["hidden"], " früherer Agent"],
+        "other": [["hidden"], " frühere Agenten"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "Reagiert nicht",
@@ -24568,7 +24640,14 @@
   "d9dafc8917212676": "Fixer",
   "c854729e8601fdde": "Judge",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " Runde"], "other": [["turns"], " Runden"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " Runde"],
+        "other": [["turns"], " Runden"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Notiz ", ["id"]],
   "1ac78e4c8e36d066": "Pushen",
@@ -25004,19 +25083,6 @@
   "4750324f136243c4": "Zustellung ausstehend",
   "ebd38d5cf336a2b3": ["Zu Kommentar ", ["number"], " springen"],
   "7f326a22220dfe40": ["Transkriptkommentar ", ["number"], " bearbeiten"],
-  "05f2b33b4e320748": "Was der Agent erhält",
-  "e3c4e0c1fc3529cb": "Erlauben",
-  "d18bddbde349975e": "Ablehnen",
-  "cc78b84cd0ef87d2": "Senden",
-  "868cf870dcb75675": "Beantwortet",
-  "8b8486c091bb3353": ["Beantwortet in ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["In ", { "i": 1, "v": "v" }, " beantworten"],
-  "6afcdc98f6631ac9": "Nicht gesendet. Zum Wiederholen tippen",
-  "b239b76b92a42968": ["Andere Antwort? ", { "i": 1, "v": "v" }, " verwenden"],
-  "bee677222cd27468": "Panel nicht eingerichtet",
-  "5eb864e2d7dc2779": "Panel-Zugriff widerrufen",
-  "f57bc7fe252044f9": [{ "i": 1, "v": "v" }, " nicht erreichbar"],
-  "8cf4e057d1f5d498": "Nichts wartet",
   "eac33c886791b137": ["Antworten, ", ["count"], " von ", ["total"]],
   "c9f6fab93f8e9c38": "Antworten",
   "135da465e56d2ce3": [["count"], " von ", ["total"]],

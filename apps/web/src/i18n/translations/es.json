@@ -9756,25 +9756,56 @@
     },
     " caracteres."
   ],
-  "348c9c4941e881aa": ["Pulsa ", { "i": 1, "v": "v" }, " de nuevo para descartar este comentario"],
+  "348c9c4941e881aa": [
+    "Pulsa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de nuevo para descartar este comentario"
+  ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " guardar · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nueva línea · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancelar"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " añadir · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nueva línea · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancelar"
   ],
   "3c8a9de1773bb67a": "¿Descartar tu comentario?",
@@ -12679,7 +12710,6 @@
   "54749e4dbf685fcb": "Reconectando…",
   "1205e85e1eb8de6b": "Volver al coordinador",
   "4ca29a6318dabe2b": "Tablero del coordinador",
-  "8bd7c4a230951341": "Tablero",
   "0bd6429a03cdd837": "Tablero",
   "651de4a1f6ea7060": ["desde ", ["time"]],
   "6e353d3f59d3d2da": "Cargando el tablero",
@@ -12722,6 +12752,7 @@
   "298141e4bd07819b": "Preguntar por qué",
   "0f7da5bd76842860": "fuera del permiso",
   "60c76de3ae62f8c1": "sin evidencia de herramientas de trabajo",
+  "2614b8d802282577": "Acceso de solo lectura",
   "b2d7430453958c4b": [["action"], " a las ", ["time"]],
   "6df1c22606e6f9af": "Espera tu respuesta",
   "f8666e8d0ae79995": "Por revisar",
@@ -12797,7 +12828,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " disparo hoy"], "other": [["count"], " disparos hoy"] }
+      {
+        "one": [["count"], " disparo hoy"],
+        "other": [["count"], " disparos hoy"]
+      }
     ]
   ],
   "a112b5c69dc0f276": ["Predeterminado: ", ["effect"]],
@@ -12933,6 +12967,7 @@
   "40e17ce68a72bcf3": "Plazo vencido",
   "4998dfca7dfa8cb1": "El enrutamiento se desvió del objetivo",
   "669415a090fdbfef": "Escribiste a un hilo",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "Actuaste sobre una decisión",
   "1d93cde75c10db99": "Vigilancia vencida",
   "39a78dfdedcfc957": "Marca de fricción abierta",
@@ -14527,6 +14562,42 @@
     "."
   ],
   "f5d986fad54b4670": "Añadir al PATH",
+  "e3c4e0c1fc3529cb": "Permitir",
+  "d18bddbde349975e": "Denegar",
+  "cc78b84cd0ef87d2": "Enviar",
+  "868cf870dcb75675": "Respondida",
+  "8b8486c091bb3353": [
+    "Respondida en ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Responde en ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "No enviada. Toca para reintentar",
+  "b239b76b92a42968": [
+    "¿Otra respuesta? Usa ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Panel sin configurar",
+  "5eb864e2d7dc2779": "Acceso al panel revocado",
+  "f57bc7fe252044f9": [
+    "No se puede conectar con ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Nada pendiente",
   "7f5a37821edc1814": "Permitido",
   "86a2917f997a6e61": "Permitir",
   "7293917d0331ceb3": "No se pudieron comprobar los permisos. Lo volveremos a intentar automáticamente.",
@@ -22759,6 +22830,7 @@
       }
     ]
   ],
+  "8bd7c4a230951341": "Tablero",
   "9b5cad4502dc5df5": [
     "Tablero, ",
     [
@@ -23845,7 +23917,6 @@
   "8062808b87ce6032": "Precios de modelos",
   "cf5409d12fc3f53b": "Todos los proveedores",
   "624edfb10567d447": "No se cargaron los precios",
-  "2614b8d802282577": "Acceso de solo lectura",
   "2ffd304d8c1d42b1": "Introduce un ID de modelo.",
   "851047236f2ca6d3": "Este modelo ya tiene una fila. Edita sus precios allí.",
   "7473d7e64ef5e2f7": "Entorno quitado",
@@ -24475,7 +24546,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " agente anterior"], "other": [["hidden"], " agentes anteriores"] }
+      {
+        "one": [["hidden"], " agente anterior"],
+        "other": [["hidden"], " agentes anteriores"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "No responde",
@@ -24484,7 +24558,14 @@
   "d9dafc8917212676": "Agente de corrección",
   "c854729e8601fdde": "Evaluador",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " turno"], "other": [["turns"], " turnos"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " turno"],
+        "other": [["turns"], " turnos"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Hacer push",
@@ -24916,19 +24997,6 @@
   "4750324f136243c4": "Pendiente de entrega",
   "ebd38d5cf336a2b3": ["Ir al comentario ", ["number"]],
   "7f326a22220dfe40": ["Editar comentario ", ["number"], " en la transcripción"],
-  "05f2b33b4e320748": "Lo que recibe el agente",
-  "e3c4e0c1fc3529cb": "Permitir",
-  "d18bddbde349975e": "Denegar",
-  "cc78b84cd0ef87d2": "Enviar",
-  "868cf870dcb75675": "Respondida",
-  "8b8486c091bb3353": ["Respondida en ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Responde en ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "No enviada. Toca para reintentar",
-  "b239b76b92a42968": ["¿Otra respuesta? Usa ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Panel sin configurar",
-  "5eb864e2d7dc2779": "Acceso al panel revocado",
-  "f57bc7fe252044f9": ["No se puede conectar con ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Nada pendiente",
   "eac33c886791b137": ["Respuestas, ", ["count"], " de ", ["total"]],
   "c9f6fab93f8e9c38": "Respuestas",
   "135da465e56d2ce3": [["count"], " de ", ["total"]],

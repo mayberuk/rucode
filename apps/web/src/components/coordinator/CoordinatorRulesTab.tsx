@@ -449,7 +449,7 @@ function RuleRow({
     panel: gt`Panel only`,
   };
   const readOnly = useCoordinatorReadOnly();
-  const disabled = unknownSince !== undefined || readOnly || command.busy;
+  const disabled = lost || readOnly || command.busy;
   const fireCount = rule.firesToday.length;
   const firesToday = gt`${plural(
     { count: fireCount },
@@ -493,8 +493,8 @@ function RuleRow({
             disabled={disabled}
             value={lost ? [] : [rule.effect]}
             onValueChange={(next) => {
-              const effect = EFFECTS.find((candidate) => candidate === next[0]);
-              if (effect === undefined || effect === rule.effect) return;
+              const effect = EFFECTS.find((candidate) => candidate === next[0]) ?? rule.effect;
+              if (effect === rule.effect && rule.unreadableSince === undefined) return;
               void command.run(() =>
                 setEffect({ environmentId, input: { ruleId: rule.id, effect } }),
               );

@@ -141,6 +141,8 @@ interface Fire {
   readonly onceKey?: string;
 }
 
+type RuleState = CoordinatorStore.CoordinatorRecordBody<"rule-state">;
+
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
   const registry = yield* CoordinatorRegistry;
@@ -169,11 +171,19 @@ const make = Effect.gen(function* () {
   });
 
   /** A stored effect equal to its stored default was never overridden, so it follows the table. */
-  const ruleState = Effect.fnUntraced(function* (ruleId: RuleId) {
-    const stored = yield* store.getRecord("rule-state", ruleId);
+  const readRuleState = Effect.fnUntraced(function* (ruleId: RuleId) {
+    const stored = yield* store
+      .getRecord("rule-state", ruleId)
+      .pipe(Effect.catchTags({ PersistenceDecodeError: () => Effect.succeed(null) }));
+    if (stored === null) {
+      return {
+        state: defaultRuleState(ruleId),
+        unreadableSince: lastReadAt.get(ruleId) ?? startedAt,
+      };
+    }
     lastReadAt.set(ruleId, yield* nowIso);
     const defaultEffect = DEFAULT_EFFECTS[ruleId];
-    return Option.match(stored, {
+    const state = Option.match(stored, {
       onNone: () => defaultRuleState(ruleId),
       onSome: ({ body }) => ({
         ...body,
@@ -181,9 +191,10 @@ const make = Effect.gen(function* () {
         defaultEffect,
       }),
     });
+    return { state, unreadableSince: undefined };
   });
 
-  const putRuleState = (state: Effect.Success<ReturnType<typeof ruleState>>, now: IsoDateTime) =>
+  const putRuleState = (state: RuleState, now: IsoDateTime) =>
     store.putRecord({
       kind: "rule-state",
       id: state.id,
@@ -222,16 +233,17 @@ const make = Effect.gen(function* () {
       if (Option.isSome(seen)) return;
     }
     const now = yield* nowIso;
-    const state = yield* ruleState(input.ruleId).pipe(Effect.mapError(storeFailed));
-    const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
-    yield* store
+    const outcome = yield* store
       .inTransaction(
         Effect.gen(function* () {
+          const { state, unreadableSince } = yield* readRuleState(input.ruleId);
+          const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
+          const outcome = snoozed ? "snoozed" : state.effect;
           yield* store.putRecord({
             kind: "rule-fire",
             id: recordId,
-            status: snoozed ? "snoozed" : state.effect,
+            status: outcome,
             threadId: input.threadId,
             createdAt: now,
             updatedAt: now,
@@ -243,11 +255,14 @@ const make = Effect.gen(function* () {
               source: input.source,
             },
           });
-          yield* putRuleState({ ...state, lastFiredAt: now }, now);
+          if (unreadableSince === undefined) {
+            yield* putRuleState({ ...state, lastFiredAt: now }, now);
+          }
+          return outcome;
         }),
       )
       .pipe(Effect.mapError(storeFailed));
-    if (snoozed || state.effect === "panel") return;
+    if (outcome === "snoozed" || outcome === "panel") return;
     yield* scheduler.enqueue(
       {
         ruleId: input.ruleId,
@@ -258,7 +273,7 @@ const make = Effect.gen(function* () {
         observedAt: input.observedAt,
         count: 1,
       },
-      state.effect === "now",
+      outcome === "now",
     );
   });
 
@@ -677,18 +692,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailed));
     const result: Array<CoordinatorRuleState> = [];
     for (const ruleId of RuleId.literals) {
-      const state = yield* ruleState(ruleId).pipe(
-        Effect.catchTags({
-          PersistenceDecodeError: () =>
-            Effect.succeed({
-              ...defaultRuleState(ruleId),
-              unreadableSince: lastReadAt.get(ruleId) ?? startedAt,
-            }),
-        }),
+      const { state, unreadableSince } = yield* readRuleState(ruleId).pipe(
         Effect.mapError(storeFailed),
       );
       result.push({
         ...state,
+        ...(unreadableSince === undefined ? {} : { unreadableSince }),
         firesToday: fires
           .filter((record) => record.body.ruleId === ruleId)
           .slice(0, FIRES_TODAY_PER_RULE)
@@ -701,14 +710,17 @@ const make = Effect.gen(function* () {
   const update = Effect.fnUntraced(function* (
     caller: GrantCaller,
     ruleId: RuleId,
-    change: (
-      state: Effect.Success<ReturnType<typeof ruleState>>,
-    ) => Effect.Success<ReturnType<typeof ruleState>>,
+    change: (state: RuleState) => RuleState,
   ) {
     yield* requirePerson(caller);
-    const now = yield* nowIso;
-    const state = yield* ruleState(ruleId).pipe(Effect.mapError(storeFailed));
-    yield* putRuleState(change(state), now).pipe(Effect.mapError(storeFailed));
+    yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          const { state } = yield* readRuleState(ruleId);
+          yield* putRuleState(change(state), yield* nowIso);
+        }),
+      )
+      .pipe(Effect.mapError(storeFailed));
   });
 
   return WakeRules.of({

@@ -9608,25 +9608,55 @@
     },
     " characters."
   ],
-  "348c9c4941e881aa": [{ "i": 1, "v": "v" }, " again to discard this comment"],
+  "348c9c4941e881aa": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " again to discard this comment"
+  ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " save · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " new line · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancel"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " add · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " new line · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancel"
   ],
   "3c8a9de1773bb67a": "Discard your comment?",
@@ -12487,7 +12517,6 @@
   "54749e4dbf685fcb": "Reconnecting…",
   "1205e85e1eb8de6b": "Back to the coordinator",
   "4ca29a6318dabe2b": "Coordinator board breadcrumb",
-  "8bd7c4a230951341": "Board",
   "0bd6429a03cdd837": "Board",
   "651de4a1f6ea7060": ["since ", ["time"]],
   "6e353d3f59d3d2da": "Loading the board",
@@ -12530,6 +12559,7 @@
   "298141e4bd07819b": "Ask why",
   "0f7da5bd76842860": "outside grant",
   "60c76de3ae62f8c1": "no work-tool evidence",
+  "2614b8d802282577": "Read-only access",
   "b2d7430453958c4b": [["action"], " at ", ["time"]],
   "6df1c22606e6f9af": "Waits for you",
   "f8666e8d0ae79995": "To review",
@@ -12597,7 +12627,14 @@
   "45f6ebd808170569": "Batched into the next wake",
   "7e64bb3da74c1291": "Panel only",
   "ee2dfcabc8fc6ed1": [
-    ["count", "plural", { "one": [["count"], " fire today"], "other": [["count"], " fires today"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fire today"],
+        "other": [["count"], " fires today"]
+      }
+    ]
   ],
   "a112b5c69dc0f276": ["Default: ", ["effect"]],
   "9859cc01e9430087": ["Effect of ", ["rule"]],
@@ -12732,6 +12769,7 @@
   "40e17ce68a72bcf3": "Deadline passed",
   "4998dfca7dfa8cb1": "Routing drifted from target",
   "669415a090fdbfef": "You messaged a thread",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "You acted on a call",
   "1d93cde75c10db99": "Watch due",
   "39a78dfdedcfc957": "Friction flag opened",
@@ -14293,6 +14331,42 @@
     "."
   ],
   "f5d986fad54b4670": "Add to PATH",
+  "e3c4e0c1fc3529cb": "Allow",
+  "d18bddbde349975e": "Deny",
+  "cc78b84cd0ef87d2": "Send",
+  "868cf870dcb75675": "Answered",
+  "8b8486c091bb3353": [
+    "Answered in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Answer in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "Not sent. Tap to try again",
+  "b239b76b92a42968": [
+    "Other answer? Use ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Panel not set up",
+  "5eb864e2d7dc2779": "Panel access revoked",
+  "f57bc7fe252044f9": [
+    "Can't reach ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Nothing waiting",
   "7f5a37821edc1814": "Allowed",
   "86a2917f997a6e61": "Allow",
   "7293917d0331ceb3": "Could not check permissions. We'll try again automatically.",
@@ -22479,6 +22553,7 @@
       }
     ]
   ],
+  "8bd7c4a230951341": "Board",
   "9b5cad4502dc5df5": [
     "Board, ",
     [
@@ -23545,7 +23620,6 @@
   "8062808b87ce6032": "Model prices",
   "cf5409d12fc3f53b": "All providers",
   "624edfb10567d447": "Prices not loaded",
-  "2614b8d802282577": "Read-only access",
   "2ffd304d8c1d42b1": "Enter a model ID.",
   "851047236f2ca6d3": "This model already has a row. Edit its prices there.",
   "7473d7e64ef5e2f7": "Environment removed",
@@ -24163,7 +24237,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " earlier agent"], "other": [["hidden"], " earlier agents"] }
+      {
+        "one": [["hidden"], " earlier agent"],
+        "other": [["hidden"], " earlier agents"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "Not responding",
@@ -24172,7 +24249,14 @@
   "d9dafc8917212676": "Fixer",
   "c854729e8601fdde": "Judge",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " turn"], "other": [["turns"], " turns"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " turn"],
+        "other": [["turns"], " turns"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Note ", ["id"]],
   "1ac78e4c8e36d066": "Push",
@@ -24604,19 +24688,6 @@
   "4750324f136243c4": "Awaiting delivery",
   "ebd38d5cf336a2b3": ["Go to comment ", ["number"]],
   "7f326a22220dfe40": ["Edit transcript comment ", ["number"]],
-  "05f2b33b4e320748": "What the agent receives",
-  "e3c4e0c1fc3529cb": "Allow",
-  "d18bddbde349975e": "Deny",
-  "cc78b84cd0ef87d2": "Send",
-  "868cf870dcb75675": "Answered",
-  "8b8486c091bb3353": ["Answered in ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Answer in ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "Not sent. Tap to try again",
-  "b239b76b92a42968": ["Other answer? Use ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Panel not set up",
-  "5eb864e2d7dc2779": "Panel access revoked",
-  "f57bc7fe252044f9": ["Can't reach ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Nothing waiting",
   "eac33c886791b137": ["Answers, ", ["count"], " of ", ["total"]],
   "c9f6fab93f8e9c38": "Answers",
   "135da465e56d2ce3": [["count"], " of ", ["total"]],

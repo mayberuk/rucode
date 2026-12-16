@@ -9705,25 +9705,56 @@
     },
     " tecken."
   ],
-  "348c9c4941e881aa": ["Tryck på ", { "i": 1, "v": "v" }, " igen för att kasta kommentaren"],
+  "348c9c4941e881aa": [
+    "Tryck på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " igen för att kasta kommentaren"
+  ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " spara · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " ny rad · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " avbryt"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " lägg till · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " ny rad · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " avbryt"
   ],
   "3c8a9de1773bb67a": "Kasta din kommentar?",
@@ -12628,7 +12659,6 @@
   "54749e4dbf685fcb": "Återansluter…",
   "1205e85e1eb8de6b": "Tillbaka till koordinatorn",
   "4ca29a6318dabe2b": "Koordinatorns tavla",
-  "8bd7c4a230951341": "Tavla",
   "0bd6429a03cdd837": "Tavla",
   "651de4a1f6ea7060": ["sedan ", ["time"]],
   "6e353d3f59d3d2da": "Laddar tavlan",
@@ -12671,6 +12701,7 @@
   "298141e4bd07819b": "Fråga varför",
   "0f7da5bd76842860": "utanför tillståndet",
   "60c76de3ae62f8c1": "inga bevis från arbetsverktyg",
+  "2614b8d802282577": "Skrivskyddad åtkomst",
   "b2d7430453958c4b": [["action"], " kl. ", ["time"]],
   "6df1c22606e6f9af": "Väntar på dig",
   "f8666e8d0ae79995": "Att granska",
@@ -12746,7 +12777,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " utlösning idag"], "other": [["count"], " utlösningar idag"] }
+      {
+        "one": [["count"], " utlösning idag"],
+        "other": [["count"], " utlösningar idag"]
+      }
     ]
   ],
   "a112b5c69dc0f276": ["Standard: ", ["effect"]],
@@ -12882,6 +12916,7 @@
   "40e17ce68a72bcf3": "Deadline passerad",
   "4998dfca7dfa8cb1": "Routningen avvek från målet",
   "669415a090fdbfef": "Du skrev till en tråd",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "Du agerade på ett beslut",
   "1d93cde75c10db99": "Bevakning förfallen",
   "39a78dfdedcfc957": "Friktionsflagga öppnad",
@@ -14456,6 +14491,42 @@
     "."
   ],
   "f5d986fad54b4670": "Lägg till i PATH",
+  "e3c4e0c1fc3529cb": "Tillåt",
+  "d18bddbde349975e": "Neka",
+  "cc78b84cd0ef87d2": "Skicka",
+  "868cf870dcb75675": "Besvarad",
+  "8b8486c091bb3353": [
+    "Besvarad i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Svara i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "Inte skickat. Tryck för att försöka igen",
+  "b239b76b92a42968": [
+    "Annat svar? Använd ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Panelen är inte konfigurerad",
+  "5eb864e2d7dc2779": "Panelåtkomst återkallad",
+  "f57bc7fe252044f9": [
+    "Når inte ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Inget väntar",
   "7f5a37821edc1814": "Tillåten",
   "86a2917f997a6e61": "Tillåt",
   "7293917d0331ceb3": "Kunde inte kontrollera behörigheter. Vi försöker igen automatiskt.",
@@ -22647,6 +22718,7 @@
       }
     ]
   ],
+  "8bd7c4a230951341": "Tavla",
   "9b5cad4502dc5df5": [
     "Tavla, ",
     [
@@ -23696,7 +23768,6 @@
   "8062808b87ce6032": "Modellpriser",
   "cf5409d12fc3f53b": "Alla leverantörer",
   "624edfb10567d447": "Priserna har inte lästs in",
-  "2614b8d802282577": "Skrivskyddad åtkomst",
   "2ffd304d8c1d42b1": "Ange ett modell-id.",
   "851047236f2ca6d3": "Modellen har redan en rad. Redigera dess priser där.",
   "7473d7e64ef5e2f7": "Miljön har tagits bort",
@@ -24322,7 +24393,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " tidigare agent"], "other": [["hidden"], " tidigare agenter"] }
+      {
+        "one": [["hidden"], " tidigare agent"],
+        "other": [["hidden"], " tidigare agenter"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "Svarar inte",
@@ -24331,7 +24405,14 @@
   "d9dafc8917212676": "Fixare",
   "c854729e8601fdde": "Domare",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " omgång"], "other": [["turns"], " omgångar"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " omgång"],
+        "other": [["turns"], " omgångar"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Anteckning ", ["id"]],
   "1ac78e4c8e36d066": "Pusha",
@@ -24764,19 +24845,6 @@
   "4750324f136243c4": "Väntar på leverans",
   "ebd38d5cf336a2b3": ["Gå till kommentar ", ["number"]],
   "7f326a22220dfe40": ["Redigera kommentar ", ["number"], " i transkriptet"],
-  "05f2b33b4e320748": "Det här får agenten",
-  "e3c4e0c1fc3529cb": "Tillåt",
-  "d18bddbde349975e": "Neka",
-  "cc78b84cd0ef87d2": "Skicka",
-  "868cf870dcb75675": "Besvarad",
-  "8b8486c091bb3353": ["Besvarad i ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Svara i ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "Inte skickat. Tryck för att försöka igen",
-  "b239b76b92a42968": ["Annat svar? Använd ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Panelen är inte konfigurerad",
-  "5eb864e2d7dc2779": "Panelåtkomst återkallad",
-  "f57bc7fe252044f9": ["Når inte ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Inget väntar",
   "eac33c886791b137": ["Svar, ", ["count"], " av ", ["total"]],
   "c9f6fab93f8e9c38": "Svar",
   "135da465e56d2ce3": [["count"], " av ", ["total"]],

@@ -9811,27 +9811,54 @@
   ],
   "348c9c4941e881aa": [
     "Appuyez de nouveau sur ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " pour abandonner ce commentaire"
   ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " enregistrer · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nouvelle ligne · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " annuler"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " ajouter · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nouvelle ligne · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " annuler"
   ],
   "3c8a9de1773bb67a": "Abandonner votre commentaire ?",
@@ -12770,7 +12797,6 @@
   "54749e4dbf685fcb": "Reconnexion…",
   "1205e85e1eb8de6b": "Retour au coordinateur",
   "4ca29a6318dabe2b": "Tableau du coordinateur",
-  "8bd7c4a230951341": "Tableau",
   "0bd6429a03cdd837": "Tableau",
   "651de4a1f6ea7060": ["depuis ", ["time"]],
   "6e353d3f59d3d2da": "Chargement du tableau",
@@ -12813,6 +12839,7 @@
   "298141e4bd07819b": "Demander pourquoi",
   "0f7da5bd76842860": "hors autorisation",
   "60c76de3ae62f8c1": "aucune preuve des outils de travail",
+  "2614b8d802282577": "Accès en lecture seule",
   "b2d7430453958c4b": [["action"], " à ", ["time"]],
   "6df1c22606e6f9af": "En attente de vous",
   "f8666e8d0ae79995": "À examiner",
@@ -13027,6 +13054,7 @@
   "40e17ce68a72bcf3": "Échéance dépassée",
   "4998dfca7dfa8cb1": "Le routage s’est écarté de la cible",
   "669415a090fdbfef": "Vous avez écrit à un fil",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "Vous avez agi sur une décision",
   "1d93cde75c10db99": "Surveillance échue",
   "39a78dfdedcfc957": "Signal de friction ouvert",
@@ -14609,6 +14637,42 @@
     "."
   ],
   "f5d986fad54b4670": "Ajouter au PATH",
+  "e3c4e0c1fc3529cb": "Autoriser",
+  "d18bddbde349975e": "Refuser",
+  "cc78b84cd0ef87d2": "Envoyer",
+  "868cf870dcb75675": "Répondu",
+  "8b8486c091bb3353": [
+    "Répondu dans ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Répondre dans ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "Non envoyé. Touchez pour réessayer",
+  "b239b76b92a42968": [
+    "Autre réponse ? Utilisez ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Panneau non configuré",
+  "5eb864e2d7dc2779": "Accès au panneau révoqué",
+  "f57bc7fe252044f9": [
+    "Impossible de joindre ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Rien en attente",
   "7f5a37821edc1814": "Autorisé",
   "86a2917f997a6e61": "Autoriser",
   "7293917d0331ceb3": "Impossible de vérifier les autorisations. Nous réessaierons automatiquement.",
@@ -22887,6 +22951,7 @@
       }
     ]
   ],
+  "8bd7c4a230951341": "Tableau",
   "9b5cad4502dc5df5": [
     "Tableau, ",
     [
@@ -23969,7 +24034,6 @@
   "8062808b87ce6032": "Prix des modèles",
   "cf5409d12fc3f53b": "Tous les fournisseurs",
   "624edfb10567d447": "Prix non chargés",
-  "2614b8d802282577": "Accès en lecture seule",
   "2ffd304d8c1d42b1": "Saisissez un ID de modèle.",
   "851047236f2ca6d3": "Ce modèle a déjà une ligne. Modifiez ses prix à cet endroit.",
   "7473d7e64ef5e2f7": "Environnement supprimé",
@@ -24600,7 +24664,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " agent précédent"], "other": [["hidden"], " agents précédents"] }
+      {
+        "one": [["hidden"], " agent précédent"],
+        "other": [["hidden"], " agents précédents"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "Ne répond pas",
@@ -24609,7 +24676,14 @@
   "d9dafc8917212676": "Correcteur",
   "c854729e8601fdde": "Juge",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " tour"], "other": [["turns"], " tours"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " tour"],
+        "other": [["turns"], " tours"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Note ", ["id"]],
   "1ac78e4c8e36d066": "Pousser",
@@ -25041,19 +25115,6 @@
   "4750324f136243c4": "En attente de livraison",
   "ebd38d5cf336a2b3": ["Aller au commentaire ", ["number"]],
   "7f326a22220dfe40": ["Modifier le commentaire ", ["number"], " dans la transcription"],
-  "05f2b33b4e320748": "Ce que reçoit l’agent",
-  "e3c4e0c1fc3529cb": "Autoriser",
-  "d18bddbde349975e": "Refuser",
-  "cc78b84cd0ef87d2": "Envoyer",
-  "868cf870dcb75675": "Répondu",
-  "8b8486c091bb3353": ["Répondu dans ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Répondre dans ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "Non envoyé. Touchez pour réessayer",
-  "b239b76b92a42968": ["Autre réponse ? Utilisez ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Panneau non configuré",
-  "5eb864e2d7dc2779": "Accès au panneau révoqué",
-  "f57bc7fe252044f9": ["Impossible de joindre ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Rien en attente",
   "eac33c886791b137": ["Réponses, ", ["count"], " sur ", ["total"]],
   "c9f6fab93f8e9c38": "Réponses",
   "135da465e56d2ce3": [["count"], " sur ", ["total"]],

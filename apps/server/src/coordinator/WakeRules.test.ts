@@ -614,42 +614,76 @@ describe("holds, snoozes and effects", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("one undecodable rule-state record leaves every rule listed and is not rewritten", () =>
+  it.effect("an undecodable rule still wakes and remains unknown until the person repairs it", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;
       const sql = yield* SqlClient.SqlClient;
-      const body = JSON.stringify({ id: "routing-drift", effect: "loudly" });
-      yield* rules.setEffect(person, "thread-failed", "panel");
-      yield* sql`
-        INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
-        VALUES ('rule-state', 'routing-drift', ${at(0)}, ${at(0)}, ${body})
+      const ruleId = "thread-asks-question";
+      const body = JSON.stringify({ id: ruleId, effect: "loudly" });
+      const corruptState = sql`
+        UPDATE coordinator_records SET body_json = ${body}
+        WHERE kind = 'rule-state' AND id = ${ruleId}
       `;
+      yield* rules.setEffect(person, "routing-drift", "panel");
+      yield* rules.setEffect(person, ruleId, "panel");
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual((yield* firesOf(rules, ruleId)).effect, "panel");
+      yield* corruptState;
+      yield* TestClock.adjust("10 seconds");
 
       const states = yield* rules.states;
 
-      assert.deepStrictEqual(states.map(({ id }) => id).toSorted(), [...RuleId.literals].toSorted());
+      assert.deepStrictEqual(
+        states.map(({ id }) => id).toSorted(),
+        [...RuleId.literals].toSorted(),
+      );
       assert.deepStrictEqual(
         states.filter((state) => state.unreadableSince !== undefined).map(({ id }) => id),
-        ["routing-drift"],
+        [ruleId],
       );
-      const { unreadableSince, ...corrupt } = states.find(({ id }) => id === "routing-drift")!;
-      assert.isString(unreadableSince);
+      const { unreadableSince, ...corrupt } = states.find(({ id }) => id === ruleId)!;
+      assert.strictEqual(unreadableSince, at(5));
       assert.deepStrictEqual(corrupt, {
-        id: "routing-drift",
-        effect: "batch",
-        defaultEffect: "batch",
+        id: ruleId,
+        effect: "now",
+        defaultEffect: "now",
         snoozedUntil: null,
         lastFiredAt: null,
         firesToday: [],
       });
-      assert.strictEqual(states.find(({ id }) => id === "thread-failed")?.effect, "panel");
+      assert.strictEqual(states.find(({ id }) => id === "routing-drift")?.effect, "panel");
+
+      yield* publish({ kind: "thread-needs-input", threadId: worker });
+      yield* sentinel;
+      assert.include(
+        linesOf((yield* nextMessage).text),
+        "- Fix the sidebar: is waiting for an answer to its question [thread-asks-question; rucode-events at 10:30Z]",
+      );
+      const afterFire = yield* firesOf(rules, ruleId);
+      assert.strictEqual(afterFire.unreadableSince, at(5));
+      assert.deepStrictEqual(
+        afterFire.firesToday.map(({ at }) => at),
+        [at(15)],
+      );
       assert.deepStrictEqual(
         yield* sql`
           SELECT body_json AS "body", updated_at AS "updatedAt" FROM coordinator_records
-          WHERE kind = 'rule-state' AND id = 'routing-drift'
+          WHERE kind = 'rule-state' AND id = ${ruleId}
         `,
         [{ body, updatedAt: at(0) }],
       );
+
+      yield* rules.setEffect(person, ruleId, "batch");
+      const afterEdit = yield* firesOf(rules, ruleId);
+      assert.strictEqual(afterEdit.effect, "batch");
+      assert.isUndefined(afterEdit.unreadableSince);
+
+      yield* corruptState;
+      yield* rules.snooze(person, ruleId, at(3600));
+      const afterSnooze = yield* firesOf(rules, ruleId);
+      assert.strictEqual(afterSnooze.effect, "now");
+      assert.strictEqual(afterSnooze.snoozedUntil, at(3600));
+      assert.isUndefined(afterSnooze.unreadableSince);
     }).pipe(Effect.provide(testLayer)),
   );
 });

@@ -10734,25 +10734,56 @@
     },
     " znaków."
   ],
-  "348c9c4941e881aa": ["Naciśnij ", { "i": 1, "v": "v" }, " ponownie, aby odrzucić ten komentarz"],
+  "348c9c4941e881aa": [
+    "Naciśnij ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ponownie, aby odrzucić ten komentarz"
+  ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " zapisz · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nowy wiersz · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " anuluj"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " dodaj · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nowy wiersz · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " anuluj"
   ],
   "3c8a9de1773bb67a": "Odrzucić komentarz?",
@@ -13779,7 +13810,6 @@
   "54749e4dbf685fcb": "Ponowne łączenie…",
   "1205e85e1eb8de6b": "Wróć do koordynatora",
   "4ca29a6318dabe2b": "Tablica koordynatora",
-  "8bd7c4a230951341": "Tablica",
   "0bd6429a03cdd837": "Tablica",
   "651de4a1f6ea7060": ["od ", ["time"]],
   "6e353d3f59d3d2da": "Ładowanie tablicy",
@@ -13822,6 +13852,7 @@
   "298141e4bd07819b": "Zapytaj dlaczego",
   "0f7da5bd76842860": "poza zgodą",
   "60c76de3ae62f8c1": "brak dowodów z narzędzi pracy",
+  "2614b8d802282577": "Dostęp tylko do odczytu",
   "b2d7430453958c4b": [["action"], " o ", ["time"]],
   "6df1c22606e6f9af": "Czeka na ciebie",
   "f8666e8d0ae79995": "Do przeglądu",
@@ -14035,6 +14066,7 @@
   "40e17ce68a72bcf3": "Termin minął",
   "4998dfca7dfa8cb1": "Routing odszedł od celu",
   "669415a090fdbfef": "Napisałeś do wątku",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "Zareagowano na decyzję",
   "1d93cde75c10db99": "Obserwacja do wykonania",
   "39a78dfdedcfc957": "Otwarto flagę tarcia",
@@ -15693,6 +15725,42 @@
     "."
   ],
   "f5d986fad54b4670": "Dodaj do PATH",
+  "e3c4e0c1fc3529cb": "Zezwól",
+  "d18bddbde349975e": "Odmów",
+  "cc78b84cd0ef87d2": "Wyślij",
+  "868cf870dcb75675": "Odpowiedziano",
+  "8b8486c091bb3353": [
+    "Odpowiedziano w ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Odpowiedz w ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "Nie wysłano. Stuknij, aby spróbować ponownie",
+  "b239b76b92a42968": [
+    "Inna odpowiedź? Użyj ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Panel nieskonfigurowany",
+  "5eb864e2d7dc2779": "Dostęp do panelu cofnięty",
+  "f57bc7fe252044f9": [
+    "Brak połączenia z ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Nic nie czeka",
   "7f5a37821edc1814": "Dozwolone",
   "86a2917f997a6e61": "Zezwól",
   "7293917d0331ceb3": "Nie udało się sprawdzić uprawnień. Spróbujemy ponownie automatycznie.",
@@ -24336,6 +24404,7 @@
       }
     ]
   ],
+  "8bd7c4a230951341": "Tablica",
   "9b5cad4502dc5df5": [
     "Tablica, ",
     [
@@ -25554,7 +25623,6 @@
   "8062808b87ce6032": "Ceny modeli",
   "cf5409d12fc3f53b": "Wszyscy dostawcy",
   "624edfb10567d447": "Ceny nie zostały wczytane",
-  "2614b8d802282577": "Dostęp tylko do odczytu",
   "2ffd304d8c1d42b1": "Podaj identyfikator modelu.",
   "851047236f2ca6d3": "Ten model ma już wiersz. Edytuj jego ceny tam.",
   "7473d7e64ef5e2f7": "Środowisko usunięte",
@@ -26682,19 +26750,6 @@
   "4750324f136243c4": "Oczekuje na dostarczenie",
   "ebd38d5cf336a2b3": ["Przejdź do komentarza ", ["number"]],
   "7f326a22220dfe40": ["Edytuj komentarz ", ["number"], " w transkrypcji"],
-  "05f2b33b4e320748": "Co otrzyma agent",
-  "e3c4e0c1fc3529cb": "Zezwól",
-  "d18bddbde349975e": "Odmów",
-  "cc78b84cd0ef87d2": "Wyślij",
-  "868cf870dcb75675": "Odpowiedziano",
-  "8b8486c091bb3353": ["Odpowiedziano w ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Odpowiedz w ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "Nie wysłano. Stuknij, aby spróbować ponownie",
-  "b239b76b92a42968": ["Inna odpowiedź? Użyj ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Panel nieskonfigurowany",
-  "5eb864e2d7dc2779": "Dostęp do panelu cofnięty",
-  "f57bc7fe252044f9": ["Brak połączenia z ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Nic nie czeka",
   "eac33c886791b137": ["Odpowiedzi, ", ["count"], " z ", ["total"]],
   "c9f6fab93f8e9c38": "Odpowiedzi",
   "135da465e56d2ce3": [["count"], " z ", ["total"]],
