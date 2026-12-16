@@ -1448,6 +1448,27 @@ it.effect.each(["worker", "spend only"] as const)("ignores %s for coordinator ro
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("reports failed and cancelled coordinator runs without a provider turn", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const failed = run(coordinator, "run:failed", 1, "failed");
+    const cancelled = { ...run(coordinator, "run:cancelled", 2, "cancelled"), startedAt: null };
+    yield* write(
+      runEvent("run.updated", failed),
+      runEvent("run.updated", cancelled),
+      userMessage(worker, "done", START),
+    );
+    for (const { id } of [failed, cancelled]) {
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "coordinator-run-stopped",
+        threadId: coordinator,
+        runId: id,
+      });
+    }
+    assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("reports the start of a new running coordinator turn before usage arrives", () =>
   Effect.gen(function* () {
     const { changes } = yield* started;

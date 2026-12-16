@@ -86,6 +86,7 @@ export type RegistryChange =
       readonly autoCompactThreshold?: number;
       readonly maxTokens?: number | null;
     }
+  | { readonly kind: "coordinator-run-stopped"; readonly threadId: ThreadId; readonly runId: RunId }
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
 

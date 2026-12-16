@@ -395,6 +395,12 @@ const makeHarness = (
       compassBytesRead,
       armed: handover.armed,
       usage,
+      stopRun: (runId: RunId) =>
+        PubSub.publish(changes, {
+          kind: "coordinator-run-stopped",
+          threadId: coordinatorThread,
+          runId,
+        }).pipe(Effect.andThen(TestClock.adjust(0))),
       current,
       rotation: Registry.readRotation(coordinatorThread),
     };
@@ -1434,6 +1440,21 @@ it.effect("ignores replayed usage from before startup and rotates for a current 
       });
       yield* h.usage(250000);
       expect(h.delivered).toEqual([automaticSend]);
+    }),
+  ),
+);
+
+it.effect("releases rotation when the handover run stops before its first turn", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000);
+      yield* h.stopRun(RunId.make("run:wake"));
+      expect((yield* h.rotation).rotation).toBe("sent");
+      yield* h.stopRun(handoverRun);
+      expect((yield* h.rotation).rotation).toBe("idle");
+      expect(h.delivered).toEqual([automaticSend]);
+      yield* h.usage(250001, { runId: RunId.make("run:next"), turnStartedAt: iso(T0 + 1) });
+      expect(h.delivered).toEqual([automaticSend, automaticSend]);
     }),
   ),
 );

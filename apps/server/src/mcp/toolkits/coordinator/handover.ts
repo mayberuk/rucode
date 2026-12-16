@@ -570,8 +570,18 @@ export const layer = Layer.effect(
       });
 
       const observe = Effect.fn("CoordinatorHandover.observe")(function* (
-        change: Extract<Registry.RegistryChange, { kind: "coordinator-context" }>,
+        change: Extract<
+          Registry.RegistryChange,
+          { kind: "coordinator-context" | "coordinator-run-stopped" }
+        >,
       ) {
+        if (change.kind === "coordinator-run-stopped") {
+          if (owner === change.threadId && handoverRun === change.runId) {
+            handoverRun = null;
+            carriedOverItems = null;
+          }
+          return;
+        }
         const { threadId, turnStartedAt } = change;
         const started = turnStartedAt === null ? NaN : Date.parse(turnStartedAt);
         if (!Number.isFinite(started) || started < startedAt) return;
@@ -609,7 +619,7 @@ export const layer = Layer.effect(
         yield* armFor(threadId, text, immediate ? "now" : "at-cache-lapse", expires);
       }, lock.withPermit);
       yield* Stream.runForEach(registry.value.changes, (change) =>
-        change.kind === "coordinator-context"
+        change.kind === "coordinator-context" || change.kind === "coordinator-run-stopped"
           ? observe(change).pipe(
               Effect.catch((error) => Effect.logWarning("Coordinator rotation failed", { error })),
             )

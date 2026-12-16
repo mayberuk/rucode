@@ -169,9 +169,17 @@ const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
 const LinkCredential = Schema.fromJsonString(
-  Schema.Struct({ token: Schema.String, expectedLogin: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({
+    token: Schema.String,
+    expectedLogin: Schema.optionalKey(Schema.String),
+    // Missing keeps the local-machine check for picked, card and older links. Null pins a keyless peer.
+    expectedMachineKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
 );
 type LinkCredential = typeof LinkCredential.Type;
+type LoopbackPin = Pick<LinkCredential, "expectedLogin" | "expectedMachineKey">;
+const loginPin = (expectedLogin: string | undefined) =>
+  expectedLogin === undefined ? undefined : { expectedLogin };
 const decodeCredential = Schema.decodeUnknownOption(LinkCredential);
 const encodeCredential = Schema.encodeEffect(LinkCredential);
 
@@ -477,6 +485,9 @@ const make = Effect.gen(function* () {
   };
 
   const isLoopback = (origin: string) => isOwnLoopback(new URL(origin).hostname);
+  const localMachineKey = environment.getDescriptor.pipe(
+    Effect.map(({ host }) => host?.machineKey ?? undefined),
+  );
 
   const checkOwner = Effect.fn("PeerLinks.checkOwner")(function* (
     origin: string,
@@ -495,11 +506,12 @@ const make = Effect.gen(function* () {
   const answersAs = Effect.fn("PeerLinks.answersAs")(function* (
     origin: string,
     environmentId: EnvironmentId,
-    expectedLogin: string | undefined,
+    { expectedLogin, expectedMachineKey }: LoopbackPin = {},
     name: string = environmentId,
   ) {
     if (isLoopback(origin)) {
-      const machineKey = (yield* environment.getDescriptor).host?.machineKey ?? null;
+      const machineKey =
+        expectedMachineKey === undefined ? yield* localMachineKey : expectedMachineKey;
       const notIt = new PeerLinkError({
         reason: "unreachable",
         message: `${origin} is this machine, not ${name}.`,
@@ -508,9 +520,9 @@ const make = Effect.gen(function* () {
       // are public. The login that owns the port is what sets the picked server apart.
       const descriptor = yield* probe(origin).pipe(Effect.mapError(() => notIt));
       if (
-        machineKey === null ||
+        machineKey === undefined ||
         descriptor.environmentId !== environmentId ||
-        descriptor.host?.machineKey !== machineKey
+        (descriptor.host?.machineKey ?? null) !== machineKey
       ) {
         return yield* notIt;
       }
@@ -686,12 +698,13 @@ const make = Effect.gen(function* () {
     name: string,
     expectedLogin: string | undefined,
   ) {
+    const pin = loginPin(expectedLogin);
     const checked = yield* Effect.forEach(
       urls,
       (url) =>
         Effect.gen(function* () {
           const origin = yield* peerOrigin(url);
-          const descriptor = yield* answersAs(origin, environmentId, expectedLogin, name);
+          const descriptor = yield* answersAs(origin, environmentId, pin, name);
           return { origin, descriptor };
         }).pipe(Effect.result),
       { concurrency: "unbounded" },
@@ -713,7 +726,7 @@ const make = Effect.gen(function* () {
     }
     // Each address is kept once, even when two spellings share an origin.
     const origins = [...new Set(matching.map((found) => found.origin))];
-    return { primary: first.origin, peer: first.descriptor, origins, expectedLogin };
+    return { primary: first.origin, peer: first.descriptor, origins, pin };
   });
 
   /** The peer at `url`, with every address checked for credentials first. */
@@ -725,16 +738,25 @@ const make = Effect.gen(function* () {
     const origins = yield* Effect.forEach(urls, peerOrigin);
     const primary = origins[0]!;
     const peer = yield* probe(primary);
-    if (!isLoopback(primary)) return { primary, peer, origins, expectedLogin };
-    const machineKey = (yield* environment.getDescriptor).host?.machineKey;
-    if (machineKey == null || peer.host?.machineKey !== machineKey) {
-      return yield* new PeerLinkError({
-        reason: "unreachable",
-        message: `${primary} did not prove it is on this machine.`,
-      });
+    if (!isLoopback(primary)) {
+      return { primary, peer, origins, pin: loginPin(expectedLogin) };
     }
-    const login = yield* checkOwner(primary, expectedLogin, source !== "card");
-    return { primary, peer, origins, expectedLogin: login };
+    if (source === "card") {
+      const machineKey = yield* localMachineKey;
+      if (machineKey === undefined || peer.host?.machineKey !== machineKey) {
+        return yield* new PeerLinkError({
+          reason: "unreachable",
+          message: `${primary} did not prove it is on this machine.`,
+        });
+      }
+    }
+    const pin = loginPin(yield* checkOwner(primary, expectedLogin, source !== "card"));
+    return {
+      primary,
+      peer,
+      origins,
+      pin: source === "card" ? pin : { ...pin, expectedMachineKey: peer.host?.machineKey ?? null },
+    };
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
@@ -748,19 +770,15 @@ const make = Effect.gen(function* () {
     const urls = [input.url, ...(input.alternateUrls ?? [])];
     // The user picked a machine: link through the addresses that answer as
     // it, so one that now answers as another never receives the pairing code.
-    const {
-      primary,
-      peer,
-      origins,
-      expectedLogin: login,
-    } = input.expectedEnvironmentId === undefined
-      ? yield* answeringAt(urls, input.expectedLogin, source)
-      : yield* answeringAs(
-          urls,
-          input.expectedEnvironmentId,
-          input.expectedLabel ?? input.expectedEnvironmentId,
-          input.expectedLogin,
-        );
+    const { primary, peer, origins, pin } =
+      input.expectedEnvironmentId === undefined
+        ? yield* answeringAt(urls, input.expectedLogin, source)
+        : yield* answeringAs(
+            urls,
+            input.expectedEnvironmentId,
+            input.expectedLabel ?? input.expectedEnvironmentId,
+            input.expectedLogin,
+          );
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
@@ -807,13 +825,13 @@ const make = Effect.gen(function* () {
     };
     // The token goes under a name of its own before the row points at it,
     // so the row and its token are replaced together.
-    const expectedLogin = origins.some(isLoopback) ? login : undefined;
+    const loopback = origins.some(isLoopback) ? pin : undefined;
     const name = yield* newSecretName;
-    const secretName = expectedLogin === undefined ? name : `${name}.json`;
+    const secretName = loopback === undefined ? name : `${name}.json`;
     const secret =
-      expectedLogin === undefined
+      loopback === undefined
         ? issued.access_token
-        : yield* encodeCredential({ token: issued.access_token, expectedLogin }).pipe(
+        : yield* encodeCredential({ token: issued.access_token, ...loopback }).pipe(
             Effect.catch(() => failStorage("Could not encode the peer link credential.")),
           );
     yield* secrets
@@ -880,13 +898,13 @@ const make = Effect.gen(function* () {
     if (expired) return { ...link, status: "expired" };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
-    const expectedLogin = link.urls.some(isLoopback)
+    const credential = link.urls.some(isLoopback)
       ? Option.getOrUndefined(
           yield* readCredential(row.secret_name).pipe(Effect.orElseSucceed(Option.none)),
-        )?.expectedLogin
+        )
       : undefined;
     const answered = yield* Effect.raceAll(
-      link.urls.map((url) => answersAs(url, link.environmentId, expectedLogin)),
+      link.urls.map((url) => answersAs(url, link.environmentId, credential)),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
@@ -923,18 +941,14 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (
-      environmentId: EnvironmentId,
-      urlsJson: string,
-      { token, expectedLogin }: LinkCredential,
-    ) {
+    function* (environmentId: EnvironmentId, urlsJson: string, { token, ...pin }: LinkCredential) {
       const urls = yield* decodeUrls(urlsJson);
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
       yield* Effect.raceAll(
         urls.map((url) =>
           // An address can change hands after linking; only the linked peer may see the token.
-          answersAs(url, environmentId, expectedLogin).pipe(
+          answersAs(url, environmentId, pin).pipe(
             Effect.mapError((error) => error.reason),
             Effect.andThen(clientFor(url)),
             Effect.flatMap((client) =>
@@ -1015,7 +1029,7 @@ const make = Effect.gen(function* () {
           ? Option.none()
           : yield* Effect.raceAll(
               link.urls.map((url) =>
-                answersAs(url, environmentId, stored.value.expectedLogin).pipe(
+                answersAs(url, environmentId, stored.value).pipe(
                   Effect.map((peer) => ({ url, peer })),
                 ),
               ),

@@ -4979,7 +4979,7 @@ describe("OrchestratorMcpService thread lookup", () => {
     );
 
   it.effect(
-    "batches coordinator sends once per request and dispatches panel, other and fresh sends",
+    "batches coordinator sends once per request, including panel, and dispatches other and fresh sends",
     () =>
       Effect.gen(function* () {
         const sender = liveThreadShell(ThreadId.make("thread:worker"));
@@ -5069,10 +5069,9 @@ describe("OrchestratorMcpService thread lookup", () => {
           const resumed = yield* mcp.sendToThread(scope, input);
           assert.equal(resumed.messageId, batched.messageId);
           assert.equal(resumed.delivery, "batched");
-          assert.equal(
-            (yield* mcp.sendToThread(scope, { ...input, clientRequestId: "panel" })).delivery,
-            "started",
-          );
+          const panel = { ...input, message: "panel message", clientRequestId: "panel" };
+          assert.equal((yield* mcp.sendToThread(scope, panel)).delivery, "batched");
+          assert.equal(yield* Ref.get(sent), 0);
           assert.equal(
             (yield* mcp.sendToThread(scope, {
               ...input,
@@ -5089,9 +5088,9 @@ describe("OrchestratorMcpService thread lookup", () => {
             })).delivery,
             "started",
           );
-          assert.equal(yield* Ref.get(sent), 3);
+          assert.equal(yield* Ref.get(sent), 2);
           const items = yield* (yield* WakeScheduler).pending;
-          assert.lengthOf(items, 2);
+          assert.lengthOf(items, 3);
           assert.equal(items[0]?.message?.senderThreadId, sender.id);
           assert.equal(items[0]?.message?.text, input.message);
           assert.deepEqual(items[1]?.message, {
@@ -5100,6 +5099,7 @@ describe("OrchestratorMcpService thread lookup", () => {
             environmentLabel: "Work",
             text: input.message,
           });
+          assert.deepEqual(items[2]?.message, { ...items[0]?.message, text: panel.message });
         }).pipe(
           Effect.provide(
             Layer.merge(
