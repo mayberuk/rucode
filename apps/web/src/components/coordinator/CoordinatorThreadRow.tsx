@@ -7,6 +7,7 @@ import {
   type ProgressMark,
 } from "@t3tools/contracts";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { isRemoteReportStale } from "@t3tools/shared/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
@@ -557,6 +558,7 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
         }
     : showFact(thread.stage, feed, now);
   const claim = !remote && stage.kind === "known" ? stageClaimChip(thread) : null;
+  const staleRemote = remote && isRemoteReportStale(thread.reportedAt, now);
   const pr = feed.kind === "live" ? pullRequest : null;
   const Icon = pr ? PullRequestGlyph.pullRequest : MessageSquareIcon;
   const title = pr?.title || thread.title;
@@ -616,12 +618,15 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
         )}
         {claim ? <StageClaim claim={claim} now={now} /> : null}
         <span data-row-value="" className="ms-auto truncate empty:hidden">
-          <Blocker {...props} />
+          {staleRemote ? null : <Blocker {...props} />}
         </span>
       </div>
       {remote ? (
-        <span className="truncate ps-5 text-xs text-muted-foreground">
-          {thread.environmentLabel}
+        <span className="flex flex-wrap items-center justify-between gap-x-1.5 ps-5 text-xs text-muted-foreground">
+          <span className="truncate">{thread.environmentLabel}</span>
+          {staleRemote && stage.kind === "known" ? (
+            <UnknownSince since={thread.reportedAt} source="status-tool" />
+          ) : null}
         </span>
       ) : null}
     </div>

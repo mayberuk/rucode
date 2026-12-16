@@ -318,9 +318,10 @@ const make = Effect.gen(function* () {
             detail: "That thread belongs to another linked environment.",
           });
         }
+        const newQuestion = report.question !== null && report.question !== previous?.body.question;
         if (
           previous &&
-          (previous.status === "released" ||
+          ((previous.status === "released" && !newQuestion) ||
             Date.parse(previous.body.reportedAt) > Date.parse(report.reportedAt))
         )
           return "queued" as const;
@@ -334,8 +335,7 @@ const make = Effect.gen(function* () {
           updatedAt: now,
           body: report,
         });
-        if (report.question === null || report.question === previous?.body.question)
-          return "queued" as const;
+        if (!newQuestion) return "queued" as const;
         const outcome = yield* recordFire(
           item,
           `fire_${NodeCrypto.randomUUID()}`,

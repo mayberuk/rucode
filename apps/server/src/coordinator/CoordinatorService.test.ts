@@ -633,7 +633,7 @@ const remoteRow = {
 } as const;
 describe("the snapshot a person sees", () => {
   it.effect(
-    "keeps the remote server and merge on the desk until 30 minutes, then retains only identity and last report time",
+    "keeps remote completion and merge after 30 minutes, then restores released work on a new question",
     () =>
       Effect.gen(function* () {
         const store = yield* CoordinatorStore.CoordinatorStore;
@@ -647,11 +647,9 @@ describe("the snapshot a person sees", () => {
         assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [
           {
             ...mergedReport,
-            stage: null,
             waitingOn: null,
             question: null,
             spendUsd: null,
-            pullRequests: [],
           },
         ]);
         assert.deepStrictEqual(
@@ -660,7 +658,7 @@ describe("the snapshot a person sees", () => {
         );
         yield* service.release(person, other);
         assert.deepStrictEqual(
-          yield* service.peerReport({ ...mergedReport, reportedAt: at(1), question: "Again?" }),
+          yield* service.peerReport({ ...mergedReport, reportedAt: at(1), question: null }),
           { woke: false },
         );
         assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, []);
@@ -668,7 +666,35 @@ describe("the snapshot a person sees", () => {
           yield* store.getRecord("remote-thread", remoteRow.id),
           Option.some({ ...remoteRow, status: "released", updatedAt: at(1) }),
         );
+        const followUp = { ...mergedReport, reportedAt: at(2), question: "Again?" };
+        assert.deepStrictEqual(yield* service.peerReport(followUp), { woke: false });
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [followUp]);
       }).pipe(Effect.provide(receivingLayer)),
+  );
+  it.effect.each(["blocked", "paused", "building"] as const)(
+    "expires open pull requests and live details for a remote thread last seen %s",
+    (stage) =>
+      Effect.gen(function* () {
+        const service = yield* CoordinatorService;
+        const report = {
+          ...mergedReport,
+          stage,
+          pullRequests: [{ ...mergedReport.pullRequests[0], state: "open", mergedAt: null }],
+        } as const;
+        yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({ ...remoteRow, body: report });
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [report]);
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [
+          {
+            ...report,
+            stage: stage === "building" ? null : stage,
+            waitingOn: null,
+            question: null,
+            spendUsd: null,
+            pullRequests: [],
+          },
+        ]);
+      }).pipe(Effect.provide(testLayer)),
   );
   it.effect(
     "releases one remote record locally, leaving the namesake on the other server alone",

@@ -656,20 +656,23 @@ describe("Desk thread pull requests", () => {
     );
     expect(screen.container.textContent).not.toContain("failed");
   });
-  it("uses the peer identity, wait and stage on a remote merge request", async () => {
+  it("shows the remote stage with a live wait or the last report time after expiry", async () => {
+    const peer = {
+      environmentId: EnvironmentId.make("laptop"),
+      environmentLabel: "Laptop",
+      question: null,
+      spendUsd: null,
+    };
     await using screen = await renderTab(
       live(
         snapshot([], {
           remoteThreads: [
             {
+              ...peer,
               threadId: ThreadId.make("peer"),
-              environmentId: EnvironmentId.make("laptop"),
-              environmentLabel: "Laptop",
               title: "Remote",
               stage: "in-review",
               waitingOn: "Rishi",
-              question: null,
-              spendUsd: null,
               reportedAt: local(13, 30),
               pullRequests: [
                 {
@@ -677,6 +680,15 @@ describe("Desk thread pull requests", () => {
                   url: "https://gitlab.example.test/group/repo/-/merge_requests/403",
                 },
               ],
+            },
+            {
+              ...peer,
+              threadId: ThreadId.make("held"),
+              title: "Waiting for review",
+              stage: "blocked",
+              waitingOn: null,
+              reportedAt: local(13, 18),
+              pullRequests: [],
             },
           ],
         }),
@@ -689,6 +701,10 @@ describe("Desk thread pull requests", () => {
     expect(node.querySelector("[data-stage-track]")?.getAttribute("aria-label")).toMatch(
       /^In review,/,
     );
+    await screen.getByRole("button", { name: /Parked/ }).click();
+    const held = rowOf(screen, "held");
+    expect(held.querySelector("[data-stage-label]")?.textContent).toBe("Blocked");
+    await expect.element(page.elementLocator(held).getByText("since 13:18")).toBeVisible();
   });
   it("hides an expired wait instead of falling through to passing checks", async () => {
     await using screen = await renderTab(

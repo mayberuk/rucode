@@ -52,7 +52,12 @@ import {
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
-import { readFact, stageFromDispatch, threadGroup } from "@t3tools/shared/coordinator";
+import {
+  isRemoteReportStale,
+  readFact,
+  stageFromDispatch,
+  threadGroup,
+} from "@t3tools/shared/coordinator";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -465,8 +470,7 @@ const MACHINE_EVERY = "15 seconds";
 const SLOW_READS_EVERY = "60 seconds";
 const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
-const REMOTE_BUDGET_MS = 30 * 60_000;
-const holdsStage = (stage: CoordinatorStage | undefined) =>
+const holdsStage = (stage: CoordinatorStage | null | undefined) =>
   stage === "done" || stage === "blocked" || stage === "paused";
 const decodeStage = Schema.decodeUnknownOption(StageValue);
 
@@ -974,13 +978,13 @@ const make = Effect.gen(function* () {
       .listRecords({ kind: "remote-thread", status: "active", limit: THREAD_CAP })
       .pipe(Effect.mapError(storeFailed));
     const remoteThreads = remote.map(({ body }) =>
-      now.getTime() - Date.parse(body.reportedAt) >= REMOTE_BUDGET_MS
+      isRemoteReportStale(body.reportedAt, now)
         ? {
             ...body,
-            stage: null,
+            stage: holdsStage(body.stage) ? body.stage : null,
             waitingOn: null,
             question: null,
-            pullRequests: [],
+            pullRequests: body.pullRequests.filter((pr) => pr.state === "merged"),
             spendUsd: null,
           }
         : body,

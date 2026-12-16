@@ -765,6 +765,44 @@ describe("thread changes", () => {
       assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 3);
     }).pipe(Effect.provide(testLayer)),
   );
+  it.effect("reactivates a released remote thread and wakes once for a new question", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const released = {
+        kind: "remote-thread",
+        id: "laptop:thread:worker",
+        threadId: worker,
+        status: "released",
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: questionReport,
+      } as const;
+      yield* store.putRecord(released);
+      const next = { ...questionReport, question: "Wait for CI?", reportedAt: at(3) };
+      for (const report of [
+        { ...next, reportedAt: at(-1) },
+        { ...questionReport, question: null, reportedAt: at(1) },
+        { ...questionReport, reportedAt: at(2) },
+      ]) {
+        assert.deepStrictEqual(yield* rules.peerReport(report), { woke: false });
+        assert.deepStrictEqual(
+          yield* store.getRecord("remote-thread", released.id),
+          Option.some(released),
+        );
+      }
+      assert.deepStrictEqual(yield* rules.peerReport(next), { woke: true });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      assert.deepStrictEqual(
+        yield* store.getRecord("remote-thread", released.id),
+        Option.some({ ...released, status: "active", body: next }),
+      );
+      assert.deepStrictEqual(yield* rules.peerReport(next), { woke: false });
+      assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
   it.effect(
     "keeps equal thread ids from two peers distinct in the pending batch and the digest",
     () =>
