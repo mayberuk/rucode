@@ -627,6 +627,7 @@ export const CoordinatorRuleState = Schema.Struct({
     }),
   ),
   lastFiredAt: Schema.NullOr(IsoDateTime),
+  unreadableSince: Schema.optionalKey(IsoDateTime),
 });
 export type CoordinatorRuleState = typeof CoordinatorRuleState.Type;
 

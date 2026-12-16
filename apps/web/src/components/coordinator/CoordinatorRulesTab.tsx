@@ -427,6 +427,7 @@ function RuleRow({
   const m = useMessages();
   const clock = useClockText(now);
   const lost = feed.kind === "lost";
+  const unknownSince = rule.unreadableSince ?? (lost ? feed.snapshot.generatedAt : undefined);
   const command = useRowCommand(feed.snapshot.generatedAt);
   const setEffect = useAtomCommand(setCoordinatorRuleEffect, { reportFailure: false });
   const snooze = useAtomCommand(snoozeCoordinatorRule, { reportFailure: false });
@@ -448,7 +449,7 @@ function RuleRow({
     panel: gt`Panel only`,
   };
   const readOnly = useCoordinatorReadOnly();
-  const disabled = lost || readOnly || command.busy;
+  const disabled = unknownSince !== undefined || readOnly || command.busy;
   const fireCount = rule.firesToday.length;
   const firesToday = gt`${plural(
     { count: fireCount },
@@ -513,8 +514,8 @@ function RuleRow({
 
       <span />
       <span className={snoozed ? "opacity-50" : undefined}>
-        {lost ? (
-          <UnknownSince since={feed.snapshot.generatedAt} source="coordinator" />
+        {unknownSince !== undefined ? (
+          <UnknownSince since={unknownSince} source="coordinator" />
         ) : (
           <DayStrip
             now={now}

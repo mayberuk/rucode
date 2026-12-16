@@ -150,6 +150,8 @@ const make = Effect.gen(function* () {
   const grant = yield* CoordinatorGrant;
   const scheduler = yield* WakeScheduler;
   const inputs = yield* WakeInputs;
+  const startedAt = yield* nowIso;
+  const lastReadAt = new Map<RuleId, IsoDateTime>();
 
   const requirePerson = (caller: GrantCaller) =>
     caller.kind === "person"
@@ -158,18 +160,21 @@ const make = Effect.gen(function* () {
           new CoordinatorError({ reason: "grant_refused", detail: "only the person edits rules" }),
         );
 
+  const defaultRuleState = (id: RuleId) => ({
+    id,
+    effect: DEFAULT_EFFECTS[id],
+    defaultEffect: DEFAULT_EFFECTS[id],
+    snoozedUntil: null,
+    lastFiredAt: null,
+  });
+
   /** A stored effect equal to its stored default was never overridden, so it follows the table. */
   const ruleState = Effect.fnUntraced(function* (ruleId: RuleId) {
-    const stored = yield* store.getRecord("rule-state", ruleId).pipe(Effect.mapError(storeFailed));
+    const stored = yield* store.getRecord("rule-state", ruleId);
+    lastReadAt.set(ruleId, yield* nowIso);
     const defaultEffect = DEFAULT_EFFECTS[ruleId];
     return Option.match(stored, {
-      onNone: () => ({
-        id: ruleId,
-        effect: defaultEffect,
-        defaultEffect,
-        snoozedUntil: null,
-        lastFiredAt: null,
-      }),
+      onNone: () => defaultRuleState(ruleId),
       onSome: ({ body }) => ({
         ...body,
         effect: body.effect === body.defaultEffect ? defaultEffect : body.effect,
@@ -217,7 +222,7 @@ const make = Effect.gen(function* () {
       if (Option.isSome(seen)) return;
     }
     const now = yield* nowIso;
-    const state = yield* ruleState(input.ruleId);
+    const state = yield* ruleState(input.ruleId).pipe(Effect.mapError(storeFailed));
     const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
     yield* store
@@ -672,7 +677,16 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailed));
     const result: Array<CoordinatorRuleState> = [];
     for (const ruleId of RuleId.literals) {
-      const state = yield* ruleState(ruleId);
+      const state = yield* ruleState(ruleId).pipe(
+        Effect.catchTags({
+          PersistenceDecodeError: () =>
+            Effect.succeed({
+              ...defaultRuleState(ruleId),
+              unreadableSince: lastReadAt.get(ruleId) ?? startedAt,
+            }),
+        }),
+        Effect.mapError(storeFailed),
+      );
       result.push({
         ...state,
         firesToday: fires
@@ -693,7 +707,7 @@ const make = Effect.gen(function* () {
   ) {
     yield* requirePerson(caller);
     const now = yield* nowIso;
-    const state = yield* ruleState(ruleId);
+    const state = yield* ruleState(ruleId).pipe(Effect.mapError(storeFailed));
     yield* putRuleState(change(state), now).pipe(Effect.mapError(storeFailed));
   });
 
