@@ -12,6 +12,13 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -20,6 +27,7 @@ import type { EnvironmentPresentation } from "~/state/environments";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import type { CoordinatorFeed } from "../coordinator/coordinatorView.logic";
 import { CoordinatorsSettings } from "./CoordinatorsSettings";
+import { Route } from "../../routes/_chat.settings.coordinators";
 
 const harness = vi.hoisted(() => ({
   environments: [] as Array<EnvironmentPresentation>,
@@ -729,6 +737,54 @@ describe("CoordinatorsSettings", () => {
 
       await expect.element(page.getByText("Work order")).toBeVisible();
       expect(page.getByText("Personal order").elements()).toHaveLength(0);
+    });
+
+    it("opens on the linked environment's permissions, and a later link or the picker moves it", async () => {
+      using arranged = arrange({
+        feeds: [
+          [PERSONAL, live({ standingOrders: [order("Personal order")] })],
+          [WORK, live({ standingOrders: [order("Work order")] })],
+        ],
+      });
+      // The real route options: they keep the server across the section hash being cleared.
+      const root = createRootRoute();
+      const router = createRouter({
+        routeTree: root.addChildren([
+          createRoute({
+            getParentRoute: () => root,
+            path: "/settings/coordinators",
+            validateSearch: Route.options.validateSearch!,
+            search: Route.options.search!,
+            component: () => arranged.ui,
+          }),
+        ]),
+        history: createMemoryHistory({
+          initialEntries: [`/settings/coordinators?environment=${WORK}#coordinator-permissions`],
+        }),
+      });
+      await using _screen = await render(<RouterProvider router={router} />, { router: false });
+
+      await expect.element(page.getByText("Work order")).toBeVisible();
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe("coordinator-permissions"));
+      await vi.waitFor(() => expect(router.state.location.hash).toBe(""));
+      expect(router.state.location.search).toEqual({ environment: WORK });
+
+      await act(() => router.navigate({ to: ".", search: { environment: PERSONAL } as never }));
+      await expect.element(page.getByText("Personal order")).toBeVisible();
+
+      await userEvent.click(page.getByRole("combobox", { name: "Environment" }));
+      await userEvent.click(page.getByRole("option", { name: "devbox · work" }));
+      await expect.element(page.getByText("Work order")).toBeVisible();
+    });
+
+    it("shows no other environment's permissions when the linked one is not connected", async () => {
+      using arranged = arrange();
+      await using _screen = await render(arranged.ui, {
+        router: "/settings/coordinators?environment=environment-gone",
+      });
+
+      await expect.element(page.getByRole("combobox", { name: "Environment" })).toBeVisible();
+      expect(page.getByRole("heading", { name: "Permissions" }).elements()).toHaveLength(0);
     });
   });
 });

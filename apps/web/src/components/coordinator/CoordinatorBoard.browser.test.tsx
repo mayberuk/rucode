@@ -755,12 +755,14 @@ describe("CoordinatorBoard loading, empty and failure", () => {
 });
 
 describe("CoordinatorBoard without a coordinator", () => {
+  const SETTINGS_HREF = `/settings/coordinators?environment=${ENV}`;
+
   it("says so, with a way back, when the server has no coordinator support", async () => {
     const load = answer();
     await using screen = await renderBoard({ kind: "unavailable", reason: "not-configured" }, load);
 
     await expect.element(page.getByText("No coordinator on this machine")).toBeVisible();
-    expect(screen.container.querySelector('a[href="/settings/coordinators"]')?.textContent).toBe(
+    expect(screen.container.querySelector(`a[href="${SETTINGS_HREF}"]`)?.textContent).toBe(
       "Settings › Coordinators",
     );
     expect(load).not.toHaveBeenCalled();
@@ -772,7 +774,7 @@ describe("CoordinatorBoard without a coordinator", () => {
     await using screen = await renderBoard(live(snapshot([], { coordinatorThreadId: null })), load);
 
     await expect.element(page.getByText("No coordinator on this machine")).toBeVisible();
-    expect(screen.container.querySelector('a[href="/settings/coordinators"]')).not.toBeNull();
+    expect(screen.container.querySelector(`a[href="${SETTINGS_HREF}"]`)).not.toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
 

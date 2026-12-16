@@ -255,11 +255,26 @@ export function CoordinatorDesk({
             <Spend feed={feed} now={now} />
           </div>
           <div className="flex flex-wrap items-center">
-            <Button size="compact" variant="ghost" render={<Link to="/settings/coordinators" />}>
+            <Button
+              size="compact"
+              variant="ghost"
+              render={<Link to="/settings/coordinators" search={{ environment: environmentId }} />}
+            >
               <ListChecksIcon />
               {gt`Rules`}
             </Button>
-            <Button size="compact" variant="ghost" render={<Link to="/settings/coordinators" />}>
+            <Button
+              size="compact"
+              variant="ghost"
+              render={
+                <Link
+                  to="/settings/coordinators"
+                  search={{ environment: environmentId }}
+                  hash="coordinator-permissions"
+                  hashScrollIntoView={false}
+                />
+              }
+            >
               <KeyRoundIcon />
               {gt`Permissions`}
             </Button>

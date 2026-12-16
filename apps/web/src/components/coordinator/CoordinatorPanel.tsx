@@ -63,7 +63,7 @@ export function CoordinatorPanel({ environmentId }: { environmentId: Environment
       <PanelMessage icon={CompassIcon} title={gt`No coordinator on this login`}>
         <Button
           size="sm"
-          render={<Link to="/settings/coordinators" />}
+          render={<Link to="/settings/coordinators" search={{ environment: environmentId }} />}
         >{gt`Settings › Coordinators`}</Button>
       </PanelMessage>
     );

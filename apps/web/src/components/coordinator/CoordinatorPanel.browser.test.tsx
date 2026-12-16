@@ -119,7 +119,7 @@ it("routes a login without a profile to settings even if a thread id lingers", a
   await expect.element(screen.getByText("No coordinator on this login")).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: /Settings/ }))
-    .toHaveAttribute("href", "/settings/coordinators");
+    .toHaveAttribute("href", "/settings/coordinators?environment=alpha");
   expect(screen.container.querySelector("output")).toBeNull();
 });
 it("keeps all six loading rows until a live snapshot arrives", async () => {

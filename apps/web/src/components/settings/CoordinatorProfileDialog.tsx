@@ -333,7 +333,7 @@ export function CoordinatorProfileDialog({
                 className="flex items-center gap-1.5 text-xs text-destructive-foreground"
               >
                 <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-                <span className="min-w-0">{error}</span>
+                <span className="min-w-0 wrap-anywhere">{error}</span>
               </p>
             )}
           </DialogPanel>

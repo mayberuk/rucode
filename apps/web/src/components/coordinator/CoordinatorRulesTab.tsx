@@ -393,7 +393,7 @@ function HourAxis() {
       className="grid h-7 grid-cols-[1rem_minmax(0,1fr)_8rem] items-end gap-x-2.5 px-4 pb-1 text-2xs leading-4 text-muted-foreground opacity-70"
     >
       <span />
-      <span className="relative tabular-nums">
+      <span className="relative h-4 tabular-nums">
         {AXIS_HOURS.map((hour) => (
           <span
             key={hour}

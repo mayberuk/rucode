@@ -301,8 +301,8 @@ it("links to settings and this environment's board", async () => {
       a.getAttribute("href"),
     ]),
   ).toEqual([
-    ["Rules", "/settings/coordinators"],
-    ["Permissions", "/settings/coordinators"],
+    ["Rules", "/settings/coordinators?environment=desk"],
+    ["Permissions", "/settings/coordinators?environment=desk#coordinator-permissions"],
     ["Board", "/coordinator/board?environment=desk"],
   ]);
 });
@@ -352,7 +352,7 @@ it.each([null, undefined])(
     await expect.element(screen.getByText("No coordinator on this login")).toBeVisible();
     await expect
       .element(screen.getByRole("link", { name: /Settings/ }))
-      .toHaveAttribute("href", "/settings/coordinators");
+      .toHaveAttribute("href", "/settings/coordinators?environment=desk");
     expect(headers(screen.container)).toEqual([]);
   },
 );

@@ -305,7 +305,7 @@ function BoardError({ detail, retry }: { readonly detail: string; readonly retry
   );
 }
 
-function NoCoordinator() {
+function NoCoordinator({ environmentId }: { readonly environmentId?: EnvironmentId }) {
   const gt = useGT();
   return (
     <Empty size="compact">
@@ -316,7 +316,15 @@ function NoCoordinator() {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button size="sm" render={<Link to="/settings/coordinators" />}>
+        <Button
+          size="sm"
+          render={
+            <Link
+              to="/settings/coordinators"
+              search={environmentId === undefined ? {} : { environment: environmentId }}
+            />
+          }
+        >
           {gt`Settings › Coordinators`}
         </Button>
       </EmptyContent>
@@ -777,7 +785,7 @@ function EnvironmentBoard({ environmentId }: { readonly environmentId: Environme
   if (feed.kind === "unavailable" || feed.snapshot.coordinatorThreadId === null) {
     return (
       <BoardFrame environmentId={environmentId} coordinatorThreadId={null} sinceChip={null}>
-        <NoCoordinator />
+        <NoCoordinator environmentId={environmentId} />
       </BoardFrame>
     );
   }

@@ -6,7 +6,7 @@ import {
   type EnvironmentId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, useLocale } from "gt-react";
 import { CircleAlertIcon, OrbitIcon, ServerOffIcon } from "lucide-react";
 import { useState } from "react";
@@ -468,7 +468,7 @@ function EnvironmentPicker({
   labels,
   onChange,
 }: {
-  readonly value: EnvironmentId;
+  readonly value: EnvironmentId | null;
   readonly candidates: ReadonlyArray<EnvironmentPresentation>;
   readonly labels: ReadonlyMap<EnvironmentId, string>;
   readonly onChange: (next: EnvironmentId) => void;
@@ -513,7 +513,8 @@ export function CoordinatorsSettings() {
   const { environments, isReady } = useEnvironments();
   const providersById = useEnvironmentProviders();
   const localId = useAtomValue(localEnvironmentIdAtom);
-  const [chosenId, setChosenId] = useState<EnvironmentId | null>(null);
+  const chosenId = useSearch({ strict: false, select: (search) => search.environment });
+  const navigate = useNavigate();
   const listed = environments.filter(({ connection }) => LISTED_PHASES.has(connection.phase));
   const connecting = environments.filter(
     ({ entry, connection }) => entry.enabled && connection.phase === "connecting",
@@ -525,11 +526,11 @@ export function CoordinatorsSettings() {
       environmentLine(environment, environments),
     ]),
   );
+  // A linked server that is not listed must not fall back: edits would land on another one.
   const selected =
-    listed.find(({ environmentId }) => environmentId === chosenId) ??
-    listed.find(({ environmentId }) => environmentId === localId) ??
-    listed[0] ??
-    null;
+    chosenId === undefined
+      ? (listed.find(({ environmentId }) => environmentId === localId) ?? listed[0] ?? null)
+      : (listed.find(({ environmentId }) => environmentId === chosenId) ?? null);
 
   return (
     <SettingsPageContainer>
@@ -560,21 +561,23 @@ export function CoordinatorsSettings() {
           </div>
         ) : null}
       </SettingsSection>
+      {listed.length > 1 || (selected === null && listed.length > 0) ? (
+        <EnvironmentPicker
+          value={selected?.environmentId ?? null}
+          candidates={listed}
+          labels={labels}
+          onChange={(environment) =>
+            void navigate({
+              to: ".",
+              search: (previous) => ({ ...previous, environment }),
+              replace: true,
+              resetScroll: false,
+            })
+          }
+        />
+      ) : null}
       {selected === null ? null : (
-        <>
-          {listed.length > 1 ? (
-            <EnvironmentPicker
-              value={selected.environmentId}
-              candidates={listed}
-              labels={labels}
-              onChange={setChosenId}
-            />
-          ) : null}
-          <RulesAndPermissions
-            key={selected.environmentId}
-            environmentId={selected.environmentId}
-          />
-        </>
+        <RulesAndPermissions key={selected.environmentId} environmentId={selected.environmentId} />
       )}
       <SettingsSearchTarget id="machines">
         <MachinesSettings />
