@@ -200,6 +200,22 @@ it("ships all open requests before holds or merges including matching thread ids
     ],
   });
 });
+it("ships an open request from a silent source with unknown checks", () => {
+  const request = pullRequest({});
+  const thread = record({ pullRequests: fact([request]) });
+  expect(
+    groupDesk(
+      snapshot({
+        threads: [thread],
+        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
+      }),
+      now,
+    ),
+  ).toEqual({
+    ...empty,
+    shipping: [{ thread, pullRequest: { ...request, checks: "unknown" } }],
+  });
+});
 it.each([
   "exploring",
   "planning",
@@ -286,5 +302,20 @@ it.each([
       { thread, pullRequest: null },
       { thread: peer, pullRequest: null },
     ],
+  });
+});
+it.each([
+  ["done", "done"],
+  ["blocked", "parked"],
+] as const)("keeps a lapsed %s stage in %s", (stage, group) => {
+  const thread = record({
+    stage: {
+      ...fact({ stage, step: null, stageSource: "dispatch" }, new Date(midnight).toISOString()),
+      budgetSeconds: 60,
+    },
+  });
+  expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
+    ...empty,
+    [group]: [{ thread, pullRequest: null }],
   });
 });

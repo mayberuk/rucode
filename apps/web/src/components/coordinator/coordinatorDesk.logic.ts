@@ -27,20 +27,21 @@ export function groupDesk(snapshot: CoordinatorSnapshot, now: Date) {
   }
   for (const thread of [...snapshot.threads, ...(snapshot.remoteThreads ?? [])]) {
     const remote = "environmentId" in thread;
-    const requests = remote ? null : readFact(thread.pullRequests, snapshot.sources, now);
-    const prs = remote ? thread.pullRequests : requests?.kind === "known" ? requests.value : [];
+    const prs = remote ? thread.pullRequests : (thread.pullRequests.value ?? []);
     const open = prs.filter((pr) => pr.state === "open");
     if (open.length) {
-      for (const pullRequest of open) shipping.push({ thread, pullRequest });
+      const checksUnknown =
+        !remote && readFact(thread.pullRequests, snapshot.sources, now).kind === "unknown";
+      for (const pullRequest of open) {
+        shipping.push({
+          thread,
+          pullRequest: checksUnknown ? { ...pullRequest, checks: "unknown" } : pullRequest,
+        });
+      }
       continue;
     }
     const row = { thread, pullRequest: null };
-    const stageFact = remote ? null : readFact(thread.stage, snapshot.sources, now);
-    const stage = remote
-      ? thread.stage
-      : stageFact?.kind === "known"
-        ? stageFact.value.stage
-        : null;
+    const stage = remote ? thread.stage : thread.stage.value?.stage;
     const stageAt = remote ? thread.reportedAt : thread.stage.observedAt;
     if (
       prs.some((pr) => pr.state === "merged" && pr.mergedAt && today(pr.mergedAt)) ||
