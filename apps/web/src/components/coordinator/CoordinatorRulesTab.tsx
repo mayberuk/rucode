@@ -201,7 +201,7 @@ export function SectionHeading({
   return (
     <div className="flex items-center gap-2 px-4 pt-3 pb-2 text-xs font-medium text-muted-foreground">
       <span>{title}</span>
-      <span className="font-normal tabular-nums opacity-70">{count}</span>
+      <span className="font-normal tabular-nums">{count}</span>
       {aside === undefined ? null : (
         <span className="ms-auto inline-flex items-center gap-1.5 font-normal">{aside}</span>
       )}
@@ -390,7 +390,7 @@ function HourAxis() {
   return (
     <div
       aria-hidden
-      className="grid h-7 grid-cols-[1rem_minmax(0,1fr)_8rem] items-end gap-x-2.5 px-4 pb-1 text-2xs leading-4 text-muted-foreground opacity-70"
+      className="grid h-7 grid-cols-[1rem_minmax(0,1fr)_11.5rem] items-end gap-x-2.5 px-4 pb-1 text-2xs leading-4 text-muted-foreground"
     >
       <span />
       <span className="relative h-4 tabular-nums">
@@ -416,7 +416,7 @@ function HourAxis() {
 }
 
 const ROW_GRID =
-  "grid grid-cols-[1rem_minmax(0,1fr)_8rem] items-center gap-x-2.5 gap-y-0.5 px-4 pt-2 pb-1.5";
+  "grid grid-cols-[1rem_minmax(0,1fr)_11.5rem] items-center gap-x-2.5 gap-y-0.5 px-4 pt-2 pb-1.5";
 
 function RuleRow({
   rule,
@@ -570,7 +570,7 @@ function RuleRow({
                           .join(", ")}`
                   }
                   className={`min-w-3.5 text-right text-xs tabular-nums ${
-                    rule.firesToday.length === 0 ? "text-muted-foreground opacity-70" : ""
+                    rule.firesToday.length === 0 ? "text-muted-foreground" : ""
                   }`}
                 />
               }

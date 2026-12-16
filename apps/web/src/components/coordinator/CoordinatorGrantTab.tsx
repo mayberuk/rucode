@@ -280,7 +280,7 @@ function AllowedRow({
                 tabIndex={0}
                 data-used-today=""
                 className={`inline-grid h-[18px] min-w-5 place-items-center rounded-full px-1.5 text-2xs tabular-nums ${
-                  entry.usedToday === 0 ? "text-muted-foreground opacity-70" : "bg-foreground/10"
+                  entry.usedToday === 0 ? "text-muted-foreground" : "bg-foreground/10"
                 }`}
               />
             }

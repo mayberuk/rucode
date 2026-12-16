@@ -604,8 +604,8 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
       </div>
       <div
         className={cn(
-          "flex min-w-0 items-center gap-1.5 ps-5 text-xs text-muted-foreground",
-          claim && "flex-wrap gap-x-1",
+          "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 ps-5 text-xs text-muted-foreground",
+          claim && "gap-x-1",
         )}
       >
         <StageTrack stage={stage} size="row" />

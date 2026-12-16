@@ -262,7 +262,7 @@ export function CoordinatorHostLine({
 
   return (
     <Collapsible data-coordinator-host-line="">
-      <CollapsibleTrigger className="group/host flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+      <CollapsibleTrigger className="group/host flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <Tooltip>
           <TooltipTrigger delay={200} render={<span className="inline-flex shrink-0" />}>
             <ServerIcon aria-hidden className="size-3.5 text-icon-muted" />
@@ -270,7 +270,7 @@ export function CoordinatorHostLine({
           <TooltipPopup>{host.value.host}</TooltipPopup>
         </Tooltip>
         <span className="sr-only">{host.value.host}</span>
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-3 tabular-nums">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-1 tabular-nums">
           <HostMeter
             meter="load"
             label={gt({ context: "host line, busy CPU cores" })`load`}

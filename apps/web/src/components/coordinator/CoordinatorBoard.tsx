@@ -72,6 +72,8 @@ import { useCoordinatorFeed, useCoordinatorHome, useCoordinatorNow } from "./use
 const NO_CEILING = "—";
 
 const SKELETON_ROWS = [62, 48, 70, 55, 40, 58, 66, 44] as const;
+/** The widest hour label ("10 AM") is 39px at text-xs; 52px keeps a gap between neighbours. */
+const TICK_SLOT_PX = 52;
 
 const GRID =
   "grid grid-cols-[220px_minmax(0,1fr)_128px] items-center gap-x-4 max-[1100px]:grid-cols-[160px_minmax(0,1fr)_112px] max-[960px]:grid-cols-[140px_minmax(0,1fr)]";
@@ -89,7 +91,7 @@ const WAITING_HATCH =
   "bg-[repeating-linear-gradient(135deg,color-mix(in_srgb,var(--warning)_22%,transparent)_0_4px,color-mix(in_srgb,var(--warning)_10%,transparent)_4px_8px)] text-warning-foreground";
 
 const SEGMENT_STYLE = {
-  expected: "border border-dashed border-foreground/30 text-muted-foreground/70",
+  expected: "border border-dashed border-foreground/30 text-muted-foreground",
   "waiting-person": WAITING_HATCH,
   "no-signal": "border border-dashed border-warning/70 text-warning-foreground",
   paused: "border border-dashed border-muted-foreground/60 text-muted-foreground",
@@ -504,7 +506,7 @@ function SpendCell({ spend }: { readonly spend: ShownFact<Spend> }) {
   const { usd, ceilingUsd } = spend.value;
   if (ceilingUsd === null || ceilingUsd <= 0) {
     return (
-      <span data-board-spend="none" className="text-xs text-muted-foreground/70">
+      <span data-board-spend="none" className="text-xs text-muted-foreground">
         {NO_CEILING}
       </span>
     );
@@ -589,7 +591,7 @@ function BoardRowView({
           <BoardFlag kind={mark} entry={entry} feed={feed} now={now} clock={clock} />
         )}
         {project === null ? null : (
-          <span className="basis-full truncate text-xs leading-4 text-muted-foreground/80">
+          <span className="basis-full truncate text-xs leading-4 text-muted-foreground">
             {project.title}
           </span>
         )}
@@ -633,7 +635,7 @@ function GroupHeading({
         <span aria-hidden data-attention-dot="" className="size-1.5 rounded-full bg-warning" />
       ) : null}
       <span>{m(GROUP_LABELS[group])}</span>
-      <span className="font-normal text-muted-foreground/80 tabular-nums">{count}</span>
+      <span className="font-normal tabular-nums">{count}</span>
     </h3>
   );
 }
@@ -667,6 +669,8 @@ function SettledBoard({
     nowMs: now.getTime(),
     dueMs: entries.map(({ row }) => (row.due === null ? Number.NaN : Date.parse(row.due.at))),
   });
+  const tickStep =
+    laneWidthPx > 0 ? Math.max(1, Math.ceil((axis.ticks.length * TICK_SLOT_PX) / laneWidthPx)) : 1;
 
   let sinceChip: { time: string; tooltip: string } | null = null;
   if (feed.kind === "lost") {
@@ -707,19 +711,21 @@ function SettledBoard({
             >
               <span>{gt`Thread`}</span>
               <div ref={measureLane} data-board-axis="" className="relative h-4">
-                {axis.ticks.map((tick) => (
-                  <span
-                    key={tick}
-                    data-board-tick=""
-                    className="absolute -translate-x-1/2 font-normal tabular-nums"
-                    style={{ left: `${axisPercent(axis, tick)}%` }}
-                  >
-                    {clock.hour(tick)}
-                  </span>
-                ))}
+                {axis.ticks
+                  .filter((_, index) => index % tickStep === 0)
+                  .map((tick) => (
+                    <span
+                      key={tick}
+                      data-board-tick=""
+                      className="absolute -translate-x-1/2 font-normal whitespace-nowrap tabular-nums"
+                      style={{ left: `${axisPercent(axis, tick)}%` }}
+                    >
+                      {clock.hour(tick)}
+                    </span>
+                  ))}
                 <span
                   data-board-now-tag=""
-                  className="absolute top-3.5 -translate-x-1/2 font-medium text-foreground tabular-nums"
+                  className="absolute top-3.5 -translate-x-1/2 font-medium whitespace-nowrap text-foreground tabular-nums"
                   style={{ left: `${axisPercent(axis, axis.nowMs)}%` }}
                 >
                   {clock.time(axis.nowMs)}

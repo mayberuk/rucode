@@ -51,7 +51,7 @@ function Group({
     <>
       {attention ? <span aria-hidden className="size-1.5 rounded-full bg-warning" /> : null}
       <span>{label}</span>
-      <span className="tabular-nums opacity-70">{count}</span>
+      <span className="font-normal tabular-nums">{count}</span>
     </>
   );
   return Icon ? (
