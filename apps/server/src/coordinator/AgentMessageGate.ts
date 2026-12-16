@@ -1,14 +1,16 @@
-import type { CoordinatorError, ThreadId } from "@t3tools/contracts";
+import type { CoordinatorError, MessageId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { WakeRules } from "./WakeRules.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 interface Send {
   readonly threadId: ThreadId;
+  readonly messageId: MessageId;
   readonly createdBy: "agent" | "user";
   readonly linked: boolean;
   readonly freshContext: boolean;
@@ -32,6 +34,7 @@ export const layerInstall = Layer.effectDiscard(
   Effect.gen(function* () {
     const holder = yield* AgentMessageGate;
     const scheduler = yield* WakeScheduler;
+    const rules = yield* WakeRules;
     const registry = yield* CoordinatorRegistry;
     const batch = Effect.fn("AgentMessageGate.batch")(function* (send: Send) {
       if (
@@ -42,7 +45,7 @@ export const layerInstall = Layer.effectDiscard(
         return null;
       const observedAt = DateTime.formatIso(yield* DateTime.now);
       const { senderThreadId, senderTitle, environmentLabel, text } = send;
-      yield* scheduler.enqueue(
+      const queued = yield* rules.agentMessage(
         {
           ruleId: "agent-message",
           threadId: senderThreadId,
@@ -61,8 +64,9 @@ export const layerInstall = Layer.effectDiscard(
           observedAt,
           count: 1,
         },
-        false,
+        send.messageId,
       );
+      if (!queued) return null;
       const at = (yield* scheduler.nextBatchAt) ?? observedAt;
       return `Queued for the coordinator's next wake (about ${at.slice(11, 16)}Z). For a blocking question use coordinator_report_status with a question.`;
     });

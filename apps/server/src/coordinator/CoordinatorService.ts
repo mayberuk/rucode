@@ -764,8 +764,9 @@ const make = Effect.gen(function* () {
     } satisfies CoordinatorProfile;
   });
 
-  const existingId = yield* registry.coordinatorThreadId;
-  if (existingId !== null && (yield* profile) === null) {
+  yield* Effect.gen(function* () {
+    const existingId = yield* registry.coordinatorThreadId;
+    if (existingId === null || (yield* profile) !== null) return;
     const budget = Option.getOrNull(
       yield* store.getSetting("dailyBudgetUsd").pipe(Effect.mapError(storeFailed)),
     );
@@ -778,7 +779,11 @@ const make = Effect.gen(function* () {
         .putSetting("coordinatorProfile", upgraded, upgraded.createdAt)
         .pipe(Effect.mapError(storeFailed));
     }
-  }
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Could not upgrade the coordinator profile", { error }),
+    ),
+  );
   yield* reads.start();
 
   const sessionFor = Effect.fn("CoordinatorService.sessionFor")(
@@ -1107,31 +1112,54 @@ const make = Effect.gen(function* () {
     } satisfies ReportStatusResult;
   });
 
+  const pendingRemoval = store
+    .getSetting("coordinatorRemoval")
+    .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
+  type PendingRemoval = NonNullable<Effect.Success<typeof pendingRemoval>>;
+  const refreshRegistration = reads.refreshDelegate.pipe(Effect.andThen(reads.refreshSlow));
+
   const register = Effect.fn("CoordinatorService.register")(function* (
     threadId: ThreadId | null,
     value: CoordinatorProfile | null,
   ) {
     const at = yield* nowIso;
+    yield* registry.setCoordinatorThread(
+      threadId,
+      store.putSetting("coordinatorProfile", value, at).pipe(Effect.mapError(storeFailed)),
+    );
+    yield* refreshRegistration;
+  });
+
+  const finishRemoval = Effect.fn("CoordinatorService.finishRemoval")(function* (
+    removal: PendingRemoval,
+  ) {
+    const { threadId, commandId, released, supersededCalls } = removal;
+    const thread = yield* threads
+      .getThreadShell(threadId)
+      .pipe(sourceFailure("Cannot read the coordinator thread."));
+    if (thread !== null && thread.archivedAt === null) {
+      yield* threads
+        .settleThread({ threadId, commandId, byOwnAgent: false })
+        .pipe(sourceFailure("Cannot settle the coordinator thread."));
+    }
     yield* store
-      .inTransaction(
-        Effect.gen(function* () {
-          yield* store.putSetting("coordinatorProfile", value, at);
-          yield* registry.setCoordinatorThread(threadId);
-        }),
-      )
-      .pipe(
-        Effect.mapError((error) =>
-          error._tag === "CoordinatorError" ? error : storeFailed(error),
-        ),
-      );
-    yield* reads.refreshDelegate;
-    yield* reads.refreshSlow;
+      .putSetting("coordinatorRemoval", null, yield* nowIso)
+      .pipe(Effect.mapError(storeFailed));
+    return { released, supersededCalls };
+  });
+
+  const resumeRemoval = Effect.fn("CoordinatorService.resumeRemoval")(function* () {
+    const removal = yield* pendingRemoval;
+    return removal === null ? null : yield* finishRemoval(removal);
   });
 
   const create = Effect.fn("CoordinatorService.create")(
     function* (caller: CoordinatorCaller, input: CoordinatorCreateInput) {
       yield* personOnly(caller, "Creating a coordinator");
-      if ((yield* profile) !== null) return yield* refuse("already-exists");
+      yield* resumeRemoval();
+      if ((yield* registry.coordinatorThreadId) !== null || (yield* profile) !== null) {
+        return yield* refuse("already-exists");
+      }
       const { projectId } = yield* folders.ensureScratchProject.pipe(
         sourceFailure("Cannot prepare the scratch project."),
       );
@@ -1222,31 +1250,29 @@ const make = Effect.gen(function* () {
     mutating,
   );
 
-  const supersedeOpenCalls = store
-    .inTransaction(
-      Effect.gen(function* () {
-        const updatedAt = yield* nowIso;
-        let count = 0;
-        for (const status of ["waits-for-you", "to-review"] as const) {
-          const open = yield* store.listRecords({ kind: "call", status, limit: -1 });
-          for (const record of open) {
-            yield* store.putRecord({
-              ...record,
-              updatedAt,
-              status: "superseded",
-              body: { ...record.body, status: "superseded", previousStatus: status },
-            });
-            count++;
-          }
-        }
-        return count;
-      }),
-    )
-    .pipe(Effect.mapError(storeFailed));
+  const supersedeOpenCalls = Effect.gen(function* () {
+    const updatedAt = yield* nowIso;
+    let count = 0;
+    for (const status of ["waits-for-you", "to-review"] as const) {
+      const open = yield* store.listRecords({ kind: "call", status, limit: -1 });
+      for (const record of open) {
+        yield* store.putRecord({
+          ...record,
+          updatedAt,
+          status: "superseded",
+          body: { ...record.body, status: "superseded", previousStatus: status },
+        });
+        count++;
+      }
+    }
+    return count;
+  });
 
   const remove = Effect.fn("CoordinatorService.remove")(
     function* (caller: CoordinatorCaller) {
       yield* personOnly(caller, "Removing a coordinator");
+      const resumed = yield* resumeRemoval();
+      if (resumed !== null) return resumed;
       const { id: threadId, projectId, activeRunId } = yield* coordinatorThread();
       if (activeRunId !== null) {
         const interrupted = yield* threads
@@ -1275,23 +1301,20 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      yield* threads
-        .settleThread({
-          threadId,
-          commandId: CommandId.make(`coordinator-settle:${yield* randomUuidV4}`),
-          byOwnAgent: false,
-        })
-        .pipe(sourceFailure("Cannot settle the coordinator thread."));
-      const links = yield* store.listLinks().pipe(Effect.mapError(storeFailed));
-      let released = 0;
-      for (const link of links) {
-        if (link.releasedAt !== null) continue;
-        yield* registry.release(link.threadId);
-        released++;
-      }
-      const supersededCalls = yield* supersedeOpenCalls;
-      yield* register(null, null);
-      return { released, supersededCalls };
+      const commandId = CommandId.make(`coordinator-settle:${yield* randomUuidV4}`);
+      const removal = yield* registry.removeCoordinator((released) =>
+        Effect.gen(function* () {
+          const supersededCalls = yield* supersedeOpenCalls;
+          const removal = { threadId, commandId, released, supersededCalls };
+          const at = yield* nowIso;
+          yield* store.putSetting("coordinatorProfile", null, at);
+          yield* store.putSetting("coordinatorRemoval", removal, at);
+          return removal;
+        }).pipe(Effect.mapError(storeFailed)),
+      );
+      yield* refreshRegistration;
+      yield* touch;
+      return yield* finishRemoval(removal);
     },
     lifecycle.withPermit,
     mutating,
@@ -1300,6 +1323,7 @@ const make = Effect.gen(function* () {
   const setCoordinatorThread = Effect.fn("CoordinatorService.setCoordinatorThread")(
     function* (caller: CoordinatorCaller, threadId: ThreadId | null) {
       yield* personOnly(caller, "Choosing the coordinator thread");
+      yield* resumeRemoval();
       const next =
         threadId === null
           ? null

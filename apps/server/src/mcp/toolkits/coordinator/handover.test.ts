@@ -1418,6 +1418,24 @@ it.effect("sends once for three concurrent threshold updates and ignores a stale
   ),
 );
 
+it.effect("ignores replayed usage from before startup and rotates for a current turn", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000, { turnStartedAt: iso(T0 - MINUTE) });
+      yield* h.usage(250000, { turnStartedAt: null });
+      expect(h.delivered).toEqual([]);
+      expect(h.current.contextReads).toBe(0);
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        usedTokens: null,
+        carriedOverItems: null,
+      });
+      yield* h.usage(250000);
+      expect(h.delivered).toEqual([automaticSend]);
+    }),
+  ),
+);
+
 it.effect("resets only on a later turn and rejects late usage from the old turn", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {

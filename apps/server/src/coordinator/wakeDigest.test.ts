@@ -1,5 +1,6 @@
 import { ThreadId, type WakeItem } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 
 import { mergeWakeItems, renderDigest } from "./wakeDigest.ts";
 
@@ -31,27 +32,31 @@ describe("renderDigest", () => {
     const first = message(sidebar, "Sidebar", "first\n  line");
     const second = message(docs, "Docs", "second");
     const third = message(sidebar, "Sidebar", "third");
-    const text = renderDigest([first, second, item(), third], first.observedAt, "urgent");
+    const { text } = renderDigest([first, second, item(), third], first.observedAt, "urgent");
     assert.match(
       text,
       /deadline-passed[\s\S]*Sidebar.*thread:sidebar.*devbox\nfirst\n  line[\s\S]*Docs.*thread:docs.*devbox\nsecond[\s\S]*Sidebar.*\nthird$/,
     );
   });
 
-  it("delivers 12000 characters of message bodies and counts the remainder", () => {
-    const long = message(sidebar, "Sidebar", "x".repeat(4000));
-    const text = renderDigest(
-      [long, long, long, message(docs, "Docs", "overflow")],
-      long.observedAt,
-      "urgent",
-    );
-    assert.equal(text.split("x".repeat(4000)).length, 4);
-    assert.notInclude(text, "overflow");
-    assert.include(text, "8 more characters, read the sender with t3_thread_read");
-  });
+  it.effect("defers whole messages beyond the 12000-character body budget", () =>
+    Effect.sync(() => {
+      const long = message(sidebar, "Sidebar", "x".repeat(4000));
+      const overflow = message(docs, "Docs", "overflow");
+      const { text, delivered, remaining } = renderDigest(
+        [long, long, long, overflow],
+        long.observedAt,
+        "urgent",
+      );
+      assert.equal(text.split("x".repeat(4000)).length, 4);
+      assert.notInclude(text, "overflow");
+      assert.deepEqual(delivered, [long, long, long]);
+      assert.deepEqual(remaining, [overflow]);
+    }),
+  );
 
   it("cites each item's source and observed time under a header with the count and reason", () => {
-    const text = renderDigest(
+    const { text } = renderDigest(
       [
         item(),
         item({
@@ -77,7 +82,7 @@ describe("renderDigest", () => {
   });
 
   it("merges two fires of one rule on one thread into one line with a count and the newest fact", () => {
-    const text = renderDigest(
+    const { text } = renderDigest(
       [
         item({
           fact: { kind: "deadline", text: "second review was due at 10:40Z" },
@@ -109,7 +114,7 @@ describe("renderDigest", () => {
         fact: { kind: "deadline", text: "x".repeat(150) },
       }),
     );
-    const text = renderDigest(items, "2026-12-13T10:00:00.000Z", "person");
+    const { text } = renderDigest(items, "2026-12-13T10:00:00.000Z", "person");
     const lines = text.split("\n");
     assert.isAtMost(text.length, 1500);
     assert.strictEqual(lines[0], "RuCode coordinator wake: 20 items since 10:00Z (person)");

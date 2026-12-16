@@ -298,6 +298,48 @@ describe("pacing a batch to the cache window", () => {
 });
 
 describe("delivering a digest", () => {
+  it.effect("persists short messages left over by sender headers and delivers them next", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      const senderThreadId = ThreadId.make(`thread:${"a".repeat(500)}`);
+      const messages = Array.from({ length: 32 }, (_, index) =>
+        item({
+          ruleId: "agent-message",
+          threadId: senderThreadId,
+          fact: { kind: "agent-message", text: "sent a message" },
+          message: {
+            senderThreadId,
+            senderTitle: "Coordinator worker",
+            environmentLabel: "local",
+            text: `update-${index};`,
+          },
+        }),
+      );
+      for (const message of messages) yield* scheduler.enqueue(message, false);
+      yield* scheduler.enqueue(failed, true);
+      const first = yield* Queue.take(rig.sent);
+      yield* TestClock.adjust(0);
+      const remaining = yield* scheduler.pending;
+      assert.isAbove(remaining.length, 0);
+      const [firstWake] = yield* scheduler.listWakes(1);
+      assert.deepEqual(firstWake?.items, [failed, ...messages.slice(0, -remaining.length)]);
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const [persisted] = yield* store.listRecords({ kind: "wake", status: "pending", limit: 1 });
+      assert.deepEqual(persisted?.body.items, remaining);
+      yield* TestClock.adjust("39 minutes");
+      const second = yield* Queue.take(rig.sent);
+      yield* TestClock.adjust(0);
+      assert.deepEqual((yield* scheduler.listWakes(1))[0]?.items, remaining);
+      assert.deepEqual(yield* scheduler.pending, []);
+      assert.isAtMost(first.text.length, 16000);
+      assert.isAtMost(second.text.length, 16000);
+      assert.deepEqual(
+        (first.text + second.text).match(/update-\d+;/g),
+        messages.map((message) => message.message?.text),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("persists a full 4000-character message and flushes it only once after restart", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(START);

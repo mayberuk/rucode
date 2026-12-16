@@ -160,7 +160,7 @@ const harness = Effect.gen(function* () {
 
   const calls: Array<ProcessRunInput> = [];
   const dp = { reply: aliveReply(true) as Reply };
-  const failing = { write: null as FailingWrite | null };
+  const failing = { write: null as FailingWrite | null, load: false };
   const sequence = { next: 1 };
 
   const runnerLayer = Layer.succeed(ProcessRunner, {
@@ -185,6 +185,8 @@ const harness = Effect.gen(function* () {
   const real = Context.get(storeContext, CoordinatorStore);
   const store = {
     ...real,
+    listDispatchRuns: (filter?: Parameters<typeof real.listDispatchRuns>[0]) =>
+      failing.load ? Effect.fail(unavailable("listDispatchRuns")) : real.listDispatchRuns(filter),
     putDispatchRun: (run: Parameters<typeof real.putDispatchRun>[0]) =>
       failing.write === "putDispatchRun"
         ? Effect.fail(unavailable("putDispatchRun"))
@@ -333,6 +335,10 @@ it.effect("finds a wave relaunch or heartbeat after failure across refresh and r
       yield* h.refreshAt(620);
       assert.deepEqual(yield* lookup(h.service), { kind: "launch", at: stamp(30) });
       const restarted = yield* h.build;
+      h.failing.load = true;
+      yield* restarted.refresh;
+      assert.isUndefined(yield* lookup(restarted));
+      h.failing.load = false;
       yield* restarted.refresh;
       assert.deepEqual(yield* lookup(restarted, 25), { kind: "heartbeat", at: stamp(20) });
       assert.deepEqual(yield* lookup(restarted), { kind: "launch", at: stamp(30) });

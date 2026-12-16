@@ -4074,6 +4074,7 @@ const make = Effect.gen(function* () {
       const note = yield* gate
         .batch({
           threadId: input.threadId,
+          messageId,
           createdBy: "agent",
           linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
           freshContext: input.freshContext === true,

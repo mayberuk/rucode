@@ -249,6 +249,10 @@ describe("raising a call", () => {
       const { calls } = yield* begin;
       const rules = yield* Rules.WakeRules;
       yield* rules.start();
+      const changes = yield* Queue.unbounded<CallChange>();
+      yield* Stream.runForEach(calls.changes, (change) => Queue.offer(changes, change)).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
       const first = yield* calls.raise(asThread, draft(outside));
       assert.isFalse(first.merged);
       assert.equal(first.repeats, 1);
@@ -270,6 +274,16 @@ describe("raising a call", () => {
       );
       assert.notEqual(other.call.id, first.call.id);
       assert.isFalse(other.merged);
+      const raisedChanges = yield* Queue.takeN(changes, 4);
+      assert.deepEqual(
+        raisedChanges.map(({ kind, callId }) => [kind, callId]),
+        [
+          ["decision-opened", first.call.id],
+          ["call-changed", first.call.id],
+          ["call-changed", first.call.id],
+          ["decision-opened", other.call.id],
+        ],
+      );
       yield* TestClock.adjust("1 second");
       const fires = (yield* rules.states).find((rule) => rule.id === "decision-opened")!.firesToday;
       assert.deepEqual(fires.map((fire) => fire.threadId).toSorted(), [
@@ -277,6 +291,21 @@ describe("raising a call", () => {
         worker,
       ]);
     }).pipe(Effect.provide(withRules)),
+  );
+
+  it.effect("logs an implementation call even when its question matches an open direction", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const direction = yield* raised(calls, outside);
+      const implementation = yield* calls.raise(
+        asThread,
+        draft({ ...outside, class: "implementation" }),
+      );
+      assert.isFalse(implementation.merged);
+      assert.notEqual(implementation.call.id, direction.id);
+      assert.equal(implementation.call.status, "logged");
+      assert.equal((yield* calls.open).find((call) => call.id === direction.id)?.repeats, 1);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect(
@@ -800,14 +829,21 @@ describe("a dispatch decision answered elsewhere", () => {
       });
       const otherDecision = yield* raised(calls, {
         ...outside,
-        question: "Merge chapter one?",
+        question: linked.question,
         dispatchDecision: { dir: "/work/a", id: "d2" },
       });
       const otherDir = yield* raised(calls, {
         ...outside,
-        question: "Merge chapter two?",
+        question: linked.question,
         dispatchDecision: { dir: "/work/b", id: "d1" },
       });
+      const unlinked = yield* raised(calls, { ...outside, question: linked.question });
+      const repeat = yield* calls.raise(
+        asThread,
+        draft({ ...outside, question: linked.question, dispatchDecision: linked.dispatchDecision }),
+      );
+      assert.isTrue(repeat.merged);
+      assert.equal(repeat.call.id, linked.id);
       const acted = yield* raised(calls, { dispatchDecision: { dir: "/work/a", id: "d1" } });
 
       const superseded = yield* calls.supersedeForDecision("/work/a", "d1");
@@ -823,6 +859,7 @@ describe("a dispatch decision answered elsewhere", () => {
         [linked.id]: "superseded",
         [otherDecision.id]: "waits-for-you",
         [otherDir.id]: "waits-for-you",
+        [unlinked.id]: "waits-for-you",
         [acted.id]: "to-review",
       });
       assert.deepStrictEqual(yield* calls.supersedeForDecision("/work/a", "d1"), []);

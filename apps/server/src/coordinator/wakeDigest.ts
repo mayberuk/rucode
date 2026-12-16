@@ -50,30 +50,42 @@ export function renderDigest(
   items: ReadonlyArray<WakeItem>,
   since: string,
   reason: WakeDigest["reason"],
-): string {
+) {
   const merged = mergeWakeItems(items);
-  const header = `RuCode coordinator wake: ${merged.length} items since ${clock(since)} (${reason})`;
-  const lines = merged.filter((item) => item.message === undefined).map(lineOf);
-  let digest = renderRules(header, lines);
-  let remaining = MESSAGE_MAX_CHARS;
-  for (const { message } of merged) {
-    if (message === undefined) continue;
+  const rules = merged.filter((item) => item.message === undefined);
+  const messages = merged.filter((item) => item.message !== undefined);
+  const lines = rules.map(lineOf);
+  const header = (count: number) =>
+    `RuCode coordinator wake: ${count} items since ${clock(since)} (${reason})`;
+  const blocks: string[] = [];
+  let totalLength = lines.length === 0 ? header(merged.length).length : RULE_MAX_CHARS;
+  let bodyLength = 0;
+  for (const { message } of messages) {
+    if (message === undefined) break;
     const { senderTitle, senderThreadId, environmentLabel, text } = message;
     const title = truncate(oneLine(senderTitle), TITLE_MAX);
-    const thread = senderThreadId === null ? "" : ` (${oneLine(senderThreadId)})`;
-    const from = `\n\nFrom ${title}${thread} · ${oneLine(environmentLabel)}\n`;
-    const shown = text.slice(0, remaining);
-    const omitted = (message.omittedCharacters ?? 0) + text.length - shown.length;
+    const thread = senderThreadId === null ? "" : ` (${truncate(oneLine(senderThreadId), 1000)})`;
+    const from = `\n\nFrom ${title}${thread} · ${truncate(oneLine(environmentLabel), TITLE_MAX)}\n`;
+    const omitted = message.omittedCharacters ?? 0;
     const tail =
       omitted > 0 ? `\n[${omitted} more characters, read the sender with t3_thread_read]` : "";
-    if (digest.length + from.length + shown.length + tail.length > DIGEST_MAX_CHARS - 100) {
-      digest += "\n[More agent messages in the wake record]";
+    const block = from + text + tail;
+    if (
+      bodyLength + text.length > MESSAGE_MAX_CHARS ||
+      totalLength + block.length > DIGEST_MAX_CHARS
+    ) {
       break;
     }
-    digest += from + shown + tail;
-    remaining -= shown.length;
+    blocks.push(block);
+    bodyLength += text.length;
+    totalLength += block.length;
   }
-  return digest;
+  const delivered = [...rules, ...messages.slice(0, blocks.length)];
+  return {
+    text: renderRules(header(delivered.length), lines) + blocks.join(""),
+    delivered,
+    remaining: messages.slice(blocks.length),
+  };
 }
 
 function renderRules(header: string, lines: ReadonlyArray<string>) {

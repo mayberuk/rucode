@@ -34,6 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Gate from "./AgentMessageGate.ts";
 import { CoordinatorCalls, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
@@ -154,7 +155,7 @@ class Rig extends Context.Service<
   {
     readonly records: Ref.Ref<ReadonlyMap<ThreadId, CoordinatorThreadRecord>>;
     readonly registry: PubSub.PubSub<RegistryChange>;
-    readonly recovery: Ref.Ref<"launch" | "heartbeat" | null>;
+    readonly recovery: Ref.Ref<"launch" | "heartbeat" | "unknown" | null>;
     readonly dispatch: PubSub.PubSub<DispatchFeedChange>;
     readonly calls: PubSub.PubSub<CallChange>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
@@ -174,7 +175,7 @@ const rigLayer = Layer.effect(
         new Map([parent, worker, other].map((id) => [id, record(id)])),
       ),
       registry: yield* PubSub.unbounded<RegistryChange>(),
-      recovery: yield* Ref.make<"launch" | "heartbeat" | null>(null),
+      recovery: yield* Ref.make<"launch" | "heartbeat" | "unknown" | null>(null),
       dispatch: yield* PubSub.unbounded<DispatchFeedChange>(),
       calls: yield* PubSub.unbounded<CallChange>(),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
@@ -220,6 +221,8 @@ const doubles = Layer.unwrap(
         refresh: Effect.void,
         latestLaunchAfter: (dir, part, wave, after, until) =>
           Effect.map(Ref.get(rig.recovery), (recovery) => {
+            if (recovery === "unknown") return undefined;
+            if (after < at(-86400)) return null;
             assert.deepStrictEqual(
               [dir, part, wave, after],
               ["/work/sidebar", "coord-core", 5, at(-60)],
@@ -807,6 +810,20 @@ describe("thread changes", () => {
 });
 
 describe("dispatch runs", () => {
+  it.effect("retries a due failure after the feed refresh stops being unknown", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      yield* Ref.set(rig.recovery, "unknown");
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, { kind: "run-failed", run: run() });
+      yield* ticks(18);
+      assert.deepEqual((yield* firesOf(rules, "thread-failed")).firesToday, []);
+      yield* Ref.set(rig.recovery, null);
+      yield* ticks(1);
+      assert.equal((yield* firesOf(rules, "thread-failed")).firesToday.length, 1);
+      assert.include((yield* nextMessage).text, "thread-failed");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a failed wave waits ten minutes while silence still wakes immediately", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
@@ -856,9 +873,14 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a due failure survives restart and its fire survives another restart", () =>
+  it.effect("restores only recent due failures and fires them once across restarts", () =>
     Effect.gen(function* () {
       const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putDispatchRun({
+        pid: 122,
+        openedAt: at(-90030),
+        view: run({ lastRowAt: at(-90000) }),
+      });
       yield* store.putDispatchRun({ pid: 123, openedAt: at(-90), view: run() });
       yield* TestClock.setTime(START + 600_000);
       yield* (yield* WakeScheduler).start();
@@ -869,6 +891,7 @@ describe("dispatch runs", () => {
       yield* startRules;
       assert.equal(yield* Queue.size((yield* Rig).sent), 1);
       assert.include((yield* nextMessage).text, "thread-failed");
+      assert.lengthOf(yield* store.listRecords({ kind: "rule-fire", limit: -1 }), 1);
       yield* startRules;
       assert.equal(yield* Queue.size((yield* Rig).sent), 0);
     }).pipe(Effect.provide(testLayer)),
@@ -892,6 +915,55 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("obeys agent-message effects and snooze while recording each fire", () =>
+  Effect.gen(function* () {
+    const { rules, scheduler } = yield* begin;
+    yield* Layer.build(Gate.layerInstall);
+    const gate = yield* Gate.AgentMessageGate;
+    const send = (text: string) =>
+      gate.batch({
+        threadId: coordinator,
+        messageId: MessageId.make(`message:${text}`),
+        createdBy: "agent",
+        linked: false,
+        freshContext: false,
+        senderThreadId: worker,
+        senderTitle: "Fix the sidebar",
+        environmentLabel: "local",
+        text,
+      });
+    assert.isString(yield* send("batch"));
+    assert.deepEqual(
+      (yield* scheduler.pending).map((item) => item.message?.text),
+      ["batch"],
+    );
+    yield* rules.setEffect(person, "agent-message", "now");
+    assert.isString(yield* send("now"));
+    const wake = yield* nextMessage;
+    assert.include(wake.text, "\nbatch");
+    assert.include(wake.text, "\nnow");
+    yield* TestClock.adjust(0);
+    yield* rules.snooze(person, "agent-message", at(1800));
+    assert.isNull(yield* send("snoozed"));
+    yield* rules.snooze(person, "agent-message", null);
+    yield* rules.setEffect(person, "agent-message", "panel");
+    assert.isNull(yield* send("panel"));
+    assert.deepEqual(yield* scheduler.pending, []);
+    assert.lengthOf((yield* firesOf(rules, "agent-message")).firesToday, 4);
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    const fires = yield* store.listRecords({ kind: "rule-fire", limit: -1 });
+    assert.deepEqual(fires.map((fire) => fire.status).toSorted(), [
+      "batch",
+      "now",
+      "panel",
+      "snoozed",
+    ]);
+  }).pipe(
+    Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) }),
+    Effect.provide(testLayer),
+  ),
+);
 
 describe("the machine view", () => {
   it.effect(

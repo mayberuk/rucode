@@ -1,16 +1,18 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId, type WakeItem } from "@t3tools/contracts";
+import { MessageId, ThreadId, type WakeItem } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as Gate from "./AgentMessageGate.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { WakeRules } from "./WakeRules.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 const target = ThreadId.make("thread:coordinator");
 const sender = ThreadId.make("thread:agent");
 const message = {
   threadId: target,
+  messageId: MessageId.make("message:agent"),
   createdBy: "agent",
   linked: false,
   freshContext: false,
@@ -30,12 +32,15 @@ it.effect(
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(CoordinatorRegistry)({ coordinatorThreadId: Effect.succeed(target) }),
-            Layer.mock(WakeScheduler)({
-              enqueue: (item, urgent) =>
+            Layer.mock(WakeRules)({
+              agentMessage: (item, messageId) =>
                 Effect.sync(() => {
-                  assert.isFalse(urgent);
+                  assert.equal(messageId, message.messageId);
                   items.push(item);
+                  return true;
                 }),
+            }),
+            Layer.mock(WakeScheduler)({
               nextBatchAt: Effect.succeed("2026-12-13T11:09:00.000Z"),
             }),
           ),

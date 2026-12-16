@@ -1,4 +1,5 @@
 import {
+  CommandId,
   CoordinatorCall,
   CoordinatorProfile,
   CoordinatorRuleState,
@@ -122,6 +123,14 @@ interface CoordinatorRecord<Kind extends CoordinatorRecordKind = CoordinatorReco
 const settingSchemas = {
   coordinatorThreadId: Schema.NullOr(ThreadId),
   coordinatorProfile: Schema.NullOr(CoordinatorProfile),
+  coordinatorRemoval: Schema.NullOr(
+    Schema.Struct({
+      threadId: ThreadId,
+      commandId: CommandId,
+      released: Schema.Number,
+      supersededCalls: Schema.Number,
+    }),
+  ),
   coordinatorSince: Schema.NullOr(Schema.String),
   dailyBudgetUsd: Schema.Number,
   routingTarget: Schema.NullOr(RoutingTarget),

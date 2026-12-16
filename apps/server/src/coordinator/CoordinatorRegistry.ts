@@ -128,7 +128,11 @@ export class CoordinatorRegistry extends Context.Service<
     readonly release: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
     readonly setCoordinatorThread: (
       threadId: ThreadId | null,
+      writeSettings?: Effect.Effect<void, CoordinatorError>,
     ) => Effect.Effect<void, CoordinatorError>;
+    readonly removeCoordinator: <A>(
+      writeSettings: (released: number) => Effect.Effect<A, CoordinatorError>,
+    ) => Effect.Effect<A, CoordinatorError>;
     readonly coordinatorThreadId: Effect.Effect<ThreadId | null>;
     readonly coordinatorSince: Effect.Effect<IsoDateTime | null>;
     readonly reportStatus: (
@@ -942,6 +946,45 @@ const make = Effect.gen(function* () {
     if (claim?.by === by) yield* putFact(threadId, "stageClaim", null, by, null, now);
   });
 
+  const updateCoordinator = Effect.fn("CoordinatorRegistry.updateCoordinator")(
+    function* <A>(
+      threadId: ThreadId | null,
+      writeSettings: (released: number) => Effect.Effect<A, CoordinatorError>,
+      releaseLinks: boolean,
+    ) {
+      const now = yield* nowIso;
+      const since =
+        threadId === null ? null : threadId === coordinatorThreadId ? coordinatorSince : now;
+      const released = releaseLinks
+        ? [...links.values()]
+            .filter((link) => link.releasedAt === null)
+            .map((link) => ({ ...link, releasedAt: now }))
+        : [];
+      const value = yield* store
+        .inTransaction(
+          Effect.gen(function* () {
+            for (const link of released) yield* store.putLink(link);
+            const value = yield* writeSettings(released.length);
+            yield* store.putSetting("coordinatorSince", since, now);
+            yield* store.putSetting("coordinatorThreadId", threadId, now);
+            return value;
+          }),
+        )
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "CoordinatorError" ? error : storeFailed(error),
+          ),
+        );
+      coordinatorThreadId = threadId;
+      coordinatorSince = since;
+      for (const link of released) links.set(link.threadId, link);
+      for (const link of released) yield* emit({ kind: "record-changed", threadId: link.threadId });
+      return value;
+    },
+    Effect.uninterruptible,
+    writeLock.withPermit,
+  );
+
   return CoordinatorRegistry.of({
     start: Effect.fn("CoordinatorRegistry.start")(function* () {
       yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
@@ -1013,17 +1056,12 @@ const make = Effect.gen(function* () {
       );
     }),
     setCoordinatorThread: Effect.fn("CoordinatorRegistry.setCoordinatorThread")(
-      function* (threadId) {
-        const now = yield* nowIso;
-        const since =
-          threadId === null ? null : threadId === coordinatorThreadId ? coordinatorSince : now;
-        yield* store.putSetting("coordinatorSince", since, now).pipe(Effect.mapError(storeFailed));
-        yield* store
-          .putSetting("coordinatorThreadId", threadId, now)
-          .pipe(Effect.mapError(storeFailed));
-        coordinatorThreadId = threadId;
-        coordinatorSince = since;
-      },
+      (threadId, writeSettings = Effect.void) =>
+        updateCoordinator(threadId, () => writeSettings, false),
+    ),
+    removeCoordinator: Effect.fn("CoordinatorRegistry.removeCoordinator")(
+      <A>(writeSettings: (released: number) => Effect.Effect<A, CoordinatorError>) =>
+        updateCoordinator(null, writeSettings, true),
     ),
     coordinatorThreadId: Effect.sync(() => coordinatorThreadId),
     coordinatorSince: Effect.sync(() => coordinatorSince),

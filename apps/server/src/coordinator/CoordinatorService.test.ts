@@ -43,6 +43,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as Folders from "../project/ManagedProjectFolders.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -167,6 +168,7 @@ interface Lifecycle {
     | "timeout"
     | "wait"
     | "settle"
+    | "projection"
     | "missing";
   endedBeforeInterrupt?: boolean;
   usedTokens?: number;
@@ -296,8 +298,11 @@ const threadLayers = (state: Lifecycle) => {
           return {} as never;
         }),
       getThreadShell: (id) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           assert.include([current(), registered, unlisted], id);
+          if (state.failure === "projection") {
+            return yield* new OrchestratorProjectionError({ threadId: id });
+          }
           if (state.failure === "missing") return null;
           return {
             id,
@@ -305,6 +310,7 @@ const threadLayers = (state: Lifecycle) => {
             providerInstanceId: legacyInstance,
             modelSelection: { instanceId: legacyInstance, model: "legacy-model" },
             activeRunId: state.active ? activeRun : null,
+            archivedAt: null,
           } as OrchestrationV2ThreadShell;
         }),
       getThreadRecords: (id, fields, filter) =>
@@ -439,7 +445,10 @@ const doubles = Layer.unwrap(
               : Effect.succeed(found);
           }),
         coordinatorThreadId: Ref.get(rig.coordinatorThread),
-        setCoordinatorThread: (threadId) => Ref.set(rig.coordinatorThread, threadId),
+        setCoordinatorThread: (threadId, writeSettings) =>
+          (writeSettings ?? Effect.void).pipe(
+            Effect.andThen(Ref.set(rig.coordinatorThread, threadId)),
+          ),
         sourceHealth: Effect.map(Ref.get(rig.eventsHealth), (state) =>
           live("rucode-events", at(0), state),
         ),
@@ -1737,6 +1746,33 @@ describe("coordinator profiles", () => {
       assert.deepStrictEqual(yield* store.getSetting("coordinatorProfile"), Option.none());
     }).pipe(Effect.provide(profileLayer)),
   );
+
+  it.effect("skips a failed legacy profile read and upgrades on the next startup", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting("coordinatorThreadId", coordinator, at(-1));
+      const state = (yield* Rig).lifecycle;
+      state.failure = "projection";
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* startService;
+          assert.isNull(yield* service.profile);
+          assert.isTrue(yield* service.isCoordinatorThread(coordinator));
+          assert.strictEqual(
+            yield* refusalOf(service.create(person, createInput)),
+            "grant_refused",
+          );
+        }),
+      );
+      delete state.failure;
+      const restarted = yield* startService;
+      assert.deepStrictEqual(yield* restarted.profile, legacyProfile);
+      assert.deepStrictEqual(
+        yield* store.getSetting("coordinatorProfile"),
+        Option.some(legacyProfile),
+      );
+    }).pipe(Effect.provide(profileLayer)),
+  );
 });
 
 const storedCall = (status: CoordinatorCall["status"]): CoordinatorCall => ({
@@ -1909,7 +1945,7 @@ describe("removing a coordinator", () => {
     }).pipe(Effect.provide(profileLayer)),
   );
 
-  it.effect.each(["interrupt", "wait", "timeout", "settle"] as const)(
+  it.effect.each(["interrupt", "wait", "timeout"] as const)(
     "keeps the coordinator registered on %s failure",
     (failure) =>
       Effect.gen(function* () {
@@ -1923,11 +1959,82 @@ describe("removing a coordinator", () => {
           interrupt: ["interrupt"],
           wait: ["interrupt", "wait"],
           timeout: ["interrupt", "wait"],
-          settle: ["interrupt", "wait", "settle"],
         };
         assert.deepStrictEqual(state.operations, ["scratch", "dispatch", ...expected[failure]]);
         assert.deepStrictEqual(yield* service.profile, createdProfile);
         assert.strictEqual((yield* service.snapshot(person)).coordinatorThreadId, threadId);
       }).pipe(Effect.provide(profileLayer)),
+  );
+
+  it.effect("rolls back cleanup and keeps the thread registered when a removal write fails", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const link = { ...record(worker).link, workdir: null };
+      const call = storedCall("waits-for-you");
+      yield* store.putLink(link);
+      yield* store.putRecord({
+        kind: "call",
+        id: call.id,
+        status: call.status,
+        threadId: null,
+        createdAt: call.createdAt,
+        updatedAt: call.createdAt,
+        body: call,
+      });
+      let fail = false;
+      const overridden = {
+        ...store,
+        putSetting: ((key, value, at) =>
+          fail && key === "coordinatorThreadId"
+            ? Effect.fail(new PersistenceSqlError({ operation: "putSetting", detail: "busy" }))
+            : store.putSetting(key, value, at)) satisfies typeof store.putSetting,
+      };
+      const service = yield* startService.pipe(
+        Effect.provideService(CoordinatorStore.CoordinatorStore, overridden),
+      );
+      const created = yield* service.create(person, createInput);
+      fail = true;
+      assert.strictEqual(yield* refusalOf(service.remove(person)), "store_failed");
+      assert.deepStrictEqual((yield* Rig).lifecycle.operations, ["scratch", "dispatch"]);
+      assert.isTrue(yield* service.isCoordinatorThread(created.threadId));
+      assert.deepStrictEqual(yield* service.profile, createdProfile);
+      assert.deepStrictEqual(yield* store.listLinks(), [link]);
+      const stored = Option.getOrThrow(yield* store.getRecord("call", call.id));
+      assert.strictEqual(stored.status, "waits-for-you");
+      fail = false;
+      assert.deepStrictEqual(yield* service.remove(person), { released: 1, supersededCalls: 1 });
+      assert.deepStrictEqual((yield* Rig).lifecycle.operations, ["scratch", "dispatch", "settle"]);
+      assert.isFalse(yield* service.isCoordinatorThread(created.threadId));
+    }).pipe(Effect.provide(profileLayer)),
+  );
+
+  it.effect("retries a failed settlement after restart with the coordinator cleared", () =>
+    Effect.gen(function* () {
+      const state = (yield* Rig).lifecycle;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* startService;
+          const { threadId } = yield* service.create(person, createInput);
+          state.active = true;
+          state.failure = "settle";
+          assert.strictEqual(yield* refusalOf(service.remove(person)), "source_unreadable");
+          assert.isFalse(state.active);
+          assert.isFalse(yield* service.isCoordinatorThread(threadId));
+          assert.isNull(yield* service.profile);
+        }),
+      );
+      delete state.failure;
+      const service = yield* startService;
+      assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
+      assert.strictEqual(yield* refusalOf(service.remove(person)), "not_configured");
+      assert.deepStrictEqual(state.operations, [
+        "scratch",
+        "dispatch",
+        "interrupt",
+        "wait",
+        "settle",
+        "settle",
+      ]);
+    }).pipe(Effect.provide(profileLayer)),
   );
 });

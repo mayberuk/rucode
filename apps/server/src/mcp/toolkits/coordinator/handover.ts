@@ -225,6 +225,7 @@ const unreadable = (detail: string) =>
 export const layer = Layer.effect(
   CoordinatorHandover,
   Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
     const orchestrator = yield* OrchestratorMcpService;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const projects = yield* ProjectService.ProjectService;
@@ -572,18 +573,17 @@ export const layer = Layer.effect(
         change: Extract<Registry.RegistryChange, { kind: "coordinator-context" }>,
       ) {
         const { threadId, turnStartedAt } = change;
+        const started = turnStartedAt === null ? NaN : Date.parse(turnStartedAt);
+        if (!Number.isFinite(started) || started < startedAt) return;
         if (!(yield* service.isCoordinatorThread(threadId))) return;
         yield* selectOwner(threadId);
-        const started = turnStartedAt === null ? null : Date.parse(turnStartedAt);
         if (sentAt !== null) {
-          if (started === null || started <= sentAt) return;
+          if (started <= sentAt) return;
           sentAt = null;
           usedTokens = null;
         }
-        if (started !== null) {
-          if (lastTurn !== null && started < lastTurn) return;
-          lastTurn = started;
-        }
+        if (lastTurn !== null && started < lastTurn) return;
+        lastTurn = started;
         if (change.usedTokens === null) return;
         usedTokens = change.usedTokens;
         const limit = change.autoCompactThreshold ?? change.maxTokens;

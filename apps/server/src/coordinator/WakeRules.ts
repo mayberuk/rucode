@@ -12,9 +12,11 @@ import {
   type FrictionFlag,
   type HostView,
   type IsoDateTime,
+  type MessageId,
   type ModelMix,
   type RuleEffect,
   type ThreadId,
+  type WakeItem,
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
@@ -70,6 +72,10 @@ export class WakeRules extends Context.Service<
     /** Follows every change source and checks the clock-driven rules every 30 s. */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly states: Effect.Effect<ReadonlyArray<CoordinatorRuleState>, CoordinatorError>;
+    readonly agentMessage: (
+      item: WakeItem,
+      messageId: MessageId,
+    ) => Effect.Effect<boolean, CoordinatorError>;
     /** Person only. */
     readonly setEffect: (
       caller: GrantCaller,
@@ -106,6 +112,7 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
 };
 
 const TICK = "30 seconds";
+const FAILURE_RESTORE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_MAX = 160;
 /** Wire budget for the panel: the newest fires of each rule today. */
 const FIRES_TODAY_PER_RULE = 50;
@@ -217,6 +224,37 @@ const make = Effect.gen(function* () {
   const holdActive = (record: CoordinatorThreadRecord | null, nowMs: number) =>
     record?.hold != null && Date.parse(record.hold.until) > nowMs;
 
+  const recordFire = Effect.fn("WakeRules.recordFire")(function* (
+    input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source">,
+    recordId: string,
+    text: string,
+    nowMs: number,
+  ) {
+    const now = yield* nowIso;
+    const { state, unreadableSince } = yield* readRuleState(input.ruleId);
+    const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
+    const outcome = snoozed ? "snoozed" : state.effect;
+    yield* store.putRecord({
+      kind: "rule-fire",
+      id: recordId,
+      status: outcome,
+      threadId: input.threadId,
+      createdAt: now,
+      updatedAt: now,
+      body: {
+        ruleId: input.ruleId,
+        at: now,
+        threadId: input.threadId,
+        summary: truncate(`${input.threadTitle ?? "host"}: ${text}`, SUMMARY_MAX),
+        source: input.source,
+      },
+    });
+    if (unreadableSince === undefined) {
+      yield* putRuleState({ ...state, lastFiredAt: now }, now);
+    }
+    return outcome;
+  });
+
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
     if (input.ruleId !== "pause-reached-end") {
@@ -232,35 +270,9 @@ const make = Effect.gen(function* () {
       const seen = yield* store.getRecord("rule-fire", recordId).pipe(Effect.mapError(storeFailed));
       if (Option.isSome(seen)) return;
     }
-    const now = yield* nowIso;
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
     const outcome = yield* store
-      .inTransaction(
-        Effect.gen(function* () {
-          const { state, unreadableSince } = yield* readRuleState(input.ruleId);
-          const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
-          const outcome = snoozed ? "snoozed" : state.effect;
-          yield* store.putRecord({
-            kind: "rule-fire",
-            id: recordId,
-            status: outcome,
-            threadId: input.threadId,
-            createdAt: now,
-            updatedAt: now,
-            body: {
-              ruleId: input.ruleId,
-              at: now,
-              threadId: input.threadId,
-              summary: truncate(`${input.threadTitle ?? "host"}: ${text}`, SUMMARY_MAX),
-              source: input.source,
-            },
-          });
-          if (unreadableSince === undefined) {
-            yield* putRuleState({ ...state, lastFiredAt: now }, now);
-          }
-          return outcome;
-        }),
-      )
+      .inTransaction(recordFire(input, recordId, text, nowMs))
       .pipe(Effect.mapError(storeFailed));
     if (outcome === "snoozed" || outcome === "panel") return;
     yield* scheduler.enqueue(
@@ -276,6 +288,28 @@ const make = Effect.gen(function* () {
       outcome === "now",
     );
   });
+
+  const agentMessage = Effect.fn("WakeRules.agentMessage")((item: WakeItem, messageId: MessageId) =>
+    scheduler.enqueueByRule(
+      item,
+      Effect.gen(function* () {
+        const recordId = `fire_once:agent-message:${messageId}`;
+        const seen = yield* store
+          .getRecord("rule-fire", recordId)
+          .pipe(Effect.mapError(storeFailed));
+        if (Option.isSome(seen)) {
+          return seen.value.status === "now" || seen.value.status === "batch" ? "queued" : null;
+        }
+        const nowMs = yield* Clock.currentTimeMillis;
+        if (item.threadId !== null && holdActive(yield* recordOf(item.threadId), nowMs))
+          return null;
+        const outcome = yield* recordFire(item, recordId, item.fact.text, nowMs).pipe(
+          Effect.mapError(storeFailed),
+        );
+        return outcome === "now" || outcome === "batch" ? outcome : null;
+      }),
+    ),
+  );
 
   const titleOf = (threadId: ThreadId) =>
     Effect.map(inputs.thread(threadId), (thread) => thread?.title ?? null);
@@ -441,8 +475,16 @@ const make = Effect.gen(function* () {
   };
 
   const restoreFailures = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const cutoff = now - FAILURE_RESTORE_WINDOW_MS;
     for (const { view } of yield* store.listDispatchRuns({ state: "settled" })) {
-      if (view.role === "wave-run" && (view.outcome === "failed" || view.outcome === "aborted"))
+      const failedAt = Date.parse(view.lastRowAt);
+      if (
+        failedAt >= cutoff &&
+        failedAt <= now &&
+        view.role === "wave-run" &&
+        (view.outcome === "failed" || view.outcome === "aborted")
+      )
         rememberFailure(view);
     }
   });
@@ -462,6 +504,7 @@ const make = Effect.gen(function* () {
         run.lastRowAt,
         DateTime.formatIso(DateTime.makeUnsafe(due)),
       );
+      if (recovery === undefined) continue;
       if (recovery === null) {
         const record = yield* threadForRun(run);
         const where = `dispatch part ${run.part} wave ${run.wave}`;
@@ -798,6 +841,7 @@ const make = Effect.gen(function* () {
       );
     }),
     states,
+    agentMessage,
     setEffect: Effect.fn("WakeRules.setEffect")((caller, ruleId, effect) =>
       update(caller, ruleId, (state) => ({ ...state, effect })),
     ),

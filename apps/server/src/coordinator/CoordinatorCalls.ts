@@ -177,6 +177,7 @@ const make = Effect.gen(function* () {
       );
 
   const findOpen = Effect.fn("CoordinatorCalls.findOpen")(function* (draft: RaiseCallParameters) {
+    if (draft.class !== "direction") return null;
     const question = normalizeQuestion(draft.question);
     for (const status of ["waits-for-you", "to-review"] as const) {
       const candidates = yield* listBy({
@@ -185,7 +186,12 @@ const make = Effect.gen(function* () {
         limit: Number.MAX_SAFE_INTEGER,
       });
       const found = candidates.find(
-        (call) => call.threadId === draft.threadId && normalizeQuestion(call.question) === question,
+        (call) =>
+          call.class === "direction" &&
+          call.threadId === draft.threadId &&
+          call.dispatchDecision?.dir === draft.dispatchDecision?.dir &&
+          call.dispatchDecision?.id === draft.dispatchDecision?.id &&
+          normalizeQuestion(call.question) === question,
       );
       if (found !== undefined) return found;
     }
