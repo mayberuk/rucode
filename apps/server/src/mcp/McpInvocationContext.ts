@@ -46,6 +46,7 @@ export interface McpClientCaller {
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
+  readonly linkedEnvironmentId?: EnvironmentId | undefined;
   /** When a peer link's session ends unless it is used again, answered as `T3-Link-Expires-At`. */
   readonly linkExpiresAt?: DateTime.Utc | undefined;
   /**
@@ -253,7 +254,7 @@ export const hiddenFromThreads = (): boolean => {
 export const linkedCallersOnly = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.client?.linked === true;
+  return scope?.thread === undefined && scope?.client?.linked === true;
 };
 
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while the beta is off. */

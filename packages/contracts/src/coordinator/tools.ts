@@ -66,8 +66,12 @@ export const ReportStatusResult = Schema.Struct({
   overseer: Schema.NullOr(OverseerRef),
   stageIgnored: Schema.NullOr(Schema.Literals(["dispatch-owns-stage", ...StageRefusal.literals])),
   woke: Schema.Boolean,
+  message: Schema.optionalKey(Schema.String),
 });
 export type ReportStatusResult = typeof ReportStatusResult.Type;
+
+export const PeerReportResult = Schema.Struct({ woke: Schema.Boolean });
+export type PeerReportResult = typeof PeerReportResult.Type;
 
 export const OverviewParameters = NoResult;
 export const OverviewResult = Schema.Struct({ snapshot: CoordinatorSnapshot });
@@ -91,7 +95,10 @@ export const OverseeParameters = Schema.Struct({
   reason: Schema.optionalKey(OverseenReason),
 });
 export const OverseeResult = Schema.Struct({ link: OverseenLink });
-export const ReleaseParameters = Schema.Struct({ threadId: ThreadId });
+export const ReleaseParameters = Schema.Struct({
+  threadId: ThreadId,
+  environmentId: Schema.optionalKey(EnvironmentId),
+});
 export const ReleaseResult = NoResult;
 
 export const SetStageParameters = Schema.Struct({

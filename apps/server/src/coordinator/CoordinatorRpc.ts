@@ -10,7 +10,6 @@ import {
   type CoordinatorRemoveWatchInput,
   type CoordinatorRetireGrantEntryInput,
   type CoordinatorRetireStandingOrderInput,
-  type CoordinatorSetCoordinatorThreadInput,
   type CoordinatorSetFlagStatusInput,
   type CoordinatorSetHoldInput,
   type CoordinatorSetRuleEffectInput,
@@ -40,9 +39,6 @@ export const makeHandlers = (service: CoordinatorService["Service"]) => ({
   [WS_METHODS.coordinatorUpdate]: (input: CoordinatorUpdateInput) => service.update(person, input),
   [WS_METHODS.coordinatorStartFresh]: () => service.startFresh(person),
   [WS_METHODS.coordinatorRemove]: () => service.remove(person),
-  [WS_METHODS.coordinatorSetCoordinatorThread]: (
-    input: typeof CoordinatorSetCoordinatorThreadInput.Type,
-  ) => service.setCoordinatorThread(person, input.threadId).pipe(Effect.as({})),
   [WS_METHODS.coordinatorOversee]: (input: typeof CoordinatorThreadInput.Type) =>
     service.oversee(person, { threadId: input.threadId }).pipe(Effect.map((link) => ({ link }))),
   [WS_METHODS.coordinatorRelease]: (input: typeof CoordinatorThreadInput.Type) =>

@@ -44,11 +44,15 @@ import {
   type CoordinatorWatch,
   type Creation,
   type CoordinatorStage,
-  type StageValue,
+  StageValue,
+  type RemoteThread,
+  type RemoteOversight,
+  type EnvironmentId,
+  type PeerReportResult,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
-import { readFact, threadGroup } from "@t3tools/shared/coordinator";
+import { readFact, stageFromDispatch, threadGroup } from "@t3tools/shared/coordinator";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -63,6 +67,7 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -93,6 +98,7 @@ import { sampleAccountUsage, withSampledAccounts } from "./readers/AccountGroups
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
 import { StandingOrders, coordinatorTurnContext } from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
+import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 export type CoordinatorCaller =
@@ -228,9 +234,16 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: { readonly threadId: ThreadId; readonly reason?: OverseenReason },
     ) => Effect.Effect<OverseenLink, CoordinatorError>;
+    readonly remoteOversightOf: (
+      threadId: ThreadId,
+    ) => Effect.Effect<RemoteOversight | null, CoordinatorError>;
+    readonly peerReport: (
+      report: RemoteThread,
+    ) => Effect.Effect<PeerReportResult, CoordinatorError>;
     readonly release: (
       caller: CoordinatorCaller,
       threadId: ThreadId,
+      environmentId?: EnvironmentId,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly reportStatus: (
       caller: CoordinatorCaller,
@@ -390,6 +403,8 @@ export const unavailable: CoordinatorService["Service"] = {
   setCoordinatorThread: refuseUnconfigured,
   oversee: refuseUnconfigured,
   release: refuseUnconfigured,
+  peerReport: refuseUnconfigured,
+  remoteOversightOf: () => Effect.succeed(null),
   reportStatus: refuseUnconfigured,
   setStage: refuseUnconfigured,
   setHold: refuseUnconfigured,
@@ -450,6 +465,11 @@ const MACHINE_EVERY = "15 seconds";
 const SLOW_READS_EVERY = "60 seconds";
 const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
+const REMOTE_BUDGET_MS = 30 * 60_000;
+const holdsStage = (stage: CoordinatorStage | undefined) =>
+  stage === "done" || stage === "blocked" || stage === "paused";
+const decodeStage = Schema.decodeUnknownOption(StageValue);
+
 const DEAD_LETTER_COUNT_LIMIT = 100;
 /** SourceHealth.detail is at most 200 characters. */
 const DETAIL_MAX = 200;
@@ -753,6 +773,7 @@ const make = Effect.gen(function* () {
     .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
 
   const environment = yield* Effect.serviceOption(ServerEnvironment);
+  const forwarding = yield* PeerStatusForward;
   const linked = yield* Effect.serviceOption(CoordinatorDirectory);
   const peers = Option.isSome(linked) ? linked.value.peers : Effect.succeed([]);
   // Reading a snapshot here would ask the caller for its own directory again.
@@ -892,6 +913,44 @@ const make = Effect.gen(function* () {
       })),
     );
 
+  // The registry can expire a stage before the desk sees it. Only recover the same
+  // observation, never a previous stage from another report or dispatch run.
+  const expiredStages = Effect.fn("CoordinatorService.expiredStages")(function* (
+    records: readonly CoordinatorThreadRecord[],
+  ) {
+    const held = new Map<ThreadId, StageValue>();
+    const missing = records.filter(
+      (record) => record.stage.value === null && record.stage.budgetSeconds !== null,
+    );
+    if (missing.length === 0) return held;
+    for (const { threadId, stage } of missing.filter(
+      (record) => record.stage.source === "status-tool",
+    )) {
+      const row = (yield* store.getFacts(threadId)).find(
+        (fact) => fact.factKey === "stage.status-tool" && fact.observedAt === stage.observedAt,
+      );
+      const value = Option.getOrNull(decodeStage(row?.value));
+      if (value && holdsStage(value.stage)) held.set(threadId, value);
+    }
+    const dispatch = missing.filter((record) => record.stage.source === "dispatch-feed");
+    if (dispatch.length) {
+      const dirs = new Map((yield* store.listLinks()).map((link) => [link.threadId, link.workdir]));
+      const byDirectory = new Map<string, StageValue>();
+      const key = (dir: string, at: string) => `${dir.replace(/\/+$/, "")}\0${at}`;
+      for (const { view } of yield* store.listDispatchRuns()) {
+        const value = stageFromDispatch(view);
+        const id = key(view.dir, view.lastRowAt);
+        if (value && holdsStage(value.stage) && !byDirectory.has(id)) byDirectory.set(id, value);
+      }
+      for (const record of dispatch) {
+        const dir = dirs.get(record.threadId);
+        const value = dir && byDirectory.get(key(dir, record.stage.observedAt));
+        if (value) held.set(record.threadId, value);
+      }
+    }
+    return held;
+  }, Effect.mapError(storeFailed));
+
   const build = Effect.fn("CoordinatorService.build")(function* () {
     const now = yield* DateTime.nowAsDate;
     const generatedAt = isoOf(now.getTime());
@@ -911,13 +970,34 @@ const make = Effect.gen(function* () {
       }
     }
 
+    const remote = yield* store
+      .listRecords({ kind: "remote-thread", status: "active", limit: THREAD_CAP })
+      .pipe(Effect.mapError(storeFailed));
+    const remoteThreads = remote.map(({ body }) =>
+      now.getTime() - Date.parse(body.reportedAt) >= REMOTE_BUDGET_MS
+        ? {
+            ...body,
+            stage: null,
+            waitingOn: null,
+            question: null,
+            pullRequests: [],
+            spendUsd: null,
+          }
+        : body,
+    );
     const records = yield* registry.records;
+    const recovered = yield* expiredStages(records);
     const threads = records
       .map((record): CoordinatorThreadRecord => {
-        const stage = fresh(record.stage, sources, now);
+        const value = record.stage.value ?? recovered.get(record.threadId) ?? null;
+        const stage = fresh(
+          holdsStage(value?.stage) ? { ...record.stage, value, budgetSeconds: null } : record.stage,
+          sources,
+          now,
+        );
         const run = fresh(record.run, sources, now);
         const lostFact =
-          (record.stage.value !== null && stage.value === null) ||
+          (value !== null && stage.value === null) ||
           (record.run.value !== null && run.value === null);
         const next: CoordinatorThreadRecord = {
           ...record,
@@ -953,6 +1033,7 @@ const make = Effect.gen(function* () {
       coordinatorThreadId,
       profile: yield* profile,
       peers: yield* peers,
+      remoteThreads,
       session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
       threads,
@@ -1119,6 +1200,22 @@ const make = Effect.gen(function* () {
     return { text };
   });
 
+  const remoteOversightOf = Effect.fn("CoordinatorService.remoteOversightOf")(function* (
+    threadId: ThreadId,
+  ) {
+    const remote = yield* store
+      .getRecord("remote-oversight", threadId)
+      .pipe(Effect.mapError(storeFailed));
+    return Option.isSome(remote) &&
+      remote.value.status === "active" &&
+      remote.value.body.releasedAt === null
+      ? remote.value.body
+      : null;
+  });
+  const peerReport = Effect.fn("CoordinatorService.peerReport")(function* (report: RemoteThread) {
+    if ((yield* registry.coordinatorThreadId) === null) return yield* notConfigured();
+    return yield* mutating(rules.peerReport(report));
+  });
   const reportStatus = Effect.fn("CoordinatorService.reportStatus")(function* (
     caller: CoordinatorCaller,
     threadId: ThreadId,
@@ -1127,6 +1224,8 @@ const make = Effect.gen(function* () {
     if (caller.kind === "thread" && caller.threadId !== threadId) {
       return yield* refuse("A thread reports only its own status.");
     }
+    const remote = yield* remoteOversightOf(threadId);
+    if (remote !== null) return yield* forwarding.report(threadId, report, remote);
     const { stageIgnored } = yield* registry.reportStatus(threadId, report);
     const states = yield* rules.states.pipe(Effect.orElseSucceed(() => []));
     const effect = states.find((state) => state.id === "thread-asks-question")?.effect;
@@ -1501,9 +1600,31 @@ const make = Effect.gen(function* () {
   const release = Effect.fn("CoordinatorService.release")(function* (
     caller: CoordinatorCaller,
     threadId: ThreadId,
+    environmentId?: EnvironmentId,
   ) {
     yield* personOrCoordinator(caller, "Releasing a thread");
-    return yield* mutating(registry.release(threadId));
+    const candidates = yield* store
+      .listRecords({ kind: "remote-thread", threadId, status: "active", limit: -1 })
+      .pipe(Effect.mapError(storeFailed));
+    if (environmentId === undefined) {
+      if (candidates.length === 0 || (yield* overseerOf(threadId)) !== null)
+        return yield* mutating(registry.release(threadId));
+      if (candidates.length > 1)
+        return yield* refuse("Include environmentId to release one of these remote threads.");
+    }
+    const match = candidates.find(
+      (row) => environmentId === undefined || row.body.environmentId === environmentId,
+    );
+    if (!match)
+      return yield* new CoordinatorError({
+        reason: "not_found",
+        detail: "No such remote thread on this desk.",
+      });
+    yield* mutating(
+      store
+        .putRecord({ ...match, status: "released", updatedAt: yield* nowIso })
+        .pipe(Effect.mapError(storeFailed)),
+    );
   });
 
   const setStage = Effect.fn("CoordinatorService.setStage")(function* (
@@ -1719,11 +1840,9 @@ const make = Effect.gen(function* () {
         : "this server";
       return yield* orders.turnContextFor(threadId, { ...overseer, name, environmentLabel });
     }
-    const remote = yield* store
-      .getRecord("remote-oversight", threadId)
-      .pipe(Effect.mapError(storeFailed));
-    if (Option.isNone(remote) || remote.value.body.releasedAt !== null) return null;
-    const { environmentId, coordinatorName } = remote.value.body;
+    const remote = yield* remoteOversightOf(threadId);
+    if (remote === null) return null;
+    const { environmentId, coordinatorName } = remote;
     const peer = (yield* peers).find((entry) => entry.environmentId === environmentId);
     return yield* orders.turnContextFor(threadId, {
       name: peer?.reachable ? peer.name : coordinatorName,
@@ -1754,6 +1873,8 @@ const make = Effect.gen(function* () {
     setCoordinatorThread,
     oversee,
     release,
+    peerReport,
+    remoteOversightOf,
     reportStatus,
     setStage,
     setHold,

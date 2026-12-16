@@ -14,9 +14,11 @@ import {
 } from "@t3tools/client-runtime/environment";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
+import { threadFamilies } from "../state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type CoordinatorProfile,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
   type Fact,
@@ -32,7 +34,8 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -70,10 +73,11 @@ import {
 import { usePluginThreadCards } from "../pluginCards/core/usePluginCards";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { overseeThread, releaseThread, setCoordinatorThread } from "../rpc/coordinator";
+import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { toastManager } from "./ui/toast";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -118,26 +122,76 @@ vi.mock("./sidebar/SidebarChrome", () => ({
 
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
-// No environment names a coordinator unless a test sets one, so other cases draw no pinned row.
+type CoordinatorSnapshotResult = AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>;
+type CoordinatorConnectionResult = AsyncResult.AsyncResult<
+  readonly [{ readonly phase: "connected" | "offline" }, Option.Option<never>]
+>;
+
 const coordinatorTest = vi.hoisted(() => ({
-  home: null as unknown,
-  snapshot: null as unknown,
+  environments: null! as Atom.Writable<ReadonlyArray<EnvironmentId> | null>,
+  snapshotAtom: null! as (id: EnvironmentId) => Atom.Writable<CoordinatorSnapshotResult>,
+  connectionAtom: null! as (id: EnvironmentId) => Atom.Writable<CoordinatorConnectionResult>,
   commands: new Map<unknown, ReturnType<typeof vi.fn>>(),
 }));
-vi.mock("./coordinator/useCoordinator", () => ({
-  useCoordinatorHome: () => coordinatorTest.home,
-  useCoordinatorNow: () => new Date("2026-12-14T13:48:00.000Z"),
-  useCoordinatorFeed: () => ({ kind: "loading" }),
-  useCoordinatorPanelTab: () => ["threads", () => {}],
-}));
-vi.mock("../rpc/coordinator", async (importOriginal) => {
-  const { AsyncResult, Atom } = await import("effect/reactivity");
-  coordinatorTest.snapshot = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(
-    AsyncResult.initial(true),
-  ).pipe(Atom.keepAlive);
+
+vi.mock("../state/presentation", async (original) => {
+  const actual = await original<typeof import("../state/presentation")>();
+  const { Atom } = await import("effect/reactivity");
+  const ids = Atom.make<ReadonlyArray<EnvironmentId> | null>(null).pipe(Atom.keepAlive);
+  coordinatorTest.environments = ids;
   return {
-    ...(await importOriginal<typeof import("../rpc/coordinator")>()),
-    coordinatorSnapshotAtomFamily: () => coordinatorTest.snapshot,
+    ...actual,
+    environmentSummaries: {
+      ...actual.environmentSummaries,
+      environmentIdsAtom: Atom.make(
+        (get) => get(ids) ?? get(actual.environmentSummaries.environmentIdsAtom),
+      ),
+      connectedEnvironmentIdsAtom: Atom.make(
+        (get) => get(ids) ?? get(actual.environmentSummaries.connectedEnvironmentIdsAtom),
+      ),
+    },
+  };
+});
+
+vi.mock("@t3tools/client-runtime/state/runtime", async (original) => {
+  const actual = await original<typeof import("@t3tools/client-runtime/state/runtime")>();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const connectionAtom = Atom.family((_id: EnvironmentId) =>
+    Atom.make<CoordinatorConnectionResult>(AsyncResult.initial()).pipe(Atom.keepAlive),
+  );
+  coordinatorTest.connectionAtom = connectionAtom;
+  return {
+    ...actual,
+    environmentConnectionAtom: (
+      runtime: Parameters<typeof actual.environmentConnectionAtom>[0],
+      id: EnvironmentId,
+    ) =>
+      Atom.make((get) => {
+        const connection = get(connectionAtom(id));
+        return connection._tag === "Initial"
+          ? get(actual.environmentConnectionAtom(runtime, id))
+          : connection;
+      }),
+  };
+});
+
+vi.mock("./coordinator/useCoordinator", async (original) => ({
+  ...(await original<typeof import("./coordinator/useCoordinator")>()),
+  useCoordinatorNow: () => new Date("2026-12-14T13:48:00.000Z"),
+}));
+
+vi.mock("../rpc/coordinator", async (original) => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const snapshotAtom = Atom.family((_id: EnvironmentId) =>
+    Atom.make<CoordinatorSnapshotResult>(AsyncResult.initial(true)).pipe(Atom.keepAlive),
+  );
+  coordinatorTest.snapshotAtom = snapshotAtom;
+  return {
+    ...(await original<typeof import("../rpc/coordinator")>()),
+    coordinatorSnapshotAtomFamily: (input: { environmentId: EnvironmentId; input: object }) => {
+      expect(input.input).toEqual({});
+      return snapshotAtom(input.environmentId);
+    },
   };
 });
 vi.mock("../state/use-atom-command", async (importOriginal) => {
@@ -1563,6 +1617,15 @@ describe("sidebar coordinator", () => {
   const environmentId = listProject.environmentId;
   const COORDINATOR = ThreadId.make("coordinator");
   const AT = "2026-12-14T13:47:00.000Z";
+  const remoteEnvironmentId = EnvironmentId.make("remote-sidebar");
+  const personalProfile: CoordinatorProfile = {
+    name: "Personal",
+    scope: { patterns: [], unmatched: true },
+    providerInstanceId: "codex",
+    model: "gpt-6",
+    dailyBudgetUsd: 10,
+    createdAt: AT,
+  };
   const shell = (id: string, title: string) =>
     makeThreadFixture({
       environmentId,
@@ -1644,14 +1707,50 @@ describe("sidebar coordinator", () => {
 
   function setup(
     threads: EnvironmentThreadShell[],
-    options: { home?: boolean; connected?: boolean; canOperate?: boolean } = {},
+    options: {
+      snapshotState?: "configured" | "unconfigured" | "loading";
+      connected?: boolean;
+      canOperate?: boolean;
+      multiple?: boolean;
+      folders?: boolean;
+    } = {},
   ) {
-    const { home = true, connected = true, canOperate = true } = options;
+    const {
+      snapshotState = "configured",
+      connected = true,
+      canOperate = true,
+      multiple = false,
+      folders = false,
+    } = options;
     const stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
-    vi.mocked(useProjects).mockReturnValue([listProject]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: folders,
+      timestampFormat: "24-hour",
+    });
+    const scratchProject = {
+      ...project("scratch"),
+      environmentId: remoteEnvironmentId,
+      isScratch: true as const,
+    };
+    vi.mocked(useProjects).mockReturnValue(
+      multiple ? [listProject, scratchProject] : [listProject],
+    );
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map(
+        [environmentId, remoteEnvironmentId].map((id) => [
+          id,
+          {
+            environment: { capabilities: {} },
+            settings: DEFAULT_CLIENT_SETTINGS,
+            scratchWorkspaceRoot: null,
+          } as unknown as EnvironmentServerConfig,
+        ]),
+      ),
+    );
+    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -1663,52 +1762,63 @@ describe("sidebar coordinator", () => {
       routeDraftId: null,
       routeThreadRef: null,
     });
-    vi.mocked(useConnectedEnvironmentIds).mockReturnValue(connected ? [environmentId] : []);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue(
+      connected ? (multiple ? [environmentId, remoteEnvironmentId] : [environmentId]) : [],
+    );
     stack.defer(() => vi.mocked(useConnectedEnvironmentIds).mockRestore());
     vi.mocked(readEnvironmentScope).mockReturnValue(canOperate);
     vi.mocked(useEnvironmentScope).mockReturnValue(canOperate);
     stack.defer(() => vi.mocked(readEnvironmentScope).mockRestore());
     stack.defer(() => vi.mocked(useEnvironmentScope).mockRestore());
-    coordinatorTest.home = home
-      ? {
-          environmentId,
-          coordinatorThreadId: COORDINATOR,
-          feed: { kind: "live", snapshot, receivedAt: new Date(AT) },
-        }
-      : null;
-    stack.defer(() => {
-      coordinatorTest.home = null;
-    });
-    appAtomRegistry.set(
-      coordinatorTest.snapshot as Parameters<typeof appAtomRegistry.set>[0],
-      home ? AsyncResult.success(snapshot) : AsyncResult.initial(true),
-    );
-    stack.defer(() =>
+    const ids = multiple ? [environmentId, remoteEnvironmentId] : [environmentId];
+    appAtomRegistry.set(coordinatorTest.environments, ids);
+    stack.defer(() => appAtomRegistry.set(coordinatorTest.environments, null));
+    for (const id of ids) {
+      const profile =
+        id === remoteEnvironmentId
+          ? { ...personalProfile, name: "Work" }
+          : multiple
+            ? personalProfile
+            : null;
       appAtomRegistry.set(
-        coordinatorTest.snapshot as Parameters<typeof appAtomRegistry.set>[0],
-        AsyncResult.initial(true),
-      ),
-    );
+        coordinatorTest.connectionAtom(id),
+        AsyncResult.success([{ phase: connected ? "connected" : "offline" }, Option.none()]),
+      );
+      appAtomRegistry.set(
+        coordinatorTest.snapshotAtom(id),
+        snapshotState === "loading"
+          ? AsyncResult.initial(true)
+          : AsyncResult.success({
+              ...snapshot,
+              profile,
+              coordinatorThreadId: snapshotState === "configured" ? COORDINATOR : null,
+            }),
+      );
+      stack.defer(() => {
+        appAtomRegistry.set(coordinatorTest.snapshotAtom(id), AsyncResult.initial(true));
+        appAtomRegistry.set(coordinatorTest.connectionAtom(id), AsyncResult.initial());
+      });
+    }
     const commands = {
       oversee: vi.fn().mockResolvedValue(AsyncResult.success({})),
       release: vi.fn().mockResolvedValue(AsyncResult.success({})),
-      setCoordinator: vi.fn().mockResolvedValue(AsyncResult.success({})),
     };
     coordinatorTest.commands = new Map<unknown, ReturnType<typeof vi.fn>>([
       [overseeThread, commands.oversee],
       [releaseThread, commands.release],
-      [setCoordinatorThread, commands.setCoordinator],
     ]);
     stack.defer(() => coordinatorTest.commands.clear());
     return { stack, commands };
   }
 
   const ui = () => (
-    <SidebarProvider>
-      <div style={{ display: "flex", flexDirection: "column", height: 420, width: 256 }}>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </div>
-    </SidebarProvider>
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SidebarProvider>
+        <div style={{ display: "flex", flexDirection: "column", height: 420, width: 256 }}>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>
+    </RegistryContext.Provider>
   );
   const row = (container: HTMLElement, thread: EnvironmentThreadShell) =>
     container.querySelector<HTMLElement>(`[data-sidebar-row="${keyOf(thread)}"]`);
@@ -1738,11 +1848,176 @@ describe("sidebar coordinator", () => {
   }
 
   it("draws no coordinator row when no environment names one", async () => {
-    const { stack } = setup([audit, plain], { home: false });
+    const { stack } = setup([audit, plain], { snapshotState: "unconfigured" });
     using _stack = stack;
     await using screen = await render(ui());
     await vi.waitFor(() => expect(row(screen.container, plain)).not.toBeNull());
     expect(coordinatorRow(screen.container)).toBeNull();
+  });
+
+  it("keeps a thread with the same local ID on a server without a coordinator", async () => {
+    const ordinaryThread = makeThreadFixture({
+      environmentId: remoteEnvironmentId,
+      id: COORDINATOR,
+      title: "Ordinary conversation",
+    });
+    const { stack } = setup([coordinatorShell, ordinaryThread]);
+    using _stack = stack;
+    await using screen = await render(ui());
+    await expect
+      .element(screen.getByText("Ordinary conversation", { exact: true }))
+      .toBeInTheDocument();
+    expect(row(screen.container, coordinatorShell)).toBeNull();
+  });
+
+  it("pins both profiles and hides their backing threads from project, No project, search and Settled", async () => {
+    const scratchProjectId = project("scratch").id;
+    const remoteCoordinator = makeThreadFixture({
+      id: COORDINATOR,
+      environmentId: remoteEnvironmentId,
+      projectId: scratchProjectId,
+      title: "Work coordination",
+    });
+    const remoteThread = makeThreadFixture({
+      environmentId: remoteEnvironmentId,
+      projectId: scratchProjectId,
+      title: "Searchable scratch",
+    });
+    const settledSibling = makeThreadFixture({
+      environmentId,
+      projectId: listProject.id,
+      title: "Settled sibling",
+      settledOverride: "settled",
+      settledAt: AT,
+    });
+    const { stack } = setup(
+      [coordinatorShell, remoteCoordinator, plain, remoteThread, settledSibling],
+      {
+        multiple: true,
+        folders: true,
+      },
+    );
+    using _stack = stack;
+    await using screen = await render(ui());
+    await expect
+      .element(screen.getByText("No project", { exact: true }).first())
+      .toBeInTheDocument();
+    const pinned = [...screen.container.querySelectorAll('[data-sidebar-row="coordinator"]')];
+    expect(pinned.map((entry) => entry.getAttribute("aria-label"))).toEqual([
+      "Personal, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+      "Work, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+    ]);
+    expect(row(screen.container, coordinatorShell)).toBeNull();
+    expect(row(screen.container, remoteCoordinator)).toBeNull();
+
+    const shelf = screen.container.querySelector('[data-sidebar-row="shelf:settled"]')!;
+    expect(shelf.textContent).toMatch(/Settled\s*1/);
+    await userEvent.click(shelf);
+    await expect.element(screen.getByText("Settled sibling", { exact: true })).toBeInTheDocument();
+
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await userEvent.fill(search, "coord");
+    expect(row(screen.container, coordinatorShell)).toBeNull();
+    expect(row(screen.container, remoteCoordinator)).toBeNull();
+    await userEvent.fill(search, "Searchable scratch");
+    await expect
+      .element(screen.getByText("Searchable scratch", { exact: true }))
+      .toBeInTheDocument();
+
+    await userEvent.fill(search, "");
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      { ...coordinatorShell, settledOverride: "settled" },
+      remoteCoordinator,
+      plain,
+      remoteThread,
+      settledSibling,
+    ]);
+    await screen.rerender(ui());
+    expect(
+      screen.container.querySelector('[data-sidebar-row="shelf:settled"]')?.textContent,
+    ).toMatch(/Settled\s*1/);
+    expect(row(screen.container, coordinatorShell)).toBeNull();
+  });
+
+  it("remembers both homes through loading and loss, then hides only the failed row", async () => {
+    const { stack } = setup([coordinatorShell, plain], { multiple: true });
+    using _stack = stack;
+    await using screen = await render(ui());
+    const coordinatorLabels = () =>
+      [...screen.container.querySelectorAll('[data-sidebar-row="coordinator"]')].map((entry) =>
+        entry.getAttribute("aria-label"),
+      );
+    expect(coordinatorLabels()).toEqual([
+      "Personal, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+      "Work, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+    ]);
+
+    await act(() => {
+      appAtomRegistry.set(coordinatorTest.snapshotAtom(environmentId), AsyncResult.initial(true));
+      appAtomRegistry.set(
+        coordinatorTest.connectionAtom(remoteEnvironmentId),
+        AsyncResult.success([{ phase: "offline" }, Option.none()], { timestamp: Date.parse(AT) }),
+      );
+    });
+    const formattedLoss = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(AT));
+    expect(coordinatorLabels()).toEqual([
+      "Personal, pinned",
+      `Work, pinned, unknown since ${formattedLoss}`,
+    ]);
+    expect(row(screen.container, coordinatorShell)).toBeNull();
+
+    await act(() =>
+      appAtomRegistry.set(
+        coordinatorTest.snapshotAtom(environmentId),
+        AsyncResult.failure(Cause.fail("store failure")),
+      ),
+    );
+    expect(coordinatorLabels()).toEqual([`Work, pinned, unknown since ${formattedLoss}`]);
+    expect(row(screen.container, coordinatorShell)).toBeNull();
+    expect(screen.container.textContent).not.toContain("store failure");
+  });
+
+  it("excludes an older backing thread from Settled before its page has loaded", async () => {
+    const oldCoordinator = makeThreadFixture({
+      environmentId,
+      id: COORDINATOR,
+      projectId: listProject.id,
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    const { stack } = setup([plain]);
+    using _stack = stack;
+    const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
+    const before = "2026-02-01T00:00:00.000Z";
+    using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+      ...originalShelf(input),
+      environments: new Map([
+        [
+          environmentId,
+          {
+            older: { before, beforeMs: Date.parse(before), counts: new Map([[listProject.id, 3]]) },
+            pages: { reads: [], frontier: null, status: "ready" },
+          },
+        ],
+      ]),
+      unloadedCount: () => 3,
+    }));
+    const family = Atom.make(
+      AsyncResult.success({ snapshotSequence: 1, threads: [oldCoordinator.source] }),
+    );
+    using readFamily = vi.spyOn(threadFamilies, "familyAtom").mockImplementation((id, threadId) => {
+      expect([id, threadId]).toEqual([environmentId, COORDINATOR]);
+      return family;
+    });
+
+    await using screen = await render(ui());
+    const settled = screen.container.querySelector('[data-sidebar-row="shelf:settled"]');
+    expect(settled?.textContent).toMatch(/Settled\s*2/);
+    expect(readFamily).toHaveBeenCalledExactlyOnceWith(environmentId, COORDINATOR);
+    expect(row(screen.container, oldCoordinator)).toBeNull();
   });
 
   it("pins the coordinator above the thread list and keeps it there while the list scrolls", async () => {
@@ -1807,9 +2082,8 @@ describe("sidebar coordinator", () => {
   });
 
   it.each([
-    ["a thread it does not oversee", "plain", ["coordinate-thread", "make-coordinator"]],
-    ["a coordinated thread", "audit", ["stop-coordinating", "make-coordinator"]],
-    ["the coordinator thread", "coordinator", ["stop-being-coordinator"]],
+    ["a thread it does not oversee", "plain", ["coordinate-thread"]],
+    ["a coordinated thread", "audit", ["stop-coordinating"]],
   ])("offers the coordinator actions that apply to %s", async (_, id, expected) => {
     const thread = [plain, audit, coordinatorShell].find((entry) => entry.id === id)!;
     const { stack } = setup([plain, audit, coordinatorShell]);
@@ -1820,7 +2094,8 @@ describe("sidebar coordinator", () => {
   });
 
   it.each([
-    ["before a snapshot arrives", { home: false }],
+    ["before a snapshot arrives", { snapshotState: "loading" as const }],
+    ["when the snapshot names no coordinator", { snapshotState: "unconfigured" as const }],
     ["while the environment is disconnected", { connected: false }],
     ["without permission to operate", { canOperate: false }],
   ])("offers no coordinator action %s", async (_, options) => {
@@ -1834,8 +2109,6 @@ describe("sidebar coordinator", () => {
   it.each([
     ["coordinate-thread", "plain", "oversee", { threadId: "plain" }],
     ["stop-coordinating", "audit", "release", { threadId: "audit" }],
-    ["make-coordinator", "plain", "setCoordinator", { threadId: "plain" }],
-    ["stop-being-coordinator", "coordinator", "setCoordinator", { threadId: null }],
   ] as const)(
     "runs %s on %s through its coordinator command",
     async (choice, id, command, input) => {

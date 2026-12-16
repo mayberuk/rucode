@@ -2,14 +2,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { CoordinatorStage, CoordinatorThreadRecord, EnvironmentId } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { plural, part, useGT, useMessages } from "gt-react";
-import {
-  AlarmClockIcon,
-  CircleAlertIcon,
-  ClockIcon,
-  InboxIcon,
-  PauseIcon,
-  SignalZeroIcon,
-} from "lucide-react";
+import { AlarmClockIcon, ClockIcon, InboxIcon, PauseIcon, SignalZeroIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -234,6 +227,7 @@ function CardRow({
 }
 
 export function SidebarCoordinatorCard({
+  name,
   feed,
   now,
   environmentId,
@@ -244,6 +238,7 @@ export function SidebarCoordinatorCard({
   readonly feed: CoordinatorFeed;
   readonly now: Date;
   readonly environmentId: EnvironmentId;
+  readonly name: string;
   readonly model: string | null;
   readonly onOpenThread: (record: CoordinatorThreadRecord) => void;
   readonly onReview: () => void;
@@ -264,17 +259,7 @@ export function SidebarCoordinatorCard({
           : `${model} · ${counted}`;
 
   let body: ReactNode = null;
-  if (feed.kind === "failed") {
-    body = (
-      <div data-card-failed="" className="flex items-center gap-2 px-3 pb-1 text-xs">
-        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-        <span className="min-w-0 flex-1 text-muted-foreground">{gt`Coordinator unreachable`}</span>
-        <Button size="xs" variant="outline" onClick={feed.retry}>
-          {gt`Retry`}
-        </Button>
-      </div>
-    );
-  } else if (settled !== null && runs === 0) {
+  if (settled !== null && runs === 0) {
     body = (
       <p data-card-empty="" className="px-3 pb-1 text-xs text-muted-foreground">
         {gt`Nothing to oversee yet. Threads you hand to the coordinator are listed here.`}
@@ -319,7 +304,7 @@ export function SidebarCoordinatorCard({
   return (
     <div data-coordinator-card="" className="flex w-80 flex-col px-2 py-2.5">
       <div className="flex items-baseline gap-2 px-3 pt-1 pb-3">
-        <span className="text-sm font-medium text-foreground">{gt`Coordinator`}</span>
+        <span className="min-w-0 truncate text-sm font-medium text-foreground">{name}</span>
         {meta === null ? null : (
           <span className="ms-auto truncate text-xs text-muted-foreground tabular-nums">
             {meta}

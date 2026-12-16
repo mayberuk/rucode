@@ -6797,6 +6797,8 @@
   "5fc39e81d8249875": "Ambientes",
   "a20baba0c6f9c47f": "Conectar um ambiente",
   "5480cdeb9795f7a1": "Nenhum ambiente conectado pode adicionar um projeto",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["Nova thread em ", ["project"]],
   "7ad1ff3a368cfe88": "Nova thread em...",
   "571ffaa4bc0b1432": "Nova thread sem projeto",
@@ -8043,8 +8045,6 @@
   "c09ae2eda0c0bdb5": "Esta conexão não pode alterar uma ou mais das threads selecionadas.",
   "c95d291892514980": "Não foi possível coordenar o thread",
   "08334e32219e7eb3": "Não foi possível parar de coordenar o thread",
-  "d96bd2fcab45cbae": "Não foi possível tornar o thread o coordenador",
-  "071c11dc9f85da97": "Não foi possível deixar de ser o coordenador",
   "b80b9f86f2172c46": "Todos os projetos",
   "7f1ecb85ce32596b": "Falha ao copiar o branch",
   "373e4ba119612e4e": "Falha ao copiar o ID da thread",
@@ -8841,10 +8841,8 @@
   "c5fc2d75a8e09dbd": "Caminho",
   "e33e526a47f7ef55": "Branch do Git",
   "ab5f392a477e78d2": "Descartar rascunho",
-  "9ecb1a1aeedf3d65": "Coordenar",
   "ea27a891f364565e": "Parar de coordenar",
-  "feb2515e08ad34c1": "Tornar coordenador",
-  "d2708ac84b8efa26": "Deixar de ser coordenador",
+  "9ecb1a1aeedf3d65": "Coordenar",
   "271ccda258a12382": "Pausar a supervisão",
   "7dcf6ae647d2f5df": "Retomar a supervisão",
   "125b21ca800a6da7": "Pedir relatório agora",
@@ -22901,11 +22899,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Coordenador inacessível",
   "5c150959cec68613": "Nada para supervisionar ainda. Os threads que você entrega ao coordenador aparecem aqui.",
   "a6bb74ea6e6015a2": "Revisar",
-  "440780d2ec171946": "Nada para supervisionar",
-  "5d951bbad16901a1": "Fixadas",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Supervisionado pelo coordenador, precisa de atenção",
   "9be07b0fd8666deb": "Supervisionado pelo coordenador",
   "aba2fe3ecdb4e1ed": [
@@ -23074,6 +23070,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Fixadas",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23332,7 +23329,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Coordenador, fixado",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nada para supervisionar",
   "3e18f92afab956f1": [
     [

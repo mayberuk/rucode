@@ -98,17 +98,21 @@ export function callsBadgeTooltip(count: number, resolve: MessageResolver = m): 
 
 export type CoordinatorRowState =
   | { readonly kind: "loading" }
-  | { readonly kind: "failed" }
+  | { readonly kind: "lost"; readonly since: string }
   | { readonly kind: "empty" }
   | { readonly kind: "runs"; readonly summary: RunMarkSummary; readonly calls: number | null };
 
-export function coordinatorRowLabel(state: CoordinatorRowState, resolve: MessageResolver = m) {
-  const name = resolve(msg({ context: "the pinned coordinator row" })`Coordinator, pinned`);
+export function coordinatorRowLabel(
+  profileName: string,
+  state: CoordinatorRowState,
+  resolve: MessageResolver = m,
+) {
+  const name = resolve(msg({ context: "the pinned coordinator row" })`${{ profileName }}, pinned`);
   switch (state.kind) {
     case "loading":
       return name;
-    case "failed":
-      return `${name}, ${resolve(msg("unreachable"))}`;
+    case "lost":
+      return resolve(msg`${{ name }}, unknown since ${{ time: state.since }}`);
     case "empty":
       return `${name}, ${resolve(msg("nothing to oversee"))}`;
     case "runs": {

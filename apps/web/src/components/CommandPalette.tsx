@@ -62,6 +62,7 @@ import {
   type Project,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -88,6 +89,7 @@ import {
   SettingsIcon,
   MonitorIcon,
   NotebookPenIcon,
+  OrbitIcon,
   StickyNoteIcon,
   PinIcon,
   PinOffIcon,
@@ -277,6 +279,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
+import { useCoordinatorHomes, useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -482,6 +485,10 @@ function OpenCommandPaletteDialog(props: {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
+  const coordinatorHomes = useCoordinatorHomes();
+  const coordinatorThreadIds = useCoordinatorThreadIds();
+  const isCoordinatorThread = (environmentId: EnvironmentId, threadId: ThreadId) =>
+    coordinatorThreadIds.get(environmentId) === threadId;
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
     props.openIntent?.kind === "change-workspace-folder" ? props.openIntent.target : null,
@@ -609,7 +616,9 @@ function OpenCommandPaletteDialog(props: {
     await copyThreadReference(activeThreadReferenceCopyTarget);
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
-  const threads = filterSearchableThreads(useVisibleThreadShells());
+  const threads = filterSearchableThreads(useVisibleThreadShells()).filter(
+    (thread) => !isCoordinatorThread(thread.environmentId, thread.id),
+  );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const activeThreadRefForSubagents = activeThread
@@ -1142,8 +1151,8 @@ function OpenCommandPaletteDialog(props: {
   );
 
   const {
-    threadItems: allThreadItems,
-    threadMessageItems,
+    threadItems,
+    threadMessageItems: messageItems,
     now: searchNow,
     isSearchPending: isThreadSearchPending,
     isSearchFailed: isThreadSearchFailed,
@@ -1153,6 +1162,12 @@ function OpenCommandPaletteDialog(props: {
     hasInteractedWithResults:
       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
   });
+  const showThreadItem = (item: CommandPaletteActionItem) =>
+    item.threadRef == null ||
+    !isCoordinatorThread(item.threadRef.environmentId, item.threadRef.threadId);
+  const allThreadItems = threadItems.filter(showThreadItem);
+  const threadMessageItems = messageItems.filter(showThreadItem);
+
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
   const activeThreadValue = activeThread
@@ -1540,7 +1555,21 @@ function OpenCommandPaletteDialog(props: {
     if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
-  const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
+    coordinatorHomes.map(({ environmentId, profile }) => {
+      const title =
+        profile === null ? gt`Open coordinator` : gt`Open ${{ name: profile.name }} coordinator`;
+      return {
+        kind: "action",
+        value: `open-coordinator:${environmentId}`,
+        title,
+        searchTerms: [title],
+        icon: <OrbitIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({ to: "/coordinator/$environmentId", params: { environmentId } });
+        },
+      };
+    });
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -2223,6 +2252,10 @@ function OpenCommandPaletteDialog(props: {
                   linkedThreadRefs,
                   hiddenKeys,
                   hidingAnywhere,
+                ).filter(
+                  (thread) =>
+                    linkedEnvironmentId === null ||
+                    !isCoordinatorThread(linkedEnvironmentId, thread.id),
                 ),
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,

@@ -6798,6 +6798,8 @@
   "5fc39e81d8249875": "Entornos",
   "a20baba0c6f9c47f": "Conectar un entorno",
   "5480cdeb9795f7a1": "Ningún entorno conectado puede añadir un proyecto",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["Nuevo hilo en ", ["project"]],
   "7ad1ff3a368cfe88": "Nuevo hilo en...",
   "571ffaa4bc0b1432": "Nuevo hilo sin proyecto",
@@ -8051,8 +8053,6 @@
   "c09ae2eda0c0bdb5": "Esta conexión no puede cambiar uno o más de los hilos seleccionados.",
   "c95d291892514980": "No se pudo coordinar el hilo",
   "08334e32219e7eb3": "No se pudo dejar de coordinar el hilo",
-  "d96bd2fcab45cbae": "No se pudo hacer del hilo el coordinador",
-  "071c11dc9f85da97": "No se pudo dejar de ser el coordinador",
   "b80b9f86f2172c46": "Todos los proyectos",
   "7f1ecb85ce32596b": "No se pudo copiar la rama",
   "373e4ba119612e4e": "No se pudo copiar el ID del hilo",
@@ -8821,10 +8821,8 @@
   "c5fc2d75a8e09dbd": "Ruta",
   "e33e526a47f7ef55": "Rama",
   "ab5f392a477e78d2": "Descartar borrador",
-  "9ecb1a1aeedf3d65": "Coordinar",
   "ea27a891f364565e": "Dejar de coordinar",
-  "feb2515e08ad34c1": "Hacer coordinador",
-  "d2708ac84b8efa26": "Dejar de ser coordinador",
+  "9ecb1a1aeedf3d65": "Coordinar",
   "271ccda258a12382": "Pausar la supervisión",
   "7dcf6ae647d2f5df": "Reanudar la supervisión",
   "125b21ca800a6da7": "Pedir reporte ahora",
@@ -22883,11 +22881,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Coordinador inaccesible",
   "5c150959cec68613": "Nada que supervisar todavía. Aquí aparecen los hilos que entregas al coordinador.",
   "a6bb74ea6e6015a2": "Revisar",
-  "440780d2ec171946": "Nada que supervisar",
-  "5d951bbad16901a1": "Fijados",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Supervisado por el coordinador, necesita atención",
   "9be07b0fd8666deb": "Supervisado por el coordinador",
   "aba2fe3ecdb4e1ed": [
@@ -23055,6 +23051,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Fijados",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23315,7 +23312,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Coordinador, fijado",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nada que supervisar",
   "3e18f92afab956f1": [
     [

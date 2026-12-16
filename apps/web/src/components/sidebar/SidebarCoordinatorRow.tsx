@@ -2,9 +2,9 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, OrbitIcon, PinIcon, SignalZeroIcon } from "lucide-react";
+import { OrbitIcon, SignalZeroIcon } from "lucide-react";
 import { memo, type KeyboardEvent, type ReactNode } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -15,7 +15,11 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import type { CoordinatorHome, RunMark } from "../coordinator/coordinatorView.logic";
-import { useCoordinatorHome, useCoordinatorNow } from "../coordinator/useCoordinator";
+import {
+  useCoordinatorHome,
+  useCoordinatorHomes,
+  useCoordinatorNow,
+} from "../coordinator/useCoordinator";
 import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -46,17 +50,21 @@ function RunMarks({ summary }: { readonly summary: RunMarkSummary }) {
     <Tooltip>
       <TooltipTrigger
         delay={200}
-        render={<span data-run-marks="" className="inline-flex h-5 items-center gap-0.75" />}
+        render={
+          <span data-run-marks="" className="inline-flex max-w-28 min-w-0 items-center gap-0.75" />
+        }
       >
-        {summary.marks.map((mark, index) => (
-          <span
-            // oxlint-disable-next-line react/no-array-index-key -- marks carry no identity of their own
-            key={index}
-            aria-hidden
-            data-run-mark={mark}
-            className={cn("h-2.5 w-1.5 shrink-0 rounded-xs", RUN_MARK_CLASS[mark])}
-          />
-        ))}
+        <span className="flex min-w-0 flex-wrap gap-0.75">
+          {summary.marks.map((mark, index) => (
+            <span
+              // oxlint-disable-next-line react/no-array-index-key -- marks carry no identity of their own
+              key={index}
+              aria-hidden
+              data-run-mark={mark}
+              className={cn("h-2.5 w-1.5 shrink-0 rounded-xs", RUN_MARK_CLASS[mark])}
+            />
+          ))}
+        </span>
         {summary.overflow > 0 ? (
           <span
             data-run-overflow=""
@@ -74,133 +82,134 @@ function RunMarks({ summary }: { readonly summary: RunMarkSummary }) {
   );
 }
 
-function PinnedRow({ home }: { readonly home: CoordinatorHome }) {
+function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHomes>[number] }) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
-  const { environmentId, coordinatorThreadId, feed } = home;
+  const { environmentId, threadId, profile, feed } = home;
+  const name = profile?.name ?? gt`Coordinator`;
+  const active = useLocation({
+    select: (location) => location.pathname === `/coordinator/${encodeURIComponent(environmentId)}`,
+  });
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const now = useCoordinatorNow(environmentId);
-
-  const threadRef = scopeThreadRef(environmentId, coordinatorThreadId);
-  const shell = useQuietThreadShell(threadRef);
-  const working = shell !== null && resolveSidebarThreadStatus(shell) === "working";
-  const settled = feed.kind === "live" || feed.kind === "lost" ? feed : null;
-
-  // A count read from a feed that is gone would claim a number nobody can vouch for.
+  const shell = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
+  const working =
+    feed.kind === "live" && shell !== null && resolveSidebarThreadStatus(shell) === "working";
   const calls = feed.kind === "live" ? callsToReview(feed) : null;
 
+  const lostAt = feed.kind === "lost" ? (feed.lostSince ?? feed.receivedAt).toISOString() : null;
   let state: CoordinatorRowState;
-  if (feed.kind === "failed") state = { kind: "failed" };
-  else if (settled === null) state = { kind: "loading" };
-  else if (overseenRecords(settled).length === 0) state = { kind: "empty" };
-  else {
+  if (lostAt !== null) {
     state = {
-      kind: "runs",
-      summary: runMarkSummary(settled, now),
-      calls: calls?.count ?? null,
+      kind: "lost",
+      since: formatDayAwareTimestamp(lostAt, timestampFormat, now.getTime(), undefined, m),
     };
+  } else if (feed.kind !== "live") state = { kind: "loading" };
+  else if (overseenRecords(feed).length === 0) state = { kind: "empty" };
+  else {
+    state = { kind: "runs", summary: runMarkSummary(feed, now), calls: calls?.count ?? null };
   }
 
-  const openThread = (threadId: ThreadId) =>
-    void navigate(
-      threadId === coordinatorThreadId
-        ? { to: "/coordinator/$environmentId", params: { environmentId } }
-        : {
-            to: "/$environmentId/$threadId",
-            params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-          },
-    );
+  const openCoordinator = () =>
+    void navigate({ to: "/coordinator/$environmentId", params: { environmentId } });
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    openThread(coordinatorThreadId);
+    openCoordinator();
   };
 
-  let detail: ReactNode = null;
-  if (state.kind === "runs") detail = <RunMarks summary={state.summary} />;
-  else if (state.kind === "empty") {
-    detail = (
-      <span className="truncate text-sm text-secondary-label/70">{gt`Nothing to oversee`}</span>
-    );
-  } else if (state.kind === "failed") {
-    detail = (
-      <span
-        data-coordinator-unreachable=""
-        className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-      >
-        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-        <span className="truncate">{gt`Coordinator unreachable`}</span>
-      </span>
-    );
-  }
-
   return (
-    <ul data-coordinator-pinned="" className="sticky top-0 z-[2] mb-0.5 list-none bg-sidebar">
-      <li className="py-0.5">
-        <PreviewCard>
-          <PreviewCardTrigger
-            delay={250}
-            closeDelay={120}
-            render={
-              <div
-                role="button"
-                tabIndex={0}
-                data-sidebar-row="coordinator"
-                data-coordinator-row={state.kind}
-                aria-label={coordinatorRowLabel(state, m)}
-                onClick={() => openThread(coordinatorThreadId)}
-                onKeyDown={onKeyDown}
-                className="relative flex h-15 w-full cursor-pointer flex-col justify-center rounded-md px-(--sidebar-row-content-inset) py-1.5 text-sidebar-muted-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              />
-            }
-          >
-            <span className="flex h-6 min-w-0 items-center gap-2.5">
-              <OrbitIcon
-                ref={working ? observeVisibleAnimation : undefined}
-                aria-hidden
-                data-coordinator-glyph={working ? "working" : "still"}
-                className={cn(
-                  "size-4 shrink-0 text-icon-muted",
-                  working &&
-                    "motion-safe:animate-coordinator-turn motion-reduce:animate-status-pulse",
-                )}
-              />
-              <span className="min-w-0 truncate text-xs font-medium text-secondary-label">
-                {gt`Coordinator`}
-              </span>
-              <PinIcon
-                role="img"
-                aria-label={gt`Pinned`}
-                className="size-3 shrink-0 text-sidebar-muted-foreground/65"
-              />
-              <span className="ms-auto flex shrink-0 items-center">
-                {calls === null || state.kind !== "runs" ? null : (
-                  <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
-                )}
-              </span>
-            </span>
-            <span className="flex h-5 min-w-0 items-center gap-1.5">{detail}</span>
-          </PreviewCardTrigger>
-          <PreviewCardPopup side="right" align="start" sideOffset={12}>
-            <SidebarCoordinatorCard
-              feed={feed}
-              now={now}
-              environmentId={environmentId}
-              model={shell === null ? null : formatModelSlugName(shell.modelSelection.model)}
-              onOpenThread={(record) => openThread(record.threadId)}
-              onReview={() => openThread(coordinatorThreadId)}
+    <li>
+      <PreviewCard>
+        <PreviewCardTrigger
+          delay={250}
+          closeDelay={120}
+          render={
+            <div
+              role="button"
+              tabIndex={0}
+              data-sidebar-row="coordinator"
+              data-coordinator-row={state.kind}
+              aria-current={active ? "page" : undefined}
+              aria-label={coordinatorRowLabel(name, state, m)}
+              onClick={openCoordinator}
+              onKeyDown={onKeyDown}
+              className={cn(
+                "flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-(--sidebar-row-content-inset) text-sidebar-muted-foreground outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                active && "bg-sidebar-row-active text-sidebar-foreground",
+                state.kind === "lost" && "opacity-65",
+              )}
             />
-          </PreviewCardPopup>
-        </PreviewCard>
-      </li>
-    </ul>
+          }
+        >
+          <OrbitIcon
+            ref={working ? observeVisibleAnimation : undefined}
+            aria-hidden
+            data-coordinator-glyph={working ? "working" : "still"}
+            className={cn(
+              "size-4 shrink-0 text-icon-muted",
+              working && "motion-safe:animate-coordinator-turn motion-reduce:animate-status-pulse",
+            )}
+          />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+          {state.kind !== "lost" ? null : (
+            <Tooltip>
+              <TooltipTrigger
+                delay={200}
+                render={
+                  <time
+                    dateTime={lostAt ?? undefined}
+                    data-coordinator-lost=""
+                    className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums"
+                  />
+                }
+              >
+                <SignalZeroIcon aria-hidden className="size-3 shrink-0" />
+                {gt`since ${{ time: state.since }}`}
+              </TooltipTrigger>
+              <TooltipPopup>{gt`Unknown since ${{ time: state.since }}`}</TooltipPopup>
+            </Tooltip>
+          )}
+          {state.kind === "runs" ? <RunMarks summary={state.summary} /> : null}
+          {calls === null || state.kind !== "runs" ? null : (
+            <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
+          )}
+        </PreviewCardTrigger>
+        <PreviewCardPopup side="right" align="start" sideOffset={12}>
+          <SidebarCoordinatorCard
+            name={name}
+            feed={feed}
+            now={now}
+            environmentId={environmentId}
+            model={shell === null ? null : formatModelSlugName(shell.modelSelection.model)}
+            onOpenThread={(record) =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(environmentId, record.threadId)),
+              })
+            }
+            onReview={openCoordinator}
+          />
+        </PreviewCardPopup>
+      </PreviewCard>
+    </li>
   );
 }
 
-/** The coordinator, pinned above the thread list; nothing while no environment names one. */
 export const SidebarCoordinatorRow = memo(function SidebarCoordinatorRow() {
-  const home = useCoordinatorHome();
-  return home === null ? null : <PinnedRow home={home} />;
+  const homes = useCoordinatorHomes();
+  if (homes.length === 0) return null;
+  return (
+    <ul
+      data-coordinator-pinned=""
+      className="sticky top-0 z-[2] mb-0.5 flex list-none flex-col gap-0.5 bg-sidebar"
+    >
+      {homes.map((home) => (
+        <PinnedRow key={home.environmentId} home={home} />
+      ))}
+    </ul>
+  );
 });
 
 function MarkIcon({
@@ -245,7 +254,7 @@ export function SidebarCoordinatedMark({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
-  const home = useCoordinatorHome();
+  const home = useCoordinatorHome(environmentId);
   if (home === null || coordinatedRecord(home, environmentId, threadId) === null) return null;
   return <MarkIcon home={home} threadId={threadId} />;
 }
@@ -298,7 +307,7 @@ export function SidebarCoordinatedStatus({
   readonly threadId: ThreadId;
   readonly fallback: ReactNode;
 }) {
-  const home = useCoordinatorHome();
+  const home = useCoordinatorHome(environmentId);
   const found = coordinatedRecord(home, environmentId, threadId);
   if (home === null || found === null) return fallback;
   return <StaleStatus home={home} record={found.record} fallback={fallback} />;

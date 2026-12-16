@@ -69,7 +69,22 @@ export const releaseThread = createEnvironmentRpcCommand(connectionAtomRuntime, 
   tag: WS_METHODS.coordinatorRelease,
 });
 
-export const setCoordinatorThread = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:coordinator:set-coordinator-thread",
-  tag: WS_METHODS.coordinatorSetCoordinatorThread,
+export const createCoordinator = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:coordinator:create",
+  tag: WS_METHODS.coordinatorCreate,
+});
+
+export const updateCoordinator = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:coordinator:update",
+  tag: WS_METHODS.coordinatorUpdate,
+});
+
+export const startCoordinatorFresh = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:coordinator:start-fresh",
+  tag: WS_METHODS.coordinatorStartFresh,
+});
+
+export const removeCoordinator = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:coordinator:remove",
+  tag: WS_METHODS.coordinatorRemove,
 });

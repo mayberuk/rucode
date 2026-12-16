@@ -189,7 +189,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.coordinatorUpdate]: "coordinator",
   [WS_METHODS.coordinatorStartFresh]: "coordinator",
   [WS_METHODS.coordinatorRemove]: "coordinator",
-  [WS_METHODS.coordinatorSetCoordinatorThread]: "coordinator",
   [WS_METHODS.coordinatorOversee]: "coordinator",
   [WS_METHODS.coordinatorRelease]: "coordinator",
   [WS_METHODS.coordinatorDecideCall]: "coordinator",

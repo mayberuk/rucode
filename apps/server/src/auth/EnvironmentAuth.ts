@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthMcpClientAccess,
@@ -87,6 +88,10 @@ export interface IssuedBearerSession {
 
 // MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
 const MCP_CLIENT_SUBJECT = "mcp-client";
+// Peer bots have no browser. Reserve this server-derived field for the id from signed
+// registration, keeping the MCP-only subject intact even on older servers.
+const PEER_BROWSER_PREFIX = "RuCode peer/";
+const decodePeerId = Schema.decodeUnknownOption(EnvironmentId);
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 // A peer link's session moves back out to its full lifetime when a call finds it this far
 // short, so a used link never expires and a busy one writes at most once per step.
@@ -104,6 +109,7 @@ export interface McpClientSession {
   readonly access: AuthMcpClientAccess;
   /** Another RuCode environment's link, whose work here stays within it. */
   readonly peerLink: boolean;
+  readonly linkedEnvironmentId?: EnvironmentId | undefined;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
 }
@@ -662,6 +668,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
+      readonly linkedEnvironmentId?: EnvironmentId | undefined;
       readonly client: AuthClientMetadata;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
@@ -1716,8 +1723,13 @@ export const make = Effect.gen(function* () {
             peerLink: session.peerLink === true,
           } satisfies McpClientSession;
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
+          const browser = session.client.browser;
+          const linkedEnvironmentId = browser?.startsWith(PEER_BROWSER_PREFIX)
+            ? Option.getOrUndefined(decodePeerId(browser.slice(PEER_BROWSER_PREFIX.length)))
+            : undefined;
           return {
             ...client,
+            linkedEnvironmentId,
             linkExpiresAt: yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
           } satisfies McpClientSession;
         }),
@@ -1753,7 +1765,19 @@ export const make = Effect.gen(function* () {
         ttl: MCP_CLIENT_SESSION_TTL,
         ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,
-        client: { ...input.client, label: input.label, deviceType: "bot" },
+        client: {
+          ...input.client,
+          label: input.label,
+          deviceType: "bot",
+          ...(input.peerLink
+            ? {
+                browser:
+                  input.linkedEnvironmentId === undefined
+                    ? "RuCode"
+                    : PEER_BROWSER_PREFIX + input.linkedEnvironmentId,
+              }
+            : {}),
+        },
       })
       .pipe(
         Effect.map((issued) => ({

@@ -23,6 +23,8 @@ import {
   RaiseCallResult,
   RecordCreationParameters,
   RecordCreationResult,
+  PeerReportResult,
+  RemoteThread,
   ReleaseParameters,
   ReleaseResult,
   ReportStatusParameters,
@@ -94,6 +96,18 @@ const DirectoryTool = visibleTo(
   true,
 );
 
+const PeerReportTool = visibleTo(
+  Tool.make("coordinator_peer_report", {
+    ...shared,
+    description: "Report a thread from this link to its coordinator.",
+    parameters: RemoteThread,
+    success: PeerReportResult,
+  }),
+  McpInvocationContext.linkedCallersOnly,
+  "Receive a linked thread's status",
+  false,
+);
+
 const OverviewTool = visibleTo(
   Tool.make("coordinator_overview", {
     ...shared,
@@ -135,7 +149,7 @@ const ReleaseTool = visibleTo(
   Tool.make("coordinator_release", {
     ...shared,
     description:
-      "Stop overseeing a thread that is finished or no longer yours to watch. It stops getting your standing orders at its next turn.",
+      "Stop overseeing a thread. For a remote thread include its environmentId to remove it from this desk.",
     parameters: ReleaseParameters,
     success: ReleaseResult,
   }),
@@ -327,6 +341,7 @@ const FlagsTool = visibleTo(
 export const CoordinatorToolkit = Toolkit.make(
   ReportStatusTool,
   DirectoryTool,
+  PeerReportTool,
   OverviewTool,
   HandoverContextTool,
   OverseeTool,

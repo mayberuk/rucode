@@ -41,7 +41,23 @@ const handlers = {
       return yield* (yield* coordinatorService).directory();
     }),
   ),
-  coordinator_report_status: handler("overseen", (service, caller, input) =>
+  coordinator_peer_report: McpToolAccess.writes(
+    (input) =>
+      Effect.gen(function* () {
+        const { client, thread } = yield* McpInvocationContext;
+        if (
+          thread !== undefined ||
+          client?.linked !== true ||
+          client.linkedEnvironmentId !== input.environmentId
+        )
+          return yield* refuseGrant(
+            "Report only for the environment paired with this link. Link the machines again if the link predates remote oversight.",
+          );
+        return yield* (yield* coordinatorService).peerReport(input);
+      }),
+    { linkedCallers: "allowed" },
+  ),
+  coordinator_report_status: handler("reporter", (service, caller, input) =>
     service.reportStatus(caller, caller.threadId, input),
   ),
   coordinator_overview: handler("coordinator", (service, caller) =>
@@ -53,8 +69,13 @@ const handlers = {
   coordinator_oversee: handler("coordinator", (service, caller, input) =>
     Effect.map(service.oversee(caller, input), (link) => ({ link })),
   ),
-  coordinator_release: handler("coordinator", (service, caller, { threadId }) =>
-    Effect.as(service.release(caller, threadId), {}),
+  coordinator_release: handler("coordinator", (service, caller, { threadId, environmentId }) =>
+    Effect.as(
+      environmentId === undefined
+        ? service.release(caller, threadId)
+        : service.release(caller, threadId, environmentId),
+      {},
+    ),
   ),
   coordinator_set_stage: handler("coordinator", (service, caller, { threadId, ...stage }) =>
     service.setStage(caller, threadId, stage),

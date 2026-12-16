@@ -68,15 +68,22 @@ import {
   layer as serviceLayer,
   overseerOf,
   readsLayer,
+  wakeInputsLayer,
   unavailable,
 } from "./CoordinatorService.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { StandingOrders, layer as realOrders } from "./StandingOrders.ts";
-import { WakeRules } from "./WakeRules.ts";
-import { WakeScheduler } from "./WakeScheduler.ts";
+import { WakeRules, layer as realRules } from "./WakeRules.ts";
+import {
+  WakeScheduler,
+  CacheWindowSource,
+  WakeDelivery,
+  layer as realScheduler,
+} from "./WakeScheduler.ts";
 
 const START = Date.parse("2026-12-13T10:30:00.000Z");
 const at = (seconds: number) => DateTime.formatIso(DateTime.makeUnsafe(START + seconds * 1000));
@@ -441,6 +448,7 @@ const doubles = Layer.unwrap(
       Ref.update(rig.reached, (reached) => [...reached, what]).pipe(Effect.as({} as never));
     return Layer.mergeAll(
       threadLayers(rig.lifecycle),
+      Layer.mock(PeerStatusForward)({}),
       Layer.mock(CoordinatorRegistry)({
         start: () => Effect.void,
         records: Ref.get(rig.records),
@@ -568,7 +576,151 @@ const refusalOf = <A>(effect: Effect.Effect<A, CoordinatorError>) =>
     Result.isFailure(result) ? result.failure.reason : "succeeded",
   );
 
+const receivingLayer = Layer.unwrap(
+  TestClock.setTime(START).pipe(
+    Effect.as(
+      serviceLayer.pipe(
+        Layer.provideMerge(realRules),
+        Layer.provideMerge(realScheduler),
+        Layer.provideMerge(wakeInputsLayer),
+        Layer.provideMerge(readsLayer),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            doubles,
+            inputs,
+            CoordinatorStore.layer,
+            Layer.mock(CacheWindowSource)({}),
+            Layer.mock(WakeDelivery)({}),
+          ),
+        ),
+        Layer.provideMerge(rigLayer),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+      ),
+    ),
+  ),
+);
+
+const mergedReport = {
+  environmentId: EnvironmentId.make("box"),
+  environmentLabel: "Box",
+  threadId: other,
+  title: "Publish",
+  stage: "done",
+  waitingOn: "approval",
+  question: "Tag?",
+  spendUsd: 4,
+  reportedAt: at(-1799),
+  pullRequests: [
+    {
+      number: 8,
+      title: "Publish",
+      repository: "org/project",
+      state: "merged",
+      mergedAt: at(-1800),
+      checks: "passing",
+      url: "https://example.com/8",
+    },
+  ],
+} as const;
+const remoteRow = {
+  kind: "remote-thread",
+  id: "box:thread:other",
+  threadId: other,
+  status: "active",
+  createdAt: at(0),
+  updatedAt: at(0),
+  body: mergedReport,
+} as const;
 describe("the snapshot a person sees", () => {
+  it.effect(
+    "keeps the remote server and merge on the desk until 30 minutes, then retains only identity and last report time",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const service = yield* CoordinatorService;
+        yield* service.setRuleEffect(person, "thread-asks-question", "panel");
+        assert.deepStrictEqual(yield* service.peerReport(mergedReport), { woke: false });
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [mergedReport]);
+        yield* TestClock.adjust("999 millis");
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [mergedReport]);
+        yield* TestClock.adjust("1 millis");
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [
+          {
+            ...mergedReport,
+            stage: null,
+            waitingOn: null,
+            question: null,
+            spendUsd: null,
+            pullRequests: [],
+          },
+        ]);
+        assert.deepStrictEqual(
+          yield* store.getRecord("remote-thread", remoteRow.id),
+          Option.some(remoteRow),
+        );
+        yield* service.release(person, other);
+        assert.deepStrictEqual(
+          yield* service.peerReport({ ...mergedReport, reportedAt: at(1), question: "Again?" }),
+          { woke: false },
+        );
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, []);
+        assert.deepStrictEqual(
+          yield* store.getRecord("remote-thread", remoteRow.id),
+          Option.some({ ...remoteRow, status: "released", updatedAt: at(1) }),
+        );
+      }).pipe(Effect.provide(receivingLayer)),
+  );
+  it.effect(
+    "releases one remote record locally, leaving the namesake on the other server alone",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const service = yield* CoordinatorService;
+        const second = {
+          ...mergedReport,
+          environmentId: EnvironmentId.make("laptop"),
+          environmentLabel: "Laptop",
+        };
+        yield* store.putRecord(remoteRow);
+        yield* store.putRecord({ ...remoteRow, id: "laptop:thread:other", body: second });
+        assert.strictEqual(yield* refusalOf(service.release(person, other)), "grant_refused");
+        assert.strictEqual(
+          yield* refusalOf(service.release(person, other, EnvironmentId.make("other"))),
+          "not_found",
+        );
+        yield* service.release(
+          { kind: "thread", threadId: coordinator },
+          other,
+          mergedReport.environmentId,
+        );
+        assert.deepStrictEqual(
+          yield* store.getRecord("remote-thread", remoteRow.id),
+          Option.some({ ...remoteRow, status: "released" }),
+        );
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [second]);
+        yield* service.release(person, other);
+        assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, []);
+        assert.deepStrictEqual(yield* Ref.get((yield* Rig).reached), []);
+      }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect.each(["done", "blocked", "paused"] as const)(
+    "keeps %s until replaced unless the source fails",
+    (stage) =>
+      Effect.gen(function* () {
+        const rig = yield* Rig;
+        const service = yield* CoordinatorService;
+        const value = { stage, step: null, stageSource: "status-tool" } as const;
+        yield* Ref.set(rig.records, [record(worker, { stage: fact(value, "rucode-events", 60) })]);
+        yield* TestClock.adjust("61 seconds");
+        assert.deepStrictEqual(
+          (yield* service.snapshot(person)).threads[0]!.stage,
+          fact(value, "rucode-events", null),
+        );
+        yield* Ref.set(rig.eventsHealth, "silent");
+        assert.isNull((yield* service.snapshot(person)).threads[0]!.stage.value);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("carries value null for a fact past its budget and keeps the facts inside theirs", () =>
     Effect.gen(function* () {
       yield* begin;
@@ -591,6 +743,44 @@ describe("the snapshot a person sees", () => {
       assert.deepStrictEqual(thread.stage.observedAt, at(0));
       assert.deepStrictEqual(thread.helpers.value, { claude: 2, codex: 1 });
       assert.strictEqual(thread.health, "stale");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps a merged dispatch stage after the registry loses the run heartbeat", () =>
+    Effect.gen(function* () {
+      const rig = yield* Rig;
+      const service = yield* CoordinatorService;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putLink({ ...record(worker).link, workdir: "/work/project" });
+      yield* store.putDispatchRun({
+        pid: 1,
+        openedAt: at(-30),
+        view: {
+          run: "run",
+          part: "part",
+          initiative: null,
+          wave: 1,
+          dir: "/work/project",
+          role: "wave-run",
+          state: "settled",
+          phases: { total: 1, passed: 1, failed: 0 },
+          lastRowAt: at(0),
+          everySeconds: 10,
+          outcome: "part-merged",
+          gate: null,
+          openDecisions: [],
+          resolvedDecisions: [],
+          silenceConfirmed: null,
+        },
+      });
+      yield* Ref.set(rig.records, [
+        record(worker, { stage: fact(null, "dispatch-feed", 30), health: "stale" }),
+      ]);
+      yield* TestClock.adjust("31 seconds");
+      assert.deepStrictEqual(
+        (yield* service.snapshot(person)).threads[0]!.stage,
+        fact({ stage: "done", step: null, stageSource: "dispatch" }, "dispatch-feed"),
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1438,11 +1628,51 @@ const startService = Layer.build(
   serviceLayer.pipe(Layer.provideMerge(readsLayer), Layer.provideMerge(registryLayer)),
 ).pipe(Effect.map((context) => Context.get(context, CoordinatorService)));
 
+it.effect("a stored blocked report survives registry expiry until the next stage replaces it", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    yield* store.putLink({ ...record(worker).link, workdir: null });
+    const service = yield* startService.pipe(
+      Effect.updateService(ProjectionStore.ProjectionStoreV2, (real) => ({
+        ...real,
+        findThread: (id) => {
+          assert.strictEqual(id, worker);
+          return Effect.succeed({ id, title: "Publish", projectId: scratch } as never);
+        },
+      })),
+    );
+    yield* service.reportStatus(helper, worker, {
+      stage: "blocked",
+      needs: "nothing",
+      update: "Paused",
+      nextReportBy: at(1),
+    });
+    yield* TestClock.adjust("2 seconds");
+    assert.deepStrictEqual(
+      (yield* service.snapshot(person)).threads[0]!.stage,
+      fact({ stage: "blocked", step: null, stageSource: "status-tool" }, "status-tool"),
+    );
+    yield* service.reportStatus(helper, worker, {
+      stage: "building",
+      needs: "nothing",
+      update: "Continuing",
+      nextReportBy: at(3),
+    });
+    assert.strictEqual(
+      (yield* service.snapshot(person)).threads[0]!.stage.value?.stage,
+      "building",
+    );
+    yield* TestClock.adjust("2 seconds");
+    assert.isNull((yield* service.snapshot(person)).threads[0]!.stage.value);
+  }).pipe(Effect.provide(profileLayer)),
+);
 describe("coordinator profiles", () => {
   it.effect("starts with neither profile nor session without a coordinator thread", () =>
     Effect.gen(function* () {
       const service = yield* startService;
       const snapshot = yield* service.snapshot(person);
+      assert.strictEqual(yield* refusalOf(service.peerReport(mergedReport)), "not_configured");
+      assert.deepStrictEqual(snapshot.remoteThreads, []);
       assert.isNull(snapshot.profile);
       assert.isNull(snapshot.session);
       assert.isNull(yield* service.profile);
@@ -2085,6 +2315,32 @@ const contextLayer = (
           Layer.provideMerge(
             Layer.mergeAll(
               realOrders,
+              Layer.mock(PeerStatusForward)({
+                report: (id, input, remote) => {
+                  assert.deepStrictEqual(
+                    [id, input, remote],
+                    [
+                      other,
+                      { update: "Building", needs: "nothing" },
+                      {
+                        environmentId: "work",
+                        coordinatorName: "Work",
+                        matchedBy: "scope",
+                        createdAt: at(0),
+                        releasedAt: null,
+                      },
+                    ],
+                  );
+                  return Effect.succeed({
+                    recorded: true,
+                    overseer: null,
+                    stageIgnored: null,
+                    woke: false,
+                    message:
+                      "Recorded here; Work on Box is unreachable, so it has not seen this yet.",
+                  });
+                },
+              }),
               Layer.mock(CoordinatorDirectory)({ peers: Effect.succeed(peers) }),
               Layer.mock(ServerEnvironment)({
                 getDescriptor: Effect.succeed(localEnvironment as never),
@@ -2203,6 +2459,19 @@ it.effect.each(["online", "offline", "unlinked", "released"] as const)(
           createdAt: at(0),
           releasedAt: state === "released" ? at(0) : null,
         },
+      });
+      const response = yield* service.reportStatus({ kind: "thread", threadId: other }, other, {
+        update: "Building",
+        needs: "nothing",
+      });
+      assert.deepStrictEqual(response, {
+        recorded: true,
+        overseer: null,
+        stageIgnored: null,
+        woke: false,
+        ...(state === "released"
+          ? {}
+          : { message: "Recorded here; Work on Box is unreachable, so it has not seen this yet." }),
       });
       const entry = yield* service.turnContextFor(other);
       const label = state === "unlinked" ? "work" : "devbox · work";

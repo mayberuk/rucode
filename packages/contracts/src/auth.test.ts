@@ -6,6 +6,7 @@ import {
   AuthEnvironmentScopes,
   AuthEnvironmentScope,
   authScopeRequiredResponse,
+  AuthMcpClientRegistration,
   AuthGrantScope,
   AuthGrantScopes,
   AuthStandardClientScopes,
@@ -20,6 +21,18 @@ const decodeAuthEnvironmentScopes = Schema.decodeSync(AuthEnvironmentScopes);
 const decodeAuthGrantScopes = Schema.decodeSync(AuthGrantScopes);
 const decodeUnknownAuthEnvironmentScope = Schema.decodeUnknownSync(AuthEnvironmentScope);
 const decodeUnknownAuthGrantScope = Schema.decodeUnknownSync(AuthGrantScope);
+
+const decodeRegistration = Schema.decodeUnknownSync(AuthMcpClientRegistration);
+it("preserves the linking environment through OAuth registration, including older peers without an id", () => {
+  const legacy = {
+    software_id: "t3code-peer-link",
+    redirect_uris: ["https://peer.example/callback"],
+  };
+  const peer = { ...legacy, environment_id: "env-laptop" };
+  expect(decodeRegistration(peer)).toStrictEqual(peer);
+  expect(decodeRegistration(legacy)).toStrictEqual(legacy);
+  expect(() => decodeRegistration({ ...legacy, environment_id: "" })).toThrow();
+});
 
 describe("authorization grants", () => {
   it("accepts the explicit answer-only scope in credentials and CLI grant choices", () => {

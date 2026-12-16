@@ -38,7 +38,6 @@ export const COORDINATOR_WS_METHODS = {
   coordinatorUpdate: "coordinator.update",
   coordinatorStartFresh: "coordinator.startFresh",
   coordinatorRemove: "coordinator.remove",
-  coordinatorSetCoordinatorThread: "coordinator.setCoordinatorThread",
   coordinatorOversee: "coordinator.oversee",
   coordinatorRelease: "coordinator.release",
   coordinatorDecideCall: "coordinator.decideCall",
@@ -65,7 +64,6 @@ export const COORDINATOR_RPC_SCOPES = {
   [COORDINATOR_WS_METHODS.coordinatorUpdate]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorStartFresh]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorRemove]: AuthOrchestrationOperateScope,
-  [COORDINATOR_WS_METHODS.coordinatorSetCoordinatorThread]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorOversee]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorRelease]: AuthOrchestrationOperateScope,
   [COORDINATOR_WS_METHODS.coordinatorDecideCall]: AuthOrchestrationOperateScope,
@@ -124,9 +122,6 @@ export const CoordinatorUpdateInput = Schema.Struct({
   dailyBudgetUsd: Schema.optionalKey(CoordinatorProfile.fields.dailyBudgetUsd),
 });
 export type CoordinatorUpdateInput = typeof CoordinatorUpdateInput.Type;
-export const CoordinatorSetCoordinatorThreadInput = Schema.Struct({
-  threadId: Schema.NullOr(ThreadId),
-});
 export const CoordinatorThreadInput = Schema.Struct({ threadId: ThreadId });
 export const CoordinatorDecideCallInput = Schema.Struct({
   callId: CoordinatorCallId,
@@ -218,10 +213,6 @@ const CoordinatorRemoveRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorRemove, 
   success: Schema.Struct({ released: NonNegativeInt, supersededCalls: NonNegativeInt }),
   error,
 });
-const CoordinatorSetCoordinatorThreadRpc = Rpc.make(
-  COORDINATOR_WS_METHODS.coordinatorSetCoordinatorThread,
-  { payload: CoordinatorSetCoordinatorThreadInput, success: NoFields, error },
-);
 const CoordinatorOverseeRpc = Rpc.make(COORDINATOR_WS_METHODS.coordinatorOversee, {
   payload: CoordinatorThreadInput,
   success: Schema.Struct({ link: OverseenLink }),
@@ -311,7 +302,6 @@ export const CoordinatorRpcs = [
   CoordinatorUpdateRpc,
   CoordinatorStartFreshRpc,
   CoordinatorRemoveRpc,
-  CoordinatorSetCoordinatorThreadRpc,
   CoordinatorOverseeRpc,
   CoordinatorReleaseRpc,
   CoordinatorDecideCallRpc,

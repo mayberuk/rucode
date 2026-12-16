@@ -6733,6 +6733,8 @@
   "5fc39e81d8249875": "Miljöer",
   "a20baba0c6f9c47f": "Anslut en miljö",
   "5480cdeb9795f7a1": "Ingen ansluten miljö kan lägga till ett projekt",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["Ny tråd i ", ["project"]],
   "7ad1ff3a368cfe88": "Ny tråd i...",
   "571ffaa4bc0b1432": "Ny tråd utan projekt",
@@ -7981,8 +7983,6 @@
   "c09ae2eda0c0bdb5": "Den här anslutningen kan inte ändra en eller flera av de valda trådarna.",
   "c95d291892514980": "Kunde inte koordinera tråden",
   "08334e32219e7eb3": "Kunde inte sluta koordinera tråden",
-  "d96bd2fcab45cbae": "Kunde inte göra tråden till koordinator",
-  "071c11dc9f85da97": "Kunde inte avsluta koordinatorsrollen",
   "b80b9f86f2172c46": "Alla projekt",
   "7f1ecb85ce32596b": "Det gick inte att kopiera grenen",
   "373e4ba119612e4e": "Det gick inte att kopiera tråd-ID",
@@ -8759,10 +8759,8 @@
   "c5fc2d75a8e09dbd": "Sökväg",
   "e33e526a47f7ef55": "Gren",
   "ab5f392a477e78d2": "Kasta utkast",
-  "9ecb1a1aeedf3d65": "Koordinera",
   "ea27a891f364565e": "Sluta koordinera",
-  "feb2515e08ad34c1": "Gör till koordinator",
-  "d2708ac84b8efa26": "Sluta vara koordinator",
+  "9ecb1a1aeedf3d65": "Koordinera",
   "271ccda258a12382": "Pausa övervakningen",
   "7dcf6ae647d2f5df": "Återuppta övervakningen",
   "125b21ca800a6da7": "Be om avrapportering nu",
@@ -22771,11 +22769,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Koordinatorn kan inte nås",
   "5c150959cec68613": "Inget att övervaka än. Trådar du lämnar över till koordinatorn visas här.",
   "a6bb74ea6e6015a2": "Granska",
-  "440780d2ec171946": "Inget att övervaka",
-  "5d951bbad16901a1": "Fäst",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Övervakas av koordinatorn, behöver uppmärksamhet",
   "9be07b0fd8666deb": "Övervakas av koordinatorn",
   "aba2fe3ecdb4e1ed": [
@@ -22942,6 +22938,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Fäst",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23194,7 +23191,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Koordinator, fäst",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "inget att övervaka",
   "3e18f92afab956f1": [
     [

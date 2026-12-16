@@ -44,7 +44,11 @@ import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
 
 /** What B's probe saw: the calling client and the modes it may start work with. */
-const Probe = Schema.Struct({ caller: Schema.String, modes: Schema.String });
+const Probe = Schema.Struct({
+  linkedEnvironmentId: Schema.optionalKey(EnvironmentId),
+  caller: Schema.String,
+  modes: Schema.String,
+});
 
 const ProbeToolkit = Toolkit.make(
   Tool.make("probe", {
@@ -68,6 +72,9 @@ const probeHandlers = McpToolAccess.toLayer(ProbeToolkit, {
       Effect.map((scope) => {
         const modes = McpInvocationContext.clientModeCeiling(scope.client);
         return {
+          ...(scope.client?.linkedEnvironmentId === undefined
+            ? {}
+            : { linkedEnvironmentId: scope.client.linkedEnvironmentId }),
           caller: scope.client?.label ?? "none",
           modes: `${modes.runtimeMode}/${modes.interactionMode}`,
         };
@@ -160,8 +167,16 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       // The caller's limits narrow the link's access; they never widen it.
       expect(
         yield* probe(a, { runtimeMode: "approval-required", interactionMode: "plan" }),
-      ).toEqual({ caller: "RuCode · Laptop", modes: "approval-required/plan" });
-      expect(yield* probe(a)).toEqual({ caller: "RuCode · Laptop", modes: "auto/default" });
+      ).toEqual({
+        linkedEnvironmentId: "environment-laptop",
+        caller: "RuCode · Laptop",
+        modes: "approval-required/plan",
+      });
+      expect(yield* probe(a)).toEqual({
+        linkedEnvironmentId: "environment-laptop",
+        caller: "RuCode · Laptop",
+        modes: "auto/default",
+      });
 
       // A refusal keeps the peer's reason.
       const notFound = yield* probe(a, undefined, "refuse").pipe(Effect.flip);
@@ -238,7 +253,11 @@ it.effect(
         expect(waiting.code).toBe("orchestration_error");
         expect(waiting.message).toContain("has Linked environments turned off");
         yield* b.settings.updateSettings({ linkedEnvironmentsEnabled: true });
-        expect(yield* probe(a)).toEqual({ caller: "RuCode · Laptop", modes: "auto/default" });
+        expect(yield* probe(a)).toEqual({
+          linkedEnvironmentId: "environment-laptop",
+          caller: "RuCode · Laptop",
+          modes: "auto/default",
+        });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -861,6 +880,7 @@ it.effect(
         expect((yield* linkedSessions(b)).length).toBe(1);
         expect((yield* a.links.list.pipe(onLinux(originalOwner)))[0]?.status).toBe("reachable");
         expect(yield* probe(a).pipe(onLinux(originalOwner))).toEqual({
+          linkedEnvironmentId: "environment-laptop",
           caller: "RuCode · Laptop",
           modes: "auto/default",
         });

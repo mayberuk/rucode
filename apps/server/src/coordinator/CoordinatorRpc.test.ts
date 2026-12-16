@@ -45,7 +45,6 @@ const coordinatorMethods = [
   WS_METHODS.coordinatorUpdate,
   WS_METHODS.coordinatorStartFresh,
   WS_METHODS.coordinatorRemove,
-  WS_METHODS.coordinatorSetCoordinatorThread,
   WS_METHODS.coordinatorOversee,
   WS_METHODS.coordinatorRelease,
   WS_METHODS.coordinatorDecideCall,
@@ -219,7 +218,6 @@ const makeRig = Effect.gen(function* () {
     },
     startFresh: (caller) => note("startFresh", caller).pipe(Effect.as({ threadId: worker })),
     remove: (caller) => note("remove", caller).pipe(Effect.as({ released: 3, supersededCalls: 2 })),
-    setCoordinatorThread: (caller, threadId) => note(`setCoordinatorThread ${threadId}`, caller),
     oversee: (caller, input) =>
       note(`oversee ${input.threadId} ${input.reason ?? "default"}`, caller).pipe(Effect.as(link)),
     release: (caller, threadId) => note(`release ${threadId}`, caller),
@@ -304,9 +302,6 @@ it.effect(
         [WS_METHODS.coordinatorUpdate]: reader[WS_METHODS.coordinatorUpdate](updateInput),
         [WS_METHODS.coordinatorStartFresh]: reader[WS_METHODS.coordinatorStartFresh]({}),
         [WS_METHODS.coordinatorRemove]: reader[WS_METHODS.coordinatorRemove]({}),
-        [WS_METHODS.coordinatorSetCoordinatorThread]: reader[
-          WS_METHODS.coordinatorSetCoordinatorThread
-        ]({ threadId: worker }),
         [WS_METHODS.coordinatorOversee]: reader[WS_METHODS.coordinatorOversee]({
           threadId: worker,
         }),
@@ -434,9 +429,19 @@ it.effect(
     Effect.gen(function* () {
       const { seen, clientWith } = yield* makeRig;
       const operator = yield* clientWith([AuthOrchestrationOperateScope]);
-      expect(
-        yield* operator[WS_METHODS.coordinatorSetCoordinatorThread]({ threadId: null }),
-      ).toEqual({});
+      expect(yield* operator[WS_METHODS.coordinatorCreate](createInput)).toEqual({
+        profile,
+        threadId: worker,
+      });
+      expect(yield* operator[WS_METHODS.coordinatorUpdate](updateInput)).toEqual({
+        ...profile,
+        ...updateInput,
+      });
+      expect(yield* operator[WS_METHODS.coordinatorStartFresh]({})).toEqual({ threadId: worker });
+      expect(yield* operator[WS_METHODS.coordinatorRemove]({})).toEqual({
+        released: 3,
+        supersededCalls: 2,
+      });
       expect(yield* operator[WS_METHODS.coordinatorOversee]({ threadId: worker })).toEqual({
         link,
       });
@@ -487,7 +492,10 @@ it.effect(
         {},
       );
       expect(yield* Ref.get(seen)).toEqual([
-        "setCoordinatorThread null@person",
+        "create@person",
+        "update@person",
+        "startFresh@person",
+        "remove@person",
         `oversee ${worker} default@person`,
         `release ${worker}@person`,
         `askWhy ${callId}@person`,

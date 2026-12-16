@@ -6863,6 +6863,8 @@
   "5fc39e81d8249875": "Umgebungen",
   "a20baba0c6f9c47f": "Umgebung verbinden",
   "5480cdeb9795f7a1": "Keine verbundene Umgebung kann ein Projekt hinzufügen",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["Neuer Thread in ", ["project"]],
   "7ad1ff3a368cfe88": "Neuer Thread in...",
   "571ffaa4bc0b1432": "Neuer Thread ohne Projekt",
@@ -8108,8 +8110,6 @@
   "c09ae2eda0c0bdb5": "Diese Verbindung kann einen oder mehrere der ausgewählten Threads nicht ändern.",
   "c95d291892514980": "Thread konnte nicht koordiniert werden",
   "08334e32219e7eb3": "Koordinieren des Threads konnte nicht beendet werden",
-  "d96bd2fcab45cbae": "Thread konnte nicht zum Koordinator gemacht werden",
-  "071c11dc9f85da97": "Koordinator-Rolle konnte nicht beendet werden",
   "b80b9f86f2172c46": "Alle Projekte",
   "7f1ecb85ce32596b": "Branch konnte nicht kopiert werden",
   "373e4ba119612e4e": "Thread-ID konnte nicht kopiert werden",
@@ -8871,10 +8871,8 @@
   "c5fc2d75a8e09dbd": "Pfad",
   "e33e526a47f7ef55": "Branch",
   "ab5f392a477e78d2": "Entwurf verwerfen",
-  "9ecb1a1aeedf3d65": "Koordinieren",
   "ea27a891f364565e": "Koordinieren beenden",
-  "feb2515e08ad34c1": "Als Koordinator festlegen",
-  "d2708ac84b8efa26": "Koordinator-Rolle beenden",
+  "9ecb1a1aeedf3d65": "Koordinieren",
   "271ccda258a12382": "Überwachung pausieren",
   "7dcf6ae647d2f5df": "Überwachung fortsetzen",
   "125b21ca800a6da7": "Jetzt nachfragen",
@@ -22971,11 +22969,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Koordinator nicht erreichbar",
   "5c150959cec68613": "Noch nichts zu beaufsichtigen. Threads, die du dem Koordinator übergibst, stehen hier.",
   "a6bb74ea6e6015a2": "Prüfen",
-  "440780d2ec171946": "Nichts zu beaufsichtigen",
-  "5d951bbad16901a1": "Angeheftet",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Vom Koordinator beaufsichtigt, braucht Aufmerksamkeit",
   "9be07b0fd8666deb": "Vom Koordinator beaufsichtigt",
   "aba2fe3ecdb4e1ed": [
@@ -23143,6 +23139,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Angeheftet",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23401,7 +23398,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Koordinator, angeheftet",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nichts zu beaufsichtigen",
   "3e18f92afab956f1": [
     [

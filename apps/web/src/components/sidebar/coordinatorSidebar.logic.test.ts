@@ -203,26 +203,31 @@ describe("run summaries", () => {
   });
 
   it("names every count in the row's label", () => {
-    expect(coordinatorRowLabel({ kind: "runs", summary: summary(9, 1, 1, 1), calls: 2 })).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review",
-    );
-    expect(coordinatorRowLabel({ kind: "runs", summary: summary(1, 0, 0, 0), calls: 1 })).toBe(
-      "Coordinator, pinned, 1 run, 0 need you, 0 stale, 1 call to review",
-    );
+    expect(
+      coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1), calls: 2 }),
+    ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review");
+    expect(
+      coordinatorRowLabel("Personal", { kind: "runs", summary: summary(1, 0, 0, 0), calls: 1 }),
+    ).toBe("Personal, pinned, 1 run, 0 need you, 0 stale, 1 call to review");
   });
 
   it("leaves the review count out of the label when no count can be vouched for", () => {
-    expect(coordinatorRowLabel({ kind: "runs", summary: summary(9, 1, 1, 1), calls: null })).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale",
-    );
+    expect(
+      coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1), calls: null }),
+    ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale");
   });
 
   it.each([
-    ["loading", "Coordinator, pinned"],
-    ["failed", "Coordinator, pinned, unreachable"],
-    ["empty", "Coordinator, pinned, nothing to oversee"],
+    ["loading", "Personal, pinned"],
+    ["empty", "Personal, pinned, nothing to oversee"],
   ] as const)("labels the %s row", (kind, label) => {
-    expect(coordinatorRowLabel({ kind })).toBe(label);
+    expect(coordinatorRowLabel("Personal", { kind })).toBe(label);
+  });
+
+  it("names the loss time on an unknown row", () => {
+    expect(coordinatorRowLabel("Personal", { kind: "lost", since: "13:48" })).toBe(
+      "Personal, pinned, unknown since 13:48",
+    );
   });
 
   it("counts both the calls that wait for the person and those to review", () => {

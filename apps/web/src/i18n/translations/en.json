@@ -6660,6 +6660,8 @@
   "5fc39e81d8249875": "Environments",
   "a20baba0c6f9c47f": "Connect an environment",
   "5480cdeb9795f7a1": "No connected environment can add a project",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["New thread in ", ["project"]],
   "7ad1ff3a368cfe88": "New thread in...",
   "571ffaa4bc0b1432": "New thread without a project",
@@ -7905,8 +7907,6 @@
   "c09ae2eda0c0bdb5": "This connection cannot change one or more selected threads.",
   "c95d291892514980": "Failed to coordinate thread",
   "08334e32219e7eb3": "Failed to stop coordinating thread",
-  "d96bd2fcab45cbae": "Failed to make thread the coordinator",
-  "071c11dc9f85da97": "Failed to stop being coordinator",
   "b80b9f86f2172c46": "All projects",
   "7f1ecb85ce32596b": "Failed to copy branch",
   "373e4ba119612e4e": "Failed to copy thread ID",
@@ -8664,10 +8664,8 @@
   "c5fc2d75a8e09dbd": "Path",
   "e33e526a47f7ef55": "Branch",
   "ab5f392a477e78d2": "Discard draft",
-  "9ecb1a1aeedf3d65": "Coordinate this",
   "ea27a891f364565e": "Stop coordinating",
-  "feb2515e08ad34c1": "Make coordinator",
-  "d2708ac84b8efa26": "Stop being coordinator",
+  "9ecb1a1aeedf3d65": "Coordinate this",
   "271ccda258a12382": "Pause supervision",
   "7dcf6ae647d2f5df": "Resume supervision",
   "125b21ca800a6da7": "Check in now",
@@ -22606,11 +22604,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Coordinator unreachable",
   "5c150959cec68613": "Nothing to oversee yet. Threads you hand to the coordinator are listed here.",
   "a6bb74ea6e6015a2": "Review",
-  "440780d2ec171946": "Nothing to oversee",
-  "5d951bbad16901a1": "Pinned",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Overseen by the coordinator, needs attention",
   "9be07b0fd8666deb": "Overseen by the coordinator",
   "aba2fe3ecdb4e1ed": [
@@ -22777,6 +22773,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Pinned",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23032,7 +23029,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Coordinator, pinned",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nothing to oversee",
   "3e18f92afab956f1": [
     [

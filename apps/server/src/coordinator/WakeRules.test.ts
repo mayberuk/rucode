@@ -1,5 +1,6 @@
 import {
   CoordinatorCallId,
+  EnvironmentId,
   CoordinatorError,
   GrantEntryId,
   MessageId,
@@ -708,7 +709,141 @@ describe("holds, snoozes and effects", () => {
   );
 });
 
+const questionReport = {
+  environmentId: EnvironmentId.make("laptop"),
+  environmentLabel: "Laptop",
+  threadId: worker,
+  title: "Publish",
+  stage: "blocked",
+  waitingOn: "decision",
+  question: "Ship now?",
+  pullRequests: [],
+  spendUsd: 3,
+  reportedAt: at(0),
+} as const;
 describe("thread changes", () => {
+  it.effect("upserts a remote status and wakes now once per new non-null question", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: true });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      const changed = { ...questionReport, reportedAt: at(1), spendUsd: 5 };
+      assert.deepStrictEqual(yield* rules.peerReport(changed), { woke: false });
+      assert.deepStrictEqual(
+        Option.getOrThrow(yield* store.getRecord("remote-thread", "laptop:thread:worker")),
+        {
+          kind: "remote-thread",
+          id: "laptop:thread:worker",
+          threadId: worker,
+          status: "active",
+          createdAt: at(0),
+          updatedAt: at(0),
+          body: changed,
+        },
+      );
+      assert.deepStrictEqual(
+        yield* rules.peerReport({ ...changed, question: "Wait for CI?", reportedAt: at(2) }),
+        { woke: true },
+      );
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      assert.deepStrictEqual(
+        yield* rules.peerReport({ ...changed, question: null, reportedAt: at(3) }),
+        { woke: false },
+      );
+      assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: false });
+      assert.deepStrictEqual(yield* rules.peerReport({ ...changed, reportedAt: at(4) }), {
+        woke: true,
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 3);
+    }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect(
+    "keeps equal thread ids from two peers distinct in the pending batch and the digest",
+    () =>
+      Effect.gen(function* () {
+        const { rules, scheduler } = yield* begin;
+        yield* rules.setEffect(person, "thread-asks-question", "batch");
+        assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: false });
+        assert.deepStrictEqual(
+          yield* rules.peerReport({
+            ...questionReport,
+            environmentId: EnvironmentId.make("box"),
+            environmentLabel: "Box",
+          }),
+          { woke: false },
+        );
+        const item = {
+          ruleId: "thread-asks-question",
+          fact: { kind: "question", text: "Ship now?" },
+          source: "status-tool",
+          observedAt: at(0),
+          count: 1,
+        } as const;
+        assert.deepStrictEqual<unknown>(yield* scheduler.pending, [
+          { ...item, threadId: "laptop:thread:worker", threadTitle: "Laptop · Publish" },
+          { ...item, threadId: "box:thread:worker", threadTitle: "Box · Publish" },
+        ]);
+        yield* sentinel;
+        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+          "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+          "- Box · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+          SENTINEL_LINE(),
+        ]);
+      }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect(
+    "rejects a different peer whose compound record id collides with an existing thread",
+    () =>
+      Effect.gen(function* () {
+        const { rules } = yield* begin;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        yield* rules.peerReport({ ...questionReport, question: null });
+        const failure = yield* Effect.flip(
+          rules.peerReport({
+            ...questionReport,
+            environmentId: EnvironmentId.make("laptop:thread"),
+            threadId: ThreadId.make("worker"),
+          }),
+        );
+        assert.strictEqual(failure.reason, "grant_refused");
+        assert.deepStrictEqual(
+          Option.getOrThrow(yield* store.getRecord("remote-thread", "laptop:thread:worker")).body,
+          { ...questionReport, question: null },
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect("does not wake a local coordinator for a question routed to a peer", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+        kind: "remote-oversight",
+        id: stranger,
+        threadId: stranger,
+        status: "active",
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: {
+          environmentId: questionReport.environmentId,
+          coordinatorName: "Personal",
+          matchedBy: "scope",
+          createdAt: at(0),
+          releasedAt: null,
+        },
+      });
+      yield* publish({ kind: "status-reported", threadId: stranger, needs: "answer" });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a status report that needs something asks now; one that needs nothing does not", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;

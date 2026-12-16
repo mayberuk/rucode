@@ -35,6 +35,8 @@ import {
   RuleId,
   StageValue,
   TurnContext,
+  WS_METHODS,
+  WsRpcGroup,
 } from "../index.ts";
 
 const T0 = "2026-12-13T09:00:00.000Z";
@@ -810,11 +812,6 @@ describe("coordinator contracts", () => {
       ["coordinatorUpdate", "coordinator.update", AuthOrchestrationOperateScope],
       ["coordinatorStartFresh", "coordinator.startFresh", AuthOrchestrationOperateScope],
       ["coordinatorRemove", "coordinator.remove", AuthOrchestrationOperateScope],
-      [
-        "coordinatorSetCoordinatorThread",
-        "coordinator.setCoordinatorThread",
-        AuthOrchestrationOperateScope,
-      ],
       ["coordinatorOversee", "coordinator.oversee", AuthOrchestrationOperateScope],
       ["coordinatorRelease", "coordinator.release", AuthOrchestrationOperateScope],
       ["coordinatorDecideCall", "coordinator.decideCall", AuthOrchestrationOperateScope],
@@ -852,14 +849,14 @@ describe("coordinator contracts", () => {
       ],
     ] as const;
 
-    it("names the 24 methods", () => {
+    it("names the 23 methods", () => {
       assert.deepStrictEqual(
         entriesOf(COORDINATOR_WS_METHODS),
         expected.map(([key, method]): [string, string] => [key, method]),
       );
     });
 
-    it("defines the 24 rpcs in table order, and only the subscription streams", () => {
+    it("defines the 23 rpcs in table order, and only the subscription streams", () => {
       assert.deepStrictEqual(
         CoordinatorRpcs.map((rpc) => rpc._tag),
         expected.map(([, method]) => method),
@@ -876,6 +873,22 @@ describe("coordinator contracts", () => {
       assert.deepStrictEqual(
         entriesOf(COORDINATOR_RPC_SCOPES),
         expected.map(([, method, scope]): [string, string] => [method, scope]),
+      );
+    });
+
+    it("exposes only coordinator methods from the current aggregate", () => {
+      const methods = expected.map(([, method]) => method).toSorted();
+      assert.deepStrictEqual(
+        Object.values(WS_METHODS)
+          .filter((method) => method.startsWith("coordinator."))
+          .toSorted(),
+        methods,
+      );
+      assert.deepStrictEqual(
+        [...WsRpcGroup.requests.keys()]
+          .filter((method) => method.startsWith("coordinator."))
+          .toSorted(),
+        methods,
       );
     });
 

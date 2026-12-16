@@ -7532,6 +7532,8 @@
   "5fc39e81d8249875": "Środowiska",
   "a20baba0c6f9c47f": "Połącz środowisko",
   "5480cdeb9795f7a1": "Żadne połączone środowisko nie może dodać projektu",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["Nowy wątek w ", ["project"]],
   "7ad1ff3a368cfe88": "Nowy wątek w...",
   "571ffaa4bc0b1432": "Nowy wątek bez projektu",
@@ -8825,8 +8827,6 @@
   "c09ae2eda0c0bdb5": "To połączenie nie może zmieniać jednego lub więcej wybranych wątków.",
   "c95d291892514980": "Nie udało się skoordynować wątku",
   "08334e32219e7eb3": "Nie udało się zakończyć koordynowania wątku",
-  "d96bd2fcab45cbae": "Nie udało się ustawić wątku jako koordynatora",
-  "071c11dc9f85da97": "Nie udało się odebrać roli koordynatora",
   "b80b9f86f2172c46": "Wszystkie projekty",
   "7f1ecb85ce32596b": "Nie udało się skopiować gałęzi",
   "373e4ba119612e4e": "Nie udało się skopiować identyfikatora wątku",
@@ -9730,10 +9730,8 @@
   "c5fc2d75a8e09dbd": "Ścieżka",
   "e33e526a47f7ef55": "Gałąź",
   "ab5f392a477e78d2": "Odrzuć szkic",
-  "9ecb1a1aeedf3d65": "Koordynuj",
   "ea27a891f364565e": "Zakończ koordynowanie",
-  "feb2515e08ad34c1": "Ustaw jako koordynatora",
-  "d2708ac84b8efa26": "Zakończ rolę koordynatora",
+  "9ecb1a1aeedf3d65": "Koordynuj",
   "271ccda258a12382": "Wstrzymaj nadzór",
   "7dcf6ae647d2f5df": "Wznów nadzór",
   "125b21ca800a6da7": "Poproś o raport teraz",
@@ -24461,11 +24459,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Koordynator nieosiągalny",
   "5c150959cec68613": "Nic jeszcze do nadzorowania. Wątki przekazane koordynatorowi pojawią się tutaj.",
   "a6bb74ea6e6015a2": "Przegląd",
-  "440780d2ec171946": "Nic do nadzorowania",
-  "5d951bbad16901a1": "Przypięty",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Nadzorowane przez koordynatora, wymaga uwagi",
   "9be07b0fd8666deb": "Nadzorowane przez koordynatora",
   "aba2fe3ecdb4e1ed": [
@@ -24687,6 +24683,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Przypięty",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -24987,7 +24984,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Koordynator, przypięty",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nic do nadzorowania",
   "3e18f92afab956f1": [
     [

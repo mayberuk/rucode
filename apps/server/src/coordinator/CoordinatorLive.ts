@@ -12,13 +12,13 @@ import * as CoordinatorService from "./CoordinatorService.ts";
 import { layer as ingestLayer } from "./DispatchFeedIngest.ts";
 import { layer as evidenceLayer } from "./EvidenceHelper.ts";
 import { layer as ordersLayer } from "./StandingOrders.ts";
+import * as PeerStatusForward from "./PeerStatusForward.ts";
 import * as ThreadHygiene from "./ThreadHygiene.ts";
 import { layer as rulesLayer } from "./WakeRules.ts";
 import { cacheWindowLayer, deliveryLayer, layer as schedulerLayer } from "./WakeScheduler.ts";
 
-const directory = directoryLayer.pipe(
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
-);
+const peerClient = PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer));
+const directory = directoryLayer.pipe(Layer.provide(peerClient));
 
 const readings = CoordinatorService.readsLayer.pipe(
   Layer.provideMerge(CoordinatorService.inputsLayer),
@@ -35,6 +35,7 @@ export const CoordinatorLive = Layer.merge(
   CoordinatorService.layer,
   AgentMessageGate.layerInstall,
 ).pipe(
+  Layer.provideMerge(PeerStatusForward.layer.pipe(Layer.provide(peerClient))),
   Layer.provideMerge(rulesLayer),
   Layer.provideMerge(schedulerLayer),
   Layer.provideMerge(CoordinatorService.wakeInputsLayer),

@@ -74,8 +74,6 @@ describe("palette rows for the coordinator actions", () => {
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     { id: "coordinate-thread", label: "Coordinate this", icon: "orbit" },
     { id: "stop-coordinating", label: "Stop coordinating", icon: "orbit" },
-    { id: "make-coordinator", label: "Make coordinator", icon: "orbit" },
-    { id: "stop-being-coordinator", label: "Stop being coordinator", icon: "orbit" },
     { id: "archive", label: "Archive", icon: "archive" },
   ];
 
@@ -85,13 +83,9 @@ describe("palette rows for the coordinator actions", () => {
     expect(found.map((row) => [row.value, row.title, row.searchTerms])).toEqual([
       ["thread-action:coordinate-thread", "Coordinate this", ["coordinator"]],
       ["thread-action:stop-coordinating", "Stop coordinating", ["coordinator"]],
-      ["thread-action:make-coordinator", "Make coordinator", ["coordinator"]],
-      ["thread-action:stop-being-coordinator", "Stop being coordinator", ["coordinator"]],
       ["thread-action:archive", "Archive", []],
     ]);
-    expect(found.slice(0, 4).map((row) => (row.icon as ReactElement).type)).toEqual([
-      OrbitIcon,
-      OrbitIcon,
+    expect(found.slice(0, 2).map((row) => (row.icon as ReactElement).type)).toEqual([
       OrbitIcon,
       OrbitIcon,
     ]);
@@ -102,17 +96,15 @@ describe("palette rows for the coordinator actions", () => {
     expect(rows()[0]?.icon).toBeNull();
   });
 
-  it.each([
-    "coordinate-thread",
-    "stop-coordinating",
-    "make-coordinator",
-    "stop-being-coordinator",
-  ] as const)("runs %s through the menu's runner", (id) => {
-    menu.items = items;
-    menu.run.mockClear();
-    const row = rows().find((candidate) => candidate.value === `thread-action:${id}`);
-    if (row?.kind !== "action") throw new Error("expected an action row");
-    void row.run();
-    expect(menu.run).toHaveBeenCalledExactlyOnceWith(id);
-  });
+  it.each(["coordinate-thread", "stop-coordinating"] as const)(
+    "runs %s through the menu's runner",
+    (id) => {
+      menu.items = items;
+      menu.run.mockClear();
+      const row = rows().find((candidate) => candidate.value === `thread-action:${id}`);
+      if (row?.kind !== "action") throw new Error("expected an action row");
+      void row.run();
+      expect(menu.run).toHaveBeenCalledExactlyOnceWith(id);
+    },
+  );
 });

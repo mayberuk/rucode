@@ -56,7 +56,7 @@ import {
   readThreadShell,
   useProjects,
 } from "../state/entities";
-import { overseeThread, releaseThread, setCoordinatorThread } from "../rpc/coordinator";
+import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { readEnvironmentProviders, usePrimaryEnvironmentId } from "../state/environments";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useGT } from "gt-react";
@@ -127,7 +127,6 @@ export function useThreadActionMenu(input: {
   const coordinatorCommandOptions = { reportFailure: false };
   const oversee = useAtomCommand(overseeThread, coordinatorCommandOptions);
   const release = useAtomCommand(releaseThread, coordinatorCommandOptions);
-  const setCoordinator = useAtomCommand(setCoordinatorThread, coordinatorCommandOptions);
   const pairEntry = usePairForThread(threadRef?.environmentId ?? null, threadRef?.threadId ?? null);
   const pairControls = usePairActions(threadRef?.environmentId ?? null, pairEntry?.pair ?? null);
   const gt = useGT();
@@ -371,19 +370,6 @@ export function useThreadActionMenu(input: {
               environmentId: threadRef.environmentId,
               input: { threadId: threadRef.threadId },
             }),
-          );
-          return;
-        case "make-coordinator":
-          await reportFailure(m(msg("Failed to make thread the coordinator")), () =>
-            setCoordinator({
-              environmentId: threadRef.environmentId,
-              input: { threadId: threadRef.threadId },
-            }),
-          );
-          return;
-        case "stop-being-coordinator":
-          await reportFailure(m(msg("Failed to stop being coordinator")), () =>
-            setCoordinator({ environmentId: threadRef.environmentId, input: { threadId: null } }),
           );
           return;
         case "send-instruction":

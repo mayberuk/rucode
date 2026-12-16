@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type CoordinatorProfile } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, act } from "../../test/render";
@@ -20,10 +20,24 @@ import { SidebarProvider } from "./ui/sidebar";
 
 const entities = vi.hoisted(() => ({
   slackEnvironmentId: null as EnvironmentId | null,
+  coordinatorHomes: [] as Array<{
+    environmentId: EnvironmentId;
+    threadId: ThreadId;
+    profile: CoordinatorProfile | null;
+  }>,
   projects: [] as ReadonlyArray<Project>,
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
   handleNewThread: vi.fn(async () => undefined),
+}));
+
+vi.mock("./coordinator/useCoordinator", async (original) => ({
+  ...(await original<typeof import("./coordinator/useCoordinator")>()),
+  useCoordinatorHomes: () => entities.coordinatorHomes,
+  useCoordinatorThreadIds: () =>
+    new Map(
+      entities.coordinatorHomes.map(({ environmentId, threadId }) => [environmentId, threadId]),
+    ),
 }));
 
 vi.mock("../state/server", async (original) => {
@@ -70,6 +84,7 @@ function setup(state: Partial<typeof entities> = {}) {
   removeLocalStorageItem(LAST_USED_PROJECT_STORAGE_KEY);
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   entities.slackEnvironmentId = state.slackEnvironmentId ?? null;
+  entities.coordinatorHomes = state.coordinatorHomes ?? [];
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
@@ -91,6 +106,51 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
+  it("finds both coordinator destinations and hides their conversation results", async () => {
+    const local = EnvironmentId.make("local");
+    const remote = EnvironmentId.make("remote");
+    const threadId = ThreadId.make("coordinator");
+    const profile: CoordinatorProfile = {
+      name: "Work",
+      scope: { patterns: [], unmatched: true },
+      providerInstanceId: "codex",
+      model: "gpt-6",
+      dailyBudgetUsd: 10,
+      createdAt: "2026-12-14T13:47:00.000Z",
+    };
+    setup({
+      coordinatorHomes: [
+        { environmentId: local, threadId, profile: { ...profile, name: "Personal" } },
+        { environmentId: remote, threadId, profile },
+      ],
+      threads: [
+        makeThreadFixture({
+          environmentId: local,
+          id: threadId,
+          title: "Coordinator conversation",
+        }),
+        makeThreadFixture({
+          environmentId: remote,
+          id: threadId,
+          title: "Coordinator conversation",
+        }),
+      ],
+    });
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "coordinator" });
+    await expect
+      .element(page.getByRole("option", { name: /Open Personal coordinator/ }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("option", { name: /Coordinator conversation/ }))
+      .not.toBeInTheDocument();
+    await page.getByRole("option", { name: /Open Work coordinator/ }).click();
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/coordinator/remote"),
+    );
+  });
+
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {
     const environmentId = EnvironmentId.make("local");
     const projectId = ProjectId.make("acme");

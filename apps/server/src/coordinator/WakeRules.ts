@@ -15,7 +15,9 @@ import {
   type MessageId,
   type ModelMix,
   type RuleEffect,
-  type ThreadId,
+  ThreadId,
+  type RemoteThread,
+  type PeerReportResult,
   type WakeItem,
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
@@ -72,6 +74,9 @@ export class WakeRules extends Context.Service<
     /** Follows every change source and checks the clock-driven rules every 30 s. */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly states: Effect.Effect<ReadonlyArray<CoordinatorRuleState>, CoordinatorError>;
+    readonly peerReport: (
+      report: RemoteThread,
+    ) => Effect.Effect<PeerReportResult, CoordinatorError>;
     readonly agentMessage: (
       item: WakeItem,
       messageId: MessageId,
@@ -290,6 +295,64 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const peerReport = Effect.fn("WakeRules.peerReport")(function* (report: RemoteThread) {
+    const id = `${report.environmentId}:${report.threadId}`;
+    const item: WakeItem = {
+      ruleId: "thread-asks-question",
+      threadId: ThreadId.make(id),
+      threadTitle: `${report.environmentLabel} · ${report.title}`,
+      fact: { kind: "question", text: truncate(oneLine(report.question ?? ""), SUMMARY_MAX) },
+      source: "status-tool",
+      observedAt: report.reportedAt,
+      count: 1,
+    };
+    let woke = false;
+    // The report and the pending question must commit together or a retry could lose the wake.
+    yield* scheduler.enqueueByRule(
+      item,
+      Effect.gen(function* () {
+        const previous = Option.getOrNull(yield* store.getRecord("remote-thread", id));
+        if (previous && previous.body.environmentId !== report.environmentId) {
+          return yield* new CoordinatorError({
+            reason: "grant_refused",
+            detail: "That thread belongs to another linked environment.",
+          });
+        }
+        if (
+          previous &&
+          (previous.status === "released" ||
+            Date.parse(previous.body.reportedAt) > Date.parse(report.reportedAt))
+        )
+          return "queued" as const;
+        const now = yield* nowIso;
+        yield* store.putRecord({
+          kind: "remote-thread",
+          id,
+          threadId: report.threadId,
+          status: "active",
+          createdAt: previous?.createdAt ?? now,
+          updatedAt: now,
+          body: report,
+        });
+        if (report.question === null || report.question === previous?.body.question)
+          return "queued" as const;
+        const outcome = yield* recordFire(
+          item,
+          `fire_${NodeCrypto.randomUUID()}`,
+          item.fact.text,
+          yield* Clock.currentTimeMillis,
+        );
+        woke = outcome === "now";
+        return outcome === "now" || outcome === "batch" ? outcome : ("queued" as const);
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "CoordinatorError" ? error : storeFailed(error),
+        ),
+      ),
+    );
+    return { woke };
+  });
+
   const agentMessage = Effect.fn("WakeRules.agentMessage")((item: WakeItem, messageId: MessageId) =>
     scheduler.enqueueByRule(
       item,
@@ -373,6 +436,10 @@ const make = Effect.gen(function* () {
         });
       case "status-reported": {
         if (change.needs === "nothing") return;
+        const remote = yield* store
+          .getRecord("remote-oversight", change.threadId)
+          .pipe(Effect.mapError(storeFailed));
+        if (Option.isSome(remote) && remote.value.body.releasedAt === null) return;
         const record = yield* recordOf(change.threadId);
         const detail = record?.waitingOn.value?.label;
         return yield* fire({
@@ -839,6 +906,7 @@ const make = Effect.gen(function* () {
       );
     }),
     states,
+    peerReport,
     agentMessage,
     setEffect: Effect.fn("WakeRules.setEffect")((caller, ruleId, effect) =>
       update(caller, ruleId, (state) => ({ ...state, effect })),

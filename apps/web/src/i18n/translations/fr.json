@@ -6837,6 +6837,8 @@
   "5fc39e81d8249875": "Environnements",
   "a20baba0c6f9c47f": "Connecter un environnement",
   "5480cdeb9795f7a1": "Aucun environnement connecté ne peut ajouter de projet",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["Nouveau fil dans ", ["project"]],
   "7ad1ff3a368cfe88": "Nouveau fil dans...",
   "571ffaa4bc0b1432": "Nouveau fil sans projet",
@@ -8089,8 +8091,6 @@
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
   "c95d291892514980": "Impossible de coordonner le fil",
   "08334e32219e7eb3": "Impossible d’arrêter la coordination du fil",
-  "d96bd2fcab45cbae": "Impossible de désigner le fil comme coordinateur",
-  "071c11dc9f85da97": "Impossible de retirer le rôle de coordinateur",
   "b80b9f86f2172c46": "Tous les projets",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
@@ -8859,10 +8859,8 @@
   "c5fc2d75a8e09dbd": "Chemin",
   "e33e526a47f7ef55": "Branche",
   "ab5f392a477e78d2": "Abandonner le brouillon",
-  "9ecb1a1aeedf3d65": "Coordonner",
   "ea27a891f364565e": "Arrêter la coordination",
-  "feb2515e08ad34c1": "Désigner comme coordinateur",
-  "d2708ac84b8efa26": "Retirer le rôle de coordinateur",
+  "9ecb1a1aeedf3d65": "Coordonner",
   "271ccda258a12382": "Suspendre la supervision",
   "7dcf6ae647d2f5df": "Reprendre la supervision",
   "125b21ca800a6da7": "Demander un point maintenant",
@@ -23005,11 +23003,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Coordinateur injoignable",
   "5c150959cec68613": "Rien à superviser pour l’instant. Les fils que vous confiez au coordinateur apparaissent ici.",
   "a6bb74ea6e6015a2": "Examiner",
-  "440780d2ec171946": "Rien à superviser",
-  "5d951bbad16901a1": "Épinglés",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Supervisé par le coordinateur, demande de l’attention",
   "9be07b0fd8666deb": "Supervisé par le coordinateur",
   "aba2fe3ecdb4e1ed": [
@@ -23177,6 +23173,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Épinglés",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23435,7 +23432,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Coordinateur, épinglé",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "rien à superviser",
   "3e18f92afab956f1": [
     [
