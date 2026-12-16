@@ -27,11 +27,14 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
+import { layer as directoryLayer } from "./CoordinatorDirectory.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { EvidenceHelper, layer as helperLayer } from "./EvidenceHelper.ts";
@@ -63,10 +66,21 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestL
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provideMerge(platform),
 );
-const testLayer = callsLayer.pipe(
-  Layer.provideMerge(
-    grantLayer.pipe(Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra)))),
+const registryTestLayer = registryLayer.pipe(
+  Layer.provide(
+    directoryLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(PeerLinks)({ enabled: Effect.succeed(false) }),
+          Layer.mock(PeerMcpClient)({}),
+        ),
+      ),
+    ),
   ),
+  Layer.provideMerge(infra),
+);
+const testLayer = callsLayer.pipe(
+  Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryTestLayer))),
 );
 
 const threadCreated = (
@@ -154,7 +168,22 @@ const world = (options: { readonly ingest: boolean }) =>
     });
     const registry = yield* CoordinatorRegistry;
     yield* registry.setCoordinatorThread(coordinator);
-    if (options.ingest) yield* registry.start();
+    if (options.ingest) {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putSetting(
+        "coordinatorProfile",
+        {
+          name: "Personal",
+          scope: { patterns: [], unmatched: true },
+          providerInstanceId: provider,
+          model: "claude-opus-5-5",
+          dailyBudgetUsd: 50,
+          createdAt: START,
+        },
+        START,
+      );
+      yield* registry.start();
+    }
 
     const launched: ThreadLaunch.ThreadLaunchInput[] = [];
     const archived: Array<{ type: string; threadId: unknown }> = [];
