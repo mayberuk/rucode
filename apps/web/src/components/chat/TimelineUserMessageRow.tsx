@@ -287,7 +287,11 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? (
-        <FreshSessionRow threadRef={ctx.threadRef} createdAt={row.message.createdAt} />
+        <FreshSessionRow
+          threadRef={ctx.threadRef}
+          createdAt={row.message.createdAt}
+          timestampFormat={ctx.timestampFormat}
+        />
       ) : null}
       {modelSwitch ? (
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />

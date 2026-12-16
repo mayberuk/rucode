@@ -97,9 +97,12 @@ export function CoordinatorProfileDialog({
   const [draftPattern, setDraftPattern] = useState("");
   const [patternInvalid, setPatternInvalid] = useState(false);
   const [budget, setBudget] = useState(profile === null ? "" : String(profile.dailyBudgetUsd));
-  const [providerId, setProviderId] = useState(choices[0]?.instanceId ?? null);
+  // The provider list can arrive after the dialog opens, so the default follows it until picked.
+  const [pickedProviderId, setProviderId] = useState<ServerProvider["instanceId"] | null>(null);
+  const providerId = pickedProviderId ?? choices[0]?.instanceId ?? null;
   const provider = choices.find((choice) => choice.instanceId === providerId);
-  const [model, setModel] = useState(defaultModel(provider));
+  const [pickedModel, setModel] = useState<string | null>(null);
+  const model = pickedModel ?? defaultModel(provider);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,9 +132,16 @@ export function CoordinatorProfileDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
+    // A draft already refused under the field is left out rather than blocking a second time.
+    const draft = patternInvalid ? "" : draftPattern.trim();
+    const scoped = draft === "" || patterns.includes(draft) ? [...patterns] : [...patterns, draft];
+    if (!isScopePatterns(scoped)) {
+      setPatternInvalid(true);
+      return;
+    }
     setBusy(true);
     setError(null);
-    const scope = { patterns: [...patterns], unmatched };
+    const scope = { patterns: scoped, unmatched };
     const result =
       profile === null
         ? await create({
@@ -202,9 +212,7 @@ export function CoordinatorProfileDialog({
                       onValueChange={(next) => {
                         if (next === null) return;
                         setProviderId(next);
-                        setModel(
-                          defaultModel(choices.find((choice) => choice.instanceId === next)),
-                        );
+                        setModel(null);
                       }}
                     >
                       <SelectTrigger aria-labelledby={`${id}-provider`}>

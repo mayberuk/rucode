@@ -167,7 +167,7 @@ it.each([
       snapshot: { ...snapshot, session: { ...snapshot.session, carriedOverItems } },
     });
     await using screen = await render(
-      <FreshSessionRow threadRef={threadRef} createdAt={createdAt} />,
+      <FreshSessionRow threadRef={threadRef} createdAt={createdAt} timestampFormat="24-hour" />,
     );
     expect(screen.container.textContent).toBe(label);
   },
@@ -178,6 +178,7 @@ it("keeps the original divider on a different thread", async () => {
     <FreshSessionRow
       threadRef={{ ...threadRef, threadId: ThreadId.make("worker") }}
       createdAt={started}
+      timestampFormat="24-hour"
     />,
   );
   expect(screen.container.textContent).toBe("New session");

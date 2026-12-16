@@ -28,7 +28,8 @@ import {
   type PairSeatView,
 } from "../chat/pair/pairView.logic";
 import { resolveWorkingStartedAt } from "../Sidebar.logic";
-import { TOP_STATUS_ICONS, TopStatusIcon, WorkingDuration } from "./SidebarThreadRow";
+import { WorkingDuration } from "./SidebarThreadRow";
+import { TOP_STATUS_ICONS, TopStatusIcon } from "./threadRunStatus";
 
 export interface SidebarPairSeatIndex {
   /** Scoped thread keys of the seat threads the pair snapshots list. */

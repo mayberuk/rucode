@@ -22,7 +22,7 @@ import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { useContext, useRef, useState } from "react";
 
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { useEnvironments } from "~/state/environments";
+import { useEnvironment, useEnvironments } from "~/state/environments";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { authEnvironment } from "~/state/auth";
 import { mintPeerPairingCredentialOn } from "~/state/peerPairingCode";
@@ -36,6 +36,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { LinkEnvironmentDialog } from "./LinkedEnvironmentsSettings";
 import {
+  discoveredServer,
   environmentPort,
   linkStatus,
   machinesSettingsModel,
@@ -68,6 +69,7 @@ function LinkDiscoveredLogin({
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(sourceId));
   const canLinkBack = useAtomValue(peerLinkEnvironment.link.permissionAtom(targetId));
   const canLinkBoth = canMintOnTarget && canLinkBack;
+  const sourceLogin = useEnvironment(sourceId)?.serverConfig?.host?.login ?? null;
   const revokePairingLink = useAtomCommand(authEnvironment.revokePairingLink, {
     reportFailure: false,
   });
@@ -98,15 +100,15 @@ function LinkDiscoveredLogin({
       id: string;
       credential: string;
     }> = [];
+    const revoke = async (grants: typeof minted) => {
+      for (const grant of grants) {
+        await revokePairingLink({ environmentId: grant.to.environmentId, input: { id: grant.id } });
+      }
+    };
     for (const { from, to } of missing) {
       const result = await mintPeerPairingCredentialOn(to.environmentId, LINK_ACCESS);
       if (Result.isFailure(result)) {
-        for (const grant of minted) {
-          await revokePairingLink({
-            environmentId: grant.to.environmentId,
-            input: { id: grant.id },
-          });
-        }
+        await revoke(minted);
         setManualTarget(to);
         return linkRequestFailureMessage(result.failure, m);
       }
@@ -128,6 +130,7 @@ function LinkDiscoveredLogin({
         }),
       ),
     );
+    await revoke(minted.filter((_, index) => failures[index] !== null));
     return failures.filter((failure) => failure !== null).join(" · ") || null;
   };
 
@@ -148,7 +151,7 @@ function LinkDiscoveredLogin({
         reportDefect: false,
       });
       if (AsyncResult.isSuccess(answer)) {
-        back = answer.value.find((server) => server.environmentId === sourceId);
+        back = discoveredServer(answer.value, sourceId, sourceLogin);
       }
     }
     if (back === undefined) {
@@ -268,6 +271,8 @@ export function MachinesSettings() {
   const hosts = connected.filter(
     ({ environmentId, serverConfig }) =>
       serverConfig?.environment.devServer !== true &&
+      // Servers that predate discovery do not report their machine.
+      serverConfig?.environment.host !== undefined &&
       offersLinkedEnvironments(serverConfig) &&
       readable.has(environmentId),
   );

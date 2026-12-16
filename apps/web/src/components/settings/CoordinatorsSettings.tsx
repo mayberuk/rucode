@@ -307,6 +307,11 @@ function CoordinatorRow({
   }
 
   const { profile = null, coordinatorThreadId } = feed.snapshot;
+  // An older server's snapshot has no profile key, and none of the calls behind these buttons.
+  const outdated = !("profile" in feed.snapshot);
+  const updateNote = (
+    <span className="ms-auto text-xs text-muted-foreground">{gt`Update this server`}</span>
+  );
   const lost = feed.kind === "lost";
   const blocked = lost || denied;
   const dialogs = (
@@ -350,15 +355,19 @@ function CoordinatorRow({
           {machineIcon}
           <span className="truncate">{line}</span>
         </span>
-        <Button
-          size="compact"
-          variant="outline"
-          className="ms-auto"
-          disabled={blocked}
-          onClick={() => setDialog("create")}
-        >
-          {gt`Create`}
-        </Button>
+        {outdated ? (
+          updateNote
+        ) : (
+          <Button
+            size="compact"
+            variant="outline"
+            className="ms-auto"
+            disabled={blocked}
+            onClick={() => setDialog("create")}
+          >
+            {gt`Create`}
+          </Button>
+        )}
         {dialogs}
       </div>
     );
@@ -396,25 +405,31 @@ function CoordinatorRow({
             {gt`Edit`}
           </Button>
         )}
-        <Button
-          size="compact"
-          variant="ghost"
-          disabled={blocked}
-          onClick={() => {
-            setNotice(null);
-            setDialog("start-fresh");
-          }}
-        >
-          {gt`Start fresh`}
-        </Button>
-        <Button
-          size="compact"
-          variant="ghost"
-          disabled={blocked}
-          onClick={() => setDialog("remove")}
-        >
-          {gt`Remove`}
-        </Button>
+        {outdated ? (
+          updateNote
+        ) : (
+          <>
+            <Button
+              size="compact"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => {
+                setNotice(null);
+                setDialog("start-fresh");
+              }}
+            >
+              {gt`Start fresh`}
+            </Button>
+            <Button
+              size="compact"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => setDialog("remove")}
+            >
+              {gt`Remove`}
+            </Button>
+          </>
+        )}
       </div>
       {notice === null ? null : (
         <p

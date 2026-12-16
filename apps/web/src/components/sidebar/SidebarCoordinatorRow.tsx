@@ -1,4 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -13,6 +14,7 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { useUiStateStore } from "~/uiStateStore";
 
 import type { CoordinatorHome, RunMark } from "../coordinator/coordinatorView.logic";
 import {
@@ -20,7 +22,11 @@ import {
   useCoordinatorHomes,
   useCoordinatorNow,
 } from "../coordinator/useCoordinator";
-import { resolveSidebarThreadStatus } from "../Sidebar.logic";
+import {
+  resolveSidebarRowStatus,
+  resolveSidebarThreadStatus,
+  resolveThreadLastVisitedAt,
+} from "../Sidebar.logic";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -29,13 +35,14 @@ import {
   coordinatedMark,
   coordinatedRecord,
   coordinatorRowLabel,
-  overseenRecords,
+  overseenCount,
   runMarkSummary,
   runMarksTooltip,
   type CoordinatorRowState,
   type RunMarkSummary,
 } from "./coordinatorSidebar.logic";
 import { CoordinatorCallsBadge, SidebarCoordinatorCard } from "./SidebarCoordinatorCard";
+import { TopStatusIcon, useThreadRunStatus } from "./threadRunStatus";
 
 const RUN_MARK_CLASS: Record<RunMark, string> = {
   "needs-you": "bg-warning-foreground",
@@ -97,6 +104,28 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
   const working =
     feed.kind === "live" && shell !== null && resolveSidebarThreadStatus(shell) === "working";
   const calls = feed.kind === "live" ? callsToReview(feed) : null;
+  const localLastVisitedAt = useUiStateStore(
+    (state) =>
+      state.threadLastVisitedAtById[scopedThreadKey(scopeThreadRef(environmentId, threadId))],
+  );
+  const visited =
+    shell === null
+      ? null
+      : {
+          ...shell,
+          lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
+        };
+  const runStatus = useThreadRunStatus({
+    status: visited === null ? "ready" : resolveSidebarRowStatus(visited),
+    isWoke: false,
+    isUnread: visited !== null && hasUnseenCompletion(visited),
+    goalActive: false,
+  });
+  // The turning glyph already says it is working; the row flags only what needs a look.
+  const flag =
+    feed.kind !== "live" || runStatus?.icon === "working" || runStatus?.icon === "waiting"
+      ? null
+      : runStatus;
 
   const lostAt = feed.kind === "lost" ? (feed.lostSince ?? feed.receivedAt).toISOString() : null;
   let state: CoordinatorRowState;
@@ -106,7 +135,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
       since: formatDayAwareTimestamp(lostAt, timestampFormat, now.getTime(), undefined, m),
     };
   } else if (feed.kind !== "live") state = { kind: "loading" };
-  else if (overseenRecords(feed).length === 0) state = { kind: "empty" };
+  else if (overseenCount(feed) === 0) state = { kind: "empty" };
   else {
     state = { kind: "runs", summary: runMarkSummary(feed, now), calls: calls?.count ?? null };
   }
@@ -132,7 +161,9 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
               data-sidebar-row="coordinator"
               data-coordinator-row={state.kind}
               aria-current={active ? "page" : undefined}
-              aria-label={coordinatorRowLabel(name, state, m)}
+              aria-label={[coordinatorRowLabel(name, state, m), flag?.label]
+                .filter(Boolean)
+                .join(", ")}
               onClick={openCoordinator}
               onKeyDown={onKeyDown}
               className={cn(
@@ -171,7 +202,19 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
               <TooltipPopup>{gt`Unknown since ${{ time: state.since }}`}</TooltipPopup>
             </Tooltip>
           )}
-          {state.kind === "runs" ? <RunMarks summary={state.summary} /> : null}
+          {flag === null ? null : (
+            <span
+              data-coordinator-status={flag.icon}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
+                flag.className,
+              )}
+            >
+              <TopStatusIcon icon={flag.icon} className="size-3" />
+              {flag.label}
+            </span>
+          )}
+          {state.kind === "runs" && flag === null ? <RunMarks summary={state.summary} /> : null}
           {calls === null || state.kind !== "runs" ? null : (
             <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
           )}

@@ -44,6 +44,12 @@ vi.mock(import("@t3tools/client-runtime/state/dispatch-pair"), async (importOrig
   };
 });
 
+const coordinatorHomes = vi.hoisted(() => ({ current: [] as unknown[] }));
+vi.mock(import("../coordinator/useCoordinator"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useCoordinatorHomes: (() => coordinatorHomes.current) as never,
+}));
+
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { ChatHeader } from "./ChatHeader";
@@ -66,6 +72,20 @@ function header(title: string) {
     </>
   );
 }
+
+it("heads a coordinator's thread with its name instead of a project and title", async () => {
+  coordinatorHomes.current = [
+    { environmentId: "environment", threadId: "thread", profile: { name: "Work" } },
+  ];
+  await using screen = await render(header("Work coordinator"));
+
+  await expect.element(screen.getByRole("heading", { name: "Work", exact: true })).toBeVisible();
+  await expect.element(screen.getByText(/^coordinator ·/)).toBeVisible();
+  await screen.getByRole("button", { name: "Thread actions for Work" }).click();
+  expect(openMenu).toHaveBeenCalledOnce();
+  coordinatorHomes.current = [];
+  openMenu.mockClear();
+});
 
 it.each(["blur", "Enter"] as const)(
   "preserves a concurrent title update when an untouched rename ends with %s",

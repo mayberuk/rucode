@@ -139,6 +139,7 @@ vi.mock("gt-react", async (importOriginal) => ({
 }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../components/coordinator/useCoordinator", () => ({
+  useCoordinatorThreadIds: () => new Map(),
   useCoordinatorFeed: (environmentId: string | null) => {
     state.feedLookups.push(environmentId);
     return state.feed;

@@ -24,6 +24,27 @@ export interface DiscoveredLink {
   readonly reverse: SameMachineServer | undefined;
 }
 
+/**
+ * Any login on this machine can claim another server's id and machine key, so a claim counts only
+ * with the login read over our own connection or, where neither side can tell, when it is the only one.
+ */
+export function discoveredServer(
+  servers: ReadonlyArray<SameMachineServer>,
+  environmentId: EnvironmentId,
+  knownLogin: string | null,
+): SameMachineServer | undefined {
+  const claims = servers.filter((server) => server.environmentId === environmentId);
+  if (knownLogin !== null) {
+    const match = claims.find((server) => server.login === knownLogin);
+    if (match !== undefined) return match;
+    if (claims.some((server) => server.login !== null)) return undefined;
+  }
+  const [only, ...others] = claims;
+  return only === undefined || others.length > 0
+    ? undefined
+    : { ...only, login: knownLogin ?? only.login };
+}
+
 export function linkStatus({ target, reverse }: DiscoveredLink) {
   if (target.linked && reverse?.linked) return "both";
   if (target.linked) return "forward";
@@ -32,10 +53,18 @@ export function linkStatus({ target, reverse }: DiscoveredLink) {
 
 export function machinesSettingsModel(
   known: ReadonlyArray<MachineEnvironment>,
-  discovery: SameMachineDiscovery,
+  claimed: SameMachineDiscovery,
   currentId: EnvironmentId | null,
 ) {
   const knownIds = new Map(known.map((environment) => [environment.environmentId, environment]));
+  const discovery: SameMachineDiscovery = new Map(
+    [...claimed].map(([sourceId, servers]) => [
+      sourceId,
+      [...new Set(servers.map((server) => server.environmentId))].flatMap(
+        (id) => discoveredServer(servers, id, knownIds.get(id)?.login ?? null) ?? [],
+      ),
+    ]),
+  );
   const entries = new Map(
     known
       .filter((environment) => !environment.devServer)

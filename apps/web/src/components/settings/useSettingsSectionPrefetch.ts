@@ -41,7 +41,8 @@ export function useSettingsSectionPrefetch() {
     }
     if (to === "/settings/coordinators") {
       for (const host of peerLinkHosts) {
-        if (host.serverConfig?.environment.devServer === true) continue;
+        const descriptor = host.serverConfig?.environment;
+        if (descriptor?.devServer === true || descriptor?.host === undefined) continue;
         registry.mount(sameMachineAtom(host.environmentId))();
       }
     }

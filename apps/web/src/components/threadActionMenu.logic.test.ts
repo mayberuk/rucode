@@ -294,6 +294,20 @@ describe("coordinator items in the thread menu", () => {
     expect(coordinatorIds({ coordinator: { ...unmarked, isCoordinator: true } })).toEqual([]);
   });
 
+  it("leaves out what the server refuses on its own thread, keeping Un-settle", () => {
+    const ids = (isSettled: boolean) =>
+      buildThreadActionMenuItems({
+        ...baseState,
+        isSettled,
+        canMoveWorkspace: true,
+        coordinator: { ...unmarked, isCoordinator: true },
+      }).map((item) => item.id);
+    for (const refused of ["archive", "delete", "settle", "move-workspace"]) {
+      expect(ids(false)).not.toContain(refused);
+    }
+    expect(ids(true)).toContain("unsettle");
+  });
+
   it("offers no coordinator action when the coordinator is unavailable or unknown", () => {
     expect(coordinatorIds({ coordinator: { ...unmarked, available: false } })).toEqual([]);
     expect(

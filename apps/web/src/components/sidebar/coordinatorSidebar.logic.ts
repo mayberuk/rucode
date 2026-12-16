@@ -2,6 +2,7 @@ import type {
   CoordinatorSource,
   CoordinatorThreadRecord,
   EnvironmentId,
+  RemoteThread,
   ThreadId,
 } from "@t3tools/contracts";
 import { msg, part, plural } from "gt-react";
@@ -23,6 +24,19 @@ const MARK_ORDER: Record<RunMark, number> = { "needs-you": 0, stale: 1, paused: 
 export const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThreadRecord> =>
   feed.snapshot.threads.filter((record) => record.link.releasedAt === null);
 
+const remoteThreads = (feed: SettledFeed): ReadonlyArray<RemoteThread> =>
+  feed.snapshot.remoteThreads ?? [];
+
+/** Every run the desk lists: this server's and those linked servers report. */
+export const overseenCount = (feed: SettledFeed): number =>
+  overseenRecords(feed).length + remoteThreads(feed).length;
+
+const remoteRunMark = (thread: RemoteThread, feed: SettledFeed): RunMark => {
+  if (feed.kind === "lost") return "stale";
+  if (thread.waitingOn !== null) return "needs-you";
+  return thread.stage === "paused" ? "paused" : "normal";
+};
+
 /** A lost feed knows nothing current, so every run reads as gone silent. */
 const sidebarRunMark = (record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): RunMark =>
   feed.kind === "lost" ? "stale" : runMark(record, feed, now);
@@ -38,7 +52,10 @@ export interface RunMarkSummary {
 }
 
 export function runMarkSummary(feed: SettledFeed, now: Date): RunMarkSummary {
-  const all = overseenRecords(feed).map((record) => sidebarRunMark(record, feed, now));
+  const all = [
+    ...overseenRecords(feed).map((record) => sidebarRunMark(record, feed, now)),
+    ...remoteThreads(feed).map((thread) => remoteRunMark(thread, feed)),
+  ];
   const ordered = all.toSorted((a, b) => MARK_ORDER[a] - MARK_ORDER[b]);
   const count = (mark: RunMark) => all.filter((entry) => entry === mark).length;
   return {

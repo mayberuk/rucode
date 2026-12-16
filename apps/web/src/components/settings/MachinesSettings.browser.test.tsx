@@ -173,7 +173,7 @@ function setup({
             capabilities: { peerLinks: true },
             devServer: environmentId === dev,
           },
-          host: { login: `config-${environmentId}` },
+          host: { login: `socket-${environmentId}` },
           settings: { linkedEnvironmentsEnabled: !disabled },
         },
         connection: { phase: "connected" },
@@ -393,6 +393,10 @@ describe("Machines settings", () => {
     await screen.getByRole("button", { name: "Link", exact: true }).click();
     await expect.element(screen.getByRole("alert")).toHaveTextContent(refusal);
     expect(linked).toEqual(new Set([work]));
+    expect(state.revoke).toHaveBeenCalledExactlyOnceWith({
+      environmentId: work,
+      input: { id: `grant-${work}` },
+    });
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect.element(screen.getByText("Linked both ways")).toBeVisible();
     expect(state.link.mock.calls.map(([call]) => call.environmentId)).toEqual([
@@ -443,7 +447,7 @@ describe("Machines settings", () => {
     await expect
       .element(screen.getByRole("button", { name: "1 temporary dev server" }))
       .toHaveAttribute("aria-expanded", "false");
-    await expect.element(screen.getByText("config-dev")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("socket-dev")).not.toBeInTheDocument();
     expect(state.discover).not.toHaveBeenCalled();
   });
 

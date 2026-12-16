@@ -37,6 +37,7 @@ import {
 } from "./chat/optimisticUserMessages";
 import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
+import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
@@ -1402,6 +1403,7 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const activeProject = useProject(activeProjectRef);
   const canMoveWorkspace = useAtomValue(canMoveThreadWorkspaceAtom(environmentId));
+  const isCoordinatorThread = useCoordinatorThreadIds().get(environmentId) === activeThread?.id;
   const workspacePath = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
   const missingPath = missingWorkspacePath(serverRuntime?.lastError);
   const workspaceError =
@@ -1429,6 +1431,7 @@ export default function ChatView(props: ChatViewProps) {
           changeProject: !activeThread?.worktreePath && activeProject?.isScratch !== true,
           canMove:
             canMoveWorkspace &&
+            !isCoordinatorThread &&
             canOperateThread &&
             activeThreadShell?.archivedAt === null &&
             activeThreadShell.lineage.relationshipToParent !== "subagent" &&

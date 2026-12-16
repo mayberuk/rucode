@@ -28,7 +28,10 @@ import { openInstructionDialog } from "../components/chat/instruction/Instructio
 import { usePairForThread } from "../components/chat/pair/pairState";
 import { pairActions } from "../components/chat/pair/pairView.logic";
 import { usePairActions } from "../components/chat/pair/usePairActions";
-import { useCoordinatorFeed } from "../components/coordinator/useCoordinator";
+import {
+  useCoordinatorFeed,
+  useCoordinatorThreadIds,
+} from "../components/coordinator/useCoordinator";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
@@ -124,6 +127,8 @@ export function useThreadActionMenu(input: {
   });
   const handleNewThread = useNewThreadHandler();
   const coordinatorFeed = useCoordinatorFeed(threadRef?.environmentId ?? null);
+  // Remembered across a lost feed, unlike the live snapshot the oversight items need.
+  const coordinatorThreadIds = useCoordinatorThreadIds();
   const coordinatorCommandOptions = { reportFailure: false };
   const oversee = useAtomCommand(overseeThread, coordinatorCommandOptions);
   const release = useAtomCommand(releaseThread, coordinatorCommandOptions);
@@ -175,7 +180,10 @@ export function useThreadActionMenu(input: {
               slug: pairEntry.pair.initiative,
               actions: pairActions(pairEntry.pair).filter((item) => pairControls.allowed(item.id)),
             },
-      coordinator: coordinatorMenuState(coordinatorFeed, threadRef.threadId),
+      coordinator:
+        coordinatorThreadIds.get(threadRef.environmentId) === threadRef.threadId
+          ? { isCoordinator: true, isCoordinated: false, available: false }
+          : coordinatorMenuState(coordinatorFeed, threadRef.threadId),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
       canRename: onStartRename !== undefined,

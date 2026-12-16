@@ -173,6 +173,13 @@ const COORDINATOR_MENU_IDS: ReadonlySet<string> = new Set<CoordinatorMenuId>([
   "stop-coordinating",
 ]);
 
+const COORDINATOR_THREAD_REFUSED: ReadonlySet<ThreadActionMenuId> = new Set([
+  "archive",
+  "delete",
+  "settle",
+  "move-workspace",
+]);
+
 export const isCoordinatorMenuId = (id: string): id is CoordinatorMenuId =>
   COORDINATOR_MENU_IDS.has(id);
 
@@ -582,11 +589,15 @@ export function buildThreadActionMenuItems(
         ...coordinatorItems,
       ]
     : [];
-  const [first, ...rest] = ownItems;
+  // The server refuses these on a coordinator's thread; only Remove in Settings puts it away.
+  const offered = state.coordinator?.isCoordinator
+    ? ownItems.filter((item) => !COORDINATOR_THREAD_REFUSED.has(item.id))
+    : ownItems;
+  const [first, ...rest] = offered;
   const items =
     operatorItems.length > 0 && first !== undefined
       ? [...operatorItems, { ...first, separatorBefore: true }, ...rest]
-      : ownItems;
+      : offered;
   return state.canOperate
     ? items
     : items.map((item) =>

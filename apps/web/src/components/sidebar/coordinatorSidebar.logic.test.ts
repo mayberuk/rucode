@@ -136,6 +136,22 @@ describe("runMarkSummary", () => {
     });
   });
 
+  it("counts the runs linked servers report, as the desk does", () => {
+    const feed = feedOf([record("local")]);
+    const remote = (threadId: string, waitingOn: string | null) => ({ threadId, waitingOn });
+    const summary = runMarkSummary(
+      {
+        ...feed,
+        snapshot: {
+          ...feed.snapshot,
+          remoteThreads: [remote("asking", "Your merge"), remote("quiet", null)],
+        } as unknown as CoordinatorSnapshot,
+      },
+      NOW,
+    );
+    expect(summary).toMatchObject({ marks: ["needs-you", "normal", "normal"], runs: 3 });
+  });
+
   it("draws every mark stale, a needs-you run too, once the feed is lost", () => {
     const summary = runMarkSummary(
       feedOf([needsYou("needs"), paused("paused"), record("normal")], "lost"),

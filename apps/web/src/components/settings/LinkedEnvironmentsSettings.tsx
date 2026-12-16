@@ -340,6 +340,7 @@ export function LinkEnvironmentDialog({
   const prefilledExpected = prefilledAddress ? (prefill?.expected ?? null) : null;
   const machine = machines.find((candidate) => candidate.environmentId === selected) ?? null;
   const targetId = machine?.environmentId ?? null;
+  const targetLogin = useEnvironment(targetId)?.serverConfig?.host?.login ?? null;
   const connected = usePreparedConnection(targetId);
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   // A picked machine that left the list has no address here either.
@@ -485,7 +486,14 @@ export function LinkEnvironmentDialog({
                 // A typed address links alone: only this app's own addresses, or the machine the
                 // dialog opened for at its address, name a machine.
                 ...(machine !== null && !needsAddress
-                  ? { expectedEnvironmentId: machine.environmentId, expectedLabel: machine.label }
+                  ? {
+                      expectedEnvironmentId: machine.environmentId,
+                      expectedLabel: machine.label,
+                      // Over loopback any login here can answer as the picked machine.
+                      ...("sameMachine" in machine && targetLogin !== null
+                        ? { expectedLogin: targetLogin }
+                        : {}),
+                    }
                   : prefilledExpected !== null
                     ? {
                         expectedEnvironmentId: prefilledExpected.environmentId,

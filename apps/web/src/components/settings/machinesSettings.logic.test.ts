@@ -38,7 +38,11 @@ describe("machines settings grouping", () => {
   it("groups known and discovered logins by machine, using the reported socket owner", () => {
     const laptop = EnvironmentId.make("laptop");
     const { machines } = machinesSettingsModel(
-      [environment(personal, "devbox"), environment(work, null), environment(laptop, "laptop")],
+      [
+        { ...environment(personal, "devbox"), login: null },
+        { ...environment(work, null), login: null },
+        environment(laptop, "laptop"),
+      ],
       new Map([
         [personal, [found(work)]],
         [work, [found(personal)]],
@@ -53,6 +57,31 @@ describe("machines settings grouping", () => {
         { environmentId: work, login: "socket-work", link: { sourceId: personal } },
       ],
     });
+  });
+
+  it("picks the known login's server over an impostor on an earlier port", () => {
+    const impostor = { ...found(work), login: "mallory", origin: "http://127.0.0.1:3773" };
+    const genuine = { ...found(work), login: "work", origin: "http://127.0.0.1:3774" };
+    const { machines } = machinesSettingsModel(
+      [environment(personal, "devbox"), environment(work, "devbox")],
+      new Map([[personal, [impostor, genuine]]]),
+      personal,
+    );
+    expect(machines[0]?.logins[1]?.link?.target).toEqual(genuine);
+  });
+
+  it.each([
+    ["only another login claims the id", "work", ["mallory"], undefined],
+    ["no claim can be told apart", "work", [null, null], undefined],
+    ["the client does not know the login", null, ["mallory", "work"], undefined],
+    ["the machine cannot name the sole claim's owner", "work", [null], "work"],
+  ])("offers the right link when %s", (_, known, claims, expected) => {
+    const { machines } = machinesSettingsModel(
+      [environment(personal, "devbox"), { ...environment(work, "devbox"), login: known }],
+      new Map([[personal, claims.map((login) => ({ ...found(work), login }))]]),
+      personal,
+    );
+    expect(machines[0]?.logins[1]?.link?.target.login).toBe(expected);
   });
 
   it.each([

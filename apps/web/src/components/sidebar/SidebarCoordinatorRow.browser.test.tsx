@@ -299,6 +299,18 @@ describe("SidebarCoordinatorRow", () => {
     expect(screen.container.querySelector("[data-coordinator-pinned]")).toBeNull();
   });
 
+  it("shows the coordinator's own failed turn in place of the run marks", async () => {
+    arrange(live(snapshot(NINE)), {
+      ...idleShell,
+      runtime: { ...workingShell.runtime, status: "failed" },
+    });
+    await using screen = await render(<SidebarCoordinatorRow />);
+
+    expect(coordinatorRow(screen).getAttribute("aria-label")).toContain(", Failed");
+    expect(screen.container.querySelector("[data-coordinator-status]")?.textContent).toBe("Failed");
+    expect(marks(screen)).toEqual([]);
+  });
+
   it("pins the coordinator with a mark per run, the run count and a warning calls badge", async () => {
     arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);

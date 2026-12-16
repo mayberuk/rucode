@@ -27,7 +27,7 @@ import {
   callsToReview,
   coordinatorCardDatum,
   coordinatorCardRows,
-  overseenRecords,
+  overseenCount,
   type CardDatum,
 } from "./coordinatorSidebar.logic";
 
@@ -245,7 +245,7 @@ export function SidebarCoordinatorCard({
 }) {
   const gt = useGT();
   const settled = feed.kind === "live" || feed.kind === "lost" ? feed : null;
-  const runs = settled === null ? 0 : overseenRecords(settled).length;
+  const runs = settled === null ? 0 : overseenCount(settled);
   const runCount = gt`${plural({ count: runs }, { one: part`${{ count: runs }} run`, other: part`${{ count: runs }} runs` })}`;
   const vouched = feed.kind === "live";
   const counted = vouched ? runCount : null;
@@ -280,7 +280,7 @@ export function SidebarCoordinatorCard({
     );
     body = (
       <>
-        <StageKey />
+        {attention.length + rest.length > 0 ? <StageKey /> : null}
         <div className="flex flex-col gap-0.5">
           {attention.map(row)}
           {attention.length > 0 && rest.length > 0 ? (

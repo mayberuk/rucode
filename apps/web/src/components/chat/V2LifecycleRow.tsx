@@ -679,9 +679,11 @@ function EnvironmentHandoffRow({
 export function FreshSessionRow({
   threadRef,
   createdAt,
+  timestampFormat,
 }: {
   threadRef: ScopedThreadRef | null;
   createdAt: string;
+  timestampFormat: TimestampFormat;
 }) {
   const gt = useGT();
   const feed = useCoordinatorFeed(threadRef?.environmentId ?? null);
@@ -692,11 +694,7 @@ export function FreshSessionRow({
   ) {
     const session = feed.snapshot.session;
     const date = new Date(createdAt);
-    const time = date.toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
+    const time = formatShortTimestamp(createdAt, timestampFormat);
     const count =
       session?.threadId === threadRef.threadId &&
       session.sessionStartedAt &&
