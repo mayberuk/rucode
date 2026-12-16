@@ -3,6 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useContext } from "react";
 
 import { peerLinkEnvironment, usePeerLinkHosts } from "../../state/peerLinks";
+import { sameMachineAtom } from "../../state/sameMachine";
 import { serverEnvironment } from "../../state/server";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import type { SettingsPath } from "./settingsSearch";
@@ -36,6 +37,13 @@ export function useSettingsSectionPrefetch() {
       for (const host of peerLinkHosts) {
         const input = { environmentId: host.environmentId, input: {} };
         registry.mount(peerLinkEnvironment.list(input))();
+      }
+    }
+    if (to === "/settings/coordinators") {
+      for (const host of peerLinkHosts) {
+        const descriptor = host.serverConfig?.environment;
+        if (descriptor?.devServer === true || descriptor?.host === undefined) continue;
+        registry.mount(sameMachineAtom(host.environmentId))();
       }
     }
   };

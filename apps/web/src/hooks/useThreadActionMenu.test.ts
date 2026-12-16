@@ -139,6 +139,7 @@ vi.mock("gt-react", async (importOriginal) => ({
 }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../components/coordinator/useCoordinator", () => ({
+  useCoordinatorThreadIds: () => new Map(),
   useCoordinatorFeed: (environmentId: string | null) => {
     state.feedLookups.push(environmentId);
     return state.feed;
@@ -147,7 +148,6 @@ vi.mock("../components/coordinator/useCoordinator", () => ({
 vi.mock("../rpc/coordinator", () => ({
   overseeThread: { label: "oversee" },
   releaseThread: { label: "release" },
-  setCoordinatorThread: { label: "set-coordinator-thread" },
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
@@ -472,40 +472,40 @@ describe("thread menu coordinator actions", () => {
     expect(state.feedLookups).toEqual([null]);
   });
 
-  it("offers Coordinate this and Make coordinator on an uncoordinated thread", () => {
+  it("offers Coordinate this on an uncoordinated thread", () => {
     state.granted.add("secondary");
     state.feed = snapshot("planner", [{ threadId: "someone-else", releasedAt: null }]);
     createMenu().openMenu(position);
-    expect(coordinatorIds()).toEqual(["coordinate-thread", "make-coordinator"]);
+    expect(coordinatorIds()).toEqual(["coordinate-thread"]);
   });
 
   it("offers Stop coordinating once the thread is coordinated", () => {
     state.granted.add("secondary");
-    state.feed = snapshot(null, [{ threadId: "thread", releasedAt: null }]);
+    state.feed = snapshot("planner", [{ threadId: "thread", releasedAt: null }]);
     createMenu().openMenu(position);
-    expect(coordinatorIds()).toEqual(["stop-coordinating", "make-coordinator"]);
+    expect(coordinatorIds()).toEqual(["stop-coordinating"]);
   });
 
-  it("offers Stop being coordinator on the coordinator thread", () => {
+  it("offers no coordinator action on its own thread", () => {
     state.granted.add("secondary");
     state.feed = snapshot("thread");
     createMenu().openMenu(position);
-    expect(coordinatorIds()).toEqual(["stop-being-coordinator"]);
+    expect(coordinatorIds()).toEqual([]);
   });
 
   it.each([
     ["still loading", { kind: "loading" }],
     ["not supported by the server", { kind: "unavailable", reason: "not-supported" }],
     ["lost", { ...snapshot(null), kind: "lost" }],
-  ])("offers none of the four while the coordinator is %s", (_name, feed) => {
+  ])("offers no coordinator action while the coordinator is %s", (_name, feed) => {
     state.granted.add("secondary");
     state.feed = feed;
     createMenu().openMenu(position);
     expect(coordinatorIds()).toEqual([]);
   });
 
-  it("offers none of the four without operate permission", () => {
-    state.feed = snapshot(null);
+  it("offers no coordinator action without operate permission", () => {
+    state.feed = snapshot("planner");
     createMenu().openMenu(position);
     expect(coordinatorIds()).toEqual([]);
   });
@@ -513,16 +513,6 @@ describe("thread menu coordinator actions", () => {
   it.each([
     ["coordinate-thread", "oversee", { environmentId: "secondary", input: { threadId: "thread" } }],
     ["stop-coordinating", "release", { environmentId: "secondary", input: { threadId: "thread" } }],
-    [
-      "make-coordinator",
-      "set-coordinator-thread",
-      { environmentId: "secondary", input: { threadId: "thread" } },
-    ],
-    [
-      "stop-being-coordinator",
-      "set-coordinator-thread",
-      { environmentId: "secondary", input: { threadId: null } },
-    ],
   ] as const)(
     "choosing %s sends %s once, for this thread, and reports nothing",
     async (id, command, value) => {
@@ -537,8 +527,6 @@ describe("thread menu coordinator actions", () => {
   it.each([
     ["coordinate-thread", "Failed to coordinate thread"],
     ["stop-coordinating", "Failed to stop coordinating thread"],
-    ["make-coordinator", "Failed to make thread the coordinator"],
-    ["stop-being-coordinator", "Failed to stop being coordinator"],
   ] as const)(
     "choosing %s reports a failure through the thread action toast",
     async (id, title) => {
@@ -565,7 +553,7 @@ describe("thread menu coordinator actions", () => {
     state.show.mockReturnValue(choice.promise);
     createMenu().openMenu(position);
     state.granted.delete("secondary");
-    choice.resolve("make-coordinator");
+    choice.resolve("coordinate-thread");
     await state.completed.promise;
     expect(state.commandCalls).toEqual([]);
     expect(state.toasts.map((toast) => toast.title)).toEqual(["Thread action unavailable"]);
@@ -573,7 +561,7 @@ describe("thread menu coordinator actions", () => {
 
   it("runs from the palette's menu reader the same way", async () => {
     state.granted.add("secondary");
-    state.feed = snapshot(null);
+    state.feed = snapshot("planner");
     const menu = createMenu().readMenu();
     expect(menu?.items.map((item) => item.id)).toContain("coordinate-thread");
     await menu?.run("coordinate-thread");

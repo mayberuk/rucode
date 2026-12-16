@@ -1,10 +1,10 @@
 // @effect-diagnostics globalDate:off globalTimers:off - A wall-clock tick for relative times in the panel.
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -12,6 +12,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { coordinatorSnapshotAtomFamily } from "../../rpc/coordinator";
 import { environmentSummaries } from "../../state/presentation";
 import { formatEnvironmentQueryError } from "../../state/query";
+import { coordinatorHomes } from "../sidebar/coordinatorHomes.logic";
 import {
   chooseCoordinatorHome,
   classifyCoordinatorFailure,
@@ -22,61 +23,131 @@ import {
 
 export type { CoordinatorFeed, CoordinatorHome } from "./coordinatorView.logic";
 
-export type CoordinatorTab = "threads" | "calls" | "rules" | "grant";
-
 const NOW_TICK_MS = 30_000;
 
-const idleFeedAtom = Atom.make<CoordinatorFeed>({ kind: "loading" });
+type FeedWithLossTime = CoordinatorFeed & { readonly lostSince?: Date };
+type SidebarHome = ReturnType<typeof coordinatorHomes>[number] & {
+  readonly feed: FeedWithLossTime;
+};
+
+const idleFeedAtom = Atom.make<FeedWithLossTime>({ kind: "loading" });
 
 const feedAtomFamily = Atom.family((environmentId: EnvironmentId) => {
   const snapshotAtom = coordinatorSnapshotAtomFamily({ environmentId, input: {} });
   const connectionAtom = environmentConnectionAtom(connectionAtomRuntime, environmentId);
   const retry = () => appAtomRegistry.refresh(snapshotAtom);
 
-  return Atom.make((get): CoordinatorFeed => {
+  return Atom.make((get): FeedWithLossTime => {
     const result = get(snapshotAtom);
-    const connection = AsyncResult.getOrElse(get(connectionAtom), () => null);
-    const connected = connection !== null && connection[0].phase === "connected";
+    const connection = get(connectionAtom);
+    const connected = connection._tag === "Success" && connection.value?.[0].phase === "connected";
 
     if (result._tag === "Success") {
       return {
         kind: connected ? "live" : "lost",
         snapshot: result.value,
         receivedAt: new Date(result.timestamp),
+        ...(connected
+          ? {}
+          : {
+              lostSince:
+                Option.getOrNull(get.self<FeedWithLossTime>())?.lostSince ??
+                new Date(connection._tag === "Success" ? connection.timestamp : result.timestamp),
+            }),
       };
     }
     if (result._tag === "Failure") {
       if (isAuthorizationFailure(result.cause)) {
-        return { kind: "unavailable", reason: "no-permission" };
+        return { kind: "unavailable", reason: "no-permission", retry };
       }
       const classified = classifyCoordinatorFailure(result.cause);
-      if (classified !== "failed") return { kind: "unavailable", reason: classified };
+      if (classified !== "failed") return { kind: "unavailable", reason: classified, retry };
       return { kind: "failed", detail: formatEnvironmentQueryError(result.cause), retry };
     }
     return { kind: "loading" };
   });
 });
 
-export function useCoordinatorFeed(environmentId: EnvironmentId | null): CoordinatorFeed {
+/** Asks the server for the snapshot again, for a command whose reply was lost. */
+export function refreshCoordinatorFeed(environmentId: EnvironmentId): void {
+  appAtomRegistry.refresh(coordinatorSnapshotAtomFamily({ environmentId, input: {} }));
+}
+
+export function useCoordinatorFeed(environmentId: EnvironmentId | null): FeedWithLossTime {
   return useAtomValue(environmentId === null ? idleFeedAtom : feedAtomFamily(environmentId));
 }
 
-/**
- * Lives for the session so the remembered coordinator thread outlives a feed that is loading again.
- * A remembered environment stays in the list after its socket drops, so its feed can show as lost.
- */
-const homeAtom = Atom.make((get) => {
-  const previous = Option.getOrNull(get.self<ReturnType<typeof chooseCoordinatorHome>>());
-  const remembered = previous?.remembered ?? new Map();
+interface HomeState {
+  readonly defaultHome: CoordinatorHome | null;
+  readonly homes: ReadonlyArray<SidebarHome>;
+  readonly threadIds: ReadonlyMap<EnvironmentId, ThreadId>;
+  readonly remembered: ReadonlyMap<EnvironmentId, Pick<SidebarHome, "threadId" | "profile">>;
+}
+
+// Remembered identities keep the backing threads hidden while their feeds reconnect or fail.
+const homeAtom = Atom.make((get): HomeState => {
+  const previous = Option.getOrNull(get.self<HomeState>());
   const connected = new Set(get(environmentSummaries.connectedEnvironmentIdsAtom));
   const feeds = get(environmentSummaries.environmentIdsAtom)
-    .filter((environmentId) => connected.has(environmentId) || remembered.has(environmentId))
-    .map((environmentId) => ({ environmentId, feed: get(feedAtomFamily(environmentId)) }));
-  return chooseCoordinatorHome(feeds, remembered);
-}).pipe(Atom.keepAlive, Atom.withLabel("coordinator:home"));
+    .filter(
+      (environmentId) => connected.has(environmentId) || previous?.remembered.has(environmentId),
+    )
+    .map((environmentId) => ({
+      environmentId,
+      feed: get(feedAtomFamily(environmentId)),
+      remembered: previous?.remembered.get(environmentId),
+    }));
+  const feedById = new Map(feeds.map(({ environmentId, feed }) => [environmentId, feed]));
+  const priorHomes = new Map(previous?.homes.map((home) => [home.environmentId, home]));
+  const homes = coordinatorHomes(feeds).map((home) => {
+    const feed = feedById.get(home.environmentId)!;
+    const prior = priorHomes.get(home.environmentId);
+    return prior?.feed === feed &&
+      prior.threadId === home.threadId &&
+      prior.profile === home.profile
+      ? prior
+      : { ...home, feed };
+  });
+  const remembered = new Map(
+    homes.map(({ environmentId, threadId, profile }) => [environmentId, { threadId, profile }]),
+  );
+  for (const entry of feeds) {
+    if (
+      entry.remembered !== undefined &&
+      (entry.feed.kind === "failed" ||
+        (entry.feed.kind === "unavailable" && entry.feed.reason === "no-permission"))
+    ) {
+      remembered.set(entry.environmentId, entry.remembered);
+    }
+  }
+  const priorIds = previous?.threadIds;
+  const threadIds =
+    priorIds !== undefined &&
+    priorIds.size === remembered.size &&
+    [...remembered].every(([id, home]) => priorIds.get(id) === home.threadId)
+      ? priorIds
+      : new Map([...remembered].map(([id, home]) => [id, home.threadId]));
+  const { home: defaultHome } = chooseCoordinatorHome(feeds, previous?.threadIds ?? new Map());
+  return { defaultHome, homes, threadIds, remembered };
+}).pipe(Atom.keepAlive, Atom.withLabel("coordinator:homes"));
 
-export function useCoordinatorHome(): CoordinatorHome | null {
-  return useAtomValue(homeAtom, (chosen) => chosen.home);
+export function useCoordinatorHomes(): ReadonlyArray<SidebarHome> {
+  return useAtomValue(homeAtom, (state) => state.homes);
+}
+
+export function useCoordinatorThreadIds(): ReadonlyMap<EnvironmentId, ThreadId> {
+  return useAtomValue(homeAtom, (state) => state.threadIds);
+}
+
+export function useCoordinatorHome(environmentId?: EnvironmentId): CoordinatorHome | null {
+  const home = useAtomValue(homeAtom, ({ defaultHome, homes }) =>
+    environmentId === undefined
+      ? defaultHome
+      : (homes.find((entry) => entry.environmentId === environmentId) ?? null),
+  );
+  return home === null || "coordinatorThreadId" in home
+    ? home
+    : { environmentId: home.environmentId, coordinatorThreadId: home.threadId, feed: home.feed };
 }
 
 export function useCoordinatorNow(environmentId: EnvironmentId): Date {
@@ -109,18 +180,4 @@ export function useCoordinatorNow(environmentId: EnvironmentId): Date {
   }, []);
 
   return now;
-}
-
-const panelTabAtomFamily = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make<CoordinatorTab>("threads").pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`coordinator:panel-tab:${environmentId}`),
-  ),
-);
-
-export function useCoordinatorPanelTab(
-  environmentId: EnvironmentId,
-): readonly [CoordinatorTab, (tab: CoordinatorTab) => void] {
-  const [tab, setTab] = useAtom(panelTabAtomFamily(environmentId));
-  return [tab, setTab];
 }

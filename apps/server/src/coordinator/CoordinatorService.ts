@@ -1,5 +1,13 @@
 import {
   CoordinatorError,
+  CommandId,
+  MessageId,
+  DEFAULT_RUNTIME_MODE,
+  type CoordinatorCreateInput,
+  type CoordinatorUpdateInput,
+  type CoordinatorDirectoryResult,
+  type CoordinatorProfile,
+  type CoordinatorSession,
   type BoardRow,
   type BoardSegment,
   type CallDecision,
@@ -29,16 +37,27 @@ import {
   type SourceHealth,
   type StandingOrder,
   type StandingOrderId,
-  type ThreadId,
+  ThreadId,
   type TurnContext,
   type WakeDigest,
   type WatchId,
   type CoordinatorWatch,
   type Creation,
   type CoordinatorStage,
-  type StageValue,
+  StageValue,
+  type RemoteThread,
+  type RemoteOversight,
+  type EnvironmentId,
+  type PeerReportResult,
 } from "@t3tools/contracts";
-import { readFact, threadGroup } from "@t3tools/shared/coordinator";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  isRemoteReportStale,
+  readFact,
+  stageFromDispatch,
+  threadGroup,
+} from "@t3tools/shared/coordinator";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -52,18 +71,24 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorCalls } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./CoordinatorGrant.ts";
-import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
+import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
@@ -76,8 +101,9 @@ import {
 } from "./readers/FlagsReader.ts";
 import { sampleAccountUsage, withSampledAccounts } from "./readers/AccountGroups.ts";
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
-import { StandingOrders } from "./StandingOrders.ts";
+import { StandingOrders, coordinatorTurnContext } from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
+import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 export type CoordinatorCaller =
@@ -183,6 +209,28 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: { readonly limit?: number },
     ) => Effect.Effect<ReadonlyArray<WakeDigest>, CoordinatorError>;
+    readonly directory: () => Effect.Effect<CoordinatorDirectoryResult, CoordinatorError>;
+    readonly profile: Effect.Effect<CoordinatorProfile | null, CoordinatorError>;
+    readonly create: (
+      caller: CoordinatorCaller,
+      input: CoordinatorCreateInput,
+    ) => Effect.Effect<
+      { readonly profile: CoordinatorProfile; readonly threadId: ThreadId },
+      CoordinatorError
+    >;
+    readonly update: (
+      caller: CoordinatorCaller,
+      input: CoordinatorUpdateInput,
+    ) => Effect.Effect<CoordinatorProfile, CoordinatorError>;
+    readonly startFresh: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<{ readonly threadId: ThreadId }, CoordinatorError>;
+    readonly remove: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<
+      { readonly released: number; readonly supersededCalls: number },
+      CoordinatorError
+    >;
     readonly setCoordinatorThread: (
       caller: CoordinatorCaller,
       threadId: ThreadId | null,
@@ -191,9 +239,16 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: { readonly threadId: ThreadId; readonly reason?: OverseenReason },
     ) => Effect.Effect<OverseenLink, CoordinatorError>;
+    readonly remoteOversightOf: (
+      threadId: ThreadId,
+    ) => Effect.Effect<RemoteOversight | null, CoordinatorError>;
+    readonly peerReport: (
+      report: RemoteThread,
+    ) => Effect.Effect<PeerReportResult, CoordinatorError>;
     readonly release: (
       caller: CoordinatorCaller,
       threadId: ThreadId,
+      environmentId?: EnvironmentId,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly reportStatus: (
       caller: CoordinatorCaller,
@@ -344,9 +399,17 @@ export const unavailable: CoordinatorService["Service"] = {
   board: refuseUnconfigured,
   listCalls: refuseUnconfigured,
   listWakes: refuseUnconfigured,
+  directory: refuseUnconfigured,
+  profile: Effect.succeed(null),
+  create: refuseUnconfigured,
+  update: refuseUnconfigured,
+  startFresh: refuseUnconfigured,
+  remove: refuseUnconfigured,
   setCoordinatorThread: refuseUnconfigured,
   oversee: refuseUnconfigured,
   release: refuseUnconfigured,
+  peerReport: refuseUnconfigured,
+  remoteOversightOf: () => Effect.succeed(null),
   reportStatus: refuseUnconfigured,
   setStage: refuseUnconfigured,
   setHold: refuseUnconfigured,
@@ -407,6 +470,10 @@ const MACHINE_EVERY = "15 seconds";
 const SLOW_READS_EVERY = "60 seconds";
 const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
+const holdsStage = (stage: CoordinatorStage | null | undefined) =>
+  stage === "done" || stage === "blocked" || stage === "paused";
+const decodeStage = Schema.decodeUnknownOption(StageValue);
+
 const DEAD_LETTER_COUNT_LIMIT = 100;
 /** SourceHealth.detail is at most 200 characters. */
 const DETAIL_MAX = 200;
@@ -415,6 +482,7 @@ const fitDetail = (text: string) =>
 const OPEN_CALL_CAP = 50;
 const LATEST_FLAGS = 5;
 const DEFAULT_DAILY_BUDGET_USD = 50;
+const INTERRUPT_TIMEOUT_MS = 30_000;
 const FLAGS_BUDGET_SECONDS = 600;
 const SPEND_BUDGET_SECONDS = 600;
 const MIX_BUDGET_SECONDS = 600;
@@ -428,6 +496,9 @@ const person: CoordinatorCaller = { kind: "person" };
 
 const refuse = (detail: string) =>
   Effect.fail(new CoordinatorError({ reason: "grant_refused", detail }));
+
+const sourceFailure = (detail: string) =>
+  Effect.mapError(() => new CoordinatorError({ reason: "source_unreadable", detail }));
 
 const personOnly = (caller: CoordinatorCaller, what: string) =>
   caller.kind === "person" ? Effect.void : refuse(`${what} is the person's to change.`);
@@ -448,13 +519,31 @@ const fresh = <A>(fact: Fact<A>, sources: ReadonlyArray<SourceHealth>, now: Date
 
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)) as IsoDateTime;
 
+const comparable = (snapshot: CoordinatorSnapshot) =>
+  JSON.stringify({
+    ...snapshot,
+    generatedAt: null,
+    peers: snapshot.peers?.map((peer) => ({ ...peer, observedAt: null })),
+  });
 const sameSnapshot = (left: CoordinatorSnapshot, right: CoordinatorSnapshot) =>
-  JSON.stringify({ ...left, generatedAt: null }) ===
-  JSON.stringify({ ...right, generatedAt: null });
+  comparable(left) === comparable(right);
+
+/** The desk shows only that a wake happened; the full digest and its messages stay server-side. */
+const wakeSummary = (wake: WakeDigest | null): WakeDigest | null =>
+  wake === null
+    ? null
+    : {
+        ...wake,
+        text: wake.text.split("\n", 1)[0] ?? "",
+        items: wake.items.map(({ message: _message, ...item }) => item),
+      };
 
 const emptySnapshot = (observedAt: IsoDateTime): CoordinatorSnapshot => ({
   generatedAt: observedAt,
   coordinatorThreadId: null,
+  profile: null,
+  peers: [],
+  session: null,
   sources: [],
   threads: [],
   calls: {
@@ -517,7 +606,9 @@ const makeReads = Effect.gen(function* () {
     sources: [],
   });
 
-  const setting = <Key extends "dailyBudgetUsd" | "routingTarget" | "flagsFilePath">(key: Key) =>
+  const setting = <Key extends "coordinatorProfile" | "routingTarget" | "flagsFilePath">(
+    key: Key,
+  ) =>
     store.getSetting(key).pipe(
       Effect.map(Option.getOrNull),
       Effect.orElseSucceed(() => null),
@@ -597,7 +688,8 @@ const makeReads = Effect.gen(function* () {
   });
 
   const refreshSpendAndMix = Effect.gen(function* () {
-    const dailyBudgetUsd = (yield* setting("dailyBudgetUsd")) ?? DEFAULT_DAILY_BUDGET_USD;
+    const dailyBudgetUsd =
+      (yield* setting("coordinatorProfile"))?.dailyBudgetUsd ?? DEFAULT_DAILY_BUDGET_USD;
     yield* Ref.set(modelMix, yield* inputs.modelMix(yield* setting("routingTarget")));
     yield* Ref.set(
       spend,
@@ -692,6 +784,105 @@ const make = Effect.gen(function* () {
   const ingest = yield* DispatchFeedIngest;
   const reads = yield* CoordinatorReads;
 
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const lifecycle = yield* Semaphore.make(1);
+  const profile = store
+    .getSetting("coordinatorProfile")
+    .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
+
+  const environment = yield* Effect.serviceOption(ServerEnvironment);
+  const forwarding = yield* PeerStatusForward;
+  const linked = yield* Effect.serviceOption(CoordinatorDirectory);
+  const peers = Option.isSome(linked) ? linked.value.peers : Effect.succeed([]);
+  // Reading a snapshot here would ask the caller for its own directory again.
+  const directory = Effect.fn("CoordinatorService.directory")(function* () {
+    if (Option.isNone(environment)) return yield* notConfigured();
+    const { environmentId, label } = yield* environment.value.getDescriptor;
+    return {
+      environmentId,
+      environmentLabel: label,
+      profile: yield* profile,
+      threadId: yield* registry.coordinatorThreadId,
+    };
+  });
+
+  const legacyProfile = Effect.fn("CoordinatorService.legacyProfile")(function* (
+    threadId: ThreadId,
+    dailyBudgetUsd = DEFAULT_DAILY_BUDGET_USD,
+  ) {
+    const thread = yield* threads
+      .getThreadShell(threadId)
+      .pipe(sourceFailure("Cannot read the coordinator thread."));
+    if (thread === null) return null;
+    return {
+      name: "Coordinator",
+      scope: { patterns: [], unmatched: true },
+      providerInstanceId: thread.providerInstanceId,
+      model: thread.modelSelection.model,
+      dailyBudgetUsd,
+      createdAt: yield* nowIso,
+    } satisfies CoordinatorProfile;
+  });
+
+  yield* Effect.gen(function* () {
+    const existingId = yield* registry.coordinatorThreadId;
+    if (existingId === null || (yield* profile) !== null) return;
+    const budget = Option.getOrNull(
+      yield* store.getSetting("dailyBudgetUsd").pipe(Effect.mapError(storeFailed)),
+    );
+    const upgraded = yield* legacyProfile(
+      existingId,
+      budget !== null && budget > 0 ? budget : DEFAULT_DAILY_BUDGET_USD,
+    );
+    if (upgraded !== null) {
+      yield* store
+        .putSetting("coordinatorProfile", upgraded, upgraded.createdAt)
+        .pipe(Effect.mapError(storeFailed));
+    }
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Could not upgrade the coordinator profile", { error }),
+    ),
+  );
+  yield* reads.start();
+
+  const sessionFor = Effect.fn("CoordinatorService.sessionFor")(
+    function* (threadId: ThreadId) {
+      const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+      const boundary = runs.reduce<(typeof runs)[number] | undefined>(
+        (latest, run) =>
+          run.freshContext && (latest === undefined || run.ordinal > latest.ordinal) ? run : latest,
+        undefined,
+      );
+      const message =
+        boundary === undefined
+          ? undefined
+          : (yield* threads.getMessagesById(threadId, [boundary.userMessageId])).get(
+              boundary.userMessageId,
+            );
+      const rotation = yield* readRotation(threadId);
+      const turn =
+        rotation.usedTokens !== null || thread.activeProviderThreadId === null
+          ? undefined
+          : (yield* threads.getThreadRecords(threadId, ["providerTurns"], {
+              providerTurnThreadIds: [thread.activeProviderThreadId],
+              latestProviderTurnOnly: true,
+            })).providerTurns[0];
+      return {
+        threadId,
+        sessionStartedAt: message === undefined ? null : DateTime.formatIso(message.createdAt),
+        usedTokens: rotation.usedTokens ?? turn?.tokenUsage?.usedTokens ?? null,
+        rotation: rotation.rotation,
+        carriedOverItems:
+          message !== undefined && rotation.boundaryMessageId === boundary?.userMessageId
+            ? rotation.carriedOverItems
+            : null,
+      } satisfies CoordinatorSession;
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const startedAt = isoOf((yield* DateTime.nowAsDate).getTime());
   const dirty = yield* Queue.sliding<void>(1);
   const touch = Queue.offer(dirty, undefined).pipe(Effect.asVoid);
@@ -741,6 +932,44 @@ const make = Effect.gen(function* () {
       })),
     );
 
+  // The registry can expire a stage before the desk sees it. Only recover the same
+  // observation, never a previous stage from another report or dispatch run.
+  const expiredStages = Effect.fn("CoordinatorService.expiredStages")(function* (
+    records: readonly CoordinatorThreadRecord[],
+  ) {
+    const held = new Map<ThreadId, StageValue>();
+    const missing = records.filter(
+      (record) => record.stage.value === null && record.stage.budgetSeconds !== null,
+    );
+    if (missing.length === 0) return held;
+    for (const { threadId, stage } of missing.filter(
+      (record) => record.stage.source === "status-tool",
+    )) {
+      const row = (yield* store.getFacts(threadId)).find(
+        (fact) => fact.factKey === "stage.status-tool" && fact.observedAt === stage.observedAt,
+      );
+      const value = Option.getOrNull(decodeStage(row?.value));
+      if (value && holdsStage(value.stage)) held.set(threadId, value);
+    }
+    const dispatch = missing.filter((record) => record.stage.source === "dispatch-feed");
+    if (dispatch.length) {
+      const dirs = new Map((yield* store.listLinks()).map((link) => [link.threadId, link.workdir]));
+      const byDirectory = new Map<string, StageValue>();
+      const key = (dir: string, at: string) => `${dir.replace(/\/+$/, "")}\0${at}`;
+      for (const { view } of yield* store.listDispatchRuns()) {
+        const value = stageFromDispatch(view);
+        const id = key(view.dir, view.lastRowAt);
+        if (value && holdsStage(value.stage) && !byDirectory.has(id)) byDirectory.set(id, value);
+      }
+      for (const record of dispatch) {
+        const dir = dirs.get(record.threadId);
+        const value = dir && byDirectory.get(key(dir, record.stage.observedAt));
+        if (value) held.set(record.threadId, value);
+      }
+    }
+    return held;
+  }, Effect.mapError(storeFailed));
+
   const build = Effect.fn("CoordinatorService.build")(function* () {
     const now = yield* DateTime.nowAsDate;
     const generatedAt = isoOf(now.getTime());
@@ -760,13 +989,34 @@ const make = Effect.gen(function* () {
       }
     }
 
+    const remote = yield* store
+      .listRecords({ kind: "remote-thread", status: "active", limit: THREAD_CAP })
+      .pipe(Effect.mapError(storeFailed));
+    const remoteThreads = remote.map(({ body }) =>
+      isRemoteReportStale(body.reportedAt, now)
+        ? {
+            ...body,
+            stage: holdsStage(body.stage) ? body.stage : null,
+            waitingOn: null,
+            question: null,
+            pullRequests: body.pullRequests.filter((pr) => pr.state === "merged"),
+            spendUsd: null,
+          }
+        : body,
+    );
     const records = yield* registry.records;
+    const recovered = yield* expiredStages(records);
     const threads = records
       .map((record): CoordinatorThreadRecord => {
-        const stage = fresh(record.stage, sources, now);
+        const value = record.stage.value ?? recovered.get(record.threadId) ?? null;
+        const stage = fresh(
+          holdsStage(value?.stage) ? { ...record.stage, value, budgetSeconds: null } : record.stage,
+          sources,
+          now,
+        );
         const run = fresh(record.run, sources, now);
         const lostFact =
-          (record.stage.value !== null && stage.value === null) ||
+          (value !== null && stage.value === null) ||
           (record.run.value !== null && run.value === null);
         const next: CoordinatorThreadRecord = {
           ...record,
@@ -796,9 +1046,14 @@ const make = Effect.gen(function* () {
     const flagList = yield* reads.flags;
     const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
 
+    const coordinatorThreadId = yield* registry.coordinatorThreadId;
     const snapshot: CoordinatorSnapshot = {
       generatedAt,
-      coordinatorThreadId: yield* registry.coordinatorThreadId,
+      coordinatorThreadId,
+      profile: yield* profile,
+      peers: yield* peers,
+      remoteThreads,
+      session: coordinatorThreadId === null ? null : yield* sessionFor(coordinatorThreadId),
       sources,
       threads,
       calls: {
@@ -825,7 +1080,7 @@ const make = Effect.gen(function* () {
       spend: fresh(yield* reads.spend, sources, now),
       modelMix: fresh(yield* reads.modelMix, sources, now),
       flags: { open: openFlags.length, latest: openFlags.slice(-LATEST_FLAGS) },
-      lastWake: yield* scheduler.lastWake,
+      lastWake: wakeSummary(yield* scheduler.lastWake),
       delegate: fresh(yield* reads.delegate, sources, now),
     };
     return snapshot;
@@ -964,6 +1219,22 @@ const make = Effect.gen(function* () {
     return { text };
   });
 
+  const remoteOversightOf = Effect.fn("CoordinatorService.remoteOversightOf")(function* (
+    threadId: ThreadId,
+  ) {
+    const remote = yield* store
+      .getRecord("remote-oversight", threadId)
+      .pipe(Effect.mapError(storeFailed));
+    return Option.isSome(remote) &&
+      remote.value.status === "active" &&
+      remote.value.body.releasedAt === null
+      ? remote.value.body
+      : null;
+  });
+  const peerReport = Effect.fn("CoordinatorService.peerReport")(function* (report: RemoteThread) {
+    if ((yield* registry.coordinatorThreadId) === null) return yield* notConfigured();
+    return yield* mutating(rules.peerReport(report));
+  });
   const reportStatus = Effect.fn("CoordinatorService.reportStatus")(function* (
     caller: CoordinatorCaller,
     threadId: ThreadId,
@@ -972,6 +1243,8 @@ const make = Effect.gen(function* () {
     if (caller.kind === "thread" && caller.threadId !== threadId) {
       return yield* refuse("A thread reports only its own status.");
     }
+    const remote = yield* remoteOversightOf(threadId);
+    if (remote !== null) return yield* forwarding.report(threadId, report, remote);
     const { stageIgnored } = yield* registry.reportStatus(threadId, report);
     const states = yield* rules.states.pipe(Effect.orElseSucceed(() => []));
     const effect = states.find((state) => state.id === "thread-asks-question")?.effect;
@@ -983,27 +1256,267 @@ const make = Effect.gen(function* () {
     } satisfies ReportStatusResult;
   });
 
-  const setCoordinatorThread = Effect.fn("CoordinatorService.setCoordinatorThread")(function* (
-    caller: CoordinatorCaller,
+  const pendingRemoval = store
+    .getSetting("coordinatorRemoval")
+    .pipe(Effect.map(Option.getOrNull), Effect.mapError(storeFailed));
+  type PendingRemoval = NonNullable<Effect.Success<typeof pendingRemoval>>;
+  const refreshRegistration = reads.refreshDelegate.pipe(Effect.andThen(reads.refreshSlow));
+
+  const register = Effect.fn("CoordinatorService.register")(function* (
     threadId: ThreadId | null,
+    value: CoordinatorProfile | null,
   ) {
-    yield* personOnly(caller, "Choosing the coordinator thread");
-    yield* registry.setCoordinatorThread(threadId);
-    yield* reads.refreshDelegate;
-    yield* touch;
+    const at = yield* nowIso;
+    yield* registry.setCoordinatorThread(
+      threadId,
+      store.putSetting("coordinatorProfile", value, at).pipe(Effect.mapError(storeFailed)),
+    );
+    yield* refreshRegistration;
   });
+
+  const finishRemoval = Effect.fn("CoordinatorService.finishRemoval")(function* (
+    removal: PendingRemoval,
+  ) {
+    const { threadId, commandId, released, supersededCalls } = removal;
+    const thread = yield* threads
+      .getThreadShell(threadId)
+      .pipe(sourceFailure("Cannot read the coordinator thread."));
+    if (thread !== null && thread.archivedAt === null) {
+      yield* threads
+        .settleThread({ threadId, commandId, byOwnAgent: false })
+        .pipe(sourceFailure("Cannot settle the coordinator thread."));
+    }
+    yield* store
+      .putSetting("coordinatorRemoval", null, yield* nowIso)
+      .pipe(Effect.mapError(storeFailed));
+    return { released, supersededCalls };
+  });
+
+  const resumeRemoval = Effect.fn("CoordinatorService.resumeRemoval")(function* () {
+    const removal = yield* pendingRemoval;
+    return removal === null ? null : yield* finishRemoval(removal);
+  });
+
+  const create = Effect.fn("CoordinatorService.create")(
+    function* (caller: CoordinatorCaller, input: CoordinatorCreateInput) {
+      yield* personOnly(caller, "Creating a coordinator");
+      yield* resumeRemoval();
+      if ((yield* registry.coordinatorThreadId) !== null || (yield* profile) !== null) {
+        return yield* refuse("already-exists");
+      }
+      const { projectId } = yield* folders.ensureScratchProject.pipe(
+        Effect.mapError(
+          (error) =>
+            new CoordinatorError({
+              reason: "source_unreadable",
+              detail:
+                error._tag === "ScratchUnavailableError"
+                  ? error.message
+                  : "Cannot prepare the scratch project.",
+            }),
+        ),
+      );
+      const threadId = ThreadId.make(yield* randomUuidV4);
+      yield* threads
+        .dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`coordinator-create:${threadId}`),
+          projectId,
+          threadId,
+          title: `${input.name} coordinator`,
+          titleRenamed: true,
+          modelSelection: { instanceId: input.providerInstanceId, model: input.model },
+          runtimeMode: DEFAULT_RUNTIME_MODE,
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "server",
+        })
+        .pipe(sourceFailure("Cannot create the coordinator thread."));
+      const created = { ...input, createdAt: yield* nowIso };
+      yield* register(threadId, created);
+      return { profile: created, threadId };
+    },
+    lifecycle.withPermit,
+    mutating,
+  );
+
+  const update = Effect.fn("CoordinatorService.update")(
+    function* (caller: CoordinatorCaller, input: CoordinatorUpdateInput) {
+      yield* personOnly(caller, "Editing a coordinator");
+      const previous = yield* profile;
+      if (previous === null) return yield* notConfigured();
+      const next = {
+        ...previous,
+        name: input.name ?? previous.name,
+        scope: input.scope ?? previous.scope,
+        dailyBudgetUsd: input.dailyBudgetUsd ?? previous.dailyBudgetUsd,
+      };
+      yield* store
+        .putSetting("coordinatorProfile", next, yield* nowIso)
+        .pipe(Effect.mapError(storeFailed));
+      if (previous.dailyBudgetUsd !== next.dailyBudgetUsd) yield* reads.refreshSlow;
+      return next;
+    },
+    lifecycle.withPermit,
+    mutating,
+  );
+
+  const coordinatorThread = Effect.fn("CoordinatorService.coordinatorThread")(function* () {
+    const id = yield* registry.coordinatorThreadId;
+    if (id === null) return yield* notConfigured();
+    const thread = yield* threads
+      .getThreadShell(id)
+      .pipe(sourceFailure("Cannot read the coordinator thread."));
+    return { threadId: id, thread };
+  });
+
+  const startFresh = Effect.fn("CoordinatorService.startFresh")(
+    function* (caller: CoordinatorCaller) {
+      yield* personOnly(caller, "Starting fresh");
+      const { threadId, thread } = yield* coordinatorThread();
+      if (thread === null) {
+        return yield* new CoordinatorError({
+          reason: "not_found",
+          detail: "The coordinator thread is missing.",
+        });
+      }
+      const { projectId } = thread;
+      const messageId = MessageId.make(yield* randomUuidV4);
+      yield* threads
+        .sendToThread({
+          projectId,
+          threadId,
+          messageId,
+          commandId: CommandId.make(`coordinator-fresh:${messageId}`),
+          text: COORDINATOR_ROLE_INSTRUCTIONS,
+          mode: "queue",
+          freshContext: true,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+        })
+        .pipe(sourceFailure("Cannot start a fresh coordinator session."));
+      return { threadId };
+    },
+    lifecycle.withPermit,
+    mutating,
+  );
+
+  const supersedeOpenCalls = Effect.gen(function* () {
+    const updatedAt = yield* nowIso;
+    let count = 0;
+    for (const status of ["waits-for-you", "to-review"] as const) {
+      const open = yield* store.listRecords({ kind: "call", status, limit: -1 });
+      for (const record of open) {
+        yield* store.putRecord({
+          ...record,
+          updatedAt,
+          status: "superseded",
+          body: { ...record.body, status: "superseded", previousStatus: status },
+        });
+        count++;
+      }
+    }
+    return count;
+  });
+
+  const remove = Effect.fn("CoordinatorService.remove")(
+    function* (caller: CoordinatorCaller) {
+      yield* personOnly(caller, "Removing a coordinator");
+      const resumed = yield* resumeRemoval();
+      if (resumed !== null) return resumed;
+      const { threadId, thread } = yield* coordinatorThread();
+      if (thread !== null && thread.activeRunId !== null) {
+        const { projectId, activeRunId } = thread;
+        const interrupted = yield* threads
+          .interruptThread({
+            threadId,
+            projectId,
+            runId: activeRunId,
+            followRestart: true,
+            commandId: CommandId.make(`coordinator-interrupt:${yield* randomUuidV4}`),
+          })
+          .pipe(sourceFailure("Cannot interrupt the coordinator run."));
+        if (interrupted.type === "interrupt_requested") {
+          const { timedOut } = yield* threads
+            .waitForThread({
+              threadId,
+              projectId,
+              runId: interrupted.run.id,
+              timeoutMs: INTERRUPT_TIMEOUT_MS,
+            })
+            .pipe(sourceFailure("Cannot wait for the coordinator run."));
+          if (timedOut) {
+            return yield* new CoordinatorError({
+              reason: "source_unreadable",
+              detail: "The coordinator run is still active.",
+            });
+          }
+        }
+      }
+      const commandId = CommandId.make(`coordinator-settle:${yield* randomUuidV4}`);
+      const removal = yield* registry.removeCoordinator((released) =>
+        Effect.gen(function* () {
+          const supersededCalls = yield* supersedeOpenCalls;
+          const removal = { threadId, commandId, released, supersededCalls };
+          const at = yield* nowIso;
+          const remotes = yield* store.listRecords({
+            kind: "remote-thread",
+            status: "active",
+            limit: -1,
+          });
+          for (const remote of remotes)
+            yield* store.putRecord({ ...remote, status: "released", updatedAt: at });
+          yield* store.putSetting("coordinatorProfile", null, at);
+          yield* store.putSetting("coordinatorRemoval", removal, at);
+          return removal;
+        }).pipe(Effect.mapError(storeFailed)),
+      );
+      yield* refreshRegistration;
+      yield* touch;
+      return yield* finishRemoval(removal);
+    },
+    lifecycle.withPermit,
+    mutating,
+  );
+
+  const setCoordinatorThread = Effect.fn("CoordinatorService.setCoordinatorThread")(
+    function* (caller: CoordinatorCaller, threadId: ThreadId | null) {
+      yield* personOnly(caller, "Choosing the coordinator thread");
+      yield* resumeRemoval();
+      const next =
+        threadId === null
+          ? null
+          : threadId === (yield* registry.coordinatorThreadId)
+            ? yield* profile
+            : yield* legacyProfile(threadId);
+      yield* register(threadId, next);
+    },
+    lifecycle.withPermit,
+    mutating,
+  );
 
   const setSettings = Effect.fn("CoordinatorService.setSettings")(function* (
     caller: CoordinatorCaller,
     input: CoordinatorSettingsInput,
   ) {
     yield* personOnly(caller, "Settings");
+    const currentProfile = input.dailyBudgetUsd === undefined ? null : yield* profile;
+    if (input.dailyBudgetUsd !== undefined && currentProfile === null) {
+      return yield* notConfigured();
+    }
     const at = yield* nowIso;
     yield* store
       .inTransaction(
         Effect.gen(function* () {
-          if (input.dailyBudgetUsd !== undefined) {
-            yield* store.putSetting("dailyBudgetUsd", input.dailyBudgetUsd, at);
+          if (input.dailyBudgetUsd !== undefined && currentProfile !== null) {
+            yield* store.putSetting(
+              "coordinatorProfile",
+              { ...currentProfile, dailyBudgetUsd: input.dailyBudgetUsd },
+              at,
+            );
           }
           if (input.routingTarget !== undefined) {
             yield* store.putSetting("routingTarget", input.routingTarget, at);
@@ -1016,7 +1529,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailed));
     yield* reads.refreshSlow;
     yield* touch;
-  });
+  }, lifecycle.withPermit);
 
   const setFlagStatus = Effect.fn("CoordinatorService.setFlagStatus")(function* (
     caller: CoordinatorCaller,
@@ -1122,9 +1635,31 @@ const make = Effect.gen(function* () {
   const release = Effect.fn("CoordinatorService.release")(function* (
     caller: CoordinatorCaller,
     threadId: ThreadId,
+    environmentId?: EnvironmentId,
   ) {
     yield* personOrCoordinator(caller, "Releasing a thread");
-    return yield* mutating(registry.release(threadId));
+    const candidates = yield* store
+      .listRecords({ kind: "remote-thread", threadId, status: "active", limit: -1 })
+      .pipe(Effect.mapError(storeFailed));
+    if (environmentId === undefined) {
+      if (candidates.length === 0 || (yield* overseerOf(threadId)) !== null)
+        return yield* mutating(registry.release(threadId));
+      if (candidates.length > 1)
+        return yield* refuse("Include environmentId to release one of these remote threads.");
+    }
+    const match = candidates.find(
+      (row) => environmentId === undefined || row.body.environmentId === environmentId,
+    );
+    if (!match)
+      return yield* new CoordinatorError({
+        reason: "not_found",
+        detail: "No such remote thread on this desk.",
+      });
+    yield* mutating(
+      store
+        .putRecord({ ...match, status: "released", updatedAt: yield* nowIso })
+        .pipe(Effect.mapError(storeFailed)),
+    );
   });
 
   const setStage = Effect.fn("CoordinatorService.setStage")(function* (
@@ -1321,8 +1856,34 @@ const make = Effect.gen(function* () {
   const turnContextFor = Effect.fn("CoordinatorService.turnContextFor")(function* (
     threadId: ThreadId,
   ) {
+    if (threadId === (yield* registry.coordinatorThreadId)) {
+      return {
+        key: "rucode_coordinator",
+        text: coordinatorTurnContext(
+          yield* calls.open.pipe(Effect.orElseSucceed(() => [])),
+          yield* peers,
+        ),
+        overseer: null,
+        standingOrders: [],
+      } satisfies TurnContext;
+    }
     const overseer = yield* overseerOf(threadId);
-    return overseer === null ? null : yield* orders.turnContextFor(threadId, overseer);
+    if (overseer !== null) {
+      const name = (yield* profile.pipe(Effect.orElseSucceed(() => null)))?.name ?? "Coordinator";
+      const environmentLabel = Option.isSome(environment)
+        ? (yield* environment.value.getDescriptor).label
+        : "this server";
+      return yield* orders.turnContextFor(threadId, { ...overseer, name, environmentLabel });
+    }
+    const remote = yield* remoteOversightOf(threadId);
+    if (remote === null) return null;
+    const { environmentId, coordinatorName } = remote;
+    const peer = (yield* peers).find((entry) => entry.environmentId === environmentId);
+    return yield* orders.turnContextFor(threadId, {
+      name: peer?.reachable ? peer.name : coordinatorName,
+      environmentLabel: peer?.environmentLabel ?? environmentId,
+      reachable: peer?.reachable ?? false,
+    });
   });
 
   const isCoordinatorThread = Effect.fn("CoordinatorService.isCoordinatorThread")(function* (
@@ -1338,9 +1899,17 @@ const make = Effect.gen(function* () {
     board,
     listCalls,
     listWakes,
+    directory,
+    profile,
+    create,
+    update,
+    startFresh,
+    remove,
     setCoordinatorThread,
     oversee,
     release,
+    peerReport,
+    remoteOversightOf,
     reportStatus,
     setStage,
     setHold,
@@ -1382,12 +1951,10 @@ export const layer = Layer.effect(
     const ingest = yield* DispatchFeedIngest;
     const rules = yield* WakeRules;
     const scheduler = yield* WakeScheduler;
-    const reads = yield* CoordinatorReads;
     yield* ingest.start;
     yield* registry.start();
     yield* scheduler.start();
     yield* rules.start();
-    yield* reads.start();
     return yield* make;
   }),
 );

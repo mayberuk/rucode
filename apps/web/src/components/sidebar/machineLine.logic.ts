@@ -1,14 +1,16 @@
-import type { CoordinatorSource, HostResourcesSnapshot, HostView } from "@t3tools/contracts";
+import type {
+  CoordinatorSnapshot,
+  CoordinatorSource,
+  HostResourcesSnapshot,
+  HostView,
+} from "@t3tools/contracts";
+import { readFact } from "@t3tools/shared/coordinator";
+import * as Option from "effect/Option";
 import type { AsyncResult } from "effect/reactivity";
 import { msg, type Msg } from "gt-react";
 
 import { getFormattingLocale } from "../../i18n/runtime";
-import {
-  loadTone,
-  showFact,
-  type CoordinatorFeed,
-  type Tone,
-} from "../coordinator/coordinatorView.logic";
+import { loadTone, type Tone } from "../coordinator/coordinatorView.logic";
 
 /** Three 15-second polls: a sample older than this is no longer the machine's state. */
 export const RESOURCES_BUDGET_MS = 45_000;
@@ -172,20 +174,41 @@ export type MachineState =
       readonly detail: MachineDetail;
     };
 
-/** Whether a machine's numbers come from the host poll instead of the coordinator's snapshot. */
-export const usesHostPoll = (feed: CoordinatorFeed): boolean => feed.kind === "unavailable";
+export type MachineFeed =
+  | { readonly kind: "loading" | "failed" | "unavailable" }
+  | {
+      readonly kind: "live" | "lost";
+      readonly snapshot: Pick<CoordinatorSnapshot, "host" | "sources">;
+    };
 
 export function resolveMachine(
-  feed: CoordinatorFeed,
+  feed: MachineFeed,
   resources: AsyncResult.AsyncResult<HostResourcesSnapshot, unknown>,
   now: Date,
+  lastGood?: string,
 ): MachineState {
   switch (feed.kind) {
     case "live":
     case "lost": {
-      const host = showFact(feed.snapshot.host, feed, now);
+      const fact = feed.snapshot.host;
+      if (
+        feed.kind === "live" &&
+        fact.value === null &&
+        fact.budgetSeconds === null &&
+        lastGood === undefined
+      ) {
+        return { kind: "loading" };
+      }
+      const host =
+        feed.kind === "lost"
+          ? { kind: "unknown" as const, since: fact.observedAt }
+          : readFact(fact, feed.snapshot.sources, now);
       if (host.kind === "unknown") {
-        return { kind: "unknown", since: host.since, source: host.source };
+        return {
+          kind: "unknown",
+          since: fact.value === null ? (lastGood ?? host.since) : host.since,
+          source: fact.source,
+        };
       }
       return {
         kind: "known",
@@ -203,7 +226,16 @@ export function resolveMachine(
     case "loading":
       return { kind: "loading" };
     case "unavailable": {
-      if (resources._tag === "Failure") return { kind: "unreachable" };
+      if (resources._tag === "Failure") {
+        const previous = Option.getOrUndefined(resources.previousSuccess);
+        return previous === undefined
+          ? { kind: "unreachable" }
+          : {
+              kind: "unknown",
+              since: new Date(previous.value.sampledAt).toISOString(),
+              source: "host",
+            };
+      }
       if (resources._tag !== "Success") return { kind: "loading" };
       const reading = readResources(resources.value, now);
       if (reading.kind === "unknown") {

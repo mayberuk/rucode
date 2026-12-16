@@ -2,8 +2,10 @@
 import {
   CoordinatorCallId,
   CoordinatorError,
+  type CompleteCallParameters,
   type CallDecision,
-  type CallDraft,
+  type RaiseCallParameters,
+  type RaiseCallResult,
   type CallStatus,
   type CallSummary,
   type CoordinatorCall,
@@ -33,6 +35,12 @@ import {
 /** What the wake rules and the panel react to. */
 export type CallChange =
   | {
+      readonly kind: "decision-opened";
+      readonly callId: CoordinatorCallId;
+      readonly threadId: ThreadId | null;
+      readonly question: string;
+    }
+  | {
       readonly kind: "person-acted-on-call";
       readonly callId: CoordinatorCallId;
       readonly threadId: ThreadId | null;
@@ -41,7 +49,7 @@ export type CallChange =
   | { readonly kind: "call-changed"; readonly callId: CoordinatorCallId };
 
 type CompleteCall =
-  | { readonly done: "reversed" | "applied"; readonly note: string }
+  | Omit<Extract<CompleteCallParameters, { done: string }>, "callId">
   | { readonly answerWhy: string };
 
 interface CallListFilter {
@@ -53,14 +61,10 @@ interface CallListFilter {
 export class CoordinatorCalls extends Context.Service<
   CoordinatorCalls,
   {
-    /** `mayAct` is false only while the call waits for the person. */
     readonly raise: (
       caller: GrantCaller,
-      draft: CallDraft,
-    ) => Effect.Effect<
-      { readonly call: CoordinatorCall; readonly mayAct: boolean },
-      CoordinatorError
-    >;
+      draft: RaiseCallParameters,
+    ) => Effect.Effect<RaiseCallResult, CoordinatorError>;
     /** Person only. */
     readonly decide: (
       caller: GrantCaller,
@@ -73,7 +77,6 @@ export class CoordinatorCalls extends Context.Service<
       callId: CoordinatorCallId,
       question: string,
     ) => Effect.Effect<CoordinatorCall, CoordinatorError>;
-    /** `note` is accepted for the coordinator's own log; the call has no field to keep it in. */
     readonly complete: (
       callId: CoordinatorCallId,
       input: CompleteCall,
@@ -99,6 +102,9 @@ const OPEN_LIMIT = 50;
 const SCAN_LIMIT = 500;
 const REVIEWED_STATUSES: ReadonlyArray<CallStatus> = ["approved", "declined", "kept", "reversed"];
 const UNDOABLE: ReadonlyArray<CallStatus> = REVIEWED_STATUSES;
+
+const normalizeQuestion = (question: string) =>
+  question.toLowerCase().replace(/\p{P}/gu, "").replace(/\s+/g, " ").trim();
 
 const refused = (detail: string) =>
   new CoordinatorError({ reason: "call_transition_refused", detail });
@@ -170,10 +176,42 @@ const make = Effect.gen(function* () {
         ),
       );
 
+  const findOpen = Effect.fn("CoordinatorCalls.findOpen")(function* (
+    draft: RaiseCallParameters,
+    status: "waits-for-you" | "to-review",
+  ) {
+    const question = normalizeQuestion(draft.question);
+    const candidates = yield* listBy({
+      status,
+      ...(draft.threadId === null ? {} : { threadId: draft.threadId }),
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    return (
+      candidates.find(
+        (call) =>
+          call.class === "direction" &&
+          call.threadId === draft.threadId &&
+          call.dispatchDecision?.dir === draft.dispatchDecision?.dir &&
+          call.dispatchDecision?.id === draft.dispatchDecision?.id &&
+          normalizeQuestion(call.question) === question,
+      ) ?? null
+    );
+  });
+
   const raise = Effect.fn("CoordinatorCalls.raise")(function* (
     caller: GrantCaller,
-    draft: CallDraft,
+    draft: RaiseCallParameters,
   ) {
+    if (
+      draft.class === "direction" &&
+      draft.grantRequest == null &&
+      !draft.outsideGrantReason?.trim()
+    ) {
+      return yield* new CoordinatorError({
+        reason: "call_card_invalid",
+        detail: "Name the grant action this needs, or give outsideGrantReason",
+      });
+    }
     const issues = lintCallCard(draft);
     if (issues.length > 0) {
       return yield* new CoordinatorError({
@@ -184,54 +222,79 @@ const make = Effect.gen(function* () {
         ),
       });
     }
-    const now = yield* nowIso;
-    const reversibleDirection = draft.class === "direction" && draft.reverse.reversible;
-
-    let outsideGrant = false;
-    let grantEntryId: CoordinatorCall["grantEntryId"] = null;
-    let acted = draft.class === "implementation";
-    if (draft.class === "direction") {
-      if (draft.grantRequest === null) {
-        outsideGrant = true;
-      } else {
-        // Only a call that will be acted on at once counts as a use of the grant.
-        const verdict = yield* grant.check(caller, draft.grantRequest, reversibleDirection);
-        outsideGrant = !verdict.allowed;
-        grantEntryId = verdict.entryId;
-        acted = reversibleDirection && verdict.allowed;
-      }
-    }
-
-    const status: CallStatus =
-      draft.class === "implementation" ? "logged" : acted ? "to-review" : "waits-for-you";
-    const call: CoordinatorCall = {
-      id: CoordinatorCallId.make(`call_${NodeCrypto.randomUUID()}`),
-      createdAt: now,
-      threadId: draft.threadId,
-      class: draft.class,
-      status,
-      question: draft.question,
-      options: draft.options,
-      recommended: draft.recommended,
-      chosen: status === "waits-for-you" ? null : (draft.chosen ?? draft.recommended),
-      why: draft.why,
-      rejected: draft.rejected,
-      reverse: draft.reverse,
-      evidence: draft.evidence,
-      evidenceNote: draft.evidenceNote,
-      grantEntryId,
-      outsideGrant,
-      comparison: draft.comparison,
-      actedAt: status === "waits-for-you" ? null : now,
-      reviewedAt: null,
-      previousStatus: null,
-      askWhy: [],
-      dispatchDecision: draft.dispatchDecision,
-      helperThreadId: null,
-    };
-    yield* save(call, now, now);
-    yield* emit({ kind: "call-changed", callId: call.id });
-    return { call, mayAct: status !== "waits-for-you" };
+    const result = yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          const now = yield* nowIso;
+          const request = draft.class === "direction" ? draft.grantRequest : null;
+          const review = request == null ? null : yield* findOpen(draft, "to-review");
+          const verdict =
+            request == null ? null : yield* grant.check(caller, request, review === null);
+          const status: CallStatus =
+            draft.class === "implementation"
+              ? "logged"
+              : verdict?.allowed
+                ? "to-review"
+                : "waits-for-you";
+          const found = status === "waits-for-you" ? yield* findOpen(draft, status) : review;
+          if (found !== null) {
+            const repeats = (found.repeats ?? 1) + 1;
+            const call = { ...found, repeats };
+            yield* save(call, call.createdAt, now);
+            return {
+              call,
+              merged: true,
+              repeats,
+              mayAct: false,
+            };
+          }
+          const call: CoordinatorCall = {
+            id: CoordinatorCallId.make(`call_${NodeCrypto.randomUUID()}`),
+            createdAt: now,
+            threadId: draft.threadId,
+            class: draft.class,
+            status,
+            question: draft.question,
+            options: draft.options,
+            recommended: draft.recommended,
+            chosen: status === "waits-for-you" ? null : (draft.chosen ?? draft.recommended),
+            why: draft.why,
+            rejected: draft.rejected,
+            reverse: draft.reverse,
+            evidence: draft.evidence,
+            evidenceNote: draft.evidenceNote,
+            grantEntryId: verdict?.entryId ?? null,
+            outsideGrant: status === "waits-for-you",
+            repeats: 1,
+            comparison: draft.comparison,
+            actedAt: status === "waits-for-you" ? null : now,
+            reviewedAt: null,
+            previousStatus: null,
+            askWhy: [],
+            dispatchDecision: draft.dispatchDecision,
+            helperThreadId: null,
+          };
+          yield* save(call, now, now);
+          return { call, mayAct: status !== "waits-for-you", merged: false, repeats: 1 };
+        }),
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "CoordinatorError" ? error : storeFailed(error),
+        ),
+      );
+    const { call, merged } = result;
+    yield* emit(
+      !merged && call.status !== "logged"
+        ? {
+            kind: "decision-opened",
+            callId: call.id,
+            threadId: call.threadId,
+            question: call.question,
+          }
+        : { kind: "call-changed", callId: call.id },
+    );
+    return result;
   });
 
   const sameLocalDay = (at: IsoDateTime, now: Date) =>
@@ -282,8 +345,9 @@ const make = Effect.gen(function* () {
         if (!sameLocalDay(call.reviewedAt, now)) {
           return Effect.fail(refused("a decision can be undone only on the day it was made"));
         }
+        const { answeredIn: _answeredIn, note: _note, ...rest } = call;
         return Effect.succeed({
-          ...call,
+          ...rest,
           status: call.previousStatus,
           chosen: call.previousStatus === "waits-for-you" ? null : call.chosen,
           actedAt: call.previousStatus === "waits-for-you" ? null : call.actedAt,
@@ -350,6 +414,29 @@ const make = Effect.gen(function* () {
           askWhy: current.askWhy.map((entry, at) =>
             at === index ? { ...entry, answer: input.answerWhy, answeredAt: now } : entry,
           ),
+        });
+      }
+      if (input.done === "answered-in-chat") {
+        if (current.status !== "waits-for-you")
+          return Effect.fail(
+            refused(
+              `Only waits-for-you calls can be answered in chat. This call is ${current.status}.`,
+            ),
+          );
+        if (
+          input.optionId !== undefined &&
+          !current.options.some((option) => option.key === input.optionId)
+        ) {
+          return Effect.fail(refused(`${input.optionId} is not an option of this call`));
+        }
+        return Effect.succeed({
+          ...current,
+          status: "approved" as const,
+          chosen: input.optionId ?? null,
+          answeredIn: "chat" as const,
+          ...(input.note === undefined ? {} : { note: input.note }),
+          previousStatus: current.status,
+          reviewedAt: now,
         });
       }
       if (input.done === "reversed") {

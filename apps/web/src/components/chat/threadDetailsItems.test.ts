@@ -271,11 +271,15 @@ describe("thread details items", () => {
       );
     });
 
-    it("shows it on the coordinator thread unless it was turned off", () => {
+    it("shows only the desk even if the saved coordinator choice is off", () => {
       const context = { isCoordinatorThread: true };
       expect(resolveThreadDetailsVisibility(noChoices, context).coordinator).toBe(true);
-      expect(resolveThreadDetailsVisibility(hidden, context).coordinator).toBe(false);
-      expect(listedThreadDetailsItems(context)).toContain(coordinator);
+      expect(
+        Object.entries(resolveThreadDetailsVisibility(hidden, context)).filter(
+          ([, visible]) => visible,
+        ),
+      ).toEqual([["coordinator", true]]);
+      expect(listedThreadDetailsItems(context)).toEqual([coordinator]);
     });
 
     it("hides it, and leaves it out of the list, on any other thread", () => {
@@ -297,11 +301,11 @@ describe("thread details items", () => {
       );
     });
 
-    it("counts the coordinator item turned off as a change on the coordinator thread", () => {
+    it("ignores hidden preferences on the coordinator thread", () => {
       const context = { isCoordinatorThread: true };
       expect(
         isDefaultThreadDetailsVisibility(resolveThreadDetailsVisibility(hidden, context), context),
-      ).toBe(false);
+      ).toBe(true);
     });
 
     it("stores its choice on the coordinator thread and refuses to store one elsewhere", () => {

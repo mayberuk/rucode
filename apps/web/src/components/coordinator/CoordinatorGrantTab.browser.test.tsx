@@ -187,13 +187,23 @@ describe("CoordinatorGrantTab", () => {
   const mount = () => render(<CoordinatorGrantTab environmentId={ENVIRONMENT} />);
 
   describe("what the coordinator may do without asking", () => {
-    it("heads the tab with the lock line and an outline Edit button", async () => {
+    it("renders as the Permissions settings group with the lock line, an Edit button and every live entry", async () => {
       using _arranged = arrange();
       await using _screen = await mount();
 
-      await expect.element(page.getByText("What I may do", { exact: true })).toBeVisible();
+      const heading = page.getByRole("heading", { level: 2, name: "Permissions" });
+      await expect.element(heading).toBeVisible();
       await expect.element(page.getByText("you set · agents read-only")).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+      const section = heading.element().closest("section");
+      expect(section?.id).toBe("coordinator-permissions");
+      const group = section?.querySelector("[data-slot=settings-group]");
+      expect(
+        Array.from(
+          group?.querySelectorAll<HTMLElement>("[data-grant]") ?? [],
+          (row) => row.dataset.grant,
+        ),
+      ).toEqual([MERGE.id, RAISE.id, DRIVER.id, SECRETS.id, PUBLIC.id]);
     });
 
     it("lists the entries that need no asking with a count, a used-today header and no retired ones", async () => {

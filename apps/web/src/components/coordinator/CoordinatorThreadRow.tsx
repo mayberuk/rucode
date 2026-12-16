@@ -1,22 +1,22 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ProviderDriverKind,
-  type CoordinatorPullRequest,
+  type StageValue,
   type CoordinatorThreadRecord,
   type EnvironmentId,
   type ProgressMark,
 } from "@t3tools/contracts";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { isRemoteReportStale } from "@t3tools/shared/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
+  ChevronDownIcon,
+  CircleDashedIcon,
+  MessageSquareIcon,
   ArrowUpRightIcon,
   BotIcon,
-  CircleCheckIcon,
-  CircleDashedIcon,
-  CircleDotIcon,
-  CircleXIcon,
   ClockIcon,
   MessageCircleQuestionIcon,
   OrbitIcon,
@@ -45,16 +45,15 @@ import {
   resolvedDecisionChips,
   runMark,
   showFact,
-  SOURCE_LABELS,
   spendTone,
   STAGE_LABELS,
   stageClaimChip,
-  threadRowValue,
   type DecisionChip,
   type SettledFeed,
   type ShownFact,
   type StageClaimChip,
 } from "./coordinatorView.logic";
+import type { DeskRow } from "./coordinatorDesk.logic";
 import { isUrl } from "./CoordinatorCallCard";
 import { ReconnectingGate } from "./CoordinatorRulesTab";
 import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
@@ -91,172 +90,9 @@ function useFormatters(now: Date) {
   return {
     time: (iso: string) =>
       formatDayAwareTimestamp(iso, timestampFormat, now.getTime(), undefined, m),
-    elapsed: (iso: string) => formatDuration(now.getTime() - Date.parse(iso), m),
+
     usd: (amount: number) => dollars.format(amount),
   };
-}
-
-function useRightValue(
-  record: CoordinatorThreadRecord,
-  feed: SettledFeed,
-  now: Date,
-): { readonly content: ReactNode; readonly warning: boolean; readonly tooltip: string } | null {
-  const gt = useGT();
-  const m = useMessages();
-  const format = useFormatters(now);
-  const value = threadRowValue(record, feed, now);
-  switch (value.kind) {
-    case "spend": {
-      const percent = Math.round((value.usd / value.ceilingUsd) * 100);
-      const ceiling = format.usd(value.ceilingUsd);
-      return {
-        content: `${format.usd(value.usd)} / ${ceiling}`,
-        warning: true,
-        tooltip: gt`Spend ${{ percent }}% of the ${{ ceiling }} ceiling`,
-      };
-    }
-    case "waiting-on-you":
-      return {
-        content: (
-          <>
-            <ClockIcon aria-hidden className="size-3 shrink-0" />
-            {format.elapsed(value.since)}
-          </>
-        ),
-        warning: true,
-        tooltip: gt`Waiting on you since ${{ time: format.time(value.since) }}`,
-      };
-    case "no-word":
-      return {
-        content: (
-          <>
-            <SignalZeroIcon aria-hidden className="size-3 shrink-0" />
-            {format.elapsed(value.since)}
-          </>
-        ),
-        warning: true,
-        tooltip: gt`Last heard ${{ time: format.time(value.since) }} · ${{
-          source: m(SOURCE_LABELS[record.status.source]),
-        }} not answering`,
-      };
-    case "until": {
-      const content = gt`until ${{ time: format.time(value.at) }}`;
-      return { content, warning: false, tooltip: record.hold?.reason ?? content };
-    }
-    case "due": {
-      const time = format.time(value.at);
-      const next = showFact(record.nextExpected, feed, now);
-      const label = next.kind === "known" ? (next.value?.label ?? null) : null;
-      const content = value.estimate
-        ? gt({ context: "an estimated time, about 14:45" })`~${{ time }}`
-        : gt({ context: "a deadline, by 14:20" })`by ${{ time }}`;
-      return { content, warning: false, tooltip: label === null ? content : label };
-    }
-    case "checks-green":
-      return {
-        content: gt`checks green`,
-        warning: false,
-        tooltip: gt`Pull request #${{ number: value.pullRequest }} has every check passing`,
-      };
-    case "none":
-      return null;
-  }
-}
-
-function StageClaim({ claim, now }: { readonly claim: StageClaimChip; readonly now: Date }) {
-  const gt = useGT();
-  const format = useFormatters(now);
-  const time = format.time(claim.at);
-  const done = claim.stage === "done";
-  const missing =
-    claim.missing === "done-needs-evidence"
-      ? gt({ context: "a claimed done stage lacks a merge" })`no merge`
-      : gt({ context: "a claimed ready stage lacks a passed gate" })`no pass`;
-  let tooltip: string;
-  if (claim.by === "status-tool") {
-    tooltip = done
-      ? gt`Reported done at ${{ time }} by the thread's status; no merged part or pull request yet`
-      : gt`Reported ready to merge at ${{ time }} by the thread's status; no passed gate or checks yet`;
-  } else {
-    tooltip = done
-      ? gt`Reported done at ${{ time }} by the coordinator; no merged part or pull request yet`
-      : gt`Reported ready to merge at ${{ time }} by the coordinator; no passed gate or checks yet`;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        delay={200}
-        render={<Badge variant="outline" size="sm" tabIndex={0} data-stage-claim={claim.stage} />}
-      >
-        <span className="inline-flex items-center gap-1 text-muted-foreground">
-          <CircleDashedIcon aria-hidden />
-          <span>
-            {done
-              ? gt({ context: "a claimed stage the record does not show" })`Done?`
-              : gt({ context: "a claimed stage the record does not show" })`Ready?`}
-          </span>{" "}
-          <span>{missing}</span>
-        </span>
-      </TooltipTrigger>
-      <TooltipPopup>{tooltip}</TooltipPopup>
-    </Tooltip>
-  );
-}
-
-const PULL_REQUEST_ICON = {
-  open: PullRequestGlyph.pullRequest,
-  merged: PullRequestGlyph.merged,
-  closed: PullRequestGlyph.closed,
-} as const;
-
-function ChecksIcon({ checks }: { readonly checks: CoordinatorPullRequest["checks"] }) {
-  const gt = useGT();
-  switch (checks) {
-    case "passing":
-      return <CircleCheckIcon role="img" aria-label={gt`Checks passing`} className="size-3.5" />;
-    case "failing":
-      return (
-        <CircleXIcon
-          role="img"
-          aria-label={gt`Checks failing`}
-          className="size-3.5 text-error-foreground"
-        />
-      );
-    case "pending":
-      return <CircleDotIcon role="img" aria-label={gt`Checks running`} className="size-3.5" />;
-    case "unknown":
-      return (
-        <CircleDashedIcon
-          role="img"
-          aria-label={gt`Checks unknown`}
-          className="size-3.5 text-icon-muted"
-        />
-      );
-  }
-}
-
-function PullRequestChip({ pullRequest }: { readonly pullRequest: CoordinatorPullRequest }) {
-  const Icon = PULL_REQUEST_ICON[pullRequest.state];
-  const open = pullRequest.state === "open";
-  const Chip = isUrl(pullRequest.url) ? "a" : "span";
-  return (
-    <Chip
-      {...(Chip === "a" ? { href: pullRequest.url, target: "_blank", rel: "noreferrer" } : {})}
-      data-pull-request={pullRequest.number}
-      data-state={pullRequest.state}
-      className={cn(
-        "flex h-7 min-w-0 items-center gap-2 rounded-lg border border-border bg-foreground/5 px-2 text-xs outline-none",
-        Chip === "a" &&
-          "hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        open ? "text-foreground/80" : "text-muted-foreground",
-      )}
-    >
-      <Icon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-      <span className="shrink-0 text-muted-foreground tabular-nums">#{pullRequest.number}</span>
-      <span className="min-w-0 flex-1 truncate">{pullRequest.title}</span>
-      {open ? <ChecksIcon checks={pullRequest.checks} /> : null}
-    </Chip>
-  );
 }
 
 function ProgressMarks({ mark }: { readonly mark: ProgressMark }) {
@@ -615,24 +451,219 @@ function ReleaseStatus({
   return null;
 }
 
-/** One overseen thread: its title, one value, and its stage, with the rest behind expand. */
-export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowProps) {
+interface DeskRowProps extends Omit<RowProps, "record"> {
+  readonly row: DeskRow;
+}
+
+function StageClaim({ claim, now }: { readonly claim: StageClaimChip; readonly now: Date }) {
+  const gt = useGT();
+  const format = useFormatters(now);
+  const time = format.time(claim.at);
+  const done = claim.stage === "done";
+  const missing =
+    claim.missing === "done-needs-evidence"
+      ? gt({ context: "a claimed done stage lacks a merge" })`no merge`
+      : gt({ context: "a claimed ready stage lacks a passed gate" })`no pass`;
+  let tooltip: string;
+  if (claim.by === "status-tool") {
+    tooltip = done
+      ? gt`Reported done at ${{ time }} by the thread's status; no merged part or pull request yet`
+      : gt`Reported ready to merge at ${{ time }} by the thread's status; no passed gate or checks yet`;
+  } else {
+    tooltip = done
+      ? gt`Reported done at ${{ time }} by the coordinator; no merged part or pull request yet`
+      : gt`Reported ready to merge at ${{ time }} by the coordinator; no passed gate or checks yet`;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={200}
+        render={<Badge variant="outline" size="sm" tabIndex={0} data-stage-claim={claim.stage} />}
+      >
+        <CircleDashedIcon aria-hidden />
+        <span className="text-muted-foreground">
+          {done
+            ? gt({ context: "a claimed stage the record does not show" })`Done?`
+            : gt({ context: "a claimed stage the record does not show" })`Ready?`}{" "}
+          {missing}
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup>{tooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   const gt = useGT();
   const m = useMessages();
+  if (feed.kind === "lost") return null;
+  if ("environmentId" in thread) {
+    if (thread.waitingOn) return gt`waits on ${{ label: thread.waitingOn }}`;
+  } else {
+    const prs = showFact(thread.pullRequests, feed, now);
+    if (prs.kind === "unknown") return <UnknownSince {...prs} />;
+    // A live null means no blocker. A silent source also sends null, but cannot clear a wait.
+    const wait = showFact(
+      { ...thread.waitingOn, value: { blocker: thread.waitingOn.value } },
+      feed,
+      now,
+    );
+    if (wait.kind === "unknown") return <UnknownSince {...wait} />;
+    const { blocker } = wait.value;
+    if (blocker) {
+      const ms = now.getTime() - Date.parse(blocker.since);
+      const age =
+        ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
+      return gt`waits on ${{ label: blocker.label }} · ${{ age }}`;
+    }
+    if (!pullRequest && thread.health === "stale") {
+      const since = thread.lastHeardAt ?? thread.status.observedAt;
+      const age = formatDuration(now.getTime() - Date.parse(since), m);
+      return (
+        <span className="inline-flex items-center gap-1 tabular-nums">
+          <SignalZeroIcon role="img" aria-label={gt`Last heard`} className="size-3" />
+          {age}
+        </span>
+      );
+    }
+  }
+  if (!pullRequest) return null;
+  switch (pullRequest.checks) {
+    case "passing":
+      return gt`Checks passed`;
+    case "failing":
+      return <span className="text-warning-foreground">{gt`Checks failed`}</span>;
+    case "pending":
+      return gt`Checks pending`;
+    case "unknown":
+      return gt`Checks unknown`;
+  }
+}
+
+function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode }) {
+  const {
+    row: { thread, pullRequest },
+    feed,
+    now,
+  } = props;
+  const m = useMessages();
+  const remote = "environmentId" in thread;
+  const stage: ShownFact<StageValue> = remote
+    ? thread.stage === null || feed.kind === "lost"
+      ? { kind: "unknown", since: thread.reportedAt, source: "status-tool" }
+      : {
+          kind: "known",
+          value: { stage: thread.stage, step: null, stageSource: "status-tool" },
+          observedAt: thread.reportedAt,
+        }
+    : showFact(thread.stage, feed, now);
+  const claim = !remote && stage.kind === "known" ? stageClaimChip(thread) : null;
+  const staleRemote = remote && isRemoteReportStale(thread.reportedAt, now);
+  const pr = feed.kind === "live" ? pullRequest : null;
+  const Icon = pr ? PullRequestGlyph.pullRequest : MessageSquareIcon;
+  const title = pr?.title || thread.title;
+  const number = pr?.url.includes("/merge_requests/") ? "!" : "#";
+  const Tag = pr && isUrl(pr.url) ? "a" : "span";
+  return (
+    <div className="flex min-h-11 flex-col gap-1 px-2.5 py-1.5">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          pr
+            ? "group-hover/row:pe-18 group-focus-within/row:pe-18"
+            : "group-hover/row:pe-12 group-focus-within/row:pe-12",
+        )}
+      >
+        <Icon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        {pr ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Tag
+                  data-pull-request={pr.number}
+                  {...(Tag === "a"
+                    ? { href: pr.url, target: "_blank", rel: "noreferrer noopener" }
+                    : {})}
+                  className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground tabular-nums hover:underline"
+                />
+              }
+            >
+              <span>
+                {number}
+                {pr.number}
+              </span>
+              <span className="truncate text-sm text-foreground/85 group-data-stale/row:text-foreground/60">
+                {title}
+              </span>
+            </TooltipTrigger>
+            <TooltipPopup>{title}</TooltipPopup>
+          </Tooltip>
+        ) : (
+          children
+        )}
+      </div>
+      <div
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 ps-5 text-xs text-muted-foreground",
+          claim && "gap-x-1",
+        )}
+      >
+        <StageTrack stage={stage} size="row" />
+        {stage.kind === "unknown" ? (
+          <UnknownSince {...stage} />
+        ) : (
+          <span data-stage-label="" className="truncate">
+            {m(STAGE_LABELS[stage.value.stage])}
+          </span>
+        )}
+        {claim ? <StageClaim claim={claim} now={now} /> : null}
+        <span data-row-value="" className="ms-auto truncate empty:hidden">
+          {staleRemote ? null : <Blocker {...props} />}
+        </span>
+      </div>
+      {remote ? (
+        <span className="flex flex-wrap items-center justify-between gap-x-1.5 ps-5 text-xs text-muted-foreground">
+          <span className="truncate">{thread.environmentLabel}</span>
+          {staleRemote && stage.kind === "known" ? (
+            <UnknownSince since={thread.reportedAt} source="status-tool" />
+          ) : null}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function CoordinatorThreadRow(props: DeskRowProps) {
+  const thread = props.row.thread;
+  if ("environmentId" in thread) {
+    return (
+      <div data-thread-row={thread.threadId} className="min-w-0 rounded-lg hover:bg-foreground/5">
+        <RowSummary {...props}>
+          <Tooltip>
+            <TooltipTrigger
+              render={<span className="truncate text-sm text-foreground/85" tabIndex={0} />}
+            >
+              {thread.title}
+            </TooltipTrigger>
+            <TooltipPopup>{thread.title}</TooltipPopup>
+          </Tooltip>
+        </RowSummary>
+      </div>
+    );
+  }
+  return <LocalRow {...props} record={thread} />;
+}
+
+function LocalRow(props: DeskRowProps & RowProps) {
+  const { record, feed, now, environmentId } = props;
+  const gt = useGT();
   const navigate = useNavigate();
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
-  const right = useRightValue(record, feed, now);
   const release = useRelease(record, feed, environmentId);
-  const readOnly = useCoordinatorReadOnly();
-  const stage = showFact(record.stage, feed, now);
   const dim = runMark(record, feed, now) === "stale";
-  const claim = stage.kind === "known" ? stageClaimChip(record) : null;
-  const pullRequests = showFact(record.pullRequests, feed, now);
+  const readOnly = useCoordinatorReadOnly();
   const coordinatorThreadId = feed.snapshot.coordinatorThreadId;
-  const overlay = stage.kind === "known" ? stage.value.stage : null;
-  const warnsStage = overlay === "blocked" || overlay === "fixing";
-
   const askAboutThis = () => {
     if (coordinatorThreadId === null) return;
     useComposerDraftStore
@@ -650,66 +681,47 @@ export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowPr
     });
   };
 
-  const titleButtonProps = {
-    type: "button",
-    "aria-expanded": expanded,
-    "aria-controls": expanded ? detailsId : undefined,
-    onClick: () => setExpanded((open) => !open),
-    className: cn(
-      "min-w-0 text-start text-sm leading-5 font-medium text-pretty outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
-      dim ? "text-foreground/60" : "text-foreground/80",
-    ),
-  } as const;
-
   return (
     <div
       data-thread-row={record.threadId}
       data-stale={dim ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
-      className="group/row relative rounded-lg hover:bg-black/[0.035] data-expanded:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-expanded:bg-white/[0.08]"
+      className="group/row relative min-w-0 rounded-lg hover:bg-foreground/5 data-expanded:bg-foreground/5"
     >
-      <div className="relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-2.5 py-1.5">
-        {right === null ? (
-          <button {...titleButtonProps}>{record.title}</button>
-        ) : (
-          <Tooltip>
-            <TooltipTrigger delay={400} render={<button {...titleButtonProps} />}>
-              {record.title}
-            </TooltipTrigger>
-            <TooltipPopup side="left" sideOffset={16}>
-              {right.tooltip}
-            </TooltipPopup>
-          </Tooltip>
-        )}
-        <span
-          data-row-value=""
-          className={cn(
-            "inline-flex items-center justify-end gap-1 self-start text-xs leading-5 whitespace-nowrap tabular-nums group-focus-within/row:invisible group-hover/row:invisible",
-            right?.warning ? "text-warning-foreground" : "text-muted-foreground",
-          )}
-        >
-          {right?.content}
-        </span>
-        <span className="relative z-[1] col-span-2 flex min-w-0 items-center gap-2 justify-self-start">
-          <StageTrack stage={stage} size="row" />
-          {stage.kind === "unknown" ? (
-            <UnknownSince since={stage.since} source={stage.source} />
-          ) : (
-            <span
-              aria-hidden
-              data-stage-label=""
-              className={cn(
-                "truncate text-xs",
-                warnsStage ? "text-warning-foreground" : "text-muted-foreground",
-              )}
-            >
-              {m(STAGE_LABELS[stage.value.stage])}
-            </span>
-          )}
-          {claim === null ? null : <StageClaim claim={claim} now={now} />}
-        </span>
-      </div>
+      <RowSummary {...props}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={expanded ? detailsId : undefined}
+                onClick={() => setExpanded(!expanded)}
+                className={cn(
+                  "min-w-0 truncate text-start text-sm",
+                  dim ? "text-foreground/60" : "text-foreground/85",
+                )}
+              />
+            }
+          >
+            {record.title}
+          </TooltipTrigger>
+          <TooltipPopup>{record.title}</TooltipPopup>
+        </Tooltip>
+      </RowSummary>
       <span className="absolute end-1 top-1 z-[2] hidden group-focus-within/row:flex group-hover/row:flex">
+        {props.row.pullRequest && feed.kind === "live" ? (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Details for ${{ title: record.title }}`}
+            aria-expanded={expanded}
+            aria-controls={expanded ? detailsId : undefined}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ChevronDownIcon className={expanded ? "rotate-180" : undefined} />
+          </Button>
+        ) : null}
         {coordinatorThreadId === null ? null : (
           <Tooltip>
             <TooltipTrigger
@@ -743,28 +755,17 @@ export function CoordinatorThreadRow({ record, feed, now, environmentId }: RowPr
           <TooltipPopup>{gt`Open thread`}</TooltipPopup>
         </Tooltip>
       </span>
-      {pullRequests.kind === "unknown" ? (
-        <div className="px-2.5 pb-1.5" data-pull-requests="unknown">
-          <UnknownSince since={pullRequests.since} source={pullRequests.source} />
-        </div>
-      ) : pullRequests.value.length > 0 ? (
-        <div className="relative z-[1] flex flex-col gap-1 px-2.5 pb-1.5">
-          {pullRequests.value.map((pullRequest) => (
-            <PullRequestChip key={pullRequest.url} pullRequest={pullRequest} />
-          ))}
-        </div>
-      ) : null}
       <ReleaseStatus state={release.state} retry={release.run} />
       {expanded ? (
         <div id={detailsId} className="relative z-[1] px-2.5 pt-0.5 pb-2">
           <ThreadDetails record={record} feed={feed} now={now} environmentId={environmentId} />
           {record.link.createdBy === "person" ? (
             <div className="mt-2 flex">
-              <ReconnectingGate lost={false}>
+              <ReconnectingGate lost={feed.kind === "lost"}>
                 <Button
                   size="xs"
                   variant="outline"
-                  disabled={readOnly || release.state.kind === "pending"}
+                  disabled={readOnly || feed.kind === "lost" || release.state.kind === "pending"}
                   onClick={release.run}
                 >
                   {gt`Stop coordinating`}

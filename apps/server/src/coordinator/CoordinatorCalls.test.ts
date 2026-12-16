@@ -4,7 +4,7 @@ import {
   CoordinatorCallId,
   ThreadId,
   type CallDecision,
-  type CallDraft,
+  type RaiseCallParameters,
   type CoordinatorCall,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
@@ -25,6 +25,10 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
+import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
+import { StandingOrders } from "./StandingOrders.ts";
+import * as Rules from "./WakeRules.ts";
+import { WakeScheduler } from "./WakeScheduler.ts";
 import { layer as registryLayer } from "./CoordinatorRegistry.ts";
 
 // Half past ten UTC is local midnight in no timezone, so a minute later is the same local day.
@@ -55,6 +59,29 @@ const testLayer = callsLayer.pipe(
   ),
 );
 
+const unavailable = Effect.succeed({
+  value: null,
+  source: "assumed" as const,
+  observedAt: START,
+  budgetSeconds: null,
+});
+const withRules = Rules.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(DispatchFeedIngest)({ changes: Stream.empty }),
+      Layer.mock(StandingOrders)({ watches: Effect.succeed([]) }),
+      Layer.mock(WakeScheduler)({ enqueue: () => Effect.void }),
+      Layer.mock(Rules.WakeInputs)({
+        thread: () => Effect.succeed(null),
+        flags: Effect.succeed(null),
+        machine: unavailable,
+        modelMix: unavailable,
+      }),
+    ),
+  ),
+  Layer.provideMerge(testLayer),
+);
+
 const source = {
   kind: "repo",
   ref: "docs/internals/01_architecture.md",
@@ -71,7 +98,13 @@ const OUTSIDE_GRANT = {
   pullRequest: 7,
 } as const;
 
-const draft = (overrides: Partial<CallDraft> = {}): CallDraft => ({
+const outside = {
+  grantRequest: null,
+  outsideGrantReason: "The repository is outside the grant.",
+  question: "Merge the external docs now?",
+} as const;
+
+const draft = (overrides: Partial<RaiseCallParameters> = {}): RaiseCallParameters => ({
   threadId: worker,
   class: "direction",
   question: "Merge the grant docs now?",
@@ -104,7 +137,7 @@ const begin = Effect.gen(function* () {
   return { calls: yield* CoordinatorCalls, grant: yield* CoordinatorGrant };
 });
 
-const raised = (calls: CoordinatorCalls["Service"], overrides: Partial<CallDraft> = {}) =>
+const raised = (calls: CoordinatorCalls["Service"], overrides: Partial<RaiseCallParameters> = {}) =>
   Effect.map(calls.raise(asThread, draft(overrides)), ({ call }) => call);
 
 const failureOf = <A, E extends { readonly reason: string }>(result: Result.Result<A, E>) =>
@@ -170,7 +203,7 @@ describe("raising a call", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("holds an irreversible call even inside the grant and does not count a use", () =>
+  it.effect("sends even an irreversible direction to review when the grant allows it", () =>
     Effect.gen(function* () {
       const { calls, grant } = yield* begin;
       const call = yield* raised(calls, {
@@ -182,22 +215,133 @@ describe("raising a call", () => {
         },
       });
 
-      assert.strictEqual(call.status, "waits-for-you");
-      assert.strictEqual(call.chosen, null);
-      assert.strictEqual(call.actedAt, null);
+      assert.strictEqual(call.status, "to-review");
+      assert.strictEqual(call.chosen, "merge");
+      assert.strictEqual(call.actedAt, START);
       assert.strictEqual(call.outsideGrant, false);
       assert.strictEqual(call.grantEntryId, "grant_seed-01-merge");
-      assert.isTrue((yield* grant.entries).every((entry) => entry.usedToday === 0));
+      assert.equal((yield* grant.entries).find((entry) => entry.action === "merge")?.usedToday, 1);
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("holds a direction call that names no grant request", () =>
+  it.effect("refuses a direction without a grant action or outside reason", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const call = yield* raised(calls, { grantRequest: null });
+      const error = yield* calls.raise(asThread, draft({ grantRequest: null })).pipe(Effect.flip);
+      assert.equal(error.reason, "call_card_invalid");
+      assert.equal(error.detail, "Name the grant action this needs, or give outsideGrantReason");
+      assert.deepEqual(yield* calls.open, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("holds a direction with an outside-grant reason for the person", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const call = yield* raised(calls, outside);
       assert.strictEqual(call.status, "waits-for-you");
       assert.strictEqual(call.chosen, null);
       assert.strictEqual(call.outsideGrant, true);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("merges concurrent normalized repeats and opens one decision per subject", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const rules = yield* Rules.WakeRules;
+      yield* rules.start();
+      const changes = yield* Queue.unbounded<CallChange>();
+      yield* Stream.runForEach(calls.changes, (change) => Queue.offer(changes, change)).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const first = yield* calls.raise(asThread, draft(outside));
+      assert.isFalse(first.merged);
+      assert.equal(first.repeats, 1);
+      yield* TestClock.adjust("1 minute");
+      const repeats = yield* Effect.forEach(
+        ["MERGE   the external docs now!", "Merge, the external docs now."],
+        (question) => calls.raise(asThread, draft({ ...outside, question })),
+        { concurrency: 2 },
+      );
+      assert.deepEqual(repeats.map((r) => r.repeats).toSorted(), [2, 3]);
+      assert.isTrue(repeats.every((r) => r.merged && r.call.id === first.call.id && !r.mayAct));
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const [row] = yield* store.listRecords({ kind: "call", limit: 1 });
+      assert.equal(row?.updatedAt, "2026-12-13T10:31:00.000Z");
+      assert.equal(row?.body.repeats, 3);
+      const other = yield* calls.raise(
+        asThread,
+        draft({ ...outside, threadId: ThreadId.make("thread:another") }),
+      );
+      assert.notEqual(other.call.id, first.call.id);
+      assert.isFalse(other.merged);
+      const raisedChanges = yield* Queue.takeN(changes, 4);
+      assert.deepEqual(
+        raisedChanges.map(({ kind, callId }) => [kind, callId]),
+        [
+          ["decision-opened", first.call.id],
+          ["call-changed", first.call.id],
+          ["call-changed", first.call.id],
+          ["decision-opened", other.call.id],
+        ],
+      );
+      yield* TestClock.adjust("1 second");
+      const fires = (yield* rules.states).find((rule) => rule.id === "decision-opened")!.firesToday;
+      assert.deepEqual(fires.map((fire) => fire.threadId).toSorted(), [
+        ThreadId.make("thread:another"),
+        worker,
+      ]);
+    }).pipe(Effect.provide(withRules)),
+  );
+
+  it.effect("logs an implementation call even when its question matches an open direction", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const direction = yield* raised(calls, outside);
+      const implementation = yield* calls.raise(
+        asThread,
+        draft({ ...outside, class: "implementation" }),
+      );
+      assert.isFalse(implementation.merged);
+      assert.notEqual(implementation.call.id, direction.id);
+      assert.equal(implementation.call.status, "logged");
+      assert.equal((yield* calls.open).find((call) => call.id === direction.id)?.repeats, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("merges a to-review repeat without authorizing or charging another action", () =>
+    Effect.gen(function* () {
+      const { calls, grant } = yield* begin;
+      const first = yield* raised(calls);
+      const repeat = yield* calls.raise(asThread, draft());
+      assert.isTrue(repeat.merged);
+      assert.equal(repeat.call.id, first.id);
+      assert.isFalse(repeat.mayAct);
+      assert.equal((yield* grant.entries).find((entry) => entry.action === "merge")?.usedToday, 1);
+      yield* calls.decide(person, first.id, { action: "keep" });
+      assert.notEqual((yield* raised(calls)).id, first.id);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps denied and outside-grant repeats separate from a to-review call", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const first = yield* raised(calls);
+      const denied = yield* calls.raise(asThread, draft({ grantRequest: OUTSIDE_GRANT }));
+      assert.isFalse(denied.merged);
+      assert.isFalse(denied.mayAct);
+      assert.notEqual(denied.call.id, first.id);
+      assert.equal(denied.call.status, "waits-for-you");
+      const repeat = yield* calls.raise(
+        asThread,
+        draft({
+          grantRequest: null,
+          outsideGrantReason: outside.outsideGrantReason,
+        }),
+      );
+      assert.isTrue(repeat.merged);
+      assert.isFalse(repeat.mayAct);
+      assert.equal(repeat.call.id, denied.call.id);
+      assert.equal((yield* raised(calls)).id, first.id);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -296,7 +440,7 @@ describe("deciding a call", () => {
   it.effect("declines a waiting call with not-now and keeps nothing chosen", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
       const declined = yield* calls.decide(person, waiting.id, { action: "not-now" });
       assert.strictEqual(declined.status, "declined");
       assert.strictEqual(declined.chosen, null);
@@ -308,7 +452,7 @@ describe("deciding a call", () => {
     Effect.gen(function* () {
       const { calls } = yield* begin;
       const first = yield* raised(calls);
-      const second = yield* raised(calls);
+      const second = yield* raised(calls, { question: "Merge the guide?" });
 
       const kept = yield* calls.decide(person, first.id, { action: "keep" });
       const reversed = yield* calls.decide(person, second.id, { action: "reverse" });
@@ -325,9 +469,9 @@ describe("deciding a call", () => {
   it.effect("refuses every transition the table does not allow", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
       const review = yield* raised(calls);
-      const logged = yield* raised(calls, { class: "implementation" });
+      const logged = yield* raised(calls, { class: "implementation", question: "Log the change?" });
       const refusedReasons = (id: CoordinatorCall["id"], decision: CallDecision) =>
         Effect.map(calls.decide(person, id, decision).pipe(Effect.result), failureOf);
 
@@ -393,7 +537,7 @@ describe("deciding a call", () => {
   it.effect("refuses a thread caller deciding, asking why, and leaves the call untouched", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
 
       const decided = yield* calls.decide(asThread, waiting.id, approveMerge).pipe(Effect.result);
       const asked = yield* calls.askWhy(asThread, waiting.id, "Why?").pipe(Effect.result);
@@ -407,7 +551,7 @@ describe("deciding a call", () => {
   it.effect("undoes a decision on the same local day and restores the call as it was", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
       const review = yield* raised(calls);
       yield* calls.decide(person, waiting.id, approveMerge);
       yield* calls.decide(person, review.id, { action: "reverse" });
@@ -425,7 +569,7 @@ describe("deciding a call", () => {
   it.effect("clears actedAt when undoing an approval that was already carried out", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
       yield* calls.decide(person, waiting.id, approveMerge);
       const applied = yield* calls.complete(waiting.id, { done: "applied", note: "merged" });
       assert.strictEqual(applied.actedAt, START);
@@ -440,7 +584,7 @@ describe("deciding a call", () => {
   it.effect("refuses to undo a decision made on an earlier day", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
       yield* calls.decide(person, waiting.id, { action: "not-now" });
       yield* TestClock.adjust("48 hours");
 
@@ -456,10 +600,10 @@ describe("deciding a call", () => {
     Effect.gen(function* () {
       const { calls } = yield* begin;
       const acted = yield* watchActed(calls);
-      const waiting = yield* raised(calls, { grantRequest: null });
-      const toDecline = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
+      const toDecline = yield* raised(calls, { ...outside, question: "Merge the external guide?" });
       const toKeep = yield* raised(calls);
-      const toReverse = yield* raised(calls);
+      const toReverse = yield* raised(calls, { question: "Merge the guide?" });
 
       yield* calls.decide(person, toDecline.id, { action: "not-now" });
       yield* calls.decide(person, toKeep.id, { action: "keep" });
@@ -479,6 +623,53 @@ describe("deciding a call", () => {
 });
 
 describe("asking why and completing a call", () => {
+  it.effect("persists a chat answer, emits only call-changed, and clears the answer on undo", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const waiting = yield* raised(calls, outside);
+      const changes = yield* Queue.unbounded<CallChange>();
+      yield* Stream.runForEach(calls.changes, (change) => Queue.offer(changes, change)).pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const invalid = yield* calls
+        .complete(waiting.id, { done: "answered-in-chat", optionId: "unknown" })
+        .pipe(Effect.flip);
+      assert.equal(invalid.reason, "call_transition_refused");
+      const approved = yield* calls.complete(waiting.id, {
+        done: "answered-in-chat",
+        optionId: "wait",
+        note: "Wait until Monday.",
+      });
+      assert.equal(approved.status, "approved");
+      assert.equal(approved.answeredIn, "chat");
+      assert.equal(approved.chosen, "wait");
+      assert.equal(approved.note, "Wait until Monday.");
+      assert.deepEqual(yield* calls.list({ limit: 1 }), [approved]);
+      assert.deepEqual(yield* calls.open, []);
+      assert.deepEqual(yield* calls.decide(person, waiting.id, { action: "undo" }), waiting);
+      assert.deepEqual(
+        (yield* Queue.takeN(changes, 2)).map((c) => c.kind),
+        ["call-changed", "call-changed"],
+      );
+      const plain = yield* calls.complete(waiting.id, { done: "answered-in-chat" });
+      assert.equal(plain.chosen, null);
+      assert.equal(plain.answeredIn, "chat");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a chat answer on a to-review call", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const review = yield* raised(calls);
+      const error = yield* calls
+        .complete(review.id, { done: "answered-in-chat" })
+        .pipe(Effect.flip);
+      assert.equal(error.reason, "call_transition_refused");
+      assert.include(error.detail, "to-review");
+      assert.deepEqual(yield* calls.open, [review]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("records a question, then answers the oldest unanswered one", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
@@ -514,7 +705,7 @@ describe("asking why and completing a call", () => {
   it.effect("marks an approved call applied and refuses applying one nobody approved", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const waiting = yield* raised(calls, { grantRequest: null });
+      const waiting = yield* raised(calls, outside);
       const early = yield* calls
         .complete(waiting.id, { done: "applied", note: "merged" })
         .pipe(Effect.result);
@@ -556,11 +747,14 @@ describe("listing calls", () => {
         const { calls } = yield* begin;
         const review = yield* raised(calls);
         yield* TestClock.adjust("1 second");
-        const olderWaiting = yield* raised(calls, { grantRequest: null });
+        const olderWaiting = yield* raised(calls, outside);
         yield* TestClock.adjust("1 second");
-        const newerWaiting = yield* raised(calls, { grantRequest: null });
+        const newerWaiting = yield* raised(calls, {
+          ...outside,
+          question: "Merge the external guide?",
+        });
         yield* TestClock.adjust("1 second");
-        const newerReview = yield* raised(calls);
+        const newerReview = yield* raised(calls, { question: "Merge the guide?" });
 
         assert.deepStrictEqual(
           (yield* calls.open).map((call) => call.id),
@@ -569,7 +763,7 @@ describe("listing calls", () => {
 
         for (let index = 0; index < 55; index++) {
           yield* TestClock.adjust("1 second");
-          yield* raised(calls, { grantRequest: null });
+          yield* raised(calls, { ...outside, question: `Merge chapter ${index}?` });
         }
         const open = yield* calls.open;
         assert.strictEqual(open.length, 50);
@@ -580,9 +774,9 @@ describe("listing calls", () => {
   it.effect("filters by status and creation time and caps the page at 100", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const first = yield* raised(calls, { grantRequest: null });
+      const first = yield* raised(calls, outside);
       yield* TestClock.adjust("1 minute");
-      const second = yield* raised(calls, { grantRequest: null });
+      const second = yield* raised(calls, { ...outside, question: "Merge the external guide?" });
       yield* TestClock.adjust("1 minute");
       const third = yield* raised(calls);
 
@@ -608,9 +802,9 @@ describe("listing calls", () => {
   it.effect("summarizes today's reviewed calls by decision time and drops them the next day", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
-      const first = yield* raised(calls, { grantRequest: null });
-      const second = yield* raised(calls);
-      const untouched = yield* raised(calls, { grantRequest: null });
+      const first = yield* raised(calls, outside);
+      const second = yield* raised(calls, { question: "Merge the guide?" });
+      const untouched = yield* raised(calls, { ...outside, question: "Merge the external guide?" });
       yield* TestClock.adjust("1 minute");
       yield* calls.decide(person, first.id, approveMerge);
       yield* TestClock.adjust("1 minute");
@@ -645,17 +839,27 @@ describe("a dispatch decision answered elsewhere", () => {
     Effect.gen(function* () {
       const { calls } = yield* begin;
       const linked = yield* raised(calls, {
-        grantRequest: null,
+        ...outside,
+        question: "Merge the introduction?",
         dispatchDecision: { dir: "/work/a", id: "d1" },
       });
       const otherDecision = yield* raised(calls, {
-        grantRequest: null,
+        ...outside,
+        question: linked.question,
         dispatchDecision: { dir: "/work/a", id: "d2" },
       });
       const otherDir = yield* raised(calls, {
-        grantRequest: null,
+        ...outside,
+        question: linked.question,
         dispatchDecision: { dir: "/work/b", id: "d1" },
       });
+      const unlinked = yield* raised(calls, { ...outside, question: linked.question });
+      const repeat = yield* calls.raise(
+        asThread,
+        draft({ ...outside, question: linked.question, dispatchDecision: linked.dispatchDecision }),
+      );
+      assert.isTrue(repeat.merged);
+      assert.equal(repeat.call.id, linked.id);
       const acted = yield* raised(calls, { dispatchDecision: { dir: "/work/a", id: "d1" } });
 
       const superseded = yield* calls.supersedeForDecision("/work/a", "d1");
@@ -671,6 +875,7 @@ describe("a dispatch decision answered elsewhere", () => {
         [linked.id]: "superseded",
         [otherDecision.id]: "waits-for-you",
         [otherDir.id]: "waits-for-you",
+        [unlinked.id]: "waits-for-you",
         [acted.id]: "to-review",
       });
       assert.deepStrictEqual(yield* calls.supersedeForDecision("/work/a", "d1"), []);

@@ -3,6 +3,7 @@ import {
   CoordinatorWatch,
   Creation,
   DispatchRunView,
+  EnvironmentId,
   GrantEntry,
   StandingOrder,
   ThreadId,
@@ -42,6 +43,19 @@ const T1 = "2026-12-13T10:00:00.000Z";
 const T2 = "2026-12-13T11:00:00.000Z";
 const T3 = "2026-12-13T12:00:00.000Z";
 const thread = (name: string) => ThreadId.make(name);
+
+const remoteThread = {
+  environmentId: EnvironmentId.make("remote-env"),
+  environmentLabel: "Devbox Work",
+  threadId: thread("thread-1"),
+  title: "Remote checkout thread",
+  stage: "testing",
+  waitingOn: "Tests",
+  question: null,
+  pullRequests: [],
+  spendUsd: 1.25,
+  reportedAt: T0,
+} as const;
 
 const evidence = { kind: "repo", ref: "docs/internals/01_architecture.md", label: "Doc" } as const;
 
@@ -207,6 +221,39 @@ const record = <Kind extends CoordinatorRecordKind>(
   updatedAt: fields.createdAt ?? T0,
   body,
 });
+
+test("sets, replaces and clears the coordinator profile while distinguishing null from missing", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    const profile = {
+      name: "Work",
+      scope: { patterns: ["gitlab.sezzle.com/*", "MOBILE-*"], unmatched: false },
+      providerInstanceId: "work-claude",
+      model: "opus",
+      dailyBudgetUsd: 12.5,
+      createdAt: T0,
+    };
+    assert.deepStrictEqual(yield* store.getSetting("coordinatorProfile"), Option.none());
+    yield* store.putSetting("coordinatorProfile", profile, T0);
+    assert.deepStrictEqual(yield* store.getSetting("coordinatorProfile"), Option.some(profile));
+    const updated = { ...profile, name: "Work desk" };
+    yield* store.putSetting("coordinatorProfile", updated, T1);
+    assert.deepStrictEqual(yield* store.getSetting("coordinatorProfile"), Option.some(updated));
+    yield* store.putSetting("coordinatorProfile", null, T2);
+    assert.deepStrictEqual(yield* store.getSetting("coordinatorProfile"), Option.some(null));
+  }));
+
+test("round-trips a remote oversight record through get and list", () =>
+  roundTripsRecord("remote-oversight", {
+    environmentId: EnvironmentId.make("desk-env"),
+    coordinatorName: "Work",
+    matchedBy: "scope",
+    createdAt: T0,
+    releasedAt: null,
+  }));
+
+test("round-trips a remote thread record through get and list", () =>
+  roundTripsRecord("remote-thread", remoteThread));
 
 test("round-trips a record of every kind equal to the one written", () =>
   Effect.gen(function* () {
@@ -466,6 +513,30 @@ test("fails with a decode error naming the kind when a stored body does not deco
     );
     assert.deepEqual(yield* store.listRecords({ kind: "wake", limit: 10 }), []);
   }));
+
+it.effect.each([
+  ["unknown stage", JSON.stringify({ ...remoteThread, stage: "deploying" })],
+  ["missing fields", JSON.stringify({ stage: "testing" })],
+  ["invalid JSON", "{broken"],
+] as const)("names the remote-thread kind when a stored body has %s", ([, body]) =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore;
+    yield* rawRecord("remote-thread", "remote-env:thread-1", body);
+    const reads: ReadonlyArray<Effect.Effect<unknown, CoordinatorStoreError>> = [
+      store.getRecord("remote-thread", "remote-env:thread-1"),
+      store.listRecords({ kind: "remote-thread", limit: 10 }),
+    ];
+    for (const read of reads) {
+      const result = yield* Effect.result(read);
+      const error = result._tag === "Failure" ? result.failure : undefined;
+      assert.strictEqual(error?._tag, "PersistenceDecodeError");
+      assert.strictEqual(
+        error?._tag === "PersistenceDecodeError" ? error.operation : undefined,
+        "decodeCoordinatorRecord:remote-thread",
+      );
+    }
+  }).pipe(Effect.provide(database)),
+);
 
 test("refuses to write a body that does not encode and stores nothing", () =>
   Effect.gen(function* () {

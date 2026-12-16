@@ -4,6 +4,7 @@ import {
   MessageId,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadTimelineItem,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
@@ -18,11 +19,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { McpSchema, Tool } from "effect/ai";
 
+import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -168,6 +171,15 @@ const groupExchanges = (items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>)
   }));
 };
 
+// The byte-capped note can omit items counted in its headings. Questions may span several lines.
+function listedItems(note: string) {
+  const [threads = "", calls = ""] = note.split("\nStanding order:", 1)[0]!.split("\nCalls:", 2);
+  return (
+    (threads.match(/^- .*\): /gm)?.length ?? 0) +
+    (calls.match(/ \((?:waits-for-you|to-review)\)$/gm)?.length ?? 0)
+  );
+}
+
 interface Armed {
   readonly token: string;
   readonly threadId: ThreadId;
@@ -180,7 +192,8 @@ interface Armed {
     readonly truncated: boolean;
     readonly readAt: Date;
   } | null;
-  readonly when: ArmInput["when"];
+  readonly carriedOverItems: number | null;
+  readonly retry: boolean;
   readonly sendAt: number;
 }
 
@@ -199,6 +212,7 @@ export class CoordinatorHandover extends Context.Service<
       CoordinatorError,
       McpInvocationContext.McpInvocationContext
     >;
+    readonly readRotation: typeof Registry.readRotation;
     readonly armed: Effect.Effect<{
       readonly sendAt: IsoDateTime;
       readonly note: string;
@@ -212,6 +226,7 @@ const unreadable = (detail: string) =>
 export const layer = Layer.effect(
   CoordinatorHandover,
   Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
     const orchestrator = yield* OrchestratorMcpService;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const projects = yield* ProjectService.ProjectService;
@@ -221,8 +236,14 @@ export const layer = Layer.effect(
       Effect.map(Option.filter((value: string) => value !== "")),
       Effect.orElseSucceed(() => Option.none<string>()),
     );
-    const armed = yield* Ref.make<Armed | null>(null);
-    const sequence = yield* Ref.make(0);
+    let armed: Armed | null = null;
+    let sequence = 0;
+    let owner: ThreadId | null = null;
+    let usedTokens: number | null = null;
+    let handoverRun: RunId | null = null;
+    let lastTurn: number | null = null;
+    let carriedOverItems: number | null = null;
+    let boundaryMessageId: MessageId | null = null;
     const timer = yield* FiberHandle.make<void, never>();
     const lock = yield* Semaphore.make(1);
 
@@ -340,6 +361,31 @@ export const layer = Layer.effect(
       return groupExchanges([...items.values()]).slice(-EXCHANGE_COUNT);
     });
 
+    const readRotation: typeof Registry.readRotation = (threadId) =>
+      Effect.sync(() => {
+        if (owner !== threadId) return Registry.idleRotation;
+        return {
+          rotation: armed !== null ? "armed" : handoverRun !== null ? "sent" : "idle",
+          usedTokens,
+          ...(armed === null && boundaryMessageId !== null ? { boundaryMessageId } : {}),
+          carriedOverItems: armed === null ? carriedOverItems : armed.carriedOverItems,
+        };
+      });
+
+    const selectOwner = Effect.fn("CoordinatorHandover.selectOwner")(function* (
+      threadId: ThreadId,
+    ) {
+      if (owner === threadId) return;
+      yield* FiberHandle.clear(timer);
+      owner = threadId;
+      armed = null;
+      handoverRun = null;
+      lastTurn = null;
+      usedTokens = null;
+      carriedOverItems = null;
+      boundaryMessageId = null;
+    });
+
     const send = Effect.fn("CoordinatorHandover.send")(function* (state: Armed) {
       const exchanges = yield* readExchanges(state);
       const message = renderHandoverMessage({
@@ -348,57 +394,79 @@ export const layer = Layer.effect(
         exchanges,
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
       });
-      const sent = yield* orchestrator.sendToThread(state.scope, {
+      if (!(yield* state.service.isCoordinatorThread(state.threadId))) return null;
+      return yield* orchestrator.sendToThread(state.scope, {
         threadId: state.threadId,
         message,
         mode: "queue",
         freshContext: true,
         clientRequestId: `coordinator-handover-${state.token}`,
       });
-      return sent.messageId;
     });
 
-    const disarm = (token: string) =>
-      Ref.update(armed, (current) => (current?.token === token ? null : current));
-
-    const setSendAt = (token: string, sendAt: number) =>
-      Ref.update(armed, (current) => (current?.token === token ? { ...current, sendAt } : current));
-
-    const retryOnce = Effect.fn("CoordinatorHandover.retryOnce")(function* (state: Armed) {
-      yield* setSendAt(state.token, (yield* Clock.currentTimeMillis) + RETRY_AFTER_MS);
-      yield* Effect.sleep(Duration.millis(RETRY_AFTER_MS));
-      yield* send(state).pipe(
-        Effect.tapError((error) =>
-          Effect.logWarning("The coordinator handover could not be sent; giving up.", { error }),
-        ),
-        Effect.ignore,
+    const deliver = Effect.fn("CoordinatorHandover.deliver")(function* (state: Armed) {
+      const result = yield* send(state).pipe(Effect.result);
+      armed = null;
+      if (result._tag === "Success") {
+        if (result.success !== null) {
+          handoverRun = result.success.runId ?? null;
+          carriedOverItems = state.carriedOverItems;
+          boundaryMessageId = result.success.messageId;
+        }
+        return result.success?.messageId ?? null;
+      }
+      if (!state.retry) {
+        armed = {
+          ...state,
+          retry: true,
+          sendAt: (yield* Clock.currentTimeMillis) + RETRY_AFTER_MS,
+        };
+      }
+      yield* Effect.logWarning(
+        state.retry
+          ? "The coordinator handover could not be sent; giving up."
+          : "The coordinator handover could not be sent; retrying once.",
+        { error: result.failure },
       );
-      yield* disarm(state.token);
+      return null;
     });
 
-    const afterFailedSend = (state: Armed) => (error: unknown) =>
-      Effect.logWarning("The coordinator handover could not be sent; retrying once.", {
-        error,
-      }).pipe(Effect.andThen(retryOnce(state)));
-
-    const fireAtLapse = Effect.fn("CoordinatorHandover.fireAtLapse")(function* (state: Armed) {
-      let sendAt = state.sendAt;
+    const fireAtLapse = Effect.fn("CoordinatorHandover.fireAtLapse")(function* (token: string) {
       while (true) {
-        const waitMs = sendAt - (yield* Clock.currentTimeMillis);
-        if (waitMs > 0) yield* Effect.sleep(Duration.millis(waitMs));
-        const lapse = yield* windowSendAt(state.service, state.threadId);
-        // A model call since arming moved the lapse later; sending now would start the fresh
-        // session while the old cache is still warm.
-        if (lapse === null || lapse <= (yield* Clock.currentTimeMillis)) break;
-        sendAt = lapse;
-        yield* setSendAt(state.token, sendAt);
+        if (armed?.token !== token) return;
+        const delay = armed.sendAt - (yield* Clock.currentTimeMillis);
+        if (delay > 0) yield* Effect.sleep(Duration.millis(delay));
+        yield* lock.withPermit(
+          Effect.gen(function* () {
+            if (armed?.token !== token) return;
+            const now = yield* Clock.currentTimeMillis;
+            if (armed.sendAt > now) return;
+            if (!armed.retry) {
+              const lapse = yield* windowSendAt(armed.service, armed.threadId);
+              if (lapse !== null && lapse > now) {
+                armed = { ...armed, sendAt: lapse };
+                return;
+              }
+            }
+            yield* deliver(armed);
+          }),
+        );
       }
-      const sent = yield* send(state).pipe(Effect.result);
-      if (sent._tag === "Success") {
-        yield* disarm(state.token);
-        return;
-      }
-      yield* afterFailedSend(state)(sent.failure);
+    });
+
+    const schedule = Effect.fn("CoordinatorHandover.schedule")(function* (
+      state: Armed,
+      when: ArmInput["when"],
+    ): Effect.fn.Return<CoordinatorHandoverResult> {
+      yield* FiberHandle.clear(timer);
+      armed = state;
+      const messageId = when === "now" ? yield* deliver(state) : null;
+      if (armed !== null) yield* FiberHandle.run(timer, fireAtLapse(state.token));
+      return {
+        armed: armed !== null,
+        sendAt: iso(armed?.sendAt ?? state.sendAt),
+        sentMessageId: messageId,
+      };
     });
 
     const arm = Effect.fn("CoordinatorHandover.arm")(function* (input: ArmInput) {
@@ -416,50 +484,167 @@ export const layer = Layer.effect(
             input.when === "now"
               ? nowMs
               : ((yield* windowSendAt(service, caller.threadId)) ?? nowMs + LONGEST_WINDOW_MS);
-          const state: Armed = {
-            token: `${nowMs}-${yield* Ref.updateAndGet(sequence, (count) => count + 1)}`,
-            threadId: caller.threadId,
-            scope,
-            service,
-            note: input.note,
-            compass,
-            when: input.when,
-            sendAt,
-          };
-          yield* FiberHandle.clear(timer);
-          if (input.when === "now") {
-            yield* Ref.set(armed, null);
-            const sent = yield* send(state).pipe(Effect.result);
-            if (sent._tag === "Success") {
-              return { armed: false, sendAt: iso(nowMs), sentMessageId: sent.success };
-            }
-            yield* Ref.set(armed, state);
-            yield* Effect.logWarning("The coordinator handover could not be sent; retrying once.", {
-              error: sent.failure,
-            });
-            yield* FiberHandle.run(timer, retryOnce(state));
-            return { armed: true, sendAt: iso(nowMs + RETRY_AFTER_MS), sentMessageId: null };
-          }
-          yield* Ref.set(armed, state);
-          yield* FiberHandle.run(timer, fireAtLapse(state));
-          return { armed: true, sendAt: iso(sendAt), sentMessageId: null };
+          yield* selectOwner(caller.threadId);
+          return yield* schedule(
+            {
+              token: `${nowMs}-${++sequence}`,
+              threadId: caller.threadId,
+              scope,
+              service,
+              note: input.note,
+              compass,
+              carriedOverItems: null,
+              retry: false,
+              sendAt,
+            },
+            input.when,
+          );
         }),
       );
     });
 
     const cancel = Effect.fn("CoordinatorHandover.cancel")(function* () {
       yield* requireRole("coordinator");
-      yield* lock.withPermit(FiberHandle.clear(timer).pipe(Effect.andThen(Ref.set(armed, null))));
+      yield* lock.withPermit(
+        Effect.gen(function* () {
+          yield* FiberHandle.clear(timer);
+          armed = null;
+        }),
+      );
       return { armed: false, sendAt: null, sentMessageId: null };
     });
+
+    const registry = yield* Effect.serviceOption(Registry.CoordinatorRegistry);
+    const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+    const coordinator = yield* coordinatorService.pipe(Effect.option);
+    if (Option.isSome(registry) && Option.isSome(environment) && Option.isSome(coordinator)) {
+      const service = coordinator.value;
+      const holder = yield* Registry.CoordinatorRotation;
+      const previous = holder.read;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          holder.read = readRotation;
+        }),
+        () =>
+          Effect.sync(() => {
+            holder.read = previous;
+          }),
+      );
+
+      const armFor = Effect.fn("CoordinatorHandover.armFor")(function* (
+        threadId: ThreadId,
+        note: string,
+        when: ArmInput["when"],
+        expires: number | null,
+      ) {
+        const shell = yield* threads.getThreadShell(threadId);
+        if (shell === null) return;
+        const now = yield* Clock.currentTimeMillis;
+        const namespace = `coordinator-handover:${threadId}`;
+        const sendAt =
+          when === "now"
+            ? now
+            : (expires ?? (yield* windowSendAt(service, threadId)) ?? now + LONGEST_WINDOW_MS);
+        yield* schedule(
+          {
+            token: `${now}-${++sequence}`,
+            threadId,
+            scope: {
+              environmentId: yield* environment.value.getEnvironmentId,
+              requestNamespace: namespace,
+              thread: {
+                threadId,
+                providerSessionId: namespace,
+                providerInstanceId: shell.providerInstanceId,
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration"]),
+              coordinatorRole: "coordinator",
+              issuedAt: now,
+            },
+            service,
+            note,
+            compass: null,
+            sendAt,
+            retry: false,
+            carriedOverItems: listedItems(note),
+          },
+          when,
+        );
+      });
+
+      const observe = Effect.fn("CoordinatorHandover.observe")(function* (
+        change: Extract<
+          Registry.RegistryChange,
+          { kind: "coordinator-context" | "coordinator-run-stopped" }
+        >,
+      ) {
+        if (change.kind === "coordinator-run-stopped") {
+          if (owner === change.threadId && handoverRun === change.runId) {
+            handoverRun = null;
+            carriedOverItems = null;
+            boundaryMessageId = null;
+          }
+          return;
+        }
+        const { threadId, turnStartedAt } = change;
+        const started = turnStartedAt === null ? NaN : Date.parse(turnStartedAt);
+        if (!Number.isFinite(started) || started < startedAt) return;
+        if (!(yield* service.isCoordinatorThread(threadId))) return;
+        yield* selectOwner(threadId);
+        if (handoverRun !== null) {
+          if (change.runId !== handoverRun) return;
+          handoverRun = null;
+          usedTokens = null;
+        }
+        if (lastTurn !== null && started < lastTurn) return;
+        lastTurn = started;
+        if (change.usedTokens === null) return;
+        usedTokens = change.usedTokens;
+        const limit = change.autoCompactThreshold ?? change.maxTokens;
+        const capacity = limit != null && limit > 0 ? limit : Infinity;
+        const immediate = usedTokens >= 250000 || usedTokens * 100 >= capacity * 85;
+        const belowArm = usedTokens < 150000 && usedTokens * 100 < capacity * 60;
+        const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");
+        const expires = Number.isFinite(expiresAt) ? expiresAt : null;
+        if (armed !== null) {
+          if (armed.retry) return;
+          // Start fresh or a provider compaction already shrank the session; sending would wipe it again.
+          if (armed.carriedOverItems !== null && belowArm) {
+            yield* FiberHandle.clear(timer);
+            armed = null;
+            return;
+          }
+          if (immediate) {
+            yield* schedule({ ...armed, sendAt: yield* Clock.currentTimeMillis }, "now");
+          } else if (
+            armed.carriedOverItems !== null &&
+            expires !== null &&
+            expires > armed.sendAt
+          ) {
+            armed = { ...armed, sendAt: expires };
+          }
+          return;
+        }
+        if (belowArm) return;
+        const { text } = yield* service.handoverContext({ kind: "thread", threadId });
+        yield* armFor(threadId, text, immediate ? "now" : "at-cache-lapse", expires);
+      }, lock.withPermit);
+      yield* Stream.runForEach(registry.value.changes, (change) =>
+        change.kind === "coordinator-context" || change.kind === "coordinator-run-stopped"
+          ? observe(change).pipe(
+              Effect.catch((error) => Effect.logWarning("Coordinator rotation failed", { error })),
+            )
+          : Effect.void,
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+    }
 
     return CoordinatorHandover.of({
       arm,
       cancel,
-      armed: Ref.get(armed).pipe(
-        Effect.map((state) =>
-          state === null ? null : { sendAt: iso(state.sendAt), note: state.note },
-        ),
+      readRotation,
+      armed: Effect.sync(() =>
+        armed === null ? null : { sendAt: iso(armed.sendAt), note: armed.note },
       ),
     });
   }),

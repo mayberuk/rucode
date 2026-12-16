@@ -5,6 +5,7 @@ import {
   CheckGrantResult,
   CompleteCallParameters,
   CompleteCallResult,
+  CoordinatorDirectoryResult,
   CoordinatorError,
   EstimateParameters,
   EstimateResult,
@@ -22,6 +23,8 @@ import {
   RaiseCallResult,
   RecordCreationParameters,
   RecordCreationResult,
+  PeerReportResult,
+  RemoteThread,
   ReleaseParameters,
   ReleaseResult,
   ReportStatusParameters,
@@ -71,7 +74,7 @@ const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
     ...shared,
     description:
-      "Tell your coordinator your stage, a one-line update and whether you need anything. Use this instead of messaging it; it wakes the coordinator only when you need something. Done needs a merged part or pull request and ready-to-merge a passed gate or passing checks; without them your stage is kept as a claim and stageIgnored says why.",
+      "Tell your coordinator your stage, a one-line update and whether you need anything. Use this instead of messaging it; it wakes the coordinator only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or pull request and ready-to-merge a passed gate or passing checks; without them your stage is kept as a claim and stageIgnored says why.",
     parameters: ReportStatusParameters,
     success: ReportStatusResult,
   }),
@@ -82,6 +85,29 @@ const ReportStatusTool = visibleTo(
 
 // The no-argument tools omit `parameters`: an explicit empty struct advertises `{not: {type: null}}`,
 // which is not a valid MCP input schema.
+const DirectoryTool = visibleTo(
+  Tool.make("coordinator_directory", {
+    ...shared,
+    description: "Read this server's coordinator profile and thread id.",
+    success: CoordinatorDirectoryResult,
+  }),
+  McpInvocationContext.linkedOutsideCallersOnly,
+  "Read the coordinator directory",
+  true,
+);
+
+const PeerReportTool = visibleTo(
+  Tool.make("coordinator_peer_report", {
+    ...shared,
+    description: "Report a thread from this link to its coordinator.",
+    parameters: RemoteThread,
+    success: PeerReportResult,
+  }),
+  McpInvocationContext.linkedOutsideCallersOnly,
+  "Receive a linked thread's status",
+  false,
+);
+
 const OverviewTool = visibleTo(
   Tool.make("coordinator_overview", {
     ...shared,
@@ -123,7 +149,7 @@ const ReleaseTool = visibleTo(
   Tool.make("coordinator_release", {
     ...shared,
     description:
-      "Stop overseeing a thread that is finished or no longer yours to watch. It stops getting your standing orders at its next turn.",
+      "Stop overseeing a thread. For a remote thread include its environmentId to remove it from this desk.",
     parameters: ReleaseParameters,
     success: ReleaseResult,
   }),
@@ -175,7 +201,7 @@ const RaiseCallTool = visibleTo(
   Tool.make("coordinator_raise_call", {
     ...shared,
     description:
-      "Put a decision in front of the person as a call card: the question, the options, your recommendation and why. Use it for any direction-class choice. A card that fails its checks comes back as call_card_invalid with the reasons in detail.",
+      "Put a decision in front of the person as a call card: the question, the options, your recommendation and why. Use it for any direction-class choice. A direction call needs grantRequest, or outsideGrantReason saying why no grant action fits; one the grant allows goes to review without waiting. Raising an open question again only counts a repeat. A card that fails its checks comes back as call_card_invalid with the reasons in detail.",
     parameters: RaiseCallParameters,
     success: RaiseCallResult,
   }),
@@ -188,7 +214,7 @@ const CompleteCallTool = visibleTo(
   Tool.make("coordinator_complete_call", {
     ...shared,
     description:
-      "Close a call once you acted on it (applied) or undid it (reversed), with a note; or answer a why-question the person asked on it.",
+      "Close a call once you acted on it (applied) or undid it (reversed), with a note; close a waiting call the person answered in chat (answered-in-chat, with optionId for their choice); or answer a why-question the person asked on it.",
     parameters: CompleteCallParameters,
     success: CompleteCallResult,
   }),
@@ -314,6 +340,8 @@ const FlagsTool = visibleTo(
 
 export const CoordinatorToolkit = Toolkit.make(
   ReportStatusTool,
+  DirectoryTool,
+  PeerReportTool,
   OverviewTool,
   HandoverContextTool,
   OverseeTool,

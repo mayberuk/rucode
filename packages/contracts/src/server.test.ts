@@ -15,6 +15,7 @@ import {
   expandCompactServerConfig,
   expandProviderModelCapabilities,
   resolveEnvironmentMachineKind,
+  ServerConfig,
   ServerConfigProviderStatusDeltasPayload,
   ServerConfigStreamEvent,
   ServerProvider,
@@ -416,6 +417,55 @@ describe("resolveEnvironmentMachineKind", () => {
       resolveEnvironmentMachineKind({ environment: parsed, settings: decodeSettings({}) }),
     ).toBe("server");
   });
+});
+
+describe("ServerConfig host", () => {
+  const decodeConfig = Schema.decodeUnknownSync(ServerConfig);
+  const config = {
+    environment: {
+      environmentId: "env-1",
+      label: "Box",
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "1.0.0",
+      capabilities: { repositoryIdentity: false },
+    },
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: [],
+      sessionMethods: ["browser-session-cookie"],
+      sessionCookieName: "t3_session",
+    },
+    cwd: "/tmp",
+    keybindingsConfigPath: "/tmp/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: [],
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/tmp/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+      otlpLogsEnabled: false,
+    },
+    settings: {},
+  };
+  const expected = { ...config, settings: DEFAULT_SERVER_SETTINGS };
+
+  it("decodes legacy config without a host", () => {
+    expect(decodeConfig(config)).toEqual(expected);
+  });
+
+  it.each([{ login: "work" }, { login: null }])("decodes the config host %j", (host) => {
+    expect(decodeConfig({ ...config, host })).toEqual({ ...expected, host });
+  });
+
+  it.each([{ host: null }, { host: {} }, { host: { login: 4 } }])(
+    "rejects a malformed config host %j",
+    (fields) => {
+      expect(() => decodeConfig({ ...config, ...fields })).toThrow();
+    },
+  );
 });
 
 describe("model capability profiles", () => {

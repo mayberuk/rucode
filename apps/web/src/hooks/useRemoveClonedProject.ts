@@ -5,7 +5,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";
-import { resolveThreadRouteTarget } from "../threadRoutes";
+import { readThreadRouteTarget } from "./useThreadRouteTarget";
 import { releaseProjectDraftUploads } from "../lib/composerDraftUploads";
 import { waitForProjectRemoval } from "../state/entities";
 import { projectEnvironment } from "../state/projects";
@@ -37,8 +37,7 @@ export function useRemoveClonedProject() {
     }
     await waitForProjectRemoval(projectRef);
     // Re-read the route after deletion; the user may have left this project.
-    const routeParams = router.state.matches[router.state.matches.length - 1]?.params ?? {};
-    const routeTarget = resolveThreadRouteTarget(routeParams);
+    const routeTarget = readThreadRouteTarget(router);
     const viewingDraft =
       routeTarget?.kind === "draft" ? draftStore.getDraftSession(routeTarget.draftId) : null;
     const viewingThisProject =

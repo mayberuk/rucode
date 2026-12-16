@@ -92,6 +92,16 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   all others" removes them.
 - `filesystem:read` reads anything the server's OS user can read, including
   paths outside projects.
+- A peer link may use a loopback address to reach another login's server on the same machine.
+  The server there must prove this machine's key, which every login computes and the public
+  descriptor carries, so it is not a secret. A link picked from discovery or a link card must also
+  find the shown login owning the port. An address typed by hand pins the port owner's login and
+  the key the peer reports, which covers SSH port forwards. macOS does not report a port's owner,
+  so only the key is checked there. The login name is never public, and discovery sends no
+  credentials. A link token sent to a loopback listener that fails these checks is a finding.
+- A linked server's environment id is the one it claimed at pairing. It is bound into its client
+  id, not independently proven, so a peer holding a user-approved link could report threads under
+  another linked environment's id.
 - Plain HTTP on a LAN or tailnet is the user's choice. `t3 serve` warns when
   advertising a non-loopback HTTP address. The iOS app allows arbitrary loads so
   it can reach these addresses.

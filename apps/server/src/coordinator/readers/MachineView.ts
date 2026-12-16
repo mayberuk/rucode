@@ -193,7 +193,7 @@ export function parseProcessTicks(stat: string): number | null {
 
 interface LoginProcess extends ProcessOwner {
   /** CPU cores the process kept busy over the sampled interval. */
-  readonly cpuCores: number;
+  readonly cpuCores: number | null;
 }
 
 /**
@@ -204,26 +204,30 @@ export function groupByLogin(
   processes: ReadonlyArray<LoginProcess>,
   names: ReadonlyMap<number, string>,
 ): HostView["groups"] {
-  const byUid = new Map<number, { cpuCores: number; memoryBytes: number }>();
+  const byUid = new Map<number, { cpuCores: number | null; memoryBytes: number }>();
   for (const { uid, rssBytes, cpuCores } of processes) {
     if (uid < LOGIN_UID_MIN || uid > LOGIN_UID_MAX) continue;
-    const row = byUid.get(uid) ?? { cpuCores: 0, memoryBytes: 0 };
+    const row = byUid.get(uid) ?? { cpuCores: null, memoryBytes: 0 };
     byUid.set(uid, {
-      cpuCores: row.cpuCores + cpuCores,
+      cpuCores: cpuCores === null ? row.cpuCores : (row.cpuCores ?? 0) + cpuCores,
       memoryBytes: row.memoryBytes + rssBytes,
     });
   }
   if (byUid.size < 2) return null;
-  return {
-    kind: "login",
-    rows: [...byUid]
-      .map(([uid, row]) => ({
-        label: names.get(uid) ?? String(uid),
-        threads: Math.round(row.cpuCores),
-        memoryBytes: row.memoryBytes,
-      }))
-      .toSorted((left, right) => right.memoryBytes - left.memoryBytes),
-  };
+  const rows = [...byUid].flatMap(([uid, row]) =>
+    row.cpuCores === null
+      ? []
+      : [
+          {
+            label: names.get(uid) ?? String(uid),
+            threads: Math.round(row.cpuCores),
+            memoryBytes: row.memoryBytes,
+          },
+        ],
+  );
+  return rows.length === 0
+    ? null
+    : { kind: "login", rows: rows.toSorted((left, right) => right.memoryBytes - left.memoryBytes) };
 }
 
 function parsePasswd(passwd: string): ReadonlyMap<number, string> {
@@ -260,6 +264,10 @@ const readReferee = Effect.fnUntraced(function* () {
         onFailure: (error): RefereeOutcome => ({ _tag: "failed", detail: error.message }),
         onSuccess: (output): RefereeOutcome => {
           if (output.timedOut) return { _tag: "failed", detail: "dp referee status timed out" };
+          // A dp built without the referee command means this host has none.
+          if (output.code === 64 && /^ERROR_CODE=unknown_command$/m.test(output.stderr)) {
+            return { _tag: "skipped" };
+          }
           if (output.code !== 0 || output.stdoutInvalidUtf8) {
             const reason = output.stderr.trim().split("\n")[0] ?? "";
             return {
@@ -376,7 +384,7 @@ const readLogins = Effect.fnUntraced(function* (earlier: {
         // A process seen once, or whose counter went backwards (a reused pid), has no measured use.
         const cpuCores =
           ticks === null || before === null || ticks < before || elapsedSeconds <= 0
-            ? 0
+            ? null
             : (ticks - before) / CLOCK_TICKS_PER_SECOND / elapsedSeconds;
         return { ...owner, cpuCores };
       }),

@@ -5,6 +5,14 @@ import { Tool } from "effect/ai";
 
 import { OrchestratorToolkit } from "./tools.ts";
 
+const decodeSend = Schema.decodeUnknownExit(OrchestratorToolkit.tools.t3_thread_send.successSchema);
+it("only batched coordinator sends can omit the run and status", () => {
+  const result = { threadId: "thread:coordinator", messageId: "message:1", note: "Queued" };
+  expect(OrchestratorToolkit.tools.t3_thread_send.description).toMatch(/coordinator.*batched/i);
+  expect(Exit.isSuccess(decodeSend({ ...result, delivery: "batched" }))).toBe(true);
+  expect(Exit.isFailure(decodeSend({ ...result, delivery: "queued" }))).toBe(true);
+});
+
 it("refuses a t3_thread_update whose fields do not fit its action", () => {
   const decode = Schema.decodeUnknownExit(
     OrchestratorToolkit.tools.t3_thread_update.parametersSchema,

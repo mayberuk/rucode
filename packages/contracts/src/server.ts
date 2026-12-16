@@ -1087,6 +1087,7 @@ export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
+  host: Schema.optionalKey(Schema.Struct({ login: Schema.NullOr(Schema.String) })),
   cwd: TrimmedNonEmptyString,
   /** The machine's own name, which file URIs from its shells may carry. Older servers omit it. */
   hostname: Schema.optionalKey(Schema.String),

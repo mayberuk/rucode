@@ -1,5 +1,7 @@
 import {
   type CoordinatorAskWhyInput,
+  type CoordinatorCreateInput,
+  type CoordinatorUpdateInput,
   type CoordinatorDecideCallInput,
   type CoordinatorGetBoardInput,
   type CoordinatorListCallsInput,
@@ -8,7 +10,6 @@ import {
   type CoordinatorRemoveWatchInput,
   type CoordinatorRetireGrantEntryInput,
   type CoordinatorRetireStandingOrderInput,
-  type CoordinatorSetCoordinatorThreadInput,
   type CoordinatorSetFlagStatusInput,
   type CoordinatorSetHoldInput,
   type CoordinatorSetRuleEffectInput,
@@ -34,9 +35,10 @@ export const makeHandlers = (service: CoordinatorService["Service"]) => ({
     service.listCalls(person, input).pipe(Effect.map((calls) => ({ calls }))),
   [WS_METHODS.coordinatorListWakes]: (input: typeof CoordinatorListWakesInput.Type) =>
     service.listWakes(person, input).pipe(Effect.map((wakes) => ({ wakes }))),
-  [WS_METHODS.coordinatorSetCoordinatorThread]: (
-    input: typeof CoordinatorSetCoordinatorThreadInput.Type,
-  ) => service.setCoordinatorThread(person, input.threadId).pipe(Effect.as({})),
+  [WS_METHODS.coordinatorCreate]: (input: CoordinatorCreateInput) => service.create(person, input),
+  [WS_METHODS.coordinatorUpdate]: (input: CoordinatorUpdateInput) => service.update(person, input),
+  [WS_METHODS.coordinatorStartFresh]: () => service.startFresh(person),
+  [WS_METHODS.coordinatorRemove]: () => service.remove(person),
   [WS_METHODS.coordinatorOversee]: (input: typeof CoordinatorThreadInput.Type) =>
     service.oversee(person, { threadId: input.threadId }).pipe(Effect.map((link) => ({ link }))),
   [WS_METHODS.coordinatorRelease]: (input: typeof CoordinatorThreadInput.Type) =>

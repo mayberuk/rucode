@@ -26,7 +26,7 @@ import {
   HashIcon,
   LightbulbIcon,
   LockIcon,
-  MessageCircleQuestionIcon,
+  ChevronRightIcon,
   TicketIcon,
   TriangleAlertIcon,
   Undo2Icon,
@@ -145,7 +145,7 @@ export function DecisionNotice({
         <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
         <span>{gt`Not confirmed`}</span>
         <Button
-          size="xs"
+          size="compact"
           variant="outline"
           disabled={disabled}
           onClick={() => onRetry(outcome.decision)}
@@ -195,7 +195,7 @@ function EvidenceChip({
   );
 }
 
-function OptionCards({
+function OptionList({
   call,
   selected,
   chosen,
@@ -260,7 +260,7 @@ function OptionCards({
     <div
       role={onSelect === null ? "group" : "radiogroup"}
       aria-label={gt`Options`}
-      className="mt-2 grid grid-cols-2 gap-1.5"
+      className="mt-1 flex flex-col gap-0.5"
     >
       {call.options.map((option, index) =>
         onSelect === null ? (
@@ -281,7 +281,7 @@ function OptionCards({
             aria-checked={option.key === selected}
             tabIndex={option.key === tabbable ? 0 : -1}
             size="sm-multiline"
-            variant={option.key === selected ? "secondary" : "outline"}
+            variant={option.key === selected ? "secondary" : "ghost"}
             disabled={disabled}
             data-option={option.key}
             className="min-w-0 justify-start text-left"
@@ -289,7 +289,7 @@ function OptionCards({
             onKeyDown={(event) => onRadioKeyDown(event, index)}
           >
             {mark(option.key)}
-            <span className="min-w-0">{option.label}</span>
+            <span className="min-w-0 wrap-anywhere text-xs">{option.label}</span>
           </Button>
         ),
       )}
@@ -455,6 +455,7 @@ export function CoordinatorCallCard({
   const gt = useGT();
   const { send, pending, outcome } = useCallDecision(environmentId, call.id, snapshotAt);
   const [picked, setPicked] = useState<string | null>(null);
+  const [whyOpen, setWhyOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const readOnly = useCoordinatorReadOnly();
 
@@ -465,18 +466,18 @@ export function CoordinatorCallCard({
   const unconfirmed = outcome?.kind === "unconfirmed";
 
   const actions = (
-    <div className="mt-3 flex items-center gap-1">
+    <div className="mt-2 flex flex-wrap items-center gap-1">
       {group === "waits" ? (
         <>
           <Button
-            size="xs"
+            size="compact"
             disabled={busy || unconfirmed}
             onClick={() => void send({ action: "approve", option: selected })}
           >
             {gt`Approve`}
           </Button>
           <Button
-            size="xs"
+            size="compact"
             variant="outline"
             disabled={busy || unconfirmed}
             onClick={() => void send({ action: "not-now" })}
@@ -487,7 +488,7 @@ export function CoordinatorCallCard({
       ) : (
         <>
           <Button
-            size="xs"
+            size="compact"
             variant="outline"
             disabled={busy || unconfirmed}
             onClick={() => void send({ action: "keep" })}
@@ -496,7 +497,7 @@ export function CoordinatorCallCard({
             {gt`Keep`}
           </Button>
           <Button
-            size="xs"
+            size="compact"
             variant="ghost"
             disabled={busy || unconfirmed}
             onClick={() => void send({ action: "reverse" })}
@@ -506,75 +507,52 @@ export function CoordinatorCallCard({
           </Button>
         </>
       )}
-      <Button
-        size="xs"
-        variant="ghost"
-        aria-expanded={askOpen}
-        disabled={reconnecting || readOnly}
-        onClick={() => setAskOpen((open) => !open)}
-      >
-        <MessageCircleQuestionIcon />
-        {gt`Ask why`}
-      </Button>
+      {group === "waits" ? (
+        <Button
+          size="compact"
+          variant="ghost-muted"
+          className="ms-auto"
+          aria-expanded={whyOpen}
+          onClick={() => setWhyOpen((open) => !open)}
+        >
+          {gt`Why`}
+          <ChevronRightIcon className={whyOpen ? "rotate-90" : undefined} />
+        </Button>
+      ) : (
+        <Button
+          size="compact"
+          variant="ghost"
+          aria-expanded={askOpen}
+          disabled={reconnecting || readOnly}
+          onClick={() => setAskOpen((open) => !open)}
+        >
+          {gt`Ask why`}
+        </Button>
+      )}
     </div>
   );
 
   return (
-    <article data-call-id={call.id} data-call-group={group} className="px-2.5 pt-2 pb-3">
-      <p className="font-medium text-foreground text-sm">{call.question}</p>
-      <OptionCards
+    <article
+      data-call-id={call.id}
+      data-call-group={group}
+      className="min-w-0 rounded-lg px-2.5 pt-1.5 pb-2 hover:bg-foreground/5"
+    >
+      <div className="flex items-start gap-1">
+        <p className="min-w-0 flex-1 wrap-anywhere font-medium text-foreground text-sm">
+          {call.question}
+        </p>
+        {call.repeats && call.repeats > 1 ? (
+          <span className="text-xs tabular-nums text-muted-foreground">×{call.repeats}</span>
+        ) : null}
+      </div>
+      <OptionList
         call={call}
         selected={selected}
         chosen={chosen}
         onSelect={group === "waits" && chosen === null ? setPicked : null}
         disabled={busy}
       />
-      {call.comparison !== null && <ComparisonBars rows={call.comparison} />}
-      <ul className="mt-2 space-y-1.5">
-        {call.why.map((reason) => (
-          <li key={reason.text} className="text-xs leading-4.5 text-secondary-label">
-            {reason.text}{" "}
-            <span className="inline-flex align-middle">
-              <EvidenceChip source={reason.source} label={reason.source.label} />
-            </span>
-          </li>
-        ))}
-      </ul>
-      <ul data-call-rejected="" className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-        {call.rejected.map((entry) => (
-          <li key={`${entry.option ?? ""}:${entry.text}`}>
-            {entry.option !== null && (
-              <span className="font-medium">
-                {call.options.find((option) => option.key === entry.option)?.label ?? entry.option}
-                {": "}
-              </span>
-            )}
-            {entry.text}
-          </li>
-        ))}
-      </ul>
-      <div className="mt-2.5 flex flex-wrap gap-1">
-        <ReverseChip reverse={call.reverse} />
-        {call.evidence.map((item) => (
-          <EvidenceChip
-            key={`${item.source.kind}:${item.label}`}
-            source={item.source}
-            label={item.label}
-            tone={item.tone}
-          />
-        ))}
-        {call.outsideGrant && (
-          <Badge variant="warning" size="control" data-call-outside-grant="">
-            <LockIcon aria-hidden />
-            {gt`outside grant`}
-          </Badge>
-        )}
-        {call.evidenceNote === "no-work-tool-evidence" && (
-          <Badge variant="label" size="control" data-call-evidence-note="">
-            {gt`no work-tool evidence`}
-          </Badge>
-        )}
-      </div>
       {reconnecting ? (
         <Tooltip>
           <TooltipTrigger render={<div tabIndex={0} data-call-reconnecting="" />}>
@@ -592,6 +570,57 @@ export function CoordinatorCallCard({
       ) : (
         actions
       )}
+      {whyOpen || askOpen ? (
+        <>
+          {call.comparison !== null && <ComparisonBars rows={call.comparison} />}
+          <ul className="mt-2 space-y-1.5">
+            {call.why.map((reason) => (
+              <li key={reason.text} className="text-xs leading-4.5 text-secondary-label">
+                {reason.text}{" "}
+                <span className="inline-flex align-middle">
+                  <EvidenceChip source={reason.source} label={reason.source.label} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          <ul data-call-rejected="" className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            {call.rejected.map((entry) => (
+              <li key={`${entry.option ?? ""}:${entry.text}`}>
+                {entry.option !== null && (
+                  <span className="font-medium">
+                    {call.options.find((option) => option.key === entry.option)?.label ??
+                      entry.option}
+                    {": "}
+                  </span>
+                )}
+                {entry.text}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            <ReverseChip reverse={call.reverse} />
+            {call.evidence.map((item) => (
+              <EvidenceChip
+                key={`${item.source.kind}:${item.label}`}
+                source={item.source}
+                label={item.label}
+                tone={item.tone}
+              />
+            ))}
+            {call.outsideGrant && (
+              <Badge variant="warning" size="control" data-call-outside-grant="">
+                <LockIcon aria-hidden />
+                {gt`outside grant`}
+              </Badge>
+            )}
+            {call.evidenceNote === "no-work-tool-evidence" && (
+              <Badge variant="label" size="control" data-call-evidence-note="">
+                {gt`no work-tool evidence`}
+              </Badge>
+            )}
+          </div>
+        </>
+      ) : null}
       <DecisionNotice
         outcome={outcome}
         disabled={pending || reconnecting || readOnly}

@@ -78,7 +78,10 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import {
+  resolveListedAncestorThreadRef,
+  unloadedOlderSettledCount,
+} from "@t3tools/client-runtime/state/threads";
 
 import {
   CheckIcon,
@@ -105,6 +108,7 @@ import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanst
 
 import {
   isAtomCommandInterrupted,
+  selectEnvironmentQueryData,
   settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -181,7 +185,7 @@ import {
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
-import { threadEnvironment } from "../state/threads";
+import { threadEnvironment, threadFamilies } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -196,11 +200,7 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
-import {
-  buildThreadRouteParams,
-  resolveActiveThreadRouteRef,
-  resolveThreadRouteTarget,
-} from "../threadRoutes";
+import { buildThreadRouteParams, resolveActiveThreadRouteRef } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
@@ -216,14 +216,10 @@ import {
   pairActionOfMenuId,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
-import {
-  coordinatorSnapshotAtomFamily,
-  overseeThread,
-  releaseThread,
-  setCoordinatorThread,
-} from "../rpc/coordinator";
+import { coordinatorSnapshotAtomFamily, overseeThread, releaseThread } from "../rpc/coordinator";
 import { useAtomCommand } from "../state/use-atom-command";
 import { SidebarCoordinatorRow } from "./sidebar/SidebarCoordinatorRow";
+import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import {
   closeThreadPopout,
   isThreadPoppedOut,
@@ -333,6 +329,7 @@ import {
   useComposerDraftStore,
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
+import { readThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   SidebarSearchResultRow,
@@ -534,6 +531,21 @@ function routeThreadOnly(
   return routeThread === undefined ? EMPTY_THREADS : [routeThread];
 }
 
+// Older shell counts omit the rows they counted. Read a missing backing thread only when
+// its environment has an older count to adjust.
+const coordinatorCountRowsAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const refs = JSON.parse(key) as ReadonlyArray<readonly [EnvironmentId, ThreadId]>;
+    return refs.flatMap(([environmentId, threadId]) => {
+      const family = selectEnvironmentQueryData(
+        get(threadFamilies.familyAtom(environmentId, threadId)),
+      );
+      const source = family?.threads.find((thread) => thread.id === threadId);
+      return source === undefined ? [] : [{ environmentId, source }];
+    });
+  }).pipe(Atom.setIdleTTL(0)),
+);
+
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
@@ -542,6 +554,8 @@ function useSidebarThreads(input: {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
+  readonly coordinatorThreadIds: ReadonlyMap<EnvironmentId, ThreadId>;
+  readonly coordinatorThreads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
@@ -683,14 +697,35 @@ function useSidebarThreads(input: {
   const snoozedThreads = waitingSections?.snoozed ?? partition.snoozedThreads;
   const settledThreads = waitingSections?.settled ?? partition.settledThreads;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+  const olderSettledScopes = resolveOlderSettledScopes({
+    environmentIds: [...serverConfigs.keys()],
+    scopedProjectKeys,
+  });
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()],
-      scopedProjectKeys,
-    }),
+    scopes: olderSettledScopes,
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
+  const missingCoordinatorRefs = waitingFilterOn
+    ? []
+    : olderSettledScopes.flatMap(({ environmentId, projectIds }) => {
+        const threadId = input.coordinatorThreadIds.get(environmentId);
+        const older = olderSettledShelf.environments.get(environmentId)?.older;
+        if (
+          threadId === undefined ||
+          older == null ||
+          (projectIds === null
+            ? older.counts.size === 0
+            : !projectIds.some((id) => (older.counts.get(id) ?? 0) > 0)) ||
+          input.coordinatorThreads.some((thread) => thread.environmentId === environmentId)
+        ) {
+          return [];
+        }
+        return [[environmentId, threadId] as const];
+      });
+  const missingCoordinatorThreads = useAtomValue(
+    coordinatorCountRowsAtom(JSON.stringify(missingCoordinatorRefs)),
+  );
   const shelves = deriveThreadListShelves({
     workingThreads,
     snoozedThreads,
@@ -704,7 +739,15 @@ function useSidebarThreads(input: {
     isListedSettled: waitingFilterOn ? undefined : olderSettledShelf.isListed,
     unloadedSettledCount: waitingFilterOn
       ? 0
-      : olderSettledShelf.unloadedCount(partition.visibleThreads),
+      : unloadedOlderSettledCount({
+          olderSettled: (id) => olderSettledShelf.environments.get(id)?.older ?? null,
+          scopes: olderSettledScopes,
+          threads: [
+            ...partition.visibleThreads,
+            ...input.coordinatorThreads,
+            ...missingCoordinatorThreads,
+          ],
+        }),
   });
   useOlderSettledShelfGrowth(
     olderSettledShelf,
@@ -1136,7 +1179,7 @@ const threadSearchResultId = (index: number) => `sidebar-thread-search-result-${
 
 // Continuations that outlive a render read the open thread from the router.
 function readRouteThreadKey(router: AnyRouter): string | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+  const target = readThreadRouteTarget(router);
   const draft =
     target?.kind === "draft"
       ? useComposerDraftStore.getState().getDraftSession(target.draftId)
@@ -1264,7 +1307,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const overseeCoordinatedThread = useAtomCommand(overseeThread, { reportFailure: false });
   const releaseCoordinatedThread = useAtomCommand(releaseThread, { reportFailure: false });
-  const setCoordinator = useAtomCommand(setCoordinatorThread, { reportFailure: false });
   const runCoordinatorCommand = async (
     title: string,
     run: () => Promise<AtomCommandResult<unknown, unknown>>,
@@ -1473,7 +1515,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = useQuietThreadShells(isSearchingThreads);
+  const threadShells = useQuietThreadShells(isSearchingThreads);
+  const coordinatorThreadIds = useCoordinatorThreadIds();
+  const coordinatorThreads =
+    coordinatorThreadIds.size === 0
+      ? EMPTY_THREADS
+      : threadShells.filter(
+          (thread) => coordinatorThreadIds.get(thread.environmentId) === thread.id,
+        );
+  const threads =
+    coordinatorThreads.length === 0
+      ? threadShells
+      : threadShells.filter(
+          (thread) => coordinatorThreadIds.get(thread.environmentId) !== thread.id,
+        );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1732,6 +1787,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     connectedEnvironmentIds,
     optimisticDrop,
     threads: listedThreads,
+    coordinatorThreadIds,
+    coordinatorThreads,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -3640,19 +3697,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 environmentId: threadRef.environmentId,
                 input: { threadId: threadRef.threadId },
               }),
-            );
-            return;
-          case "make-coordinator":
-            await runCoordinatorCommand(m(msg("Failed to make thread the coordinator")), () =>
-              setCoordinator({
-                environmentId: threadRef.environmentId,
-                input: { threadId: threadRef.threadId },
-              }),
-            );
-            return;
-          case "stop-being-coordinator":
-            await runCoordinatorCommand(m(msg("Failed to stop being coordinator")), () =>
-              setCoordinator({ environmentId: threadRef.environmentId, input: { threadId: null } }),
             );
             return;
           case "copy-path":

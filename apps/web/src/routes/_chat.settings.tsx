@@ -152,7 +152,10 @@ function SettingsContentLayout() {
     pathname === "/settings/providers" ||
     pathname === "/settings/tools"
       ? environment?.environmentId
-      : JSON.stringify(search);
+      : // Its picker writes to the search params, and a remount would lose the scroll position.
+        pathname === "/settings/coordinators"
+        ? pathname
+        : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
 
   return (

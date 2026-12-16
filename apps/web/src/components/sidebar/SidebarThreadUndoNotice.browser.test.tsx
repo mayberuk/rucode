@@ -64,7 +64,7 @@ function DefaultWidthFooter({ width = 256 }: { width?: number }) {
 
 const lineHeight = (element: Element) => Number.parseFloat(getComputedStyle(element).lineHeight);
 
-const UTILITY_LABELS = ["Settings", "Notes", "Slack", "Board", "More"];
+const UTILITY_LABELS = ["Settings", "Notes", "Slack", "Machines", "Board", "More"];
 
 const utilityButtons = () => [
   ...document.querySelectorAll<HTMLElement>('[data-slot="sidebar-footer"] ul > li > button'),
@@ -74,7 +74,7 @@ const overlaps = (a: DOMRect, b: DOMRect) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 it.each([256, 320, 400])(
-  "keeps all five utility items on one evenly spaced row at %s px",
+  "keeps all six utility items on one evenly spaced row at %s px",
   async (width) => {
     await using _screen = await render(<DefaultWidthFooter width={width} />);
     await expect.element(page.getByRole("button", { name: "More" })).toBeVisible();

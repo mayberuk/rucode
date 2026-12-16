@@ -12,9 +12,13 @@ import {
   type FrictionFlag,
   type HostView,
   type IsoDateTime,
+  type MessageId,
   type ModelMix,
   type RuleEffect,
-  type ThreadId,
+  ThreadId,
+  type RemoteThread,
+  type PeerReportResult,
+  type WakeItem,
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
@@ -70,6 +74,13 @@ export class WakeRules extends Context.Service<
     /** Follows every change source and checks the clock-driven rules every 30 s. */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
     readonly states: Effect.Effect<ReadonlyArray<CoordinatorRuleState>, CoordinatorError>;
+    readonly peerReport: (
+      report: RemoteThread,
+    ) => Effect.Effect<PeerReportResult, CoordinatorError>;
+    readonly agentMessage: (
+      item: WakeItem,
+      messageId: MessageId,
+    ) => Effect.Effect<void, CoordinatorError>;
     /** Person only. */
     readonly setEffect: (
       caller: GrantCaller,
@@ -99,12 +110,14 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
   "deadline-passed": "batch",
   "routing-drift": "batch",
   "person-messaged-thread": "batch",
+  "agent-message": "batch",
   "watch-due": "batch",
   "friction-flag-opened": "batch",
   "pause-reached-end": "panel",
 };
 
 const TICK = "30 seconds";
+const FAILURE_RESTORE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_MAX = 160;
 /** Wire budget for the panel: the newest fires of each rule today. */
 const FIRES_TODAY_PER_RULE = 50;
@@ -138,7 +151,11 @@ interface Fire {
   readonly heldBy?: ReadonlyArray<ThreadId>;
   /** A condition that fires once ever, recorded under this key so a restart cannot repeat it. */
   readonly onceKey?: string;
+  /** Shown on the panel but never wakes, whatever the rule's effect: the coordinator caused it. */
+  readonly panelOnly?: boolean;
 }
+
+type RuleState = CoordinatorStore.CoordinatorRecordBody<"rule-state">;
 
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
@@ -149,6 +166,8 @@ const make = Effect.gen(function* () {
   const grant = yield* CoordinatorGrant;
   const scheduler = yield* WakeScheduler;
   const inputs = yield* WakeInputs;
+  const startedAt = yield* nowIso;
+  const lastReadAt = new Map<RuleId, IsoDateTime>();
 
   const requirePerson = (caller: GrantCaller) =>
     caller.kind === "person"
@@ -157,27 +176,39 @@ const make = Effect.gen(function* () {
           new CoordinatorError({ reason: "grant_refused", detail: "only the person edits rules" }),
         );
 
+  const defaultRuleState = (id: RuleId) => ({
+    id,
+    effect: DEFAULT_EFFECTS[id],
+    defaultEffect: DEFAULT_EFFECTS[id],
+    snoozedUntil: null,
+    lastFiredAt: null,
+  });
+
   /** A stored effect equal to its stored default was never overridden, so it follows the table. */
-  const ruleState = Effect.fnUntraced(function* (ruleId: RuleId) {
-    const stored = yield* store.getRecord("rule-state", ruleId).pipe(Effect.mapError(storeFailed));
+  const readRuleState = Effect.fnUntraced(function* (ruleId: RuleId) {
+    const stored = yield* store
+      .getRecord("rule-state", ruleId)
+      .pipe(Effect.catchTags({ PersistenceDecodeError: () => Effect.succeed(null) }));
+    if (stored === null) {
+      return {
+        state: defaultRuleState(ruleId),
+        unreadableSince: lastReadAt.get(ruleId) ?? startedAt,
+      };
+    }
+    lastReadAt.set(ruleId, yield* nowIso);
     const defaultEffect = DEFAULT_EFFECTS[ruleId];
-    return Option.match(stored, {
-      onNone: () => ({
-        id: ruleId,
-        effect: defaultEffect,
-        defaultEffect,
-        snoozedUntil: null,
-        lastFiredAt: null,
-      }),
+    const state = Option.match(stored, {
+      onNone: () => defaultRuleState(ruleId),
       onSome: ({ body }) => ({
         ...body,
         effect: body.effect === body.defaultEffect ? defaultEffect : body.effect,
         defaultEffect,
       }),
     });
+    return { state, unreadableSince: undefined };
   });
 
-  const putRuleState = (state: Effect.Success<ReturnType<typeof ruleState>>, now: IsoDateTime) =>
+  const putRuleState = (state: RuleState, now: IsoDateTime) =>
     store.putRecord({
       kind: "rule-state",
       id: state.id,
@@ -200,6 +231,38 @@ const make = Effect.gen(function* () {
   const holdActive = (record: CoordinatorThreadRecord | null, nowMs: number) =>
     record?.hold != null && Date.parse(record.hold.until) > nowMs;
 
+  const recordFire = Effect.fn("WakeRules.recordFire")(function* (
+    input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source" | "panelOnly">,
+    recordId: string,
+    text: string,
+    nowMs: number,
+    held = false,
+  ) {
+    const now = yield* nowIso;
+    const { state, unreadableSince } = yield* readRuleState(input.ruleId);
+    const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
+    const outcome = held ? "held" : snoozed ? "snoozed" : input.panelOnly ? "panel" : state.effect;
+    yield* store.putRecord({
+      kind: "rule-fire",
+      id: recordId,
+      status: outcome,
+      threadId: input.threadId,
+      createdAt: now,
+      updatedAt: now,
+      body: {
+        ruleId: input.ruleId,
+        at: now,
+        threadId: input.threadId,
+        summary: truncate(`${input.threadTitle ?? "host"}: ${text}`, SUMMARY_MAX),
+        source: input.source,
+      },
+    });
+    if (unreadableSince === undefined) {
+      yield* putRuleState({ ...state, lastFiredAt: now }, now);
+    }
+    return outcome;
+  });
+
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
     if (input.ruleId !== "pause-reached-end") {
@@ -215,33 +278,11 @@ const make = Effect.gen(function* () {
       const seen = yield* store.getRecord("rule-fire", recordId).pipe(Effect.mapError(storeFailed));
       if (Option.isSome(seen)) return;
     }
-    const now = yield* nowIso;
-    const state = yield* ruleState(input.ruleId);
-    const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
-    yield* store
-      .inTransaction(
-        Effect.gen(function* () {
-          yield* store.putRecord({
-            kind: "rule-fire",
-            id: recordId,
-            status: snoozed ? "snoozed" : state.effect,
-            threadId: input.threadId,
-            createdAt: now,
-            updatedAt: now,
-            body: {
-              ruleId: input.ruleId,
-              at: now,
-              threadId: input.threadId,
-              summary: truncate(`${input.threadTitle ?? "host"}: ${text}`, SUMMARY_MAX),
-              source: input.source,
-            },
-          });
-          yield* putRuleState({ ...state, lastFiredAt: now }, now);
-        }),
-      )
+    const outcome = yield* store
+      .inTransaction(recordFire(input, recordId, text, nowMs))
       .pipe(Effect.mapError(storeFailed));
-    if (snoozed || state.effect === "panel") return;
+    if (outcome !== "now" && outcome !== "batch") return;
     yield* scheduler.enqueue(
       {
         ruleId: input.ruleId,
@@ -252,9 +293,86 @@ const make = Effect.gen(function* () {
         observedAt: input.observedAt,
         count: 1,
       },
-      state.effect === "now",
+      outcome === "now",
     );
   });
+
+  const peerReport = Effect.fn("WakeRules.peerReport")(function* (report: RemoteThread) {
+    const id = `${report.environmentId}:${report.threadId}`;
+    const item: WakeItem = {
+      ruleId: "thread-asks-question",
+      threadId: ThreadId.make(id),
+      threadTitle: `${report.environmentLabel} · ${report.title}`,
+      fact: { kind: "question", text: truncate(oneLine(report.question ?? ""), SUMMARY_MAX) },
+      source: "status-tool",
+      observedAt: report.reportedAt,
+      count: 1,
+    };
+    let woke = false;
+    // The report and the pending question must commit together or a retry could lose the wake.
+    yield* scheduler.enqueueByRule(
+      item,
+      Effect.gen(function* () {
+        const previous = Option.getOrNull(yield* store.getRecord("remote-thread", id));
+        if (previous && previous.body.environmentId !== report.environmentId) {
+          return yield* new CoordinatorError({
+            reason: "grant_refused",
+            detail: "That thread belongs to another linked environment.",
+          });
+        }
+        const newQuestion = report.question !== null && report.question !== previous?.body.question;
+        if (
+          previous &&
+          ((previous.status === "released" && !newQuestion) ||
+            Date.parse(previous.body.reportedAt) > Date.parse(report.reportedAt))
+        )
+          return "queued" as const;
+        const now = yield* nowIso;
+        yield* store.putRecord({
+          kind: "remote-thread",
+          id,
+          threadId: report.threadId,
+          status: "active",
+          createdAt: previous?.createdAt ?? now,
+          updatedAt: now,
+          body: report,
+        });
+        if (!newQuestion) return "queued" as const;
+        const outcome = yield* recordFire(
+          item,
+          `fire_${NodeCrypto.randomUUID()}`,
+          item.fact.text,
+          yield* Clock.currentTimeMillis,
+        );
+        woke = outcome === "now";
+        return outcome === "now" || outcome === "batch" ? outcome : ("queued" as const);
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "CoordinatorError" ? error : storeFailed(error),
+        ),
+      ),
+    );
+    return { woke };
+  });
+
+  const agentMessage = Effect.fn("WakeRules.agentMessage")((item: WakeItem, messageId: MessageId) =>
+    scheduler.enqueueByRule(
+      item,
+      Effect.gen(function* () {
+        const recordId = `fire_once:agent-message:${messageId}`;
+        const seen = yield* store
+          .getRecord("rule-fire", recordId)
+          .pipe(Effect.mapError(storeFailed));
+        if (Option.isSome(seen)) return "queued";
+        const nowMs = yield* Clock.currentTimeMillis;
+        const held = item.threadId !== null && holdActive(yield* recordOf(item.threadId), nowMs);
+        const outcome = yield* recordFire(item, recordId, item.fact.text, nowMs, held).pipe(
+          Effect.mapError(storeFailed),
+        );
+        return outcome === "now" ? "now" : "batch";
+      }),
+    ),
+  );
 
   const titleOf = (threadId: ThreadId) =>
     Effect.map(inputs.thread(threadId), (thread) => thread?.title ?? null);
@@ -320,6 +438,10 @@ const make = Effect.gen(function* () {
         });
       case "status-reported": {
         if (change.needs === "nothing") return;
+        const remote = yield* store
+          .getRecord("remote-oversight", change.threadId)
+          .pipe(Effect.mapError(storeFailed));
+        if (Option.isSome(remote) && remote.value.body.releasedAt === null) return;
         const record = yield* recordOf(change.threadId);
         const detail = record?.waitingOn.value?.label;
         return yield* fire({
@@ -410,22 +532,81 @@ const make = Effect.gen(function* () {
     return null;
   });
 
+  const failures = new Map<string, { run: DispatchRunView; due: number }>();
+  const rememberFailure = (run: DispatchRunView) => {
+    const key = JSON.stringify([run.dir, run.part, run.wave, run.run, run.lastRowAt]);
+    failures.set(key, {
+      run,
+      due: Date.parse(run.lastRowAt) + Math.max(600, 3 * run.everySeconds) * 1000,
+    });
+  };
+
+  const restoreFailures = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const cutoff = now - FAILURE_RESTORE_WINDOW_MS;
+    for (const { view } of yield* store.listDispatchRuns({ state: "settled" })) {
+      const failedAt = Date.parse(view.lastRowAt);
+      if (
+        failedAt >= cutoff &&
+        failedAt <= now &&
+        view.role === "wave-run" &&
+        (view.outcome === "failed" || view.outcome === "aborted")
+      )
+        rememberFailure(view);
+    }
+  });
+
+  const checkFailures = Effect.fn("WakeRules.checkFailures")(function* (nowMs: number) {
+    let refreshed = false;
+    for (const [key, { run, due }] of failures) {
+      if (nowMs < due) continue;
+      if (!refreshed) {
+        yield* ingest.refresh;
+        refreshed = true;
+      }
+      const recovery = yield* ingest.latestLaunchAfter(
+        run.dir,
+        run.part,
+        run.wave,
+        run.lastRowAt,
+        DateTime.formatIso(DateTime.makeUnsafe(due)),
+      );
+      if (recovery === undefined) continue;
+      if (recovery === null) {
+        const record = yield* threadForRun(run);
+        const where = `dispatch part ${run.part} wave ${run.wave}`;
+        yield* fire({
+          ruleId: "thread-failed",
+          threadId: record?.threadId ?? null,
+          threadTitle: record?.title ?? where,
+          kind: "run-failed",
+          text: `${where} failed${run.outcome === null ? "" : ` (${run.outcome})`}`,
+          source: "dispatch-feed",
+          observedAt: run.lastRowAt,
+          onceKey: `dispatch:${key}`,
+        });
+      }
+      failures.delete(key);
+    }
+  });
+
   const onDispatchChange = Effect.fn("WakeRules.onDispatchChange")(function* (
     change: DispatchFeedChange,
   ) {
     const run = change.run;
     const where = `dispatch part ${run.part} wave ${run.wave}`;
-    if (change.kind === "run-failed" || change.kind === "run-silent") {
+    if (change.kind === "run-failed") {
+      rememberFailure(run);
+      return;
+    }
+    if (change.kind === "run-silent") {
       const record = yield* threadForRun(run);
       return yield* fire({
-        ruleId: change.kind === "run-failed" ? "thread-failed" : "process-silent",
+        ruleId: "process-silent",
         threadId: record?.threadId ?? null,
         threadTitle: record?.title ?? where,
         kind: change.kind,
-        text:
-          change.kind === "run-failed"
-            ? `${where} failed${run.outcome === null ? "" : ` (${run.outcome})`}`
-            : `${where} went silent; its process is ${run.silenceConfirmed ?? "unknown"}`,
+        text: `${where} went silent; its process is ${run.silenceConfirmed ?? "unknown"}`,
         source: "dispatch-feed",
         observedAt: run.lastRowAt,
       });
@@ -447,6 +628,19 @@ const make = Effect.gen(function* () {
   });
 
   const onCallChange = Effect.fn("WakeRules.onCallChange")(function* (change: CallChange) {
+    if (change.kind === "decision-opened") {
+      return yield* fire({
+        ruleId: "decision-opened",
+        threadId: change.threadId,
+        threadTitle: change.threadId === null ? null : yield* titleOf(change.threadId),
+        kind: "call",
+        text: change.question,
+        source: "coordinator",
+        observedAt: yield* nowIso,
+        onceKey: change.callId,
+        panelOnly: true,
+      });
+    }
     if (change.kind !== "person-acted-on-call") return;
     const verb = { approve: "approved", reverse: "asked to reverse", "ask-why": "asked why about" }[
       change.action
@@ -649,6 +843,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((machine) => checkMachine(machine, nowMs)),
       guarded("machine"),
     );
+    yield* checkFailures(nowMs).pipe(guarded("dispatch failures"));
     yield* checkFlags(now).pipe(guarded("flags"));
     yield* checkModelMix(nowMs).pipe(guarded("model mix"));
     yield* checkWatches(nowMs).pipe(guarded("watches"));
@@ -671,9 +866,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailed));
     const result: Array<CoordinatorRuleState> = [];
     for (const ruleId of RuleId.literals) {
-      const state = yield* ruleState(ruleId);
+      const { state, unreadableSince } = yield* readRuleState(ruleId).pipe(
+        Effect.mapError(storeFailed),
+      );
       result.push({
         ...state,
+        ...(unreadableSince === undefined ? {} : { unreadableSince }),
         firesToday: fires
           .filter((record) => record.body.ruleId === ruleId)
           .slice(0, FIRES_TODAY_PER_RULE)
@@ -686,14 +884,17 @@ const make = Effect.gen(function* () {
   const update = Effect.fnUntraced(function* (
     caller: GrantCaller,
     ruleId: RuleId,
-    change: (
-      state: Effect.Success<ReturnType<typeof ruleState>>,
-    ) => Effect.Success<ReturnType<typeof ruleState>>,
+    change: (state: RuleState) => RuleState,
   ) {
     yield* requirePerson(caller);
-    const now = yield* nowIso;
-    const state = yield* ruleState(ruleId);
-    yield* putRuleState(change(state), now).pipe(Effect.mapError(storeFailed));
+    yield* store
+      .inTransaction(
+        Effect.gen(function* () {
+          const { state } = yield* readRuleState(ruleId);
+          yield* putRuleState(change(state), yield* nowIso);
+        }),
+      )
+      .pipe(Effect.mapError(storeFailed));
   });
 
   return WakeRules.of({
@@ -701,17 +902,22 @@ const make = Effect.gen(function* () {
       yield* follow(registry.changes, onRegistryChange);
       yield* follow(ingest.changes, onDispatchChange);
       yield* follow(calls.changes, onCallChange);
+      yield* restoreFailures.pipe(guarded("restore dispatch failures"));
       yield* tick.pipe(
         Effect.repeat(Schedule.spaced(TICK)),
         Effect.forkScoped({ startImmediately: true }),
       );
     }),
     states,
+    peerReport,
+    agentMessage,
     setEffect: Effect.fn("WakeRules.setEffect")((caller, ruleId, effect) =>
       update(caller, ruleId, (state) => ({ ...state, effect })),
     ),
     snooze: Effect.fn("WakeRules.snooze")((caller, ruleId, until) =>
-      update(caller, ruleId, (state) => ({ ...state, snoozedUntil: until })),
+      update(caller, ruleId, (state) => ({ ...state, snoozedUntil: until })).pipe(
+        Effect.andThen(() => (ruleId === "agent-message" ? scheduler.replan : Effect.void)),
+      ),
     ),
   });
 });

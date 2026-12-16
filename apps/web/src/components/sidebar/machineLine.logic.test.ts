@@ -1,4 +1,6 @@
 import type { HostResourcesSnapshot, HostView } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -11,6 +13,7 @@ import {
   numbersFromResources,
   platformName,
   readResources,
+  resolveMachine,
   RESOURCES_BUDGET_MS,
   type MachineNumbers,
 } from "./machineLine.logic";
@@ -122,6 +125,74 @@ describe("readResources", () => {
   it("is unknown since the sample time one millisecond past the budget", () => {
     expect(readResources(sample(), new Date(sampledAt + 45_001))).toEqual({
       kind: "unknown",
+      since: "2026-12-14T12:00:00.000Z",
+    });
+  });
+});
+
+describe("resolveMachine", () => {
+  const now = new Date("2026-12-14T12:00:02.000Z");
+
+  it("keeps loading when the coordinator has published but the sampler has yet to run", () => {
+    expect(
+      resolveMachine(
+        {
+          kind: "live",
+          snapshot: {
+            host: {
+              value: null,
+              source: "referee",
+              observedAt: "2026-12-14T12:00:00.000Z",
+              budgetSeconds: null,
+            },
+            sources: [],
+          },
+        },
+        AsyncResult.initial(),
+        now,
+      ),
+    ).toEqual({ kind: "loading" });
+  });
+
+  it("shows unreachable for a first poll failure", () => {
+    expect(
+      resolveMachine({ kind: "unavailable" }, AsyncResult.fail(new Error("timeout")), now),
+    ).toEqual({ kind: "unreachable" });
+  });
+
+  it("uses the sample timestamp when a host poll fails after a good reading", () => {
+    const failure = AsyncResult.fail(new Error("timeout"), {
+      previousSuccess: Option.some(AsyncResult.success(sample(), { timestamp: now.getTime() })),
+    });
+    expect(resolveMachine({ kind: "unavailable" }, failure, now)).toEqual({
+      kind: "unknown",
+      source: "host",
+      since: "2026-12-14T12:00:00.000Z",
+    });
+  });
+
+  it("keeps the last good timestamp and identifies the source that just failed", () => {
+    expect(
+      resolveMachine(
+        {
+          kind: "live",
+          snapshot: {
+            host: {
+              value: null,
+              source: "referee",
+              observedAt: "2026-12-14T12:00:02.000Z",
+              budgetSeconds: 30,
+            },
+            sources: [],
+          },
+        },
+        AsyncResult.initial(),
+        now,
+        "2026-12-14T12:00:00.000Z",
+      ),
+    ).toEqual({
+      kind: "unknown",
+      source: "referee",
       since: "2026-12-14T12:00:00.000Z",
     });
   });

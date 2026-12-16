@@ -8,11 +8,7 @@ import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 
 export type PairMenuId = `pair-${PairAction}`;
 
-export type CoordinatorMenuId =
-  | "coordinate-thread"
-  | "stop-coordinating"
-  | "make-coordinator"
-  | "stop-being-coordinator";
+export type CoordinatorMenuId = "coordinate-thread" | "stop-coordinating";
 
 export type ThreadActionMenuId =
   | "find"
@@ -175,8 +171,15 @@ export interface ThreadActionMenuState {
 const COORDINATOR_MENU_IDS: ReadonlySet<string> = new Set<CoordinatorMenuId>([
   "coordinate-thread",
   "stop-coordinating",
-  "make-coordinator",
-  "stop-being-coordinator",
+]);
+
+const COORDINATOR_THREAD_REFUSED: ReadonlySet<ThreadActionMenuId> = new Set([
+  "archive",
+  "delete",
+  "settle",
+  "move-workspace",
+  "turn-into-project",
+  "continue-elsewhere",
 ]);
 
 export const isCoordinatorMenuId = (id: string): id is CoordinatorMenuId =>
@@ -189,6 +192,7 @@ export function coordinatorMenuState(
 ): NonNullable<ThreadActionMenuState["coordinator"]> | null {
   if (feed.kind !== "live") return null;
   const { coordinatorThreadId, threads } = feed.snapshot;
+  if (coordinatorThreadId === null) return null;
   return {
     isCoordinated: threads.some(
       (record) => record.threadId === threadId && record.link.releasedAt === null,
@@ -202,51 +206,23 @@ function buildCoordinatorMenuItems(
   coordinator: NonNullable<ThreadActionMenuState["coordinator"]>,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  if (!coordinator.available) return [];
-  const { isCoordinated, isCoordinator } = coordinator;
+  if (!coordinator.available || coordinator.isCoordinator) return [];
   return [
-    ...(!isCoordinated && !isCoordinator
-      ? [
-          {
-            id: "coordinate-thread" as const,
-            label: resolve(
-              msg({ context: "ask the coordinator to oversee this thread" })`Coordinate this`,
-            ),
-            icon: "orbit",
-          },
-        ]
-      : []),
-    ...(isCoordinated
-      ? [
-          {
-            id: "stop-coordinating" as const,
-            label: resolve(
-              msg({ context: "the coordinator stops overseeing this thread" })`Stop coordinating`,
-            ),
-            icon: "orbit",
-          },
-        ]
-      : []),
-    ...(!isCoordinator
-      ? [
-          {
-            id: "make-coordinator" as const,
-            label: resolve(msg({ context: "make this thread the coordinator" })`Make coordinator`),
-            icon: "orbit",
-          },
-        ]
-      : []),
-    ...(isCoordinator
-      ? [
-          {
-            id: "stop-being-coordinator" as const,
-            label: resolve(
-              msg({ context: "this thread is no longer the coordinator" })`Stop being coordinator`,
-            ),
-            icon: "orbit",
-          },
-        ]
-      : []),
+    coordinator.isCoordinated
+      ? {
+          id: "stop-coordinating",
+          label: resolve(
+            msg({ context: "the coordinator stops overseeing this thread" })`Stop coordinating`,
+          ),
+          icon: "orbit",
+        }
+      : {
+          id: "coordinate-thread",
+          label: resolve(
+            msg({ context: "ask the coordinator to oversee this thread" })`Coordinate this`,
+          ),
+          icon: "orbit",
+        },
   ];
 }
 
@@ -615,11 +591,15 @@ export function buildThreadActionMenuItems(
         ...coordinatorItems,
       ]
     : [];
-  const [first, ...rest] = ownItems;
+  // The server refuses these on a coordinator's thread; only Remove in Settings puts it away.
+  const offered = state.coordinator?.isCoordinator
+    ? ownItems.filter((item) => !COORDINATOR_THREAD_REFUSED.has(item.id))
+    : ownItems;
+  const [first, ...rest] = offered;
   const items =
     operatorItems.length > 0 && first !== undefined
       ? [...operatorItems, { ...first, separatorBefore: true }, ...rest]
-      : ownItems;
+      : offered;
   return state.canOperate
     ? items
     : items.map((item) =>

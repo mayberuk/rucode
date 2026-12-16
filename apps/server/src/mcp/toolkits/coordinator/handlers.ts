@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { McpInvocationContext } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   coordinatorService,
@@ -33,7 +34,30 @@ const handler = <P, A, R>(
   );
 
 const handlers = {
-  coordinator_report_status: handler("overseen", (service, caller, input) =>
+  coordinator_directory: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      if ((yield* McpInvocationContext).client?.linked !== true)
+        return yield* refuseGrant("Only a linked environment may read the coordinator directory.");
+      return yield* (yield* coordinatorService).directory();
+    }),
+  ),
+  coordinator_peer_report: McpToolAccess.writes(
+    (input) =>
+      Effect.gen(function* () {
+        const { client, thread } = yield* McpInvocationContext;
+        if (
+          thread !== undefined ||
+          client?.linked !== true ||
+          client.linkedEnvironmentId !== input.environmentId
+        )
+          return yield* refuseGrant(
+            "Report only for the environment paired with this link. Link the machines again if the link predates remote oversight.",
+          );
+        return yield* (yield* coordinatorService).peerReport(input);
+      }),
+    { linkedCallers: "allowed" },
+  ),
+  coordinator_report_status: handler("reporter", (service, caller, input) =>
     service.reportStatus(caller, caller.threadId, input),
   ),
   coordinator_overview: handler("coordinator", (service, caller) =>
@@ -45,8 +69,13 @@ const handlers = {
   coordinator_oversee: handler("coordinator", (service, caller, input) =>
     Effect.map(service.oversee(caller, input), (link) => ({ link })),
   ),
-  coordinator_release: handler("coordinator", (service, caller, { threadId }) =>
-    Effect.as(service.release(caller, threadId), {}),
+  coordinator_release: handler("coordinator", (service, caller, { threadId, environmentId }) =>
+    Effect.as(
+      environmentId === undefined
+        ? service.release(caller, threadId)
+        : service.release(caller, threadId, environmentId),
+      {},
+    ),
   ),
   coordinator_set_stage: handler("coordinator", (service, caller, { threadId, ...stage }) =>
     service.setStage(caller, threadId, stage),
@@ -67,7 +96,7 @@ const handlers = {
     service.estimate(caller, threadId, estimate),
   ),
   coordinator_raise_call: handler("coordinator", (service, caller, input) =>
-    service.raiseCall(caller, input),
+    service.raiseCall(caller, { ...input, grantRequest: input.grantRequest ?? null }),
   ),
   coordinator_complete_call: handler("coordinator", (service, caller, { callId, ...input }) =>
     Effect.map(service.completeCall(caller, callId, input), (call) => ({ call })),

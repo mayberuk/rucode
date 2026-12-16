@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { RpcClientError } from "effect/rpc";
+import { mFallback } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -24,6 +25,7 @@ import {
   groupThreadRecords,
   loadTone,
   resolvedDecisionChips,
+  RULE_LABELS,
   runMark,
   serverNow,
   showFact,
@@ -44,6 +46,10 @@ const ENV = EnvironmentId.make("environment-1");
 const OTHER_ENV = EnvironmentId.make("environment-2");
 const COORDINATOR = ThreadId.make("thread-coordinator");
 const WORKER = ThreadId.make("thread-worker");
+
+it("labels the agent-message rule Agent messages", () => {
+  expect(mFallback(RULE_LABELS["agent-message"])).toBe("Agent messages");
+});
 
 const secondsAgo = (seconds: number): string =>
   new Date(NOW.getTime() - seconds * 1000).toISOString();
@@ -880,4 +886,16 @@ describe("groupThreadRecords", () => {
   it("gives an empty grouping for an empty snapshot", () => {
     expect(groupThreadRecords(snapshot().threads)).toEqual([]);
   });
+});
+
+it.each([
+  [60000, "known"],
+  [60001, "unknown"],
+] as const)("checks freshness after %i ms", (age, kind) => {
+  const observedAt = new Date(NOW.getTime() - age).toISOString();
+  expect(showFact(fact("current", { observedAt }), live(), NOW)).toEqual(
+    kind === "known"
+      ? { kind: "known", observedAt, value: "current" }
+      : { kind: "unknown", since: observedAt, source: "rucode-events" },
+  );
 });

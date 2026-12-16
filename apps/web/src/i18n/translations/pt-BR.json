@@ -6797,6 +6797,8 @@
   "5fc39e81d8249875": "Ambientes",
   "a20baba0c6f9c47f": "Conectar um ambiente",
   "5480cdeb9795f7a1": "Nenhum ambiente conectado pode adicionar um projeto",
+  "7080158a5308bbb1": "Abrir coordenador",
+  "f5c49dc4e37cc6d0": ["Abrir o coordenador ", ["name"]],
   "abd95723403df0ca": ["Nova thread em ", ["project"]],
   "7ad1ff3a368cfe88": "Nova thread em...",
   "571ffaa4bc0b1432": "Nova thread sem projeto",
@@ -8043,8 +8045,6 @@
   "c09ae2eda0c0bdb5": "Esta conexão não pode alterar uma ou mais das threads selecionadas.",
   "c95d291892514980": "Não foi possível coordenar o thread",
   "08334e32219e7eb3": "Não foi possível parar de coordenar o thread",
-  "d96bd2fcab45cbae": "Não foi possível tornar o thread o coordenador",
-  "071c11dc9f85da97": "Não foi possível deixar de ser o coordenador",
   "b80b9f86f2172c46": "Todos os projetos",
   "7f1ecb85ce32596b": "Falha ao copiar o branch",
   "373e4ba119612e4e": "Falha ao copiar o ID da thread",
@@ -8841,10 +8841,8 @@
   "c5fc2d75a8e09dbd": "Caminho",
   "e33e526a47f7ef55": "Branch do Git",
   "ab5f392a477e78d2": "Descartar rascunho",
-  "9ecb1a1aeedf3d65": "Coordenar",
   "ea27a891f364565e": "Parar de coordenar",
-  "feb2515e08ad34c1": "Tornar coordenador",
-  "d2708ac84b8efa26": "Deixar de ser coordenador",
+  "9ecb1a1aeedf3d65": "Coordenar",
   "271ccda258a12382": "Pausar a supervisão",
   "7dcf6ae647d2f5df": "Retomar a supervisão",
   "125b21ca800a6da7": "Pedir relatório agora",
@@ -9579,6 +9577,8 @@
   "ee22957b5fbb641a": "Esta conexão não pode pesquisar arquivos do host.",
   "41641060bcd240e1": ["A pesquisa é limitada a ", ["count"], " caracteres."],
   "78d84dfb70888176": "A solicitação ao ambiente falhou.",
+  "09a7b9ae33ef1f97": "Um vínculo na mesma máquina precisa de um endereço de loopback.",
+  "c5af5f33230b3ca6": "A solicitação de vínculo expirou.",
   "aaef714545c093db": "Inicializando o repositório",
   "19002185afc9bed1": "Publicando o repositório",
   "a77f3a8c8a54e566": "Preparando a thread do pull request",
@@ -9790,27 +9790,54 @@
   ],
   "348c9c4941e881aa": [
     "Pressione ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " novamente para descartar este comentário"
   ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " salvar · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nova linha · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancelar"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " adicionar · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " nova linha · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancelar"
   ],
   "3c8a9de1773bb67a": "Descartar seu comentário?",
@@ -9921,9 +9948,11 @@
   ],
   "bb5a5ea74c0d66a4": "Fast e Ultrafast não estão disponíveis com esta conexão do ChatGPT. Use um login existente do Codex CLI para as opções de velocidade que sua conta permite.",
   "5c0eb4217bb673bd": "Usando o plano do ChatGPT",
+  "22e18a62399d020f": "Coordenador",
   "5ccdfad88d67abce": "Trilha da thread",
-  "e250dd3ecc9f364a": ["Abrir a thread principal: ", ["title"]],
   "8db02b98d4297404": ["Ações da thread ", ["title"]],
+  "647b39cbb543ac78": ["coordenador · ", ["place"]],
+  "e250dd3ecc9f364a": ["Abrir a thread principal: ", ["title"]],
   "6776c8c65bce6d94": [
     "Nova thread em ",
     {
@@ -11837,6 +11866,8 @@
   "d62145682f19ece0": "Abrir a conversa de origem",
   "576dfa37e05731fb": "Abrir fork",
   "1e18736c5a0b0c8f": ["em ", ["environment"]],
+  "269472b02df2498f": ["Nova sessão · ", ["time"]],
+  "1571f2698af9dae4": ["Nova sessão · ", ["time"], " · ", ["count"], " itens transferidos"],
   "173bb3a942561a0e": "Nova sessão",
   "e068ab7312d3a55a": "Transferência de contexto pendente",
   "50f167ba2a9765f4": "Transferência de contexto",
@@ -12046,7 +12077,6 @@
   "782f53e41d8cb118": "Acesso total",
   "6420d1b544e25bc0": "Permite comandos e edições sem perguntar.",
   "f3e628efe079a3fc": [["organization"], " limita as threads a ", ["mode"], "."],
-  "22e18a62399d020f": "Coordenador",
   "cbe29abb29b7b6e7": "Ambiente e worktree",
   "4a5b2fa42b4f00e5": "Branch e pull request",
   "aa3c0b142e86e0b7": "Alterações",
@@ -12714,7 +12744,6 @@
   "54749e4dbf685fcb": "Reconectando…",
   "1205e85e1eb8de6b": "Voltar ao coordenador",
   "4ca29a6318dabe2b": "Quadro do coordenador",
-  "8bd7c4a230951341": "Quadro",
   "0bd6429a03cdd837": "Quadro",
   "651de4a1f6ea7060": ["desde ", ["time"]],
   "6e353d3f59d3d2da": "Carregando o quadro",
@@ -12722,8 +12751,8 @@
   "66d6f0bb18f76c1e": "Um thread aparece quando o coordenador o inicia, o Dispatch o executa ou você o coordena pelo menu dele.",
   "8468d2e45933a464": ["Não foi possível carregar o quadro: ", ["detail"]],
   "8526d072524fdd10": "Nenhum coordenador nesta máquina",
-  "9566b3c8541311f7": "Torne um thread o coordenador pelo menu dele, e o quadro listará tudo o que ele supervisiona.",
-  "d40f59715b3d3c11": "Voltar aos threads",
+  "07927c4c37d78b62": "Crie um coordenador em Configurações › Coordenadores, e o quadro listará tudo o que ele supervisiona.",
+  "ebe224785f705f1b": "Configurações › Coordenadores",
   "4b4347a583a51a97": "Precisa da sua atenção",
   "d236b6f968fa7770": ["Último sinal ", ["time"], " · ", ["source"], " não responde"],
   "667be825b872299d": "Etapa",
@@ -12754,18 +12783,25 @@
   "8b78112ac757c7c0": "Enviar pergunta",
   "9145a516edab8a43": "Agora não",
   "116a20e288273e2d": "Reverter",
+  "5e258cadc58568b4": "Por quê",
   "298141e4bd07819b": "Perguntar por quê",
+  "2614b8d802282577": "Acesso somente leitura",
   "0f7da5bd76842860": "fora da permissão",
   "60c76de3ae62f8c1": "sem evidência de ferramentas de trabalho",
   "b2d7430453958c4b": [["action"], " às ", ["time"]],
-  "6df1c22606e6f9af": "Aguarda você",
-  "f8666e8d0ae79995": "Para revisar",
-  "1d9acf7ef9b47925": "depois do fato",
-  "4a5c322f9bd367fa": "Nada para revisar",
-  "c876711966cf6112": "Decisões de direção aparecem aqui depois que o coordenador as toma.",
+  "5b7e30963b6ab99c": [["spent"], " de ", ["budget"]],
+  "22393d74e1266d15": "Gasto de hoje",
+  "53e877b0527d6e88": "Mesa",
+  "0a7c15bdb3c8bbd0": "Nada para coordenar",
+  "4945cb333eee3730": "Decidido por você",
+  "3aaaadcd530be896": "Em entrega",
+  "dbd1df6ba1f7b7fa": "Em desenvolvimento",
+  "ac3e7940398962e8": "Em espera",
+  "ee1fec17f68d2630": "Concluído hoje",
   "bca254338d24c534": "Revisadas hoje",
-  "b49c3efb4af35718": "Decisões de implementação",
-  "3e4b9adbed4fc479": "nas execuções delas",
+  "449d7c48b8113f6a": "Hoje",
+  "fdd84b7633150ae6": "Regras",
+  "8bd7c4a230951341": "Quadro",
   "d350908d37e31183": ["≤ +", ["percent"], "%"],
   "6f5b77d362afd57d": "quando ocioso",
   "97fc5a0a66cfc993": "Somente quando não há espera nem subagente pendente",
@@ -12775,7 +12811,6 @@
   "2501b1e6454e7ee5": "Suas palavras",
   "96f46fc6fb6f61f4": ["Editar ", ["label"]],
   "deefd5e7dca12314": ["Usado ", ["count"], " hoje"],
-  "599ec17eda0d66f1": "O que ele pode fazer",
   "e8532f224f5f15c1": "você define · agentes somente leitura",
   "be53fcb88a74fd09": "Editar",
   "8d600704222f3812": "Sem perguntar",
@@ -12805,19 +12840,11 @@
   "4ef4583b471c3480": "disco",
   "8e44c592780d1de5": ["Disco ", ["percent"], "% cheio"],
   "7e2b72c539e71284": "Modelos",
-  "d41ef7b5266250fa": "delegar",
-  "d53f69259bcd2daa": "não delegar",
-  "b98d901d95884044": "Decisões do Dispatch que precisam de uma pessoa aguardam você",
-  "b2e9ee33eb57275f": "aguardando você",
-  "9c189ba31e96d77f": "Decisões",
-  "fdd84b7633150ae6": "Regras",
-  "cfa32cceb55ec26e": "Nada concedido ainda",
-  "e6b0988c608a7e65": "Aqui aparece o que você permite que o coordenador faça sem perguntar.",
+  "36037e868169c7bf": "Carregando threads coordenados",
   "aa9ddab544ef48d3": "O coordenador não está em execução aqui",
   "5da4c3a121dbf950": "Este servidor não tem coordenador",
   "3a7703aa46133a12": "Você não tem permissão para ver o coordenador",
-  "076f5bd357a6dd81": "Nenhum coordenador definido",
-  "34f0f3b98658c6b6": "Escolha “Tornar coordenador” no menu de um thread.",
+  "8a3b7e3e8afe5282": "Nenhum coordenador neste login",
   "6cb8567431a35c35": "O coordenador não aceitou a alteração.",
   "c1e9e955081adfe7": "Este servidor não tem coordenador.",
   "61ca721b6eea47df": "O coordenador não está configurado neste servidor.",
@@ -12832,7 +12859,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " disparo hoje"], "other": [["count"], " disparos hoje"] }
+      {
+        "one": [["count"], " disparo hoje"],
+        "other": [["count"], " disparos hoje"]
+      }
     ]
   ],
   "a112b5c69dc0f276": ["Padrão: ", ["effect"]],
@@ -12868,40 +12898,6 @@
   "e9a9d72aa8a2e8e6": "Monitoramentos do coordenador",
   "93c2357213ce3b9c": "somente no painel",
   "d8adddeed4e5841f": "Ordens permanentes",
-  "4cc2be1597fd1567": ["Aguardando você desde ", ["time"]],
-  "c63e0724ea81fa5f": ["até ", ["time"]],
-  "cecc25e1c59bd0c1": ["~", ["time"]],
-  "b141d42872ef36cc": ["até ", ["time"]],
-  "a39980f14ce3485f": "verificações verdes",
-  "666f7e81758a407e": ["A pull request nº ", ["number"], " passa em todas as verificações"],
-  "e4718948690279c1": "sem merge",
-  "cf3a358959e23182": "sem aprovação",
-  "83e4d2e0d065385c": [
-    "O status do thread informou conclusão às ",
-    ["time"],
-    "; ainda não há parte mesclada nem pull request"
-  ],
-  "d02107399cfc347f": [
-    "O status do thread informou pronto para merge às ",
-    ["time"],
-    "; nenhuma verificação aprovada ainda"
-  ],
-  "184a36fb97c5f5d0": [
-    "O coordenador informou conclusão às ",
-    ["time"],
-    "; ainda não há parte mesclada nem pull request"
-  ],
-  "771219fb6e7d4cb0": [
-    "O coordenador informou pronto para merge às ",
-    ["time"],
-    "; nenhuma verificação aprovada ainda"
-  ],
-  "1a308912dc8fa0b7": "Concluído?",
-  "adec363a1512a5af": "Pronto?",
-  "5c1d2b6a4c2adc66": "Verificações aprovadas",
-  "157fff4c984665e4": "Verificações falhando",
-  "e4069c27c3532b77": "Verificações em andamento",
-  "09ce62bb8fc205d8": "Verificações desconhecidas",
   "9d167f6a00385a99": [["done"], " de ", ["total"], " fases"],
   "51c9889cdea9790c": [["done"], " de ", ["total"], " ondas"],
   "902dde4488f843eb": [["done"], " de ", ["total"], " rodadas de revisão"],
@@ -12927,13 +12923,44 @@
   "2ae162803828606a": "Estado",
   "e4ac64819a613085": "Último sinal",
   "0af348def79164ff": "Próximo esperado",
+  "cecc25e1c59bd0c1": ["~", ["time"]],
+  "b141d42872ef36cc": ["até ", ["time"]],
   "bd869d5c44b5d784": ["Não foi possível parar de coordenar: ", ["detail"]],
   "4c08cc0c61308c98": "Não confirmado",
+  "e4718948690279c1": "sem merge",
+  "cf3a358959e23182": "sem aprovação",
+  "83e4d2e0d065385c": [
+    "O status do thread informou conclusão às ",
+    ["time"],
+    "; ainda não há parte mesclada nem pull request"
+  ],
+  "d02107399cfc347f": [
+    "O status do thread informou pronto para merge às ",
+    ["time"],
+    "; nenhuma verificação aprovada ainda"
+  ],
+  "184a36fb97c5f5d0": [
+    "O coordenador informou conclusão às ",
+    ["time"],
+    "; ainda não há parte mesclada nem pull request"
+  ],
+  "771219fb6e7d4cb0": [
+    "O coordenador informou pronto para merge às ",
+    ["time"],
+    "; nenhuma verificação aprovada ainda"
+  ],
+  "1a308912dc8fa0b7": "Concluído?",
+  "adec363a1512a5af": "Pronto?",
+  "c5285272e9377d6b": ["aguardando ", ["label"]],
+  "db585fb617e00503": ["aguardando ", ["label"], " · ", ["age"]],
+  "f932f388907dace5": "Verificações aprovadas",
+  "31267e9436f284dd": "Verificações com falha",
+  "0ebc3a7fd7185e43": "Verificações pendentes",
+  "09ce62bb8fc205d8": "Verificações desconhecidas",
+  "893b823bdf5664bd": ["Detalhes de ", ["title"]],
   "5d9a53e9d91f0c71": ["Perguntar sobre ", ["title"]],
   "f4cf3266f32f703b": "Perguntar sobre isto",
   "c466d62c571e1724": "Parar de coordenar",
-  "36037e868169c7bf": "Carregando threads coordenados",
-  "5059bc62190cf71a": ["· ", ["count"], " no prazo"],
   "9fb26f44810439a0": ["Etapa desconhecida desde ", ["time"]],
   "be987d3e5903dd3c": ["desconhecido desde ", ["time"]],
   "cb782f162c9ae22f": [["stage"], ", etapa ", ["position"], " de ", ["of"]],
@@ -12968,6 +12995,7 @@
   "40e17ce68a72bcf3": "Prazo vencido",
   "4998dfca7dfa8cb1": "Roteamento desviou do alvo",
   "669415a090fdbfef": "Você enviou mensagem a um thread",
+  "ce3575ba126f9ebd": "Mensagens de agentes",
   "7032840dbd3e9a0c": "Você agiu sobre uma decisão",
   "1d93cde75c10db99": "Monitoramento vencido",
   "39a78dfdedcfc957": "Sinalizador de atrito aberto",
@@ -14553,6 +14581,42 @@
     "."
   ],
   "f5d986fad54b4670": "Adicionar ao PATH",
+  "e3c4e0c1fc3529cb": "Permitir",
+  "d18bddbde349975e": "Negar",
+  "cc78b84cd0ef87d2": "Enviar",
+  "868cf870dcb75675": "Respondida",
+  "8b8486c091bb3353": [
+    "Respondida no ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Responda no ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "Não enviada. Toque para tentar de novo",
+  "b239b76b92a42968": [
+    "Outra resposta? Use o ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Painel não configurado",
+  "5eb864e2d7dc2779": "Acesso ao painel revogado",
+  "f57bc7fe252044f9": [
+    "Não foi possível conectar ao ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Nada pendente",
   "7f5a37821edc1814": "Permitido",
   "86a2917f997a6e61": "Permitir",
   "7293917d0331ceb3": "Não foi possível verificar as permissões. Vamos tentar novamente automaticamente.",
@@ -17869,6 +17933,40 @@
   "82af9c66caf2f40c": "Endpoint HTTPS",
   "3f48a92617b7e6ce": "Fixados",
   "f505b62311ba6476": "Outros ambientes",
+  "d9d233d9885802b9": "O coordenador não foi criado.",
+  "a348b66f9519bd62": "O coordenador não foi salvo.",
+  "13178c48935005cc": "Criar um coordenador",
+  "1381f649a54865d2": "Nome",
+  "ad644bd4079be9e7": "Este servidor não tem nenhum provedor pronto para executar um coordenador.",
+  "c64ab020a8d1c210": "Modelo",
+  "d290cf921347d28d": "Escopo",
+  "04acc4d3caad9977": "Padrões de escopo",
+  "c40de9e24353c290": ["Remover ", ["pattern"]],
+  "02fbea3ef039b507": "Padrão de escopo",
+  "b1fd2cc51b38243e": "github.com/owner/* · TICKET-*",
+  "e396ae16b2871785": "Use um repositório como github.com/owner/* ou uma chave de ticket como MOBILE-*.",
+  "60770402b557d2d7": "Tudo o que não corresponder",
+  "908900719bf5d4b5": "Orçamento diário (USD)",
+  "2804e7b3658f226c": [["budget"], " por dia"],
+  "f7ed8e3310119924": [["spent"], " de ", ["budget"], " hoje"],
+  "0a80658eaf5867c0": "O coordenador não recomeçou do zero.",
+  "0e7068f70b2d8b8b": ["Recomeçar ", ["name"], " do zero?"],
+  "fc2bdf1201472519": "O próximo turno abre uma nova sessão. O chat permanece.",
+  "f414a262d92484df": "Começar do zero",
+  "82fda549ba0ce8c0": "O coordenador não foi removido.",
+  "3d82e47755a19e14": ["Remover ", ["name"], "?"],
+  "27505b8307e94e60": "As threads são liberadas e os pedidos em aberto são fechados.",
+  "4a5add92d5adc613": "O chat vai para Concluídas.",
+  "04bcf5a960bc1c5f": "Permissões e regras permanecem. Você pode criar um coordenador aqui novamente.",
+  "f0d321812ac7d718": "Removendo…",
+  "712d9fc489a8562d": "Atualize este servidor",
+  "5f29a080daab93f0": "o coordenador",
+  "d10d6a72bd72d745": "Sem coordenador",
+  "54bd413cec0edb45": "tudo o que não corresponder",
+  "1b027ed5af1906af": "Regras e permissões de",
+  "d894cde1498c46ea": "Coordenadores",
+  "4ea8b74a5e9f7a08": "Nenhum servidor conectado",
+  "72cc77d395f94972": "Conectar um servidor",
   "7925ae502ce5cf55": "valor",
   "ed9c8f4da4edf8e3": "Valor da opção",
   "05464c1206795a4e": "Rótulo da opção",
@@ -18553,7 +18651,6 @@
   "45c58c290029a7fc": "Padrão",
   "dffcdfb797dc8a95": ["Opções de ", ["name"]],
   "0a50dcfccedd6ac3": "Conecte-se a um ambiente para limpar os dados do perfil",
-  "f0d321812ac7d718": "Removendo…",
   "f49e36698fbde6b1": "Remover perfil",
   "f63f7adfba08c279": "Não foi possível abrir os Ajustes do Sistema",
   "973682dea38b30bc": "Abra Privacidade e Segurança → Acesso Total ao Disco manualmente.",
@@ -18941,6 +19038,7 @@
   "97f7b4eb0cb13847": [["source"], " e ", ["target"], " vinculados nos dois sentidos"],
   "eb9b861bbe2728a8": [["label"], " vinculado"],
   "f9d267be945341da": ["Não foi possível vincular ", ["target"], " de volta a ", ["source"]],
+  "39d188b887efead6": ["Vincular a ", ["login"]],
   "e01e1cfb9b6fd380": ["Vincular ", ["source"], " a ", ["target"]],
   "bda91b2c8428f104": [
     ["via"],
@@ -18971,8 +19069,10 @@
     " para encerrar a sessão lá também."
   ],
   "135dc50eb50cd920": "Não foi possível esquecer o vínculo",
+  "43334d42260449b5": "Vincular um servidor da mesma máquina",
   "130e51beb6cf5aad": "Vincular um ambiente",
   "122c3e355699e69d": "Os agentes daqui poderão então iniciar threads lá, enviar mensagens e aguardá-las. Ele aparece em Clientes autorizados em Compartilhamento e acesso daquele ambiente, onde pode ser revogado.",
+  "9c235b0b97c2b5c5": "Obtenha o código de pareamento em Compartilhamento e acesso nesse login.",
   "dc9a0b68d101e904": "Já vinculado. Vincular novamente renova o vínculo com o acesso escolhido.",
   "9920fdb274a59504": "Preferir",
   "ca272a649715dd4d": "Padrão",
@@ -18995,6 +19095,28 @@
   "e9be5e698b7d57ed": "O RuCode vai reiniciar e voltar a executar um servidor neste computador.",
   "ad4c0dc7cb149010": "Reiniciar e desativar",
   "6cf55bab5d92fa90": "Reiniciar e ativar",
+  "d42a10ec9085c71b": "macOS",
+  "7c89d695976b50a1": "Linux",
+  "f615e0f760d3aeef": "Windows",
+  "13d82488bcde6314": "Não foi possível encontrar o endereço de retorno nesta máquina.",
+  "ca4c9a2f87404e30": "Máquinas",
+  "ec19ebee886e7a4d": "Procurando outros logins",
+  "04d8e12c180de9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servidor de desenvolvimento temporário"],
+        "other": [["count"], " servidores de desenvolvimento temporários"]
+      }
+    ]
+  ],
+  "3bd128cabc27ce69": "Vinculados nos dois sentidos",
+  "f25ecbab47d3c70e": "Encontrado nesta máquina",
+  "1a6bdf55a43b519d": "Você está aqui",
+  "09b71cfffe3a61b9": "Não foi possível procurar outros logins",
+  "fdddec5ee92ebeff": "Ambientes vinculados desativados",
+  "4bfe603b7dcac995": "Conexões",
   "46d479d1b152442f": [["server"], " salvo"],
   "d4a54e392cc7b9aa": [["server"], " adicionado"],
   "f59c4eab59b5c8dd": "Adicionar um servidor MCP",
@@ -19172,7 +19294,6 @@
   "ac497701853768ee": [["provider"], " está desativado."],
   "200ff55eaf23c2f1": [["provider"], " está indisponível."],
   "97c143e17621f8a1": "Modelo padrão não salvo",
-  "c64ab020a8d1c210": "Modelo",
   "3ff3dc70aa94787d": "Modelo para novas threads neste projeto.",
   "d7aedaf2fd73c419": "Modelo padrão para novas threads, selecionado automaticamente. Os projetos podem substituí-lo.",
   "da6b32170d640ab8": "Modelo padrão para novas threads. Os projetos podem substituí-lo.",
@@ -19281,7 +19402,6 @@
   "8ae0bbf23e82945a": "Cópias de trabalho",
   "93b7ec1b229a1891": "As configurações compartilhadas exigem permissão para alterar todos os checkouts deste grupo.",
   "89d42b4f72b4fa15": "Esta conexão não pode alterar este projeto.",
-  "1381f649a54865d2": "Nome",
   "82b10d50406f35b8": "O nome compartilhado deste grupo de projetos na barra lateral e nas listas de threads.",
   "5c0bce378e4ca231": "Redefinir o nome do projeto para o padrão",
   "6776ca527dd2a19f": "Redefinir o ícone do projeto para o padrão",
@@ -21158,7 +21278,6 @@
     ]
   ],
   "14c0cbf099871015": "Em",
-  "449d7c48b8113f6a": "Hoje",
   "e5ff1b8fe8ba62ee": "Opções de todos os menus de adiar, da mais próxima para a mais distante. Dias da semana significam o próximo depois de hoje.",
   "afdaed9cb0f89a4b": "Redefinir as opções de adiamento para o padrão",
   "66a753ad66627601": "Já passou hoje",
@@ -22481,6 +22600,7 @@
   "c1d65ff684515b18": "Tarefas agendadas",
   "6d094f19f872ffda": "Ferramentas",
   "d539069ef50b4453": "Controle de versão e issues",
+  "0fe24d658f8b861a": "Coordenadores e máquinas",
   "e3c934558953f8ae": "Compartilhamento e acesso",
   "cb42df13dee0dc91": "Segredos",
   "bc8eac5a8919c85d": "Manutenção",
@@ -22700,6 +22820,19 @@
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "71d313d6073a3f20": "automático máquina ambiente recursos cpu memória capacidade preferência peso projetos compartilhados",
   "27c0cd860622936f": "Compartilhamento de pull requests",
+  "a70adf11103bc4c7": "coordenador supervisionar threads escopo orçamento modelo gasto login",
+  "e68593c62ba89e47": "novo adicionar coordenador nome escopo provedor modelo orçamento diário",
+  "e42b70ad44a7fa49": "Remover um coordenador",
+  "52c1fa2e8e18e1e2": "excluir coordenador liberar threads fechar pedidos concluídas",
+  "aecb5f63f8b1bded": "Recomeçar um coordenador do zero",
+  "56513bd7d416d3e7": "redefinir nova sessão contexto coordenador",
+  "721f05d5c26dac17": "Regras do coordenador",
+  "5f1203b3fede0cd5": "acordar agora agrupar painel adiar observações ordens permanentes",
+  "b05fe7b6636b5608": "Permissões do coordenador",
+  "dd588f83a0fdb207": "conceder sem perguntar continua seu mesclar publicar permitir",
+  "075c7634afee382d": "logins mesma máquina computador servidores de desenvolvimento temporários",
+  "36eeae42c2f64d1b": "Vincular logins nesta máquina",
+  "855e41c74c2364eb": "vincular outro login mesma máquina dois sentidos",
   "f820aa6f07a35735": "Provedores de segredos",
   "59dec694d3e79544": "1password cofre credenciais chave de api",
   "1530004d22f67c92": "Adicionar provedor de segredos",
@@ -22793,6 +22926,7 @@
   ],
   "9fdef80911241ed1": "Mais",
   "e5477d441f3585ce": "Notas",
+  "c4da6ad1f00f23f9": "Máquinas, alerta de carga",
   "3cf4fc905fe85362": "Plano",
   "e933f4ce5e6ec5c7": "Entregar",
   "e2eb5456146bc84f": ["Etapas: ", ["names"]],
@@ -22808,11 +22942,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Coordenador inacessível",
   "5c150959cec68613": "Nada para supervisionar ainda. Os threads que você entrega ao coordenador aparecem aqui.",
   "a6bb74ea6e6015a2": "Revisar",
-  "440780d2ec171946": "Nada para supervisionar",
-  "5d951bbad16901a1": "Fixadas",
+  "ca5d9f371323d47a": ["Desconhecido desde ", ["time"]],
   "55b5a56b6aca8be0": "Supervisionado pelo coordenador, precisa de atenção",
   "9be07b0fd8666deb": "Supervisionado pelo coordenador",
   "aba2fe3ecdb4e1ed": [
@@ -22887,6 +23019,7 @@
     " GB de memória"
   ],
   "024b1d7ec9d5793a": "inacessível",
+  "52c931a177c5ec54": "Carga",
   "4e36ecfa529e06a6": "Aprovação",
   "853f8ef3cf7eddc8": "Resposta",
   "70494bb74704e241": [["role"], " · ", ["status"], " · ", ["model"]],
@@ -22946,16 +23079,6 @@
   "5b43574dce682f85": "Ocorreu um erro",
   "f923e3ed6cf7fd31": "Adiar thread",
   "7c2eccd4073906ff": ["Jarvis · ", ["day"]],
-  "9440a93941cd8f94": "Configurando",
-  "9d97a7f9e1151ede": "Meta",
-  "a64bf8a49e0b84ca": "Trabalhando",
-  "9842880493c5d4b3": "Aguardando",
-  "ac42ae3fc40376dc": "Decisão",
-  "6a2627f2d443b9d1": "Pedido",
-  "4e2cda7e59c8b279": "Limitada",
-  "f2c2d92538d121a6": "Falhou",
-  "615d2fdc0a93bb24": "Despertou",
-  "3289313a9cc92802": "Pronta",
   "a95bda5fce4a6b27": "No terminal",
   "40988a11adcd6145": [
     [
@@ -22980,6 +23103,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Fixadas",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23238,7 +23362,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Coordenador, fixado",
+  "3180111372b93b0d": [["profileName"], ", fixado"],
+  "48226f66b6defdeb": [["name"], ", desconhecido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada para supervisionar",
   "3e18f92afab956f1": [
     [
@@ -23258,6 +23383,16 @@
   "640f3ccd0b2d953e": "Por conta de agente",
   "202247df6e4d4eb9": "Vários logins nesta máquina, então agrupados por login",
   "760b8cb158e933b1": "Um login nesta máquina, então agrupado por conta de agente",
+  "9440a93941cd8f94": "Configurando",
+  "9d97a7f9e1151ede": "Meta",
+  "a64bf8a49e0b84ca": "Trabalhando",
+  "9842880493c5d4b3": "Aguardando",
+  "ac42ae3fc40376dc": "Decisão",
+  "6a2627f2d443b9d1": "Pedido",
+  "4e2cda7e59c8b279": "Limitada",
+  "f2c2d92538d121a6": "Falhou",
+  "615d2fdc0a93bb24": "Despertou",
+  "3289313a9cc92802": "Pronta",
   "14cf87bfbbf3be70": "atualize o RuCode nessa máquina",
   "4a537961b4c9ed6d": "não conectado",
   "b65827a0bb2842d9": "precisa de atualização manual",
@@ -23864,7 +23999,6 @@
   "8062808b87ce6032": "Preços dos modelos",
   "cf5409d12fc3f53b": "Todos os provedores",
   "624edfb10567d447": "Preços não carregados",
-  "2614b8d802282577": "Acesso somente leitura",
   "2ffd304d8c1d42b1": "Informe o ID de um modelo.",
   "851047236f2ca6d3": "Este modelo já tem uma linha. Edite os preços dele lá.",
   "7473d7e64ef5e2f7": "Ambiente removido",
@@ -24491,7 +24625,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " agente anterior"], "other": [["hidden"], " agentes anteriores"] }
+      {
+        "one": [["hidden"], " agente anterior"],
+        "other": [["hidden"], " agentes anteriores"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "Não está respondendo",
@@ -24500,7 +24637,14 @@
   "d9dafc8917212676": "Agente de correção",
   "c854729e8601fdde": "Avaliador",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " turno"], "other": [["turns"], " turnos"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " turno"],
+        "other": [["turns"], " turnos"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Fazer push",
@@ -24771,7 +24915,6 @@
   "194ed3cc46cae679": [["count"], " de ", ["total"], " mescladas"],
   "dbdffed780a0b652": ["Onda ", ["count"]],
   "1556f5165de6c1f5": ["Onda ", ["count"], " de ", ["total"]],
-  "5b7e30963b6ab99c": [["spent"], " de ", ["budget"]],
   "c30d5644b645931f": ["Buscando “", ["query"], "” em sessões anteriores…"],
   "d0210d6570e492d2": ["Busca por “", ["query"], "” em sessões anteriores concluída"],
   "e491351fbaf2111b": ["Não foi possível buscar “", ["query"], "” em sessões anteriores"],
@@ -24933,19 +25076,6 @@
   "4750324f136243c4": "Aguardando entrega",
   "ebd38d5cf336a2b3": ["Ir para o comentário ", ["number"]],
   "7f326a22220dfe40": ["Editar comentário ", ["number"], " na transcrição"],
-  "05f2b33b4e320748": "O que o agente recebe",
-  "e3c4e0c1fc3529cb": "Permitir",
-  "d18bddbde349975e": "Negar",
-  "cc78b84cd0ef87d2": "Enviar",
-  "868cf870dcb75675": "Respondida",
-  "8b8486c091bb3353": ["Respondida no ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Responda no ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "Não enviada. Toque para tentar de novo",
-  "b239b76b92a42968": ["Outra resposta? Use o ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Painel não configurado",
-  "5eb864e2d7dc2779": "Acesso ao painel revogado",
-  "f57bc7fe252044f9": ["Não foi possível conectar ao ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Nada pendente",
   "eac33c886791b137": ["Respostas, ", ["count"], " de ", ["total"]],
   "c9f6fab93f8e9c38": "Respostas",
   "135da465e56d2ce3": [["count"], " de ", ["total"]],

@@ -1,5 +1,6 @@
 import {
   CoordinatorCallId,
+  EnvironmentId,
   CoordinatorError,
   GrantEntryId,
   MessageId,
@@ -16,7 +17,7 @@ import {
   type HostJob,
   type HostView,
   type ModelMix,
-  type RuleId,
+  RuleId,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -28,11 +29,13 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Gate from "./AgentMessageGate.ts";
 import { CoordinatorCalls, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
@@ -153,6 +156,7 @@ class Rig extends Context.Service<
   {
     readonly records: Ref.Ref<ReadonlyMap<ThreadId, CoordinatorThreadRecord>>;
     readonly registry: PubSub.PubSub<RegistryChange>;
+    readonly recovery: Ref.Ref<"launch" | "heartbeat" | "unknown" | null>;
     readonly dispatch: PubSub.PubSub<DispatchFeedChange>;
     readonly calls: PubSub.PubSub<CallChange>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
@@ -172,6 +176,7 @@ const rigLayer = Layer.effect(
         new Map([parent, worker, other].map((id) => [id, record(id)])),
       ),
       registry: yield* PubSub.unbounded<RegistryChange>(),
+      recovery: yield* Ref.make<"launch" | "heartbeat" | "unknown" | null>(null),
       dispatch: yield* PubSub.unbounded<DispatchFeedChange>(),
       calls: yield* PubSub.unbounded<CallChange>(),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
@@ -212,7 +217,21 @@ const doubles = Layer.unwrap(
           }),
         changes: Stream.fromPubSub(rig.registry),
       }),
-      Layer.mock(DispatchFeedIngest)({ changes: Stream.fromPubSub(rig.dispatch) }),
+      Layer.mock(DispatchFeedIngest)({
+        changes: Stream.fromPubSub(rig.dispatch),
+        refresh: Effect.void,
+        latestLaunchAfter: (dir, part, wave, after, until) =>
+          Effect.map(Ref.get(rig.recovery), (recovery) => {
+            if (recovery === "unknown") return undefined;
+            if (after < at(-86400)) return null;
+            assert.deepStrictEqual(
+              [dir, part, wave, after],
+              ["/work/sidebar", "coord-core", 5, at(-60)],
+            );
+            if (recovery !== null) assert.equal(until, at(540));
+            return recovery === null ? null : { kind: recovery, at: at(120) };
+          }),
+      }),
       Layer.mock(CoordinatorCalls)({ changes: Stream.fromPubSub(rig.calls) }),
       Layer.mock(StandingOrders)({
         watches: Ref.get(rig.watches),
@@ -591,15 +610,278 @@ describe("holds, snoozes and effects", () => {
         "deadline-passed": "batch",
         "routing-drift": "batch",
         "person-messaged-thread": "batch",
+        "agent-message": "batch",
         "person-acted-on-call": "now",
         "watch-due": "batch",
         "friction-flag-opened": "batch",
       });
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("starts the agent-message rule at batch with no last fire or fire history", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      assert.deepStrictEqual(
+        (yield* rules.states).find(({ id }) => id === "agent-message"),
+        {
+          id: "agent-message",
+          effect: "batch",
+          defaultEffect: "batch",
+          snoozedUntil: null,
+          lastFiredAt: null,
+          firesToday: [],
+        },
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an undecodable rule still wakes and remains unknown until the person repairs it", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const sql = yield* SqlClient.SqlClient;
+      const ruleId = "thread-asks-question";
+      const body = JSON.stringify({ id: ruleId, effect: "loudly" });
+      const corruptState = sql`
+        UPDATE coordinator_records SET body_json = ${body}
+        WHERE kind = 'rule-state' AND id = ${ruleId}
+      `;
+      yield* rules.setEffect(person, "routing-drift", "panel");
+      yield* rules.setEffect(person, ruleId, "panel");
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual((yield* firesOf(rules, ruleId)).effect, "panel");
+      yield* corruptState;
+      yield* TestClock.adjust("10 seconds");
+
+      const states = yield* rules.states;
+
+      assert.deepStrictEqual(
+        states.map(({ id }) => id).toSorted(),
+        [...RuleId.literals].toSorted(),
+      );
+      assert.deepStrictEqual(
+        states.filter((state) => state.unreadableSince !== undefined).map(({ id }) => id),
+        [ruleId],
+      );
+      const { unreadableSince, ...corrupt } = states.find(({ id }) => id === ruleId)!;
+      assert.strictEqual(unreadableSince, at(5));
+      assert.deepStrictEqual(corrupt, {
+        id: ruleId,
+        effect: "now",
+        defaultEffect: "now",
+        snoozedUntil: null,
+        lastFiredAt: null,
+        firesToday: [],
+      });
+      assert.strictEqual(states.find(({ id }) => id === "routing-drift")?.effect, "panel");
+
+      yield* publish({ kind: "thread-needs-input", threadId: worker });
+      yield* sentinel;
+      assert.include(
+        linesOf((yield* nextMessage).text),
+        "- Fix the sidebar: is waiting for an answer to its question [thread-asks-question; rucode-events at 10:30Z]",
+      );
+      const afterFire = yield* firesOf(rules, ruleId);
+      assert.strictEqual(afterFire.unreadableSince, at(5));
+      assert.deepStrictEqual(
+        afterFire.firesToday.map(({ at }) => at),
+        [at(15)],
+      );
+      assert.deepStrictEqual(
+        yield* sql`
+          SELECT body_json AS "body", updated_at AS "updatedAt" FROM coordinator_records
+          WHERE kind = 'rule-state' AND id = ${ruleId}
+        `,
+        [{ body, updatedAt: at(0) }],
+      );
+
+      yield* rules.setEffect(person, ruleId, "batch");
+      const afterEdit = yield* firesOf(rules, ruleId);
+      assert.strictEqual(afterEdit.effect, "batch");
+      assert.isUndefined(afterEdit.unreadableSince);
+
+      yield* corruptState;
+      yield* rules.snooze(person, ruleId, at(3600));
+      const afterSnooze = yield* firesOf(rules, ruleId);
+      assert.strictEqual(afterSnooze.effect, "now");
+      assert.strictEqual(afterSnooze.snoozedUntil, at(3600));
+      assert.isUndefined(afterSnooze.unreadableSince);
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
 
+const questionReport = {
+  environmentId: EnvironmentId.make("laptop"),
+  environmentLabel: "Laptop",
+  threadId: worker,
+  title: "Publish",
+  stage: "blocked",
+  waitingOn: "decision",
+  question: "Ship now?",
+  pullRequests: [],
+  spendUsd: 3,
+  reportedAt: at(0),
+} as const;
 describe("thread changes", () => {
+  it.effect("upserts a remote status and wakes now once per new non-null question", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: true });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      const changed = { ...questionReport, reportedAt: at(1), spendUsd: 5 };
+      assert.deepStrictEqual(yield* rules.peerReport(changed), { woke: false });
+      assert.deepStrictEqual(
+        Option.getOrThrow(yield* store.getRecord("remote-thread", "laptop:thread:worker")),
+        {
+          kind: "remote-thread",
+          id: "laptop:thread:worker",
+          threadId: worker,
+          status: "active",
+          createdAt: at(0),
+          updatedAt: at(0),
+          body: changed,
+        },
+      );
+      assert.deepStrictEqual(
+        yield* rules.peerReport({ ...changed, question: "Wait for CI?", reportedAt: at(2) }),
+        { woke: true },
+      );
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      assert.deepStrictEqual(
+        yield* rules.peerReport({ ...changed, question: null, reportedAt: at(3) }),
+        { woke: false },
+      );
+      assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: false });
+      assert.deepStrictEqual(yield* rules.peerReport({ ...changed, reportedAt: at(4) }), {
+        woke: true,
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 3);
+    }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect("reactivates a released remote thread and wakes once for a new question", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const released = {
+        kind: "remote-thread",
+        id: "laptop:thread:worker",
+        threadId: worker,
+        status: "released",
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: questionReport,
+      } as const;
+      yield* store.putRecord(released);
+      const next = { ...questionReport, question: "Wait for CI?", reportedAt: at(3) };
+      for (const report of [
+        { ...next, reportedAt: at(-1) },
+        { ...questionReport, question: null, reportedAt: at(1) },
+        { ...questionReport, reportedAt: at(2) },
+      ]) {
+        assert.deepStrictEqual(yield* rules.peerReport(report), { woke: false });
+        assert.deepStrictEqual(
+          yield* store.getRecord("remote-thread", released.id),
+          Option.some(released),
+        );
+      }
+      assert.deepStrictEqual(yield* rules.peerReport(next), { woke: true });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Laptop · Publish: Wait for CI? [thread-asks-question; status-tool at 10:30Z]",
+      ]);
+      assert.deepStrictEqual(
+        yield* store.getRecord("remote-thread", released.id),
+        Option.some({ ...released, status: "active", body: next }),
+      );
+      assert.deepStrictEqual(yield* rules.peerReport(next), { woke: false });
+      assert.strictEqual((yield* firesOf(rules, "thread-asks-question")).firesToday.length, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect(
+    "keeps equal thread ids from two peers distinct in the pending batch and the digest",
+    () =>
+      Effect.gen(function* () {
+        const { rules, scheduler } = yield* begin;
+        yield* rules.setEffect(person, "thread-asks-question", "batch");
+        assert.deepStrictEqual(yield* rules.peerReport(questionReport), { woke: false });
+        assert.deepStrictEqual(
+          yield* rules.peerReport({
+            ...questionReport,
+            environmentId: EnvironmentId.make("box"),
+            environmentLabel: "Box",
+          }),
+          { woke: false },
+        );
+        const item = {
+          ruleId: "thread-asks-question",
+          fact: { kind: "question", text: "Ship now?" },
+          source: "status-tool",
+          observedAt: at(0),
+          count: 1,
+        } as const;
+        assert.deepStrictEqual<unknown>(yield* scheduler.pending, [
+          { ...item, threadId: "laptop:thread:worker", threadTitle: "Laptop · Publish" },
+          { ...item, threadId: "box:thread:worker", threadTitle: "Box · Publish" },
+        ]);
+        yield* sentinel;
+        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+          "- Laptop · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+          "- Box · Publish: Ship now? [thread-asks-question; status-tool at 10:30Z]",
+          SENTINEL_LINE(),
+        ]);
+      }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect(
+    "rejects a different peer whose compound record id collides with an existing thread",
+    () =>
+      Effect.gen(function* () {
+        const { rules } = yield* begin;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        yield* rules.peerReport({ ...questionReport, question: null });
+        const failure = yield* Effect.flip(
+          rules.peerReport({
+            ...questionReport,
+            environmentId: EnvironmentId.make("laptop:thread"),
+            threadId: ThreadId.make("worker"),
+          }),
+        );
+        assert.strictEqual(failure.reason, "grant_refused");
+        assert.deepStrictEqual(
+          Option.getOrThrow(yield* store.getRecord("remote-thread", "laptop:thread:worker")).body,
+          { ...questionReport, question: null },
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect("does not wake a local coordinator for a question routed to a peer", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+        kind: "remote-oversight",
+        id: stranger,
+        threadId: stranger,
+        status: "active",
+        createdAt: at(0),
+        updatedAt: at(0),
+        body: {
+          environmentId: questionReport.environmentId,
+          coordinatorName: "Personal",
+          matchedBy: "scope",
+          createdAt: at(0),
+          releasedAt: null,
+        },
+      });
+      yield* publish({ kind: "status-reported", threadId: stranger, needs: "answer" });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a status report that needs something asks now; one that needs nothing does not", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
@@ -682,10 +964,16 @@ describe("thread changes", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("a person acting on a call wakes now", () =>
+  it.effect("a person acting on a call wakes now, and the coordinator raising one does not", () =>
     Effect.gen(function* () {
-      const { rig } = yield* begin;
+      const { rig, rules } = yield* begin;
       const callId = CoordinatorCallId.make("call_merge");
+      yield* PubSub.publish(rig.calls, {
+        kind: "decision-opened",
+        callId,
+        threadId: worker,
+        question: "Merge #12?",
+      });
       yield* PubSub.publish(rig.calls, { kind: "call-changed", callId });
       yield* PubSub.publish(rig.calls, {
         kind: "person-acted-on-call",
@@ -696,28 +984,97 @@ describe("thread changes", () => {
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
         "- Fix the sidebar: the person asked to reverse call call_merge [person-acted-on-call; person at 10:30Z]",
       ]);
+      assert.lengthOf((yield* firesOf(rules, "decision-opened")).firesToday, 1);
     }).pipe(Effect.provide(testLayer)),
   );
 });
 
 describe("dispatch runs", () => {
-  it.effect(
-    "a failed or silent run wakes now, under its overseen thread when one works there",
-    () =>
+  it.effect("retries a due failure after the feed refresh stops being unknown", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      yield* Ref.set(rig.recovery, "unknown");
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, { kind: "run-failed", run: run() });
+      yield* ticks(18);
+      assert.deepEqual((yield* firesOf(rules, "thread-failed")).firesToday, []);
+      yield* Ref.set(rig.recovery, null);
+      yield* ticks(1);
+      assert.equal((yield* firesOf(rules, "thread-failed")).firesToday.length, 1);
+      assert.include((yield* nextMessage).text, "thread-failed");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a failed wave waits ten minutes while silence still wakes immediately", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, { kind: "run-failed", run: run() });
+      yield* ticks(17);
+      assert.equal(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: dispatch part coord-core wave 5 failed (failed) [thread-failed; dispatch-feed at 10:29Z]",
+      ]);
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
+        kind: "run-silent",
+        run: run({ part: "elsewhere", wave: 1, dir: "/work/none", silenceConfirmed: "gone" }),
+      });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- dispatch part elsewhere wave 1: dispatch part elsewhere wave 1 went silent; its process is gone [process-silent; dispatch-feed at 10:29Z]",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each(["launch", "heartbeat"] as const)(
+    "a later %s in the same wave cancels the failure",
+    (kind) =>
       Effect.gen(function* () {
-        const { rig } = yield* begin;
+        const { rig, rules } = yield* begin;
         yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, { kind: "run-failed", run: run() });
-        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-          "- Fix the sidebar: dispatch part coord-core wave 5 failed (failed) [thread-failed; dispatch-feed at 10:29Z]",
-        ]);
-        yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
-          kind: "run-silent",
-          run: run({ part: "elsewhere", wave: 1, dir: "/work/none", silenceConfirmed: "gone" }),
-        });
-        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
-          "- dispatch part elsewhere wave 1: dispatch part elsewhere wave 1 went silent; its process is gone [process-silent; dispatch-feed at 10:29Z]",
-        ]);
+        yield* ticks(6);
+        yield* Ref.set(rig.recovery, kind);
+        yield* ticks(13);
+        assert.deepStrictEqual((yield* firesOf(rules, "thread-failed")).firesToday, []);
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("waits three long heartbeat intervals and fires only once", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
+        kind: "run-failed",
+        run: run({ everySeconds: 300 }),
+      });
+      yield* ticks(27);
+      assert.equal(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.include((yield* nextMessage).text, "thread-failed");
+      yield* ticks(2);
+      assert.lengthOf((yield* firesOf(rules, "thread-failed")).firesToday, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("restores only recent due failures and fires them once across restarts", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putDispatchRun({
+        pid: 122,
+        openedAt: at(-90030),
+        view: run({ lastRowAt: at(-90000) }),
+      });
+      yield* store.putDispatchRun({ pid: 123, openedAt: at(-90), view: run() });
+      yield* TestClock.setTime(START + 600_000);
+      yield* (yield* WakeScheduler).start();
+      const startRules = Effect.gen(function* () {
+        yield* (yield* WakeRules).start();
+        yield* ticks(1);
+      }).pipe(Effect.scoped, Effect.provide(rulesLayer));
+      yield* startRules;
+      assert.equal(yield* Queue.size((yield* Rig).sent), 1);
+      assert.include((yield* nextMessage).text, "thread-failed");
+      assert.lengthOf(yield* store.listRecords({ kind: "rule-fire", limit: -1 }), 1);
+      yield* startRules;
+      assert.equal(yield* Queue.size((yield* Rig).sent), 0);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("an opened decision wakes now only when it maps to an overseen thread", () =>
@@ -738,6 +1095,86 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("batches snoozed, panel and held messages once and only wakes urgently for now", () =>
+  Effect.gen(function* () {
+    const { rules, scheduler, rig } = yield* begin;
+    yield* Layer.build(Gate.layerInstall);
+    const gate = yield* Gate.AgentMessageGate;
+    const send = (text: string) =>
+      gate.batch({
+        threadId: coordinator,
+        messageId: MessageId.make(`message:${text}`),
+        createdBy: "agent",
+        linked: false,
+        selfRefresh: false,
+        senderThreadId: worker,
+        senderTitle: "Fix the sidebar",
+        environmentLabel: "local",
+        text,
+      });
+    assert.isString(yield* send("batch"));
+    assert.deepEqual(
+      (yield* scheduler.pending).map((item) => item.message?.text),
+      ["batch"],
+    );
+    yield* rules.setEffect(person, "agent-message", "now");
+    assert.isString(yield* send("now"));
+    const wake = yield* nextMessage;
+    assert.include(wake.text, "\nbatch");
+    assert.include(wake.text, "\nnow");
+    yield* TestClock.adjust(0);
+    yield* rules.snooze(person, "agent-message", at(3600));
+    assert.isString(yield* send("snoozed"));
+    assert.isString(yield* send("snoozed"));
+    assert.equal(yield* scheduler.nextBatchAt, at(3600));
+    yield* TestClock.adjust("49 minutes");
+    assert.equal(yield* Queue.size(rig.sent), 0);
+    yield* TestClock.adjust("11 minutes");
+    assert.include((yield* nextMessage).text, "\nsnoozed");
+    yield* TestClock.adjust(0);
+    yield* Ref.set(rig.window, {
+      windowSeconds: 300,
+      lastModelCallAt: at(3600),
+      lapsesAt: at(3900),
+    });
+    yield* rules.setEffect(person, "agent-message", "panel");
+    assert.isString(yield* send("panel"));
+    assert.isString(yield* send("panel"));
+    assert.isNull(yield* scheduler.nextBatchAt);
+    yield* rules.setEffect(person, "agent-message", "now");
+    const hold = { until: at(7200), reason: "review", setBy: "person" } as const;
+    yield* Ref.update(rig.records, (records) =>
+      new Map(records).set(worker, record(worker, { hold })),
+    );
+    assert.isString(yield* send("held"));
+    assert.isString(yield* send("held"));
+    assert.deepEqual(
+      (yield* scheduler.pending).map((item) => item.message?.text),
+      ["panel", "held"],
+    );
+    assert.equal(yield* scheduler.nextBatchAt, at(3870));
+    yield* TestClock.adjust("270 seconds");
+    const batch = yield* nextMessage;
+    assert.include(batch.text, "\npanel");
+    assert.include(batch.text, "\nheld");
+    yield* TestClock.adjust(0);
+    assert.deepEqual(yield* scheduler.pending, []);
+    assert.lengthOf((yield* firesOf(rules, "agent-message")).firesToday, 5);
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    const fires = yield* store.listRecords({ kind: "rule-fire", limit: -1 });
+    assert.deepEqual(fires.map((fire) => fire.status).toSorted(), [
+      "batch",
+      "held",
+      "now",
+      "panel",
+      "snoozed",
+    ]);
+  }).pipe(
+    Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) }),
+    Effect.provide(testLayer),
+  ),
+);
 
 describe("the machine view", () => {
   it.effect(

@@ -53,3 +53,28 @@ it("ignores composing keys in the search", async () => {
     expect(screen.router?.state.location.pathname).toBe("/settings/appearance"),
   );
 });
+
+it("lists Coordinators and machines under Connections and opens it", async () => {
+  setup();
+  await using screen = await render(
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/general" />
+    </SidebarProvider>,
+    { router: "/settings/general" },
+  );
+  const connections = page.getByRole("group", { name: "Connections" });
+  const sections = Array.from(
+    connections.element().querySelectorAll<HTMLElement>("[data-settings-section]"),
+    (row) => [row.dataset.settingsSection, row.textContent],
+  );
+  expect(sections).toEqual([
+    ["/settings/connections", "Environments"],
+    ["/settings/coordinators", "Coordinators and machines"],
+    ["/settings/access", "Sharing & access"],
+  ]);
+
+  await userEvent.click(connections.getByRole("button", { name: "Coordinators and machines" }));
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.pathname).toBe("/settings/coordinators"),
+  );
+});

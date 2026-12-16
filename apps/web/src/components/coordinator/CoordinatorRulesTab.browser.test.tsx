@@ -210,6 +210,27 @@ describe("CoordinatorRulesTab", () => {
         .toHaveAttribute("aria-pressed", "false");
     });
 
+    it("renders as the Rules settings group holding the rules, watches and standing orders", async () => {
+      using _arranged = arrange(
+        feedOf("live", { rules: RULES, watches: [watch("a")], standingOrders: [order("a")] }),
+      );
+      await using _screen = await mount();
+
+      const heading = page.getByRole("heading", { level: 2, name: "Rules" });
+      await expect.element(heading).toBeVisible();
+      const section = heading.element().closest("section");
+      expect(section?.id).toBe("coordinator-rules");
+      const group = section?.querySelector("[data-slot=settings-group]");
+      expect(
+        Array.from(
+          group?.querySelectorAll<HTMLElement>("[data-rule]") ?? [],
+          (row) => row.dataset.rule,
+        ),
+      ).toEqual(["thread-failed", "usage-limit-hit", "machine-overloaded", "deadline-passed"]);
+      expect(group?.querySelector("[data-watch='watch_a']")).not.toBeNull();
+      expect(group?.querySelector("[data-order='order_a']")).not.toBeNull();
+    });
+
     it("heads the list with the rule count and the 00 to 24 hour axis", async () => {
       using _arranged = arrange();
       await using screen = await mount();
@@ -428,8 +449,8 @@ describe("CoordinatorRulesTab", () => {
 
       expect(screen.container.querySelector("[data-cache-swatch]")).toBeNull();
       expect(page.getByText(/cache \d[hm]/).elements()).toHaveLength(0);
-      const legend = page.getByText("Rules", { exact: true }).element().parentElement;
-      expect(legend?.querySelector("[data-unknown-since]")?.textContent).toContain("10:05");
+      const section = page.getByText("Rules", { exact: true }).element().closest("section");
+      expect(section?.querySelector("[data-unknown-since]")?.textContent).toContain("10:05");
     });
 
     it("says No rules when the list is empty", async () => {

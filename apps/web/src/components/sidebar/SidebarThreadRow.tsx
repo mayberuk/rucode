@@ -4,6 +4,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+import { TopStatusIcon, useThreadRunStatus } from "./threadRunStatus";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -49,22 +50,15 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
-  CircleDashedIcon,
-  CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
-  MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
-  ShieldQuestionIcon,
-  SignpostIcon,
   SquarePenIcon,
   SquareTerminalIcon,
   TerminalIcon,
   Undo2Icon,
-  UnplugIcon,
-  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -662,24 +656,6 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   ),
 };
 
-export const TOP_STATUS_ICONS = {
-  connection: UnplugIcon,
-  working: CircleDashedIcon,
-  waiting: CircleDotDashedIcon,
-  input: MessageCircleQuestionIcon,
-  request: UserRoundIcon,
-  approval: ShieldQuestionIcon,
-  decision: SignpostIcon,
-  failed: CircleAlertIcon,
-  done: CircleCheckIcon,
-  woke: AlarmClockIcon,
-} as const;
-
-export function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
-  const Icon = TOP_STATUS_ICONS[props.icon];
-  return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
-}
-
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -956,73 +932,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
     isSelected,
   });
-  const runStatus =
-    status === "preparing" || status === "working"
-      ? {
-          label:
-            status === "preparing"
-              ? gt`Setting up`
-              : thread.goal?.status === "active"
-                ? gt({ context: "thread status: working on a goal" })`Goal`
-                : gt({ context: "thread status" })`Working`,
-          icon: "working" as const,
-          className: "text-info-foreground",
-        }
-      : status === "waiting"
-        ? {
-            label: gt({ context: "thread status" })`Waiting`,
-            icon: "waiting" as const,
-            className: "text-muted-foreground",
-          }
-        : status === "approval"
-          ? {
-              label: gt({ context: "thread status: needs approval" })`Approval`,
-              icon: "approval" as const,
-              className: "text-warning-foreground",
-            }
-          : status === "input"
-            ? {
-                label: gt({ context: "thread status: needs user input" })`Input`,
-                icon: "input" as const,
-                className: "text-indigo-600 dark:text-indigo-300",
-              }
-            : status === "decision"
-              ? {
-                  label: gt({ context: "thread status: dispatch decision waiting" })`Decision`,
-                  icon: "decision" as const,
-                  className: "text-warning-foreground",
-                }
-              : status === "request"
-                ? {
-                    label: gt({ context: "thread status: guest request" })`Request`,
-                    icon: "request" as const,
-                    className: "text-guest-foreground",
-                  }
-                : status === "limited"
-                  ? {
-                      label: gt({ context: "thread status: usage limited" })`Limited`,
-                      icon: "failed" as const,
-                      className: "text-warning-foreground",
-                    }
-                  : status === "failed"
-                    ? {
-                        label: gt({ context: "thread status" })`Failed`,
-                        icon: "failed" as const,
-                        className: "text-error-foreground",
-                      }
-                    : isWoke
-                      ? {
-                          label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                          icon: "woke" as const,
-                          className: "text-warning-foreground",
-                        }
-                      : isUnread
-                        ? {
-                            label: gt({ context: "thread status" })`Done`,
-                            icon: "done" as const,
-                            className: "text-success-foreground",
-                          }
-                        : null;
+  const runStatus = useThreadRunStatus({
+    status,
+    isWoke,
+    isUnread,
+    goalActive: thread.goal?.status === "active",
+  });
   const topStatus =
     status === "connecting" || status === "reconnecting" || status === "offline"
       ? {

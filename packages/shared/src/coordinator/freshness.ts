@@ -1,5 +1,9 @@
 import type { Fact, SourceHealth } from "@t3tools/contracts";
 
+export function isRemoteReportStale(reportedAt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(reportedAt) >= 30 * 60_000;
+}
+
 type FactReading<A> =
   | { readonly kind: "known"; readonly value: A; readonly observedAt: string }
   | { readonly kind: "unknown"; readonly since: string };

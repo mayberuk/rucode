@@ -2,6 +2,7 @@ import type {
   CoordinatorSource,
   CoordinatorThreadRecord,
   EnvironmentId,
+  RemoteThread,
   ThreadId,
 } from "@t3tools/contracts";
 import { msg, part, plural } from "gt-react";
@@ -20,8 +21,21 @@ export const RUN_MARKS_SHOWN = 16;
 
 const MARK_ORDER: Record<RunMark, number> = { "needs-you": 0, stale: 1, paused: 2, normal: 3 };
 
-export const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThreadRecord> =>
+const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThreadRecord> =>
   feed.snapshot.threads.filter((record) => record.link.releasedAt === null);
+
+const remoteThreads = (feed: SettledFeed): ReadonlyArray<RemoteThread> =>
+  feed.snapshot.remoteThreads ?? [];
+
+/** Every run the desk lists: this server's and those linked servers report. */
+export const overseenCount = (feed: SettledFeed): number =>
+  overseenRecords(feed).length + remoteThreads(feed).length;
+
+const remoteRunMark = (thread: RemoteThread, feed: SettledFeed): RunMark => {
+  if (feed.kind === "lost") return "stale";
+  if (thread.waitingOn !== null) return "needs-you";
+  return thread.stage === "paused" ? "paused" : "normal";
+};
 
 /** A lost feed knows nothing current, so every run reads as gone silent. */
 const sidebarRunMark = (record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): RunMark =>
@@ -38,7 +52,10 @@ export interface RunMarkSummary {
 }
 
 export function runMarkSummary(feed: SettledFeed, now: Date): RunMarkSummary {
-  const all = overseenRecords(feed).map((record) => sidebarRunMark(record, feed, now));
+  const all = [
+    ...overseenRecords(feed).map((record) => sidebarRunMark(record, feed, now)),
+    ...remoteThreads(feed).map((thread) => remoteRunMark(thread, feed)),
+  ];
   const ordered = all.toSorted((a, b) => MARK_ORDER[a] - MARK_ORDER[b]);
   const count = (mark: RunMark) => all.filter((entry) => entry === mark).length;
   return {
@@ -98,17 +115,21 @@ export function callsBadgeTooltip(count: number, resolve: MessageResolver = m): 
 
 export type CoordinatorRowState =
   | { readonly kind: "loading" }
-  | { readonly kind: "failed" }
+  | { readonly kind: "lost"; readonly since: string }
   | { readonly kind: "empty" }
   | { readonly kind: "runs"; readonly summary: RunMarkSummary; readonly calls: number | null };
 
-export function coordinatorRowLabel(state: CoordinatorRowState, resolve: MessageResolver = m) {
-  const name = resolve(msg({ context: "the pinned coordinator row" })`Coordinator, pinned`);
+export function coordinatorRowLabel(
+  profileName: string,
+  state: CoordinatorRowState,
+  resolve: MessageResolver = m,
+) {
+  const name = resolve(msg({ context: "the pinned coordinator row" })`${{ profileName }}, pinned`);
   switch (state.kind) {
     case "loading":
       return name;
-    case "failed":
-      return `${name}, ${resolve(msg("unreachable"))}`;
+    case "lost":
+      return resolve(msg`${{ name }}, unknown since ${{ time: state.since }}`);
     case "empty":
       return `${name}, ${resolve(msg("nothing to oversee"))}`;
     case "runs": {

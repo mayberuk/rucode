@@ -1,10 +1,19 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, ProjectId, ThreadId } from "../baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+} from "../baseSchemas.ts";
 import {
   CallDraft,
+  CallOption,
   CoordinatorCall,
   CoordinatorCallId,
+  CoordinatorProfile,
   CoordinatorSnapshot,
   CoordinatorStage,
   CoordinatorWatch,
@@ -32,6 +41,14 @@ const NoResult = Schema.Struct({});
 const StageRefusal = Schema.Literals(["done-needs-evidence", "passed-needs-evidence"]);
 const OverseerRef = Schema.Struct({ threadId: ThreadId, title: Schema.String });
 
+export const CoordinatorDirectoryResult = Schema.Struct({
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.String,
+  profile: Schema.NullOr(CoordinatorProfile),
+  threadId: Schema.NullOr(ThreadId),
+});
+export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
+
 export const ReportStatusParameters = Schema.Struct({
   stage: Schema.optionalKey(CoordinatorStage),
   step: Schema.optionalKey(Text(120)),
@@ -49,8 +66,12 @@ export const ReportStatusResult = Schema.Struct({
   overseer: Schema.NullOr(OverseerRef),
   stageIgnored: Schema.NullOr(Schema.Literals(["dispatch-owns-stage", ...StageRefusal.literals])),
   woke: Schema.Boolean,
+  message: Schema.optionalKey(Schema.String),
 });
 export type ReportStatusResult = typeof ReportStatusResult.Type;
+
+export const PeerReportResult = Schema.Struct({ woke: Schema.Boolean });
+export type PeerReportResult = typeof PeerReportResult.Type;
 
 export const OverviewParameters = NoResult;
 export const OverviewResult = Schema.Struct({ snapshot: CoordinatorSnapshot });
@@ -74,7 +95,10 @@ export const OverseeParameters = Schema.Struct({
   reason: Schema.optionalKey(OverseenReason),
 });
 export const OverseeResult = Schema.Struct({ link: OverseenLink });
-export const ReleaseParameters = Schema.Struct({ threadId: ThreadId });
+export const ReleaseParameters = Schema.Struct({
+  threadId: ThreadId,
+  environmentId: Schema.optionalKey(EnvironmentId),
+});
 export const ReleaseResult = NoResult;
 
 export const SetStageParameters = Schema.Struct({
@@ -102,19 +126,34 @@ export const EstimateParameters = Schema.Struct({
 });
 export const EstimateResult = Schema.Struct({ nextExpected: Fact(NextExpectedEvent) });
 
-export const RaiseCallParameters = CallDraft;
+export const RaiseCallParameters = Schema.Struct({
+  ...CallDraft.fields,
+  grantRequest: Schema.optionalKey(CallDraft.fields.grantRequest),
+  outsideGrantReason: Schema.optionalKey(Schema.String.check(Schema.isBetweenLength(1, 280))),
+});
+export type RaiseCallParameters = typeof RaiseCallParameters.Type;
 export const RaiseCallResult = Schema.Struct({
   call: CoordinatorCall,
   mayAct: Schema.Boolean,
+  merged: Schema.Boolean,
+  repeats: PositiveInt,
 });
 export type RaiseCallResult = typeof RaiseCallResult.Type;
 
 export const CompleteCallParameters = Schema.Union([
   Schema.Struct({
     callId: CoordinatorCallId,
-    done: Schema.Literals(["reversed", "applied"]),
-    note: Text(280),
-  }),
+    done: Schema.Literals(["reversed", "applied", "answered-in-chat"]),
+    optionId: Schema.optionalKey(CallOption.fields.key),
+    note: CoordinatorCall.fields.note,
+  }).check(
+    Schema.makeFilter(
+      (input) =>
+        input.done === "answered-in-chat" ||
+        input.note !== undefined ||
+        "A note is required after applying or reversing a call.",
+    ),
+  ),
   Schema.Struct({ callId: CoordinatorCallId, answerWhy: Text(1000) }),
 ]);
 export type CompleteCallParameters = typeof CompleteCallParameters.Type;

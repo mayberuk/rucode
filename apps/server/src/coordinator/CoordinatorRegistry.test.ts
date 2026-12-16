@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  EnvironmentId,
   EventId,
   ProjectId,
   ProviderInstanceId,
@@ -630,3 +631,77 @@ describe("CoordinatorRegistry links", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("reads only current oversight, hold and pull request facts for hygiene", () =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold: null, pullRequests: [] });
+    const hold = {
+      until: "2026-12-13T10:01:00.000Z",
+      setBy: "coordinator",
+      reason: "review",
+    } as const;
+    yield* registry.setHold(worker, hold);
+    assert.deepStrictEqual(yield* registry.hygieneFor(worker), { hold, pullRequests: [] });
+    yield* registry.release(worker);
+    assert.isNull(yield* registry.hygieneFor(worker));
+    assert.deepStrictEqual(yield* registry.overseenThreadIds, []);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each(["release", "mark locally"] as const)(
+  "ends remote oversight on explicit %s",
+  (action) =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const id = ThreadId.make("thread:remote");
+      yield* (yield* EventSink.EventSinkV2).write({ events: [threadCreated(id, null)] });
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const body = {
+        environmentId: EnvironmentId.make("work"),
+        coordinatorName: "Work",
+        matchedBy: "dispatch",
+        createdAt: START,
+        releasedAt: null,
+      } as const;
+      yield* store.putRecord({
+        kind: "remote-oversight" as const,
+        id,
+        threadId: id,
+        status: "active",
+        createdAt: START,
+        updatedAt: START,
+        body,
+      });
+      if (action === "release") yield* registry.release(id);
+      else
+        assert.deepStrictEqual(
+          yield* registry.oversee({
+            threadId: id,
+            reason: "marked-by-person",
+            createdBy: "person",
+          }),
+          {
+            threadId: id,
+            overseerThreadId: coordinator,
+            reason: "marked-by-person",
+            createdBy: "person",
+            createdAt: START,
+            releasedAt: null,
+          },
+        );
+      assert.deepStrictEqual(
+        yield* store.getRecord("remote-oversight", id),
+        Option.some({
+          kind: "remote-oversight" as const,
+          id,
+          threadId: id,
+          status: "released",
+          createdAt: START,
+          updatedAt: START,
+          body: { ...body, releasedAt: START },
+        }),
+      );
+    }).pipe(Effect.provide(testLayer)),
+);

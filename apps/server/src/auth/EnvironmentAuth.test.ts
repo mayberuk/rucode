@@ -1,6 +1,10 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthAdministrativeClientScopes, connectDeviceVerificationCode } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AuthAdministrativeClientScopes,
+  connectDeviceVerificationCode,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -419,6 +423,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           .pipe(Effect.flip);
         expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("binds only new peer sessions to their registration and keeps them MCP-only", () =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const environmentId = EnvironmentId.make("laptop");
+        for (const [peerLink, linkedEnvironmentId, expected] of [
+          [true, environmentId, "laptop"],
+          [true, undefined, undefined],
+          [false, environmentId, undefined],
+        ] as const) {
+          const session = yield* auth.issueMcpClientSession({
+            label: "RuCode · Laptop",
+            access: "auto",
+            peerLink,
+            linkedEnvironmentId,
+            client: requestMetadata,
+          });
+          const request = makeBearerRequest(session.token);
+          expect((yield* auth.authenticateMcpClient(request)).linkedEnvironmentId).toBe(expected);
+          expect((yield* auth.authenticateHttpRequest(request).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(yield* auth.revokeMcpClientToken(session.token)).toBe(true);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("renews a peer link's session while it is used, and no other MCP client's", () =>

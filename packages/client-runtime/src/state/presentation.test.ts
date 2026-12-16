@@ -56,6 +56,63 @@ function harness() {
 }
 
 describe("environment summary subscriptions", () => {
+  it("updates identity and workspace labels as same-machine configs arrive and disappear", () => {
+    const h = harness();
+    const stop = h.registry.subscribe(h.identitiesAtom, () => {});
+    const stopSummaries = h.registry.subscribe(h.environmentsAtom, () => {});
+    const host = { machineKey: "devbox-key", machineLabel: "devbox" };
+    const base = config();
+    const firstConfig = {
+      ...base,
+      host: { login: "biruk" },
+      environment: { ...base.environment, host },
+    };
+    const secondConfig = { ...firstConfig, host: { login: "work" } };
+    try {
+      h.registry.set(h.configs(FIRST), null);
+      h.registry.set(h.configs(SECOND), secondConfig);
+      expect(h.registry.get(h.identitiesAtom)).toEqual([
+        { environmentId: FIRST, label: "first" },
+        { environmentId: SECOND, label: "second" },
+      ]);
+
+      h.registry.set(h.configs(FIRST), firstConfig);
+      const labeled = h.registry.get(h.identitiesAtom);
+      expect(labeled).toEqual([
+        { environmentId: FIRST, label: "devbox · biruk" },
+        { environmentId: SECOND, label: "devbox · work" },
+      ]);
+      expect(
+        h.registry.get(h.environmentsAtom).map(({ environmentLabel }) => environmentLabel),
+      ).toEqual(["devbox · biruk", "devbox · work"]);
+
+      h.registry.set(h.configs(FIRST), { ...firstConfig, cwd: "/other" });
+      expect(h.registry.get(h.identitiesAtom)).toBe(labeled);
+
+      h.registry.set(h.configs(FIRST), {
+        ...firstConfig,
+        environment: { ...firstConfig.environment, devServer: true },
+      });
+      expect(h.registry.get(h.identitiesAtom)).toEqual([
+        { environmentId: FIRST, label: "first" },
+        { environmentId: SECOND, label: "second" },
+      ]);
+
+      h.registry.set(h.configs(FIRST), firstConfig);
+      h.registry.set(h.catalog, { isReady: true, entries: new Map([[SECOND, entry(SECOND)]]) });
+      expect(h.registry.get(h.identitiesAtom)).toEqual([
+        { environmentId: SECOND, label: "second" },
+      ]);
+      expect(
+        h.registry.get(h.environmentsAtom).map(({ environmentLabel }) => environmentLabel),
+      ).toEqual(["second"]);
+    } finally {
+      stop();
+      stopSummaries();
+      h.registry.dispose();
+    }
+  });
+
   it("tracks loaded configs across environments, config loss and removal", () => {
     const h = harness();
     const stop = h.registry.subscribe(h.pullRequestsSupportedAtom, () => {});

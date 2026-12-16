@@ -6660,6 +6660,8 @@
   "5fc39e81d8249875": "Environments",
   "a20baba0c6f9c47f": "Connect an environment",
   "5480cdeb9795f7a1": "No connected environment can add a project",
+  "7080158a5308bbb1": "Open coordinator",
+  "f5c49dc4e37cc6d0": ["Open ", ["name"], " coordinator"],
   "abd95723403df0ca": ["New thread in ", ["project"]],
   "7ad1ff3a368cfe88": "New thread in...",
   "571ffaa4bc0b1432": "New thread without a project",
@@ -7905,8 +7907,6 @@
   "c09ae2eda0c0bdb5": "This connection cannot change one or more selected threads.",
   "c95d291892514980": "Failed to coordinate thread",
   "08334e32219e7eb3": "Failed to stop coordinating thread",
-  "d96bd2fcab45cbae": "Failed to make thread the coordinator",
-  "071c11dc9f85da97": "Failed to stop being coordinator",
   "b80b9f86f2172c46": "All projects",
   "7f1ecb85ce32596b": "Failed to copy branch",
   "373e4ba119612e4e": "Failed to copy thread ID",
@@ -8664,10 +8664,8 @@
   "c5fc2d75a8e09dbd": "Path",
   "e33e526a47f7ef55": "Branch",
   "ab5f392a477e78d2": "Discard draft",
-  "9ecb1a1aeedf3d65": "Coordinate this",
   "ea27a891f364565e": "Stop coordinating",
-  "feb2515e08ad34c1": "Make coordinator",
-  "d2708ac84b8efa26": "Stop being coordinator",
+  "9ecb1a1aeedf3d65": "Coordinate this",
   "271ccda258a12382": "Pause supervision",
   "7dcf6ae647d2f5df": "Resume supervision",
   "125b21ca800a6da7": "Check in now",
@@ -9399,6 +9397,8 @@
   "ee22957b5fbb641a": "This connection cannot search host files.",
   "41641060bcd240e1": ["Search is limited to ", ["count"], " characters."],
   "78d84dfb70888176": "The environment request failed.",
+  "09a7b9ae33ef1f97": "A same-machine link needs a loopback address.",
+  "c5af5f33230b3ca6": "The link request timed out.",
   "aaef714545c093db": "Initializing repository",
   "19002185afc9bed1": "Publishing repository",
   "a77f3a8c8a54e566": "Preparing pull request thread",
@@ -9608,25 +9608,55 @@
     },
     " characters."
   ],
-  "348c9c4941e881aa": [{ "i": 1, "v": "v" }, " again to discard this comment"],
+  "348c9c4941e881aa": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " again to discard this comment"
+  ],
   "4b111720d54da324": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " save · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " new line · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancel"
   ],
   "b0e9b8cf03fa7f70": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " add · ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " ",
-    { "i": 3, "v": "v" },
+    {
+      "i": 3,
+      "v": "v"
+    },
     " new line · ",
-    { "i": 4, "v": "v" },
+    {
+      "i": 4,
+      "v": "v"
+    },
     " cancel"
   ],
   "3c8a9de1773bb67a": "Discard your comment?",
@@ -9737,9 +9767,11 @@
   ],
   "bb5a5ea74c0d66a4": "Fast and Ultrafast are unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
   "5c0eb4217bb673bd": "Using ChatGPT plan",
+  "22e18a62399d020f": "Coordinator",
   "5ccdfad88d67abce": "Thread breadcrumb",
-  "e250dd3ecc9f364a": ["Open parent thread: ", ["title"]],
   "8db02b98d4297404": ["Thread actions for ", ["title"]],
+  "647b39cbb543ac78": ["coordinator · ", ["place"]],
+  "e250dd3ecc9f364a": ["Open parent thread: ", ["title"]],
   "6776c8c65bce6d94": [
     "New thread in ",
     {
@@ -11639,6 +11671,8 @@
   "d62145682f19ece0": "Open source conversation",
   "576dfa37e05731fb": "Open fork",
   "1e18736c5a0b0c8f": ["on ", ["environment"]],
+  "269472b02df2498f": ["Fresh session · ", ["time"]],
+  "1571f2698af9dae4": ["Fresh session · ", ["time"], " · ", ["count"], " items carried over"],
   "173bb3a942561a0e": "New session",
   "e068ab7312d3a55a": "Context handoff pending",
   "50f167ba2a9765f4": "Context handoff",
@@ -11848,7 +11882,6 @@
   "782f53e41d8cb118": "Full access",
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "f3e628efe079a3fc": [["organization"], " limits threads to ", ["mode"], "."],
-  "22e18a62399d020f": "Coordinator",
   "cbe29abb29b7b6e7": "Environment and worktree",
   "4a5b2fa42b4f00e5": "Branch and pull request",
   "aa3c0b142e86e0b7": "Changes",
@@ -12487,7 +12520,6 @@
   "54749e4dbf685fcb": "Reconnecting…",
   "1205e85e1eb8de6b": "Back to the coordinator",
   "4ca29a6318dabe2b": "Coordinator board breadcrumb",
-  "8bd7c4a230951341": "Board",
   "0bd6429a03cdd837": "Board",
   "651de4a1f6ea7060": ["since ", ["time"]],
   "6e353d3f59d3d2da": "Loading the board",
@@ -12495,8 +12527,8 @@
   "66d6f0bb18f76c1e": "A thread joins when the coordinator starts it, dispatch runs it, or you coordinate it from its menu.",
   "8468d2e45933a464": ["Couldn't load the board: ", ["detail"]],
   "8526d072524fdd10": "No coordinator on this machine",
-  "9566b3c8541311f7": "Make a thread the coordinator from its menu, then the board lists everything it oversees.",
-  "d40f59715b3d3c11": "Back to threads",
+  "07927c4c37d78b62": "Create a coordinator in Settings › Coordinators, then the board lists everything it oversees.",
+  "ebe224785f705f1b": "Settings › Coordinators",
   "4b4347a583a51a97": "Needs you",
   "d236b6f968fa7770": ["Last heard ", ["time"], " · ", ["source"], " not answering"],
   "667be825b872299d": "Stage",
@@ -12527,18 +12559,25 @@
   "8b78112ac757c7c0": "Send question",
   "9145a516edab8a43": "Not now",
   "116a20e288273e2d": "Reverse",
+  "5e258cadc58568b4": "Why",
   "298141e4bd07819b": "Ask why",
+  "2614b8d802282577": "Read-only access",
   "0f7da5bd76842860": "outside grant",
   "60c76de3ae62f8c1": "no work-tool evidence",
   "b2d7430453958c4b": [["action"], " at ", ["time"]],
-  "6df1c22606e6f9af": "Waits for you",
-  "f8666e8d0ae79995": "To review",
-  "1d9acf7ef9b47925": "after the fact",
-  "4a5c322f9bd367fa": "Nothing to review",
-  "c876711966cf6112": "Direction calls land here after the coordinator makes them.",
+  "5b7e30963b6ab99c": [["spent"], " of ", ["budget"]],
+  "22393d74e1266d15": "Today's spend",
+  "53e877b0527d6e88": "Desk",
+  "0a7c15bdb3c8bbd0": "Nothing to coordinate",
+  "4945cb333eee3730": "Decided for you",
+  "3aaaadcd530be896": "Shipping",
+  "dbd1df6ba1f7b7fa": "Building",
+  "ac3e7940398962e8": "Parked",
+  "ee1fec17f68d2630": "Done today",
   "bca254338d24c534": "Reviewed today",
-  "b49c3efb4af35718": "Implementation calls",
-  "3e4b9adbed4fc479": "on their runs",
+  "449d7c48b8113f6a": "Today",
+  "fdd84b7633150ae6": "Rules",
+  "8bd7c4a230951341": "Board",
   "d350908d37e31183": ["≤ +", ["percent"], "%"],
   "6f5b77d362afd57d": "when idle",
   "97fc5a0a66cfc993": "Only when no wait or subagent is pending",
@@ -12548,7 +12587,6 @@
   "2501b1e6454e7ee5": "Your words",
   "96f46fc6fb6f61f4": ["Edit ", ["label"]],
   "deefd5e7dca12314": ["Used ", ["count"], " today"],
-  "599ec17eda0d66f1": "What I may do",
   "e8532f224f5f15c1": "you set · agents read-only",
   "be53fcb88a74fd09": "Edit",
   "8d600704222f3812": "Without asking",
@@ -12573,19 +12611,11 @@
   "4ef4583b471c3480": "disk",
   "8e44c592780d1de5": ["Disk ", ["percent"], "% full"],
   "7e2b72c539e71284": "Models",
-  "d41ef7b5266250fa": "delegate",
-  "d53f69259bcd2daa": "not delegate",
-  "b98d901d95884044": "Dispatch decisions that need a person wait for you",
-  "b2e9ee33eb57275f": "waiting for you",
-  "9c189ba31e96d77f": "Calls",
-  "fdd84b7633150ae6": "Rules",
-  "cfa32cceb55ec26e": "Nothing granted yet",
-  "e6b0988c608a7e65": "What you let the coordinator do without asking appears here.",
+  "36037e868169c7bf": "Loading coordinated threads",
   "aa9ddab544ef48d3": "The coordinator is not running here",
   "5da4c3a121dbf950": "This server has no coordinator",
   "3a7703aa46133a12": "You do not have permission to see the coordinator",
-  "076f5bd357a6dd81": "No coordinator set",
-  "34f0f3b98658c6b6": "Choose “Make coordinator” from a thread's menu.",
+  "8a3b7e3e8afe5282": "No coordinator on this login",
   "6cb8567431a35c35": "The coordinator did not accept the change.",
   "c1e9e955081adfe7": "This server has no coordinator.",
   "61ca721b6eea47df": "The coordinator is not set up on this server.",
@@ -12597,7 +12627,14 @@
   "45f6ebd808170569": "Batched into the next wake",
   "7e64bb3da74c1291": "Panel only",
   "ee2dfcabc8fc6ed1": [
-    ["count", "plural", { "one": [["count"], " fire today"], "other": [["count"], " fires today"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fire today"],
+        "other": [["count"], " fires today"]
+      }
+    ]
   ],
   "a112b5c69dc0f276": ["Default: ", ["effect"]],
   "9859cc01e9430087": ["Effect of ", ["rule"]],
@@ -12632,40 +12669,6 @@
   "e9a9d72aa8a2e8e6": "Coordinator's watches",
   "93c2357213ce3b9c": "panel only",
   "d8adddeed4e5841f": "Standing orders",
-  "4cc2be1597fd1567": ["Waiting on you since ", ["time"]],
-  "c63e0724ea81fa5f": ["until ", ["time"]],
-  "cecc25e1c59bd0c1": ["~", ["time"]],
-  "b141d42872ef36cc": ["by ", ["time"]],
-  "a39980f14ce3485f": "checks green",
-  "666f7e81758a407e": ["Pull request #", ["number"], " has every check passing"],
-  "e4718948690279c1": "no merge",
-  "cf3a358959e23182": "no pass",
-  "83e4d2e0d065385c": [
-    "Reported done at ",
-    ["time"],
-    " by the thread's status; no merged part or pull request yet"
-  ],
-  "d02107399cfc347f": [
-    "Reported ready to merge at ",
-    ["time"],
-    " by the thread's status; no passed gate or checks yet"
-  ],
-  "184a36fb97c5f5d0": [
-    "Reported done at ",
-    ["time"],
-    " by the coordinator; no merged part or pull request yet"
-  ],
-  "771219fb6e7d4cb0": [
-    "Reported ready to merge at ",
-    ["time"],
-    " by the coordinator; no passed gate or checks yet"
-  ],
-  "1a308912dc8fa0b7": "Done?",
-  "adec363a1512a5af": "Ready?",
-  "5c1d2b6a4c2adc66": "Checks passing",
-  "157fff4c984665e4": "Checks failing",
-  "e4069c27c3532b77": "Checks running",
-  "09ce62bb8fc205d8": "Checks unknown",
   "9d167f6a00385a99": [["done"], " of ", ["total"], " phases"],
   "51c9889cdea9790c": [["done"], " of ", ["total"], " waves"],
   "902dde4488f843eb": [["done"], " of ", ["total"], " review rounds"],
@@ -12691,13 +12694,44 @@
   "2ae162803828606a": "Status",
   "e4ac64819a613085": "Last heard",
   "0af348def79164ff": "Next expected",
+  "cecc25e1c59bd0c1": ["~", ["time"]],
+  "b141d42872ef36cc": ["by ", ["time"]],
   "bd869d5c44b5d784": ["Couldn't stop coordinating: ", ["detail"]],
   "4c08cc0c61308c98": "Not confirmed",
+  "e4718948690279c1": "no merge",
+  "cf3a358959e23182": "no pass",
+  "83e4d2e0d065385c": [
+    "Reported done at ",
+    ["time"],
+    " by the thread's status; no merged part or pull request yet"
+  ],
+  "d02107399cfc347f": [
+    "Reported ready to merge at ",
+    ["time"],
+    " by the thread's status; no passed gate or checks yet"
+  ],
+  "184a36fb97c5f5d0": [
+    "Reported done at ",
+    ["time"],
+    " by the coordinator; no merged part or pull request yet"
+  ],
+  "771219fb6e7d4cb0": [
+    "Reported ready to merge at ",
+    ["time"],
+    " by the coordinator; no passed gate or checks yet"
+  ],
+  "1a308912dc8fa0b7": "Done?",
+  "adec363a1512a5af": "Ready?",
+  "c5285272e9377d6b": ["waits on ", ["label"]],
+  "db585fb617e00503": ["waits on ", ["label"], " · ", ["age"]],
+  "f932f388907dace5": "Checks passed",
+  "31267e9436f284dd": "Checks failed",
+  "0ebc3a7fd7185e43": "Checks pending",
+  "09ce62bb8fc205d8": "Checks unknown",
+  "893b823bdf5664bd": ["Details for ", ["title"]],
   "5d9a53e9d91f0c71": ["Ask about ", ["title"]],
   "f4cf3266f32f703b": "Ask about this",
   "c466d62c571e1724": "Stop coordinating",
-  "36037e868169c7bf": "Loading coordinated threads",
-  "5059bc62190cf71a": ["· ", ["count"], " on track"],
   "9fb26f44810439a0": ["Stage unknown since ", ["time"]],
   "be987d3e5903dd3c": ["unknown since ", ["time"]],
   "cb782f162c9ae22f": [["stage"], ", stage ", ["position"], " of ", ["of"]],
@@ -12732,6 +12766,7 @@
   "40e17ce68a72bcf3": "Deadline passed",
   "4998dfca7dfa8cb1": "Routing drifted from target",
   "669415a090fdbfef": "You messaged a thread",
+  "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "You acted on a call",
   "1d93cde75c10db99": "Watch due",
   "39a78dfdedcfc957": "Friction flag opened",
@@ -14293,6 +14328,42 @@
     "."
   ],
   "f5d986fad54b4670": "Add to PATH",
+  "e3c4e0c1fc3529cb": "Allow",
+  "d18bddbde349975e": "Deny",
+  "cc78b84cd0ef87d2": "Send",
+  "868cf870dcb75675": "Answered",
+  "8b8486c091bb3353": [
+    "Answered in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d207632368db99f1": [
+    "Answer in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6afcdc98f6631ac9": "Not sent. Tap to try again",
+  "b239b76b92a42968": [
+    "Other answer? Use ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bee677222cd27468": "Panel not set up",
+  "5eb864e2d7dc2779": "Panel access revoked",
+  "f57bc7fe252044f9": [
+    "Can't reach ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8cf4e057d1f5d498": "Nothing waiting",
   "7f5a37821edc1814": "Allowed",
   "86a2917f997a6e61": "Allow",
   "7293917d0331ceb3": "Could not check permissions. We'll try again automatically.",
@@ -17618,6 +17689,40 @@
   "82af9c66caf2f40c": "HTTPS endpoint",
   "3f48a92617b7e6ce": "Pinned",
   "f505b62311ba6476": "Other environments",
+  "d9d233d9885802b9": "The coordinator was not created.",
+  "a348b66f9519bd62": "The coordinator was not saved.",
+  "13178c48935005cc": "Create a coordinator",
+  "1381f649a54865d2": "Name",
+  "ad644bd4079be9e7": "This server has no provider ready to run a coordinator.",
+  "c64ab020a8d1c210": "Model",
+  "d290cf921347d28d": "Scope",
+  "04acc4d3caad9977": "Scope patterns",
+  "c40de9e24353c290": ["Remove ", ["pattern"]],
+  "02fbea3ef039b507": "Scope pattern",
+  "b1fd2cc51b38243e": "github.com/owner/* · TICKET-*",
+  "e396ae16b2871785": "Use a repository like github.com/owner/* or a ticket key like MOBILE-*.",
+  "60770402b557d2d7": "Anything unmatched",
+  "908900719bf5d4b5": "Daily budget (USD)",
+  "2804e7b3658f226c": [["budget"], " a day"],
+  "f7ed8e3310119924": [["spent"], " of ", ["budget"], " today"],
+  "0a80658eaf5867c0": "The coordinator did not start fresh.",
+  "0e7068f70b2d8b8b": ["Start ", ["name"], " fresh?"],
+  "fc2bdf1201472519": "Its next turn opens a new session. The chat stays.",
+  "f414a262d92484df": "Start fresh",
+  "82fda549ba0ce8c0": "The coordinator was not removed.",
+  "3d82e47755a19e14": ["Remove ", ["name"], "?"],
+  "27505b8307e94e60": "Its threads are released and its open calls close.",
+  "4a5add92d5adc613": "Its chat moves to Settled.",
+  "04bcf5a960bc1c5f": "Permissions and rules stay. You can create a coordinator here again.",
+  "f0d321812ac7d718": "Removing…",
+  "712d9fc489a8562d": "Update this server",
+  "5f29a080daab93f0": "the coordinator",
+  "d10d6a72bd72d745": "No coordinator",
+  "54bd413cec0edb45": "anything unmatched",
+  "1b027ed5af1906af": "Rules and permissions for",
+  "d894cde1498c46ea": "Coordinators",
+  "4ea8b74a5e9f7a08": "No server connected",
+  "72cc77d395f94972": "Connect a server",
   "7925ae502ce5cf55": "value",
   "ed9c8f4da4edf8e3": "Choice value",
   "05464c1206795a4e": "Choice label",
@@ -18298,7 +18403,6 @@
   "45c58c290029a7fc": "Default",
   "dffcdfb797dc8a95": [["name"], " options"],
   "0a50dcfccedd6ac3": "Connect to an environment to clear profile data",
-  "f0d321812ac7d718": "Removing…",
   "f49e36698fbde6b1": "Remove profile",
   "f63f7adfba08c279": "Could not open System Settings",
   "973682dea38b30bc": "Open Privacy & Security → Full Disk Access manually.",
@@ -18686,6 +18790,7 @@
   "97f7b4eb0cb13847": ["Linked ", ["source"], " and ", ["target"], " both ways"],
   "eb9b861bbe2728a8": ["Linked ", ["label"]],
   "f9d267be945341da": ["Could not link ", ["target"], " back to ", ["source"]],
+  "39d188b887efead6": ["Link to ", ["login"]],
   "e01e1cfb9b6fd380": ["Link ", ["source"], " to ", ["target"]],
   "bda91b2c8428f104": [
     ["via"],
@@ -18710,8 +18815,10 @@
     "'s Sharing & access to end the session there too."
   ],
   "135dc50eb50cd920": "Could not forget the link",
+  "43334d42260449b5": "Link a same-machine server",
   "130e51beb6cf5aad": "Link an environment",
   "122c3e355699e69d": "Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that environment's Sharing & access, where it can be revoked.",
+  "9c235b0b97c2b5c5": "Get the pairing code from Sharing & access on that login.",
   "dc9a0b68d101e904": "Already linked. Linking again renews it with the access you pick.",
   "9920fdb274a59504": "Prefer",
   "ca272a649715dd4d": "Normal",
@@ -18734,6 +18841,28 @@
   "e9be5e698b7d57ed": "RuCode will restart and start running a server on this computer again.",
   "ad4c0dc7cb149010": "Restart and turn off",
   "6cf55bab5d92fa90": "Restart and turn on",
+  "d42a10ec9085c71b": "macOS",
+  "7c89d695976b50a1": "Linux",
+  "f615e0f760d3aeef": "Windows",
+  "13d82488bcde6314": "Couldn't find the return address on this machine.",
+  "ca4c9a2f87404e30": "Machines",
+  "ec19ebee886e7a4d": "Looking for other logins",
+  "04d8e12c180de9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " temporary dev server"],
+        "other": [["count"], " temporary dev servers"]
+      }
+    ]
+  ],
+  "3bd128cabc27ce69": "Linked both ways",
+  "f25ecbab47d3c70e": "Found on this machine",
+  "1a6bdf55a43b519d": "You're here",
+  "09b71cfffe3a61b9": "Couldn't look for other logins",
+  "fdddec5ee92ebeff": "Linked environments off",
+  "4bfe603b7dcac995": "Connections",
   "46d479d1b152442f": ["Saved ", ["server"]],
   "d4a54e392cc7b9aa": ["Added ", ["server"]],
   "f59c4eab59b5c8dd": "Add an MCP server",
@@ -18907,7 +19036,6 @@
   "ac497701853768ee": [["provider"], " is turned off."],
   "200ff55eaf23c2f1": [["provider"], " is unavailable."],
   "97c143e17621f8a1": "Default model not saved",
-  "c64ab020a8d1c210": "Model",
   "3ff3dc70aa94787d": "Model for new threads in this project.",
   "d7aedaf2fd73c419": "Default model for new threads, selected automatically. Projects can override it.",
   "da6b32170d640ab8": "Default model for new threads. Projects can override it.",
@@ -19015,7 +19143,6 @@
   "8ae0bbf23e82945a": "Checkouts",
   "93b7ec1b229a1891": "Shared settings require permission to change every checkout in this group.",
   "89d42b4f72b4fa15": "This connection cannot change this project.",
-  "1381f649a54865d2": "Name",
   "82b10d50406f35b8": "The shared name for this project group in the sidebar and thread lists.",
   "5c0bce378e4ca231": "Reset project name to default",
   "6776ca527dd2a19f": "Reset project icon to default",
@@ -20896,7 +21023,6 @@
     ]
   ],
   "14c0cbf099871015": "In",
-  "449d7c48b8113f6a": "Today",
   "e5ff1b8fe8ba62ee": "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.",
   "afdaed9cb0f89a4b": "Reset snooze options to default",
   "66a753ad66627601": "Passed for today",
@@ -22184,6 +22310,7 @@
   "c1d65ff684515b18": "Scheduled tasks",
   "6d094f19f872ffda": "Tools",
   "d539069ef50b4453": "Source control & issues",
+  "0fe24d658f8b861a": "Coordinators and machines",
   "e3c934558953f8ae": "Sharing & access",
   "cb42df13dee0dc91": "Secrets",
   "bc8eac5a8919c85d": "Maintenance",
@@ -22403,6 +22530,19 @@
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",
+  "a70adf11103bc4c7": "coordinator oversee threads scope budget model spend login",
+  "e68593c62ba89e47": "new add coordinator name scope provider model daily budget",
+  "e42b70ad44a7fa49": "Remove a coordinator",
+  "52c1fa2e8e18e1e2": "delete coordinator release threads close calls settled",
+  "aecb5f63f8b1bded": "Start a coordinator fresh",
+  "56513bd7d416d3e7": "reset new session context coordinator",
+  "721f05d5c26dac17": "Coordinator rules",
+  "5f1203b3fede0cd5": "wake now batch panel snooze watches standing orders",
+  "b05fe7b6636b5608": "Coordinator permissions",
+  "dd588f83a0fdb207": "grant without asking still yours merge publish allow",
+  "075c7634afee382d": "logins same machine computer temporary dev servers",
+  "36eeae42c2f64d1b": "Link logins on this machine",
+  "855e41c74c2364eb": "link another login same machine both ways",
   "f820aa6f07a35735": "Secret providers",
   "59dec694d3e79544": "1password vault credentials api key",
   "1530004d22f67c92": "Add secret provider",
@@ -22492,6 +22632,7 @@
   ],
   "9fdef80911241ed1": "More",
   "e5477d441f3585ce": "Notes",
+  "c4da6ad1f00f23f9": "Machines, pressure warning",
   "3cf4fc905fe85362": "Plan",
   "e933f4ce5e6ec5c7": "Ship",
   "e2eb5456146bc84f": ["Stages: ", ["names"]],
@@ -22506,11 +22647,9 @@
       }
     ]
   ],
-  "87cdecd1ab2e4d08": "Coordinator unreachable",
   "5c150959cec68613": "Nothing to oversee yet. Threads you hand to the coordinator are listed here.",
   "a6bb74ea6e6015a2": "Review",
-  "440780d2ec171946": "Nothing to oversee",
-  "5d951bbad16901a1": "Pinned",
+  "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Overseen by the coordinator, needs attention",
   "9be07b0fd8666deb": "Overseen by the coordinator",
   "aba2fe3ecdb4e1ed": [
@@ -22584,6 +22723,7 @@
     " GB memory"
   ],
   "024b1d7ec9d5793a": "unreachable",
+  "52c931a177c5ec54": "Pressure",
   "4e36ecfa529e06a6": "Approval",
   "853f8ef3cf7eddc8": "Input",
   "70494bb74704e241": [["role"], " · ", ["status"], " · ", ["model"]],
@@ -22643,16 +22783,6 @@
   "5b43574dce682f85": "Error occurred",
   "f923e3ed6cf7fd31": "Snooze thread",
   "7c2eccd4073906ff": ["Jarvis · ", ["day"]],
-  "9440a93941cd8f94": "Setting up",
-  "9d97a7f9e1151ede": "Goal",
-  "a64bf8a49e0b84ca": "Working",
-  "9842880493c5d4b3": "Waiting",
-  "ac42ae3fc40376dc": "Decision",
-  "6a2627f2d443b9d1": "Request",
-  "4e2cda7e59c8b279": "Limited",
-  "f2c2d92538d121a6": "Failed",
-  "615d2fdc0a93bb24": "Woke",
-  "3289313a9cc92802": "Done",
   "a95bda5fce4a6b27": "In terminal",
   "40988a11adcd6145": [
     [
@@ -22676,6 +22806,7 @@
       }
     ]
   ],
+  "5d951bbad16901a1": "Pinned",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -22931,7 +23062,8 @@
       }
     ]
   ],
-  "6456755038ddc704": "Coordinator, pinned",
+  "3180111372b93b0d": [["profileName"], ", pinned"],
+  "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nothing to oversee",
   "3e18f92afab956f1": [
     [
@@ -22951,6 +23083,16 @@
   "640f3ccd0b2d953e": "By agent account",
   "202247df6e4d4eb9": "Several logins on this machine, so grouped by login",
   "760b8cb158e933b1": "One login on this machine, so grouped by agent account",
+  "9440a93941cd8f94": "Setting up",
+  "9d97a7f9e1151ede": "Goal",
+  "a64bf8a49e0b84ca": "Working",
+  "9842880493c5d4b3": "Waiting",
+  "ac42ae3fc40376dc": "Decision",
+  "6a2627f2d443b9d1": "Request",
+  "4e2cda7e59c8b279": "Limited",
+  "f2c2d92538d121a6": "Failed",
+  "615d2fdc0a93bb24": "Woke",
+  "3289313a9cc92802": "Done",
   "14cf87bfbbf3be70": "update RuCode on that machine",
   "4a537961b4c9ed6d": "not connected",
   "b65827a0bb2842d9": "needs a manual update",
@@ -23545,7 +23687,6 @@
   "8062808b87ce6032": "Model prices",
   "cf5409d12fc3f53b": "All providers",
   "624edfb10567d447": "Prices not loaded",
-  "2614b8d802282577": "Read-only access",
   "2ffd304d8c1d42b1": "Enter a model ID.",
   "851047236f2ca6d3": "This model already has a row. Edit its prices there.",
   "7473d7e64ef5e2f7": "Environment removed",
@@ -24163,7 +24304,10 @@
     [
       "hidden",
       "plural",
-      { "one": [["hidden"], " earlier agent"], "other": [["hidden"], " earlier agents"] }
+      {
+        "one": [["hidden"], " earlier agent"],
+        "other": [["hidden"], " earlier agents"]
+      }
     ]
   ],
   "69a5068c3ee69fa6": "Not responding",
@@ -24172,7 +24316,14 @@
   "d9dafc8917212676": "Fixer",
   "c854729e8601fdde": "Judge",
   "daea8cd2fee579dd": [
-    ["turns", "plural", { "one": [["turns"], " turn"], "other": [["turns"], " turns"] }]
+    [
+      "turns",
+      "plural",
+      {
+        "one": [["turns"], " turn"],
+        "other": [["turns"], " turns"]
+      }
+    ]
   ],
   "d15fadbf6f0ff926": ["Note ", ["id"]],
   "1ac78e4c8e36d066": "Push",
@@ -24442,7 +24593,6 @@
   "194ed3cc46cae679": [["count"], " of ", ["total"], " merged"],
   "dbdffed780a0b652": ["Wave ", ["count"]],
   "1556f5165de6c1f5": ["Wave ", ["count"], " of ", ["total"]],
-  "5b7e30963b6ab99c": [["spent"], " of ", ["budget"]],
   "c30d5644b645931f": ["Searching past sessions for “", ["query"], "”…"],
   "d0210d6570e492d2": ["Searched past sessions for “", ["query"], "”"],
   "e491351fbaf2111b": ["Couldn't search past sessions for “", ["query"], "”"],
@@ -24604,19 +24754,6 @@
   "4750324f136243c4": "Awaiting delivery",
   "ebd38d5cf336a2b3": ["Go to comment ", ["number"]],
   "7f326a22220dfe40": ["Edit transcript comment ", ["number"]],
-  "05f2b33b4e320748": "What the agent receives",
-  "e3c4e0c1fc3529cb": "Allow",
-  "d18bddbde349975e": "Deny",
-  "cc78b84cd0ef87d2": "Send",
-  "868cf870dcb75675": "Answered",
-  "8b8486c091bb3353": ["Answered in ", { "i": 1, "v": "v" }],
-  "d207632368db99f1": ["Answer in ", { "i": 1, "v": "v" }],
-  "6afcdc98f6631ac9": "Not sent. Tap to try again",
-  "b239b76b92a42968": ["Other answer? Use ", { "i": 1, "v": "v" }],
-  "bee677222cd27468": "Panel not set up",
-  "5eb864e2d7dc2779": "Panel access revoked",
-  "f57bc7fe252044f9": ["Can't reach ", { "i": 1, "v": "v" }],
-  "8cf4e057d1f5d498": "Nothing waiting",
   "eac33c886791b137": ["Answers, ", ["count"], " of ", ["total"]],
   "c9f6fab93f8e9c38": "Answers",
   "135da465e56d2ce3": [["count"], " of ", ["total"]],

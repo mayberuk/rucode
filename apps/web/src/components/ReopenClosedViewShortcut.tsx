@@ -11,7 +11,7 @@ import {
   type OrchestrationV2ThreadFamily,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
+import { linkOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 import { useGT } from "gt-react";
@@ -21,6 +21,7 @@ import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useClosedViewStore } from "../closedViewStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentCatalog } from "../connection/catalog";
+import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { effectiveShortcutsForCommand, resolveShortcutCommand } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -51,11 +52,7 @@ import { environmentShell } from "../state/shell";
 import { threadFamilies } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import {
-  buildDraftThreadRouteParams,
-  buildThreadRouteParams,
-  resolveThreadRouteTarget,
-} from "../threadRoutes";
+import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../threadRoutes";
 import { toastManager } from "./ui/toast";
 import { readIssueListPreferences } from "./issue/issueListPreferences";
 import { readPullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
@@ -121,8 +118,7 @@ export function ReopenClosedViewShortcut() {
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-  const params = useParams({ strict: false });
-  const target = resolveThreadRouteTarget(params);
+  const target = useThreadRouteTarget();
   const draft = useComposerDraftStore((state) =>
     target?.kind === "draft" ? state.getDraftSession(target.draftId) : null,
   );

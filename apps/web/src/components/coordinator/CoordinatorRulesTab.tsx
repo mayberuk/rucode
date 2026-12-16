@@ -50,6 +50,7 @@ import {
 } from "../../rpc/coordinator";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -66,6 +67,7 @@ const DAY_MS = 24 * HOUR_MS;
 const AXIS_HOURS = [0, 6, 12, 18, 24] as const;
 const EFFECTS = ["now", "batch", "panel"] as const satisfies ReadonlyArray<RuleEffect>;
 const SKELETON_ROWS = 5;
+const RULES_SECTION_ID = "coordinator-rules";
 
 const RULE_ICONS: Record<RuleId, LucideIcon> = {
   "thread-failed": CircleXIcon,
@@ -81,6 +83,7 @@ const RULE_ICONS: Record<RuleId, LucideIcon> = {
   "deadline-passed": CalendarClockIcon,
   "routing-drift": ArrowRightLeftIcon,
   "person-messaged-thread": MessageSquareIcon,
+  "agent-message": MessageSquareIcon,
   "person-acted-on-call": HandIcon,
   "watch-due": EyeIcon,
   "friction-flag-opened": FlagIcon,
@@ -196,9 +199,9 @@ export function SectionHeading({
   readonly aside?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-2 px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">
+    <div className="flex items-center gap-2 px-4 pt-3 pb-2 text-xs font-medium text-muted-foreground">
       <span>{title}</span>
-      <span className="font-normal tabular-nums opacity-70">{count}</span>
+      <span className="font-normal tabular-nums">{count}</span>
       {aside === undefined ? null : (
         <span className="ms-auto inline-flex items-center gap-1.5 font-normal">{aside}</span>
       )}
@@ -206,11 +209,15 @@ export function SectionHeading({
   );
 }
 
+function SectionCount({ count }: { readonly count: number }) {
+  return <span className="text-xs tabular-nums text-muted-foreground">{count}</span>;
+}
+
 export function TabSkeleton() {
   return (
     <div aria-busy className="flex flex-col gap-1">
       {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-        <div key={index} data-skeleton-row="" className="grid gap-2 p-2.5">
+        <div key={index} data-skeleton-row="" className="grid gap-2 px-4 py-3">
           <Skeleton className="h-2.5 w-2/5" />
           <Skeleton className="h-2.5 w-4/5" />
         </div>
@@ -223,7 +230,7 @@ export function FeedNotice({ feed }: { readonly feed: CoordinatorFeed }) {
   const gt = useGT();
   if (feed.kind === "failed") {
     return (
-      <div role="alert" className="flex items-center gap-2 p-2.5 text-xs text-muted-foreground">
+      <div role="alert" className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
         <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0">{feed.detail}</span>
         <Button size="xs" variant="outline" onClick={feed.retry}>
@@ -234,7 +241,7 @@ export function FeedNotice({ feed }: { readonly feed: CoordinatorFeed }) {
   }
   if (feed.kind !== "unavailable") return null;
   return (
-    <p className="p-2.5 text-xs text-muted-foreground">
+    <p className="px-4 py-3 text-xs text-muted-foreground">
       {feed.reason === "not-supported"
         ? gt`This server has no coordinator.`
         : feed.reason === "not-configured"
@@ -383,10 +390,10 @@ function HourAxis() {
   return (
     <div
       aria-hidden
-      className="grid h-[18px] grid-cols-[1rem_minmax(0,1fr)_8rem] gap-x-2.5 px-2.5 text-2xs leading-4 text-muted-foreground opacity-70"
+      className="grid h-7 grid-cols-[1rem_minmax(0,1fr)_11.5rem] items-end gap-x-2.5 px-4 pb-1 text-2xs leading-4 text-muted-foreground"
     >
       <span />
-      <span className="relative tabular-nums">
+      <span className="relative h-4 tabular-nums">
         {AXIS_HOURS.map((hour) => (
           <span
             key={hour}
@@ -409,7 +416,7 @@ function HourAxis() {
 }
 
 const ROW_GRID =
-  "grid grid-cols-[1rem_minmax(0,1fr)_8rem] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 pt-1.5 pb-1 hover:bg-foreground/5";
+  "grid grid-cols-[1rem_minmax(0,1fr)_11.5rem] items-center gap-x-2.5 gap-y-0.5 px-4 pt-2 pb-1.5";
 
 function RuleRow({
   rule,
@@ -426,6 +433,7 @@ function RuleRow({
   const m = useMessages();
   const clock = useClockText(now);
   const lost = feed.kind === "lost";
+  const unknownSince = rule.unreadableSince ?? (lost ? feed.snapshot.generatedAt : undefined);
   const command = useRowCommand(feed.snapshot.generatedAt);
   const setEffect = useAtomCommand(setCoordinatorRuleEffect, { reportFailure: false });
   const snooze = useAtomCommand(snoozeCoordinatorRule, { reportFailure: false });
@@ -491,8 +499,8 @@ function RuleRow({
             disabled={disabled}
             value={lost ? [] : [rule.effect]}
             onValueChange={(next) => {
-              const effect = EFFECTS.find((candidate) => candidate === next[0]);
-              if (effect === undefined || effect === rule.effect) return;
+              const effect = EFFECTS.find((candidate) => candidate === next[0]) ?? rule.effect;
+              if (effect === rule.effect && rule.unreadableSince === undefined) return;
               void command.run(() =>
                 setEffect({ environmentId, input: { ruleId: rule.id, effect } }),
               );
@@ -512,8 +520,8 @@ function RuleRow({
 
       <span />
       <span className={snoozed ? "opacity-50" : undefined}>
-        {lost ? (
-          <UnknownSince since={feed.snapshot.generatedAt} source="coordinator" />
+        {unknownSince !== undefined ? (
+          <UnknownSince since={unknownSince} source="coordinator" />
         ) : (
           <DayStrip
             now={now}
@@ -562,7 +570,7 @@ function RuleRow({
                           .join(", ")}`
                   }
                   className={`min-w-3.5 text-right text-xs tabular-nums ${
-                    rule.firesToday.length === 0 ? "text-muted-foreground opacity-70" : ""
+                    rule.firesToday.length === 0 ? "text-muted-foreground" : ""
                   }`}
                 />
               }
@@ -718,7 +726,7 @@ function OrderRow({
   return (
     <div
       data-order={order.id}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 py-1.5 hover:bg-foreground/5"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 px-4 py-2"
     >
       <span className="min-w-0 text-sm">{order.text}</span>
       <ReconnectingGate lost={lost}>
@@ -781,7 +789,7 @@ function AddOrder({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="flex flex-wrap items-center gap-2 px-2.5 pt-1.5"
+      className="flex flex-wrap items-center gap-2 px-4 py-2.5"
     >
       <ReconnectingGate lost={lost}>
         <Input
@@ -828,53 +836,53 @@ function RulesBody({
   const nextBatchAt = feed.kind === "live" ? snapshot.nextBatchAt : null;
 
   return (
-    <div className="flex flex-col">
-      <SectionHeading
-        title={gt`Rules`}
-        count={snapshot.rules.length}
-        aside={
-          <>
-            {cache.kind === "unknown" ? (
-              <UnknownSince since={cache.since} source={cache.source} />
-            ) : (
-              <>
+    <SettingsSection
+      id={RULES_SECTION_ID}
+      title={gt`Rules`}
+      titleAction={<SectionCount count={snapshot.rules.length} />}
+      headerAction={
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          {cache.kind === "unknown" ? (
+            <UnknownSince since={cache.since} source={cache.source} />
+          ) : (
+            <>
+              <span
+                aria-hidden
+                data-cache-swatch=""
+                className="inline-block h-[9px] w-3.5 rounded-sm bg-foreground/10"
+              />
+              <span>{cache.value.windowSeconds === 3600 ? gt`cache 1h` : gt`cache 5m`}</span>
+            </>
+          )}
+          {nextBatchAt === null ? null : (
+            <Tooltip>
+              <TooltipTrigger
+                delay={200}
+                render={
+                  <span
+                    tabIndex={0}
+                    data-next-batch=""
+                    className="inline-flex items-center gap-1 tabular-nums"
+                  />
+                }
+              >
                 <span
                   aria-hidden
-                  data-cache-swatch=""
-                  className="inline-block h-[9px] w-3.5 rounded-sm bg-foreground/10"
+                  className="inline-block size-[7px] rotate-45 rounded-xs bg-foreground"
                 />
-                <span>{cache.value.windowSeconds === 3600 ? gt`cache 1h` : gt`cache 5m`}</span>
-              </>
-            )}
-            {nextBatchAt === null ? null : (
-              <Tooltip>
-                <TooltipTrigger
-                  delay={200}
-                  render={
-                    <span
-                      tabIndex={0}
-                      data-next-batch=""
-                      className="inline-flex items-center gap-1 tabular-nums"
-                    />
-                  }
-                >
-                  <span
-                    aria-hidden
-                    className="inline-block size-[7px] rotate-45 rounded-xs bg-foreground"
-                  />
-                  <span>{clock(nextBatchAt)}</span>
-                  <span>{snapshot.pendingBatch}</span>
-                </TooltipTrigger>
-                <TooltipPopup>
-                  {gt`Next batch ${{ time: clock(nextBatchAt) }} · ${{ count: snapshot.pendingBatch }} pending`}
-                </TooltipPopup>
-              </Tooltip>
-            )}
-          </>
-        }
-      />
+                <span>{clock(nextBatchAt)}</span>
+                <span>{snapshot.pendingBatch}</span>
+              </TooltipTrigger>
+              <TooltipPopup>
+                {gt`Next batch ${{ time: clock(nextBatchAt) }} · ${{ count: snapshot.pendingBatch }} pending`}
+              </TooltipPopup>
+            </Tooltip>
+          )}
+        </span>
+      }
+    >
       {snapshot.rules.length === 0 ? (
-        <p className="px-2.5 py-2 text-xs text-muted-foreground">{gt`No rules`}</p>
+        <p className="px-4 py-3 text-xs text-muted-foreground">{gt`No rules`}</p>
       ) : (
         <>
           <HourAxis />
@@ -916,15 +924,21 @@ function RulesBody({
         />
       ))}
       <AddOrder feed={feed} environmentId={environmentId} />
-    </div>
+    </SettingsSection>
   );
 }
 
 export function CoordinatorRulesTab({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const feed = useCoordinatorFeed(environmentId);
   const now = useCoordinatorNow(environmentId);
 
-  if (feed.kind === "loading") return <TabSkeleton />;
-  if (feed.kind !== "live" && feed.kind !== "lost") return <FeedNotice feed={feed} />;
-  return <RulesBody feed={feed} environmentId={environmentId} now={now} />;
+  if (feed.kind === "live" || feed.kind === "lost") {
+    return <RulesBody feed={feed} environmentId={environmentId} now={now} />;
+  }
+  return (
+    <SettingsSection id={RULES_SECTION_ID} title={gt`Rules`}>
+      {feed.kind === "loading" ? <TabSkeleton /> : <FeedNotice feed={feed} />}
+    </SettingsSection>
+  );
 }

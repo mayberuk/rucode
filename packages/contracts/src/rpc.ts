@@ -41,6 +41,7 @@ import {
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
+import { SameMachineServer } from "./environment.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -754,6 +755,7 @@ export const WS_METHODS = {
   bootServiceSetEnabled: "bootService.setEnabled",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
+  peerLinksSameMachine: "peerLinks.sameMachine",
   threadHandoffOptions: "threadHandoff.options",
   threadHandoffStart: "threadHandoff.start",
   threadHandoffCancel: "threadHandoff.cancel",
@@ -1293,8 +1295,25 @@ const WsPeerLinksNamesRpc = Rpc.make(WS_METHODS.peerLinksNames, {
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
 
+/** Other RuCode servers on this machine, found on its loopback ports. */
+const WsPeerLinksSameMachineRpc = Rpc.make(WS_METHODS.peerLinksSameMachine, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(SameMachineServer),
+  error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
+});
+
+export const PeerLinksLinkInput = Schema.Struct({
+  ...PeerLinkCreateInput.fields,
+  /**
+   * The OS login the person expects to run the picked server: the one a same-machine listing
+   * showed, or the one its own server config names. A link over loopback must match it.
+   */
+  expectedLogin: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PeerLinksLinkInput = typeof PeerLinksLinkInput.Type;
+
 const WsPeerLinksLinkRpc = Rpc.make(WS_METHODS.peerLinksLink, {
-  payload: PeerLinkCreateInput,
+  payload: PeerLinksLinkInput,
   success: PeerLink,
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
@@ -3357,6 +3376,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
+  WsPeerLinksSameMachineRpc,
   WsThreadHandoffOptionsRpc,
   WsThreadHandoffStartRpc,
   WsThreadHandoffCancelRpc,

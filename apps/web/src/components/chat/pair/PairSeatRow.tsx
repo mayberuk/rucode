@@ -12,7 +12,7 @@ import { openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { TOP_STATUS_ICONS, TopStatusIcon } from "../../sidebar/SidebarThreadRow";
+import { TOP_STATUS_ICONS, TopStatusIcon } from "../../sidebar/threadRunStatus";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { EnvironmentSubagentAvatar } from "../V2LifecycleRow";
 import { usePairRoleLabel, usePairSeatStatusLabel } from "./pairCopy";

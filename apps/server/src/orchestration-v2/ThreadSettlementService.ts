@@ -39,6 +39,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { CoordinatorThread } from "./IdleCompaction.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -83,7 +84,7 @@ function latestMillis(values: ReadonlyArray<number | null>): number | null {
   return latest;
 }
 
-function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidate): number {
+export function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidate): number {
   return (
     latestMillis([
       toMillis(thread.latestUserMessageAt),
@@ -341,6 +342,7 @@ function autoSettlementSettingsKey(settings: import("@t3tools/contracts").Server
 }
 
 export const make = Effect.gen(function* () {
+  const coordinator = yield* CoordinatorThread;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -394,8 +396,10 @@ export const make = Effect.gen(function* () {
       if (nowMs - readAtMs >= QUIET_SYNC_INTERVAL_MS) quietOpenReadAt.delete(key);
     }
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
+    const coordinatorId = yield* coordinator.read;
     const candidates = threads.filter(
       (thread) =>
+        thread.id !== coordinatorId &&
         (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
@@ -410,6 +414,7 @@ export const make = Effect.gen(function* () {
           // the parent holds its result. A task delegated from a linked environment has no parent
           // here, so it settles once its own work is done. Neither runs its own lookup.
           const uuid = yield* random.uuidV4();
+          if (thread.id === (yield* coordinator.read)) return null;
           yield* orchestrator.dispatch({
             type: "thread.auto-settle",
             commandId: automaticSettlementCommandId(thread.id, uuid),
@@ -436,6 +441,7 @@ export const make = Effect.gen(function* () {
         // A terminal still running a program keeps its thread open; a later sweep settles it.
         if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
         const uuid = yield* random.uuidV4();
+        if (thread.id === (yield* coordinator.read)) return null;
         yield* orchestrator.dispatch({
           type: "thread.auto-settle",
           commandId: automaticSettlementCommandId(thread.id, uuid),

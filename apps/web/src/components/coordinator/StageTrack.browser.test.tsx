@@ -2,6 +2,7 @@ import "~/index.css";
 
 import {
   CoordinatorError,
+  EnvironmentAuthorizationError,
   EnvironmentId,
   ThreadId,
   type CoordinatorSnapshot,
@@ -14,6 +15,8 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { RegistryContext } from "@effect/atom-react";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { render as renderAt, type Screen } from "../../../test/render";
 import type { ShownFact } from "./coordinatorView.logic";
 import { StageTrack } from "./StageTrack";
@@ -24,12 +27,16 @@ const toServerClock = vi.hoisted(() => vi.fn());
 vi.mock("@t3tools/client-runtime/clock", () => ({ toServerClock }));
 
 const subscription = vi.hoisted(() => ({
+  environmentId: "environment-failing",
   result: null as unknown as AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>,
 }));
 vi.mock("../../rpc/coordinator", async () => {
   const { Atom: ReactiveAtom } = await import("effect/reactivity");
   return {
-    coordinatorSnapshotAtomFamily: () => ReactiveAtom.make(() => subscription.result),
+    coordinatorSnapshotAtomFamily: (request: unknown) => {
+      expect(request).toEqual({ environmentId: subscription.environmentId, input: {} });
+      return ReactiveAtom.make(() => subscription.result);
+    },
   };
 });
 
@@ -250,7 +257,50 @@ describe("useCoordinatorFeed", () => {
     delegate: EMPTY_FACT,
   };
 
+  it.each([
+    [
+      "not-configured",
+      Cause.fail(new CoordinatorError({ reason: "not_configured", detail: "off" })),
+    ],
+    ["not-supported", Cause.die("Unknown request tag: coordinator.subscribe")],
+    [
+      "no-permission",
+      Cause.fail(
+        new EnvironmentAuthorizationError({
+          message: "Needs the operate scope.",
+          requiredScope: "orchestration:operate",
+        }),
+      ),
+    ],
+    [
+      "failed",
+      Cause.fail(new CoordinatorError({ reason: "store_failed", detail: "disk is full" })),
+    ],
+  ] as const)("refreshes the subscription on retry after %s", async (reason, cause) => {
+    const environmentId = EnvironmentId.make(`environment-${reason}`);
+    subscription.environmentId = environmentId;
+    subscription.result = AsyncResult.failure<CoordinatorSnapshot, unknown>(cause);
+    function Probe() {
+      const feed = useCoordinatorFeed(environmentId);
+      return feed.kind === "unavailable" || feed.kind === "failed" ? (
+        <button type="button" onClick={feed.retry}>
+          {feed.kind === "failed" ? "failed" : feed.reason}
+        </button>
+      ) : (
+        <span>{feed.kind}</span>
+      );
+    }
+    await using screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <Probe />
+      </RegistryContext.Provider>,
+    );
+    subscription.result = AsyncResult.success(SNAPSHOT);
+    await screen.getByRole("button", { name: reason }).click();
+    await expect.element(screen.getByText("lost")).toBeVisible();
+  });
   it("reports failed with the error detail and a retry when the subscription fails after a snapshot", async () => {
+    subscription.environmentId = "environment-failing";
     subscription.result = AsyncResult.failure(
       Cause.fail(new CoordinatorError({ reason: "store_failed", detail: "disk is full" })),
       { previousSuccess: Option.some(AsyncResult.success(SNAPSHOT)) },
@@ -278,3 +328,25 @@ describe("UnknownSince", () => {
     await expect.element(page.getByText(/^No word from .+ since \d{1,2}:\d{2}/)).toBeVisible();
   });
 });
+
+it.each(["row", "card"] as const)(
+  "sizes each %s segment and names the stage in the tooltip",
+  async (size) => {
+    await using screen = await render(<StageTrack stage={known("testing")} size={size} />);
+    expect(
+      Array.from(screen.container.querySelectorAll<HTMLElement>("[data-fill]"), (node) => [
+        node.offsetWidth,
+        node.offsetHeight,
+      ]),
+    ).toEqual([
+      [10, 4],
+      [10, 4],
+      [10, 4],
+      [10, 4],
+      [10, 4],
+      [10, 4],
+    ]);
+    await screen.getByRole("img", { name: /Testing/ }).hover();
+    await expect.element(page.getByRole("tooltip")).toHaveTextContent("Testing");
+  },
+);

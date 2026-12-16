@@ -25,8 +25,18 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { act, fakeTimers, render as renderAt, type Screen } from "../../../test/render";
 import { RELEASE_UNCONFIRMED_AFTER_MS } from "./CoordinatorThreadRow";
 import { CoordinatorReadOnlyProvider } from "./coordinatorReadOnly";
-import { CoordinatorThreadsTab } from "./CoordinatorThreadsTab";
 import type { CoordinatorFeed } from "./coordinatorView.logic";
+import { CoordinatorDesk } from "./CoordinatorDesk";
+import { useCoordinatorFeed } from "./useCoordinator";
+vi.mock("../../state/session", async (original) => ({
+  ...(await original<typeof import("../../state/session")>()),
+  useEnvironmentScopeDenied: () => false,
+}));
+function Threads() {
+  const feed = useCoordinatorFeed(ENV);
+  if (feed.kind !== "live" && feed.kind !== "lost") throw new Error("Missing snapshot");
+  return <CoordinatorDesk feed={feed} environmentId={ENV} />;
+}
 
 const local = (hours: number, minutes: number) =>
   new Date(2026, 11, 14, hours, minutes).toISOString();
@@ -179,7 +189,7 @@ const renderTab = (
 ) => {
   state.feed = feed;
   state.release = release;
-  return render(<CoordinatorThreadsTab environmentId={ENV} />);
+  return render(<Threads />);
 };
 
 const rowOf = (screen: Screen, id: string) => {
@@ -187,8 +197,6 @@ const rowOf = (screen: Screen, id: string) => {
   if (row === null) throw new Error(`no row ${id}`);
   return row;
 };
-const valueOf = (screen: Screen, id: string) =>
-  rowOf(screen, id).querySelector<HTMLElement>("[data-row-value]");
 const detail = (screen: Screen, id: string, label: string) => {
   const term = Array.from(rowOf(screen, id).querySelectorAll("dt")).find(
     (dt) => dt.textContent === label,
@@ -203,199 +211,7 @@ const focusLikeKeyboard = async (element: HTMLElement | null | undefined) => {
   element?.focus();
 };
 const expand = (title: string) => page.getByRole("button", { name: title, exact: true }).click();
-
-describe("CoordinatorThreadsTab grouping", () => {
-  const records = [
-    thread("thread-done", "Tests cleanup", {
-      group: "done",
-      stage: fact({ stage: "done", step: null, stageSource: "dispatch" }),
-    }),
-    thread("thread-slack", "Slack sync", {
-      group: "paused",
-      hold: { until: local(19, 30), reason: "Waits for the window", setBy: "person" },
-    }),
-    thread("thread-on-track", "Dispatch wave 2", { group: "on-track" }),
-    thread("thread-paused-early", "Recall measurement", {
-      group: "paused",
-      hold: { until: local(18, 0), reason: "Claude limit resets", setBy: "coordinator" },
-    }),
-    thread("thread-watching", "Gateway review", { group: "watching" }),
-    thread("thread-needs", "Duet front door", { group: "needs-you" }),
-  ];
-
-  it("lists groups as Needs you, Watching, On track, Paused, Done with their counts", async () => {
-    await using screen = await renderTab(live(snapshot(records)));
-
-    const groups = Array.from(
-      screen.container.querySelectorAll<HTMLElement>("[data-thread-group]"),
-      (group) => group.dataset.threadGroup,
-    );
-    expect(groups).toEqual(["needs-you", "watching", "on-track", "paused", "done"]);
-    const headings = Array.from(
-      screen.container.querySelectorAll<HTMLElement>(
-        "[data-thread-group] > h3, [data-thread-group] > button",
-      ),
-      (heading) => heading.textContent,
-    );
-    expect(headings).toEqual([
-      "Needs you1",
-      "Watching1",
-      "On track1",
-      "Paused2until 18:00",
-      "Done1",
-    ]);
-  });
-
-  it("marks only the Needs you group with an attention dot", async () => {
-    await using screen = await renderTab(live(snapshot(records)));
-
-    const dots = Array.from(
-      screen.container.querySelectorAll("[data-attention-dot]"),
-      (dot) => dot.closest<HTMLElement>("[data-thread-group]")?.dataset.threadGroup,
-    );
-    expect(dots).toEqual(["needs-you"]);
-  });
-
-  it("keeps Paused and Done collapsed until their header is opened", async () => {
-    await using screen = await renderTab(live(snapshot(records)));
-
-    const shown = () =>
-      Array.from(
-        screen.container.querySelectorAll<HTMLElement>("[data-thread-row]"),
-        (row) => row.dataset.threadRow,
-      );
-    expect(shown()).toEqual(["thread-needs", "thread-watching", "thread-on-track"]);
-
-    await page.getByRole("button", { name: /^Paused/ }).click();
-    await expect.element(page.getByText("Slack sync")).toBeVisible();
-    expect(shown()).toEqual([
-      "thread-needs",
-      "thread-watching",
-      "thread-on-track",
-      "thread-slack",
-      "thread-paused-early",
-    ]);
-
-    await page.getByRole("button", { name: /^Done/ }).click();
-    await expect.element(page.getByText("Tests cleanup")).toBeVisible();
-  });
-
-  it("gives every row its title, a stage track and a stage label", async () => {
-    await using screen = await renderTab(live(snapshot(records.slice(2, 3))));
-
-    const row = rowOf(screen, "thread-on-track");
-    await expect
-      .element(page.getByRole("button", { name: "Dispatch wave 2", exact: true }))
-      .toBeVisible();
-    expect(row.querySelectorAll("[data-stage-track]")).toHaveLength(1);
-    expect(row.querySelector("[data-stage-label]")).toMatchTextContent("Building");
-  });
-});
-
-describe("CoordinatorThreadsTab row value", () => {
-  const spend = {
-    usd: 221,
-    ceilingUsd: 250,
-    ceilingSource: "coordinator",
-    driverUsd: 200,
-    helpersUsd: 21,
-    unpricedTurns: 0,
-  } as const;
-  const openPullRequest: CoordinatorPullRequest = {
-    number: 218,
-    title: "Dec 9 audit fixes",
-    repository: "biruk/reviewdesk",
-    state: "open",
-    checks: "passing",
-    url: "https://example.test/pull/218",
-  };
-
-  it.each([
-    {
-      kind: "spend",
-      overrides: { spend: fact(spend) },
-      text: "$221 / $250",
-      tooltip: "Spend 88% of the $250 ceiling",
-      warning: true,
-    },
-    {
-      kind: "waiting-on-you",
-      overrides: {
-        waitingOn: fact({ kind: "person", label: "Approve the base", since: local(9, 12) }),
-      },
-      text: "4h 36m",
-      tooltip: "Waiting on you since 09:12",
-      warning: true,
-    },
-    {
-      kind: "no-word",
-      overrides: { health: "stale", lastHeardAt: local(13, 2) },
-      text: "46m",
-      tooltip: "Last heard 13:02 · dispatch not answering",
-      warning: true,
-    },
-    {
-      kind: "until",
-      overrides: { hold: { until: local(18, 0), reason: "Claude limit resets", setBy: "person" } },
-      text: "until 18:00",
-      tooltip: "Claude limit resets",
-      warning: false,
-    },
-    {
-      kind: "due",
-      overrides: {
-        nextExpected: fact({ label: "Test run due", dueAt: local(14, 20), basis: "measured" }),
-      },
-      text: "by 14:20",
-      tooltip: "Test run due",
-      warning: false,
-    },
-    {
-      kind: "estimated due",
-      overrides: {
-        nextExpected: fact({
-          label: "Done about then",
-          dueAt: local(14, 45),
-          basis: "coordinator",
-        }),
-      },
-      text: "~14:45",
-      tooltip: "Done about then",
-      warning: false,
-    },
-    {
-      kind: "checks-green",
-      overrides: { pullRequests: fact([openPullRequest]) },
-      text: "checks green",
-      tooltip: "Pull request #218 has every check passing",
-      warning: false,
-    },
-  ] satisfies ReadonlyArray<{
-    kind: string;
-    overrides: Partial<CoordinatorThreadRecord>;
-    text: string;
-    tooltip: string;
-    warning: boolean;
-  }>)("shows the $kind value as $text", async ({ overrides, text, tooltip, warning }) => {
-    await using screen = await renderTab(
-      live(snapshot([thread("thread-a", "Review Desk first-day", overrides)])),
-    );
-
-    const value = valueOf(screen, "thread-a");
-    expect(value?.textContent).toBe(text);
-    if (warning) expect(value).toHaveClass("text-warning-foreground");
-    else expect(value).not.toHaveClass("text-warning-foreground");
-
-    await page.getByRole("button", { name: "Review Desk first-day", exact: true }).hover();
-    await expect.element(page.getByText(tooltip, { exact: true })).toBeVisible();
-  });
-
-  it("shows no value when nothing applies", async () => {
-    await using screen = await renderTab(live(snapshot([thread("thread-a", "Quiet thread")])));
-
-    expect(valueOf(screen, "thread-a")?.textContent).toBe("");
-  });
-
+describe("Desk stage", () => {
   it("dims a stale row's title and shows the no-word value with a signal icon", async () => {
     await using screen = await renderTab(
       live(
@@ -411,17 +227,17 @@ describe("CoordinatorThreadsTab row value", () => {
     expect(page.getByRole("button", { name: "Gateway review", exact: true }).element()).toHaveClass(
       "text-foreground/60",
     );
-    expect(valueOf(screen, "thread-stale")?.querySelector(".lucide-signal-zero")).not.toBeNull();
-    expect(valueOf(screen, "thread-stale")?.textContent).toBe("46m");
+    expect(
+      staleRow.querySelector("[data-row-value]")?.querySelector(".lucide-signal-zero"),
+    ).not.toBeNull();
+    expect(staleRow.querySelector("[data-row-value]")?.textContent).toBe("46m");
 
     expect(rowOf(screen, "thread-fresh")).not.toHaveAttribute("data-stale");
     expect(
       page.getByRole("button", { name: "Dispatch wave 2", exact: true }).element(),
-    ).toHaveClass("text-foreground/80");
+    ).toHaveClass("text-foreground/85");
   });
-});
 
-describe("CoordinatorThreadsTab stage", () => {
   it("keeps the track on its recorded stage and shows a claimed done as a Done? chip", async () => {
     await using screen = await renderTab(
       live(
@@ -515,7 +331,7 @@ describe("CoordinatorThreadsTab stage", () => {
   });
 });
 
-describe("CoordinatorThreadsTab expanded row", () => {
+describe("Desk thread expanded row", () => {
   const run: DispatchRunView = {
     run: "run-1",
     part: "part-1",
@@ -753,7 +569,7 @@ describe("CoordinatorThreadsTab expanded row", () => {
   });
 });
 
-describe("CoordinatorThreadsTab pull requests", () => {
+describe("Desk thread pull requests", () => {
   const pullRequest = (
     number: number,
     state: CoordinatorPullRequest["state"],
@@ -781,230 +597,163 @@ describe("CoordinatorThreadsTab pull requests", () => {
       ),
     );
 
-    const unsafe = rowOf(screen, "thread-a").querySelector<HTMLElement>('[data-pull-request="7"]')!;
+    const unsafe = screen.container.querySelector<HTMLElement>('[data-pull-request="7"]')!;
     expect(unsafe.tagName).toBe("SPAN");
     expect(unsafe.hasAttribute("href")).toBe(false);
     expect(unsafe.textContent).toContain("Change 7");
-    const safe = rowOf(screen, "thread-a").querySelector<HTMLElement>('[data-pull-request="8"]')!;
+    const safe = screen.container.querySelector<HTMLElement>('[data-pull-request="8"]')!;
     expect(safe.tagName).toBe("A");
     expect(safe.getAttribute("href")).toBe("https://example.test/pull/8");
     expect(rowOf(screen, "thread-a").querySelector('a[href^="javascript"]')).toBeNull();
   });
 
-  it("shows each pull request as a linked chip, with checks only on the open one", async () => {
+  it.each([
+    ["passing", "Checks passed"],
+    ["failing", "Checks failed"],
+    ["pending", "Checks pending"],
+    ["unknown", "Checks unknown"],
+  ] as const)("renders only the %s status with no waiting party", async (checks, label) => {
     await using screen = await renderTab(
       live(
         snapshot([
-          thread("thread-a", "Session store", {
+          thread("local", "Worker", { pullRequests: fact([pullRequest(7, "open", checks)]) }),
+        ]),
+      ),
+    );
+    const node = rowOf(screen, "local");
+    expect(node.querySelector("[data-row-value]")?.textContent).toBe(label);
+    expect(node.querySelector("[data-stage-track]")?.getAttribute("aria-label")).toBe(
+      "Building, stage 2 of 6",
+    );
+  });
+  it("shows a single dated wait ahead of checks and truncates every open PR title", async () => {
+    const title = "Very long title ".repeat(10);
+    await using screen = await renderTab(
+      live(
+        snapshot([
+          thread("local", "Worker", {
+            waitingOn: fact({ kind: "person", label: "Rishi", since: local(4, 48) }),
             pullRequests: fact([
-              pullRequest(212, "open", "passing"),
-              pullRequest(200, "merged", "passing"),
-              pullRequest(199, "closed", "failing"),
+              { ...pullRequest(7, "open", "failing"), title },
+              pullRequest(8, "open"),
+              pullRequest(9, "closed"),
             ]),
           }),
         ]),
       ),
     );
-
-    const chips = Array.from(
-      rowOf(screen, "thread-a").querySelectorAll<HTMLAnchorElement>("[data-pull-request]"),
-      (chip) => ({
-        number: chip.dataset.pullRequest,
-        state: chip.dataset.state,
-        href: chip.getAttribute("href"),
-        text: chip.textContent,
-        checks: chip.querySelector("[role=img]")?.getAttribute("aria-label") ?? null,
-        muted: chip.classList.contains("text-muted-foreground"),
-      }),
-    );
-    expect(chips).toEqual([
-      {
-        number: "212",
-        state: "open",
-        href: "https://example.test/pull/212",
-        text: "#212Change 212",
-        checks: "Checks passing",
-        muted: false,
-      },
-      {
-        number: "200",
-        state: "merged",
-        href: "https://example.test/pull/200",
-        text: "#200Change 200",
-        checks: null,
-        muted: true,
-      },
-      {
-        number: "199",
-        state: "closed",
-        href: "https://example.test/pull/199",
-        text: "#199Change 199",
-        checks: null,
-        muted: true,
-      },
+    const rows = Array.from(screen.container.querySelectorAll("[data-thread-row]"));
+    expect(rows.map((row) => row.querySelector("[data-row-value]")?.textContent)).toEqual([
+      "waits on Rishi · 9h",
+      "waits on Rishi · 9h",
     ]);
+    expect(rows.map((row) => row.querySelector("[data-pull-request]")?.textContent)).toEqual([
+      "#7" + title,
+      "#8Change 8",
+    ]);
+    expect(getComputedStyle(screen.getByText(title.trim()).element()).textOverflow).toBe(
+      "ellipsis",
+    );
+    expect(screen.container.textContent).not.toContain("failed");
   });
-
-  it.each([
-    ["failing", "Checks failing"],
-    ["pending", "Checks running"],
-    ["unknown", "Checks unknown"],
-  ] as const)("marks open checks %s as %s", async (checks, label) => {
+  it("shows the remote stage with a live wait or the last report time after expiry", async () => {
+    const peer = {
+      environmentId: EnvironmentId.make("laptop"),
+      environmentLabel: "Laptop",
+      question: null,
+      spendUsd: null,
+    };
+    await using screen = await renderTab(
+      live(
+        snapshot([], {
+          remoteThreads: [
+            {
+              ...peer,
+              threadId: ThreadId.make("peer"),
+              title: "Remote",
+              stage: "in-review",
+              waitingOn: "Rishi",
+              reportedAt: local(13, 30),
+              pullRequests: [
+                {
+                  ...pullRequest(403, "open"),
+                  url: "https://gitlab.example.test/group/repo/-/merge_requests/403",
+                },
+              ],
+            },
+            {
+              ...peer,
+              threadId: ThreadId.make("held"),
+              title: "Waiting for review",
+              stage: "blocked",
+              waitingOn: null,
+              reportedAt: local(13, 18),
+              pullRequests: [],
+            },
+          ],
+        }),
+      ),
+    );
+    const node = rowOf(screen, "peer");
+    expect(node.querySelector("[data-pull-request]")?.textContent).toBe("!403Change 403");
+    expect(node.querySelector("[data-row-value]")?.textContent).toBe("waits on Rishi");
+    expect(node.textContent).toContain("Laptop");
+    expect(node.querySelector("[data-stage-track]")?.getAttribute("aria-label")).toMatch(
+      /^In review,/,
+    );
+    await screen.getByRole("button", { name: /Parked/ }).click();
+    const held = rowOf(screen, "held");
+    expect(held.querySelector("[data-stage-label]")?.textContent).toBe("Blocked");
+    await expect.element(page.elementLocator(held).getByText("since 13:18")).toBeVisible();
+  });
+  it("hides an expired wait instead of falling through to passing checks", async () => {
     await using screen = await renderTab(
       live(
         snapshot([
-          thread("thread-a", "Session store", {
-            pullRequests: fact([pullRequest(212, "open", checks)]),
+          thread("local", "Worker", {
+            waitingOn: stale({ kind: "person", label: "Rishi", since: local(4, 48) }, local(13, 2)),
+            pullRequests: fact([pullRequest(7, "open", "passing")]),
           }),
         ]),
       ),
     );
-
-    expect(
-      rowOf(screen, "thread-a").querySelector("[data-pull-request] [role=img]"),
-    ).toHaveAttribute("aria-label", label);
-  });
-
-  it("shows one since chip in place of the list when the pull request fact is unknown", async () => {
-    await using screen = await renderTab(
-      live(
-        snapshot([
-          thread("thread-a", "Session store", {
-            pullRequests: stale([pullRequest(212, "open", "passing")], local(13, 2)),
-          }),
-        ]),
-      ),
-    );
-
-    const row = rowOf(screen, "thread-a");
-    expect(row.querySelectorAll("[data-pull-requests=unknown] [data-unknown-since]")).toHaveLength(
-      1,
-    );
-    expect(row.querySelector("[data-pull-requests=unknown]")).toMatchTextContent("since 13:02");
-    expect(row.querySelectorAll("[data-pull-request]")).toHaveLength(0);
-  });
-});
-
-describe("CoordinatorThreadsTab states", () => {
-  it("shows six skeleton rows and no host line while loading, then settles to the rows", async () => {
-    await using screen = await renderTab({ kind: "loading" });
-
-    expect(screen.container.querySelectorAll("[data-skeleton-row]")).toHaveLength(6);
-    expect(screen.container.querySelector("[data-coordinator-host-line]")).toBeNull();
-
-    state.feed = live(snapshot([thread("thread-a", "Dispatch wave 2")]));
-    await screen.rerender(<CoordinatorThreadsTab environmentId={ENV} />);
-
-    expect(screen.container.querySelectorAll("[data-skeleton-row]")).toHaveLength(0);
-    await expect
-      .element(page.getByRole("button", { name: "Dispatch wave 2", exact: true }))
-      .toBeVisible();
-    expect(screen.container.querySelector("[data-coordinator-host-line]")).not.toBeNull();
-  });
-
-  it("settles from loading to the empty state when the first snapshot has no threads", async () => {
-    await using screen = await renderTab({ kind: "loading" });
-
-    state.feed = live(snapshot([]));
-    await screen.rerender(<CoordinatorThreadsTab environmentId={ENV} />);
-
-    expect(screen.container.querySelectorAll("[data-skeleton-row]")).toHaveLength(0);
-    await expect.element(page.getByText("Nothing to oversee yet")).toBeVisible();
-  });
-
-  it("shows the empty state and no calm line when there are no overseen threads", async () => {
-    await using screen = await renderTab(live(snapshot([])));
-
-    await expect.element(page.getByText("Nothing to oversee yet")).toBeVisible();
-    expect(screen.container.querySelector("[data-calm-line]")).toBeNull();
-    expect(screen.container.querySelectorAll("[data-thread-row]")).toHaveLength(0);
-  });
-
-  it("shows the calm line with the on-track count when nothing needs you or is watched", async () => {
-    await using screen = await renderTab(
-      live(
-        snapshot([
-          thread("thread-a", "Dispatch wave 2"),
-          thread("thread-b", "Recall installer"),
-          thread("thread-c", "Slack sync", { group: "paused" }),
-        ]),
-      ),
-    );
-
-    expect(screen.container.querySelector("[data-calm-line]")).toMatchTextContent(
-      "Nothing needs you· 2 on track",
+    expect(rowOf(screen, "local").querySelector("[data-row-value]")?.textContent).toBe(
+      "since 13:02",
     );
   });
-
-  it.each(["needs-you", "watching"] as const)(
-    "shows no calm line while a thread is in %s",
-    async (group) => {
-      await using screen = await renderTab(
-        live(
-          snapshot([
-            thread("thread-a", "Dispatch wave 2"),
-            thread("thread-b", "Gateway", { group }),
-          ]),
-        ),
-      );
-
-      expect(screen.container.querySelector("[data-calm-line]")).toBeNull();
-    },
-  );
-
-  it("keeps rows on a lost feed but turns every stage hollow and every value unknown", async () => {
+  it("shows unknown for the stage, PR and expanded driver during a disconnect", async () => {
     await using screen = await renderTab(
       lost(
         snapshot([
-          thread("thread-a", "Dispatch wave 2", {
-            stage: fact(
-              { stage: "building", step: null, stageSource: "dispatch" },
-              "dispatch-feed",
-              local(13, 30),
-            ),
-            lastHeardAt: local(13, 20),
-          }),
-          thread("thread-b", "Recall installer", {
-            stage: fact(
-              { stage: "testing", step: null, stageSource: "dispatch" },
-              "dispatch-feed",
-              local(13, 31),
-            ),
+          thread("local", "Worker", {
+            pullRequests: fact([pullRequest(7, "open", "passing")]),
             provider: fact(
               { providerKind: "codex", model: "gpt-5.5" },
               "rucode-events",
               local(13, 32),
             ),
-            lastHeardAt: local(13, 20),
+            stageClaim: {
+              stage: "done",
+              by: "status-tool",
+              at: local(13, 40),
+              missing: "done-needs-evidence",
+            },
           }),
         ]),
       ),
     );
-
     expect(
-      Array.from(
-        screen.container.querySelectorAll<HTMLElement>("[data-stage-track]"),
-        (track) => track.dataset.stageTrack,
-      ),
-    ).toEqual(["unknown", "unknown"]);
-    expect(
-      Array.from(
-        screen.container.querySelectorAll<HTMLElement>("[data-fill]"),
-        (s) => s.dataset.fill,
-      ),
-    ).toEqual(Array.from({ length: 12 }, () => "hollow"));
-    expect(rowOf(screen, "thread-a")).toMatchTextContent("since 13:30");
-    expect(rowOf(screen, "thread-b")).toMatchTextContent("since 13:31");
-    expect(screen.container).not.toMatchTextContent(/Building|Testing/);
-    expect(valueOf(screen, "thread-a")?.textContent).toBe("28m");
-
-    await expand("Recall installer");
-    expect(detail(screen, "thread-b", "Driver")?.textContent).toBe("since 13:32");
+      rowOf(screen, "local").querySelector("[data-stage-track]")?.getAttribute("data-stage-track"),
+    ).toBe("unknown");
+    expect(rowOf(screen, "local").textContent).not.toMatch(/Change 7|passed|Building/);
+    expect(rowOf(screen, "local").textContent).toContain("since 13:47");
+    expect(rowOf(screen, "local").querySelector("[data-stage-claim]")).toBeNull();
+    await expand("Worker");
+    expect(detail(screen, "local", "Driver")?.textContent).toBe("since 13:32");
     expect(screen.container).not.toMatchTextContent("gpt-5.5");
   });
 });
-
-describe("CoordinatorThreadsTab actions", () => {
+describe("Desk thread actions", () => {
   it("asks about a thread by adding it to the coordinator thread's composer draft", async () => {
     const addThreadContexts = vi
       .spyOn(useComposerDraftStore.getState(), "addThreadContexts")
@@ -1041,25 +790,8 @@ describe("CoordinatorThreadsTab actions", () => {
 
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(`/${ENV}/thread-a`));
   });
-
-  it("hides the row value while the row is hovered", async () => {
-    await using screen = await renderTab(
-      live(
-        snapshot([
-          thread("thread-a", "Duet front door", {
-            hold: { until: local(18, 0), reason: "Window resets", setBy: "person" },
-          }),
-        ]),
-      ),
-    );
-
-    await expect.element(valueOf(screen, "thread-a")!).toBeVisible();
-    await page.getByRole("button", { name: "Duet front door", exact: true }).hover();
-    await expect.element(valueOf(screen, "thread-a")!).not.toBeVisible();
-  });
 });
-
-describe("CoordinatorThreadsTab stop coordinating", () => {
+describe("Desk thread stop coordinating", () => {
   const personLinked = (generatedAt = local(13, 47)) =>
     snapshot(
       [
@@ -1083,7 +815,7 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
     state.release = release;
     await using _screen = await render(
       <CoordinatorReadOnlyProvider value>
-        <CoordinatorThreadsTab environmentId={ENV} />
+        <Threads />
       </CoordinatorReadOnlyProvider>,
     );
     await expand("Duet front door");
@@ -1121,6 +853,33 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
         .not.toBeInTheDocument();
     },
   );
+
+  it("keeps thread details reachable while shipping", async () => {
+    const data = personLinked();
+    await using screen = await renderTab(
+      live({
+        ...data,
+        threads: [
+          {
+            ...data.threads[0]!,
+            pullRequests: fact([
+              {
+                number: 3,
+                title: "Fix",
+                repository: "rucode",
+                state: "open",
+                checks: "pending",
+                url: "https://example.test/pull/3",
+              },
+            ]),
+          },
+        ],
+      }),
+    );
+    await screen.getByRole("link", { name: /Fix/ }).hover();
+    await screen.getByRole("button", { name: "Details for Duet front door" }).click();
+    await expect.element(screen.getByRole("button", { name: "Stop coordinating" })).toBeEnabled();
+  });
 
   it("releases the thread on Stop coordinating", async () => {
     await using screen = await renderTab(live(personLinked()));
@@ -1192,13 +951,43 @@ describe("CoordinatorThreadsTab stop coordinating", () => {
     await overdue(screen);
     await expect.element(page.getByText("Not confirmed")).toBeVisible();
 
-    await screen.rerender(<CoordinatorThreadsTab environmentId={ENV} />);
+    await screen.rerender(<Threads />);
     await expect.element(page.getByText("Not confirmed")).toBeVisible();
 
     state.feed = live(personLinked(local(13, 48)));
-    await screen.rerender(<CoordinatorThreadsTab environmentId={ENV} />);
+    await screen.rerender(<Threads />);
 
     expect(screen.container.querySelector("[data-release-status]")).toBeNull();
     expect(rowOf(screen, "thread-a")).not.toBeNull();
   });
+});
+
+it("keeps the silent wait's observation time after the server drops its value", async () => {
+  await using screen = await renderTab(
+    live(
+      snapshot(
+        [
+          thread("local", "Worker", {
+            waitingOn: fact(null, "status-tool", local(13, 2)),
+            pullRequests: fact([
+              {
+                title: "Checks",
+                number: 1,
+                url: "https://example.test/pull/1",
+                state: "open",
+                repository: "example",
+                checks: "passing",
+              },
+            ]),
+          }),
+        ],
+        {
+          sources: [
+            { source: "status-tool", state: "silent", lastHeardAt: null, budgetSeconds: 60 },
+          ],
+        },
+      ),
+    ),
+  );
+  expect(rowOf(screen, "local").querySelector("[data-row-value]")?.textContent).toBe("since 13:02");
 });

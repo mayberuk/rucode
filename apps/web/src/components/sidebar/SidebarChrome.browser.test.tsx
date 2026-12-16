@@ -26,7 +26,6 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
   usePullRequestsSupported: () => flags.pullRequestsSupported,
   useIssuesSupported: () => flags.issuesSupported,
 }));
-vi.mock("./SidebarMachineLines", () => ({ SidebarMachineLines: () => null }));
 vi.mock("../slack/page/useSlackPageEnvironmentId", () => ({
   useSlackPageEnvironmentId: () =>
     flags.slackEnvironmentId === null ? null : EnvironmentId.make(flags.slackEnvironmentId),
@@ -92,6 +91,7 @@ describe("sidebar footer More menu", () => {
       "Settings",
       "Notes",
       "Slack",
+      "Machines",
       "Board",
       "More",
     ]);
@@ -168,7 +168,7 @@ describe("sidebar footer More menu", () => {
     }
   });
 
-  it("keeps every footer item on one row at the default width with the busiest state", async () => {
+  it("keeps all seven footer items on one row within the sidebar with Jarvis and the largest Slack badge", async () => {
     setup({ slackEnvironmentId: "local", jarvisEnabled: true });
     using _unseenCount = vi.spyOn(slackEnvironment, "unseenCount").mockReturnValue(Atom.make(120));
     await using _screen = await footer(1);
@@ -183,9 +183,10 @@ describe("sidebar footer More menu", () => {
       .querySelector<HTMLElement>('[data-slot="sidebar-footer"]')!
       .getBoundingClientRect();
     const rects = footerButtons().map((button) => button.getBoundingClientRect());
-    expect(rects).toHaveLength(6);
+    expect(rects).toHaveLength(7);
+    const bottoms = rects.map((rect) => rect.bottom);
+    expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(1);
     for (const rect of rects) {
-      expect(Math.abs(rect.bottom - rects[0]!.bottom)).toBeLessThanOrEqual(1);
       expect(rect.left).toBeGreaterThanOrEqual(footerRect.left);
       expect(rect.right).toBeLessThanOrEqual(footerRect.right);
     }

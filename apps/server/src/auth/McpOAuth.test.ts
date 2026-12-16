@@ -281,6 +281,7 @@ it.effect("registers loopback and https clients and never redirects for an unver
 
       for (const malformed of [
         { client_name: 42, redirect_uris: [REDIRECT] },
+        { software_id: MCP_PEER_LINK_SOFTWARE_ID, environment_id: 42, redirect_uris: [REDIRECT] },
         { redirect_uris: REDIRECT },
       ]) {
         const response = yield* handler(postJson("/oauth/mcp/register", malformed));
@@ -294,6 +295,23 @@ it.effect("registers loopback and https clients and never redirects for an unver
       const registered = yield* register(handler);
       expect(registered.status).toBe(201);
       const { client_id: clientId } = (yield* json<unknown>(registered)) as { client_id: string };
+
+      const registerPeer = (environment_id: string) =>
+        handler(
+          postJson("/oauth/mcp/register", {
+            software_id: MCP_PEER_LINK_SOFTWARE_ID,
+            environment_id,
+            redirect_uris: [REDIRECT],
+          }),
+        ).pipe(Effect.flatMap(json<{ client_id: string }>));
+      const first = yield* registerPeer("laptop");
+      const second = yield* registerPeer("desktop");
+      const spliced = first.client_id.split(".")[0] + "." + second.client_id.split(".")[1];
+      const swapped = yield* handler(
+        at(`/oauth/mcp/authorize?${new URLSearchParams(authorizeParams(spliced))}`),
+      );
+      expect(swapped.status).toBe(400);
+      expect(swapped.headers.get("location")).toBeNull();
 
       const forged = yield* handler(
         at(

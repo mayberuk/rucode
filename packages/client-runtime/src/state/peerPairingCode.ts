@@ -102,27 +102,38 @@ const mintOnEnvironment = Effect.fnUntraced(function* (payload: AuthCreatePairin
  * Mints a code on the environment it runs in. Each run mints its own: a code
  * is one-use, so two overlapping answers must never share one.
  */
+const mintPeerPairingCredential = (access: AuthMcpClientAccess) =>
+  mintOnEnvironment({
+    label: PEER_PAIRING_CODE_LABEL,
+    access,
+    purpose: "peer-link",
+  }).pipe(
+    Effect.filterOrFail(
+      (minted) => minted.purpose === "peer-link" && minted.access === access,
+      () =>
+        new PeerPairingCodeError({
+          reason: "unavailable",
+          cause: "The environment did not issue a peer-link code.",
+        }),
+    ),
+  );
+
+export function createPeerPairingCredentialCommand<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
+) {
+  return createEnvironmentCommand(runtime, {
+    label: "environment-data:peer-pairing-code:mint",
+    execute: mintPeerPairingCredential,
+  });
+}
+
 export function createPeerPairingCodeCommand<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
 ) {
   return createEnvironmentCommand(runtime, {
     label: "environment-data:peer-pairing-code:mint",
     execute: (access: AuthMcpClientAccess) =>
-      mintOnEnvironment({
-        label: PEER_PAIRING_CODE_LABEL,
-        access,
-        purpose: "peer-link",
-      }).pipe(
-        Effect.filterOrFail(
-          (minted) => minted.purpose === "peer-link" && minted.access === access,
-          () =>
-            new PeerPairingCodeError({
-              reason: "unavailable",
-              cause: "The environment did not issue a peer-link code.",
-            }),
-        ),
-        Effect.map((minted) => minted.credential),
-      ),
+      mintPeerPairingCredential(access).pipe(Effect.map((minted) => minted.credential)),
   });
 }
 

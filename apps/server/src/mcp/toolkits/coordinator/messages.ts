@@ -72,6 +72,7 @@ export const CoordinatorMessageResult = Schema.Struct({
     "started",
     "steered",
     "queued",
+    "batched",
     "answered-request",
     "stopped",
     "paused",
@@ -301,7 +302,7 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
       })
       .pipe(
         Effect.map((sent) =>
-          result(sent.delivery === "restarted" ? "started" : sent.delivery, sent.runId),
+          result(sent.delivery === "restarted" ? "started" : sent.delivery, sent.runId ?? null),
         ),
       );
 

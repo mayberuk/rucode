@@ -146,9 +146,13 @@ export class WakeScheduler extends Context.Service<
   WakeScheduler,
   {
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
-    /** Adds one fire to the pending batch; an urgent fire flushes the whole batch with it. */
+    /** Adds one fire to the pending batch; an urgent fire starts a flush immediately. */
     readonly enqueue: (item: WakeItem, urgent: boolean) => Effect.Effect<void, CoordinatorError>;
-    /** One item per rule and thread. */
+    readonly enqueueByRule: (
+      item: WakeItem,
+      recordFire: Effect.Effect<"batch" | "now" | "queued", CoordinatorError>,
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly replan: Effect.Effect<void>;
     readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
     readonly nextBatchAt: Effect.Effect<IsoDateTime | null>;
     /** The window last read for planning, null until a batch was planned. */
@@ -205,28 +209,30 @@ const make = Effect.gen(function* () {
   let window: Fact<CacheWindow> | null = null;
   let lastWake: WakeDigest | null = (yield* listWakes(1))[0] ?? null;
 
-  const persistPending = Effect.gen(function* () {
+  const persistPending = Effect.fn("WakeScheduler.persistPending")(function* (
+    items: ReadonlyArray<WakeItem>,
+    from: IsoDateTime | null,
+    immediate: boolean,
+  ) {
     const now = yield* nowIso;
-    const since = pendingSince ?? now;
-    yield* store
-      .putRecord({
-        kind: "wake",
+    const since = from ?? now;
+    yield* store.putRecord({
+      kind: "wake",
+      id: PENDING_ID,
+      status: items.length === 0 ? "empty" : "pending",
+      threadId: null,
+      createdAt: since,
+      updatedAt: now,
+      body: {
         id: PENDING_ID,
-        status: pending.length === 0 ? "empty" : "pending",
-        threadId: null,
         createdAt: since,
-        updatedAt: now,
-        body: {
-          id: PENDING_ID,
-          createdAt: since,
-          since,
-          reason: urgent ? "urgent" : "cache-window",
-          items: pending,
-          text: "",
-          messageId: null,
-        },
-      })
-      .pipe(Effect.mapError(storeFailed));
+        since,
+        reason: immediate ? "urgent" : "cache-window",
+        items,
+        text: "",
+        messageId: null,
+      },
+    });
   });
 
   const plan = Effect.gen(function* () {
@@ -241,7 +247,19 @@ const make = Effect.gen(function* () {
       window: window.value ?? ASSUMED_WINDOW,
       now: yield* DateTime.nowAsDate,
     });
-    nextAt = at === null ? null : Math.max(at.getTime(), retryAt ?? 0);
+    if (at === null) return;
+    nextAt = Math.max(at.getTime(), retryAt ?? 0);
+    // Snoozed or panel messages can ride along with another wake, but cannot trigger one themselves.
+    if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
+      const rule = Option.getOrNull(
+        yield* store
+          .getRecord("rule-state", "agent-message")
+          .pipe(Effect.orElseSucceed(Option.none)),
+      );
+      if (rule?.body.effect === "panel") nextAt = null;
+      else if (rule?.body.snoozedUntil != null)
+        nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
+    }
   });
 
   const flush = Effect.gen(function* () {
@@ -252,8 +270,7 @@ const make = Effect.gen(function* () {
     const id = WakeId.make(`wake_${NodeCrypto.randomUUID()}`);
     const reason = urgent ? "urgent" : "cache-window";
     const since = pendingSince ?? createdAt;
-    const items = pending;
-    const text = renderDigest(items, since, reason);
+    const { text, delivered: items, remaining } = renderDigest(pending, since, reason);
     const messageId = MessageId.make(`message:coordinator-wake:${id}`);
     const delivered = yield* delivery.deliver({ threadId: coordinator, messageId, text }).pipe(
       Effect.as(true),
@@ -271,24 +288,26 @@ const make = Effect.gen(function* () {
     }
     const digest: WakeDigest = { id, createdAt, since, reason, items, text, messageId };
     lastWake = digest;
-    pending = [];
-    pendingSince = null;
+    pending = remaining;
+    pendingSince = remaining[0]?.observedAt ?? null;
     urgent = false;
     retryAt = null;
     // The message is out, so a failed write must not put the batch back and send it twice.
     yield* store
-      .putRecord({
-        kind: "wake",
-        id,
-        status: "delivered",
-        threadId: coordinator,
-        createdAt,
-        updatedAt: createdAt,
-        body: digest,
-      })
+      .inTransaction(
+        store
+          .putRecord({
+            kind: "wake",
+            id,
+            status: "delivered",
+            threadId: coordinator,
+            createdAt,
+            updatedAt: createdAt,
+            body: digest,
+          })
+          .pipe(Effect.andThen(persistPending(pending, pendingSince, urgent))),
+      )
       .pipe(
-        Effect.mapError(storeFailed),
-        Effect.andThen(persistPending),
         Effect.catch((error) =>
           Effect.logWarning("recording a coordinator wake failed", { error }),
         ),
@@ -327,24 +346,49 @@ const make = Effect.gen(function* () {
     Effect.forever,
   );
 
+  const enqueueByRule = Effect.fn("WakeScheduler.enqueueByRule")(function* (
+    item: WakeItem,
+    recordFire: Parameters<WakeScheduler["Service"]["enqueueByRule"]>[1],
+  ) {
+    return yield* lock.withPermit(
+      Effect.gen(function* () {
+        const next = yield* store
+          .inTransaction(
+            Effect.gen(function* () {
+              const outcome = yield* recordFire;
+              if (outcome === "queued") return outcome;
+              const items = mergeWakeItems([...pending, item]);
+              const since = pendingSince ?? (yield* nowIso);
+              const immediate = urgent || outcome === "now";
+              yield* persistPending(items, since, immediate);
+              return { items, since, immediate, isUrgent: outcome === "now" };
+            }),
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              error._tag === "CoordinatorError" ? error : storeFailed(error),
+            ),
+          );
+        if (next === "queued") return;
+        pending = next.items;
+        pendingSince = next.since;
+        urgent = next.immediate;
+        if (next.isUrgent) retryAt = null;
+        yield* Queue.offer(signal, undefined);
+        yield* plan;
+      }).pipe(Effect.uninterruptible),
+    );
+  });
+
   return WakeScheduler.of({
     start: Effect.fn("WakeScheduler.start")(function* () {
       yield* Effect.forkScoped(loop, { startImmediately: true });
     }),
-    enqueue: Effect.fn("WakeScheduler.enqueue")(function* (item, isUrgent) {
-      yield* lock.withPermit(
-        Effect.gen(function* () {
-          pending = mergeWakeItems([...pending, item]);
-          pendingSince ??= yield* nowIso;
-          urgent ||= isUrgent;
-          // A new urgent fire is the next flush, so it also retries a failed one.
-          if (isUrgent) retryAt = null;
-          yield* persistPending;
-          yield* plan;
-        }),
-      );
-      yield* Queue.offer(signal, undefined);
-    }),
+    enqueue: Effect.fn("WakeScheduler.enqueue")((item, isUrgent) =>
+      enqueueByRule(item, Effect.succeed(isUrgent ? "now" : "batch")),
+    ),
+    enqueueByRule,
+    replan: Queue.offer(signal, undefined).pipe(Effect.asVoid),
     pending: Effect.sync(() => pending),
     nextBatchAt: Effect.sync(() => (nextAt === null ? null : isoOf(nextAt))),
     cacheWindow: Effect.sync(() => window),

@@ -103,6 +103,33 @@ describe("searchSettings", () => {
     }
   });
 
+  it("lists Coordinators and machines under Connections and finds it by coordinator or machines", () => {
+    const connections = settingsNavGroups(false, false).find(
+      (group) => group.heading === "Connections",
+    );
+    expect(connections?.paths).toEqual([
+      "/settings/connections",
+      "/settings/coordinators",
+      "/settings/access",
+    ]);
+    expect(mFallback(SETTINGS_SECTION_LABELS["/settings/coordinators"])).toBe(
+      "Coordinators and machines",
+    );
+    for (const [query, id] of [
+      ["coordinator", "coordinators"],
+      ["machines", "machines"],
+      ["create a coordinator", "coordinator-create"],
+      ["remove a coordinator", "coordinator-remove"],
+      ["start fresh", "coordinator-start-fresh"],
+      ["coordinator rules", "coordinator-rules"],
+      ["coordinator permissions", "coordinator-permissions"],
+      ["link logins", "machine-link"],
+    ] as const) {
+      expect(searchSettings(query)[0], query).toMatchObject({ id, to: "/settings/coordinators" });
+    }
+    expect(getSettingsSearchTargetScope("coordinators")?.scope).toBe("connections");
+  });
+
   it("sends Slack searches to its Source control section", () => {
     for (const query of ["slack", "direct messages"]) {
       expect(searchSettings(query)[0], query).toMatchObject({

@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  CoordinatorError,
   ContextTransferId,
   EnvironmentId,
   GitCommandError,
@@ -12,6 +13,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
   type Project,
+  OrchestratorMcpThreadSendResult,
   OrchestratorMcpTarget,
   type OrchestrationV2ThreadShell,
   type ScheduledTask,
@@ -48,6 +50,19 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Gate from "../coordinator/AgentMessageGate.ts";
+import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
+import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
+import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
+import { DispatchFeedIngest } from "../coordinator/DispatchFeedIngest.ts";
+import { StandingOrders } from "../coordinator/StandingOrders.ts";
+import { WakeInputs, WakeRules, layer as rulesLayer } from "../coordinator/WakeRules.ts";
+import {
+  CacheWindowSource,
+  WakeDelivery,
+  WakeScheduler,
+  layer as schedulerLayer,
+} from "../coordinator/WakeScheduler.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -55,6 +70,7 @@ import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1Thre
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
@@ -83,6 +99,7 @@ import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
@@ -4960,6 +4977,150 @@ describe("OrchestratorMcpService thread lookup", () => {
         ),
       ),
     );
+
+  it.effect(
+    "batches coordinator sends once per request, including panel and an agent's fresh send, and dispatches other sends",
+    () =>
+      Effect.gen(function* () {
+        const sender = liveThreadShell(ThreadId.make("thread:worker"));
+        const target = liveThreadShell(bareId);
+        const other = liveThreadShell(ThreadId.make("thread:other"));
+        const sent = yield* Ref.make(0);
+        const scope: McpInvocationScope = {
+          ...client,
+          client: undefined,
+          thread: {
+            threadId: sender.id,
+            providerSessionId: "session",
+            providerInstanceId: sender.providerInstanceId,
+          },
+        };
+        const now = "2026-12-13T11:00:00.000Z";
+        yield* TestClock.setTime(Date.parse(now));
+        const dependencies = Layer.mergeAll(
+          Layer.mock(CoordinatorRegistry)({
+            coordinatorThreadId: Effect.succeed(target.id),
+            record: (threadId) =>
+              Effect.fail(new CoordinatorError({ reason: "not_found", detail: threadId })),
+          }),
+          Layer.mock(CoordinatorCalls)({}),
+          Layer.mock(CoordinatorGrant)({}),
+          Layer.mock(DispatchFeedIngest)({}),
+          Layer.mock(StandingOrders)({}),
+          Layer.mock(WakeInputs)({}),
+          Layer.mock(WakeDelivery)({}),
+          Layer.mock(CacheWindowSource)({
+            read: () =>
+              Effect.succeed({
+                value: {
+                  windowSeconds: 3600,
+                  lastModelCallAt: now,
+                  lapsesAt: "2026-12-13T11:10:00.000Z",
+                },
+                source: "assumed",
+                observedAt: now,
+                budgetSeconds: null,
+              }),
+          }),
+        );
+        const install = Gate.layerInstall.pipe(
+          Layer.provideMerge(rulesLayer),
+          Layer.provideMerge(schedulerLayer),
+          Layer.provide(dependencies),
+          Layer.provide(CoordinatorStore.layer),
+          Layer.provide(SqlitePersistence.layerMemory),
+        );
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const input = {
+            threadId: target.id,
+            message: "first\n  second",
+            clientRequestId: "retry",
+          };
+          const [first, retry] = yield* Effect.all(
+            [mcp.sendToThread(scope, input), mcp.sendToThread(scope, input)],
+            { concurrency: 2 },
+          );
+          const batched = yield* decodeSend(first);
+          assert.equal(batched.delivery, "batched");
+          assert.isFalse("runId" in batched);
+          assert.isFalse("status" in batched);
+          assert.deepEqual(retry, batched);
+          if (batched.delivery === "batched") assert.include(batched.note!, "11:09Z");
+          yield* mcp.sendToThread(
+            {
+              ...client,
+              client: {
+                ...client.client!,
+                linked: true,
+                label: "Work",
+                senderThread: {
+                  environmentId: EnvironmentId.make("work"),
+                  threadId: other.id,
+                  title: "Remote",
+                },
+              },
+            },
+            { threadId: target.id, message: input.message },
+          );
+          assert.equal(yield* Ref.get(sent), 0);
+          const rules = yield* WakeRules;
+          yield* rules.setEffect({ kind: "person" }, "agent-message", "panel");
+          const resumed = yield* mcp.sendToThread(scope, input);
+          assert.equal(resumed.messageId, batched.messageId);
+          assert.equal(resumed.delivery, "batched");
+          const panel = { ...input, message: "panel message", clientRequestId: "panel" };
+          assert.equal((yield* mcp.sendToThread(scope, panel)).delivery, "batched");
+          assert.equal(yield* Ref.get(sent), 0);
+          assert.equal(
+            (yield* mcp.sendToThread(scope, {
+              ...input,
+              clientRequestId: "other",
+              threadId: other.id,
+            })).delivery,
+            "started",
+          );
+          assert.equal(
+            (yield* mcp.sendToThread(scope, {
+              ...input,
+              clientRequestId: "fresh",
+              freshContext: true,
+            })).delivery,
+            "batched",
+          );
+          assert.equal(yield* Ref.get(sent), 1);
+          const items = yield* (yield* WakeScheduler).pending;
+          assert.lengthOf(items, 4);
+          assert.equal(items[0]?.message?.senderThreadId, sender.id);
+          assert.equal(items[0]?.message?.text, input.message);
+          assert.deepEqual(items[1]?.message, {
+            senderThreadId: other.id,
+            senderTitle: "Remote",
+            environmentLabel: "Work",
+            text: input.message,
+          });
+          assert.deepEqual(items[2]?.message, { ...items[0]?.message, text: panel.message });
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              install,
+              service([sender, target, other], sent, {
+                getThreadRecords: () => Effect.succeed(idleThreadProjection(sender)),
+                getProjectThreadRecords: ({ threadId }) =>
+                  Effect.succeed(idleThreadProjection(threadId === target.id ? target : other)),
+                sendToThread: () =>
+                  Ref.update(sent, (n) => n + 1).pipe(
+                    Effect.as({
+                      delivery: "started",
+                      run: { id: RunId.make("run:1"), status: "running" },
+                    } as ThreadManagementService.ThreadManagementSendResult),
+                  ),
+              }),
+            ),
+          ),
+        );
+      }).pipe(Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) })),
+  );
 
   it.effect("names the threads a thread was handed off from and to when read", () =>
     Effect.gen(function* () {

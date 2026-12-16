@@ -10,6 +10,7 @@ import {
   type ServerSettingsPatch,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -38,6 +39,9 @@ const layerEnvironment = (overrides: {
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
   readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
+  readonly caller?:
+    | Pick<McpInvocationContext.McpInvocationContext["Service"], "thread" | "client">
+    | undefined;
 }) =>
   Layer.mergeAll(
     ThreadCommandExecutor.layer,
@@ -51,12 +55,14 @@ const layerEnvironment = (overrides: {
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "provider:preferences",
-      thread: {
-        threadId,
-        providerSessionId: "provider:preferences",
-        providerInstanceId: ProviderInstanceId.make("codex"),
-      },
-      client: undefined,
+      ...(overrides.caller ?? {
+        thread: {
+          threadId,
+          providerSessionId: "provider:preferences",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+      }),
       capabilities: new Set(["orchestration" as const]),
       issuedAt: 0,
     }),
@@ -269,4 +275,56 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
       ),
     ),
   );
+});
+
+it.effect("t3_environment_read names the server's login to a linked environment only", () => {
+  const read = (
+    caller: Parameters<typeof layerEnvironment>[0]["caller"],
+    username: string | null = "work",
+  ) =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const result = yield* toolkit
+        .handle("t3_environment_read", {})
+        .pipe(Stream.unwrap, Stream.runCollect);
+      return result.at(-1)?.result as Record<string, unknown> | undefined;
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+          Layer.provideMerge(
+            layerEnvironment({
+              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+              caller,
+            }),
+          ),
+        ),
+      ),
+      Effect.provideService(HostProcess.Username, username),
+    );
+  const outsideClient = {
+    sessionId: "session:outside",
+    label: "Outside agent",
+    access: "full-access" as const,
+  };
+  return Effect.gen(function* () {
+    const linked = yield* read({ thread: undefined, client: { ...outsideClient, linked: true } });
+    expect(linked).toMatchObject({ environmentId, label: "Test", login: "work" });
+
+    for (const caller of [
+      undefined,
+      { thread: undefined, client: outsideClient },
+      { thread: undefined, client: { ...outsideClient, linked: false } },
+    ]) {
+      const answered = yield* read(caller);
+      expect(answered).toMatchObject({ environmentId, label: "Test" });
+      expect(answered).not.toHaveProperty("login");
+    }
+
+    const unnamed = yield* read(
+      { thread: undefined, client: { ...outsideClient, linked: true } },
+      null,
+    );
+    expect(unnamed).toMatchObject({ environmentId });
+    expect(unnamed).not.toHaveProperty("login");
+  });
 });

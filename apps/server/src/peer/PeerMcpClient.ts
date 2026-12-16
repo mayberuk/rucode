@@ -1,4 +1,6 @@
 import {
+  CoordinatorError,
+  CoordinatorErrorReason,
   type EnvironmentId,
   OrchestratorMcpFailure,
   type PeerLinkError,
@@ -68,6 +70,9 @@ const ToolCallResponse = Schema.Struct({
   error: Schema.optional(Schema.Struct({ code: Schema.Number, message: Schema.String })),
 });
 const decodeToolCallResponse = Schema.decodeUnknownEffect(Schema.fromJsonString(ToolCallResponse));
+const decodeCoordinatorFailure = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CoordinatorError),
+);
 const decodeFailure = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({ code: OrchestratorMcpFailure.fields.code, message: Schema.String }),
@@ -79,6 +84,12 @@ const NOTHING_SENT =
 const OUTCOME_UNKNOWN =
   "The call may still have run there. Retry a read once. Do not repeat a send or launch unless reading there shows it did not arrive; if you cannot tell, tell the user the outcome is unknown.";
 
+class PeerCallFailure extends OrchestratorMcpFailure.extend<PeerCallFailure>("PeerCallFailure")({
+  reason: Schema.Union([Schema.Literal("transport"), CoordinatorErrorReason]),
+}) {}
+
+export const isPeerCallFailure = Schema.is(PeerCallFailure);
+
 /**
  * A lost transport, as the agent that asked hears it: what kind of failure it
  * was, whether the call can have run there, and whether to retry. All stay
@@ -87,24 +98,28 @@ const OUTCOME_UNKNOWN =
 export const transportFailure = {
   /** No address answered as this peer, so the token never left. */
   unreachable: (didNotAnswer: string) =>
-    new OrchestratorMcpFailure({
+    new PeerCallFailure({
       code: "orchestration_error",
+      reason: "transport",
       message: `${didNotAnswer} It may be offline or asleep, or its address may have changed, and the call did not run there. Retrying right away rarely helps: go on with other work and try again later, or tell the user it is unreachable.`,
     }),
   /** The peer answered the reachability check, then no session started. */
-  sessionNotStarted: new OrchestratorMcpFailure({
+  sessionNotStarted: new PeerCallFailure({
     code: "orchestration_error",
+    reason: "transport",
     message: `The linked environment answered a reachability check, then did not start a session. It may be waking up or restarting. ${NOTHING_SENT}`,
   }),
   /** The tool request left and no reply came back. */
-  replyLost: new OrchestratorMcpFailure({
+  replyLost: new PeerCallFailure({
     code: "orchestration_error",
+    reason: "transport",
     message: `The connection to the linked environment dropped before its reply arrived. ${OUTCOME_UNKNOWN}`,
   }),
   /** A 5xx is mostly a tunnel or proxy speaking for a peer behind it, such as Cloudflare's 524. */
   gateway: (status: number, toolRequestSent: boolean) =>
-    new OrchestratorMcpFailure({
+    new PeerCallFailure({
       code: "orchestration_error",
+      reason: "transport",
       message: `The linked environment's address answered HTTP ${status} instead of RuCode. That is usually a tunnel or proxy in front of it reporting that RuCode there is down, restarting, or took too long. ${toolRequestSent ? OUTCOME_UNKNOWN : NOTHING_SENT}`,
     }),
 };
@@ -347,6 +362,16 @@ const make = Effect.gen(function* () {
       }
       const text = body.result.content.map((part) => part.text ?? "").join("");
       if (body.result.isError === true) {
+        const coordinatorFailure = decodeCoordinatorFailure(text);
+        if (Option.isSome(coordinatorFailure)) {
+          return Result.fail(
+            new PeerCallFailure({
+              code: "orchestration_error",
+              reason: coordinatorFailure.value.reason,
+              message: coordinatorFailure.value.message,
+            }),
+          );
+        }
         // A refusal keeps the peer's own code, so the agent sees why it was refused.
         const refused = decodeFailure(text);
         return Result.fail(

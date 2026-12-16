@@ -131,6 +131,13 @@ model.
   linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
+- **Same-machine links are the loopback exception.** A peer link may use a loopback address only
+  when the server there proves it is on this machine and, where the operating system says, its
+  port belongs to the expected login ([same-machine links](./05_remote.md#same-machine-links)).
+  Finding servers sends no credential, and linking still spends a pairing code.
+- **A linked environment id is claimed, not proven.** A peer link's client id binds the id the
+  linking server sent at registration. Status reports are accepted only for that id, so the check
+  is only as strong as the person's approval of the link.
 - **`requests:answer` is answer-only and implicit nowhere.** It has no legacy parent, so a session
   holding only it never looks like `orchestration:operate` to an older client, and it is in neither
   the standard client scopes nor the MCP sets: the owner issues it on purpose

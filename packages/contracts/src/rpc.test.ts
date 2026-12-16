@@ -32,13 +32,72 @@ import {
   ReviewAskThreadInput,
   ReviewerSuggestions,
 } from "./reviewAsk.ts";
-import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+import { PeerLinksLinkInput, WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 const decodeSearchPeopleSuccess = Schema.decodeSync(
   WsRpcGroup.requests.get("reviewAsk.searchPeople")!.successSchema,
 );
 
 describe("WebSocket RPC contracts", () => {
+  describe("same-machine servers", () => {
+    const server = {
+      environmentId: "environment-work",
+      label: "devbox",
+      origin: "http://127.0.0.1:3774",
+      login: "work",
+      linked: false,
+    };
+
+    it("lists other servers on this machine with the scope that lists links", () => {
+      expect(WS_METHODS.peerLinksSameMachine).toBe("peerLinks.sameMachine");
+      const rpc = WsRpcGroup.requests.get("peerLinks.sameMachine");
+      if (rpc === undefined) throw new Error("peerLinks.sameMachine is not registered");
+      const decodePayload = Schema.decodeUnknownSync(rpc.payloadSchema);
+      expect(decodePayload({})).toStrictEqual({});
+      const decodeSuccess = Schema.decodeUnknownSync(rpc.successSchema);
+      expect(decodeSuccess([])).toStrictEqual([]);
+      expect(decodeSuccess([server, { ...server, login: null, linked: true }])).toStrictEqual([
+        server,
+        { ...server, login: null, linked: true },
+      ]);
+      expect(() => decodeSuccess([{ ...server, login: undefined }])).toThrow();
+
+      const decodeError = Schema.decodeUnknownSync(rpc.errorSchema);
+      const disabled = { _tag: "PeerLinkError", reason: "disabled", message: "Off." };
+      const authError = {
+        _tag: "EnvironmentAuthorizationError",
+        message: "Scope required.",
+        requiredScope: "access:read",
+      };
+      expect(decodeError(disabled)).toMatchObject(disabled);
+      expect(decodeError(authError)).toMatchObject(authError);
+      expect(clientRpcRequiredScopes("peerLinks.sameMachine", undefined)).toStrictEqual([
+        "access:read",
+      ]);
+      expect(clientRpcRequiredScopes("peerLinks.link", undefined)).toStrictEqual(["access:write"]);
+    });
+
+    it("links with the login the person expects, or without one", () => {
+      const rpc = WsRpcGroup.requests.get("peerLinks.link");
+      if (rpc === undefined) throw new Error("peerLinks.link is not registered");
+      expect(rpc.payloadSchema).toBe(PeerLinksLinkInput);
+      const decodePayload = Schema.decodeUnknownSync(rpc.payloadSchema);
+      const link = {
+        url: "http://127.0.0.1:3774",
+        pairingCode: "CODE-1234",
+        access: "auto",
+        expectedEnvironmentId: "environment-work",
+      };
+      expect(decodePayload(link)).toStrictEqual(link);
+      expect(decodePayload({ ...link, expectedLogin: "work" })).toStrictEqual({
+        ...link,
+        expectedLogin: "work",
+      });
+      expect(() => decodePayload({ ...link, expectedLogin: "" })).toThrow();
+      expect(() => decodePayload({ ...link, expectedLogin: null })).toThrow();
+    });
+  });
+
   it.each([
     ["projectActions.suggest", ["settings:write"]],
     ["threads.moveWorkspace", ["orchestration:operate"]],

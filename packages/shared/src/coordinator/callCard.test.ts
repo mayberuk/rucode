@@ -1,11 +1,11 @@
-import type { CallDraft, EvidenceSource } from "@t3tools/contracts";
+import type { RaiseCallParameters, EvidenceSource } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { lintCallCard } from "./callCard.ts";
 
 const repoSource: EvidenceSource = { kind: "repo", ref: "docs/design.md", label: "Design notes" };
 
-const cleanCard = (): CallDraft => ({
+const cleanCard = (): RaiseCallParameters => ({
   threadId: null,
   class: "direction",
   question: "Which branch should the coordinator rebase onto?",
@@ -35,10 +35,21 @@ const cleanCard = (): CallDraft => ({
   grantRequest: null,
 });
 
-const lint = (changes: Partial<CallDraft>) => lintCallCard({ ...cleanCard(), ...changes });
+const lint = (changes: Partial<RaiseCallParameters>) =>
+  lintCallCard({ ...cleanCard(), ...changes });
 const text = (n: number) => "x".repeat(n);
 
 describe("lintCallCard", () => {
+  it("checks a supplied outside-grant reason for content and length", () => {
+    expect(lint({ outsideGrantReason: "  " })).toEqual([
+      { field: "outsideGrantReason", problem: "missing" },
+    ]);
+    expect(lint({ outsideGrantReason: text(281) })).toEqual([
+      { field: "outsideGrantReason", problem: "too-long" },
+    ]);
+    expect(lint({ outsideGrantReason: text(280) })).toEqual([]);
+  });
+
   it("passes a clean card", () => {
     expect(lintCallCard(cleanCard())).toEqual([]);
   });
@@ -232,7 +243,9 @@ describe("lintCallCard", () => {
 
   describe("length and lines", () => {
     const card = cleanCard();
-    const cases: ReadonlyArray<readonly [string, number, (value: string) => Partial<CallDraft>]> = [
+    const cases: ReadonlyArray<
+      readonly [string, number, (value: string) => Partial<RaiseCallParameters>]
+    > = [
       ["question", 280, (value) => ({ question: value })],
       [
         "options[0].label",

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   linkBackBlockLabel,
   linkBatchFailureLabel,
@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
@@ -34,6 +34,7 @@ import {
 } from "~/state/peerLinks";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
+import { linkSameMachine } from "~/state/sameMachine";
 import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
@@ -247,6 +248,10 @@ export interface LinkEnvironmentPrefill {
   readonly saved?: boolean;
   /** With `address`: the machine that must answer there, while the address is left as is. */
   readonly expected?: { readonly environmentId: EnvironmentId; readonly label: string };
+  readonly sameMachine?: {
+    readonly login: string | null;
+    readonly onFailure: (message: string) => void;
+  };
   /**
    * With `address`: the machine there, and one of this app's that links to it at full access and
    * so can get the pairing code from it.
@@ -278,10 +283,12 @@ export function LinkEnvironmentDialog({
   const gt = useGT();
   const m = useMessages();
   const setOpen = onOpenChange;
+  const registry = useContext(RegistryContext);
+  const sameMachine = prefill?.sameMachine;
   // Named in the title: from the map, nothing else on screen says which machine is linking.
   const source = useEnvironment(environmentId);
-  const saved = useLinkableMachines(environmentId, open);
-  const routes = useLinkThroughRoutes(environmentId, open);
+  const saved = useLinkableMachines(environmentId, open && sameMachine === undefined);
+  const routes = useLinkThroughRoutes(environmentId, open && sameMachine === undefined);
   // Machines this app has no entry for are still pickable when one of its environments links
   // to them at full access.
   const machines = [
@@ -333,6 +340,7 @@ export function LinkEnvironmentDialog({
   const prefilledExpected = prefilledAddress ? (prefill?.expected ?? null) : null;
   const machine = machines.find((candidate) => candidate.environmentId === selected) ?? null;
   const targetId = machine?.environmentId ?? null;
+  const targetLogin = useEnvironment(targetId)?.serverConfig?.host?.login ?? null;
   const connected = usePreparedConnection(targetId);
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   // A picked machine that left the list has no address here either.
@@ -437,6 +445,24 @@ export function LinkEnvironmentDialog({
     if (inFlight.current || !ready || url === undefined) return;
     inFlight.current = true;
     setBusy(true);
+    if (sameMachine !== undefined && prefilledExpected !== null) {
+      const failure = await linkSameMachine(registry, {
+        environmentId,
+        input: {
+          url,
+          expectedEnvironmentId: prefilledExpected.environmentId,
+          expectedLabel: prefilledExpected.label,
+          ...(sameMachine.login === null ? {} : { expectedLogin: sameMachine.login }),
+          pairingCode: pairingCode.trim(),
+          access,
+        },
+      });
+      inFlight.current = false;
+      setBusy(false);
+      if (failure !== null) sameMachine.onFailure(failure);
+      handleOpenChange(false);
+      return;
+    }
     const throughInput =
       through === null
         ? null
@@ -460,7 +486,14 @@ export function LinkEnvironmentDialog({
                 // A typed address links alone: only this app's own addresses, or the machine the
                 // dialog opened for at its address, name a machine.
                 ...(machine !== null && !needsAddress
-                  ? { expectedEnvironmentId: machine.environmentId, expectedLabel: machine.label }
+                  ? {
+                      expectedEnvironmentId: machine.environmentId,
+                      expectedLabel: machine.label,
+                      // Over loopback any login here can answer as the picked machine.
+                      ...("sameMachine" in machine && targetLogin !== null
+                        ? { expectedLogin: targetLogin }
+                        : {}),
+                    }
                   : prefilledExpected !== null
                     ? {
                         expectedEnvironmentId: prefilledExpected.environmentId,
@@ -527,7 +560,13 @@ export function LinkEnvironmentDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {source === null ? (
+            {sameMachine !== undefined ? (
+              sameMachine.login === null ? (
+                <T>Link a same-machine server</T>
+              ) : (
+                gt`Link to ${{ login: sameMachine.login }}`
+              )
+            ) : source === null ? (
               <T>Link an environment</T>
             ) : through !== null ? (
               gt`Link ${{ source: source.label }} to ${{ target: through.label }}`
@@ -538,10 +577,14 @@ export function LinkEnvironmentDialog({
             )}
           </DialogTitle>
           <DialogDescription>
-            <T>
-              Agents here can then launch, message and wait on threads there. It appears under
-              Authorized clients in that environment's Sharing & access, where it can be revoked.
-            </T>
+            {sameMachine === undefined ? (
+              <T>
+                Agents here can then launch, message and wait on threads there. It appears under
+                Authorized clients in that environment's Sharing & access, where it can be revoked.
+              </T>
+            ) : (
+              <T>Get the pairing code from Sharing & access on that login.</T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -554,7 +597,9 @@ export function LinkEnvironmentDialog({
               void submit();
             }}
           >
-            {machines.length > 0 && (through === null || through !== prefilledThrough) ? (
+            {sameMachine === undefined &&
+            machines.length > 0 &&
+            (through === null || through !== prefilledThrough) ? (
               <LinkMachineSelect
                 machines={machines}
                 value={selected}
@@ -576,7 +621,7 @@ export function LinkEnvironmentDialog({
                 {gt`${{ via: via?.label ?? "" }} links to ${{ target: through.label }} at full access, so it gets the pairing code. No code to paste.`}
               </p>
             ) : null}
-            {needsAddress && through === null ? (
+            {sameMachine === undefined && needsAddress && through === null ? (
               <label className="block space-y-1.5">
                 <span className="block text-xs font-medium text-foreground">
                   <T>Address</T>
@@ -604,7 +649,7 @@ export function LinkEnvironmentDialog({
                 ) : null}
               </label>
             ) : null}
-            {needsAddress && through === null && address.trim() ? (
+            {sameMachine === undefined && needsAddress && through === null && address.trim() ? (
               <LinkAddressWarning address={address} />
             ) : null}
             {selected === null || canMint || through !== null ? null : (
@@ -621,6 +666,7 @@ export function LinkEnvironmentDialog({
                       : gt`Paste the code`
                   }
                   disabled={busy}
+                  autoFocus={sameMachine !== undefined}
                   autoComplete="one-time-code"
                   nativeInput
                   spellCheck={false}
@@ -635,7 +681,9 @@ export function LinkEnvironmentDialog({
                 ) : null}
               </label>
             )}
-            <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
+            {sameMachine === undefined ? (
+              <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
+            ) : null}
             {machine === null || source === null ? null : backOffer.kind === "offered" ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
                 <Checkbox

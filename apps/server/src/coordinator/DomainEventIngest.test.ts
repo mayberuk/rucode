@@ -1,8 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  CoordinatorDirectoryResult,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderThreadId,
   ProviderTurnId,
@@ -22,12 +25,18 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
+import { ProjectService } from "../project/ProjectService.ts";
+import { CoordinatorDirectory, layer as directoryLayer } from "./CoordinatorDirectory.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -54,7 +63,33 @@ const stores = Layer.mergeAll(
   usageTestLayer,
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const infra = EventSink.layer.pipe(Layer.provideMerge(stores));
-const testLayer = registryLayer.pipe(Layer.provideMerge(infra));
+const testLayer = registryLayer.pipe(
+  Layer.provideMerge(
+    directoryLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(PeerLinks)({ enabled: Effect.succeed(true), list: Effect.succeed([]) }),
+          Layer.mock(PeerMcpClient)({}),
+        ),
+      ),
+      Layer.provideMerge(infra),
+    ),
+  ),
+);
+const setProfile = Effect.flatMap(CoordinatorStore.CoordinatorStore, (store) =>
+  store.putSetting(
+    "coordinatorProfile",
+    {
+      name: "Personal",
+      scope: { patterns: [], unmatched: true },
+      providerInstanceId: provider,
+      model: "model",
+      dailyBudgetUsd: 50,
+      createdAt: START,
+    },
+    START,
+  ),
+);
 
 const threadCreated = (
   id: ThreadId,
@@ -192,7 +227,7 @@ const commandItem = (threadId: ThreadId, input: string) =>
     },
   }) satisfies OrchestrationV2DomainEvent;
 
-const pullRequestLink = (state: "open" | "merged"): ThreadPullRequestLink => ({
+const pullRequestLink = (state: "open" | "merged" | "closed"): ThreadPullRequestLink => ({
   host: "github.com",
   repository: "mayberuk/rucode",
   number: 12,
@@ -201,6 +236,7 @@ const pullRequestLink = (state: "open" | "merged"): ThreadPullRequestLink => ({
   linkedAt: START,
   snapshot: {
     state,
+    mergedAt: state === "merged" ? "2026-12-12T11:11:11.000Z" : null,
     title: "Coordinator registry",
     headBranch: "coord-core",
     baseBranch: "main",
@@ -362,6 +398,7 @@ const prepare = Effect.gen(function* () {
   yield* write(threadCreated(coordinator), threadCreated(worker));
   const registry = yield* CoordinatorRegistry;
   yield* registry.setCoordinatorThread(coordinator);
+  yield* setProfile;
   yield* registry.oversee({ threadId: worker, reason: "marked-by-person", createdBy: "person" });
   return registry;
 });
@@ -652,6 +689,7 @@ describe("cursor", () => {
       );
       const registry = yield* CoordinatorRegistry;
       yield* registry.setCoordinatorThread(coordinator);
+      yield* setProfile;
       yield* registry.oversee({
         threadId: worker,
         reason: "marked-by-person",
@@ -742,6 +780,7 @@ describe("cursor", () => {
       );
       const registry = Context.get(context, CoordinatorRegistry);
       yield* registry.setCoordinatorThread(coordinator);
+      yield* setProfile;
       yield* registry.oversee({
         threadId: worker,
         reason: "marked-by-person",
@@ -1145,6 +1184,13 @@ describe("thread facts from events", () => {
 
       yield* write(pullRequestEvent(worker, pullRequestLink("merged")));
       assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "pull-request-state",
+        threadId: worker,
+        repository: "github.com/mayberuk/rucode",
+        number: 12,
+        state: "merged",
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), {
         kind: "pull-request-checks",
         threadId: worker,
         number: 12,
@@ -1170,6 +1216,7 @@ describe("thread facts from events", () => {
           title: "Coordinator registry",
           repository: "github.com/mayberuk/rucode",
           state: "merged",
+          mergedAt: "2026-12-12T11:11:11.000Z",
           checks: "unknown",
           url: "https://github.com/mayberuk/rucode/pull/12",
         },
@@ -1258,8 +1305,15 @@ describe("thread spend", () => {
   it.effect("prices a finished provider turn of an overseen thread through the usage service", () =>
     Effect.gen(function* () {
       const { registry, changes } = yield* started;
+      const turn = turnEvent("model-a", 1_000_000, 200_000);
       yield* write(
-        turnEvent("model-a", 1_000_000, 200_000),
+        {
+          ...turn,
+          payload: {
+            ...turn.payload,
+            tokenUsage: { usedTokens: 250000, updatedAt: START },
+          },
+        },
         userMessage(worker, "sentinel", "2026-12-13T10:00:01.000Z"),
       );
       yield* Queue.take(changes);
@@ -1276,3 +1330,378 @@ describe("thread spend", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect.each(["merged", "closed"] as const)(
+  "emits %s only on transition for link updates",
+  (state) =>
+    Effect.gen(function* () {
+      const { changes, registry } = yield* started;
+      const terminal = pullRequestEvent(worker, pullRequestLink(state));
+      yield* write(
+        pullRequestEvent(worker, pullRequestLink("open")),
+        terminal,
+        { ...terminal, id: EventId.make("duplicate") },
+        userMessage(worker, "done", START),
+      );
+      const checks = {
+        kind: "pull-request-checks",
+        threadId: worker,
+        repository: "github.com/mayberuk/rucode",
+        number: 12,
+        checks: "unknown",
+      };
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 5), [
+        checks,
+        {
+          kind: "pull-request-state",
+          threadId: worker,
+          repository: "github.com/mayberuk/rucode",
+          number: 12,
+          state,
+        },
+        checks,
+        checks,
+        personMessage(worker, START),
+      ]);
+      assert.deepStrictEqual((yield* registry.hygieneFor(worker))?.pullRequests, [
+        {
+          number: 12,
+          repository: "github.com/mayberuk/rucode",
+          title: "Coordinator registry",
+          checks: "unknown",
+          state,
+          mergedAt: state === "merged" ? "2026-12-12T11:11:11.000Z" : null,
+          url: "https://github.com/mayberuk/rucode/pull/12",
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "reports both terminal transitions from a sync, ignoring open, dismissed and unchanged links",
+  () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const sync = {
+        ...threadCreated(worker, {
+          pullRequests: [
+            pullRequestLink("merged"),
+            { ...pullRequestLink("closed"), repository: "another/repo" },
+            { ...pullRequestLink("open"), number: 19 },
+            { ...pullRequestLink("merged"), number: 20, source: "stack-dismissed" },
+          ],
+        }),
+        id: EventId.make("sync"),
+        type: "thread.pull-request-synced" as const,
+      };
+      yield* write(
+        sync,
+        { ...sync, id: EventId.make("duplicate") },
+        userMessage(worker, "done", START),
+      );
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 3), [
+        {
+          kind: "pull-request-state",
+          threadId: worker,
+          repository: "github.com/mayberuk/rucode",
+          number: 12,
+          state: "merged",
+        },
+        {
+          kind: "pull-request-state",
+          threadId: worker,
+          repository: "github.com/another/repo",
+          number: 12,
+          state: "closed",
+        },
+        personMessage(worker, START),
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports live coordinator usage independently of final spend", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const base = spendTurn("live");
+    const { turnTokenUsage: _, ...payload } = base.payload;
+    const expires = "2026-12-13T11:00:00.000Z";
+    yield* write({
+      ...base,
+      threadId: coordinator,
+      payload: {
+        ...payload,
+        status: "running",
+        completedAt: null,
+        tokenUsage: {
+          usedTokens: 150000,
+          autoCompactThreshold: 270000,
+          maxTokens: 300000,
+          promptCacheExpiresAt: expires,
+          updatedAt: START,
+        },
+      },
+    });
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-context",
+      threadId: coordinator,
+      usedTokens: 150000,
+      autoCompactThreshold: 270000,
+      maxTokens: 300000,
+      promptCacheExpiresAt: expires,
+      turnStartedAt: START,
+    });
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports zero usage with missing limits and no cache expiry", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const base = spendTurn("empty");
+    yield* write({
+      ...base,
+      threadId: coordinator,
+      payload: { ...base.payload, tokenUsage: { usedTokens: 0, updatedAt: START } },
+    });
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-context",
+      threadId: coordinator,
+      usedTokens: 0,
+      promptCacheExpiresAt: null,
+      turnStartedAt: START,
+    });
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each(["worker", "spend only"] as const)("ignores %s for coordinator rotation", (kind) =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const event = spendTurn("other");
+    yield* write(
+      kind === "worker"
+        ? {
+            ...event,
+            payload: { ...event.payload, tokenUsage: { usedTokens: 250000, updatedAt: START } },
+          }
+        : { ...event, threadId: coordinator },
+      userMessage(worker, "done", START),
+    );
+    assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports failed and cancelled coordinator runs without a provider turn", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const failed = run(coordinator, "run:failed", 1, "failed");
+    const cancelled = { ...run(coordinator, "run:cancelled", 2, "cancelled"), startedAt: null };
+    yield* write(
+      runEvent("run.updated", failed),
+      runEvent("run.updated", cancelled),
+      userMessage(worker, "done", START),
+    );
+    for (const { id } of [failed, cancelled]) {
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "coordinator-run-stopped",
+        threadId: coordinator,
+        runId: id,
+      });
+    }
+    assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("reports the start of a new running coordinator turn before usage arrives", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const base = spendTurn("start");
+    const { turnTokenUsage: _, ...payload } = base.payload;
+    yield* write({
+      ...base,
+      threadId: coordinator,
+      runId: RunId.make("run:fresh"),
+      payload: { ...payload, status: "running", completedAt: null },
+    });
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-context",
+      threadId: coordinator,
+      runId: RunId.make("run:fresh"),
+      usedTokens: null,
+      promptCacheExpiresAt: null,
+      turnStartedAt: START,
+    });
+  }).pipe(Effect.provide(testLayer)),
+);
+
+const workPeer = {
+  environmentId: EnvironmentId.make("work"),
+  environmentLabel: "devbox · work",
+  name: "Work",
+  scope: { patterns: ["gitlab.sezzle.com/*"], unmatched: false },
+  reachable: true,
+  observedAt: START,
+};
+
+const decodeDirectory = Schema.decodeUnknownEffect(CoordinatorDirectoryResult);
+
+it.effect("routes catch-up oversight only after the first peer refresh completes", () =>
+  Effect.gen(function* () {
+    const probing = yield* Deferred.make<void>();
+    const reply = yield* Deferred.make<void>();
+    const live = registryLayer.pipe(
+      Layer.provideMerge(
+        directoryLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(PeerLinks)({
+                enabled: Effect.succeed(true),
+                list: Effect.succeed([
+                  {
+                    environmentId: workPeer.environmentId,
+                    label: workPeer.environmentLabel,
+                    status: "reachable",
+                    urls: ["https://example.com"],
+                    access: "approval-required",
+                    linkedAt: at(START),
+                    expiresAt: DateTime.add(at(START), { days: 30 }),
+                    lastReachedAt: null,
+                    lastError: null,
+                  },
+                ]),
+              }),
+              Layer.mock(PeerMcpClient)({
+                call: () =>
+                  Deferred.succeed(probing, undefined).pipe(
+                    Effect.andThen(Deferred.await(reply)),
+                    Effect.andThen(
+                      decodeDirectory({
+                        environmentId: workPeer.environmentId,
+                        environmentLabel: workPeer.environmentLabel,
+                        threadId: ThreadId.make("thread:work-coordinator"),
+                        profile: {
+                          name: workPeer.name,
+                          scope: { patterns: ["MOBILE-*"], unmatched: false },
+                          providerInstanceId: provider,
+                          model: "model",
+                          dailyBudgetUsd: 50,
+                          createdAt: START,
+                        },
+                      }),
+                    ),
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestratorMcpFailure({
+                          code: "orchestration_error",
+                          message: cause.message,
+                        }),
+                    ),
+                  ),
+              }),
+            ),
+          ),
+          Layer.provideMerge(infra),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const driver = ThreadId.make("thread:slow-peer-driver");
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putCursor("domain-events", 0, START);
+      const thread = threadCreated(driver);
+      yield* write(
+        { ...thread, payload: { ...thread.payload, branch: "fix/MOBILE-42" } },
+        commandItem(driver, "dp wave run"),
+        userMessage(worker, "ingest progressed", START),
+      );
+      const changes = yield* watchChanges(registry);
+      const routed = yield* registry.changes.pipe(
+        Stream.filter((change) => change.kind === "record-changed" && change.threadId === driver),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* registry.start();
+      yield* Deferred.await(probing);
+      yield* TestClock.adjust("100 millis");
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      assert.isTrue(Option.isNone(yield* store.getRecord("remote-oversight", driver)));
+
+      yield* Deferred.succeed(reply, undefined);
+      yield* Fiber.join(routed);
+      const remote = yield* store.getRecord("remote-oversight", driver);
+      assert.strictEqual(Option.getOrThrow(remote).body.environmentId, workPeer.environmentId);
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+    }).pipe(Effect.provide(live));
+  }),
+);
+
+it.effect.each(["dispatch", "scope", "unmatched"] as const)(
+  "persists only the resolved oversight for %s",
+  (kind) => {
+    const driver = ThreadId.make("thread:remote");
+    const subjectLayer = registryLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectService)({
+            getShell: (id) => {
+              assert.strictEqual(id, "project:coordinator");
+              return Effect.succeedSome({
+                repositoryIdentity: { canonicalKey: "gitlab.sezzle.com/team/app" },
+              } as never);
+            },
+          }),
+          Layer.mock(CoordinatorDirectory)({
+            resolveFor: (subject) => {
+              assert.deepStrictEqual(subject, {
+                repository: "gitlab.sezzle.com/team/app",
+                branch: "fix/MOBILE-42",
+                title: "Title of thread:remote",
+              });
+              return Effect.succeed(
+                kind === "unmatched"
+                  ? { kind: "none", unreachable: [] }
+                  : { kind: "peer", peer: workPeer },
+              );
+            },
+          }),
+        ),
+      ),
+      Layer.provideMerge(infra),
+    );
+    return Effect.gen(function* () {
+      const { registry, changes } = yield* started;
+      const event = threadCreated(
+        driver,
+        kind === "scope" ? { parent: coordinator, createdBy: "agent" } : {},
+      );
+      yield* write(
+        { ...event, payload: { ...event.payload, branch: "fix/MOBILE-42" } },
+        commandItem(driver, "dp wave run"),
+        userMessage(worker, "after", START),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      assert.deepStrictEqual(
+        yield* store.getRecord("remote-oversight", driver),
+        kind === "unmatched"
+          ? Option.none()
+          : Option.some({
+              kind: "remote-oversight" as const,
+              id: driver,
+              threadId: driver,
+              status: "active",
+              createdAt: START,
+              updatedAt: START,
+              body: {
+                environmentId: workPeer.environmentId,
+                coordinatorName: "Work",
+                matchedBy: kind,
+                createdAt: START,
+                releasedAt: null,
+              } as const,
+            }),
+      );
+    }).pipe(Effect.provide(subjectLayer));
+  },
+);

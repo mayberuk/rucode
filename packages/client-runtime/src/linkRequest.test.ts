@@ -59,6 +59,8 @@ const presentation = (
     readonly saved?: ReadonlyArray<string>;
     readonly reported?: ReadonlyArray<string>;
     readonly connected?: boolean;
+    /** Its machine key; set, it is reported in a server config, as a connected server does. */
+    readonly machineKey?: string | null;
   } = {},
 ): EnvironmentPresentation & { readonly environmentId: EnvironmentId } => {
   const environmentId = EnvironmentId.make(id);
@@ -93,11 +95,16 @@ const presentation = (
       traceId: null,
     },
     serverConfig:
-      options.reported === undefined
+      options.reported === undefined && options.machineKey === undefined
         ? null
         : ({
-            environment: { platform: { machine: "laptop" } },
-            directEndpoints: options.reported.map((httpBaseUrl) => ({
+            environment: {
+              platform: { machine: "laptop" },
+              ...(options.machineKey === undefined
+                ? {}
+                : { host: { machineKey: options.machineKey, machineLabel: "devbox" } }),
+            },
+            directEndpoints: (options.reported ?? []).map((httpBaseUrl) => ({
               kind: "tailnet",
               httpBaseUrl,
             })),
@@ -252,6 +259,133 @@ describe("linkableMachines", () => {
         connect: new Map([["environment-local", published]]),
       })[0]?.urls,
     ).toEqual([]);
+  });
+
+  it("keeps loopback addresses only for a machine with the thread environment's machine key", () => {
+    const KEY = "56f9032bb6288093c17f4efbb656de2c";
+    const here = presentation("environment-here", "Here", {
+      saved: ["http://localhost:3773"],
+      machineKey: KEY,
+    });
+    const work = presentation("environment-work", "Work", {
+      saved: ["http://127.0.0.1:3774"],
+      reported: ["http://localhost:3774", "https://devbox.ts.net:8444"],
+      machineKey: KEY,
+    });
+    const elsewhere = presentation("environment-elsewhere", "Elsewhere", {
+      saved: ["http://127.0.0.1:3775"],
+      reported: ["https://elsewhere.ts.net"],
+      machineKey: "ffffffffffffffffffffffffffffffff",
+    });
+    const keyless = presentation("environment-keyless", "Keyless", {
+      saved: ["http://127.0.0.1:3776"],
+      machineKey: null,
+    });
+    const older = presentation("environment-older", "Older", {
+      saved: ["http://127.0.0.1:3777"],
+    });
+    const machines = (
+      environments: ReadonlyArray<typeof here>,
+      threadEnvironmentId = here.environmentId,
+    ) =>
+      linkableMachines({
+        environments,
+        threadEnvironmentId,
+        links: [],
+        connect: new Map(),
+      });
+
+    expect(machines([here, work, elsewhere, keyless, older])).toEqual([
+      {
+        environmentId: work.environmentId,
+        label: "Work",
+        machine: "laptop",
+        connected: true,
+        connectOnly: false,
+        linked: false,
+        urls: ["http://localhost:3774", "https://devbox.ts.net:8444", "http://127.0.0.1:3774"],
+        sameMachine: true,
+      },
+      {
+        environmentId: elsewhere.environmentId,
+        label: "Elsewhere",
+        machine: "laptop",
+        connected: true,
+        connectOnly: false,
+        linked: false,
+        urls: ["https://elsewhere.ts.net"],
+      },
+      {
+        environmentId: keyless.environmentId,
+        label: "Keyless",
+        machine: "laptop",
+        connected: true,
+        connectOnly: false,
+        linked: false,
+        urls: [],
+      },
+      {
+        environmentId: older.environmentId,
+        label: "Older",
+        machine: "server",
+        connected: true,
+        connectOnly: false,
+        linked: false,
+        urls: [],
+      },
+    ]);
+
+    // Two servers that both lack a key are not thereby on one machine.
+    const keylessHere = presentation("environment-here", "Here", { machineKey: null });
+    const [unkeyed] = machines([keylessHere, keyless]);
+    expect(unkeyed?.urls).toEqual([]);
+    expect(unkeyed).not.toHaveProperty("sameMachine");
+    // Nor is any machine when the view is not about one environment.
+    expect(
+      linkableMachines({
+        environments: [here, work],
+        threadEnvironmentId: null,
+        links: [],
+        connect: new Map(),
+      }).map((machine) => [machine.label, machine.urls, machine.sameMachine]),
+    ).toEqual([
+      ["Here", [], undefined],
+      ["Work", ["https://devbox.ts.net:8444"], undefined],
+    ]);
+
+    // A server known only through T3 Connect is on this machine by the key its status reports.
+    const local = discovered("environment-local", "Local", "mac-mini");
+    const status = Option.getOrThrow(local.status);
+    const publishedHere: RelayDiscoveredEnvironment = {
+      ...local,
+      environment: {
+        ...local.environment,
+        endpoint: { ...local.environment.endpoint, httpBaseUrl: "http://127.0.0.1:3778/" },
+      },
+      status: Option.some({
+        ...status,
+        descriptor: { ...status.descriptor, host: { machineKey: KEY, machineLabel: "devbox" } },
+      } as unknown as RelayEnvironmentStatusResponse),
+    };
+    expect(
+      linkableMachines({
+        environments: [here],
+        threadEnvironmentId: here.environmentId,
+        links: [],
+        connect: new Map([["environment-local", publishedHere]]),
+      }),
+    ).toEqual([
+      {
+        environmentId: EnvironmentId.make("environment-local"),
+        label: "Local",
+        machine: "mac-mini",
+        connected: false,
+        connectOnly: true,
+        linked: false,
+        urls: ["http://127.0.0.1:3778/"],
+        sameMachine: true,
+      },
+    ]);
   });
 });
 

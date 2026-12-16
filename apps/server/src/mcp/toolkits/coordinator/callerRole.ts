@@ -5,9 +5,14 @@ import * as Option from "effect/Option";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
-export type CoordinatorToolRole = "coordinator" | "overseen" | "coordinator-or-overseen";
+export type CoordinatorToolRole =
+  | "reporter"
+  | "coordinator"
+  | "overseen"
+  | "coordinator-or-overseen";
 
 const refusals = {
+  reporter: "only a thread the coordinator oversees may call this",
   coordinator: "only the coordinator thread may call this",
   overseen: "only a thread the coordinator oversees may call this",
   "coordinator-or-overseen":
@@ -47,11 +52,12 @@ export const requireRole = Effect.fn("CoordinatorToolkit.requireRole")(function*
   }
   const isCoordinator = yield* service.isCoordinatorThread(thread.threadId);
   // The coordinator wins over a stale overseer link, as the discovery scope's role does.
-  if (role === "overseen" && isCoordinator) return yield* refuseGrant(refusals[role]);
-  const coordinator = role !== "overseen" && isCoordinator;
-  const overseen =
-    !coordinator && role !== "coordinator" && (yield* service.overseerOf(thread.threadId)) !== null;
-  if (!coordinator && !overseen) return yield* refuseGrant(refusals[role]);
+  const allowed = isCoordinator
+    ? role === "coordinator" || role === "coordinator-or-overseen"
+    : role !== "coordinator" &&
+      ((role === "reporter" && (yield* service.remoteOversightOf(thread.threadId)) !== null) ||
+        (yield* service.overseerOf(thread.threadId)) !== null);
+  if (!allowed) return yield* refuseGrant(refusals[role]);
   return {
     kind: "thread",
     threadId: thread.threadId,

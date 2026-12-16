@@ -92,6 +92,8 @@ const serviceError = (reason: CoordinatorErrorReason, detail: string) =>
 const reached = { reason: "not_found", detail: "reached the service" } as const;
 
 const METHODS = [
+  "directory",
+  "peerReport",
   "snapshot",
   "handoverContext",
   "oversee",
@@ -128,6 +130,18 @@ const makeHarness = (script: Script = {}) => {
   const calls: Array<Call> = [];
   const sends: Array<OrchestratorMcpThreadSendInput> = [];
   const methods: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {
+    remoteOversightOf: (threadId) =>
+      Effect.succeed(
+        threadId === otherThread
+          ? {
+              environmentId: "work",
+              coordinatorName: "Work",
+              matchedBy: "scope",
+              createdAt: dueAt,
+              releasedAt: null,
+            }
+          : null,
+      ),
     isCoordinatorThread: (threadId) => Effect.succeed(threadId === coordinatorThread),
     // The coordinator also has a stale overseer link, which must not make it count as overseen.
     overseerOf: (threadId) =>
@@ -235,8 +249,12 @@ const draft = {
   grantRequest: null,
 } as const;
 
-// These two do not fail with the service's error on a bare call, so they have their own tests.
-type NewToolName = "coordinator_message" | "coordinator_handover";
+// These do not fail with the service's error on a bare call, so they have their own tests.
+type NewToolName =
+  | "coordinator_peer_report"
+  | "coordinator_directory"
+  | "coordinator_message"
+  | "coordinator_handover";
 
 const minimalArgs = {
   coordinator_report_status: { update: "Tests green.", needs: "nothing" },
@@ -281,9 +299,11 @@ const refusalDetail = (name: string) =>
       ? "only the coordinator thread or a thread the coordinator oversees may call this"
       : "only the coordinator thread may call this";
 
-it("registers exactly the 21 coordinator tools", () => {
+it("registers exactly the 23 coordinator tools", () => {
   expect(Object.keys(CoordinatorToolkit.tools).sort()).toEqual(
     [
+      "coordinator_directory",
+      "coordinator_peer_report",
       "coordinator_report_status",
       "coordinator_overview",
       "coordinator_handover_context",
@@ -513,6 +533,64 @@ it.effect(
     }),
 );
 
+it.effect("round-trips a merged call and an answer given in chat", () => {
+  const { grantRequest: _request, ...card } = draft;
+  const waiting = {
+    ...card,
+    id: "call_ship",
+    createdAt: dueAt,
+    status: "waits-for-you",
+    chosen: null,
+    grantEntryId: null,
+    outsideGrant: true,
+    actedAt: null,
+    reviewedAt: null,
+    previousStatus: null,
+    askWhy: [],
+    helperThreadId: null,
+    repeats: 3,
+  };
+  const merged = { call: waiting, mayAct: false, merged: true, repeats: 3 };
+  const answer = {
+    done: "answered-in-chat",
+    optionId: "wait",
+    note: "Wait for the freeze to lift.",
+  };
+  const approved = {
+    ...waiting,
+    status: "approved",
+    chosen: "wait",
+    answeredIn: "chat",
+    note: answer.note,
+    reviewedAt: dueAt,
+    previousStatus: "waits-for-you",
+  };
+  return withHarness(
+    { raiseCall: () => Effect.succeed(merged), completeCall: () => Effect.succeed(approved) },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const outsideGrantReason = "Release timing is a person decision.";
+        const raised = yield* call(
+          "coordinator_raise_call",
+          { ...card, outsideGrantReason },
+          callers.coordinator,
+        );
+        expect(raised.structuredContent).toStrictEqual(merged);
+        const completed = yield* call(
+          "coordinator_complete_call",
+          { callId: waiting.id, ...answer },
+          callers.coordinator,
+        );
+        expect(completed.structuredContent).toStrictEqual({ call: approved });
+        const caller = { kind: "thread", threadId: coordinatorThread };
+        expect(calls).toStrictEqual([
+          ["raiseCall", caller, { ...draft, outsideGrantReason }],
+          ["completeCall", caller, waiting.id, answer],
+        ]);
+      }),
+  );
+});
+
 it.effect("returns an invalid call card with the lint list exactly as the service reports it", () =>
   withHarness(
     {
@@ -613,7 +691,9 @@ it.effect("fails every tool as not configured when the coordinator service is ab
 
 it.effect("lists only the tools the caller's role allows", () =>
   Effect.gen(function* () {
-    const everything = Object.keys(CoordinatorToolkit.tools).sort();
+    const everything = Object.keys(CoordinatorToolkit.tools)
+      .filter((name) => name !== "coordinator_directory" && name !== "coordinator_peer_report")
+      .sort();
     expect(yield* visibleTools(callers.overseen)).toEqual([
       "coordinator_attach_evidence",
       "coordinator_record_creation",
@@ -888,6 +968,169 @@ it.effect("drops an armed handover on cancel without sending anything", () =>
         sentMessageId: null,
       });
       expect(sends).toEqual([]);
+    }),
+  ),
+);
+
+const linkedScope = {
+  ...callers.outsideClient,
+  client: { ...callers.outsideClient.client, linked: true, access: "read-only" as const },
+};
+it.effect.each([
+  null,
+  {
+    name: "Work",
+    scope: { patterns: ["gitlab.sezzle.com/*"], unmatched: false },
+    model: "model",
+    providerInstanceId: "codex",
+    dailyBudgetUsd: 120,
+    createdAt: dueAt,
+  },
+])("returns only this server's directory to a read-only link with profile %j", (profile) => {
+  const entry = {
+    environmentId: linkedScope.environmentId,
+    environmentLabel: "Work server",
+    threadId: profile === null ? null : coordinatorThread,
+    profile,
+  };
+  return withHarness({ directory: () => Effect.succeed(entry) }, ({ calls }) =>
+    Effect.gen(function* () {
+      expect(yield* visibleTools(linkedScope)).toEqual([
+        "coordinator_directory",
+        "coordinator_peer_report",
+      ]);
+      const result = yield* call("coordinator_directory", {}, linkedScope);
+      expect(result.structuredContent).toStrictEqual(entry);
+      expect(calls).toEqual([["directory"]]);
+    }),
+  );
+});
+it.effect.each(Object.entries(callers))("hides and refuses directory reads by %s", ([_, scope]) =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(call("coordinator_directory", {}, scope));
+      expect(error.message).toBe(notFound("coordinator_directory"));
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+
+const peerReport = {
+  environmentId: EnvironmentId.make("laptop"),
+  environmentLabel: "Laptop",
+  threadId: otherThread,
+  title: "Ship",
+  stage: "blocked",
+  waitingOn: "decision",
+  question: "Ship it?",
+  pullRequests: [],
+  spendUsd: 2,
+  reportedAt: dueAt,
+} as const;
+const paired = {
+  ...linkedScope,
+  client: {
+    ...linkedScope.client,
+    access: "auto" as const,
+    linkedEnvironmentId: peerReport.environmentId,
+  },
+};
+
+it.effect.each(
+  Object.entries({
+    ...callers,
+    threadWithLink: { ...callers.overseen, client: paired.client },
+    unlinkedWithId: { ...paired, client: { ...paired.client, linked: false } },
+  }),
+)("hides and refuses peer reports by %s", ([_, scope]) =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      expect((yield* Effect.flip(call("coordinator_peer_report", peerReport, scope))).message).toBe(
+        notFound("coordinator_peer_report"),
+      );
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+it.effect.each([
+  [
+    "a second link claiming the first link's id",
+    { ...paired.client, sessionId: "second", linkedEnvironmentId: EnvironmentId.make("desktop") },
+  ],
+  ["a legacy link without a bound id", { ...linkedScope.client, access: "auto" as const }],
+] as const)("refuses a peer report from %s", ([_, caller]) =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const result = yield* call("coordinator_peer_report", peerReport, {
+        ...paired,
+        client: caller,
+      });
+      expect(declaredFailure(result)).toMatchObject({
+        reason: "grant_refused",
+        detail:
+          "Report only for the environment paired with this link. Link the machines again if the link predates remote oversight.",
+      });
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+it.effect("refuses reports on read-only links even when the id matches", () =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const result = yield* call("coordinator_peer_report", peerReport, {
+        ...paired,
+        client: { ...paired.client, access: "read-only" },
+      });
+      expect(declaredFailure(result)).toMatchObject({ code: "capability_denied" });
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+it.effect(
+  "passes an authenticated peer's whole report to the upsert and returns its wake outcome",
+  () =>
+    withHarness({ peerReport: () => Effect.succeed({ woke: true }) }, ({ calls }) =>
+      Effect.gen(function* () {
+        const result = yield* call("coordinator_peer_report", peerReport, paired);
+        expect(result.structuredContent).toStrictEqual({ woke: true });
+        expect(calls).toStrictEqual([["peerReport", peerReport]]);
+      }),
+    ),
+);
+it.effect(
+  "routes a remotely overseen thread's own status without a local role and returns the forward failure",
+  () => {
+    const response = {
+      recorded: true,
+      stageIgnored: null,
+      overseer: null,
+      woke: false,
+      message: "Recorded here; Work on Box is unreachable, so it has not seen this yet.",
+    };
+    return withHarness({ reportStatus: () => Effect.succeed(response) }, ({ calls }) =>
+      Effect.gen(function* () {
+        const input = { update: "Building", needs: "nothing" };
+        const result = yield* call("coordinator_report_status", input, threadScope(otherThread));
+        expect(result.structuredContent).toStrictEqual(response);
+        expect(calls).toStrictEqual([
+          ["reportStatus", { kind: "thread", threadId: otherThread }, otherThread, input],
+        ]);
+      }),
+    );
+  },
+);
+it.effect("passes the remote environment through release without routing the command there", () =>
+  withHarness({ release: () => Effect.void }, ({ calls }) =>
+    Effect.gen(function* () {
+      const result = yield* call(
+        "coordinator_release",
+        { threadId: otherThread, environmentId: "laptop" },
+        callers.coordinator,
+      );
+      expect(result.structuredContent).toStrictEqual({});
+      expect(calls).toStrictEqual([
+        ["release", { kind: "thread", threadId: coordinatorThread }, otherThread, "laptop"],
+      ]);
     }),
   ),
 );

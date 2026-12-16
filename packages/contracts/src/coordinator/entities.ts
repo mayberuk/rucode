@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema";
 
 import {
+  EnvironmentId,
   IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -188,6 +190,7 @@ export const DispatchRunView = Schema.Struct({
     failed: NonNegativeInt,
   }),
   lastRowAt: IsoDateTime,
+  heartbeatAfterFailure: Schema.optionalKey(IsoDateTime),
   everySeconds: Schema.Number,
   outcome: Schema.NullOr(Schema.String),
   gate: Schema.NullOr(
@@ -235,6 +238,7 @@ export const CoordinatorPullRequest = Schema.Struct({
   title: Schema.String,
   repository: Schema.String,
   state: Schema.Literals(["open", "merged", "closed"]),
+  mergedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   checks: Schema.Literals(["passing", "failing", "pending", "unknown"]),
   url: Schema.String,
 });
@@ -488,6 +492,9 @@ const callFields = {
   ),
   dispatchDecision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
   helperThreadId: Schema.NullOr(ThreadId),
+  repeats: Schema.optionalKey(PositiveInt),
+  answeredIn: Schema.optionalKey(Schema.Literals(["desk", "chat"])),
+  note: Schema.optionalKey(Text(280)),
 };
 
 export const CoordinatorCall = Schema.Struct(callFields);
@@ -600,6 +607,7 @@ export const RuleId = Schema.Literals([
   "deadline-passed",
   "routing-drift",
   "person-messaged-thread",
+  "agent-message",
   "person-acted-on-call",
   "watch-due",
   "friction-flag-opened",
@@ -622,6 +630,7 @@ export const CoordinatorRuleState = Schema.Struct({
     }),
   ),
   lastFiredAt: Schema.NullOr(IsoDateTime),
+  unreadableSince: Schema.optionalKey(IsoDateTime),
 });
 export type CoordinatorRuleState = typeof CoordinatorRuleState.Type;
 
@@ -630,6 +639,15 @@ export const WakeItem = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   threadTitle: Schema.NullOr(Schema.String),
   fact: Schema.Struct({ kind: Schema.String, text: Text(160) }),
+  message: Schema.optionalKey(
+    Schema.Struct({
+      senderThreadId: Schema.NullOr(ThreadId),
+      senderTitle: Schema.String,
+      environmentLabel: Schema.String,
+      text: Text(4000),
+      omittedCharacters: Schema.optionalKey(PositiveInt),
+    }),
+  ),
   source: CoordinatorSource,
   observedAt: IsoDateTime,
   count: NonNegativeInt,
@@ -642,7 +660,7 @@ export const WakeDigest = Schema.Struct({
   since: IsoDateTime,
   reason: Schema.Literals(["urgent", "cache-window", "person"]),
   items: Schema.Array(WakeItem),
-  text: Text(1500),
+  text: Text(16000),
   messageId: Schema.NullOr(Schema.String),
 });
 export type WakeDigest = typeof WakeDigest.Type;
@@ -742,9 +760,88 @@ export const FrictionFlag = Schema.Struct({
 });
 export type FrictionFlag = typeof FrictionFlag.Type;
 
+const RepositoryGlob = Schema.String.check(
+  Schema.isPattern(/^[a-z\d.*:-]+\/(?:[^/\s]+(?:\/[^/\s]+)+|[^/\s]*\*[^/\s]*)$/i),
+);
+const TicketKeyGlob = Schema.String.check(Schema.isPattern(/^[a-z\d*]+-[a-z\d*]+$/i));
+
+export const CoordinatorScope = Schema.Struct({
+  patterns: Schema.Array(Schema.Union([RepositoryGlob, TicketKeyGlob])),
+  unmatched: Schema.Boolean,
+});
+export type CoordinatorScope = typeof CoordinatorScope.Type;
+
+export const CoordinatorProfile = Schema.Struct({
+  name: Schema.String.check(Schema.isBetweenLength(1, 40)),
+  scope: CoordinatorScope,
+  providerInstanceId: Schema.String,
+  model: Schema.String,
+  dailyBudgetUsd: Schema.Finite.check(Schema.isGreaterThan(0)),
+  createdAt: IsoDateTime,
+});
+export type CoordinatorProfile = typeof CoordinatorProfile.Type;
+
+export const RemoteOversight = Schema.Struct({
+  environmentId: EnvironmentId,
+  coordinatorName: Schema.String,
+  matchedBy: Schema.Literals(["scope", "dispatch", "person"]),
+  createdAt: IsoDateTime,
+  releasedAt: Schema.NullOr(IsoDateTime),
+});
+export type RemoteOversight = typeof RemoteOversight.Type;
+
+export const REMOTE_THREAD_TITLE_MAX = 300;
+export const REMOTE_THREAD_PULL_REQUESTS_MAX = 20;
+const RemotePullRequest = Schema.Struct({
+  ...CoordinatorPullRequest.fields,
+  title: Text(REMOTE_THREAD_TITLE_MAX),
+  repository: Text(300),
+  url: Text(2000),
+});
+
+/** Sent by a linked server, so every field that reaches the snapshot is bounded. */
+export const RemoteThread = Schema.Struct({
+  environmentId: EnvironmentId,
+  environmentLabel: Text(200),
+  threadId: ThreadId,
+  title: Text(REMOTE_THREAD_TITLE_MAX),
+  stage: Schema.NullOr(CoordinatorStage),
+  waitingOn: Schema.NullOr(Text(280)),
+  question: Schema.NullOr(Text(280)),
+  pullRequests: Schema.Array(RemotePullRequest).check(
+    Schema.isMaxLength(REMOTE_THREAD_PULL_REQUESTS_MAX),
+  ),
+  spendUsd: Schema.NullOr(Schema.Number),
+  reportedAt: IsoDateTime,
+});
+export type RemoteThread = typeof RemoteThread.Type;
+
+export const CoordinatorPeer = Schema.Struct({
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.String,
+  name: Schema.String,
+  scope: CoordinatorScope,
+  reachable: Schema.Boolean,
+  observedAt: IsoDateTime,
+});
+export type CoordinatorPeer = typeof CoordinatorPeer.Type;
+
+export const CoordinatorSession = Schema.Struct({
+  threadId: ThreadId,
+  sessionStartedAt: Schema.NullOr(IsoDateTime),
+  usedTokens: Schema.NullOr(Schema.Number),
+  rotation: Schema.Literals(["idle", "armed", "sent"]),
+  carriedOverItems: Schema.NullOr(Schema.Number),
+});
+export type CoordinatorSession = typeof CoordinatorSession.Type;
+
 export const CoordinatorSnapshot = Schema.Struct({
   generatedAt: IsoDateTime,
   coordinatorThreadId: Schema.NullOr(ThreadId),
+  profile: Schema.optionalKey(Schema.NullOr(CoordinatorProfile)),
+  session: Schema.optionalKey(Schema.NullOr(CoordinatorSession)),
+  remoteThreads: Schema.optionalKey(Schema.Array(RemoteThread)),
+  peers: Schema.optionalKey(Schema.Array(CoordinatorPeer)),
   sources: Schema.Array(SourceHealth),
   threads: Schema.Array(CoordinatorThreadRecord).check(Schema.isMaxLength(100)),
   calls: Schema.Struct({

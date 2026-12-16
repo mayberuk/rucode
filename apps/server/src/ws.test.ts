@@ -6,8 +6,10 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -29,6 +31,8 @@ import {
   OrchestrationV2ThreadFamily,
   OrchestrationV2WorktreeThreadIds,
   EnvironmentId,
+  EnvironmentAuthorizationError,
+  PeerLinkError,
   EventId,
   GitManagerError,
   PluginCardError,
@@ -154,6 +158,8 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
+import * as SameMachineDiscovery from "./peer/SameMachineDiscovery.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -1648,6 +1654,8 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(SameMachineDiscovery.SameMachineDiscovery)({}),
+  Layer.mock(PeerMcpClient.PeerMcpClient)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
@@ -2376,6 +2384,7 @@ it.effect("a scratch folder whose Git check recovers after the snapshot reaches 
     const snapshot = yield* Queue.take(responses);
     if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
     assert.isUndefined(snapshot.config.scratchWorkspaceRoot);
+    assert.deepEqual(snapshot.config.host, { login: null });
     yield* server.write(0, { _tag: "Ack", requestId });
 
     yield* Deferred.succeed(gitAnswers, undefined);
@@ -2385,6 +2394,7 @@ it.effect("a scratch folder whose Git check recovers after the snapshot reaches 
 
     yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
   }).pipe(
+    Effect.provideService(HostProcess.Username, null),
     Effect.provide(
       Layer.mergeAll(
         Layer.fresh(layerConfigSources),
@@ -5750,6 +5760,8 @@ it.effect(
       if (legacyBootstrap.type !== "snapshot" || compactBootstrap.type !== "compactSnapshot") {
         return yield* Effect.die("Missing initial bootstrap snapshots");
       }
+      assert.deepEqual(legacyBootstrap.config.host, { login: "work" });
+      assert.deepEqual(compactBootstrap.config.host, { login: "work" });
 
       const legacyBootstrapWire = JSON.stringify(encodeServerConfigEventJson(legacyBootstrap));
       const compactBootstrapWire = JSON.stringify(encodeServerConfigEventJson(compactBootstrap));
@@ -5759,6 +5771,7 @@ it.effect(
         return yield* Effect.die("Expected compactSnapshot after wire round-trip");
       }
       assert.deepEqual(decodedCompactBootstrap.config.keybindings, []);
+      assert.deepEqual(decodedCompactBootstrap.config.host, { login: "work" });
       assert.equal(decodedCompactBootstrap.config.keybindingsOverridesOnly, true);
       assert.equal(
         Object.keys(decodedCompactBootstrap.config.modelCapabilityProfiles ?? {}).length,
@@ -5949,6 +5962,7 @@ it.effect(
       yield* server.write(0, { _tag: "Interrupt", requestId: legacyRequestId, interruptors: [] });
       yield* server.write(0, { _tag: "Interrupt", requestId: compactRequestId, interruptors: [] });
     }).pipe(
+      Effect.provideService(HostProcess.Username, "work"),
       Effect.provide(
         Layer.mergeAll(
           Layer.fresh(layerConfigSources),
@@ -6252,6 +6266,64 @@ const txCleanupRpcs = WsRpcGroup.omit(
       keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
       (typeof txCleanupTags)[number]
     > => !(txCleanupTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+const identityConfigTags = [WS_METHODS.serverGetConfig, WS_METHODS.subscribeServerConfig] as const;
+const identityConfigRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof identityConfigTags)[number]
+    > => !(identityConfigTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+it.effect.each(identityConfigTags)("requires orchestration read scope for %s", (method) =>
+  Effect.gen(function* () {
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const client = yield* RpcTest.makeClient(identityConfigRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("identity-scope-test"),
+            subject: "identity-scope-test",
+            method: "browser-session-cookie",
+            scopes: [],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer([]))),
+      ),
+    );
+    const denied = yield* method === WS_METHODS.serverGetConfig
+      ? client[method]({}).pipe(Effect.flip)
+      : client[method]({}).pipe(Stream.runHead, Effect.flip);
+    assert.instanceOf(denied, EnvironmentAuthorizationError);
+    assert.equal(denied.requiredScope, AuthOrchestrationReadScope);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
   ),
 );
 
@@ -6936,6 +7008,7 @@ it.effect(
 
       const serverConfig = yield* client[WS_METHODS.serverGetConfig]({});
       assert.strictEqual(serverConfig.threadFindServerSkills, true);
+      assert.deepEqual(serverConfig.host, { login: "biruk" });
 
       yield* client[ORCHESTRATION_V2_WS_METHODS.searchThread]({
         threadId,
@@ -6974,7 +7047,11 @@ it.effect(
         receivedStreamInputs.map((entry) => entry.skills),
         [[{ name: "project-skill", displayName: "Project Skill" }]],
       );
-    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+    }).pipe(
+      Effect.provideService(HostProcess.Username, "biruk"),
+      Effect.provide(layerWorkflowRpcTest),
+      Effect.scoped,
+    ),
 );
 
 const vcsRefreshStatusRpcs = WsRpcGroup.omit(
@@ -7072,4 +7149,121 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
       { cwd: "/repo", localOnly: true },
     ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const sameMachineTags = [WS_METHODS.peerLinksSameMachine, WS_METHODS.peerLinksLink] as const;
+const sameMachineRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof sameMachineTags)[number]
+    > => !(sameMachineTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+it.effect(
+  "peerLinks.sameMachine lists other servers here to a session that reads access, and links pass the login on",
+  () =>
+    Effect.gen(function* () {
+      const work = {
+        environmentId: EnvironmentId.make("environment-work"),
+        label: "Work",
+        origin: "http://127.0.0.1:3774",
+        login: "work",
+        linked: false,
+      };
+      const linked = {
+        environmentId: work.environmentId,
+        label: "Work",
+        urls: [work.origin],
+        access: "auto" as const,
+        linkedAt: DateTime.makeUnsafe("2026-12-16T00:00:00.000Z"),
+        expiresAt: DateTime.makeUnsafe("2027-01-15T00:00:00.000Z"),
+        lastReachedAt: null,
+        lastError: null,
+      };
+      let enabled = true;
+      const linkInputs: Array<unknown> = [];
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(SameMachineDiscovery.SameMachineDiscovery)({
+          list: Effect.suspend(() =>
+            enabled
+              ? Effect.succeed([work])
+              : Effect.fail(
+                  new PeerLinkError({
+                    reason: "disabled",
+                    message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+                  }),
+                ),
+          ),
+          link: (input) => Effect.sync(() => linkInputs.push(input)).pipe(Effect.as(linked)),
+        }),
+        Layer.mock(PeerLinks.PeerLinks)({
+          link: () => Effect.die("links go through the same-machine check"),
+        }),
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      );
+      const clientWith = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+        Effect.gen(function* () {
+          return yield* RpcTest.makeClient(sameMachineRpcs).pipe(
+            Effect.provide(
+              layerWsRpc(
+                {
+                  sessionId: AuthSessionId.make("same-machine-test"),
+                  subject: "same-machine-test",
+                  method: "browser-session-cookie",
+                  scopes: [...scopes],
+                },
+                {},
+                yield* ServerBrowser.ServerBrowser,
+                () => Effect.void,
+                { secretReferences: true },
+              ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+            ),
+          );
+        });
+
+      const reader = yield* clientWith([AuthAccessReadScope]);
+      assert.deepEqual(yield* reader[WS_METHODS.peerLinksSameMachine]({}), [work]);
+      const notAWriter = yield* reader[WS_METHODS.peerLinksLink]({
+        url: work.origin,
+        pairingCode: "CODE-1234",
+        access: "auto",
+      }).pipe(Effect.flip);
+      assert.equal(notAWriter._tag, "EnvironmentAuthorizationError");
+
+      const threadsOnly = yield* clientWith([AuthOrchestrationReadScope]);
+      const unread = yield* threadsOnly[WS_METHODS.peerLinksSameMachine]({}).pipe(Effect.flip);
+      assert.equal(unread._tag, "EnvironmentAuthorizationError");
+
+      const writer = yield* clientWith([AuthAccessReadScope, AuthAccessWriteScope]);
+      const input = {
+        url: work.origin,
+        pairingCode: "CODE-1234",
+        access: "auto" as const,
+        expectedEnvironmentId: work.environmentId,
+        expectedLogin: "work",
+      };
+      assert.deepEqual(yield* writer[WS_METHODS.peerLinksLink](input), linked);
+      assert.deepEqual(linkInputs, [input]);
+
+      enabled = false;
+      const off = yield* reader[WS_METHODS.peerLinksSameMachine]({}).pipe(Effect.flip);
+      assert.deepInclude(off, {
+        _tag: "PeerLinkError",
+        reason: "disabled",
+        message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+      });
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

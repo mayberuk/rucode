@@ -228,6 +228,19 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
         break;
       }
       case "heartbeat": {
+        for (const [id, sibling] of group(row.dir, row.part, count(row.wave))) {
+          const { view } = sibling;
+          if (
+            view.role === "wave-run" &&
+            (view.outcome === "failed" || view.outcome === "aborted") &&
+            at > view.lastRowAt &&
+            (view.heartbeatAfterFailure === undefined || at < view.heartbeatAfterFailure)
+          ) {
+            // A settled launch stays settled, even if another process takes over its heartbeat.
+            next.set(id, withView(sibling, { heartbeatAfterFailure: at }));
+            touched.add(id);
+          }
+        }
         const key = launchKey(row.run, count(row.wave), row.pid);
         const launch = next.get(key);
         if (launch === undefined || launch.view.state === "settled") break;
@@ -494,6 +507,16 @@ export class DispatchFeedIngest extends Context.Service<
     readonly refresh: Effect.Effect<void>;
     /** The current run of each directory, most recently heard first. */
     readonly runs: Effect.Effect<ReadonlyArray<DispatchRunView>>;
+    /** Undefined while recovery is unknown, null when the loaded feed shows no recovery. */
+    readonly latestLaunchAfter: (
+      dir: string,
+      part: string,
+      wave: number,
+      after: string,
+      until?: string,
+    ) => Effect.Effect<
+      { readonly kind: "launch" | "heartbeat"; readonly at: string } | null | undefined
+    >;
     readonly changes: Stream.Stream<DispatchFeedChange>;
     readonly health: Effect.Effect<SourceHealth>;
   }
@@ -866,6 +889,29 @@ const make = Effect.gen(function* () {
         .map((dir) => currentLaunch(launches, dir)!.view)
         .toSorted((left, right) => (left.lastRowAt < right.lastRowAt ? 1 : -1));
     }),
+    latestLaunchAfter: Effect.fn("DispatchFeedIngest.latestLaunchAfter")(
+      (dir, part, wave, after, until?: string) =>
+        Effect.sync(() => {
+          let found: { kind: "launch" | "heartbeat"; at: string } | null = null;
+          if (committed === null || health.state === "failed") return undefined;
+          for (const { view, openedAt } of launchesOf(committed, dir)) {
+            if (view.role !== "wave-run" || view.part !== part || view.wave !== wave) continue;
+            for (const [kind, at] of [
+              ["launch", openedAt],
+              ["heartbeat", view.heartbeatAfterFailure],
+            ] as const) {
+              if (
+                at !== undefined &&
+                at > after &&
+                (until === undefined || at <= until) &&
+                (found === null || at > found.at)
+              )
+                found = { kind, at };
+            }
+          }
+          return found;
+        }),
+    ),
     changes: Stream.fromPubSub(changes),
     health: Effect.sync(() => health),
   });

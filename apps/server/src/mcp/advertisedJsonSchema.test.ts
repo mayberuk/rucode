@@ -174,7 +174,7 @@ it("advertises each coordinator union tool as one object listing every branch's 
     required: ["threadId"],
   });
   expect(advertisedShape(CoordinatorToolkit.tools.coordinator_complete_call)).toEqual({
-    properties: ["answerWhy", "callId", "done", "note"],
+    properties: ["answerWhy", "callId", "done", "note", "optionId"],
     required: ["callId"],
   });
   expect(advertisedShape(CoordinatorToolkit.tools.coordinator_standing_order)).toEqual({

@@ -13,6 +13,7 @@ import {
   PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
+  type PeerLinksLinkInput,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
@@ -23,6 +24,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -106,13 +109,20 @@ export class PeerLinks extends Context.Service<
   {
     /** Whether the Linked environments beta (Settings → Labs) is on here. */
     readonly enabled: Effect.Effect<boolean>;
-    readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
+    /**
+     * A picked machine at this machine's loopback is linked only when it answers with this
+     * machine's key and, where the OS says, its port's owner is `expectedLogin`.
+     */
+    readonly link: (
+      input: PeerLinksLinkInput,
+      source?: "card",
+    ) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
      * Links like `link`, except that a machine whose link has not expired is
      * left as it is, with its pairing code unused.
      */
     readonly linkUnlessLinked: (
-      input: PeerLinkCreateInput,
+      input: PeerLinksLinkInput,
     ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
     readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
@@ -158,6 +168,20 @@ interface PeerLinkRow {
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
+const LinkCredential = Schema.fromJsonString(
+  Schema.Struct({
+    token: Schema.String,
+    expectedLogin: Schema.optionalKey(Schema.String),
+    // Missing keeps the local-machine check for picked, card and older links. Null pins a keyless peer.
+    expectedMachineKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+);
+type LinkCredential = typeof LinkCredential.Type;
+type LoopbackPin = Pick<LinkCredential, "expectedLogin" | "expectedMachineKey">;
+const loginPin = (expectedLogin: string | undefined) =>
+  expectedLogin === undefined ? undefined : { expectedLogin };
+const decodeCredential = Schema.decodeUnknownOption(LinkCredential);
+const encodeCredential = Schema.encodeEffect(LinkCredential);
 
 /** Fails with a fixed storage error that keeps its cause; the log gets the details. */
 const failStorage = (cause: unknown) =>
@@ -243,6 +267,129 @@ export const LoopbackHost = Context.Reference<(host: string) => boolean>(
   { defaultValue: () => isLocalLoopbackHost },
 );
 
+/** Reads host files such as `/proc/net/tcp` in place of the file system. Tests set it. */
+export const HostFiles = Context.Reference<
+  ((path: string) => Effect.Effect<string, PlatformError.PlatformError>) | undefined
+>("t3/peer/PeerLinks/HostFiles", { defaultValue: () => undefined });
+
+/** Linux gives people's logins uids from here up; root and system accounts sit below. */
+const FIRST_LOGIN_UID = 1000;
+const PROC_TCP_LISTEN = "0A";
+
+/** Who owns the socket listening on a loopback port. */
+type LoopbackListenerOwner =
+  | { readonly _tag: "unsupported" }
+  | { readonly _tag: "unreadable" }
+  | { readonly _tag: "none" }
+  | { readonly _tag: "several" }
+  | { readonly _tag: "owner"; readonly uid: number; readonly login: string | null };
+
+/** Whether a `/proc/net/tcp` or `tcp6` local address takes connections made to loopback. */
+const takesLoopback = (hex: string) =>
+  hex.length === 8
+    ? hex === "00000000" || hex.endsWith("7F")
+    : hex.length === 32 &&
+      (hex === "0".repeat(32) ||
+        hex === `${"0".repeat(24)}01000000` ||
+        (hex.startsWith(`${"0".repeat(16)}FFFF0000`) && hex.endsWith("7F")));
+
+/** The uids of the loopback listeners on `port` in one table, or undefined for a row it cannot read. */
+const listenerUids = (table: string, port: number) => {
+  const uids: Array<number> = [];
+  for (const line of table.split("\n").slice(1)) {
+    const fields = line.trim().split(/\s+/);
+    const [address, portHex] = fields[1]?.split(":") ?? [];
+    if (fields[3] !== PROC_TCP_LISTEN || address === undefined || portHex === undefined) continue;
+    if (Number.parseInt(portHex, 16) !== port || !takesLoopback(address.toUpperCase())) continue;
+    const uid = fields[7];
+    if (uid === undefined || !/^\d+$/.test(uid)) return undefined;
+    uids.push(Number(uid));
+  }
+  return uids;
+};
+
+const passwdLogin = (passwd: string, uid: number) => {
+  for (const line of passwd.split("\n")) {
+    const [name, , id] = line.split(":");
+    if (name !== undefined && name !== "" && id !== undefined && /^\d+$/.test(id)) {
+      if (Number(id) === uid) return name;
+    }
+  }
+  return null;
+};
+
+/**
+ * Reads, once, who owns each loopback listener: a function from a port to its owner. Only
+ * Linux says, through `/proc`; elsewhere every port is `unsupported`.
+ */
+export const readLoopbackOwners = Effect.fn("PeerLinks.readLoopbackOwners")(function* (
+  fileSystem: FileSystem.FileSystem,
+) {
+  if ((yield* HostProcess.Platform) !== "linux") {
+    return (_port: number): LoopbackListenerOwner => ({ _tag: "unsupported" });
+  }
+  const readFile = (yield* HostFiles) ?? ((path: string) => fileSystem.readFileString(path));
+  const tcp = yield* readFile("/proc/net/tcp").pipe(Effect.option);
+  // A kernel without IPv6 has no tcp6. A listener only it would show is then not found, and refused.
+  const tcp6 = yield* readFile("/proc/net/tcp6").pipe(Effect.orElseSucceed(() => ""));
+  const passwd = yield* readFile("/etc/passwd").pipe(Effect.orElseSucceed(() => ""));
+  return (port: number): LoopbackListenerOwner => {
+    if (Option.isNone(tcp)) return { _tag: "unreadable" };
+    const v4 = listenerUids(tcp.value, port);
+    const v6 = listenerUids(tcp6, port);
+    if (v4 === undefined || v6 === undefined) return { _tag: "unreadable" };
+    const uids = new Set([...v4, ...v6]);
+    const [uid] = uids;
+    if (uid === undefined) return { _tag: "none" };
+    if (uids.size > 1) return { _tag: "several" };
+    return { _tag: "owner", uid, login: passwdLogin(passwd, uid) };
+  };
+});
+
+/** The login a person may be shown for a listener: one that is a person's, by a name. */
+export const listenerLogin = (owner: LoopbackListenerOwner) =>
+  owner._tag === "owner" && owner.uid >= FIRST_LOGIN_UID ? owner.login : null;
+
+/**
+ * Why a link must not trust whatever listens at a loopback `origin`, or undefined when its
+ * owner is the login the person expects. Where the owner cannot be read at all, as on macOS,
+ * the machine key stays the only check.
+ */
+const loopbackOwnerRefusal = (
+  origin: string,
+  owner: LoopbackListenerOwner,
+  expectedLogin: string | undefined,
+) => {
+  switch (owner._tag) {
+    case "unsupported":
+      return undefined;
+    case "unreadable":
+      return `This machine could not read which login listens at ${origin}.`;
+    case "none":
+      return `Nothing on this machine listens at ${origin}.`;
+    case "several":
+      return `More than one login listens at ${origin}.`;
+    case "owner":
+      if (owner.uid < FIRST_LOGIN_UID) {
+        return `${origin} is run by root or a system account, not a person's login.`;
+      }
+      if (owner.login === null) {
+        return `${origin} is run by an account this machine cannot name.`;
+      }
+      if (expectedLogin === undefined) {
+        return `${origin} is run by ${owner.login}, and the link did not say which login to expect.`;
+      }
+      return owner.login === expectedLogin
+        ? undefined
+        : `${origin} is run by ${owner.login}, not ${expectedLogin}.`;
+  }
+};
+
+const originPort = (origin: string) => {
+  const url = new URL(origin);
+  return url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
+};
+
 /** Whether a peer holds a linked agent to its limits and keeps its work within its link. */
 const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapabilities }) =>
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
@@ -256,6 +403,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
+  const fileSystem = yield* FileSystem.FileSystem;
   const enabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
@@ -276,6 +424,16 @@ const make = Effect.gen(function* () {
     Effect.map((bytes) => `peer-link-${Hex.encode(bytes)}`),
     Effect.orDie,
   );
+
+  const readCredential = (name: string) =>
+    secrets.get(name).pipe(
+      Effect.map(
+        Option.flatMap((bytes): Option.Option<LinkCredential> => {
+          const value = new TextDecoder().decode(bytes);
+          return name.endsWith(".json") ? decodeCredential(value) : Option.some({ token: value });
+        }),
+      ),
+    );
 
   // Only the origin `peerOrigin` checked may receive a pairing code or token:
   // a redirect could forward them anywhere, including plain http.
@@ -326,13 +484,60 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /** Whether `url` answers as `environmentId`, counting any failure as no. */
-  const answersAs = Effect.fn("PeerLinks.answersAs")(function* (
-    url: string,
-    environmentId: EnvironmentId,
+  const isLoopback = (origin: string) => isOwnLoopback(new URL(origin).hostname);
+  const localMachineKey = environment.getDescriptor.pipe(
+    Effect.map(({ host }) => host?.machineKey ?? undefined),
+  );
+
+  const checkOwner = Effect.fn("PeerLinks.checkOwner")(function* (
+    origin: string,
+    expectedLogin: string | undefined,
+    addressOnly: boolean,
   ) {
-    const found = yield* probe(url).pipe(Effect.option);
-    return Option.filter(found, (peer) => peer.environmentId === environmentId);
+    const owner = (yield* readLoopbackOwners(fileSystem))(originPort(origin));
+    const login = expectedLogin ?? (addressOnly ? (listenerLogin(owner) ?? undefined) : undefined);
+    const refusal = loopbackOwnerRefusal(origin, owner, login);
+    if (refusal !== undefined) {
+      return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
+    }
+    return login;
+  });
+
+  const answersAs = Effect.fn("PeerLinks.answersAs")(function* (
+    origin: string,
+    environmentId: EnvironmentId,
+    { expectedLogin, expectedMachineKey }: LoopbackPin = {},
+    name: string = environmentId,
+  ) {
+    if (isLoopback(origin)) {
+      const machineKey =
+        expectedMachineKey === undefined ? yield* localMachineKey : expectedMachineKey;
+      const notIt = new PeerLinkError({
+        reason: "unreachable",
+        message: `${origin} is this machine, not ${name}.`,
+      });
+      // Anything here may answer as the one picked, with this machine's key too: both
+      // are public. The login that owns the port is what sets the picked server apart.
+      const descriptor = yield* probe(origin).pipe(Effect.mapError(() => notIt));
+      if (
+        machineKey === undefined ||
+        descriptor.environmentId !== environmentId ||
+        (descriptor.host?.machineKey ?? null) !== machineKey
+      ) {
+        return yield* notIt;
+      }
+      yield* checkOwner(origin, expectedLogin, false);
+      return descriptor;
+    }
+    const descriptor = yield* probe(origin);
+    if (descriptor.environmentId !== environmentId) {
+      return yield* new PeerLinkError({
+        reason: "unreachable",
+        message: `${origin} answered as another environment, ${descriptor.label}.`,
+        answeredAs: descriptor.label,
+      });
+    }
+    return descriptor;
   });
 
   const toLink = Effect.fn("PeerLinks.toLink")(function* (row: PeerLinkRow) {
@@ -365,14 +570,19 @@ const make = Effect.gen(function* () {
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
-    function* (origin: string, input: PeerLinkCreateInput, clientName: string) {
+    function* (
+      origin: string,
+      input: PeerLinkCreateInput,
+      self: { readonly label: string; readonly environmentId: EnvironmentId },
+    ) {
       const client = yield* clientFor(origin);
       // Only the peer's own refusals are rejections. A dropped connection or
       // an answer this version cannot read is classified below.
       const registered = yield* client.mcpOAuth
         .register({
           payload: {
-            client_name: clientName,
+            client_name: `${LINK_CLIENT_NAME_PREFIX}${self.label}`,
+            environment_id: self.environmentId,
             redirect_uris: [LINK_REDIRECT_URI],
             software_id: MCP_PEER_LINK_SOFTWARE_ID,
           },
@@ -491,27 +701,15 @@ const make = Effect.gen(function* () {
     urls: ReadonlyArray<string>,
     environmentId: EnvironmentId,
     name: string,
+    expectedLogin: string | undefined,
   ) {
+    const pin = loginPin(expectedLogin);
     const checked = yield* Effect.forEach(
       urls,
       (url) =>
         Effect.gen(function* () {
           const origin = yield* peerOrigin(url);
-          // Loopback is this machine, where anything may answer as the one picked.
-          if (isOwnLoopback(new URL(origin).hostname)) {
-            return yield* new PeerLinkError({
-              reason: "unreachable",
-              message: `${origin} is this machine, not ${name}.`,
-            });
-          }
-          const descriptor = yield* probe(origin);
-          if (descriptor.environmentId !== environmentId) {
-            return yield* new PeerLinkError({
-              reason: "unreachable",
-              message: `${origin} answered as another environment, ${descriptor.label}.`,
-              answeredAs: descriptor.label,
-            });
-          }
+          const descriptor = yield* answersAs(origin, environmentId, pin, name);
           return { origin, descriptor };
         }).pipe(Effect.result),
       { concurrency: "unbounded" },
@@ -533,19 +731,43 @@ const make = Effect.gen(function* () {
     }
     // Each address is kept once, even when two spellings share an origin.
     const origins = [...new Set(matching.map((found) => found.origin))];
-    return { primary: first.origin, peer: first.descriptor, origins };
+    return { primary: first.origin, peer: first.descriptor, origins, pin };
   });
 
   /** The peer at `url`, with every address checked for credentials first. */
-  const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
+  const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (
+    urls: ReadonlyArray<string>,
+    expectedLogin: string | undefined,
+    source?: "card",
+  ) {
     const origins = yield* Effect.forEach(urls, peerOrigin);
     const primary = origins[0]!;
-    return { primary, peer: yield* probe(primary), origins };
+    const peer = yield* probe(primary);
+    if (!isLoopback(primary)) {
+      return { primary, peer, origins, pin: loginPin(expectedLogin) };
+    }
+    if (source === "card") {
+      const machineKey = yield* localMachineKey;
+      if (machineKey === undefined || peer.host?.machineKey !== machineKey) {
+        return yield* new PeerLinkError({
+          reason: "unreachable",
+          message: `${primary} did not prove it is on this machine.`,
+        });
+      }
+    }
+    const pin = loginPin(yield* checkOwner(primary, expectedLogin, source !== "card"));
+    return {
+      primary,
+      peer,
+      origins,
+      pin: source === "card" ? pin : { ...pin, expectedMachineKey: peer.host?.machineKey ?? null },
+    };
   });
 
   const linkWith = Effect.fn("PeerLinks.link")(function* (
-    input: PeerLinkCreateInput,
+    input: PeerLinksLinkInput,
     keepLinked: boolean,
+    source?: "card",
   ) {
     if (!(yield* enabled)) {
       return yield* new PeerLinkError({ reason: "disabled", message: LINKED_ENVIRONMENTS_OFF });
@@ -553,13 +775,14 @@ const make = Effect.gen(function* () {
     const urls = [input.url, ...(input.alternateUrls ?? [])];
     // The user picked a machine: link through the addresses that answer as
     // it, so one that now answers as another never receives the pairing code.
-    const { primary, peer, origins } =
+    const { primary, peer, origins, pin } =
       input.expectedEnvironmentId === undefined
-        ? yield* answeringAt(urls)
+        ? yield* answeringAt(urls, input.expectedLogin, source)
         : yield* answeringAs(
             urls,
             input.expectedEnvironmentId,
             input.expectedLabel ?? input.expectedEnvironmentId,
+            input.expectedLogin,
           );
     const row = yield* readRow(peer.environmentId);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
@@ -593,7 +816,7 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a RuCode version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const issued = yield* signIn(primary, input, self);
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,
@@ -607,9 +830,17 @@ const make = Effect.gen(function* () {
     };
     // The token goes under a name of its own before the row points at it,
     // so the row and its token are replaced together.
-    const secretName = yield* newSecretName;
+    const loopback = origins.some(isLoopback) ? pin : undefined;
+    const name = yield* newSecretName;
+    const secretName = loopback === undefined ? name : `${name}.json`;
+    const secret =
+      loopback === undefined
+        ? issued.access_token
+        : yield* encodeCredential({ token: issued.access_token, ...loopback }).pipe(
+            Effect.catch(() => failStorage("Could not encode the peer link credential.")),
+          );
     yield* secrets
-      .set(secretName, new TextEncoder().encode(issued.access_token))
+      .set(secretName, new TextEncoder().encode(secret))
       .pipe(Effect.catch(failStorage));
     // A token no row names could never be removed.
     const previous = yield* Effect.gen(function* () {
@@ -645,8 +876,8 @@ const make = Effect.gen(function* () {
     return { link: linked, alreadyLinked: false };
   });
 
-  const link: PeerLinks["Service"]["link"] = (input) =>
-    linkWith(input, false).pipe(Effect.map((result) => result.link));
+  const link: PeerLinks["Service"]["link"] = (input, source) =>
+    linkWith(input, false, source).pipe(Effect.map((result) => result.link));
   const linkUnlessLinked: PeerLinks["Service"]["linkUnlessLinked"] = (input) =>
     linkWith(input, true);
 
@@ -660,33 +891,35 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
-    link: PeerLink,
+    row: PeerLinkRow,
     now: DateTime.Utc,
-  ): Effect.fn.Return<PeerLinkSummary> {
-    if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
+    denial: string | undefined,
+  ): Effect.fn.Return<PeerLinkSummary, PeerLinkError> {
+    const link = yield* toLink(row);
+    const expired = DateTime.isLessThanOrEqualTo(link.expiresAt, now);
+    if (denial !== undefined) {
+      return { ...link, status: expired ? "expired" : "unreachable", lastError: denial };
+    }
+    if (expired) return { ...link, status: "expired" };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
+    const credential = link.urls.some(isLoopback)
+      ? Option.getOrUndefined(
+          yield* readCredential(row.secret_name).pipe(Effect.orElseSucceed(Option.none)),
+        )
+      : undefined;
     const answered = yield* Effect.raceAll(
-      link.urls.map((url) =>
-        answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
-      ),
+      link.urls.map((url) => answersAs(url, link.environmentId, credential)),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const rows = yield* readRows;
     const now = yield* DateTime.now;
     const denial = yield* policyDenial;
-    if (denial !== undefined) {
-      return links.map((link) => ({
-        ...link,
-        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
-        lastError: denial,
-      }));
-    }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+    return yield* Effect.forEach(rows, (row) => statusOf(row, now, denial), {
       concurrency: "unbounded",
     });
   });
@@ -713,15 +946,15 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
+    function* (environmentId: EnvironmentId, urlsJson: string, { token, ...pin }: LinkCredential) {
       const urls = yield* decodeUrls(urlsJson);
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
       yield* Effect.raceAll(
         urls.map((url) =>
           // An address can change hands after linking; only the linked peer may see the token.
-          answersAs(url, environmentId).pipe(
-            Effect.flatMap(Effect.fromOption),
+          answersAs(url, environmentId, pin).pipe(
+            Effect.mapError((error) => error.reason),
             Effect.andThen(clientFor(url)),
             Effect.flatMap((client) =>
               client.mcpOAuth
@@ -749,22 +982,16 @@ const make = Effect.gen(function* () {
       let endedThere = false;
       for (const row of deleted) {
         // Unreadable only skips the revocation; the secret is still removed below.
-        const token = yield* secrets
-          .get(row.secret_name)
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
-                Effect.as(Option.none()),
-              ),
+        const credential = yield* readCredential(row.secret_name).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
+              Effect.as(Option.none()),
             ),
-          );
+          ),
+        );
         yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
-        if (Option.isSome(token)) {
-          endedThere = yield* revokeAtPeer(
-            environmentId,
-            row.urls_json,
-            new TextDecoder().decode(token.value),
-          );
+        if (Option.isSome(credential)) {
+          endedThere = yield* revokeAtPeer(environmentId, row.urls_json, credential.value);
         }
       }
       return { removed: deleted.length > 0, endedThere };
@@ -790,7 +1017,7 @@ const make = Effect.gen(function* () {
           message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
         });
       }
-      const stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+      const stored = yield* readCredential(row.value.secret_name).pipe(Effect.catch(failStorage));
       if (Option.isNone(stored)) {
         // An unlink between the two reads removes the row before its secret.
         if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
@@ -807,16 +1034,21 @@ const make = Effect.gen(function* () {
           ? Option.none()
           : yield* Effect.raceAll(
               link.urls.map((url) =>
-                answersAs(url, environmentId).pipe(
-                  Effect.flatMap(Effect.fromOption),
+                answersAs(url, environmentId, stored.value).pipe(
                   Effect.map((peer) => ({ url, peer })),
                 ),
               ),
             ).pipe(Effect.option);
       if (Option.isNone(answered)) {
+        const missingLogin =
+          stored.value.expectedLogin === undefined &&
+          link.urls.some(isLoopback) &&
+          (yield* HostProcess.Platform) === "linux";
         return yield* new PeerLinkError({
           reason: "unreachable",
-          message: `${link.label} did not answer at ${link.urls.join(", ")}.`,
+          message: missingLogin
+            ? `The link to ${link.label} has no saved login. Link it again with a new pairing code.`
+            : `${link.label} did not answer at ${link.urls.join(", ")}.`,
         });
       }
       const { url, peer } = answered.value;
@@ -831,7 +1063,7 @@ const make = Effect.gen(function* () {
       return {
         link: yield* withLabel(link, peer.label),
         url,
-        token: new TextDecoder().decode(stored.value),
+        token: stored.value.token,
         capabilities: peer.capabilities,
       };
     },

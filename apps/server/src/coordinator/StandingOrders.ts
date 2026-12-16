@@ -4,11 +4,20 @@ import {
   StandingOrderId,
   WatchId,
   type CoordinatorWatch,
+  type CoordinatorCall,
+  type CoordinatorPeer,
   type IsoDateTime,
   type StandingOrder,
   type ThreadId,
   type TurnContext,
 } from "@t3tools/contracts";
+import {
+  COORDINATOR_CONTEXT_MAX_BYTES,
+  COORDINATOR_ROLE_INSTRUCTIONS,
+  RUCODE_FLAG_INSTRUCTION,
+  coordinatorContextText,
+  byteLength,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as NodeCrypto from "node:crypto";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -32,6 +41,48 @@ interface WatchInput {
   readonly threadId?: ThreadId;
 }
 
+type Overseer = { readonly name: string; readonly environmentLabel: string } & (
+  | { readonly threadId: ThreadId; readonly title: string }
+  | { readonly reachable: boolean }
+);
+
+const singleLine = (value: string, limit = 120) =>
+  coordinatorContextText(value.replace(/\s+/g, " ").trim(), COORDINATOR_CONTEXT_MAX_BYTES - limit);
+
+export function coordinatorTurnContext(
+  calls: readonly Pick<CoordinatorCall, "id" | "status" | "question">[],
+  peers: readonly CoordinatorPeer[],
+) {
+  const waiting = calls.filter((call) => call.status === "waits-for-you").slice(0, 8);
+  const destinations = peers
+    .filter((peer) => peer.reachable)
+    .map((peer) => {
+      const patterns =
+        [...peer.scope.patterns, ...(peer.scope.unmatched ? ["unmatched threads"] : [])].join(
+          ", ",
+        ) || "no threads";
+      return `Other coordinators: ${singleLine(peer.name, 160)} on ${singleLine(peer.environmentLabel)} covers ${singleLine(patterns, 320)}. Send it threads outside your scope with t3_thread_send (environmentId ${singleLine(peer.environmentId)}).`;
+    });
+  const lines = [COORDINATOR_ROLE_INSTRUCTIONS];
+  if (waiting.length > 0) {
+    lines.push("Waiting for the person:");
+    const close =
+      "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat";
+    const prefixes = waiting.map((call) => `- ${singleLine(call.id)}: `);
+    const fixed = byteLength([...lines, ...prefixes, close].join("\n"));
+    const room = COORDINATOR_CONTEXT_MAX_BYTES - fixed;
+    const reserve = Math.min(
+      Math.max(0, room - waiting.length * 32),
+      byteLength(destinations.join("\n")) + 1,
+    );
+    const perQuestion = Math.floor((room - reserve) / waiting.length);
+    for (const [index, call] of waiting.entries())
+      lines.push(prefixes[index] + singleLine(call.question, perQuestion));
+    lines.push(close);
+  }
+  return coordinatorContextText([...lines, ...destinations].join("\n"));
+}
+
 export class StandingOrders extends Context.Service<
   StandingOrders,
   {
@@ -51,16 +102,13 @@ export class StandingOrders extends Context.Service<
     /** Null unless the thread has an overseer. */
     readonly turnContextFor: (
       threadId: ThreadId,
-      overseer: { readonly threadId: ThreadId; readonly title: string } | null,
+      overseer: Overseer | null,
     ) => Effect.Effect<TurnContext | null, CoordinatorError>;
   }
 >()("t3/coordinator/StandingOrders") {}
 
-/** Codex truncates a context entry near 4000 bytes. */
-const TURN_CONTEXT_MAX_BYTES = 3500;
 const TITLE_MAX = 120;
 const LISTING_LIMIT = 500;
-const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
@@ -221,12 +269,25 @@ const make = Effect.gen(function* () {
 
   const turnContextFor = Effect.fn("StandingOrders.turnContextFor")(function* (
     threadId: ThreadId,
-    overseer: { readonly threadId: ThreadId; readonly title: string } | null,
+    overseer: Overseer | null,
   ) {
     if (overseer === null) return null;
+    const name = singleLine(overseer.name, 160);
+    const label = singleLine(overseer.environmentLabel, 480);
+    if ("reachable" in overseer) {
+      const text = overseer.reachable
+        ? `Your coordinator is ${name} on ${label}. Report status with coordinator_report_status; RuCode forwards it. Send questions there with coordinator_report_status.\n${RUCODE_FLAG_INSTRUCTION}`
+        : `No coordinator is reachable right now (${name} on ${label} is unreachable). Carry on with your task and put questions to the person in this thread.`;
+      return {
+        key: "rucode_coordinator",
+        text: coordinatorContextText(text),
+        overseer: null,
+        standingOrders: [],
+      } satisfies TurnContext;
+    }
     const title = overseer.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
     const header = [
-      `You are overseen by the coordinator thread "${title}".`,
+      `You are overseen by the ${name} coordinator on ${label}.`,
       "Report your status through coordinator_report_status.",
       "Send questions to the coordinator.",
     ].join("\n");
@@ -238,7 +299,7 @@ const make = Effect.gen(function* () {
     let text = header;
     for (const order of applicable) {
       const next = `${included.length === 0 ? `${text}\nStanding orders:` : text}\n- ${order.text}`;
-      if (bytes(next) > TURN_CONTEXT_MAX_BYTES) break;
+      if (byteLength(next) > COORDINATOR_CONTEXT_MAX_BYTES) break;
       text = next;
       included.push(order);
     }

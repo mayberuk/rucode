@@ -37,6 +37,7 @@ export type SettingsPath =
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
+  | "/settings/coordinators"
   | "/settings/access"
   | "/settings/secrets"
   | "/settings/maintenance"
@@ -119,6 +120,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
+  "/settings/coordinators": msg("Coordinators and machines"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
@@ -173,7 +175,12 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: [
+      "/settings/connections",
+      "/settings/coordinators",
+      "/settings/access",
+      "/settings/secrets",
+    ],
   },
   {
     heading: msg("More"),
@@ -1662,6 +1669,58 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "coordinators",
+    title: msg("Coordinators"),
+    to: "/settings/coordinators",
+    searchTerms: [msg("coordinator oversee threads scope budget model spend login")],
+  },
+  {
+    id: "coordinator-create",
+    title: msg("Create a coordinator"),
+    to: "/settings/coordinators",
+    targetId: "coordinators",
+    searchTerms: [msg("new add coordinator name scope provider model daily budget")],
+  },
+  {
+    id: "coordinator-remove",
+    title: msg("Remove a coordinator"),
+    to: "/settings/coordinators",
+    targetId: "coordinators",
+    searchTerms: [msg("delete coordinator release threads close calls settled")],
+  },
+  {
+    id: "coordinator-start-fresh",
+    title: msg("Start a coordinator fresh"),
+    to: "/settings/coordinators",
+    targetId: "coordinators",
+    searchTerms: [msg("reset new session context coordinator")],
+  },
+  {
+    id: "coordinator-rules",
+    title: msg("Coordinator rules"),
+    to: "/settings/coordinators",
+    searchTerms: [msg("wake now batch panel snooze watches standing orders")],
+  },
+  {
+    id: "coordinator-permissions",
+    title: msg("Coordinator permissions"),
+    to: "/settings/coordinators",
+    searchTerms: [msg("grant without asking still yours merge publish allow")],
+  },
+  {
+    id: "machines",
+    title: msg("Machines"),
+    to: "/settings/coordinators",
+    searchTerms: [msg("logins same machine computer temporary dev servers")],
+  },
+  {
+    id: "machine-link",
+    title: msg("Link logins on this machine"),
+    to: "/settings/coordinators",
+    targetId: "machines",
+    searchTerms: [msg("link another login same machine both ways")],
+  },
+  {
     id: "secret-providers",
     title: msg("Secret providers"),
     to: "/settings/secrets",
@@ -1705,6 +1764,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
+  "/settings/coordinators": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,

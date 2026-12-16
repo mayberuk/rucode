@@ -6,6 +6,7 @@ import {
   RunId,
   ThreadId,
   ProviderInstanceId,
+  type CoordinatorProfile,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
   type Fact,
@@ -17,6 +18,7 @@ import { makeThreadFixture } from "../../test-fixtures";
 import { act, render as renderAt, type Screen } from "../../../test/render";
 import type { CoordinatorFeed } from "../coordinator/coordinatorView.logic";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import { coordinatorHomes } from "./coordinatorHomes.logic";
 import {
   SidebarCoordinatedMark,
   SidebarCoordinatedStatus,
@@ -61,6 +63,15 @@ vi.mock("../coordinator/useCoordinator", async () => {
     useCoordinatorHome: () => {
       useSyncExternalStore(subscribe, () => state.version);
       return state.home;
+    },
+    useCoordinatorHomes: () => {
+      useSyncExternalStore(subscribe, () => state.version);
+      const home = state.home as ReturnType<typeof homeOf> | null;
+      if (home === null) return [];
+      const { environmentId, feed, threadId, profile } = home;
+      return coordinatorHomes([{ environmentId, feed, remembered: { threadId, profile } }]).map(
+        (entry) => ({ ...entry, feed }),
+      );
     },
     useCoordinatorNow: () => new Date(new Date(2026, 11, 14, 13, 48).toISOString()),
     useCoordinatorFeed: () => ({ kind: "loading" }),
@@ -205,14 +216,18 @@ const live = (snap: CoordinatorSnapshot): CoordinatorFeed => ({
   snapshot: snap,
   receivedAt: new Date(local(13, 47)),
 });
-const lost = (snap: CoordinatorSnapshot): CoordinatorFeed => ({
-  kind: "lost",
+const lost = (snap: CoordinatorSnapshot) => ({
+  kind: "lost" as const,
   snapshot: snap,
   receivedAt: new Date(local(13, 47)),
+  lostSince: new Date(local(13, 48)),
 });
 const homeOf = (feed: CoordinatorFeed, environmentId = ENV) => ({
   environmentId,
   coordinatorThreadId: COORDINATOR,
+  threadId: COORDINATOR,
+  feedKind: feed.kind,
+  profile: "snapshot" in feed ? (feed.snapshot.profile ?? null) : null,
   feed,
 });
 
@@ -284,6 +299,18 @@ describe("SidebarCoordinatorRow", () => {
     expect(screen.container.querySelector("[data-coordinator-pinned]")).toBeNull();
   });
 
+  it("shows the coordinator's own failed turn in place of the run marks", async () => {
+    arrange(live(snapshot(NINE)), {
+      ...idleShell,
+      runtime: { ...workingShell.runtime, status: "failed" },
+    });
+    await using screen = await render(<SidebarCoordinatorRow />);
+
+    expect(coordinatorRow(screen).getAttribute("aria-label")).toContain(", Failed");
+    expect(screen.container.querySelector("[data-coordinator-status]")?.textContent).toBe("Failed");
+    expect(marks(screen)).toEqual([]);
+  });
+
   it("pins the coordinator with a mark per run, the run count and a warning calls badge", async () => {
     arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
@@ -294,7 +321,6 @@ describe("SidebarCoordinatorRow", () => {
     );
     expect(row.tabIndex).toBe(0);
     expect(row.textContent).toContain("Coordinator");
-    expect(screen.container.querySelector("[aria-label='Pinned']")).not.toBeNull();
     expect(marks(screen)).toEqual([
       "needs-you",
       "stale",
@@ -377,7 +403,7 @@ describe("SidebarCoordinatorRow", () => {
     arrange(live(snapshot([], { waitsForYou: 1, toReview: 0 })));
     await using screen = await render(<SidebarCoordinatorRow />);
     const row = coordinatorRow(screen);
-    expect(row.textContent).toContain("Nothing to oversee");
+    expect(row.textContent).toBe("Coordinator");
     expect(row.getAttribute("aria-label")).toBe("Coordinator, pinned, nothing to oversee");
     expect(marks(screen)).toEqual([]);
     expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
@@ -407,26 +433,29 @@ describe("SidebarCoordinatorRow", () => {
     expect(marks(screen)).toEqual(["normal"]);
   });
 
-  it("shows Coordinator unreachable on a failed feed, with a Retry in the card that re-subscribes", async () => {
-    const retry = vi.fn();
-    arrange({ kind: "failed", detail: "socket closed", retry });
+  it("removes a remembered row and shows no error when loading fails", async () => {
+    arrange({ kind: "loading" });
     await using screen = await render(<SidebarCoordinatorRow />);
-    const row = coordinatorRow(screen);
-    expect(row.querySelector("[data-coordinator-unreachable]")?.textContent).toBe(
-      "Coordinator unreachable",
-    );
-    expect(row.getAttribute("aria-label")).toBe("Coordinator, pinned, unreachable");
-    expect(marks(screen)).toEqual([]);
+    expect(coordinatorRow(screen).getAttribute("aria-label")).toBe("Coordinator, pinned");
 
-    await openCard(screen);
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
-    expect(retry).toHaveBeenCalledTimes(1);
+    await act(() =>
+      publish(() => {
+        state.home = homeOf({ kind: "failed", detail: "socket closed", retry: vi.fn() });
+      }),
+    );
+    expect(screen.container.querySelector("[data-coordinator-pinned]")).toBeNull();
+    expect(screen.container.textContent).not.toContain("unreachable");
+    expect(card()).toBeNull();
   });
 
-  it("draws every mark stale and the card's values as unknown since once the feed is lost", async () => {
+  it("dims the row with the loss time and makes the card's values unknown", async () => {
     arrange(lost(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
-    expect(marks(screen)).toEqual(Array.from({ length: 9 }, () => "stale"));
+    const row = coordinatorRow(screen);
+    expect(row.getAttribute("aria-label")).toBe("Coordinator, pinned, unknown since 13:48");
+    expect(row.querySelector("[data-coordinator-lost]")?.textContent).toBe("since 13:48");
+    expect(Number(getComputedStyle(row).opacity)).toBeLessThan(1);
+    expect(marks(screen)).toEqual([]);
     expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
     expect(coordinatorRow(screen).getAttribute("aria-label")).not.toContain("to review");
 
@@ -444,19 +473,30 @@ describe("SidebarCoordinatorRow", () => {
     }
   });
 
-  it("opens the coordinator thread on click and on Enter", async () => {
-    arrange(live(snapshot(NINE)));
+  it("shows the profile name and opens that environment's coordinator on click and Enter", async () => {
+    const profile: CoordinatorProfile = {
+      name: "Work",
+      scope: { patterns: [], unmatched: true },
+      providerInstanceId: "codex",
+      model: "gpt-6",
+      dailyBudgetUsd: 10,
+      createdAt: local(13, 47),
+    };
+    arrange(live({ ...snapshot(NINE), profile }));
     await using screen = await render(<SidebarCoordinatorRow />);
+    expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
+      "Work, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review",
+    );
     await userEvent.click(coordinatorRow(screen));
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/${COORDINATOR}`),
+      expect(screen.router?.state.location.pathname).toBe(`/coordinator/${ENV}`),
     );
 
     await screen.router!.navigate({ to: "/" });
     coordinatorRow(screen).focus();
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/${COORDINATOR}`),
+      expect(screen.router?.state.location.pathname).toBe(`/coordinator/${ENV}`),
     );
   });
 });
@@ -568,16 +608,16 @@ describe("SidebarCoordinatorCard", () => {
     expect(cardRowIds()[0]).toBe("duet");
   });
 
-  it("sets the panel to Calls and opens the coordinator from Review", async () => {
+  it("opens the coordinator desk from Review without selecting a tab", async () => {
     const { setTab } = arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     await openCard(screen);
     expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("2");
 
     await page.getByRole("button", { name: "Review", exact: true }).click();
-    expect(setTab).toHaveBeenCalledExactlyOnceWith("calls");
+    expect(setTab).not.toHaveBeenCalled();
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/${COORDINATOR}`),
+      expect(screen.router?.state.location.pathname).toBe(`/coordinator/${ENV}`),
     );
   });
 

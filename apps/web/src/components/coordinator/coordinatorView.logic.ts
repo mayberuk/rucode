@@ -27,6 +27,7 @@ export type CoordinatorFeed =
   | { readonly kind: "loading" }
   | {
       readonly kind: "unavailable";
+      readonly retry?: () => void;
       readonly reason: "not-supported" | "not-configured" | "no-permission";
     }
   | { readonly kind: "failed"; readonly detail: string; readonly retry: () => void }
@@ -372,6 +373,7 @@ export const RULE_LABELS: Record<RuleId, string | Msg> = {
   "deadline-passed": msg({ context: "coordinator wake rule name" })`Deadline passed`,
   "routing-drift": msg({ context: "coordinator wake rule name" })`Routing drifted from target`,
   "person-messaged-thread": msg({ context: "coordinator wake rule name" })`You messaged a thread`,
+  "agent-message": msg({ context: "coordinator wake rule name" })`Agent messages`,
   "person-acted-on-call": msg({ context: "coordinator wake rule name" })`You acted on a call`,
   "watch-due": msg({ context: "coordinator wake rule name" })`Watch due`,
   "friction-flag-opened": msg({ context: "coordinator wake rule name" })`Friction flag opened`,

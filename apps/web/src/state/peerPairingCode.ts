@@ -1,6 +1,6 @@
 import {
   createMcpApprovalCodeCommand,
-  createPeerPairingCodeCommand,
+  createPeerPairingCredentialCommand,
 } from "@t3tools/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
@@ -13,7 +13,7 @@ import * as Result from "effect/Result";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
-const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);
+const mintPeerPairingCredential = createPeerPairingCredentialCommand(connectionAtomRuntime);
 const mintMcpApprovalCode = createMcpApprovalCodeCommand(connectionAtomRuntime);
 
 /**
@@ -25,9 +25,19 @@ export async function mintPairingCodeOn(
   environmentId: EnvironmentId,
   access: AuthMcpClientAccess,
 ): Promise<Result.Result<string, unknown>> {
+  return Result.map(
+    await mintPeerPairingCredentialOn(environmentId, access),
+    (minted) => minted.credential,
+  );
+}
+
+export async function mintPeerPairingCredentialOn(
+  environmentId: EnvironmentId,
+  access: AuthMcpClientAccess,
+): Promise<Result.Result<AuthPairingCredentialResult, unknown>> {
   const result = await runAtomCommand(
     appAtomRegistry,
-    mintPairingCode,
+    mintPeerPairingCredential,
     { environmentId, input: access },
     { reportFailure: false },
   );

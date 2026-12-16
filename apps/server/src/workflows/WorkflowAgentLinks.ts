@@ -211,6 +211,11 @@ export const make = Effect.gen(function* () {
         ...outputSchema,
         clientRequestId: requestId,
       });
+      if (sent.delivery === "batched") {
+        return yield* new WorkflowAgentError({
+          reason: sent.note ?? "The coordinator batched the message without starting a turn.",
+        });
+      }
       return { threadId: sent.threadId, turnId: sent.runId, environment };
     }
     if (input.project === undefined) {

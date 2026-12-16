@@ -1,4 +1,4 @@
-import { IsoDateTime, ThreadId, type OverseenLink } from "@t3tools/contracts";
+import { EnvironmentId, IsoDateTime, ThreadId, type OverseenLink } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -123,9 +123,12 @@ describe("lineageReason", () => {
     assert.strictEqual(lineageReason(candidate({ threadId: seat }), state()), "dispatch-pair");
   });
 
-  it("links nothing while no coordinator thread is set", () => {
+  it("keeps pair seats eligible for peer oversight without a local coordinator", () => {
     const seat = ThreadId.make("thread:dp-pair:coord:1:driver");
-    assert.strictEqual(lineageReason(candidate({ threadId: seat }), state([], null)), null);
+    assert.strictEqual(
+      lineageReason(candidate({ threadId: seat }), state([], null)),
+      "dispatch-pair",
+    );
     assert.strictEqual(
       lineageReason(candidate({ parentThreadId: coordinator }), state([], null)),
       null,
@@ -203,8 +206,83 @@ describe("lineageReason ownership", () => {
 });
 
 describe("autoLink", () => {
+  const local = { kind: "local" } as const;
+  const remote = {
+    kind: "peer",
+    peer: {
+      environmentId: EnvironmentId.make("work"),
+      environmentLabel: "devbox",
+      name: "Work",
+      scope: { patterns: ["gitlab.sezzle.com/*"], unmatched: false },
+      reachable: true,
+      observedAt: NOW,
+    },
+  } as const;
+  it.each([
+    ["dispatch-driver", "dispatch"],
+    ["dispatch-planner", "dispatch"],
+    ["dispatch-pair", "dispatch"],
+    ["launched-by-coordinator", "scope"],
+  ] as const)("routes %s to the matched peer", (reason, matchedBy) => {
+    assert.deepStrictEqual(autoLink(child, reason, state(), NOW, remote), {
+      environmentId: EnvironmentId.make("work"),
+      coordinatorName: "Work",
+      matchedBy,
+      createdAt: NOW,
+      releasedAt: null,
+    });
+  });
+  it("can route dispatch to a peer without a local coordinator", () => {
+    assert.deepStrictEqual(autoLink(child, "dispatch-driver", state([], null), NOW, remote), {
+      environmentId: EnvironmentId.make("work"),
+      coordinatorName: "Work",
+      matchedBy: "dispatch",
+      createdAt: NOW,
+      releasedAt: null,
+    });
+  });
+  it("does not claim unmatched work for a configured coordinator", () => {
+    assert.isNull(
+      autoLink(child, "dispatch-driver", state(), NOW, { kind: "none", unreachable: [] }),
+    );
+  });
+  it("keeps a launched thread that no coordinator covers with the coordinator that launched it", () => {
+    assert.deepStrictEqual(
+      autoLink(child, "launched-by-coordinator", state(), NOW, { kind: "none", unreachable: [] }),
+      {
+        threadId: child,
+        overseerThreadId: coordinator,
+        reason: "launched-by-coordinator",
+        createdAt: NOW,
+        createdBy: "auto",
+        releasedAt: null,
+      },
+    );
+  });
+  it.each(["dispatch-driver", "launched-by-coordinator"] as const)(
+    "defers %s while the peer that covers it is unreachable",
+    (reason) => {
+      const offline = { kind: "unreachable", peer: { ...remote.peer, reachable: false } } as const;
+      assert.isNull(autoLink(child, reason, state(), NOW, offline));
+    },
+  );
+  it("never moves a person's choice or a released link to a peer", () => {
+    assert.isNull(
+      autoLink(
+        child,
+        "dispatch-driver",
+        state([link(child, { reason: "marked-by-person" })]),
+        NOW,
+        remote,
+      ),
+    );
+    assert.isNull(
+      autoLink(child, "dispatch-driver", state([link(child, { releasedAt: NOW })]), NOW, remote),
+    );
+    assert.isNull(autoLink(coordinator, "dispatch-driver", state(), NOW, remote));
+  });
   it("creates an automatic link to the coordinator", () => {
-    assert.deepStrictEqual(autoLink(child, "dispatch-driver", state(), NOW), {
+    assert.deepStrictEqual(autoLink(child, "dispatch-driver", state(), NOW, local), {
       threadId: child,
       overseerThreadId: coordinator,
       reason: "dispatch-driver",
@@ -216,18 +294,27 @@ describe("autoLink", () => {
 
   it("never re-adds a released link", () => {
     const released = link(child, { releasedAt: IsoDateTime.make("2026-12-13T09:30:00.000Z") });
-    assert.strictEqual(autoLink(child, "launched-by-coordinator", state([released]), NOW), null);
+    assert.strictEqual(
+      autoLink(child, "launched-by-coordinator", state([released]), NOW, local),
+      null,
+    );
   });
 
   it("leaves an existing link alone", () => {
     assert.strictEqual(
-      autoLink(child, "dispatch-driver", state([link(child, { reason: "marked-by-person" })]), NOW),
+      autoLink(
+        child,
+        "dispatch-driver",
+        state([link(child, { reason: "marked-by-person" })]),
+        NOW,
+        local,
+      ),
       null,
     );
   });
 
   it("links nothing without a coordinator thread, and never the coordinator itself", () => {
-    assert.strictEqual(autoLink(child, "dispatch-driver", state([], null), NOW), null);
-    assert.strictEqual(autoLink(coordinator, "dispatch-driver", state(), NOW), null);
+    assert.strictEqual(autoLink(child, "dispatch-driver", state([], null), NOW, local), null);
+    assert.strictEqual(autoLink(coordinator, "dispatch-driver", state(), NOW, local), null);
   });
 });

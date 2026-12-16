@@ -8,7 +8,6 @@ import {
   coordinatorMenuState,
   pairActionOfMenuId,
   threadActionRequiresOperate,
-  type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -269,7 +268,7 @@ describe("pair items in the thread menu", () => {
 });
 
 describe("coordinator items in the thread menu", () => {
-  const COORDINATOR_IDS: ReadonlyArray<ThreadActionMenuId> = [
+  const COORDINATOR_IDS: ReadonlyArray<string> = [
     "coordinate-thread",
     "stop-coordinating",
     "make-coordinator",
@@ -281,27 +280,35 @@ describe("coordinator items in the thread menu", () => {
       .filter((id) => COORDINATOR_IDS.includes(id));
   const unmarked = { isCoordinated: false, isCoordinator: false, available: true };
 
-  it("offers Coordinate this and Make coordinator on a thread that is neither", () => {
-    expect(coordinatorIds({ coordinator: unmarked })).toEqual([
-      "coordinate-thread",
-      "make-coordinator",
-    ]);
+  it("offers only Coordinate this on an uncoordinated thread", () => {
+    expect(coordinatorIds({ coordinator: unmarked })).toEqual(["coordinate-thread"]);
   });
 
   it("offers Stop coordinating in place of Coordinate this once the thread is coordinated", () => {
     expect(coordinatorIds({ coordinator: { ...unmarked, isCoordinated: true } })).toEqual([
       "stop-coordinating",
-      "make-coordinator",
     ]);
   });
 
-  it("offers only Stop being coordinator on the coordinator thread", () => {
-    expect(coordinatorIds({ coordinator: { ...unmarked, isCoordinator: true } })).toEqual([
-      "stop-being-coordinator",
-    ]);
+  it("offers no coordinator action on its own thread", () => {
+    expect(coordinatorIds({ coordinator: { ...unmarked, isCoordinator: true } })).toEqual([]);
   });
 
-  it("offers none of the four when the coordinator is unavailable or unknown", () => {
+  it("leaves out what the server refuses on its own thread, keeping Un-settle", () => {
+    const ids = (isSettled: boolean) =>
+      buildThreadActionMenuItems({
+        ...baseState,
+        isSettled,
+        canMoveWorkspace: true,
+        coordinator: { ...unmarked, isCoordinator: true },
+      }).map((item) => item.id);
+    for (const refused of ["archive", "delete", "settle", "move-workspace"]) {
+      expect(ids(false)).not.toContain(refused);
+    }
+    expect(ids(true)).toContain("unsettle");
+  });
+
+  it("offers no coordinator action when the coordinator is unavailable or unknown", () => {
     expect(coordinatorIds({ coordinator: { ...unmarked, available: false } })).toEqual([]);
     expect(
       coordinatorIds({
@@ -322,32 +329,21 @@ describe("coordinator items in the thread menu", () => {
       buildThreadActionMenuItems({ ...baseState, coordinator })
         .filter((item) => COORDINATOR_IDS.includes(item.id))
         .map((item) => [item.id, item.label, item.icon]);
-    expect(labelled(unmarked)).toEqual([
-      ["coordinate-thread", "Coordinate this", "orbit"],
-      ["make-coordinator", "Make coordinator", "orbit"],
-    ]);
+    expect(labelled(unmarked)).toEqual([["coordinate-thread", "Coordinate this", "orbit"]]);
     expect(labelled({ ...unmarked, isCoordinated: true })).toEqual([
       ["stop-coordinating", "Stop coordinating", "orbit"],
-      ["make-coordinator", "Make coordinator", "orbit"],
     ]);
-    expect(labelled({ ...unmarked, isCoordinator: true })).toEqual([
-      ["stop-being-coordinator", "Stop being coordinator", "orbit"],
-    ]);
+    expect(labelled({ ...unmarked, isCoordinator: true })).toEqual([]);
   });
 
   it("sits right after Send instruction and leaves the rest of the menu as it was", () => {
     const without = buildThreadActionMenuItems(baseState);
     const items = buildThreadActionMenuItems({ ...baseState, coordinator: unmarked });
-    expect(items.slice(0, 3).map((item) => item.id)).toEqual([
+    expect(items.slice(0, 2).map((item) => item.id)).toEqual([
       "send-instruction",
       "coordinate-thread",
-      "make-coordinator",
     ]);
-    expect(items.slice(0, 3).map((item) => item.disabled)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-    ]);
+    expect(items.slice(0, 2).map((item) => item.disabled)).toEqual([undefined, undefined]);
     expect(items.filter((item) => !COORDINATOR_IDS.includes(item.id))).toEqual(without);
   });
 
@@ -357,7 +353,7 @@ describe("coordinator items in the thread menu", () => {
     );
   });
 
-  it.each(COORDINATOR_IDS)("%s needs operate to run", (id) => {
+  it.each(["coordinate-thread", "stop-coordinating"] as const)("%s needs operate to run", (id) => {
     expect(threadActionRequiresOperate(id)).toBe(true);
   });
 });
@@ -381,7 +377,7 @@ describe("coordinatorMenuState", () => {
     }) satisfies CoordinatorFeed;
 
   it("marks a thread with an unreleased link as coordinated", () => {
-    expect(coordinatorMenuState(live(null, [record(thread, null)]), thread)).toEqual({
+    expect(coordinatorMenuState(live(other, [record(thread, null)]), thread)).toEqual({
       isCoordinated: true,
       isCoordinator: false,
       available: true,
@@ -390,9 +386,9 @@ describe("coordinatorMenuState", () => {
 
   it("does not mark a thread whose link was released, or one that only another thread has", () => {
     expect(
-      coordinatorMenuState(live(null, [record(thread, "2026-08-07T11:00:00Z")]), thread),
+      coordinatorMenuState(live(other, [record(thread, "2026-08-07T11:00:00Z")]), thread),
     ).toMatchObject({ isCoordinated: false });
-    expect(coordinatorMenuState(live(null, [record(other, null)]), thread)).toMatchObject({
+    expect(coordinatorMenuState(live(other, [record(other, null)]), thread)).toMatchObject({
       isCoordinated: false,
     });
   });
@@ -404,7 +400,7 @@ describe("coordinatorMenuState", () => {
       available: true,
     });
     expect(coordinatorMenuState(live(other, []), thread)).toMatchObject({ isCoordinator: false });
-    expect(coordinatorMenuState(live(null, []), thread)).toMatchObject({ isCoordinator: false });
+    expect(coordinatorMenuState(live(null, []), thread)).toBeNull();
   });
 
   it("is unavailable until a live snapshot arrives", () => {

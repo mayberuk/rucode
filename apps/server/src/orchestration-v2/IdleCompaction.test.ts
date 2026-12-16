@@ -26,7 +26,11 @@ import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
-import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
+import {
+  CoordinatorThread,
+  idleCompactionWindow,
+  type IdleCompactionRecords,
+} from "./IdleCompaction.ts";
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -148,6 +152,15 @@ function records(
 }
 
 describe("idleCompactionWindow", () => {
+  it("excludes the coordinator from an otherwise eligible window", () => {
+    const data = records({ cacheExpiresInMs: 2 * MINUTE_MS });
+    expect(idleCompactionWindow(data, NOW_MS, threadId)).toBeNull();
+    expect(idleCompactionWindow(data, NOW_MS, ThreadId.make("another"))).toEqual({
+      runId,
+      startMs: NOW_MS,
+      endMs: NOW_MS + 120000,
+    });
+  });
   it("skips small contexts, unknown expiry, other providers, switched threads, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
     expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
@@ -194,6 +207,8 @@ describe("idleCompactionWindow", () => {
 
 describe("IdleCompactionService", () => {
   it.effect.each([
+    { mode: "beforeCacheExpires", coordinator: threadId, reads: 0 },
+    { mode: "beforeCacheExpires", coordinator: ThreadId.make("other"), reads: 1 },
     { mode: "onReturn", reads: 0 },
     { mode: "beforeCacheExpires", reads: 1 },
     { mode: "beforeCacheExpires", override: "off", reads: 0 },
@@ -201,7 +216,7 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured",
+    "loads history only for eligible idle compaction: $mode/$coordinator/$override/$enabled/$projectDisabled/$instance/$unconfigured",
     (scenario) => {
       const test = {
         override: "default",
@@ -311,101 +326,112 @@ describe("IdleCompactionService", () => {
           const service = yield* IdleCompactionService.make;
           yield* service.start();
           yield* Deferred.await(done);
-        }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
+        }).pipe(
+          Effect.provide(dependencies),
+          Effect.withTracer(tracer),
+          Effect.provideService(CoordinatorThread, {
+            read: Effect.succeed("coordinator" in test ? test.coordinator : null),
+          }),
+        );
         expect(historyReads).toBe(test.reads);
         expect(dispatches).toBe(test.reads);
       });
     },
   );
 
-  it.effect("keeps the latest run's compaction when an earlier run reports completed again", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW_MS);
-      const base = records({ cacheExpiresInMs: 10 * MINUTE_MS });
-      const laterRunId = RunId.make("run-2");
-      const laterMessageId = MessageId.make("message-2");
-      const earlierRun = base.runs[0]!;
-      const laterRun = {
-        ...earlierRun,
-        id: laterRunId,
-        ordinal: 2,
-        userMessageId: laterMessageId,
-      };
-      const cancelledRun = {
-        ...earlierRun,
-        id: RunId.make("run-3"),
-        ordinal: 3,
-        userMessageId: MessageId.make("message-3"),
-        status: "cancelled" as const,
-        startedAt: null,
-      };
-      const data: OrchestrationV2ThreadProjection = {
-        ...base,
-        runs: [earlierRun, laterRun, cancelledRun],
-        messages: [
-          ...base.messages,
-          { ...base.messages[0]!, id: laterMessageId, runId: laterRunId, text: "Keep going" },
-        ],
-        providerThreads: [{ ...base.providerThreads[0]!, lastRunOrdinal: 2 }],
-        attempts: [],
-        nodes: [],
-        subagents: [],
-        providerSessions: [],
-        plans: [],
-        checkpointScopes: [],
-        checkpoints: [],
-        contextHandoffs: [],
-        visibleTurnItems: [],
-        updatedAt: at(),
-      };
-      const completed = (run: typeof earlierRun) => ({
-        id: EventId.make(`completed-${run.id}`),
-        type: "run.updated" as const,
-        threadId,
-        runId: run.id,
-        occurredAt: at(),
-        payload: run,
-      });
-      const dispatched: Array<string> = [];
-      const streamDone = yield* Deferred.make<void>();
-      const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          // A delegated completion on the earlier run lands after the later run completed.
-          streamDomainEvents: Stream.make(completed(laterRun), completed(earlierRun)).pipe(
-            Stream.ensuring(Deferred.succeed(streamDone, undefined)),
-          ),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command.commandId);
-              return { sequence: 1, storedEvents: [] };
-            }),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThread: () => Effect.succeed(data.thread),
-          getThreadRecords: (_threadId, _keys, options) =>
-            Effect.succeed({
-              ...data,
-              messages: data.messages.filter(
-                (message) =>
-                  options?.messageRunIds === undefined ||
-                  (message.runId !== null && options.messageRunIds.includes(message.runId)),
-              ),
-            }),
-        }),
-        Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed({
-            ...DEFAULT_SERVER_SETTINGS,
-            idleCompaction: "beforeCacheExpires",
+  it.effect.each([false, true])(
+    "rechecks coordinator status after the latest run's timer waits (promoted: %s)",
+    (promoted) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const base = records({ cacheExpiresInMs: 10 * MINUTE_MS });
+        const laterRunId = RunId.make("run-2");
+        const laterMessageId = MessageId.make("message-2");
+        const earlierRun = base.runs[0]!;
+        const laterRun = {
+          ...earlierRun,
+          id: laterRunId,
+          ordinal: 2,
+          userMessageId: laterMessageId,
+        };
+        const cancelledRun = {
+          ...earlierRun,
+          id: RunId.make("run-3"),
+          ordinal: 3,
+          userMessageId: MessageId.make("message-3"),
+          status: "cancelled" as const,
+          startedAt: null,
+        };
+        const data: OrchestrationV2ThreadProjection = {
+          ...base,
+          runs: [earlierRun, laterRun, cancelledRun],
+          messages: [
+            ...base.messages,
+            { ...base.messages[0]!, id: laterMessageId, runId: laterRunId, text: "Keep going" },
+          ],
+          providerThreads: [{ ...base.providerThreads[0]!, lastRunOrdinal: 2 }],
+          attempts: [],
+          nodes: [],
+          subagents: [],
+          providerSessions: [],
+          plans: [],
+          checkpointScopes: [],
+          checkpoints: [],
+          contextHandoffs: [],
+          visibleTurnItems: [],
+          updatedAt: at(),
+        };
+        const completed = (run: typeof earlierRun) => ({
+          id: EventId.make(`completed-${run.id}`),
+          type: "run.updated" as const,
+          threadId,
+          runId: run.id,
+          occurredAt: at(),
+          payload: run,
+        });
+        const dispatched: Array<string> = [];
+        const streamDone = yield* Deferred.make<void>();
+        const dependencies = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            // A delegated completion on the earlier run lands after the later run completed.
+            streamDomainEvents: Stream.make(completed(laterRun), completed(earlierRun)).pipe(
+              Stream.ensuring(Deferred.succeed(streamDone, undefined)),
+            ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command.commandId);
+                return { sequence: 1, storedEvents: [] };
+              }),
           }),
-        }),
-      );
-      yield* Effect.gen(function* () {
-        const service = yield* IdleCompactionService.make;
-        yield* service.start();
-        yield* Deferred.await(streamDone);
-        yield* TestClock.adjust(9 * MINUTE_MS);
-      }).pipe(Effect.provide(dependencies));
-      expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
-    }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThread: () => Effect.succeed(data.thread),
+            getThreadRecords: (_threadId, _keys, options) =>
+              Effect.succeed({
+                ...data,
+                messages: data.messages.filter(
+                  (message) =>
+                    options?.messageRunIds === undefined ||
+                    (message.runId !== null && options.messageRunIds.includes(message.runId)),
+                ),
+              }),
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              idleCompaction: "beforeCacheExpires",
+            }),
+          }),
+        );
+        const holder: { read: Effect.Effect<ThreadId | null> } = { read: Effect.succeed(null) };
+        yield* Effect.gen(function* () {
+          const service = yield* IdleCompactionService.make;
+          yield* service.start();
+          yield* Deferred.await(streamDone);
+          yield* TestClock.adjust(MINUTE_MS);
+          if (promoted) holder.read = Effect.succeed(threadId);
+          yield* TestClock.adjust(8 * MINUTE_MS);
+        }).pipe(Effect.provide(dependencies), Effect.provideService(CoordinatorThread, holder));
+        expect(dispatched).toEqual(promoted ? [] : ["server:idle-compact:idle-thread:run-2"]);
+      }),
   );
 });

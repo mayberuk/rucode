@@ -1,9 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import {
-  type CoordinatorError,
+  CoordinatorError,
   EnvironmentId,
   MessageId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -21,6 +22,10 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema } from "effect/ai";
 
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
+import { ServerEnvironment } from "../../../environment/ServerEnvironment.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -42,6 +47,7 @@ const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 const coordinatorThread = ThreadId.make("coord-1");
 const overseenThread = ThreadId.make("driver-1");
 const strangerThread = ThreadId.make("stranger-1");
+const handoverRun = RunId.make("run:handover");
 const sentMessageId = MessageId.make("handover-message-1");
 
 const threadScope = (
@@ -140,6 +146,10 @@ const HOME = "/home/test";
 const COORDINATOR_DIR = `${HOME}/.local/share/coordinator`;
 const coordinatorProjectId = "project-coord";
 
+const automaticNote =
+  "Overseen threads: 2.\n- A (a): on-track, building\n- B (b): on-track, testing\nCalls: 1 wait for the person, 1 to review.\n- Proceed? (waits-for-you)\nStanding order: Check tests.";
+type Usage = Extract<Registry.RegistryChange, { kind: "coordinator-context" }>;
+
 const makeHarness = (
   options: {
     readonly window?: Window | null;
@@ -159,8 +169,24 @@ const makeHarness = (
     const delivered: Array<SendCall> = [];
     const reads: Array<ReadCall> = [];
 
+    const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
+    const current = {
+      id: coordinatorThread as ThreadId | null,
+      contextReads: 0,
+      failContext: false,
+      missing: false,
+      note: automaticNote,
+    };
     const coordinator = {
-      isCoordinatorThread: (threadId: ThreadId) => Effect.succeed(threadId === coordinatorThread),
+      handoverContext: (caller: CoordinatorService.CoordinatorCaller) =>
+        Effect.gen(function* () {
+          expect(caller).toEqual({ kind: "thread", threadId: coordinatorThread });
+          current.contextReads++;
+          if (current.failContext)
+            return yield* new CoordinatorError({ reason: "source_unreadable", detail: "offline" });
+          return { text: current.note };
+        }),
+      isCoordinatorThread: (threadId: ThreadId) => Effect.succeed(threadId === current.id),
       overseerOf: (threadId: ThreadId) =>
         Effect.succeed(
           threadId === overseenThread
@@ -186,6 +212,14 @@ const makeHarness = (
     const orchestrator = {
       readThread: (scope: McpInvocationContext.McpInvocationScope, input: ReadCall["input"]) =>
         Effect.sync(() => {
+          expect(scope.thread?.threadId).toBe(coordinatorThread);
+          expect(input).toEqual({
+            threadId: coordinatorThread,
+            view: "messages",
+            limit: 100,
+            maxCharsPerItem: 20000,
+            ...(input.beforePosition === undefined ? {} : { beforePosition: input.beforePosition }),
+          });
           reads.push({ scope, input });
           const page = options.pages?.(input, reads.length - 1) ?? {
             items: [],
@@ -195,6 +229,12 @@ const makeHarness = (
         }),
       sendToThread: (scope: McpInvocationContext.McpInvocationScope, input: SendCall["input"]) =>
         Effect.gen(function* () {
+          expect(scope.thread?.threadId).toBe(coordinatorThread);
+          expect(input).toMatchObject({
+            threadId: coordinatorThread,
+            mode: "queue",
+            freshContext: true,
+          });
           const call = { scope, input };
           yield* Queue.offer(attempts, call);
           const remaining = yield* Ref.get(failures);
@@ -206,7 +246,7 @@ const makeHarness = (
             } as never);
           }
           delivered.push(call);
-          return { messageId: sentMessageId } as never;
+          return { messageId: sentMessageId, runId: handoverRun } as never;
         }),
     };
 
@@ -268,8 +308,12 @@ const makeHarness = (
     const threads = {
       getThreadShell: (threadId: ThreadId) =>
         Effect.succeed(
-          threadId === coordinatorThread && workspace !== null
-            ? { projectId: coordinatorProjectId, worktreePath: options.worktreePath ?? null }
+          threadId === coordinatorThread && workspace !== null && !current.missing
+            ? {
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                projectId: coordinatorProjectId,
+                worktreePath: options.worktreePath ?? null,
+              }
             : null,
         ),
     };
@@ -284,6 +328,17 @@ const makeHarness = (
       layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            Layer.mock(Registry.CoordinatorRegistry)({
+              changes: Stream.fromPubSub(changes),
+              coordinatorThreadId: Effect.sync(() => current.id),
+            }),
+            Layer.mock(ServerEnvironment)({
+              getEnvironmentId: Effect.succeed(coordinatorScope.environmentId),
+            }),
+            Layer.succeed(
+              CoordinatorService.CoordinatorService,
+              coordinator as unknown as CoordinatorService.CoordinatorService["Service"],
+            ),
             Layer.succeed(
               OrchestratorMcpService,
               orchestrator as unknown as OrchestratorMcpService["Service"],
@@ -322,7 +377,33 @@ const makeHarness = (
       };
     };
 
-    return { as, window, attempts, delivered, reads, compassBytesRead, armed: handover.armed };
+    const usage = (usedTokens: number | null, fields: Partial<Usage> = {}) =>
+      PubSub.publish(changes, {
+        kind: "coordinator-context",
+        threadId: coordinatorThread,
+        usedTokens,
+        promptCacheExpiresAt: iso(T0 + 10 * MINUTE),
+        turnStartedAt: iso(T0),
+        ...fields,
+      }).pipe(Effect.andThen(TestClock.adjust(0)));
+    return {
+      as,
+      window,
+      attempts,
+      delivered,
+      reads,
+      compassBytesRead,
+      armed: handover.armed,
+      usage,
+      stopRun: (runId: RunId) =>
+        PubSub.publish(changes, {
+          kind: "coordinator-run-stopped",
+          threadId: coordinatorThread,
+          runId,
+        }).pipe(Effect.andThen(TestClock.adjust(0))),
+      current,
+      rotation: Registry.readRotation(coordinatorThread),
+    };
   });
 
 const scenario = <A, E>(
@@ -1201,12 +1282,13 @@ it("adds no marker when every exchange fits", () => {
   );
 });
 
+const decode = Schema.decodeUnknownSync(CoordinatorHandoverInput);
+
 it("declares coordinator_handover for the coordinator only, with parameters that let the handler refuse", () => {
   expect(coordinatorHandoverTool.name).toBe("coordinator_handover");
   expect(Context.getOrUndefined(coordinatorHandoverTool.annotations, McpSchema.EnabledWhen)).toBe(
     McpInvocationContext.coordinatorOnly,
   );
-  const decode = Schema.decodeUnknownSync(CoordinatorHandoverInput);
   expect(decode({ cancel: true })).toEqual({ cancel: true });
   expect(decode({ note: "n".repeat(6000), when: "now" })).toMatchObject({ note: "n".repeat(6000) });
   expect(decode({ note: "n", when: "now", compassPath: "relative.md" })).toEqual({
@@ -1236,3 +1318,372 @@ it("advertises coordinator_handover as one object with no top-level anyOf", () =
   ]);
   expect(advertised.required ?? []).toEqual([]);
 });
+
+it.effect.each([0, 149999])("stays idle at %s tokens", (usedTokens) =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        usedTokens: null,
+        carriedOverItems: null,
+      });
+      yield* h.usage(usedTokens);
+      expect(yield* h.rotation).toEqual({ rotation: "idle", usedTokens, carriedOverItems: null });
+      expect(yield* h.armed).toBeNull();
+      expect(h.current.contextReads).toBe(0);
+      expect(h.delivered).toEqual([]);
+    }),
+  ),
+);
+
+const automaticScope = {
+  environmentId: coordinatorScope.environmentId,
+  requestNamespace: "coordinator-handover:coord-1",
+  thread: {
+    threadId: coordinatorThread,
+    providerSessionId: "coordinator-handover:coord-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+  client: undefined,
+  capabilities: new Set(["orchestration"]),
+  coordinatorRole: "coordinator",
+  issuedAt: T0,
+};
+const automaticSend = {
+  scope: automaticScope,
+  input: {
+    threadId: coordinatorThread,
+    mode: "queue",
+    freshContext: true,
+    clientRequestId: expect.stringMatching(/^coordinator-handover-.+/),
+    message:
+      "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\nCall coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n\n## Your handover note\n" +
+      automaticNote,
+  },
+};
+it.effect.each([150000, 150001, 249999])(
+  "arms at %s and sends at the reported lapse",
+  (usedTokens) =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        yield* h.usage(usedTokens);
+        expect(yield* h.rotation).toEqual({ rotation: "armed", usedTokens, carriedOverItems: 3 });
+        expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) });
+        yield* TestClock.adjust(10 * MINUTE - 1);
+        expect(h.delivered).toEqual([]);
+        yield* TestClock.adjust(1);
+        expect(h.delivered).toEqual([automaticSend]);
+        expect(yield* h.rotation).toEqual({
+          rotation: "sent",
+          boundaryMessageId: sentMessageId,
+          usedTokens,
+          carriedOverItems: 3,
+        });
+      }),
+    ),
+);
+
+it.effect("moves the lapse without overwriting the first automatic note", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(150000);
+      h.current.note = "different";
+      yield* h.usage(200000, { promptCacheExpiresAt: iso(T0 + 20 * MINUTE) });
+      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 20 * MINUTE) });
+      yield* TestClock.adjust(20 * MINUTE - 1);
+      expect(h.delivered).toEqual([]);
+      yield* TestClock.adjust(1);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(h.current.contextReads).toBe(1);
+    }),
+  ),
+);
+
+it.effect(
+  "disarms an automatic handover once the session has already shrunk below the arm threshold",
+  () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        yield* h.usage(160000);
+        expect(yield* h.armed).not.toBeNull();
+        yield* h.usage(12000);
+        expect(yield* h.armed).toBeNull();
+        yield* TestClock.adjust(60 * MINUTE);
+        expect(h.delivered).toEqual([]);
+      }),
+    ),
+);
+
+it.effect.each([null, "bad date"])(
+  "uses the measured cache window for %s expiry",
+  (promptCacheExpiresAt) =>
+    scenario({ window: lapseIn(5) }, (h) =>
+      Effect.gen(function* () {
+        yield* h.usage(150000, { promptCacheExpiresAt });
+        expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 5 * MINUTE) });
+      }),
+    ),
+);
+
+it.effect("sends once for three concurrent threshold updates and ignores a stale turn", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* Effect.all([h.usage(250000), h.usage(250000), h.usage(250000)], {
+        concurrency: "unbounded",
+      });
+      yield* h.usage(250001, { turnStartedAt: null });
+      yield* h.usage(1, { turnStartedAt: iso(T0 - 1) });
+      yield* TestClock.adjust(60 * MINUTE);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(h.current.contextReads).toBe(1);
+      expect(yield* h.armed).toBeNull();
+      expect(yield* h.rotation).toEqual({
+        rotation: "sent",
+        boundaryMessageId: sentMessageId,
+        usedTokens: 250000,
+        carriedOverItems: 3,
+      });
+    }),
+  ),
+);
+
+it.effect("ignores replayed usage from before startup and rotates for a current turn", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000, { turnStartedAt: iso(T0 - MINUTE) });
+      yield* h.usage(250000, { turnStartedAt: null });
+      expect(h.delivered).toEqual([]);
+      expect(h.current.contextReads).toBe(0);
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        usedTokens: null,
+        carriedOverItems: null,
+      });
+      yield* h.usage(250000);
+      expect(h.delivered).toEqual([automaticSend]);
+    }),
+  ),
+);
+
+it.effect("releases rotation when the handover run stops before its first turn", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000);
+      yield* h.stopRun(RunId.make("run:wake"));
+      expect((yield* h.rotation).rotation).toBe("sent");
+      yield* h.stopRun(handoverRun);
+      expect((yield* h.rotation).rotation).toBe("idle");
+      expect(h.delivered).toEqual([automaticSend]);
+      yield* h.usage(250001, { runId: RunId.make("run:next"), turnStartedAt: iso(T0 + 1) });
+      expect(h.delivered).toEqual([automaticSend, automaticSend]);
+    }),
+  ),
+);
+
+it.effect("holds rotation through a queued wake until the handover run starts", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250001);
+      expect(h.delivered).toEqual([automaticSend]);
+      yield* TestClock.adjust(1);
+      const wake = { runId: RunId.make("run:wake"), turnStartedAt: iso(T0 + 1) };
+      yield* h.usage(null, wake);
+      yield* h.usage(260000, wake);
+      expect(h.delivered).toHaveLength(1);
+      expect((yield* h.rotation).rotation).toBe("sent");
+      yield* TestClock.adjust(1);
+      const fresh = { runId: handoverRun, turnStartedAt: iso(T0 + 2) };
+      yield* h.usage(null, fresh);
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        boundaryMessageId: sentMessageId,
+        usedTokens: null,
+        carriedOverItems: 3,
+      });
+      yield* h.usage(32, fresh);
+      yield* h.usage(300000);
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        boundaryMessageId: sentMessageId,
+        usedTokens: 32,
+        carriedOverItems: 3,
+      });
+      yield* h.usage(150000, fresh);
+      expect(yield* h.rotation).toEqual({
+        rotation: "armed",
+        usedTokens: 150000,
+        carriedOverItems: 3,
+      });
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect.each([
+  { limits: { autoCompactThreshold: 200000, maxTokens: 100000 }, arm: 120000, send: 170000 },
+  { limits: { maxTokens: 100000 }, arm: 60000, send: 85000 },
+  { limits: { maxTokens: 100001 }, arm: 60001, send: 85001 },
+  { limits: { autoCompactThreshold: 500000 }, arm: 150000, send: 250000 },
+  { limits: { maxTokens: 0 }, arm: 150000, send: 250000 },
+  { limits: { maxTokens: null }, arm: 150000, send: 250000 },
+])("applies the smaller model and absolute limits at $arm and $send", ({ limits, arm, send }) =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(arm - 1, limits);
+      expect(yield* h.armed).toBeNull();
+      yield* h.usage(arm, limits);
+      expect(yield* h.armed).toEqual({ note: automaticNote, sendAt: iso(T0 + 10 * MINUTE) });
+      yield* h.usage(send - 1, limits);
+      expect(h.delivered).toEqual([]);
+      yield* h.usage(send, limits);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(yield* h.rotation).toEqual({
+        usedTokens: send,
+        rotation: "sent",
+        boundaryMessageId: sentMessageId,
+        carriedOverItems: 3,
+      });
+      yield* TestClock.adjust(11 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("preserves a manual note and its scope even on immediate rotation", () =>
+  scenario({ window: lapseIn(40) }, (h) =>
+    Effect.gen(function* () {
+      yield* h.as(coordinatorScope).arm(armLater);
+      yield* h.usage(150000);
+      expect(yield* h.armed).toEqual({ note: armLater.note, sendAt: iso(T0 + 40 * MINUTE) });
+      yield* h.usage(250000);
+      expect(h.current.contextReads).toBe(0);
+      expect(h.delivered).toEqual([
+        {
+          scope: coordinatorScope,
+          input: {
+            ...automaticSend.input,
+            message: automaticSend.input.message.replace(automaticNote, armLater.note),
+          },
+        },
+      ]);
+      yield* TestClock.adjust(41 * MINUTE);
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("keeps a failed immediate delivery armed for one retry despite further usage", () =>
+  scenario({ failSends: 1 }, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000);
+      yield* h.usage(300000);
+      expect(yield* h.armed).toEqual({ sendAt: iso(T0 + MINUTE), note: automaticNote });
+      expect(h.delivered).toEqual([]);
+      yield* TestClock.adjust(MINUTE);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(yield* h.rotation).toEqual({
+        rotation: "sent",
+        boundaryMessageId: sentMessageId,
+        usedTokens: 300000,
+        carriedOverItems: 3,
+      });
+    }),
+  ),
+);
+
+it.effect.each(["missing", "failContext"] as const)(
+  "recovers on the next reading after %s",
+  (key) =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        h.current[key] = true;
+        yield* h.usage(250000);
+        expect(h.delivered).toEqual([]);
+        expect(yield* h.armed).toBeNull();
+        h.current[key] = false;
+        yield* h.usage(250000);
+        expect(h.delivered).toEqual([automaticSend]);
+      }),
+    ),
+);
+
+it.effect.each(["manual", "automatic", "retry"] as const)(
+  "drops %s sends if this is no longer the coordinator",
+  (kind) =>
+    scenario({ window: lapseIn(10), failSends: kind === "retry" ? 1 : 0 }, (h) =>
+      Effect.gen(function* () {
+        if (kind === "manual") yield* h.as(coordinatorScope).arm(armLater);
+        else yield* h.usage(kind === "retry" ? 250000 : 150000);
+        h.current.id = strangerThread;
+        yield* TestClock.adjust(15 * MINUTE);
+        expect(h.delivered).toEqual([]);
+        expect(yield* h.armed).toBeNull();
+        expect(yield* Queue.size(h.attempts)).toBe(kind === "retry" ? 1 : 0);
+      }),
+    ),
+);
+
+it.effect("ignores a stale coordinator context before reading the note", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000, { threadId: strangerThread });
+      expect(h.current.contextReads).toBe(0);
+      expect(h.delivered).toEqual([]);
+      expect(yield* h.rotation).toEqual({
+        rotation: "idle",
+        usedTokens: null,
+        carriedOverItems: null,
+      });
+    }),
+  ),
+);
+
+it.effect("sends immediately at the absolute cutoff without waiting for the lapse", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      yield* h.usage(250000);
+      expect(h.delivered).toEqual([automaticSend]);
+      expect(yield* h.rotation).toEqual({
+        rotation: "sent",
+        boundaryMessageId: sentMessageId,
+        usedTokens: 250000,
+        carriedOverItems: 3,
+      });
+      expect(yield* Registry.readRotation(strangerThread)).toEqual({
+        rotation: "idle",
+        usedTokens: null,
+        carriedOverItems: null,
+      });
+    }),
+  ),
+);
+
+it.effect("carries zero items in an empty handover, excluding standing orders", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.note =
+        "Overseen threads: 0.\nCalls: 0 wait for the person, 0 to review.\nStanding order: Run checks\n- lint";
+      yield* h.usage(150000);
+      expect(yield* h.rotation).toEqual({
+        rotation: "armed",
+        usedTokens: 150000,
+        carriedOverItems: 0,
+      });
+    }),
+  ),
+);
+
+it.effect("counts listed calls and threads but excludes extra bullet lines in the text", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.note =
+        "Overseen threads: 1.\n- Pick a name (a): on-track, building\nCalls: 1 wait for the person, 0 to review.\n- Which one?\n- A\n- B (waits-for-you)";
+      yield* h.usage(150000);
+      expect(yield* h.rotation).toEqual({
+        rotation: "armed",
+        usedTokens: 150000,
+        carriedOverItems: 2,
+      });
+    }),
+  ),
+);

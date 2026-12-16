@@ -45,6 +45,29 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
 
+## Same-machine links
+
+Two logins on one machine are two environments that can reach each other only on loopback, which
+is otherwise never a route to another environment. Linking over it is allowed on proof:
+
+- The public descriptor carries a
+  [machine key](../../apps/server/src/environment/MachineKey.ts), a hash of the operating system's
+  machine id that every login computes alike.
+  [Discovery](../../apps/server/src/peer/SameMachineDiscovery.ts) probes loopback ports, sends no
+  credential, and ignores development servers.
+- The key is public, so anything on the machine can echo it. A link picked from discovery or from
+  a link card must also find the shown login owning the port, and then has that login confirmed
+  over the new link, or removes it.
+- An address typed by hand has no shown login. It pins whichever login owns the port and whatever
+  machine key the peer reports, which also keeps SSH port forwards working.
+- The pins are stored with the link's token and checked again before the token is sent. macOS does
+  not report a port's owner, so the machine key is the only check there.
+- The login name is in authenticated server configuration only. The public descriptor reaches the
+  LAN and the relay.
+
+A linked server's environment id is the one it claimed at pairing. See
+[SECURITY.md](../../SECURITY.md).
+
 ## Hosted web is a client
 
 The hosted web app stores its connection catalog in the browser and connects directly to each
