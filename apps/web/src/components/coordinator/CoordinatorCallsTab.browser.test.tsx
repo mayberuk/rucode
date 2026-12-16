@@ -930,9 +930,25 @@ it("prevents stale decisions until the connection recovers", async () => {
   await setFeed(lostFeed(snap));
   await using screen = await renderTab();
   await screen.getByRole("button", { name: /Decided for you/ }).click();
-  for (const name of ["Approve", "Not now", "Keep", "Reverse", "Ask why"])
-    await expect.element(screen.getByRole("button", { name, exact: true })).toBeDisabled();
+  for (const name of ["Approve", "Not now", "Keep", "Reverse", "Ask why"]) {
+    const action = screen.getByRole("button", { name, exact: true });
+    await expect.element(action).toBeDisabled();
+    await action.click({ force: true });
+  }
   expect(rpc.decide).not.toHaveBeenCalled();
+  await expect
+    .element(screen.getByRole("button", { name: "Ask why", exact: true }))
+    .toHaveAttribute("aria-expanded", "false");
+  const reconnecting = page.getByText("Reconnecting", { exact: true });
+  for (const id of ["w1", "r1"]) {
+    const trigger = page.elementLocator(
+      screen.container.querySelector(`[data-call-id="${callId(id)}"] [data-call-reconnecting]`)!,
+    );
+    await trigger.hover();
+    await expect.element(reconnecting).toBeVisible();
+    await trigger.unhover();
+    await expect.element(reconnecting).not.toBeInTheDocument();
+  }
   await setFeed(liveFeed(snap));
   await expect.element(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
 });

@@ -10,6 +10,7 @@ import {
   ThreadId,
   UsageLimitSourceId,
   type AuthSessionState,
+  type CoordinatorProfile,
   type OrchestrationV2ThreadShell,
   type PluginLiveInitiative,
   type PluginLiveState,
@@ -42,7 +43,11 @@ const state = vi.hoisted(() => {
     connectionPhase: "connected",
     relationshipShells: [] as OrchestrationV2ThreadShell[],
     pair: null as { pair: { lifecycle: string; seats: [] }; role: string } | null,
-    coordinatorHome: null as { environmentId: string; coordinatorThreadId: string } | null,
+    coordinatorHome: null as {
+      environmentId: string;
+      coordinatorThreadId: string;
+      profile?: CoordinatorProfile | null;
+    } | null,
     refresh: vi.fn(),
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -102,6 +107,7 @@ vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
           state.coordinatorHome?.environmentId === id
             ? state.coordinatorHome.coordinatorThreadId
             : null,
+        profile: state.coordinatorHome?.profile,
       },
     };
   }) as never,
@@ -1252,17 +1258,28 @@ const coordinatorHomes = [
   ["is not the coordinator thread", threadRef.environmentId, ThreadId.make("other-thread"), false],
   ["has the coordinator's id in another environment", otherEnvironment, threadRef.threadId, false],
   ["has no coordinator set", null, null, false],
+  [
+    "matches the coordinator id with a null profile",
+    threadRef.environmentId,
+    threadRef.threadId,
+    false,
+    null,
+  ],
 ] as const;
 
 const coordinatorPanel = () => page.getByRole("region", { name: "Desk" });
 
 it.each(coordinatorHomes)(
   "shows the desk alone only when the thread %s",
-  async (_name, homeEnvironment, homeThread, shown) => {
+  async (_name, homeEnvironment, homeThread, shown, profile?: CoordinatorProfile | null) => {
     using fixture = setupInitiative();
     state.coordinatorHome =
       homeEnvironment && homeThread
-        ? { environmentId: homeEnvironment, coordinatorThreadId: homeThread }
+        ? {
+            environmentId: homeEnvironment,
+            coordinatorThreadId: homeThread,
+            ...(profile === undefined ? {} : { profile }),
+          }
         : null;
 
     __setClientSettingsForTests({
@@ -1285,8 +1302,10 @@ it.each(coordinatorHomes)(
       expect(viewport.contains(footer)).toBe(false);
       expect(card.querySelectorAll('[data-slot="scroll-area-viewport"]')).toHaveLength(1);
     } else {
-      await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
-      await expect.element(coordinatorPanel()).not.toBeInTheDocument();
+      await vi.waitFor(() => {
+        expect(coordinatorPanel().query()).not.toBeInTheDocument();
+        expect(page.getByRole("region", { name: "Workspace" }).query()).toBeVisible();
+      });
     }
   },
 );

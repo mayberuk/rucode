@@ -12,6 +12,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
+import { resolveCoordinatorThreadId } from "../../threadRoutes";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
@@ -111,7 +112,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   if (
     props.isServerThread &&
     (feed.kind === "live" || feed.kind === "lost") &&
-    feed.snapshot.coordinatorThreadId === props.threadId
+    resolveCoordinatorThreadId(feed.snapshot) === props.threadId
   ) {
     return (
       <ThreadDetailsCard
