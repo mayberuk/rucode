@@ -27,6 +27,7 @@ export type CoordinatorFeed =
   | { readonly kind: "loading" }
   | {
       readonly kind: "unavailable";
+      readonly retry?: () => void;
       readonly reason: "not-supported" | "not-configured" | "no-permission";
     }
   | { readonly kind: "failed"; readonly detail: string; readonly retry: () => void }

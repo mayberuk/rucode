@@ -71,13 +71,41 @@ vi.mock(import("./ThreadDetailsMachineLoad"), () => ({
   ThreadDetailsMachineLoad: () => <p>Machine load gauges</p>,
 }));
 
-vi.mock(import("../coordinator/CoordinatorPanel"), () => ({
-  CoordinatorPanel: () => <p>Coordinator panel</p>,
-}));
-
-vi.mock(import("../coordinator/useCoordinator"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useCoordinatorHome: (() => state.coordinatorHome) as never,
+vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
+  ...(await original()),
+  useCoordinatorFeed: ((id: EnvironmentId) => {
+    if (state.coordinatorHome) expect(id).toBe(threadRef.environmentId);
+    return {
+      kind: "live",
+      snapshot: {
+        sources: [],
+        threads: [],
+        calls: { open: [] },
+        remoteThreads: Array.from({ length: 24 }, (_, n) => ({
+          threadId: ThreadId.make("remote-" + n),
+          environmentId: EnvironmentId.make("remote"),
+          environmentLabel: "Laptop",
+          title:
+            "A very long title that needs to stay on a single line even at the default desk width",
+          stage: "building",
+          reportedAt: "2026-12-14T12:00:00.000Z",
+          waitingOn: null,
+          pullRequests: [],
+        })),
+        spend: {
+          source: "usage-pricing",
+          value: { usd: 38, dailyBudgetUsd: 60 },
+          budgetSeconds: null,
+          observedAt: "2026-12-14T12:00:00.000Z",
+        },
+        coordinatorThreadId:
+          state.coordinatorHome?.environmentId === id
+            ? state.coordinatorHome.coordinatorThreadId
+            : null,
+      },
+    };
+  }) as never,
+  useCoordinatorHome: () => null,
 }));
 
 vi.mock(import("~/state/environments"), async (importOriginal) => {
@@ -1226,64 +1254,39 @@ const coordinatorHomes = [
   ["has no coordinator set", null, null, false],
 ] as const;
 
-const coordinatorPanel = () => page.getByText("Coordinator panel");
+const coordinatorPanel = () => page.getByRole("region", { name: "Desk" });
 
 it.each(coordinatorHomes)(
-  "shows the Coordinator block first only when the thread %s",
+  "shows the desk alone only when the thread %s",
   async (_name, homeEnvironment, homeThread, shown) => {
     using fixture = setupInitiative();
     state.coordinatorHome =
       homeEnvironment && homeThread
         ? { environmentId: homeEnvironment, coordinatorThreadId: homeThread }
         : null;
-    await using _screen = await render(fixture.panel());
-    await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
-    expect(shownBlockIds().includes("coordinator")).toBe(shown);
+
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      threadDetailsItems: { coordinator: false },
+    });
+    await using screen = await render(fixture.panel());
     if (shown) {
       await expect.element(coordinatorPanel()).toBeVisible();
-      expect(shownBlockIds()[0]).toBe("coordinator");
+      expect(shownBlockIds()).toEqual([]);
+      const card = screen.container.querySelector("[data-thread-details-card]")!;
+      expect(card.querySelectorAll("[data-thread-row]")).toHaveLength(24);
+      const viewport = card.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+      expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+      expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+      const footer = card.querySelector("footer")!;
+      expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        card.getBoundingClientRect().bottom,
+      );
+      expect(viewport.contains(footer)).toBe(false);
+      expect(card.querySelectorAll('[data-slot="scroll-area-viewport"]')).toHaveLength(1);
     } else {
+      await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
       await expect.element(coordinatorPanel()).not.toBeInTheDocument();
     }
   },
 );
-
-it.each([
-  ["on the coordinator thread", threadRef.environmentId, true],
-  ["off the coordinator thread", otherEnvironment, false],
-] as const)(
-  "lists Coordinator in the details menu %s only",
-  async (_name, homeEnvironment, listed) => {
-    using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
-    state.pair = pairOf("running");
-    state.coordinatorHome = {
-      environmentId: homeEnvironment,
-      coordinatorThreadId: threadRef.threadId,
-    };
-    await using _screen = await render(fixture.panel());
-    const gauges = page.getByText("Machine load gauges");
-    await expect.element(gauges).toBeVisible();
-    await userEvent.click(gauges, { button: "right" });
-    await expect
-      .element(page.getByRole("menuitemcheckbox", { name: "Machine load" }))
-      .toBeVisible();
-    const item = page.getByRole("menuitemcheckbox", { name: "Coordinator" });
-    if (listed) await expect.element(item).toBeChecked();
-    else await expect.element(item).not.toBeInTheDocument();
-  },
-);
-
-it("hides the Coordinator block when the person turns it off from the menu", async () => {
-  using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
-  state.pair = pairOf("running");
-  state.coordinatorHome = {
-    environmentId: threadRef.environmentId,
-    coordinatorThreadId: threadRef.threadId,
-  };
-  await using _screen = await render(fixture.panel());
-  await expect.element(coordinatorPanel()).toBeVisible();
-  await userEvent.click(page.getByText("Machine load gauges"), { button: "right" });
-  await page.getByRole("menuitemcheckbox", { name: "Coordinator" }).click();
-  await expect.element(coordinatorPanel()).not.toBeInTheDocument();
-  expect(getClientSettings().threadDetailsItems.coordinator).toBe(false);
-});

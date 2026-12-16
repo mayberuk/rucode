@@ -62,7 +62,7 @@ export interface ThreadDetailsItemContext {
 }
 
 const isListed = (item: ThreadDetailsItem, context?: ThreadDetailsItemContext) =>
-  item.id !== "coordinator" || context === undefined || context.isCoordinatorThread;
+  context === undefined || (item.id === "coordinator") === context.isCoordinatorThread;
 
 export function resolveThreadDetailsVisibility(
   settings: ThreadDetailsItemSettings,
@@ -72,7 +72,8 @@ export function resolveThreadDetailsVisibility(
     THREAD_DETAILS_ITEMS.map((item) => [
       item.id,
       isListed(item, context) &&
-        (settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings)),
+        (context?.isCoordinatorThread ||
+          (settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings))),
     ]),
   ) as Record<ThreadDetailsItemId, boolean>;
 }

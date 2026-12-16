@@ -1,4 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
+import { useCoordinatorFeed } from "../components/coordinator/useCoordinator";
 import { useParams } from "@tanstack/react-router";
 
 import {
@@ -10,7 +11,15 @@ import {
 function useThreadRouteIds() {
   const environmentId = useParams({ strict: false, select: (params) => params.environmentId });
   const threadId = useParams({ strict: false, select: (params) => params.threadId });
-  return { environmentId, threadId };
+  const coordinatorId = environmentId && !threadId ? EnvironmentId.make(environmentId) : null;
+  const feed = useCoordinatorFeed(coordinatorId);
+  const backingThread =
+    coordinatorId &&
+    (feed.kind === "live" || feed.kind === "lost") &&
+    feed.snapshot.profile !== null
+      ? feed.snapshot.coordinatorThreadId
+      : null;
+  return { environmentId, threadId: threadId ?? backingThread ?? undefined };
 }
 
 export function useThreadRouteTarget(): ThreadRouteTarget | null {

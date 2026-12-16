@@ -42,8 +42,8 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
-import { CoordinatorPanel } from "../coordinator/CoordinatorPanel";
-import { useCoordinatorHome } from "../coordinator/useCoordinator";
+import { CoordinatorDesk } from "../coordinator/CoordinatorDesk";
+import { useCoordinatorFeed } from "../coordinator/useCoordinator";
 import { InitiativeDetailsSection } from "../../pluginCards/live/InitiativeDetailsSection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject, useServerConfigs } from "../../state/entities";
@@ -107,12 +107,36 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
-  const coordinatorHome = useCoordinatorHome();
-  const isCoordinatorThread =
-    coordinatorHome?.environmentId === props.environmentId &&
-    coordinatorHome.coordinatorThreadId === props.threadId;
+  const feed = useCoordinatorFeed(props.environmentId);
+  if (
+    props.isServerThread &&
+    (feed.kind === "live" || feed.kind === "lost") &&
+    feed.snapshot.coordinatorThreadId === props.threadId
+  ) {
+    return (
+      <ThreadDetailsCard
+        desk
+        threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+        anchor={props.anchor}
+        handle={props.handle}
+        contentKey="coordinator"
+      >
+        {() => (
+          <CoordinatorDesk
+            key={props.environmentId}
+            environmentId={props.environmentId}
+            feed={feed}
+          />
+        )}
+      </ThreadDetailsCard>
+    );
+  }
+  return <StandardThreadDetails {...props} />;
+}
+
+function StandardThreadDetails(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings((settings) =>
-    resolveThreadDetailsVisibility(settings, { isCoordinatorThread }),
+    resolveThreadDetailsVisibility(settings, { isCoordinatorThread: false }),
   );
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -216,10 +240,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           repositories: offersGit && density !== "essential" && visible.repositories,
         };
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
-          coordinator:
-            isCoordinatorThread && visible.coordinator ? (
-              <CoordinatorPanel environmentId={props.environmentId} density={density} />
-            ) : null,
+          coordinator: null,
           environment: show.environment ? (
             <BranchToolbar
               layout="panel"
@@ -397,7 +418,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 align="start"
                 side="bottom"
               >
-                <ThreadDetailsItemsMenuItems isCoordinatorThread={isCoordinatorThread} />
+                <ThreadDetailsItemsMenuItems isCoordinatorThread={false} />
               </MenuPopup>
             </Menu>
           </>

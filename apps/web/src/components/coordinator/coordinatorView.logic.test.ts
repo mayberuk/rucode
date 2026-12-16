@@ -887,3 +887,15 @@ describe("groupThreadRecords", () => {
     expect(groupThreadRecords(snapshot().threads)).toEqual([]);
   });
 });
+
+it.each([
+  [60000, "known"],
+  [60001, "unknown"],
+] as const)("checks freshness after %i ms", (age, kind) => {
+  const observedAt = new Date(NOW.getTime() - age).toISOString();
+  expect(showFact(fact("current", { observedAt }), live(), NOW)).toEqual(
+    kind === "known"
+      ? { kind: "known", observedAt, value: "current" }
+      : { kind: "unknown", since: observedAt, source: "rucode-events" },
+  );
+});

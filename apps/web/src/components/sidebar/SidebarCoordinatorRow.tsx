@@ -15,11 +15,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import type { CoordinatorHome, RunMark } from "../coordinator/coordinatorView.logic";
-import {
-  useCoordinatorHome,
-  useCoordinatorNow,
-  useCoordinatorPanelTab,
-} from "../coordinator/useCoordinator";
+import { useCoordinatorHome, useCoordinatorNow } from "../coordinator/useCoordinator";
 import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -84,7 +80,7 @@ function PinnedRow({ home }: { readonly home: CoordinatorHome }) {
   const navigate = useNavigate();
   const { environmentId, coordinatorThreadId, feed } = home;
   const now = useCoordinatorNow(environmentId);
-  const [, setPanelTab] = useCoordinatorPanelTab(environmentId);
+
   const threadRef = scopeThreadRef(environmentId, coordinatorThreadId);
   const shell = useQuietThreadShell(threadRef);
   const working = shell !== null && resolveSidebarThreadStatus(shell) === "working";
@@ -106,10 +102,14 @@ function PinnedRow({ home }: { readonly home: CoordinatorHome }) {
   }
 
   const openThread = (threadId: ThreadId) =>
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-    });
+    void navigate(
+      threadId === coordinatorThreadId
+        ? { to: "/coordinator/$environmentId", params: { environmentId } }
+        : {
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+          },
+    );
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -188,10 +188,7 @@ function PinnedRow({ home }: { readonly home: CoordinatorHome }) {
               environmentId={environmentId}
               model={shell === null ? null : formatModelSlugName(shell.modelSelection.model)}
               onOpenThread={(record) => openThread(record.threadId)}
-              onReview={() => {
-                setPanelTab("calls");
-                openThread(coordinatorThreadId);
-              }}
+              onReview={() => openThread(coordinatorThreadId)}
             />
           </PreviewCardPopup>
         </PreviewCard>

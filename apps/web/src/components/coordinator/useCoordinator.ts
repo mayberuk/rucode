@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off globalTimers:off - A wall-clock tick for relative times in the panel.
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -21,8 +21,6 @@ import {
 } from "./coordinatorView.logic";
 
 export type { CoordinatorFeed, CoordinatorHome } from "./coordinatorView.logic";
-
-export type CoordinatorTab = "threads" | "calls" | "rules" | "grant";
 
 const NOW_TICK_MS = 30_000;
 
@@ -47,10 +45,10 @@ const feedAtomFamily = Atom.family((environmentId: EnvironmentId) => {
     }
     if (result._tag === "Failure") {
       if (isAuthorizationFailure(result.cause)) {
-        return { kind: "unavailable", reason: "no-permission" };
+        return { kind: "unavailable", reason: "no-permission", retry };
       }
       const classified = classifyCoordinatorFailure(result.cause);
-      if (classified !== "failed") return { kind: "unavailable", reason: classified };
+      if (classified !== "failed") return { kind: "unavailable", reason: classified, retry };
       return { kind: "failed", detail: formatEnvironmentQueryError(result.cause), retry };
     }
     return { kind: "loading" };
@@ -109,18 +107,4 @@ export function useCoordinatorNow(environmentId: EnvironmentId): Date {
   }, []);
 
   return now;
-}
-
-const panelTabAtomFamily = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make<CoordinatorTab>("threads").pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`coordinator:panel-tab:${environmentId}`),
-  ),
-);
-
-export function useCoordinatorPanelTab(
-  environmentId: EnvironmentId,
-): readonly [CoordinatorTab, (tab: CoordinatorTab) => void] {
-  const [tab, setTab] = useAtom(panelTabAtomFamily(environmentId));
-  return [tab, setTab];
 }

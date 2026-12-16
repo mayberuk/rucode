@@ -69,6 +69,7 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
+import { useCoordinatorFeed } from "../coordinator/useCoordinator";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
@@ -675,8 +676,39 @@ function EnvironmentHandoffRow({
 }
 
 /** Marks where `/clear` or an automation started a new provider session in this thread. */
-export function FreshSessionRow() {
+export function FreshSessionRow({
+  threadRef,
+  createdAt,
+}: {
+  threadRef: ScopedThreadRef | null;
+  createdAt: string;
+}) {
   const gt = useGT();
+  const feed = useCoordinatorFeed(threadRef?.environmentId ?? null);
+  if (
+    threadRef &&
+    (feed.kind === "live" || feed.kind === "lost") &&
+    feed.snapshot.coordinatorThreadId === threadRef.threadId
+  ) {
+    const session = feed.snapshot.session;
+    const date = new Date(createdAt);
+    const time = date.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const count =
+      session?.threadId === threadRef.threadId &&
+      session.sessionStartedAt &&
+      Date.parse(session.sessionStartedAt) === date.getTime()
+        ? session.carriedOverItems
+        : null;
+    const label =
+      count === null
+        ? gt`Fresh session · ${{ time }}`
+        : gt`Fresh session · ${{ time }} · ${{ count }} items carried over`;
+    return <TimelineSystemDivider label={label} icon={EraserIcon} />;
+  }
   return <TimelineSystemDivider label={gt`New session`} icon={EraserIcon} />;
 }
 

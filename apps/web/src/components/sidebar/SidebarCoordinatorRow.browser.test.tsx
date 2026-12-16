@@ -449,14 +449,14 @@ describe("SidebarCoordinatorRow", () => {
     await using screen = await render(<SidebarCoordinatorRow />);
     await userEvent.click(coordinatorRow(screen));
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/${COORDINATOR}`),
+      expect(screen.router?.state.location.pathname).toBe(`/coordinator/${ENV}`),
     );
 
     await screen.router!.navigate({ to: "/" });
     coordinatorRow(screen).focus();
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/${COORDINATOR}`),
+      expect(screen.router?.state.location.pathname).toBe(`/coordinator/${ENV}`),
     );
   });
 });
@@ -568,16 +568,16 @@ describe("SidebarCoordinatorCard", () => {
     expect(cardRowIds()[0]).toBe("duet");
   });
 
-  it("sets the panel to Calls and opens the coordinator from Review", async () => {
+  it("opens the coordinator desk from Review without selecting a tab", async () => {
     const { setTab } = arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     await openCard(screen);
     expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("2");
 
     await page.getByRole("button", { name: "Review", exact: true }).click();
-    expect(setTab).toHaveBeenCalledExactlyOnceWith("calls");
+    expect(setTab).not.toHaveBeenCalled();
     await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/${ENV}/${COORDINATOR}`),
+      expect(screen.router?.state.location.pathname).toBe(`/coordinator/${ENV}`),
     );
   });
 

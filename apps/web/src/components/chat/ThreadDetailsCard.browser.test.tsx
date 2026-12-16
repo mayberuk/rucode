@@ -3,7 +3,7 @@ import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contract
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
@@ -35,6 +35,7 @@ function Card({
   threadRef,
   inline,
   fixture,
+  desk = false,
   rows = 1,
   automationRows = 0,
   serverOverflowRows = 0,
@@ -44,6 +45,7 @@ function Card({
   inline: boolean;
   fixture: ReturnType<typeof setup>;
   /** Rows of 100px shown at full density. Compact always takes 50px. */
+  desk?: boolean;
   rows?: number;
   /** Rows of 100px in an automations list shown at full density. */
   automationRows?: number;
@@ -71,6 +73,7 @@ function Card({
           threadRef={threadRef}
           anchor={fixture.anchor}
           handle={fixture.handle}
+          desk={desk}
           contentKey={String(rows)}
         >
           {(density) => (
@@ -112,4 +115,24 @@ it("reopens after a normal close", async () => {
   await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
   await setOpen(true);
   await expect.element(page.getByText("Details for thread-b")).toBeVisible();
+});
+
+it("keeps the inline desk at 280px when the saved details card is closed, without changing other cards", async () => {
+  using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", false);
+  await using screen = await render(<Card desk threadRef={threadB} inline fixture={fixture} />);
+  await expect.element(screen.getByText("Details for thread-b")).toBeVisible();
+  expect(screen.container.querySelector<HTMLElement>("aside")?.style.width).toBe("280px");
+  const reservesLane = () =>
+    selectThreadPanelOpen(
+      useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+      threadB,
+      "inline",
+    );
+  expect(reservesLane()).toBe(true);
+  await act(() => useRightPanelStore.getState().toggleThreadPanel(threadB, "inline"));
+  expect(reservesLane()).toBe(true);
+  await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} />);
+  expect(reservesLane()).toBe(false);
+  expect(screen.container.querySelector("aside")).toBeNull();
 });
