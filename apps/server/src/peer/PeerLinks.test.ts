@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -814,37 +815,49 @@ it.effect("checks and pins the loopback owner before spending an address-only pa
 );
 
 it.effect.each([
-  { peer: "forwarded", descriptor: onThisMachine(box, "ffffffffffffffffffffffffffffffff") },
-  { peer: "keyless", descriptor: box },
-])("pins the $peer peer's machine key and login at a loopback address", ({ descriptor }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const b = yield* serveB(descriptor);
-      const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
-      const owner = onLinux(linuxListener(portOf(b), 1000));
-      const input = {
-        url: atOwnLoopback(b),
-        pairingCode: (yield* b.auth.issuePairingCredential()).credential,
-        access: "auto",
-      } as const;
-      expect(
-        (yield* a.links.link({ ...input, expectedLogin: "biruk" }, "card").pipe(owner, Effect.flip))
-          .reason,
-      ).toBe("unreachable");
-      yield* a.links.link(input).pipe(owner);
-      expect((yield* a.links.list.pipe(owner))[0]?.status).toBe("reachable");
-      expect((yield* probe(a).pipe(owner)).caller).toBe("RuCode · Laptop");
-      const resolve = a.links.resolve(box.environmentId);
-      expect(
-        (yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1002)), Effect.flip)).reason,
-      ).toBe("unreachable");
-      yield* Ref.set(b.descriptor, boxHere);
-      expect((yield* resolve.pipe(owner, Effect.flip)).reason).toBe("unreachable");
-      expect((yield* a.links.list.pipe(owner))[0]?.status).toBe("unreachable");
-      expect((yield* a.links.unlink(box.environmentId).pipe(owner)).endedThere).toBe(false);
-      expect(yield* linkedSessions(b)).toHaveLength(1);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  {
+    peer: "forwarded",
+    descriptor: onThisMachine(box, "ffffffffffffffffffffffffffffffff"),
+    keptOnRestartWithThisMachinesKey: false,
+  },
+  { peer: "keyless", descriptor: box, keptOnRestartWithThisMachinesKey: true },
+])(
+  "pins the $peer peer's machine key and login at a loopback address",
+  ({ descriptor, keptOnRestartWithThisMachinesKey: kept }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(descriptor);
+        const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+        const owner = onLinux(linuxListener(portOf(b), 1000));
+        const input = {
+          url: atOwnLoopback(b),
+          pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+          access: "auto",
+        } as const;
+        expect(
+          (yield* a.links
+            .link({ ...input, expectedLogin: "biruk" }, "card")
+            .pipe(owner, Effect.flip)).reason,
+        ).toBe("unreachable");
+        yield* a.links.link(input).pipe(owner);
+        expect((yield* a.links.list.pipe(owner))[0]?.status).toBe("reachable");
+        expect((yield* probe(a).pipe(owner)).caller).toBe("RuCode · Laptop");
+        const resolve = a.links.resolve(box.environmentId);
+        expect(
+          (yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1002)), Effect.flip)).reason,
+        ).toBe("unreachable");
+        yield* Ref.set(b.descriptor, boxHere);
+        expect(
+          (yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1002)), Effect.flip)).reason,
+        ).toBe("unreachable");
+        expect(Result.isSuccess(yield* resolve.pipe(owner, Effect.result))).toBe(kept);
+        expect((yield* a.links.list.pipe(owner))[0]?.status).toBe(
+          kept ? "reachable" : "unreachable",
+        );
+        expect((yield* a.links.unlink(box.environmentId).pipe(owner)).endedThere).toBe(kept);
+        expect(yield* linkedSessions(b)).toHaveLength(kept ? 0 : 1);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect(
@@ -1008,7 +1021,8 @@ it.effect(
       Effect.gen(function* () {
         const b = yield* serveB(boxHere);
         const url = atOwnLoopback(b);
-        const loopbackError = `This environment could not reach Box: ${new URL(url).origin} is this machine, not Box.`;
+        const refusal = (cause: string) =>
+          `This environment could not reach Box: ${new URL(url).origin} is this machine, not Box: ${cause}`;
         const refusedFor = (
           here: ExecutionEnvironmentDescriptor,
           there: ExecutionEnvironmentDescriptor,
@@ -1030,24 +1044,39 @@ it.effect(
               .pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip);
           });
 
-        for (const [here, there, expected] of [
-          [laptopHere, onThisMachine(box, "ffffffffffffffffffffffffffffffff"), box.environmentId],
+        const otherKey = "it answered with another machine's key.";
+        const noPeerKey = "it answered without a machine key.";
+        const noOwnKey = "this server has no machine key to check it against.";
+        for (const [here, there, expected, cause] of [
+          [
+            laptopHere,
+            onThisMachine(box, "ffffffffffffffffffffffffffffffff"),
+            box.environmentId,
+            otherKey,
+          ],
           [
             laptopHere,
             { ...box, host: { machineKey: null, machineLabel: "devbox" } },
             box.environmentId,
+            noPeerKey,
           ],
-          [laptopHere, box, box.environmentId],
+          [laptopHere, box, box.environmentId, noPeerKey],
           [
             { ...laptop, host: { machineKey: null, machineLabel: "devbox" } },
             boxHere,
             box.environmentId,
+            noOwnKey,
           ],
-          [laptop, boxHere, box.environmentId],
-          [laptopHere, boxHere, EnvironmentId.make("environment-elsewhere")],
+          [laptop, boxHere, box.environmentId, noOwnKey],
+          [
+            laptopHere,
+            boxHere,
+            EnvironmentId.make("environment-elsewhere"),
+            "it answered as Box (environment-box).",
+          ],
         ] as const) {
           const refused = yield* refusedFor(here, there, expected);
-          expect(refused).toMatchObject({ reason: "unreachable", message: loopbackError });
+          expect(refused).toMatchObject({ reason: "unreachable", message: refusal(cause) });
           expect(refused.answeredAs).toBeUndefined();
         }
         expect(yield* linkedSessions(b)).toEqual([]);

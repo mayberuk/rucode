@@ -172,7 +172,8 @@ const LinkCredential = Schema.fromJsonString(
   Schema.Struct({
     token: Schema.String,
     expectedLogin: Schema.optionalKey(Schema.String),
-    // Missing keeps the local-machine check for picked, card and older links. Null pins a keyless peer.
+    // Missing keeps the local-machine check for picked, card and older links. Null records a peer
+    // that had no key when linked; it gains one on upgrading, so it is then held to its login alone.
     expectedMachineKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 );
@@ -510,21 +511,32 @@ const make = Effect.gen(function* () {
     name: string = environmentId,
   ) {
     if (isLoopback(origin)) {
-      const machineKey =
-        expectedMachineKey === undefined ? yield* localMachineKey : expectedMachineKey;
-      const notIt = new PeerLinkError({
-        reason: "unreachable",
-        message: `${origin} is this machine, not ${name}.`,
-      });
+      const notIt = (cause: string) =>
+        new PeerLinkError({
+          reason: "unreachable",
+          message: `${origin} is this machine, not ${name}: ${cause}`,
+        });
       // Anything here may answer as the one picked, with this machine's key too: both
       // are public. The login that owns the port is what sets the picked server apart.
-      const descriptor = yield* probe(origin).pipe(Effect.mapError(() => notIt));
-      if (
-        machineKey === undefined ||
-        descriptor.environmentId !== environmentId ||
-        (descriptor.host?.machineKey ?? null) !== machineKey
-      ) {
-        return yield* notIt;
+      const descriptor = yield* probe(origin).pipe(
+        Effect.mapError((error) => notIt(error.message)),
+      );
+      if (descriptor.environmentId !== environmentId) {
+        return yield* notIt(`it answered as ${descriptor.label} (${descriptor.environmentId}).`);
+      }
+      if (expectedMachineKey !== null) {
+        const machineKey = expectedMachineKey ?? (yield* localMachineKey);
+        if (machineKey === undefined) {
+          return yield* notIt("this server has no machine key to check it against.");
+        }
+        const reported = descriptor.host?.machineKey ?? null;
+        if (reported !== machineKey) {
+          return yield* notIt(
+            reported === null
+              ? "it answered without a machine key."
+              : "it answered with another machine's key.",
+          );
+        }
       }
       yield* checkOwner(origin, expectedLogin, false);
       return descriptor;
