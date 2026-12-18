@@ -318,7 +318,10 @@ const make = Effect.gen(function* () {
                       "That environment is no longer linked here, or its link expired. Link it again.",
                   }),
                 ),
-              onSome: (linked) => Effect.succeed(linkedOutcome(linked)),
+              // A kept link that no longer answers is no answer either: the agent would only
+              // fail on its first call, and the card's reason tells the user to link again.
+              onSome: (linked) =>
+                peerLinks.resolve(answer.environmentId).pipe(Effect.as(linkedOutcome(linked))),
             }),
           ),
           Effect.catch((error) =>

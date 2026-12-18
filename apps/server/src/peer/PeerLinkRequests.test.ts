@@ -27,6 +27,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as HandoffTestkit from "./handoff/ThreadHandoff.testkit.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -963,6 +964,25 @@ it.live("a link that expired goes through the card, so the user can link it agai
         .pipe(afterLinksExpire);
       expect(yield* cardOf(a)).toMatchObject({ linkStatus: "failed" });
       expect((yield* outcomeMessages(a)).messages[0]!.text).toContain("expired");
+    }),
+  ),
+);
+
+it.live("keeping a link that no longer answers fails the card and says why", () =>
+  withBoth((a, b) =>
+    Effect.gen(function* () {
+      yield* seedThread(a);
+      yield* a.call({ environmentId: box.environmentId });
+      const card = yield* pendingCard(a);
+      yield* linkTo(a.links, b, "read-only");
+      yield* Ref.set(b.descriptor, descriptorOf("environment-other", "Other"));
+      yield* a.requests.answer({
+        threadId,
+        turnItemId: card.id,
+        answer: { type: "use-existing", environmentId: box.environmentId },
+      });
+      expect(yield* cardOf(a)).toMatchObject({ linkStatus: "failed" });
+      expect((yield* outcomeMessages(a)).messages[0]!.text).toContain("did not answer");
     }),
   ),
 );
