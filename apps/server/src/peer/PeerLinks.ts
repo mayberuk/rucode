@@ -514,7 +514,7 @@ const make = Effect.gen(function* () {
       const notIt = (cause: string) =>
         new PeerLinkError({
           reason: "unreachable",
-          message: `${origin} is this machine, not ${name}: ${cause}`,
+          message: `${origin} is a loopback address here, and it did not prove it is ${name}: ${cause}`,
         });
       // Anything here may answer as the one picked, with this machine's key too: both
       // are public. The login that owns the port is what sets the picked server apart.
@@ -534,7 +534,9 @@ const make = Effect.gen(function* () {
           return yield* notIt(
             reported === null
               ? "it answered without a machine key."
-              : "it answered with another machine's key.",
+              : expectedMachineKey === undefined
+                ? "the link expects a server on this machine, and it answered with another machine's key. If this address now forwards to another machine, link it again."
+                : "it answered with a different machine key from the one it had when linked.",
           );
         }
       }
@@ -1041,12 +1043,14 @@ const make = Effect.gen(function* () {
       // The token goes only to an address that still answers as this peer,
       // so one that now answers as another machine never receives it. The
       // addresses race, so a silent one never delays one that answers.
+      const refusals: Array<string> = [];
       const answered =
         link.urls.length === 0
           ? Option.none()
           : yield* Effect.raceAll(
               link.urls.map((url) =>
-                answersAs(url, environmentId, stored.value).pipe(
+                answersAs(url, environmentId, stored.value, link.label).pipe(
+                  Effect.tapError((error) => Effect.sync(() => refusals.push(error.message))),
                   Effect.map((peer) => ({ url, peer })),
                 ),
               ),
@@ -1060,7 +1064,9 @@ const make = Effect.gen(function* () {
           reason: "unreachable",
           message: missingLogin
             ? `The link to ${link.label} has no saved login. Link it again with a new pairing code.`
-            : `${link.label} did not answer at ${link.urls.join(", ")}.`,
+            : refusals.length === 0
+              ? `${link.label} did not answer at ${link.urls.join(", ")}.`
+              : `${link.label} could not be reached: ${refusals.join(" ")}`,
         });
       }
       const { url, peer } = answered.value;

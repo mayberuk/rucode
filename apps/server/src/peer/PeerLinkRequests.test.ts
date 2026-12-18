@@ -982,7 +982,9 @@ it.live("keeping a link that no longer answers fails the card and says why", () 
         answer: { type: "use-existing", environmentId: box.environmentId },
       });
       expect(yield* cardOf(a)).toMatchObject({ linkStatus: "failed" });
-      expect((yield* outcomeMessages(a)).messages[0]!.text).toContain("did not answer");
+      expect((yield* outcomeMessages(a)).messages[0]!.text).toContain(
+        "answered as another environment, Other.",
+      );
     }),
   ),
 );

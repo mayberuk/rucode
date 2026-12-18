@@ -335,7 +335,7 @@ it.effect("never sends a link's token to an address that stops answering as that
       yield* Ref.set(b.descriptor, descriptorOf("environment-impostor", "Impostor"));
       yield* Ref.set(b.bearers, []);
       const failed = yield* probe(a).pipe(Effect.flip);
-      expect(failed.message).toContain("Box did not answer");
+      expect(failed.message).toContain("answered as another environment, Impostor.");
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       expect((yield* a.links.list).map((link) => link.status)).toEqual(["unreachable"]);
     }),
@@ -677,7 +677,7 @@ it.effect(
             expectedEnvironmentId: box.environmentId,
           })
           .pipe(Effect.flip);
-        expect(own.message).toContain("is this machine");
+        expect(own.message).toContain("is a loopback address here");
         yield* probe(a);
         expect(yield* linkedSessions(impostor)).toEqual([]);
         expect(yield* Ref.get(impostor.bearers)).toEqual([]);
@@ -990,6 +990,43 @@ it.effect.each([
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect(
+  "says which check refused a loopback link that now reaches another machine, not that it did not answer",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(boxHere);
+        const a = yield* makeA(laptopHere).pipe(resolveToLoopback);
+        const url = atOwnLoopback(b);
+        const owner = onLinux(linuxListener(portOf(b), 1000));
+        yield* a.links
+          .link({
+            url,
+            pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+            access: "auto",
+            expectedEnvironmentId: box.environmentId,
+            expectedLabel: "Box",
+            expectedLogin: "biruk",
+          })
+          .pipe(owner);
+
+        // The same port now forwards to Box on another machine, as an ssh tunnel would.
+        yield* Ref.set(b.descriptor, onThisMachine(box, "ffffffffffffffffffffffffffffffff"));
+        const refused = yield* a.links
+          .resolve(box.environmentId)
+          .pipe(owner, Effect.asVoid, Effect.flip);
+        expect(refused.reason).toBe("unreachable");
+        expect(refused.message).not.toContain("did not answer");
+        expect(refused.message).not.toContain("is this machine");
+        expect(refused.message).toContain(new URL(url).origin);
+        expect(refused.message).toContain(
+          "the link expects a server on this machine, and it answered with another machine\x27s key.",
+        );
+        expect(yield* Ref.get(b.bearers)).toEqual([]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("a non-loopback route still works when the loopback owner changes", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1022,7 +1059,7 @@ it.effect(
         const b = yield* serveB(boxHere);
         const url = atOwnLoopback(b);
         const refusal = (cause: string) =>
-          `This environment could not reach Box: ${new URL(url).origin} is this machine, not Box: ${cause}`;
+          `This environment could not reach Box: ${new URL(url).origin} is a loopback address here, and it did not prove it is Box: ${cause}`;
         const refusedFor = (
           here: ExecutionEnvironmentDescriptor,
           there: ExecutionEnvironmentDescriptor,
@@ -1044,7 +1081,8 @@ it.effect(
               .pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip);
           });
 
-        const otherKey = "it answered with another machine's key.";
+        const otherKey =
+          "the link expects a server on this machine, and it answered with another machine's key. If this address now forwards to another machine, link it again.";
         const noPeerKey = "it answered without a machine key.";
         const noOwnKey = "this server has no machine key to check it against.";
         for (const [here, there, expected, cause] of [
