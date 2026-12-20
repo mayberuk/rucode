@@ -29,11 +29,11 @@ const existingObjectNames = Effect.fn("existingObjectNames")(function* () {
 const isPresent = (existing: ReadonlySet<string>, object: ForkSchemaObject) =>
   existing.has(`${object.kind}:${object.name}`);
 
-export const missingForkSchemaObjects = Effect.fn("missingForkSchemaObjects")(function* () {
+export const missingForkSchemaObjects = Effect.fn("missingForkSchemaObjects")(function* (
+  objects: ReadonlyArray<ForkSchemaObject>,
+) {
   const existing = yield* existingObjectNames();
-  return forkSchemaObjects
-    .filter((object) => !isPresent(existing, object))
-    .map((object) => object.name);
+  return objects.filter((object) => !isPresent(existing, object)).map((object) => object.name);
 });
 
 const assertExistingTablesHaveTheirColumns = Effect.fn("assertExistingTablesHaveTheirColumns")(

@@ -10,7 +10,11 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
-import { ensureForkSchema, missingForkSchemaObjects } from "./ForkSchema/ensureForkSchema.ts";
+import {
+  ensureForkSchema,
+  forkSchemaObjects,
+  missingForkSchemaObjects,
+} from "./ForkSchema/ensureForkSchema.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
@@ -360,7 +364,7 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
   `;
   const row = rows[0];
   if ((row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0) return true;
-  return (yield* missingForkSchemaObjects()).length > 0;
+  return (yield* missingForkSchemaObjects(forkSchemaObjects)).length > 0;
 });
 
 const run = Migrator.make({});
