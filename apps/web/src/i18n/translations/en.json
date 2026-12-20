@@ -24233,6 +24233,15 @@
   "d9c568382521ee69": "not pushed",
   "ddd3d3555e0097ad": "Draft",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Could not open the page",
   "6fcb1d116697a388": "No preview is available in this thread.",
   "f6cbffb19f8b1ae0": "This is not an iter8 page address.",
@@ -24325,6 +24334,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "Merged",
+  "13ce6c0e941af539": "Gate failed",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "Planned",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Note ", ["id"]],
   "1ac78e4c8e36d066": "Push",
   "0818d9b33318930d": "Pushing",
@@ -24441,7 +24504,6 @@
   "88331679d036b1aa": "Spend",
   "4cb2157c0816268b": ["Wave ", ["current"], " of ", ["total"]],
   "9ed5417cdc5e0496": "None",
-  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
   "9c67c83e6e009e33": "Agents",
   "3bd9d52f46f07044": "Agents working right now",
   "fdfb9198e4f60a48": "Decisions",
@@ -24647,7 +24709,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Open merge request",
   "7b0aa21dde485b57": "Open",
-  "d60b6b409d88cae5": "Merged",
   "e8fcf70960200c95": "Allowed to fail",
   "8b442b36e4dd2d70": ["Open the ", ["job"], " log"],
   "4fe33dcf7d2554b8": "Open log",
@@ -25857,9 +25918,7 @@
   "bb551bd43b8051b9": ["Continuing with ", ["option"]],
   "c8e76b1d902e4465": "Asks for confirmation in its chat",
   "c47cc159805a484d": "Answer it where it was asked",
-  "a9aa3cec035efa0b": "Planned",
   "b76dfd80cb2d7746": "Briefed",
-  "0f9084f8ae91e792": "Plan written",
   "7d5edb3074f2071c": [
     "Plan written · ",
     [
@@ -25872,7 +25931,6 @@
     ]
   ],
   "453a001b3505691b": "Up next",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
   "ea3f678911f0361e": [
     "Running · step ",
     ["current"],
@@ -25894,7 +25952,6 @@
     " failed"
   ],
   "5c7d127ad8ba5fe5": "Running the gate",
-  "13ce6c0e941af539": "Gate failed",
   "57570ad89a399a3b": [
     [
       "count",
@@ -25983,7 +26040,6 @@
   "0322b1988e813dfd": ["waits on ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " of ", ["total"], " settled"],
   "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Parked",
   "0652a3683a341a9d": "Later",

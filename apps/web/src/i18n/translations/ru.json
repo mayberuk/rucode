@@ -26077,6 +26077,15 @@
   "d9c568382521ee69": "не отправлено",
   "ddd3d3555e0097ad": "Черновик",
   "1d694421a246aa23": "Запрос на слияние",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Не удалось открыть страницу",
   "6fcb1d116697a388": "В этом треде предпросмотр недоступен.",
   "f6cbffb19f8b1ae0": "Это не адрес страницы iter8.",
@@ -26179,6 +26188,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "Слияние выполнено",
+  "13ce6c0e941af539": "Проверка не пройдена",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "Запланирована",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": ["Слито ", ["merged"], " из ", ["total"]],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Заметка ", ["id"]],
   "1ac78e4c8e36d066": "Отправить",
   "0818d9b33318930d": "Отправка",
@@ -26300,7 +26363,6 @@
   "88331679d036b1aa": "Расходы",
   "4cb2157c0816268b": ["Волна ", ["current"], " из ", ["total"]],
   "9ed5417cdc5e0496": "Нет",
-  "1054a8a8caac7e71": ["Слито ", ["merged"], " из ", ["total"]],
   "9c67c83e6e009e33": "Агенты",
   "3bd9d52f46f07044": "Агенты, которые сейчас работают",
   "fdfb9198e4f60a48": "Решения",
@@ -26528,7 +26590,6 @@
   "d66931fd37a74223": ["Пайплайн №", ["id"]],
   "4bc361c630d97cea": "Открыть запрос на слияние",
   "7b0aa21dde485b57": "Открыт",
-  "d60b6b409d88cae5": "Слияние выполнено",
   "e8fcf70960200c95": "Допускается сбой",
   "8b442b36e4dd2d70": ["Открыть лог ", ["job"]],
   "4fe33dcf7d2554b8": "Открыть лог",
@@ -27840,9 +27901,7 @@
   "bb551bd43b8051b9": ["Продолжение с вариантом ", ["option"]],
   "c8e76b1d902e4465": "Требуется подтверждение в соответствующем чате",
   "c47cc159805a484d": "Ответьте там, где задан вопрос",
-  "a9aa3cec035efa0b": "Запланирована",
   "b76dfd80cb2d7746": "Инструкции готовы",
-  "0f9084f8ae91e792": "Plan written",
   "7d5edb3074f2071c": [
     "Plan written · ",
     [
@@ -27855,7 +27914,6 @@
     ]
   ],
   "453a001b3505691b": "На очереди",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
   "ea3f678911f0361e": [
     "Running · step ",
     ["current"],
@@ -27877,7 +27935,6 @@
     " failed"
   ],
   "5c7d127ad8ba5fe5": "Идёт проверка",
-  "13ce6c0e941af539": "Проверка не пройдена",
   "57570ad89a399a3b": [
     [
       "count",
@@ -27969,7 +28026,6 @@
   "0322b1988e813dfd": ["ожидает завершения «", ["name"], "»"],
   "18e3948d7b68a0e3": ["Завершено: ", ["settled"], " из ", ["total"]],
   "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Отложено",
   "0652a3683a341a9d": "Позже",

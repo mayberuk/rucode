@@ -26248,6 +26248,15 @@
   "d9c568382521ee69": "niewypchnięte",
   "ddd3d3555e0097ad": "Wersja robocza",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Nie udało się otworzyć strony",
   "6fcb1d116697a388": "Podgląd jest niedostępny w tym wątku.",
   "f6cbffb19f8b1ae0": "To nie jest adres strony iter8.",
@@ -26350,6 +26359,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "Scalone",
+  "13ce6c0e941af539": "Bramka nieudana",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "Zaplanowane",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": ["Scalono ", ["merged"], " z ", ["total"]],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Notatka ", ["id"]],
   "1ac78e4c8e36d066": "Wypchnij",
   "0818d9b33318930d": "Wypychanie",
@@ -26471,7 +26534,6 @@
   "88331679d036b1aa": "Wydatki",
   "4cb2157c0816268b": ["Fala ", ["current"], " z ", ["total"]],
   "9ed5417cdc5e0496": "Brak",
-  "1054a8a8caac7e71": ["Scalono ", ["merged"], " z ", ["total"]],
   "9c67c83e6e009e33": "Agenci",
   "3bd9d52f46f07044": "Agenci pracujący teraz",
   "fdfb9198e4f60a48": "Decyzje",
@@ -26699,7 +26761,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Otwórz merge request",
   "7b0aa21dde485b57": "Otwarte",
-  "d60b6b409d88cae5": "Scalone",
   "e8fcf70960200c95": "Dozwolone niepowodzenie",
   "8b442b36e4dd2d70": ["Otwórz log ", ["job"]],
   "4fe33dcf7d2554b8": "Otwórz log",
@@ -27992,9 +28053,7 @@
   "bb551bd43b8051b9": ["Kontynuowanie z ", ["option"]],
   "c8e76b1d902e4465": "Prosi o potwierdzenie w swoim czacie",
   "c47cc159805a484d": "Odpowiedz tam, gdzie zadano pytanie",
-  "a9aa3cec035efa0b": "Zaplanowane",
   "b76dfd80cb2d7746": "Opisane",
-  "0f9084f8ae91e792": "Plan written",
   "7d5edb3074f2071c": [
     "Plan written · ",
     [
@@ -28007,7 +28066,6 @@
     ]
   ],
   "453a001b3505691b": "Następne",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
   "ea3f678911f0361e": [
     "Running · step ",
     ["current"],
@@ -28029,7 +28087,6 @@
     " failed"
   ],
   "5c7d127ad8ba5fe5": "Uruchamianie bramki",
-  "13ce6c0e941af539": "Bramka nieudana",
   "57570ad89a399a3b": [
     [
       "count",
@@ -28121,7 +28178,6 @@
   "0322b1988e813dfd": ["czeka na ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " z ", ["total"], " zakończonych"],
   "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Odłożone",
   "0652a3683a341a9d": "Później",

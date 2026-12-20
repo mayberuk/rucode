@@ -23327,6 +23327,15 @@
   "d9c568382521ee69": "푸시 안 됨",
   "ddd3d3555e0097ad": "초안",
   "1d694421a246aa23": "병합 요청",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "페이지를 열지 못했습니다",
   "6fcb1d116697a388": "이 스레드에는 사용할 수 있는 미리 보기가 없습니다.",
   "f6cbffb19f8b1ae0": "iter8 페이지 주소가 아닙니다.",
@@ -23415,6 +23424,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "병합됨",
+  "13ce6c0e941af539": "검증 실패",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "계획됨",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": [["total"], "개 중 ", ["merged"], "개 병합됨"],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["메모 ", ["id"]],
   "1ac78e4c8e36d066": "푸시",
   "0818d9b33318930d": "푸시하는 중",
@@ -23528,7 +23591,6 @@
   "88331679d036b1aa": "지출",
   "4cb2157c0816268b": ["웨이브 ", ["current"], "/", ["total"]],
   "9ed5417cdc5e0496": "없음",
-  "1054a8a8caac7e71": [["total"], "개 중 ", ["merged"], "개 병합됨"],
   "9c67c83e6e009e33": "에이전트",
   "3bd9d52f46f07044": "현재 작업 중인 에이전트",
   "fdfb9198e4f60a48": "결정",
@@ -23723,7 +23785,6 @@
   "d66931fd37a74223": ["파이프라인 #", ["id"]],
   "4bc361c630d97cea": "병합 요청 열기",
   "7b0aa21dde485b57": "열림",
-  "d60b6b409d88cae5": "병합됨",
   "e8fcf70960200c95": "실패 허용",
   "8b442b36e4dd2d70": [["job"], " 로그 열기"],
   "4fe33dcf7d2554b8": "로그 열기",
@@ -24920,9 +24981,7 @@
   "bb551bd43b8051b9": [["option"], " 옵션으로 진행 중"],
   "c8e76b1d902e4465": "해당 채팅에서 확인이 필요합니다",
   "c47cc159805a484d": "질문이 나온 곳에서 답변하세요",
-  "a9aa3cec035efa0b": "계획됨",
   "b76dfd80cb2d7746": "작업 안내 작성 완료",
-  "0f9084f8ae91e792": "Plan written",
   "7d5edb3074f2071c": [
     "Plan written · ",
     [
@@ -24935,7 +24994,6 @@
     ]
   ],
   "453a001b3505691b": "다음 순서",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
   "ea3f678911f0361e": [
     "Running · step ",
     ["current"],
@@ -24957,7 +25015,6 @@
     " failed"
   ],
   "5c7d127ad8ba5fe5": "검증 진행 중",
-  "13ce6c0e941af539": "검증 실패",
   "57570ad89a399a3b": [
     [
       "count",
@@ -25046,7 +25103,6 @@
   "0322b1988e813dfd": [["name"], " 완료 대기 중"],
   "18e3948d7b68a0e3": ["전체 ", ["total"], "개 중 ", ["settled"], "개 완료"],
   "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "보류",
   "0652a3683a341a9d": "나중",

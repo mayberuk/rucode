@@ -24554,6 +24554,15 @@
   "d9c568382521ee69": "sem push",
   "ddd3d3555e0097ad": "Rascunho",
   "1d694421a246aa23": "Solicitação de mesclagem",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Não foi possível abrir a página",
   "6fcb1d116697a388": "Não há pré-visualização disponível nesta conversa.",
   "f6cbffb19f8b1ae0": "Este não é um endereço de página do iter8.",
@@ -24646,6 +24655,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "Mesclada",
+  "13ce6c0e941af539": "Falha na validação",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "Planejada",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": [["merged"], " de ", ["total"], " mescladas"],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Fazer push",
   "0818d9b33318930d": "Fazendo push",
@@ -24762,7 +24825,6 @@
   "88331679d036b1aa": "Gastos",
   "4cb2157c0816268b": ["Onda ", ["current"], " de ", ["total"]],
   "9ed5417cdc5e0496": "Nenhuma",
-  "1054a8a8caac7e71": [["merged"], " de ", ["total"], " mescladas"],
   "9c67c83e6e009e33": "Agentes",
   "3bd9d52f46f07044": "Agentes em atividade agora",
   "fdfb9198e4f60a48": "Decisões",
@@ -24969,7 +25031,6 @@
   "d66931fd37a74223": ["Pipeline nº ", ["id"]],
   "4bc361c630d97cea": "Abrir solicitação de mesclagem",
   "7b0aa21dde485b57": "Aberta",
-  "d60b6b409d88cae5": "Mesclada",
   "e8fcf70960200c95": "Pode falhar",
   "8b442b36e4dd2d70": ["Abrir o log de ", ["job"]],
   "4fe33dcf7d2554b8": "Abrir log",
@@ -26212,9 +26273,7 @@
   "bb551bd43b8051b9": ["Continuando com ", ["option"]],
   "c8e76b1d902e4465": "Requer confirmação no chat",
   "c47cc159805a484d": "Responda onde a pergunta foi feita",
-  "a9aa3cec035efa0b": "Planejada",
   "b76dfd80cb2d7746": "Instruções prontas",
-  "0f9084f8ae91e792": "Plan written",
   "7d5edb3074f2071c": [
     "Plan written · ",
     [
@@ -26227,7 +26286,6 @@
     ]
   ],
   "453a001b3505691b": "A seguir",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
   "ea3f678911f0361e": [
     "Running · step ",
     ["current"],
@@ -26249,7 +26307,6 @@
     " failed"
   ],
   "5c7d127ad8ba5fe5": "Validação em andamento",
-  "13ce6c0e941af539": "Falha na validação",
   "57570ad89a399a3b": [
     [
       "count",
@@ -26339,7 +26396,6 @@
   "0322b1988e813dfd": ["aguardando ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " de ", ["total"], " concluídas"],
   "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Em espera",
   "0652a3683a341a9d": "Depois",
