@@ -124,6 +124,42 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
+  it.effect("does not repair a forked RuCode home a running server owns", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* migrateTo();
+      const forkRows = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql<{ readonly migration_id: number; readonly name: string }>`
+          SELECT migration_id, name FROM effect_sql_migrations
+          WHERE name IN ('SlackLocalCopy', 'Coordinator') ORDER BY migration_id
+        `;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO effect_sql_migrations (migration_id, name)
+          VALUES (134, 'SlackLocalCopy'), (135, 'Coordinator')
+        `;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+      yield* ownT3Home();
+
+      const opened = yield* Effect.void.pipe(
+        Effect.provide(SqlitePersistence.layerCliConfig),
+        Effect.result,
+      );
+
+      assert.equal(opened._tag, "Failure");
+      if (opened._tag === "Failure") {
+        assert.instanceOf(opened.failure, SqlitePersistence.ServerOwnsDatabaseError);
+      }
+      assert.deepStrictEqual(yield* forkRows, [
+        { migration_id: 134, name: "SlackLocalCopy" },
+        { migration_id: 135, name: "Coordinator" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+  );
+
   it.effect("opens a current RuCode home while a running server owns it", () =>
     Effect.gen(function* () {
       yield* migrateTo();

@@ -151,8 +151,23 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [131, "WorkflowRunResultPreviews"],
   [132, "DropCommandReceiptSequenceIndex"],
   [133, "StripStoredToolOutputImageBytes"],
-  [134, "SlackLocalCopy"],
-  [135, "Coordinator"],
+];
+
+const FORK_TABLES = [
+  "coordinator_dispatch_runs",
+  "coordinator_facts",
+  "coordinator_kv",
+  "coordinator_links",
+  "coordinator_phase_durations",
+  "coordinator_records",
+  "coordinator_stage_segments",
+  "slack_conversations",
+  "slack_history_sync",
+  "slack_list_entries",
+  "slack_list_fetches",
+  "slack_messages",
+  "slack_meta",
+  "slack_people",
 ];
 
 const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => index + 1);
@@ -394,14 +409,19 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
   const backupDir = path.join(baseDir, "runtime", "db-backup", updateId);
   assert.isTrue(yield* fs.exists(path.join(backupDir, "database")));
 
-  const { applied, snapshot } = yield* Effect.gen(function* () {
+  const { applied, forkTables, snapshot } = yield* Effect.gen(function* () {
     const applied = yield* runMigrations();
     yield* assertLaunchRefused;
+    const sql = yield* SqlClient.SqlClient;
+    const forkTables = (yield* sql<{ readonly name: string }>`
+      SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ${sql.in(FORK_TABLES)}
+      ORDER BY name
+    `).map((row) => row.name);
     const snapshot = yield* Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       return yield* store.getThreadSnapshot(ThreadId.make(threadId));
     }).pipe(Effect.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest))));
-    return { applied, snapshot };
+    return { applied, forkTables, snapshot };
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: trial.context.update.dbPath })));
 
   return {
@@ -418,13 +438,14 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
     nextChild,
     selection,
     applied,
+    forkTables,
     snapshot,
     assertLaunchRefused,
     assertFenceUnchanged,
   };
 });
 
-it.layer(NodeServices.layer)("migrations 121-135 under a held fence", (it) => {
+it.layer(NodeServices.layer)("migrations 121-133 under a held fence", (it) => {
   it.effect(
     "migrates an old thread, reads it back, then restores the old runtime and verified backup",
     () =>
@@ -432,7 +453,8 @@ it.layer(NodeServices.layer)("migrations 121-135 under a held fence", (it) => {
         const rehearsal = yield* migrateUnderHeldFence();
 
         assert.deepStrictEqual(rehearsal.applied, migrationsAfter120);
-        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(135));
+        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(133));
+        assert.deepStrictEqual(rehearsal.forkTables, FORK_TABLES);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.thread, expectedThread);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.runs, [expectedRun]);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.messages, expectedMessages);
@@ -491,7 +513,7 @@ it.layer(NodeServices.layer)("migrations 121-135 under a held fence", (it) => {
       assert.strictEqual(yield* Queue.size(children), 0);
       assert.strictEqual(yield* fileSha256(dbPath), databaseBeforeExit);
       assert.strictEqual(yield* walSha256, walBeforeExit);
-      assert.deepStrictEqual(headOf(dbPath), idsThrough(135));
+      assert.deepStrictEqual(headOf(dbPath), idsThrough(133));
       assert.strictEqual(integrityOf(dbPath), "ok");
       assert.strictEqual(yield* fileSha256(backupPath), truncatedBackup);
       assert.isFalse(yield* fs.exists(path.join(backupDir, ".restore-pending")));

@@ -253,7 +253,8 @@ describe("ensureForkSchema", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* runMigrations({ toMigrationInclusive: 134 });
+        yield* runMigrations({ toMigrationInclusive: 133 });
+        for (const object of slackLocalCopySchema) yield* sql.unsafe(object.create);
         yield* seedSlackRows;
         yield* sql`ALTER TABLE slack_people ADD COLUMN note TEXT`;
         const slackBefore = yield* slackRows;
@@ -379,6 +380,96 @@ describe("ensureForkSchema", () => {
 
       assert.deepEqual(yield* slackRows, slackBefore);
       assert.deepEqual(yield* schemaRows, schemaBefore);
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect(
+    "keys history and list tables on an empty thread_ts for a conversation's top level",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+
+        yield* sql`
+          INSERT INTO slack_history_sync (channel_id, synced_at, complete) VALUES ('C1', 1, 0)
+        `;
+        yield* sql`
+          INSERT INTO slack_list_entries (tab, channel_id, sort_ts, sort_key)
+          VALUES ('dms', 'C1', '1700000001.000001', '001700000001.000001')
+        `;
+        const rows = yield* sql<{ thread_ts: string }>`
+          SELECT thread_ts FROM slack_history_sync
+          UNION ALL SELECT thread_ts FROM slack_list_entries
+        `;
+        assert.deepEqual(rows, [{ thread_ts: "" }, { thread_ts: "" }]);
+
+        const duplicate = yield* Effect.flip(
+          sql`
+            INSERT INTO slack_list_entries (tab, channel_id, sort_ts, sort_key)
+            VALUES ('dms', 'C1', '1700000002.000001', '001700000002.000001')
+          `,
+        );
+        assert.strictEqual(duplicate._tag, "SqlError");
+      }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("serves open stage segments from the one partial coordinator index", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+
+      const partial = yield* sql<{ name: string; table: string }>`
+        SELECT il.name AS name, m.tbl_name AS "table"
+        FROM sqlite_master m, pragma_index_list(m.tbl_name) il
+        WHERE m.type = 'index' AND m.name = il.name AND il.partial = 1
+          AND m.tbl_name LIKE 'coordinator\\_%' ESCAPE '\\'
+      `;
+      assert.deepEqual(partial, [
+        { name: "coordinator_stage_segments_open", table: "coordinator_stage_segments" },
+      ]);
+      const plan = yield* sql<{ detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT id FROM coordinator_stage_segments WHERE ended_at IS NULL ORDER BY started_at, id
+      `;
+      assert.isTrue(
+        plan.some((row) => row.detail.includes("coordinator_stage_segments_open")),
+        plan.map((row) => row.detail).join("; "),
+      );
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("keys coordinator facts and records on their composite keys", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+
+      yield* sql`
+        INSERT INTO coordinator_facts (thread_id, fact_key, value_json, source, observed_at)
+        VALUES ('t1', 'stage', '{}', 'dispatch-feed', '2026-12-13T00:00:00.000Z')
+      `;
+      const duplicateFact = yield* Effect.flip(
+        sql`
+          INSERT INTO coordinator_facts (thread_id, fact_key, value_json, source, observed_at)
+          VALUES ('t1', 'stage', '{}', 'dispatch-feed', '2026-12-13T00:00:01.000Z')
+        `,
+      );
+      assert.strictEqual(duplicateFact._tag, "SqlError");
+
+      yield* sql`
+        INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
+        VALUES ('call', 'call_1', '2026-12-13T00:00:00.000Z', '2026-12-13T00:00:00.000Z', '{}')
+      `;
+      yield* sql`
+        INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
+        VALUES ('watch', 'call_1', '2026-12-13T00:00:00.000Z', '2026-12-13T00:00:00.000Z', '{}')
+      `;
+      const duplicateRecord = yield* Effect.flip(
+        sql`
+          INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
+          VALUES ('call', 'call_1', '2026-12-13T00:00:00.000Z', '2026-12-13T00:00:00.000Z', '{}')
+        `,
+      );
+      assert.strictEqual(duplicateRecord._tag, "SqlError");
     }).pipe(Effect.provide(database())),
   );
 

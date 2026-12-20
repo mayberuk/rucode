@@ -10,6 +10,7 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
+import { FORK_LEDGER_ROWS, reconcileForkMigrations } from "./reconcileForkMigrations.ts";
 import {
   ensureForkSchema,
   forkSchemaObjects,
@@ -149,8 +150,6 @@ import Migration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
 import Migration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
 import Migration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
 import Migration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
-import Migration0134 from "./Migrations/134_SlackLocalCopy.ts";
-import Migration0135 from "./Migrations/135_Coordinator.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -287,8 +286,6 @@ const migrationEntries = [
   [131, "WorkflowRunResultPreviews", Migration0131],
   [132, "DropCommandReceiptSequenceIndex", Migration0132],
   [133, "StripStoredToolOutputImageBytes", Migration0133],
-  [134, "SlackLocalCopy", Migration0134],
-  [135, "Coordinator", Migration0135],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -310,7 +307,7 @@ export function skippedV2Migrations(
 ): string[] {
   const latestRecordedId = Math.max(0, ...recorded.map((row) => row.id));
   const recordedNames = new Map(recorded.map((row) => [row.id, row.name]));
-  return migrationManifest.flatMap(([id, name]) => {
+  const skipped = migrationManifest.flatMap(([id, name]) => {
     if (
       id < FIRST_V2_MIGRATION_ID ||
       id > latestRecordedId ||
@@ -320,6 +317,13 @@ export function skippedV2Migrations(
     const recordedName = recordedNames.get(id);
     return recordedName === name ? [] : [`${id}_${name} (recorded: ${recordedName ?? "nothing"})`];
   });
+  const forkNames = FORK_LEDGER_ROWS.map((row) => row.name);
+  const forkRows = recorded
+    .filter((row) => forkNames.includes(row.name))
+    .map(
+      (row) => `${row.id}_${row.name} (fork schema entry the startup repair does not recognise)`,
+    );
+  return [...skipped, ...forkRows];
 }
 
 // Migrators skip ids up to the highest recorded; reject collisions that would skip V2 schema.
@@ -349,21 +353,31 @@ const assertV2MigrationsCanRun = Effect.fn("assertV2MigrationsCanRun")(function*
 
 const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
 
-// Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview reconciliation.
+// Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview and fork-ledger reconciliations.
 export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
   if (tables.length === 0) return true;
-  const rows = yield* sql<{ readonly latestId: number | null; readonly previewRows: number }>`
+  const rows = yield* sql<{
+    readonly latestId: number | null;
+    readonly previewRows: number | null;
+    readonly forkRows: number | null;
+  }>`
     SELECT
       MAX(migration_id) AS latestId,
-      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows
+      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows,
+      SUM(name IN ${sql.in(FORK_LEDGER_ROWS.map((row) => row.name))}) AS forkRows
     FROM effect_sql_migrations
   `;
   const row = rows[0];
-  if ((row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0) return true;
+  if (
+    (row?.latestId ?? 0) < latestMigrationId ||
+    (row?.previewRows ?? 0) > 0 ||
+    (row?.forkRows ?? 0) > 0
+  )
+    return true;
   return (yield* missingForkSchemaObjects(forkSchemaObjects)).length > 0;
 });
 
@@ -384,6 +398,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
   const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  const forkLedgerRowsRemoved = hasPending ? yield* reconcileForkMigrations() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
@@ -429,7 +444,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
   yield* hasPending || migrations.length > 0 || forkSchemaCreated.length > 0
     ? Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
-        Effect.annotateLogs({ migrations, forkSchemaCreated }),
+        Effect.annotateLogs({ migrations, forkSchemaCreated, forkLedgerRowsRemoved }),
       )
     : Effect.logDebug("Database schema is current");
 

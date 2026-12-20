@@ -1,0 +1,481 @@
+import * as NodeSqlite from "node:sqlite";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { DATABASE_MIGRATIONS_FINISHED_MESSAGE } from "@t3tools/shared/databaseMigrationLog";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Logger from "effect/Logger";
+import * as Path from "effect/Path";
+import * as References from "effect/References";
+import * as Migrator from "effect/sql/Migrator";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { runServicePreflight } from "../cloud/servicePreflight.ts";
+import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
+import { databaseMigrationHead, recordedMigrations } from "./databaseMigrationHead.ts";
+import { coordinatorSchema } from "./ForkSchema/coordinator.ts";
+import { slackLocalCopySchema } from "./ForkSchema/slackLocalCopy.ts";
+import {
+  hasPendingMigrations,
+  migrationManifest,
+  runMigrations,
+  skippedV2Migrations,
+} from "./Migrations.ts";
+import { reconciledForkHistory, reconcileForkMigrations } from "./reconcileForkMigrations.ts";
+
+type Row = { readonly id: number; readonly name: string };
+
+const SLACK_TABLES = [
+  "slack_conversations",
+  "slack_history_sync",
+  "slack_list_entries",
+  "slack_list_fetches",
+  "slack_messages",
+  "slack_meta",
+  "slack_people",
+];
+const COORDINATOR_TABLES = [
+  "coordinator_dispatch_runs",
+  "coordinator_facts",
+  "coordinator_kv",
+  "coordinator_links",
+  "coordinator_phase_durations",
+  "coordinator_records",
+  "coordinator_stage_segments",
+];
+const FORK_TABLES = [...COORDINATOR_TABLES, ...SLACK_TABLES];
+
+const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => index + 1);
+const upstream133: ReadonlyArray<Row> = migrationManifest.map(([id, name]) => ({ id, name }));
+const slackRow: Row = { id: 134, name: "SlackLocalCopy" };
+const coordinatorRow: Row = { id: 135, name: "Coordinator" };
+const live = [...upstream133, slackRow, coordinatorRow];
+const renamedAt = (id: number, name: string) =>
+  upstream133.map((row) => (row.id === id ? { id, name } : row));
+
+const database = () => NodeSqliteClient.layer({ filename: ":memory:" });
+
+const ledger = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ migration_id: number; name: string }>`
+    SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
+  `;
+  return rows.map((row) => [row.migration_id, row.name] as const);
+});
+
+const ledgerWithTimes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
+});
+
+const schemaRows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`;
+});
+
+const tableNames = (names: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ name: string }>`
+      SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ${sql.in(names)}
+      ORDER BY name
+    `;
+    return rows.map((row) => row.name);
+  });
+
+const forkNamedRows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql`
+    SELECT migration_id FROM effect_sql_migrations WHERE name IN ('SlackLocalCopy', 'Coordinator')
+  `;
+});
+
+const createObjects = (schema: typeof slackLocalCopySchema) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const object of schema) yield* sql.unsafe(object.create);
+  });
+
+// The fork builds recorded these through the migrator, which also stamps created_at.
+const recordForkMigrations = (withCoordinator: boolean) =>
+  Migrator.make({})({
+    loader: Migrator.fromRecord({
+      "134_SlackLocalCopy": createObjects(slackLocalCopySchema),
+      ...(withCoordinator ? { "135_Coordinator": createObjects(coordinatorSchema) } : {}),
+    }),
+  });
+
+const seedSlackRows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO slack_people (user_id, name, is_bot, deleted, updated_at)
+    VALUES ('U1', 'ada', 0, 0, 1700000000)`;
+  yield* sql`INSERT INTO slack_conversations (channel_id, kind, name, readable, updated_at)
+    VALUES ('C1', 'channel', 'general', 1, 1700000000)`;
+  yield* sql`INSERT INTO slack_messages (channel_id, ts, ts_key, text, files_json, reactions_json,
+      reply_count, reply_user_ids_json, fetched_at)
+    VALUES ('C1', '1700000001.000001', '001700000001.000001', 'hello', '[]', '[]', 0, '[]', 1700000002)`;
+  yield* sql`INSERT INTO slack_history_sync (channel_id, synced_at, complete) VALUES ('C1', 1, 1)`;
+  yield* sql`INSERT INTO slack_list_entries (tab, channel_id, sort_ts, sort_key)
+    VALUES ('dms', 'C1', '1700000001.000001', '001700000001.000001')`;
+  yield* sql`INSERT INTO slack_list_fetches (tab, fetched_at) VALUES ('dms', 1700000003)`;
+  yield* sql`INSERT INTO slack_meta (key, value) VALUES ('team', 'T1')`;
+});
+
+const seedCoordinatorRows = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const at = "2026-12-13T09:00:00.000Z";
+  yield* sql`INSERT INTO coordinator_kv (key, value_json, updated_at) VALUES ('budget', '50', ${at})`;
+  yield* sql`INSERT INTO coordinator_links
+      (thread_id, overseer_thread_id, reason, created_at, created_by)
+    VALUES ('t1', 'overseer', 'dispatch-driver', ${at}, 'auto')`;
+  yield* sql`INSERT INTO coordinator_facts (thread_id, fact_key, value_json, source, observed_at)
+    VALUES ('t1', 'stage', '{}', 'dispatch-feed', ${at})`;
+  yield* sql`INSERT INTO coordinator_stage_segments (thread_id, kind, source, started_at)
+    VALUES ('t1', 'stage', 'dispatch-feed', ${at})`;
+  yield* sql`INSERT INTO coordinator_dispatch_runs
+      (run, wave, pid, role, dir, part, state, opened_at, last_row_at, every_s, view_json)
+    VALUES ('r-1', 1, 10, 'wave-run', '/tmp/run', 'part', 'open', ${at}, ${at}, 60, '{}')`;
+  yield* sql`INSERT INTO coordinator_phase_durations (part, phase, seconds, settled_at)
+    VALUES ('part', '1', 30, ${at})`;
+  yield* sql`INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
+    VALUES ('watch', 'w1', ${at}, ${at}, '{}')`;
+});
+
+const tableContents = (tables: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const contents: Record<string, ReadonlyArray<unknown>> = {};
+    for (const table of tables) contents[table] = yield* sql.unsafe(`SELECT * FROM ${table}`);
+    return contents;
+  });
+
+const seedLiveShape = Effect.gen(function* () {
+  yield* runMigrations({ toMigrationInclusive: 133 });
+  yield* recordForkMigrations(true);
+  yield* seedSlackRows;
+  yield* seedCoordinatorRows;
+});
+
+const insertLedgerRows = (rows: ReadonlyArray<Row>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const row of rows) {
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (${row.id}, ${row.name})`;
+    }
+  });
+
+const renameLedgerRow = (id: number, name: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE effect_sql_migrations SET name = ${name} WHERE migration_id = ${id}`;
+  });
+
+describe("fork ledger repair", () => {
+  it("the manifest this repair targets ends at upstream's 133", () => {
+    assert.deepStrictEqual(migrationManifest.at(-1), [133, "StripStoredToolOutputImageBytes"]);
+    assert.deepStrictEqual(
+      migrationManifest.map(([id]) => id),
+      idsThrough(133),
+    );
+  });
+
+  it.effect(
+    "removes both fork rows on a live database, keeps every fork row, and writes nothing on the next start",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedLiveShape;
+        const before = yield* tableContents(FORK_TABLES);
+        for (const table of FORK_TABLES) assert.lengthOf(before[table]!, 1, table);
+        assert.isTrue(yield* hasPendingMigrations());
+
+        const finished: Array<unknown> = [];
+        const logger = Logger.make((options) => {
+          if (String(options.message) === DATABASE_MIGRATIONS_FINISHED_MESSAGE) {
+            finished.push(options.fiber.getRef(References.CurrentLogAnnotations));
+          }
+        });
+        const executed = yield* runMigrations().pipe(
+          Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        );
+
+        assert.deepStrictEqual(executed, []);
+        assert.lengthOf(finished, 1);
+        assert.deepInclude(finished[0] as object, {
+          forkLedgerRowsRemoved: ["134_SlackLocalCopy", "135_Coordinator"],
+        });
+        assert.deepStrictEqual(
+          yield* ledger,
+          upstream133.map(({ id, name }) => [id, name] as const),
+        );
+        assert.deepStrictEqual(yield* tableContents(FORK_TABLES), before);
+        assert.isFalse(yield* hasPendingMigrations());
+
+        const schemaBefore = yield* schemaRows;
+        const ledgerBefore = yield* ledgerWithTimes;
+        yield* sql`PRAGMA query_only = ON`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepStrictEqual(yield* reconcileForkMigrations(), []);
+        assert.deepStrictEqual(yield* schemaRows, schemaBefore);
+        assert.deepStrictEqual(yield* ledgerWithTimes, ledgerBefore);
+        assert.deepStrictEqual(yield* tableContents(FORK_TABLES), before);
+      }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("returns the removed rows and leaves every other ledger row as it was", () =>
+    Effect.gen(function* () {
+      yield* seedLiveShape;
+      const before = yield* ledgerWithTimes;
+
+      assert.deepStrictEqual(yield* reconcileForkMigrations(), [
+        "134_SlackLocalCopy",
+        "135_Coordinator",
+      ]);
+      assert.deepStrictEqual(
+        yield* ledgerWithTimes,
+        before.filter((row) => Number(row.migration_id) <= 133),
+      );
+      assert.lengthOf(yield* ledgerWithTimes, 133);
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect(
+    "removes the Slack row alone, keeps the Slack rows, and creates the coordinator tables",
+    () =>
+      Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: 133 });
+        yield* recordForkMigrations(false);
+        yield* seedSlackRows;
+        const slackBefore = yield* tableContents(SLACK_TABLES);
+        assert.deepStrictEqual(yield* tableNames(COORDINATOR_TABLES), []);
+
+        yield* runMigrations();
+
+        assert.deepStrictEqual(
+          yield* ledger,
+          upstream133.map(({ id, name }) => [id, name] as const),
+        );
+        assert.deepStrictEqual(yield* tableContents(SLACK_TABLES), slackBefore);
+        assert.deepStrictEqual(yield* tableNames(COORDINATOR_TABLES), COORDINATOR_TABLES);
+      }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("leaves an upstream-only ledger at 133 untouched and creates the fork tables", () =>
+    Effect.gen(function* () {
+      yield* runMigrations({ toMigrationInclusive: 133 });
+      const before = yield* ledgerWithTimes;
+      assert.deepStrictEqual(yield* tableNames(FORK_TABLES), []);
+
+      assert.deepStrictEqual(yield* reconcileForkMigrations(), []);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+
+      assert.deepStrictEqual(yield* ledgerWithTimes, before);
+      assert.deepStrictEqual(yield* tableNames(FORK_TABLES), FORK_TABLES);
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("records only upstream's ledger on a fresh database and creates the fork tables", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+
+      assert.deepStrictEqual(
+        yield* ledger,
+        upstream133.map(({ id, name }) => [id, name] as const),
+      );
+      assert.deepStrictEqual(yield* forkNamedRows, []);
+      assert.deepStrictEqual(yield* tableNames(FORK_TABLES), FORK_TABLES);
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect.each([
+    {
+      label: "a fork name at id 121",
+      shape: renameLedgerRow(121, "SlackLocalCopy"),
+      named: ["121_SlackLocalCopy"],
+    },
+    {
+      label: "the coordinator row without the Slack row",
+      shape: insertLedgerRows([coordinatorRow]),
+      named: ["135_Coordinator"],
+    },
+    {
+      label: "both fork rows and an unknown row at 136",
+      shape: insertLedgerRows([slackRow, coordinatorRow, { id: 136, name: "X" }]),
+      named: ["134_SlackLocalCopy", "135_Coordinator", "136_X"],
+    },
+    {
+      label: "both fork rows and a mismatched name at 100",
+      shape: Effect.andThen(
+        insertLedgerRows([slackRow, coordinatorRow]),
+        renameLedgerRow(100, "Mismatched"),
+      ),
+      named: ["134_SlackLocalCopy", "135_Coordinator", "100_TurnStartReadIndexes", "Mismatched"],
+    },
+  ])("refuses $label, naming the rows, and changes nothing", ({ shape, named }) =>
+    Effect.gen(function* () {
+      yield* runMigrations({ toMigrationInclusive: 133 });
+      yield* shape;
+      const ledgerBefore = yield* ledgerWithTimes;
+      const schemaBefore = yield* schemaRows;
+
+      for (const attempt of [runMigrations(), reconcileForkMigrations()]) {
+        const failure = yield* Effect.flip(attempt);
+        assert.instanceOf(failure, Migrator.MigrationError);
+        assert.strictEqual(failure instanceof Migrator.MigrationError && failure.kind, "BadState");
+        assert.include(failure.message, "The database was not changed.");
+        for (const fragment of named) assert.include(failure.message, fragment);
+        assert.deepStrictEqual(yield* ledgerWithTimes, ledgerBefore);
+        assert.deepStrictEqual(yield* schemaRows, schemaBefore);
+      }
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("does not touch an upstream migration recorded at 134 without fork rows", () =>
+    Effect.gen(function* () {
+      yield* runMigrations({ toMigrationInclusive: 133 });
+      yield* insertLedgerRows([{ id: 134, name: "RefreshLinkLabelSearchText" }]);
+      const before = yield* ledgerWithTimes;
+
+      assert.deepStrictEqual(yield* reconcileForkMigrations(), []);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* ledgerWithTimes, before);
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("lets a later build apply and record its own migrations 134 and 135", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedLiveShape;
+      yield* runMigrations();
+
+      const createTable = (name: string) => sql.unsafe(`CREATE TABLE ${name} (id INTEGER)`);
+      const applied = yield* Migrator.make({})({
+        loader: Migrator.fromRecord({
+          "134_UpstreamAfterSync": createTable("upstream_after_sync_134"),
+          "135_UpstreamAfterSyncAgain": createTable("upstream_after_sync_135"),
+        }),
+      });
+
+      assert.deepStrictEqual(applied, [
+        [134, "UpstreamAfterSync"],
+        [135, "UpstreamAfterSyncAgain"],
+      ]);
+      assert.deepStrictEqual(
+        yield* tableNames(["upstream_after_sync_134", "upstream_after_sync_135"]),
+        ["upstream_after_sync_134", "upstream_after_sync_135"],
+      );
+      assert.deepStrictEqual((yield* ledger).slice(-3), [
+        [133, "StripStoredToolOutputImageBytes"],
+        [134, "UpstreamAfterSync"],
+        [135, "UpstreamAfterSyncAgain"],
+      ]);
+    }).pipe(Effect.provide(database())),
+  );
+});
+
+describe("reconciledForkHistory", () => {
+  it.each([
+    { label: "an empty history", history: [], expected: [] },
+    { label: "upstream through 133", history: upstream133, expected: upstream133 },
+    { label: "the live fork shape", history: live, expected: upstream133 },
+    { label: "the Slack-only shape", history: [...upstream133, slackRow], expected: upstream133 },
+    {
+      label: "an upstream name at 134",
+      history: [...upstream133, { id: 134, name: "RefreshLinkLabelSearchText" }],
+      expected: [...upstream133, { id: 134, name: "RefreshLinkLabelSearchText" }],
+    },
+    { label: "a fork name at 121", history: renamedAt(121, "SlackLocalCopy"), expected: null },
+    {
+      label: "the coordinator row alone",
+      history: [...upstream133, coordinatorRow],
+      expected: null,
+    },
+    {
+      label: "the fork names swapped",
+      history: [
+        ...upstream133,
+        { id: 134, name: "Coordinator" },
+        { id: 135, name: "SlackLocalCopy" },
+      ],
+      expected: null,
+    },
+    { label: "fork rows and 136", history: [...live, { id: 136, name: "X" }], expected: null },
+    {
+      label: "fork rows and a mismatched name at 55",
+      history: [...renamedAt(55, "Mismatched"), slackRow, coordinatorRow],
+      expected: null,
+    },
+    {
+      label: "fork rows and a mismatched name at 133",
+      history: [...renamedAt(133, "Mismatched"), slackRow, coordinatorRow],
+      expected: null,
+    },
+  ])("returns the expected history for $label", ({ history, expected }) => {
+    assert.deepStrictEqual(reconciledForkHistory(history), expected);
+  });
+
+  it("returns a history without fork rows as the same array", () => {
+    assert.strictEqual(reconciledForkHistory(upstream133), upstream133);
+  });
+});
+
+describe("skippedV2Migrations", () => {
+  it("reports a fork row left in a history", () => {
+    assert.deepStrictEqual(skippedV2Migrations([...upstream133, slackRow]), [
+      "134_SlackLocalCopy (fork schema entry the startup repair does not recognise)",
+    ]);
+  });
+});
+
+it.layer(NodeServices.layer)("read-only readers of a fork database file", (it) => {
+  const writeDatabase = (rows: ReadonlyArray<Row>) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const databasePath = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-fork-ledger-" }),
+        "statev2.sqlite",
+      );
+      const db = new NodeSqlite.DatabaseSync(databasePath);
+      db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
+      const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+      for (const row of rows) insert.run(row.id, row.name);
+      db.close();
+      return databasePath;
+    });
+  const preflight = (databasePath: string) =>
+    runServicePreflight({
+      databasePath,
+      launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+      version: "9.8.7",
+    });
+
+  it.effect("reads the live shape as upstream through 133 and the preflight is ready", () =>
+    Effect.gen(function* () {
+      const databasePath = yield* writeDatabase(live);
+      assert.deepStrictEqual(recordedMigrations(databasePath), upstream133);
+      assert.strictEqual(databaseMigrationHead(databasePath), 133);
+      assert.deepStrictEqual(preflight(databasePath), {
+        status: "ready",
+        version: "9.8.7",
+        launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+      });
+    }),
+  );
+
+  it.effect("reads a refused shape raw and the preflight blocks it", () =>
+    Effect.gen(function* () {
+      const withUnknown = [...live, { id: 136, name: "X" }];
+      assert.deepStrictEqual(recordedMigrations(yield* writeDatabase(withUnknown)), withUnknown);
+
+      const misplaced = renamedAt(121, "SlackLocalCopy");
+      const databasePath = yield* writeDatabase(misplaced);
+      assert.deepStrictEqual(recordedMigrations(databasePath), misplaced);
+      const result = preflight(databasePath);
+      assert.strictEqual(result.status, "blocked");
+      assert.include(result.status === "blocked" ? result.reason : "", "121_SlackLocalCopy");
+    }),
+  );
+});
