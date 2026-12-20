@@ -134,6 +134,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pluginCardsSubscribeLive]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsSubscribeInitiative]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsReadAsset]: AuthOrchestrationReadScope,
+  [WS_METHODS.pluginCardsReadBranchPlan]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsRefreshDispatchReadiness]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsListRunSessions]: AuthOrchestrationReadScope,
   // Answering a decision posts a message as the user and records the answer with dp.

@@ -525,6 +525,8 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
+  PluginBranchPlan,
+  PluginBranchPlanInput,
   PluginCardActionInput,
   PluginCardAsset,
   PluginCardAssetInput,
@@ -822,6 +824,7 @@ export const WS_METHODS = {
   pluginCardsAnswerDecision: "pluginCards.answerDecision",
   pluginCardsRunAction: "pluginCards.runAction",
   pluginCardsReadAsset: "pluginCards.readAsset",
+  pluginCardsReadBranchPlan: "pluginCards.readBranchPlan",
   pluginCardsSendRunMessage: "pluginCards.sendRunMessage",
   pluginCardsCancelRunMessage: "pluginCards.cancelRunMessage",
   pluginCardsRetryRunMessage: "pluginCards.retryRunMessage",
@@ -3030,6 +3033,12 @@ const WsPluginCardsReadAssetRpc = Rpc.make(WS_METHODS.pluginCardsReadAsset, {
   error: PluginCardsRpcError,
 });
 
+const WsPluginCardsReadBranchPlanRpc = Rpc.make(WS_METHODS.pluginCardsReadBranchPlan, {
+  payload: PluginBranchPlanInput,
+  success: PluginBranchPlan,
+  error: PluginCardsRpcError,
+});
+
 const WsPluginCardsSendRunMessageRpc = Rpc.make(WS_METHODS.pluginCardsSendRunMessage, {
   payload: PluginRunSendInput,
   success: PluginRunSendResult,
@@ -3439,6 +3448,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPluginCardsAnswerDecisionRpc,
   WsPluginCardsRunActionRpc,
   WsPluginCardsReadAssetRpc,
+  WsPluginCardsReadBranchPlanRpc,
   WsPluginCardsSendRunMessageRpc,
   WsPluginCardsCancelRunMessageRpc,
   WsPluginCardsRetryRunMessageRpc,

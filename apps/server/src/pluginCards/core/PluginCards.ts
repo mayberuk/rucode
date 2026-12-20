@@ -7,6 +7,8 @@ import {
   type PluginBoardMoveInput,
   type PluginBoardMoveResult,
   type PluginBoardState,
+  type PluginBranchPlan,
+  type PluginBranchPlanInput,
   type PluginDecisionAnswerInput,
   type PluginDecisionAnswerResult,
   type PluginDispatchReadiness,
@@ -35,9 +37,12 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -53,8 +58,17 @@ import {
   type DispatchDecisionSource,
   makeDispatchDecisionSource,
 } from "../dispatch/decisionSource.ts";
-import { dispatchInitiativesRoot } from "../dispatch/liveRegistry.ts";
+import { readInitiativeState } from "../dispatch/initiativeState.ts";
+import { readLedgerActivity } from "../dispatch/ledgerActivity.ts";
+import { DispatchLiveInitiative, dispatchInitiativesRoot } from "../dispatch/liveRegistry.ts";
+import {
+  partWorktree,
+  planPathCandidates,
+  readPlanFile,
+  repoRootFor,
+} from "../dispatch/partRecords.ts";
 import { ExternalSessionHolds } from "../../orchestration-v2/ExternalSessionHolds.ts";
+import { isInitiativeSlug } from "../live/dispatchLiveSummary.ts";
 import { pluginLiveSources } from "../live/index.ts";
 import { makeInitiativeClose } from "../runs/initiativeClose.ts";
 import { makeInitiativeDrop } from "../runs/initiativeDrop.ts";
@@ -82,6 +96,7 @@ const MAX_ASSET_BYTES = 4 * 1024 * 1024;
 const REFRESH_DEBOUNCE = Duration.millis(150);
 const RESOLVE_CONCURRENCY = 8;
 const READINESS_TTL = Duration.minutes(10);
+const decodeRegistry = Schema.decodeUnknownOption(Schema.fromJsonString(DispatchLiveInitiative));
 
 /** Only the dispatch live source reports closures and read health; the others leave them out. */
 type LiveFragment = Effect.Success<PluginLiveSource["snapshot"]> &
@@ -157,6 +172,9 @@ export class PluginCards extends Context.Service<
     readonly readAsset: (
       input: PluginCardAssetInput,
     ) => Effect.Effect<PluginCardAsset, PluginCardError>;
+    readonly readBranchPlan: (
+      input: PluginBranchPlanInput,
+    ) => Effect.Effect<PluginBranchPlan, PluginCardError>;
     readonly sendRunMessage: (
       input: PluginRunSendInput,
     ) => Effect.Effect<PluginRunSendResult, PluginCardError>;
@@ -205,6 +223,7 @@ export const unavailable: PluginCards["Service"] = {
   answerDecision: () => Effect.fail(unavailableError),
   runAction: () => Effect.fail(unavailableError),
   readAsset: () => Effect.fail(unavailableError),
+  readBranchPlan: () => Effect.fail(unavailableError),
   sendRunMessage: () => Effect.fail(unavailableError),
   cancelRunMessage: () => Effect.fail(unavailableError),
   retryRunMessage: () => Effect.fail(unavailableError),
@@ -525,6 +544,62 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
   });
 
   const runsOptions = options?.runs ?? null;
+  const readBranchPlan = Effect.fn("PluginCards.readBranchPlan")(function* ({
+    slug,
+    part: partId,
+  }: PluginBranchPlanInput) {
+    if (!isInitiativeSlug(slug)) {
+      return yield* new PluginCardError({
+        reason: "source-failed",
+        detail: "That initiative name is invalid.",
+      });
+    }
+    const state = yield* readInitiativeState(slug);
+    if (state === null) {
+      return yield* new PluginCardError({
+        reason: "source-failed",
+        detail: `Could not read the initiative "${slug}".`,
+      });
+    }
+    const part = state.parts.find(({ id }) => id === partId);
+    if (part === undefined) {
+      return yield* new PluginCardError({
+        reason: "source-failed",
+        detail: `The initiative "${slug}" has no branch named "${partId}".`,
+      });
+    }
+    if (part.status === "backlog" || part.status === "planned" || part.status === "briefed") {
+      return { state: "drafting" } as const;
+    }
+
+    const fs = yield* FileSystem.FileSystem;
+    const root = runsOptions?.initiativesRoot ?? (yield* dispatchInitiativesRoot);
+    const ledger = yield* fs
+      .readFileString(path.join(root, slug, "ledger.jsonl"))
+      .pipe(Effect.orElseSucceed(() => ""));
+    const registry = yield* fs
+      .readFileString(path.join(root, ".live", `${slug}.json`))
+      .pipe(
+        Effect.map(decodeRegistry),
+        Effect.orElseSucceed(Option.none),
+        Effect.map(Option.getOrNull),
+      );
+    const gateRecord =
+      state.progress.findLast((row) => row.part === partId && row.gate !== null)?.gate?.record ??
+      null;
+    const worktree = yield* partWorktree({ partId, registry, gateRecord });
+    const candidates = yield* planPathCandidates({
+      partId,
+      ledgerSpec: readLedgerActivity(ledger).specs.get(partId) ?? null,
+      worktree,
+      repoRoot: repoRootFor(registry, part.repo),
+    });
+    const plan = yield* readPlanFile(candidates);
+    return plan.found
+      ? ({ state: "written", path: plan.path, markdown: plan.markdown } as const)
+      : ({ state: "missing", path: plan.path, cause: plan.cause } as const);
+  }, Effect.provideContext(services));
+
   const runs =
     runsOptions === null
       ? null
@@ -767,6 +842,7 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     answerDecision: answerFlow === null ? unavailable.answerDecision : answerFlow.answer,
     runAction,
     readAsset,
+    readBranchPlan,
     sendRunMessage,
     cancelRunMessage: runs === null ? unavailable.cancelRunMessage : runs.queue.cancel,
     retryRunMessage: runs === null ? unavailable.retryRunMessage : runs.queue.retry,
