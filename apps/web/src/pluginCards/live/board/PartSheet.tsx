@@ -331,7 +331,7 @@ function PlanReadFailure({
       {path && (
         <code
           tabIndex={0}
-          className="inline-block max-w-full wrap-anywhere rounded-sm bg-muted/45 px-1.5 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-block max-w-full wrap-anywhere rounded-sm bg-muted/45 px-1.5 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           {path}
         </code>

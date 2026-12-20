@@ -1897,7 +1897,7 @@ it("waits 15 seconds for the plan and retries a timed-out request", async () => 
   await using screen = await render(sheetBoard([partDetails()]));
   await screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Checkout retries" });
-  using _timers = fakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  using _timers = fakeTimers();
   await clickWithFakeTimers(dialog.getByRole("tab", { name: "Plan" }));
   const loading = dialog.getByRole("status", { name: "Loading the plan" });
   expect(loading.element()).toHaveAttribute("aria-busy", "true");
