@@ -707,6 +707,11 @@ describe("PluginInitiativeBoard", () => {
   });
 });
 
+const decodeBranchPlan = Schema.decodeUnknownSync(PluginBranchPlan);
+const decodeBranchPlanExit = Schema.decodeUnknownExit(PluginBranchPlan);
+const decodeBranchPlanInput = Schema.decodeSync(PluginBranchPlanInput);
+const decodeBranchPlanInputExit = Schema.decodeExit(PluginBranchPlanInput);
+
 describe("PluginBranchPlan", () => {
   it.each([
     ["a written plan", { state: "written", path: "/repo/p1.md", markdown: "# Rollout\n" }],
@@ -714,13 +719,13 @@ describe("PluginBranchPlan", () => {
     ["a missing plan with details", { state: "missing", path: "/repo/p2.md", cause: "ENOENT" }],
     ["a missing plan without details", { state: "missing", path: null, cause: null }],
   ])("decodes %s", (_name, plan) => {
-    expect(Schema.decodeUnknownSync(PluginBranchPlan)(wire(plan))).toStrictEqual(plan);
+    expect(decodeBranchPlan(wire(plan))).toStrictEqual(plan);
   });
 
   it("rejects an unknown state even with a written plan's path and markdown", () => {
     expect(
       Exit.isFailure(
-        Schema.decodeUnknownExit(PluginBranchPlan)({
+        decodeBranchPlanExit({
           state: "queued",
           path: "/repo/p1.md",
           markdown: "# Rollout\n",
@@ -732,16 +737,17 @@ describe("PluginBranchPlan", () => {
 
 describe("PluginBranchPlanInput", () => {
   it("trims the initiative slug and branch identifier", () => {
-    expect(
-      Schema.decodeSync(PluginBranchPlanInput)({ slug: " acme-app ", part: "\tp1\n" }),
-    ).toStrictEqual({ slug: "acme-app", part: "p1" });
+    expect(decodeBranchPlanInput({ slug: " acme-app ", part: "\tp1\n" })).toStrictEqual({
+      slug: "acme-app",
+      part: "p1",
+    });
   });
 
   it.each([
     ["a blank initiative slug", { slug: " ", part: "p1" }],
     ["a blank branch identifier", { slug: "acme-app", part: "\t" }],
   ])("rejects %s", (_name, input) => {
-    expect(Exit.isFailure(Schema.decodeExit(PluginBranchPlanInput)(input))).toBe(true);
+    expect(Exit.isFailure(decodeBranchPlanInputExit(input))).toBe(true);
   });
 });
 
