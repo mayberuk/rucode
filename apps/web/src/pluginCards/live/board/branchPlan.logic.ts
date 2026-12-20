@@ -110,14 +110,15 @@ function parseTask(source: string): { wave: number; task: BranchPlanTask } | nul
   const attributes = root.attributes;
   if (attributes === undefined) return null;
   const field = (name: string) => fields.get(name)?.join("\n").trim() ?? "";
-  const wave = Number(attributes.wave ?? "");
+  const wave = /^\d+$/.test(attributes.wave?.trim() ?? "") ? Number(attributes.wave) : NaN;
+  if (!Number.isSafeInteger(wave)) return null;
   const files = new Set([
     ...nonEmptyLines(field("owned")),
     ...nonEmptyLines(field("owned-region")).map((entry) => entry.split("#", 1)[0]!.trim()),
   ]);
   files.delete("");
   return {
-    wave: Number.isSafeInteger(wave) && wave >= 0 ? wave : 0,
+    wave,
     task: {
       id: attributes.id?.trim() ?? "",
       name: field("name").replace(/^Phase\s+\d+\s+—\s+/i, ""),

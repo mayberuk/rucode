@@ -163,12 +163,14 @@ describe("parseBranchPlan", () => {
 
   it("keeps a partial plan with missing sections, task attributes and task elements", () => {
     expect(
-      parseBranchPlan("## Contracts\r\nKeep the schema.\r\n## Phases\r\n```xml\r\n<task />\r\n```"),
+      parseBranchPlan(
+        '## Contracts\r\nKeep the schema.\r\n## Phases\r\n```xml\r\n<task wave="1" />\r\n```',
+      ),
     ).toEqual({
       sections: [{ id: "contracts", markdown: "Keep the schema.", more: "" }],
       steps: [
         {
-          number: 0,
+          number: 1,
           tasks: [
             {
               id: "",
@@ -186,6 +188,123 @@ describe("parseBranchPlan", () => {
       lines: 6,
       costTotal: null,
     });
+  });
+
+  it("leaves a task without an integer wave out of every step instead of placing it in step 0", () => {
+    const markdown = [
+      "## Phases",
+      "```xml",
+      '<task id="1" wave="2"><name>Kept</name></task>',
+      "```",
+      "```xml",
+      '<task id="2"><name>No wave</name></task>',
+      "```",
+      "```xml",
+      '<task id="3" wave="soon"><name>Word wave</name></task>',
+      "```",
+    ].join("\n");
+
+    expect(
+      parseBranchPlan(markdown).steps.map(({ number, tasks }) => [number, tasks.map((t) => t.id)]),
+    ).toEqual([[2, ["1"]]]);
+  });
+
+  it("reads real task blocks that carry generics, && and angle-bracket prose", () => {
+    const markdown = `## Phases
+
+\`\`\`xml
+<task id="2" wave="1" tier="standard" status="draft">
+  <name>Phase 2 — Read dp stages, backlog and plan locations</name>
+  <owned>
+    apps/server/src/pluginCards/dispatch/initiativeState.ts
+  </owned>
+  <contract>
+    export interface DispatchBacklogEntry { readonly part: string; readonly interfaces: ReadonlyArray<string>; readonly dependsOn: ReadonlyArray<string> }
+    export const repoRootFor: (registry: DispatchLiveInitiative | null, repo: string) => string | null;
+    export const planPathCandidates: (input: { readonly partId: string }) => Effect.Effect<ReadonlyArray<string>, never, Path.Path>;
+  </contract>
+  <action>
+    ledgerActivity.ts: while reading lines, keep the latest \`spec-emitted\` row's \`spec\` string per \`part\` in \`specs\`.
+  </action>
+</task>
+\`\`\`
+
+\`\`\`xml
+<task id="4" wave="2" tier="standard" status="draft" depends-on="1,2">
+  <name>Phase 4 — Read the plan for a branch on demand</name>
+  <owned>
+    apps/server/src/pluginCards/core/PluginCards.ts
+  </owned>
+  <contract>
+    PluginCards service gains readonly readBranchPlan: (input: PluginBranchPlanInput) => Effect.Effect<PluginBranchPlan, PluginCardError>
+  </contract>
+  <action>
+    5. Otherwise build candidates from the ledger spec (read \`<initiativesRoot>/<slug>/ledger.jsonl\` through readLedgerActivity), then readPlanFile.
+  </action>
+  <verify>
+    mise exec -- vp test run apps/server/src/pluginCards/core/PluginCards.test.ts
+    mise exec -- vp run --filter t3 typecheck
+  </verify>
+</task>
+\`\`\`
+
+\`\`\`xml
+<task id="5" wave="2" tier="standard" status="draft" depends-on="1,2">
+  <name>Phase 5 — The initiative card source</name>
+  <owned>
+    apps/server/src/pluginCards/sources/dispatchInitiativeSource.ts
+  </owned>
+  <action>
+    Tests: recognition of each verb, with flags, inside a \`cd x && ...\` chain, and refusal of \`show\`.
+    - changes: a directory watcher on \`<initiativesRoot>/<slug>/\` accepting \`ledger.jsonl\`.
+  </action>
+</task>
+\`\`\``;
+
+    const { steps } = parseBranchPlan(markdown);
+
+    expect(steps.map(({ number, tasks }) => [number, tasks.map((t) => [t.id, t.name])])).toEqual([
+      [1, [["2", "Read dp stages, backlog and plan locations"]]],
+      [
+        2,
+        [
+          ["4", "Read the plan for a branch on demand"],
+          ["5", "The initiative card source"],
+        ],
+      ],
+    ]);
+    expect(steps[0]!.tasks[0]!.files).toEqual([
+      "apps/server/src/pluginCards/dispatch/initiativeState.ts",
+    ]);
+    expect(steps[0]!.tasks[0]!.action).toContain("`spec-emitted`");
+    expect(steps[1]!.tasks[0]!.verify).toEqual([
+      "mise exec -- vp test run apps/server/src/pluginCards/core/PluginCards.test.ts",
+      "mise exec -- vp run --filter t3 typecheck",
+    ]);
+    expect(steps[1]!.tasks[1]!.action).toContain("`<initiativesRoot>/<slug>/`");
+    expect(steps[1]!.tasks[1]!.action).toContain("`cd x && ...`");
+  });
+
+  it("does not cut an approach that opens with a fenced block at a blank line inside the fence", () => {
+    const markdown = [
+      "## Approach",
+      "```ts",
+      "const a = 1;",
+      "",
+      "const b = 2;",
+      "```",
+      "Then explain it.",
+      "",
+      "Second paragraph.",
+    ].join("\n");
+
+    expect(parseBranchPlan(markdown).sections).toEqual([
+      {
+        id: "approach",
+        markdown: "```ts\nconst a = 1;\n\nconst b = 2;\n```\nThen explain it.",
+        more: "Second paragraph.",
+      },
+    ]);
   });
 
   it("returns an empty model for an empty file", () => {
