@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - loaded by plain Node scripts outside the Effect runtime, so it hashes with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
 import type { OrchestrationV2OpenQuestion, RunId } from "@t3tools/contracts";
