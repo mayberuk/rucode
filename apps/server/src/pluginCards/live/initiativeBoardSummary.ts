@@ -1,17 +1,19 @@
-import type {
-  PluginInitiativeBoard,
-  PluginInitiativeCost,
-  PluginInitiativeDecision,
-  PluginInitiativeGate,
-  PluginInitiativeHeadline,
-  PluginInitiativeMergeRequest,
-  PluginInitiativePart,
-  PluginInitiativePartStatus,
-  PluginInitiativePhase,
-  PluginInitiativeWave,
+import {
+  type PluginInitiativeBoard,
+  type PluginInitiativeCost,
+  type PluginInitiativeDecision,
+  type PluginInitiativeGate,
+  type PluginInitiativeHeadline,
+  type PluginInitiativeMergeRequest,
+  type PluginInitiativePart,
+  type PluginInitiativePartStatus,
+  type PluginInitiativePhase,
+  PluginInitiativeStageState,
+  type PluginInitiativeWave,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { type DispatchDecisionRecord, toDecisionCardData } from "../dispatch/decisionRecord.ts";
 import { decisionCardId } from "../dispatch/decisionSource.ts";
@@ -30,12 +32,19 @@ import { type AgentSeat, agentRunsSoFar, runningAgents } from "./initiativeAgent
 
 export interface PartRecords {
   readonly branch: string | null;
+  readonly repo: string;
   /** This part's `dp wave live` entries, for any of its plan waves. */
   readonly waveLive: ReadonlyArray<DispatchLivePart>;
   readonly specPhases: ReadonlyArray<{
     readonly id: string;
     readonly name: string;
     readonly wave: number;
+  }> | null;
+  readonly planPhases: ReadonlyArray<{
+    readonly id: string;
+    readonly wave: number;
+    readonly tier?: string;
+    readonly risk?: string;
   }> | null;
 }
 
@@ -44,7 +53,7 @@ export interface InitiativeBoardInputs {
   readonly state: DispatchInitiativeState;
   readonly registry: DispatchLiveInitiative | null;
   readonly ceilingUsd: number | null;
-  /** Keyed by part id; a part with no worktree has no entry. */
+  /** Keyed by part id. */
   readonly records: ReadonlyMap<string, PartRecords>;
   /** Already filtered to this initiative. */
   readonly openDecisions: ReadonlyArray<DispatchDecisionRecord>;
@@ -72,6 +81,7 @@ const MAX_MR_REF = 120;
 const SINGLE_HTTP_URL = /^https?:\/\/\S+$/iu;
 const TRAILING_MR_NUMBER = /(?:!|#|\/merge_requests\/|\/pull\/)(\d+)$/u;
 const PHASE_ORDER = new Intl.Collator("en", { numeric: true });
+const isStageState = Schema.is(PluginInitiativeStageState);
 
 const parseMillis = (iso: string): number | null =>
   Option.getOrNull(Option.map(DateTime.make(iso), DateTime.toEpochMillis));
@@ -104,6 +114,7 @@ const partStatus = (
   latest: DispatchLivePart | null,
   inOpenedCurrentWave: boolean,
 ): PluginInitiativePartStatus => {
+  if (part.status === "backlog") return "planned";
   const base = LEDGER_STATUSES.has(part.status)
     ? (part.status as PluginInitiativePartStatus)
     : "planned";
@@ -120,16 +131,19 @@ const partPhases = (
 ): ReadonlyArray<PluginInitiativePhase> => {
   const listed = latest?.phases ?? records?.specPhases ?? [];
   const entries = records?.waveLive ?? [];
+  const steps = new Map(records?.planPhases?.map(({ id, wave }) => [id, wave]));
   return listed
     .toSorted((left, right) => PHASE_ORDER.compare(left.id, right.id))
     .map((phase) => {
       const entry = latestEntry(entries.filter((candidate) => candidate.wave === phase.wave));
       const executor = entry === null ? null : executorFor(entry, phase.id);
+      const step = steps.get(phase.id);
       return {
         id: phase.id,
         name: phase.name,
         state: executor === null && settled ? "done" : phaseState(executor, entry?.alive ?? false),
         attempt: executor !== null && executor.attempt > 1 ? executor.attempt : null,
+        ...(step === undefined ? {} : { step }),
       };
     });
 };
@@ -290,6 +304,8 @@ export function buildInitiativeBoard(
 ): Omit<PluginInitiativeBoard, "asOf"> {
   const { state, registry } = inputs;
   const plan = planWaves(state);
+  const stages = new Map(state.stages?.map((stage) => [stage.number, stage]));
+  const backlogByPart = new Map(state.backlog?.map((entry) => [entry.part, entry]));
   const currentOpened = state.waves.some(
     (wave) => wave.opened && !wave.closed && plan.displayOf(wave.number) === plan.current,
   );
@@ -301,9 +317,12 @@ export function buildInitiativeBoard(
     const wave = plan.displayOf(part.wave);
     const status = partStatus(part, latest, currentOpened && wave === plan.current);
     const progress = state.progress.findLast((row) => row.part === part.id) ?? null;
+    const backlog = backlogByPart.get(part.id);
+    const planPhases = records?.planPhases ?? null;
     return {
       id: part.id,
       title: part.title,
+      repo: records?.repo ?? part.repo,
       wave,
       status,
       phases: [...partPhases(records, latest, SETTLED_PART_STATUSES.has(status))],
@@ -318,6 +337,20 @@ export function buildInitiativeBoard(
       cost: partCost(registry?.parts?.[part.id], entries),
       startedAt: earliestStart(entries),
       lastEventAt: progress?.lastEventAt ?? null,
+      ...(part.status === "backlog" && {
+        backlog: {
+          outcome: backlog?.outcome ?? null,
+          dependsOn: backlog?.dependsOn ?? [],
+          interfaces: backlog?.interfaces ?? [],
+        },
+      }),
+      ...(planPhases !== null && {
+        plan: {
+          tasks: planPhases.length,
+          steps: new Set(planPhases.map((phase) => phase.wave)).size,
+          risky: planPhases.filter((phase) => phase.risk === "high").length,
+        },
+      }),
     };
   };
 
@@ -326,6 +359,7 @@ export function buildInitiativeBoard(
     const ledgerParts = state.parts.filter((part) => plan.displayOf(part.wave) === number);
     const parts = ledgerParts.map(buildPart);
     const settled = parts.filter(isSettled).length;
+    const stage = stages.get(number);
     return {
       number,
       ...waveName(ledgerParts.map((part) => part.title)),
@@ -333,6 +367,15 @@ export function buildInitiativeBoard(
       partsSettled: settled,
       partsTotal: parts.length,
       parts,
+      ...(stage !== undefined &&
+        isStageState(stage.state) && {
+          stage: {
+            state: stage.state,
+            plans: stage.plans,
+            needsPerson: stage.needsPerson,
+            approval: stage.approval,
+          },
+        }),
     };
   });
 

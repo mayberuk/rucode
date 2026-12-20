@@ -38,11 +38,13 @@ interface Fixture {
   /** stdout per slug, per worktree and per spec path; a missing key exits 1. */
   readonly shows: Map<string, string>;
   readonly waveLive: Map<string, string>;
-  readonly specs: Map<string, string>;
+  readonly specs: Map<string, { stdout: string | undefined; cwd: string }>;
   readonly calls: Array<string>;
   readonly callQueue: Queue.Queue<string>;
   readonly pairWatchReady: Queue.Queue<void>;
   readonly pairChanges: Queue.Queue<void>;
+  readonly ledgerWatchReady: Queue.Queue<void>;
+  readonly ledgerChanges: Queue.Queue<void>;
   readonly warnings: Array<string>;
 }
 
@@ -249,6 +251,8 @@ const withBoard = <A, E, R>(
       callQueue: yield* Queue.unbounded<string>(),
       pairWatchReady: yield* Queue.unbounded<void>(),
       pairChanges: yield* Queue.unbounded<void>(),
+      ledgerWatchReady: yield* Queue.unbounded<void>(),
+      ledgerChanges: yield* Queue.unbounded<void>(),
       warnings: [],
     };
     const bin = path.join(root, "bin");
@@ -258,7 +262,8 @@ const withBoard = <A, E, R>(
     yield* fs.makeDirectory(bin, { recursive: true });
     yield* fs.writeFileString(path.join(bin, "dp"), "", { mode: 0o755 });
     yield* fs.makeDirectory(path.join(procRoot, String(ALIVE_PID)), { recursive: true });
-    yield* write(path.join(fixture.initiativesRoot, "alpha", "ledger.jsonl"), "{}\n");
+    const initiativeDir = path.join(fixture.initiativesRoot, "alpha");
+    yield* write(path.join(initiativeDir, "ledger.jsonl"), "{}\n");
     const pairDir = path.join(fixture.initiativesRoot, ".pairs", "alpha");
     yield* write(path.join(pairDir, "record.json"), {
       spend_ceiling_usd: 20,
@@ -285,17 +290,48 @@ const withBoard = <A, E, R>(
 
     fixture.shows.set("alpha", initiativeShow(fixture));
     fixture.waveLive.set(partA, waveLive(partA, "part-a", { alive: true, secondPhase: "" }));
-    fixture.specs.set(partDPlan, JSON.stringify([{ id: "1", name: "Reader", wave: "1" }]));
+    fixture.specs.set(partDPlan, {
+      stdout: JSON.stringify([{ id: "1", name: "Reader", wave: "1" }]),
+      cwd: partD,
+    });
 
     const runner: ProcessRunner.ProcessRunner["Service"] = {
       run: (input) => {
         const [verb] = input.args;
-        const [key, stdout] =
-          verb === "initiative"
-            ? [`show ${input.args[2]}`, fixture.shows.get(input.args[2] ?? "")]
-            : verb === "wave"
-              ? [`wave ${input.args[3]}`, fixture.waveLive.get(input.args[3] ?? "")]
-              : [`spec ${input.args[2]}`, fixture.specs.get(input.args[2] ?? "")];
+        let key: string;
+        let stdout: string | undefined;
+        switch (verb) {
+          case "initiative": {
+            assert.strictEqual(input.command, path.join(bin, "dp"));
+            assert.deepStrictEqual(input.args, ["initiative", "show", "alpha", "--json"]);
+            key = "show alpha";
+            stdout = fixture.shows.get("alpha");
+            break;
+          }
+          case "wave": {
+            const worktree = input.cwd;
+            assert.isDefined(worktree);
+            assert.strictEqual(input.command, "dp");
+            assert.deepStrictEqual(input.args, ["wave", "live", "--dir", worktree, "--json"]);
+            key = `wave ${worktree}`;
+            stdout = fixture.waveLive.get(worktree);
+            break;
+          }
+          case "spec": {
+            const spec = input.args[2];
+            assert.isDefined(spec);
+            const expected = fixture.specs.get(spec);
+            assert.isDefined(expected, `unexpected plan path: ${spec}`);
+            assert.strictEqual(input.command, "dp");
+            assert.strictEqual(input.cwd, expected.cwd);
+            assert.deepStrictEqual(input.args, ["spec", "phases", spec, "--json"]);
+            key = `spec ${spec}`;
+            stdout = expected.stdout;
+            break;
+          }
+          default:
+            throw new Error(`unexpected dp verb: ${verb}`);
+        }
         fixture.calls.push(key);
         return Queue.offer(fixture.callQueue, key).pipe(
           Effect.as(processOutput(stdout ?? "", stdout === undefined ? 1 : 0)),
@@ -316,24 +352,34 @@ const withBoard = <A, E, R>(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provideService(FileSystem.FileSystem, {
         ...fs,
-        watch: (dir, options) =>
-          dir !== pairDir
-            ? fs.watch(dir, options)
-            : fs
-                .watch(dir, {
-                  ...options,
-                  onReady: () => {
-                    options?.onReady?.();
-                    Queue.offerUnsafe(fixture.pairWatchReady, undefined);
-                  },
-                })
-                .pipe(
-                  Stream.tap((event) =>
-                    path.basename(event.path) === "record.json"
-                      ? Queue.offer(fixture.pairChanges, undefined)
-                      : Effect.void,
-                  ),
-                ),
+        watch: (dir, options) => {
+          const watch =
+            dir === pairDir
+              ? { file: "record.json", ready: fixture.pairWatchReady, changes: fixture.pairChanges }
+              : dir === initiativeDir
+                ? {
+                    file: "ledger.jsonl",
+                    ready: fixture.ledgerWatchReady,
+                    changes: fixture.ledgerChanges,
+                  }
+                : null;
+          if (watch === null) return fs.watch(dir, options);
+          return fs
+            .watch(dir, {
+              ...options,
+              onReady: () => {
+                options?.onReady?.();
+                Queue.offerUnsafe(watch.ready, undefined);
+              },
+            })
+            .pipe(
+              Stream.tap((event) =>
+                path.basename(event.path) === watch.file
+                  ? Queue.offer(watch.changes, undefined)
+                  : Effect.void,
+              ),
+            );
+        },
       }),
       Effect.provideService(HostProcess.Environment, { PATH: bin }),
       Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
@@ -375,6 +421,262 @@ const waveCalls = (fixture: Fixture) =>
   fixture.calls.filter((call) => call.startsWith("wave ")).toSorted();
 
 it.layer(NodeServices.layer)("initiative board", (it) => {
+  it.effect("streams stage and plan details and only parses a changed plan", () =>
+    withBoard((fixture, board) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const partA = fixture.worktree("part-a");
+        const plan = `${fixture.repo}/plans/retries.md`;
+        const rootOnlyPlan = `${fixture.repo}/plans/refunds.md`;
+        const specRows = (step: string) =>
+          JSON.stringify([
+            { id: "1", name: "Plan schema", wave: step, tier: "standard", risk: "high" },
+            { id: "2", name: "Plan server", wave: "4", tier: "standard", risk: "high" },
+            { id: "3", name: "Plan docs", wave: "4", tier: "light", risk: "low" },
+          ]);
+        const show = (title: string) =>
+          initiativeShow(fixture, {
+            initiative: { slug: "alpha", title, repos: ["repo"] },
+            parts: [
+              {
+                id: "part-a",
+                title: "Checkout retries",
+                repo: "repo",
+                zone: null,
+                wave: 1,
+                status: "specced",
+              },
+              {
+                id: "part-b",
+                title: "Receipts",
+                repo: "repo",
+                zone: null,
+                wave: 2,
+                status: "backlog",
+              },
+              {
+                id: "part-c",
+                title: "Refunds",
+                repo: "repo",
+                zone: null,
+                wave: 1,
+                status: "gate-fail",
+              },
+            ],
+            waves: [
+              { number: 1, opened: true, closed: false, parts: ["part-a", "part-c"] },
+              { number: 2, opened: false, closed: false, parts: ["part-b"] },
+            ],
+            stages: [
+              {
+                number: 1,
+                state: "review",
+                branches: ["part-a", "part-c"],
+                plans: { written: 2, total: 2 },
+                needsPerson: true,
+              },
+              {
+                number: 2,
+                state: "backlog",
+                branches: ["part-b"],
+                plans: { written: 0, total: 1 },
+                needsPerson: false,
+              },
+            ],
+            backlog: [
+              {
+                part: "part-b",
+                stage: 2,
+                outcome: "Email receipts",
+                interfaces: ["Receipt"],
+                dependsOn: ["part-a", "part-c"],
+              },
+            ],
+          });
+        fixture.shows.set("alpha", show("Alpha rollout"));
+        yield* write(plan, "# Checkout retries\n");
+        const originalMtime = DateTime.toDateUtc(DateTime.makeUnsafe(NOW));
+        yield* fs.utimes(plan, originalMtime, originalMtime);
+        yield* write(rootOnlyPlan, "# Refunds\n");
+        yield* write(`${fixture.repo}/.claude/plans/part-b.md`, "# Backlog draft\n");
+        fixture.specs.set(plan, { cwd: partA, stdout: specRows("2") });
+        fixture.specs.set(rootOnlyPlan, {
+          cwd: fixture.repo,
+          stdout: JSON.stringify([{ id: "1", name: "Refund query", wave: "1" }]),
+        });
+        const ledgerRows =
+          [
+            { type: "spec-emitted", part: "part-a", spec: "plans/retries.md" },
+            { type: "spec-emitted", part: "part-c", spec: "plans/refunds.md" },
+          ]
+            .map((row) => JSON.stringify(row))
+            .join("\n") + "\n";
+        yield* appendLedger(fixture, ledgerRows);
+
+        const boards = yield* collectBoards(board);
+        const first = yield* Queue.take(boards);
+        assert.deepStrictEqual(
+          first.waves.map((wave) => wave.stage),
+          [
+            { state: "review", plans: { written: 2, total: 2 }, needsPerson: true, approval: null },
+            {
+              state: "backlog",
+              plans: { written: 0, total: 1 },
+              needsPerson: false,
+              approval: null,
+            },
+          ],
+        );
+        const [retries, refunds] = first.waves[0]?.parts ?? [];
+        assert.isDefined(retries);
+        assert.isDefined(refunds);
+        assert.strictEqual(retries.repo, "repo");
+        assert.deepStrictEqual(retries.plan, { tasks: 3, steps: 2, risky: 2 });
+        assert.deepStrictEqual(retries.phases, [
+          { id: "1", name: "Contract", state: "done", attempt: null, step: 2 },
+          { id: "2", name: "Server", state: "running", attempt: null, step: 4 },
+        ]);
+        assert.strictEqual(refunds.id, "part-c");
+        assert.deepStrictEqual(refunds.plan, { tasks: 1, steps: 1, risky: 0 });
+        assert.deepStrictEqual(refunds.phases, []);
+        assert.deepStrictEqual(
+          first.waves[1]?.parts.map(({ id, status, backlog, plan }) => ({
+            id,
+            status,
+            backlog,
+            plan,
+          })),
+          [
+            {
+              id: "part-b",
+              status: "planned",
+              backlog: {
+                outcome: "Email receipts",
+                interfaces: ["Receipt"],
+                dependsOn: ["part-a", "part-c"],
+              },
+              plan: undefined,
+            },
+          ],
+        );
+        const calls = () => fixture.calls.filter((call) => call.startsWith("spec ")).toSorted();
+        assert.deepStrictEqual(calls(), [`spec ${rootOnlyPlan}`, `spec ${plan}`]);
+        yield* Queue.take(fixture.ledgerWatchReady);
+
+        const refreshLedger = (contents: string) =>
+          Effect.gen(function* () {
+            const nextLedger = `${fixture.root}/next-ledger.jsonl`;
+            yield* write(nextLedger, contents);
+            yield* fs.rename(nextLedger, `${fixture.initiativesRoot}/alpha/ledger.jsonl`);
+            yield* Queue.take(fixture.ledgerChanges);
+            yield* TestClock.adjust("250 millis");
+            return yield* Queue.take(boards);
+          });
+        fixture.shows.set("alpha", show("Renamed rollout"));
+        const second = yield* refreshLedger(ledgerRows + "{}\n");
+        assert.strictEqual(second.title, "Renamed rollout");
+        assert.deepStrictEqual(second.waves, first.waves);
+        assert.deepStrictEqual(calls(), [`spec ${rootOnlyPlan}`, `spec ${plan}`]);
+
+        yield* fs.utimes(plan, originalMtime, DateTime.toDateUtc(DateTime.makeUnsafe(NOW + 1_000)));
+        fixture.specs.set(plan, { cwd: partA, stdout: specRows("3") });
+        const edited = yield* refreshLedger(ledgerRows + "{}\n{}\n");
+        assert.deepStrictEqual(
+          edited.waves[0]?.parts[0]?.phases.map((phase) => phase.step),
+          [3, 4],
+        );
+        assert.deepStrictEqual(calls(), [`spec ${rootOnlyPlan}`, `spec ${plan}`, `spec ${plan}`]);
+
+        const nextSpec = "plans/retries-revised.md";
+        const revised = `${partA}/${nextSpec}`;
+        yield* write(`${fixture.repo}/${nextSpec}`, "# Repo copy\n");
+        yield* write(revised, "# Revised retries\n");
+        fixture.specs.set(revised, { cwd: partA, stdout: specRows("1") });
+        const moved = yield* refreshLedger(
+          ledgerRows +
+            JSON.stringify({ type: "spec-emitted", part: "part-a", spec: nextSpec }) +
+            "\n",
+        );
+        assert.deepStrictEqual(
+          moved.waves[0]?.parts[0]?.phases.map((phase) => phase.step),
+          [1, 4],
+        );
+        assert.deepStrictEqual(calls(), [
+          `spec ${rootOnlyPlan}`,
+          `spec ${plan}`,
+          `spec ${plan}`,
+          `spec ${revised}`,
+        ]);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { name: "a directory", kind: "directory", triesLedgerPlan: false },
+    { name: "over the size limit", kind: "oversize", triesLedgerPlan: false },
+    { name: "rejected by dp", kind: "rejected", triesLedgerPlan: true },
+  ])("uses the next candidate when the ledger plan is $name", ({ kind, triesLedgerPlan }) =>
+    withBoard((fixture, board) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const worktree = fixture.worktree("part-a");
+        const ledgerPlan = `${worktree}/ledger-plan.md`;
+        const fallback = `${worktree}/.claude/plans/part-a.md`;
+        fixture.shows.set(
+          "alpha",
+          initiativeShow(fixture, {
+            parts: [
+              {
+                id: "part-a",
+                title: "Retries",
+                repo: "repo",
+                zone: null,
+                wave: 0,
+                status: "specced",
+              },
+            ],
+          }),
+        );
+        yield* appendLedger(
+          fixture,
+          JSON.stringify({
+            type: "spec-emitted",
+            part: "part-a",
+            spec: "ledger-plan.md",
+          }) + "\n",
+        );
+        if (kind === "directory") {
+          yield* fs.makeDirectory(ledgerPlan);
+        } else if (kind === "oversize") {
+          yield* write(ledgerPlan, "x");
+          yield* fs.truncate(ledgerPlan, 1024 * 1024 + 1);
+        } else {
+          yield* write(ledgerPlan, "# Unreadable plan\n");
+          fixture.specs.set(ledgerPlan, { cwd: worktree, stdout: undefined });
+        }
+        yield* write(fallback, "# Retries\n");
+        yield* fs.truncate(fallback, 1024 * 1024);
+        fixture.specs.set(fallback, {
+          cwd: worktree,
+          stdout: JSON.stringify([{ id: "2", name: "Server", wave: "2", risk: "high" }]),
+        });
+        const [first] = yield* Stream.runCollect(Stream.take(board.subscribe("alpha"), 1));
+        assert.isDefined(first);
+        const part = first.waves[0]?.parts[0];
+        assert.isDefined(part);
+        assert.deepStrictEqual(part.plan, { tasks: 1, steps: 1, risky: 1 });
+        assert.deepStrictEqual(part.phases, [
+          { id: "1", name: "Contract", state: "done", attempt: null },
+          { id: "2", name: "Server", state: "running", attempt: null, step: 2 },
+        ]);
+        assert.deepStrictEqual(
+          fixture.calls.filter((call) => call.startsWith("spec ")),
+          [...(triesLedgerPlan ? [`spec ${ledgerPlan}`] : []), `spec ${fallback}`],
+        );
+      }),
+    ),
+  );
+
   it.effect(
     "builds the first board from the ledger, registry, pair record, worktrees and decisions",
     () =>
@@ -439,7 +741,7 @@ it.layer(NodeServices.layer)("initiative board", (it) => {
               id: "part-d",
               wave: 2,
               status: "specced",
-              phases: [{ id: "1", name: "Reader", state: "pending", attempt: null }],
+              phases: [{ id: "1", name: "Reader", state: "pending", attempt: null, step: 1 }],
               branch: null,
             },
           ]);
