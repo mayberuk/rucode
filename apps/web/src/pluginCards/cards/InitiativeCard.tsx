@@ -51,12 +51,14 @@ function InitiativeProgress({ model }: { readonly model: ReadyInitiativeCard }) 
             stage.cells.length > 0 && (
               <div key={stage.number} className="flex flex-wrap gap-0.5">
                 {stage.cells.map((cell) => (
-                  <span
-                    key={cell.id}
-                    title={cell.label}
-                    data-progress-state={cell.state}
-                    className={cn("h-2 w-4 rounded-xs border", progressLook[cell.state])}
-                  />
+                  <Tooltip key={cell.id}>
+                    <TooltipTrigger
+                      render={<span />}
+                      data-progress-state={cell.state}
+                      className={cn("h-2 w-4 rounded-xs border", progressLook[cell.state])}
+                    />
+                    <TooltipPopup role="tooltip">{cell.label}</TooltipPopup>
+                  </Tooltip>
                 ))}
               </div>
             ),
