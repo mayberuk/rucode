@@ -17,6 +17,7 @@ export type PluginCardId = typeof PluginCardId.Type;
 export const PluginCardKind = Schema.Literals([
   "dispatch.decision",
   "dispatch.plan",
+  "dispatch.initiative",
   "dispatch.verify",
   "dispatch.runProgress",
   "livecheck.result",
@@ -257,6 +258,19 @@ export const DispatchPlanCard = Schema.Struct({
   data: DispatchPlanCardData,
 });
 export type DispatchPlanCard = typeof DispatchPlanCard.Type;
+
+export const DispatchInitiativeCardData = Schema.Struct({
+  slug: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  reviewStage: Schema.NullOr(Schema.Number),
+});
+export type DispatchInitiativeCardData = typeof DispatchInitiativeCardData.Type;
+export const DispatchInitiativeCard = Schema.Struct({
+  ...cardBase,
+  kind: Schema.Literal("dispatch.initiative"),
+  data: DispatchInitiativeCardData,
+});
+export type DispatchInitiativeCard = typeof DispatchInitiativeCard.Type;
 
 export const DispatchVerifyCardData = Schema.Struct({
   task: Schema.String,
@@ -500,6 +514,7 @@ export type ReviewdeskQueueCard = typeof ReviewdeskQueueCard.Type;
 export const PluginCard = Schema.Union([
   DispatchDecisionCard,
   DispatchPlanCard,
+  DispatchInitiativeCard,
   DispatchVerifyCard,
   DispatchRunProgressCard,
   LivecheckResultCard,
@@ -926,6 +941,24 @@ export type PluginLiveState = typeof PluginLiveState.Type;
 export const PluginInitiativeBoardInput = Schema.Struct({ slug: TrimmedNonEmptyString });
 export type PluginInitiativeBoardInput = typeof PluginInitiativeBoardInput.Type;
 
+export const PluginBranchPlanInput = Schema.Struct({
+  slug: TrimmedNonEmptyString,
+  part: TrimmedNonEmptyString,
+});
+export type PluginBranchPlanInput = typeof PluginBranchPlanInput.Type;
+
+/** `missing.path` is the first place looked and `cause` is the read error. Each is null when unknown. */
+export const PluginBranchPlan = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("written"), path: Schema.String, markdown: Schema.String }),
+  Schema.Struct({ state: Schema.Literal("drafting") }),
+  Schema.Struct({
+    state: Schema.Literal("missing"),
+    path: Schema.NullOr(Schema.String),
+    cause: Schema.NullOr(Schema.String),
+  }),
+]);
+export type PluginBranchPlan = typeof PluginBranchPlan.Type;
+
 export const PluginInitiativePartStatus = Schema.Literals([
   "planned",
   "briefed",
@@ -951,6 +984,7 @@ export const PluginInitiativePhase = Schema.Struct({
   name: Schema.String,
   state: PluginStepState,
   attempt: Schema.NullOr(Schema.Number),
+  step: Schema.optionalKey(Schema.Number),
 });
 export type PluginInitiativePhase = typeof PluginInitiativePhase.Type;
 
@@ -975,6 +1009,20 @@ export const PluginInitiativeMergeRequest = Schema.Struct({
 });
 export type PluginInitiativeMergeRequest = typeof PluginInitiativeMergeRequest.Type;
 
+export const PluginInitiativeBacklogEntry = Schema.Struct({
+  outcome: Schema.NullOr(Schema.String),
+  dependsOn: Schema.Array(Schema.String),
+  interfaces: Schema.Array(Schema.String),
+});
+export type PluginInitiativeBacklogEntry = typeof PluginInitiativeBacklogEntry.Type;
+
+export const PluginInitiativePlanSize = Schema.Struct({
+  tasks: Schema.Number,
+  steps: Schema.Number,
+  risky: Schema.Number,
+});
+export type PluginInitiativePlanSize = typeof PluginInitiativePlanSize.Type;
+
 export const PluginInitiativePart = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -987,8 +1035,36 @@ export const PluginInitiativePart = Schema.Struct({
   cost: PluginInitiativeCost,
   startedAt: Schema.NullOr(IsoDateTime),
   lastEventAt: Schema.NullOr(IsoDateTime),
+  repo: Schema.optionalKey(Schema.String),
+  backlog: Schema.optionalKey(PluginInitiativeBacklogEntry),
+  plan: Schema.optionalKey(PluginInitiativePlanSize),
 });
 export type PluginInitiativePart = typeof PluginInitiativePart.Type;
+
+export const PluginInitiativeStageState = Schema.Literals([
+  "backlog",
+  "drafting",
+  "review",
+  "approved",
+  "running",
+  "merged",
+]);
+export type PluginInitiativeStageState = typeof PluginInitiativeStageState.Type;
+
+export const PluginInitiativeStageApproval = Schema.Struct({
+  actor: Schema.Literals(["person", "coordinator"]),
+  at: Schema.NullOr(IsoDateTime),
+  summary: Schema.NullOr(Schema.String),
+});
+export type PluginInitiativeStageApproval = typeof PluginInitiativeStageApproval.Type;
+
+export const PluginInitiativeStage = Schema.Struct({
+  state: PluginInitiativeStageState,
+  plans: Schema.Struct({ written: Schema.Number, total: Schema.Number }),
+  needsPerson: Schema.Boolean,
+  approval: Schema.NullOr(PluginInitiativeStageApproval),
+});
+export type PluginInitiativeStage = typeof PluginInitiativeStage.Type;
 
 export const PluginInitiativeWave = Schema.Struct({
   number: Schema.Number,
@@ -998,6 +1074,7 @@ export const PluginInitiativeWave = Schema.Struct({
   partsSettled: Schema.Number,
   partsTotal: Schema.Number,
   parts: Schema.Array(PluginInitiativePart),
+  stage: Schema.optionalKey(PluginInitiativeStage),
 });
 export type PluginInitiativeWave = typeof PluginInitiativeWave.Type;
 

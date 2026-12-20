@@ -10,6 +10,8 @@ import {
   PLUGIN_BOARD_LANES,
   PluginBoardMoveInput,
   PluginBoardState,
+  PluginBranchPlan,
+  PluginBranchPlanInput,
   PluginCard,
   PluginCardAsset,
   PluginCardError,
@@ -253,6 +255,12 @@ const cardOfEachKind: ReadonlyArray<PluginCardType> = [
   },
   jarvisProposal,
   reviewdeskQueue,
+  {
+    ...base,
+    id: "dispatch.initiative:acme-app",
+    kind: "dispatch.initiative",
+    data: { slug: "acme-app", title: "Acme app", reviewStage: 2 },
+  },
 ];
 
 const decode = Schema.decodeUnknownSync(PluginCard);
@@ -277,6 +285,16 @@ describe("PluginCard", () => {
       expect(decode(wire(encode(card)))).toEqual(card);
     },
   );
+
+  it("decodes an initiative card without a known title or stage waiting for review", () => {
+    const card = {
+      ...base,
+      id: "dispatch.initiative:acme-app",
+      kind: "dispatch.initiative",
+      data: { slug: "acme-app", title: null, reviewStage: null },
+    };
+    expect(decode(wire(card))).toStrictEqual(card);
+  });
 
   describe("run progress children", () => {
     const runProgress = cardOfEachKind.find((card) => card.kind === "dispatch.runProgress")!;
@@ -605,6 +623,49 @@ describe("PluginCardAsset", () => {
 });
 
 describe("PluginInitiativeBoard", () => {
+  it("decodes a legacy board with all stage, branch and step metadata absent", () => {
+    expect(decodeBoard(wire(boardBase))).toStrictEqual(boardBase);
+  });
+
+  it("decodes stage, repo, backlog, plan size and step metadata on the board", () => {
+    const board = {
+      ...boardBase,
+      waves: [
+        {
+          ...boardBase.waves[0],
+          stage: {
+            state: "approved",
+            plans: { written: 1, total: 2 },
+            needsPerson: true,
+            approval: {
+              actor: "person",
+              at: "2026-11-21T09:45:00Z",
+              summary: "Approved for rollout",
+            },
+          },
+          parts: [
+            {
+              ...boardPart,
+              repo: "app",
+              plan: { tasks: 4, steps: 2, risky: 1 },
+              phases: [boardPart.phases[0], { ...boardPart.phases[1], step: 2 }],
+            },
+            {
+              ...bareBoardPart,
+              repo: "service",
+              backlog: {
+                outcome: "Expose the rollout status",
+                dependsOn: ["p1"],
+                interfaces: ["GET /rollout"],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(decodeBoard(wire(board))).toStrictEqual(board);
+  });
+
   it("fixtures cover every declared headline kind", () => {
     expect(new Set(headlineOfEachKind.map(({ kind }) => kind))).toEqual(
       new Set(PluginInitiativeHeadline.members.map((member) => member.fields.kind.literal)),
@@ -634,6 +695,7 @@ describe("PluginInitiativeBoard", () => {
 
   it.each([
     ["a part status outside the list", { ...boardPart, status: "paused" }],
+    ["backlog as a part status", { ...bareBoardPart, status: "backlog" }],
     [
       "a phase state outside the list",
       { ...boardPart, phases: [{ id: "1", name: "Schema", state: "paused", attempt: null }] },
@@ -642,6 +704,44 @@ describe("PluginInitiativeBoard", () => {
     const wave = { ...boardBase.waves[0], parts: [part] };
     expect(Exit.isFailure(decodeBoardExit(wire({ ...boardBase, waves: [wave] })))).toBe(true);
     expect(Exit.isSuccess(decodeBoardExit(wire({ ...boardBase })))).toBe(true);
+  });
+});
+
+describe("PluginBranchPlan", () => {
+  it.each([
+    ["a written plan", { state: "written", path: "/repo/p1.md", markdown: "# Rollout\n" }],
+    ["a plan being drafted", { state: "drafting" }],
+    ["a missing plan with details", { state: "missing", path: "/repo/p2.md", cause: "ENOENT" }],
+    ["a missing plan without details", { state: "missing", path: null, cause: null }],
+  ])("decodes %s", (_name, plan) => {
+    expect(Schema.decodeUnknownSync(PluginBranchPlan)(wire(plan))).toStrictEqual(plan);
+  });
+
+  it("rejects an unknown state even with a written plan's path and markdown", () => {
+    expect(
+      Exit.isFailure(
+        Schema.decodeUnknownExit(PluginBranchPlan)({
+          state: "queued",
+          path: "/repo/p1.md",
+          markdown: "# Rollout\n",
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("PluginBranchPlanInput", () => {
+  it("trims the initiative slug and branch identifier", () => {
+    expect(
+      Schema.decodeSync(PluginBranchPlanInput)({ slug: " acme-app ", part: "\tp1\n" }),
+    ).toStrictEqual({ slug: "acme-app", part: "p1" });
+  });
+
+  it.each([
+    ["a blank initiative slug", { slug: " ", part: "p1" }],
+    ["a blank branch identifier", { slug: "acme-app", part: "\t" }],
+  ])("rejects %s", (_name, input) => {
+    expect(Exit.isFailure(Schema.decodeExit(PluginBranchPlanInput)(input))).toBe(true);
   });
 });
 
