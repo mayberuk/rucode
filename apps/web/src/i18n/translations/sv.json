@@ -24647,6 +24647,9 @@
   "c147c6eb2c1206ce": ["kördes som ", ["user"]],
   "2cdf29189c4c73cc": ["utdata filtrerades med ", ["filter"]],
   "359ba545c57e988e": ["avslutskod ", ["code"]],
+  "ddc12e37a4aab4fe": ["Slår upp ", ["command"]],
+  "1d4dd864aa1cb12d": ["Slog upp ", ["command"]],
+  "41e22664a7902fd5": ["Kunde inte slå upp ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",

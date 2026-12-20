@@ -141,11 +141,35 @@ const cases: ReadonlyArray<ReplayCase> = [
     "sudo -n -u work env X=1 bash -lc 'mcp-gateway call jira_get_issue -a issueKey=ABC-1'",
     jiraOutput,
   ),
-  noCard(
-    "a gateway tool search",
-    'mcp-gateway tools --search "gitlab merge request" 2>&1 | head -15',
-  ),
-  noCard("recall guide under Codex's shell", "/usr/bin/zsh -lc 'recall guide'"),
+  {
+    name: "a gateway tool search",
+    command: 'mcp-gateway tools --search "gitlab merge request" 2>&1 | head -15',
+    output: "",
+    summary: {
+      view: "mcp-gateway.call",
+      subject: "mcp-gateway tools",
+      chips: [],
+      discovery: { program: "mcp-gateway", verb: "tools" },
+    },
+    view: undefined,
+    chips: [
+      { kind: "harmless", text: "2>&1" },
+      { kind: "filter", text: "| head -15" },
+    ],
+  },
+  {
+    name: "recall guide under Codex's shell",
+    command: "/usr/bin/zsh -lc 'recall guide'",
+    output: "",
+    summary: {
+      view: "mcp-gateway.call",
+      subject: "recall guide",
+      chips: [],
+      discovery: { program: "recall", verb: "guide" },
+    },
+    view: undefined,
+    chips: [],
+  },
   noCard("an iter8 round lookup", "iter8 show R95 2>&1 | head -c 8000"),
   noCard(
     "recall inside bwrap",

@@ -28,6 +28,7 @@ export interface CommandMatch {
   readonly view: OrchestrationV2CommandViewKind;
   readonly subject?: string;
   readonly service?: string;
+  readonly discovery?: { readonly program: string; readonly verb: string };
 }
 
 export interface GlabMergeRequestView {
@@ -208,4 +209,19 @@ export interface CommandViewDefinition<V extends CommandView = CommandView> {
   chips(view: V): ReadonlyArray<OrchestrationV2CommandSummaryChip>;
   /** Fills the subject from the output when the command line named none. */
   subject?(view: V): string | undefined;
+}
+
+export function defineDiscoveryCommand(program: string, verb: string): CommandViewDefinition {
+  const match: CommandMatch = {
+    view: "mcp-gateway.call",
+    subject: `${program} ${verb}`,
+    discovery: { program, verb },
+  };
+  return {
+    program,
+    match: (invocation) => (invocation.args[0] === verb ? match : null),
+    acceptsOutput: () => false,
+    decode: () => undefined,
+    chips: () => [],
+  };
 }

@@ -147,6 +147,7 @@ function buildSummary(
     ...(fittedSubject === undefined ? {} : { subject: fittedSubject }),
     ...(service === undefined ? {} : { service }),
     chips: fittedChips,
+    ...(match.discovery === undefined ? {} : { discovery: match.discovery }),
   });
 
   let summary = assemble();

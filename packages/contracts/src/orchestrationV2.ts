@@ -2143,6 +2143,12 @@ export const OrchestrationV2CommandSummary = Schema.Struct({
   subject: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
   service: Schema.optional(Schema.String.check(Schema.isMaxLength(24))),
   chips: Schema.Array(OrchestrationV2CommandSummaryChip).check(Schema.isMaxLength(3)),
+  discovery: Schema.optional(
+    Schema.Struct({
+      program: Schema.String.check(Schema.isMaxLength(24)),
+      verb: Schema.String.check(Schema.isMaxLength(24)),
+    }),
+  ),
 });
 export type OrchestrationV2CommandSummary = typeof OrchestrationV2CommandSummary.Type;
 

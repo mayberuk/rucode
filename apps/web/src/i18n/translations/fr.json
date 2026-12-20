@@ -24917,6 +24917,9 @@
   "c147c6eb2c1206ce": ["exécuté en tant que ", ["user"]],
   "2cdf29189c4c73cc": ["sortie filtrée par ", ["filter"]],
   "359ba545c57e988e": ["code de sortie ", ["code"]],
+  "ddc12e37a4aab4fe": ["Recherche de ", ["command"], " en cours"],
+  "1d4dd864aa1cb12d": [["command"], " consulté"],
+  "41e22664a7902fd5": ["Impossible de consulter ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",

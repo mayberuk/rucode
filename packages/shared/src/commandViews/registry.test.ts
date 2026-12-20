@@ -38,6 +38,34 @@ const decodeSummary = Schema.decodeUnknownOption(OrchestrationV2CommandSummary);
 const settled = (command: string, output: string | undefined, exitCode?: number) =>
   summarizeCommandExecution({ command, output, exitCode, running: false });
 
+describe("discovery commands", () => {
+  it.each(["recall frobnicate", "mcp-gateway frobnicate", "iter8 frobnicate"])(
+    "leaves %s as a plain command",
+    (command) => {
+      expect(settled(command, mrOutput, 0)).toBeUndefined();
+      expect(parseCommandView(command, mrOutput)).toBeUndefined();
+    },
+  );
+
+  it("keeps the discovery title and shell chips on a wrapped, prefixed and filtered command", () => {
+    const command = `/usr/bin/zsh -lc 'cd repo && mcp-gateway tools --search "x" 2>&1 | head -15'`;
+    const summary = settled(command, mrOutput, 0);
+    expect(summary).toStrictEqual({
+      view: "mcp-gateway.call",
+      subject: "mcp-gateway tools",
+      chips: [],
+      discovery: { program: "mcp-gateway", verb: "tools" },
+    });
+    expect(utf8Bytes(JSON.stringify(summary))).toBeLessThanOrEqual(MAX_COMMAND_SUMMARY_BYTES);
+    expect(parseCommandView(command, mrOutput)).toBeUndefined();
+    expect(commandCompoundChips(command)).toStrictEqual([
+      { kind: "harmless", text: "cd repo &&" },
+      { kind: "harmless", text: "2>&1" },
+      { kind: "filter", text: "| head -15" },
+    ]);
+  });
+});
+
 describe("command view gating", () => {
   it.each([
     ["an unknown program", "kubectl get pods -o json"],

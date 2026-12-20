@@ -1,6 +1,7 @@
 import type { OrchestrationV2CommandSummaryChip } from "@t3tools/contracts";
 import { commandCompoundChips } from "@t3tools/shared/commandViews";
 import { useGT, plural, part } from "gt-react";
+import { TerminalIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -117,7 +118,18 @@ function gatewayTitle(
 
 /** @public */
 export function commandTitleText(gt: Gt, title: CommandSummaryRowModel["title"]): string {
-  const { view, tense, subject, service } = title;
+  const { view, tense, subject, service, discovery } = title;
+  if (discovery !== undefined) {
+    const command = `${discovery.program} ${discovery.verb}`;
+    switch (tense) {
+      case "present":
+        return gt`Looking up ${{ command }}`;
+      case "past":
+        return gt`Looked up ${{ command }}`;
+      case "failed":
+        return gt`Couldn't look up ${{ command }}`;
+    }
+  }
   switch (view) {
     case "recall.turns":
     case "recall.find":
@@ -251,7 +263,12 @@ const MARK_TINT: Record<CommandRowVariant, string> = {
 
 export function CommandSummaryMark({ model }: { model: CommandSummaryRowModel }) {
   const { mark, variant } = model;
-  const Icon = mark.kind === "icon" ? COMMAND_MARK_ICONS[mark.icon] : null;
+  const Icon =
+    mark.kind === "terminal"
+      ? TerminalIcon
+      : mark.kind === "icon"
+        ? COMMAND_MARK_ICONS[mark.icon]
+        : null;
   return (
     <span
       aria-hidden

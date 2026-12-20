@@ -20,6 +20,9 @@ import {
   OrchestrationV2AppThread,
   OrchestrationV2AppThreadJson,
   OrchestrationV2Command,
+  OrchestrationV2CommandSummary,
+  OrchestrationV2CommandSummaryChip,
+  OrchestrationV2CommandViewKind,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
@@ -724,6 +727,8 @@ describe("command presentation item JSON", () => {
   } as const;
   const chip = { fact: "status", value: " open ", tone: "info" } as const;
   const summary = { view: "glab.mr.view", chips: [chip] } as const;
+  const discoveryFallback = { view: "mcp-gateway.call", subject: "recall guide", chips: [] } as const;
+  const discovery = { ...discoveryFallback, discovery: { program: "recall", verb: "guide" } };
   const codecs = [
     { name: "item wire codec", codec: Schema.toCodecJson(OrchestrationV2TurnItem) },
     { name: "item JSON twin", codec: OrchestrationV2TurnItemJson },
@@ -737,6 +742,14 @@ describe("command presentation item JSON", () => {
       { name: "an absent summary", item: command },
       { name: "zero chips", item: { ...command, summary: { ...summary, chips: [] } } },
       { name: "one chip with verbatim text", item: { ...command, summary } },
+      { name: "discovery", item: { ...command, input: "recall guide", summary: discovery } },
+      {
+        name: "discovery with program and verb at the length limit",
+        item: {
+          ...command,
+          summary: { ...discovery, discovery: { program: "p".repeat(24), verb: "v".repeat(24) } },
+        },
+      },
       {
         name: "empty strings and integer counts",
         item: {
@@ -826,6 +839,14 @@ describe("command presentation item JSON", () => {
       ["a non-string service", { ...summary, service: 1 }],
       ["a subject longer than 80", { ...summary, subject: "s".repeat(81) }],
       ["a service longer than 24", { ...summary, service: "g".repeat(25) }],
+      [
+        "a discovery program longer than 24",
+        { ...discovery, discovery: { ...discovery.discovery, program: "p".repeat(25) } },
+      ],
+      [
+        "a discovery verb longer than 24",
+        { ...discovery, discovery: { ...discovery.discovery, verb: "v".repeat(25) } },
+      ],
       ["a value longer than 40", { ...summary, chips: [{ ...chip, value: "v".repeat(41) }] }],
     ] as const)("rejects %s", (_name, invalidSummary) => {
       expect(() => decode({ ...command, summary: invalidSummary, updatedAt })).toThrow();
@@ -834,6 +855,18 @@ describe("command presentation item JSON", () => {
     it.each(["", "stdout", 1])("rejects commandRecord %j", (commandRecord) => {
       expect(() => decode({ ...userMessage, commandRecord, updatedAt })).toThrow();
     });
+  });
+
+  it("decodes a discovery summary with the pre-discovery client schema", () => {
+    const previousSummary = Schema.Struct({
+      view: OrchestrationV2CommandViewKind,
+      subject: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+      service: Schema.optional(Schema.String.check(Schema.isMaxLength(24))),
+      chips: Schema.Array(OrchestrationV2CommandSummaryChip).check(Schema.isMaxLength(3)),
+    });
+    const encoded = Schema.encodeSync(OrchestrationV2CommandSummary)(discovery);
+    expect(encoded).toStrictEqual(discovery);
+    expect(Schema.decodeSync(previousSummary)(encoded)).toStrictEqual(discoveryFallback);
   });
 
   it.each([

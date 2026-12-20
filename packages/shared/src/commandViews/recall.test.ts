@@ -18,6 +18,21 @@ const settled = (command: string, output: string | undefined, exitCode = 0, runn
 
 const turnsTitle = { view: "recall.turns", subject: "example topic", chips: [] };
 
+describe("recall discovery", () => {
+  it.each([
+    ["recall guide", "recall guide", "guide"],
+    ["recall show example-session --json", "recall show", "show"],
+  ])("summarizes %s without decoding output", (command, subject, verb) => {
+    expect(settled(command, findOutput)).toStrictEqual({
+      view: "mcp-gateway.call",
+      subject,
+      chips: [],
+      discovery: { program: "recall", verb },
+    });
+    expect(parseCommandView(command, findOutput)).toBeUndefined();
+  });
+});
+
 describe("recall turns", () => {
   it("uses captured passages rather than total hits and counts their shared session once", () => {
     const [first, second, third] = turnsFixture.passages;

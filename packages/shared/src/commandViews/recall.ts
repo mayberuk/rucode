@@ -2,7 +2,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { optionValue, positionalArgs } from "./commandLine.ts";
-import type { CommandInvocation, CommandViewDefinition, RecallView } from "./types.ts";
+import {
+  type CommandInvocation,
+  type CommandViewDefinition,
+  defineDiscoveryCommand,
+  type RecallView,
+} from "./types.ts";
 
 const VALUE_FLAGS = new Set(["--format", "--jq", "--fields"]);
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -106,4 +111,9 @@ const findView: CommandViewDefinition<Extract<RecallView, { view: "recall.find" 
   },
 };
 
-export const recallDefinitions: ReadonlyArray<CommandViewDefinition> = [turnsView, findView];
+export const recallDefinitions: ReadonlyArray<CommandViewDefinition> = [
+  turnsView,
+  findView,
+  defineDiscoveryCommand("recall", "guide"),
+  defineDiscoveryCommand("recall", "show"),
+];

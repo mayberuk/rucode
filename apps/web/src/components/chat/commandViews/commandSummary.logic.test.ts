@@ -3,13 +3,19 @@ import type {
   OrchestrationV2CommandSummaryChip,
   OrchestrationV2CommandViewKind,
 } from "@t3tools/contracts";
+import { GTProvider, useGT } from "gt-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
+import { initializeI18n } from "~/i18n/initializeI18n";
+import { commandTitleText } from "./CommandSummaryLine";
 import {
   commandDurationSeconds,
   commandMark,
   commandSummaryRowModel,
   formatCommandSeconds,
+  type CommandSummaryRowModel,
 } from "./commandSummary.logic";
 
 const passages: OrchestrationV2CommandSummaryChip = { fact: "passages", count: 4 };
@@ -184,6 +190,70 @@ describe("commandSummaryRowModel title", () => {
   });
 });
 
+describe("discovery titles", () => {
+  function Title({ title }: { title: CommandSummaryRowModel["title"] }) {
+    const gt = useGT();
+    return commandTitleText(gt, title);
+  }
+
+  it.each([
+    ["legacy", "completed", 0, "recall guide", undefined, "Called recall guide"],
+    [
+      "completed",
+      "completed",
+      0,
+      "recall guide",
+      { program: "recall", verb: "guide" },
+      "Looked up recall guide",
+    ],
+    [
+      "completed without a subject",
+      "completed",
+      0,
+      undefined,
+      { program: "iter8", verb: "rounds" },
+      "Looked up iter8 rounds",
+    ],
+    [
+      "running",
+      "inProgress",
+      undefined,
+      "recall guide",
+      { program: "recall", verb: "guide" },
+      "Looking up recall guide",
+    ],
+    [
+      "failed",
+      "failed",
+      1,
+      "recall guide",
+      { program: "recall", verb: "guide" },
+      "Couldn&#x27;t look up recall guide",
+    ],
+  ] as const)(
+    "renders the %s lookup title",
+    (_name, status, exitCode, subject, discovery, expected) => {
+      initializeI18n();
+      const model = commandSummaryRowModel(
+        {
+          view: "mcp-gateway.call",
+          ...(subject === undefined ? {} : { subject }),
+          chips: [],
+          ...(discovery === undefined ? {} : { discovery }),
+        },
+        status,
+        false,
+        exitCode,
+      )!;
+      expect(
+        renderToStaticMarkup(
+          createElement(GTProvider, { locale: "en", translations: {} }, createElement(Title, model)),
+        ),
+      ).toBe(expected);
+    },
+  );
+});
+
 describe("commandMark", () => {
   it.each([
     ["recall.turns", "history"],
@@ -226,6 +296,27 @@ describe("commandMark", () => {
       0,
     );
     expect(model?.mark).toEqual({ kind: "initial", initial: "S" });
+  });
+
+  it.each([
+    ["recall", "guide", { kind: "icon", icon: "history" }],
+    ["mcp-gateway", "tools", { kind: "icon", icon: "plug" }],
+    ["iter8", "rounds", { kind: "terminal" }],
+    ["another-program", "docs", { kind: "terminal" }],
+  ])("puts the discovery mark for %s on the row model", (program, verb, mark) => {
+    const model = commandSummaryRowModel(
+      {
+        view: "mcp-gateway.call",
+        subject: `${program} ${verb}`,
+        chips: [],
+        discovery: { program, verb },
+      },
+      "completed",
+      false,
+      0,
+    );
+    expect(model?.mark).toStrictEqual(mark);
+    expect(model?.chips).toStrictEqual([]);
   });
 });
 

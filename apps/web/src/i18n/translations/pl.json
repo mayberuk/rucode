@@ -26522,6 +26522,9 @@
   "c147c6eb2c1206ce": ["uruchomiono jako ", ["user"]],
   "2cdf29189c4c73cc": ["wynik przefiltrowano przez ", ["filter"]],
   "359ba545c57e988e": ["kod wyjścia ", ["code"]],
+  "ddc12e37a4aab4fe": ["Wyszukiwanie ", ["command"]],
+  "1d4dd864aa1cb12d": ["Wyszukano ", ["command"]],
+  "41e22664a7902fd5": ["Nie udało się wyszukać ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",

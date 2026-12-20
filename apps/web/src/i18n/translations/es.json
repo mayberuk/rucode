@@ -24799,6 +24799,9 @@
   "c147c6eb2c1206ce": ["ejecutado como ", ["user"]],
   "2cdf29189c4c73cc": ["salida filtrada por ", ["filter"]],
   "359ba545c57e988e": ["salida ", ["code"]],
+  "ddc12e37a4aab4fe": ["Buscando ", ["command"]],
+  "1d4dd864aa1cb12d": ["Se consultó ", ["command"]],
+  "41e22664a7902fd5": ["No se pudo consultar ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",
