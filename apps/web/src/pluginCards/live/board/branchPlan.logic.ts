@@ -46,6 +46,36 @@ function nonEmptyLines(text: string) {
     .filter(Boolean);
 }
 
+const FENCE = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})(.*)$/;
+
+const TASK_TAG_START =
+  /<!\[CDATA\[[\s\S]*?\]\]>|(?<=^[ \t]*|>)<(?:task|name|owned|owned-region|test-edits|context-files|action|code|verify|done|contract)(?=[\s/>])|<\/(?:task|name|owned|owned-region|test-edits|context-files|action|code|verify|done|contract)(?=\s*>)|(<)|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/gm;
+
+// Plans put unescaped generics (`Map<string, string>`), `&&` and prose mentions of `<name>` in task
+// text, which strict XML rejects. Only a line-leading open tag is structure.
+function escapeTaskText(source: string) {
+  return source.replace(TASK_TAG_START, (match, lt) =>
+    lt !== undefined ? "&lt;" : match === "&" ? "&amp;" : match,
+  );
+}
+
+function firstBlankLineOutsideFence(body: string) {
+  let fence: string | undefined;
+  let offset = 0;
+  for (const line of body.split("\n")) {
+    const marker = FENCE.exec(line);
+    if (fence) {
+      if (marker && marker[1]!.startsWith(fence) && !marker[2]!.trim()) fence = undefined;
+    } else if (marker) {
+      fence = marker[1]!;
+    } else if (!line.trim()) {
+      return { index: offset - 1, length: line.length + 2 };
+    }
+    offset += line.length + 1;
+  }
+  return undefined;
+}
+
 function parseTask(source: string): { wave: number; task: BranchPlanTask } | null {
   const root: { attributes?: Record<string, string> } = {};
   const fields = new Map<string, string[]>();
@@ -72,7 +102,7 @@ function parseTask(source: string): { wave: number; task: BranchPlanTask } | nul
     depth -= 1;
   });
   try {
-    parser.write(source).close();
+    parser.write(escapeTaskText(source)).close();
   } catch {
     return null;
   }
@@ -118,7 +148,7 @@ export const parseBranchPlan = (markdown: string): BranchPlanDocumentModel => {
   }
 
   for (const [index, line] of lines.entries()) {
-    const marker = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})(.*)$/.exec(line);
+    const marker = FENCE.exec(line);
     if (fence) {
       if (marker && marker[1]!.startsWith(fence.marker) && !marker[2]!.trim()) {
         if (fence.task) {
@@ -162,9 +192,9 @@ export const parseBranchPlan = (markdown: string): BranchPlanDocumentModel => {
     const body = bodies.get(heading);
     if (body === undefined) continue;
     if (id === "approach") {
-      const gap = /\n[ \t]*\n/.exec(body);
+      const gap = firstBlankLineOutsideFence(body);
       const first = gap ? body.slice(0, gap.index) : body;
-      const rest = gap ? body.slice(gap.index + gap[0].length).trim() : "";
+      const rest = gap ? body.slice(gap.index + gap.length).trim() : "";
       const more = [rest, bodies.get("architecture decisions")].filter(Boolean);
       sections.push({ id, markdown: first, more: more.join("\n\n") });
     } else {
