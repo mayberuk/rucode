@@ -1844,6 +1844,22 @@ it.effect("returns the first readable branch plan with its full Markdown", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("prefers the worktree branch plan to the repo-root copy", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { service, worktreePlan, repoPlan } = yield* makeBranchPlanHarness("specced");
+    const worktreeMarkdown = "# Worktree plan\n\n- Verify the rollout.\n";
+    yield* fs.writeFileString(worktreePlan, worktreeMarkdown);
+    yield* fs.writeFileString(repoPlan, "# Repo-root plan\n");
+
+    assert.deepStrictEqual(yield* service.readBranchPlan(branchPlanInput), {
+      state: "written",
+      path: worktreePlan,
+      markdown: worktreeMarkdown,
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("reports the first candidate and its read error when no branch plan is readable", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1856,6 +1872,15 @@ it.effect("reports the first candidate and its read error when no branch plan is
       cause: `NotFound: FileSystem.stat (${worktreePlan})`,
     });
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("fails with unavailable when plugin cards cannot read a branch plan", () =>
+  Effect.gen(function* () {
+    assert.strictEqual(
+      yield* failureReason(PluginCards.unavailable.readBranchPlan(branchPlanInput)),
+      "unavailable",
+    );
+  }),
 );
 
 it.effect.each([
