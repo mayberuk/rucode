@@ -14,12 +14,12 @@ upstream T3 Code's migrations through the sync merge. Persistent fork state live
 As explained in [Divergent migration ids](#divergent-migration-ids), a fork migration id at or below a
 future upstream id masks that upstream migration forever.
 
-One written exception: the Slack local copy and coordinator tables, which were once recorded as
-ledger rows 134 and 135. Their migration files are gone.
-Startup removes those two rows (`reconcileForkMigrations`) and creates
-the tables, when missing, from `apps/server/src/persistence/ForkSchema/` after upstream's
-migrations; they are never recorded in `effect_sql_migrations`. A fork table that needs a new
-column is the signal to give the fork its own ledger table or database file, not a new id here.
+One written exception: the Slack local copy and coordinator tables, which were once
+recorded as ledger rows 134 and 135. Their migration files are gone. Startup removes
+those two rows (`reconcileForkMigrations`) and creates the tables, when missing, from
+`apps/server/src/persistence/ForkSchema/` after upstream's migrations; they are never recorded in
+`effect_sql_migrations`. A fork table that needs a new column is the signal to give the fork its own
+ledger table or database file, not a new id here.
 
 Upstream migrations are forward-only, so a sync backs up the live database and rehearses the merged
 build on a copy before rollout. See [Upstream sync](../operations/upstream-sync.md).
