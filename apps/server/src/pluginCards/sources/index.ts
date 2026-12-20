@@ -1,4 +1,5 @@
 import type { PluginCardSourceFactory } from "../core/PluginCardSource.ts";
+import { dispatchInitiativeSource } from "./dispatchInitiativeSource.ts";
 import { dispatchPlanSource } from "./dispatchPlanSource.ts";
 import { dispatchWaveSource } from "./dispatchWaveSource.ts";
 import { gittySource } from "./gittySource.ts";
@@ -8,6 +9,7 @@ import { livecheckSource } from "./livecheckSource.ts";
 import { reviewdeskSource } from "./reviewdesk/reviewdeskSource.ts";
 
 export const pluginCardSources: ReadonlyArray<PluginCardSourceFactory> = [
+  dispatchInitiativeSource,
   dispatchPlanSource,
   dispatchWaveSource,
   gittySource,
