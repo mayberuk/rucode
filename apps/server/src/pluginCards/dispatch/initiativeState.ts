@@ -10,6 +10,37 @@ import * as ProcessRunner from "../../processRunner.ts";
 const nullableStrings = Schema.NullOr(Schema.Array(Schema.String));
 const optionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
+const optionalShowField = <S extends Schema.Constraint>(schema: S) =>
+  Schema.optionalKey(
+    Schema.NullOr(schema).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
+  );
+
+const Stages = Schema.Array(
+  Schema.Struct({
+    number: Schema.Number,
+    state: Schema.String,
+    branches: nullableStrings,
+    plans: Schema.Struct({ written: Schema.Number, total: Schema.Number }),
+    draftingDue: optionalText,
+    needsPerson: Schema.Boolean,
+    approval: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({ actor: Schema.String, at: optionalText, summary: optionalText }),
+      ),
+    ),
+  }),
+);
+
+const Backlog = Schema.Array(
+  Schema.Struct({
+    part: Schema.String,
+    stage: Schema.Number,
+    outcome: optionalText,
+    interfaces: Schema.optionalKey(nullableStrings),
+    dependsOn: Schema.optionalKey(nullableStrings),
+  }),
+);
+
 const InitiativeShow = Schema.Struct({
   initiative: Schema.Struct({ slug: Schema.String, title: Schema.String, repos: nullableStrings }),
   parts: Schema.NullOr(
@@ -52,10 +83,33 @@ const InitiativeShow = Schema.Struct({
   deliveries: Schema.optionalKey(
     Schema.NullOr(Schema.Array(Schema.Struct({ part_id: Schema.String, mr: Schema.String }))),
   ),
+  stages: optionalShowField(Stages),
+  backlog: optionalShowField(Backlog),
   closed: Schema.Boolean,
 });
 
 const decodeInitiativeShow = Schema.decodeUnknownOption(Schema.fromJsonString(InitiativeShow));
+
+export interface DispatchInitiativeStage {
+  readonly number: number;
+  readonly state: string;
+  readonly branches: ReadonlyArray<string>;
+  readonly plans: { readonly written: number; readonly total: number };
+  readonly needsPerson: boolean;
+  readonly approval: {
+    readonly actor: "person" | "coordinator";
+    readonly at: string | null;
+    readonly summary: string | null;
+  } | null;
+}
+
+export interface DispatchBacklogEntry {
+  readonly part: string;
+  readonly stage: number;
+  readonly outcome: string | null;
+  readonly interfaces: ReadonlyArray<string>;
+  readonly dependsOn: ReadonlyArray<string>;
+}
 
 export interface DispatchInitiativeState {
   readonly initiative: {
@@ -87,6 +141,8 @@ export interface DispatchInitiativeState {
     } | null;
   }>;
   readonly deliveries: ReadonlyArray<{ readonly part: string; readonly mr: string }>;
+  readonly stages?: ReadonlyArray<DispatchInitiativeStage> | null;
+  readonly backlog?: ReadonlyArray<DispatchBacklogEntry>;
   readonly closed: boolean;
 }
 
@@ -121,6 +177,29 @@ export const readInitiativeState = Effect.fn("DispatchReader.readInitiativeState
       gate: gate ? { passed: gate.passed, at: gate.at ?? null, record: gate.record ?? null } : null,
     })),
     deliveries: (state.deliveries ?? []).map(({ part_id, mr }) => ({ part: part_id, mr })),
+    stages:
+      state.stages?.map(({ number, state, branches, plans, needsPerson, approval }) => ({
+        number,
+        state,
+        branches: branches ?? [],
+        plans,
+        needsPerson,
+        approval:
+          approval?.actor === "person" || approval?.actor === "coordinator"
+            ? {
+                actor: approval.actor,
+                at: approval.at ?? null,
+                summary: approval.summary ?? null,
+              }
+            : null,
+      })) ?? null,
+    backlog: (state.backlog ?? []).map(({ part, stage, outcome, interfaces, dependsOn }) => ({
+      part,
+      stage,
+      outcome: outcome ?? null,
+      interfaces: interfaces ?? [],
+      dependsOn: dependsOn ?? [],
+    })),
     closed: state.closed,
   } satisfies DispatchInitiativeState as DispatchInitiativeState;
 });

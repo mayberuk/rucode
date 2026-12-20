@@ -1,8 +1,12 @@
+import { Buffer } from "node:buffer";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Registry matching is synchronous and uses host path semantics.
+import { basename } from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { runLocalJson } from "../sources/shared/runLocal.ts";
 import type { DispatchLiveInitiative } from "./liveRegistry.ts";
@@ -56,8 +60,64 @@ const SpecPhases = Schema.Array(
     wave: Schema.String.check(Schema.isPattern(/\S/)).pipe(
       Schema.decodeTo(Schema.FiniteFromString),
     ),
+    tier: Schema.optionalKey(Schema.String),
+    risk: Schema.optionalKey(Schema.String),
   }),
 );
+
+const MAX_PLAN_BYTES = 1024 * 1024;
+
+export const repoRootFor = (registry: DispatchLiveInitiative | null, repo: string): string | null =>
+  registry?.repos?.find(({ root }) => basename(root) === repo)?.root ?? null;
+
+export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")(function* (input: {
+  readonly partId: string;
+  readonly ledgerSpec: string | null;
+  readonly worktree: string | null;
+  readonly repoRoot: string | null;
+}): Effect.fn.Return<ReadonlyArray<string>, never, Path.Path> {
+  const path = yield* Path.Path;
+  const roots = [input.worktree, input.repoRoot]
+    .filter((root) => root !== null)
+    .map((root) => path.resolve(root));
+  const candidates = new Set<string>();
+  const addWithinRoot = (root: string, relative: string) => {
+    const candidate = path.resolveWithin(root, relative);
+    if (Option.isSome(candidate) && candidate.value !== root) candidates.add(candidate.value);
+  };
+  const { ledgerSpec } = input;
+  if (ledgerSpec?.endsWith(".md")) {
+    for (const root of roots) addWithinRoot(root, ledgerSpec);
+  }
+  const defaultPlan = path.join(".claude", "plans", `${input.partId}.md`);
+  for (const root of roots) addWithinRoot(root, defaultPlan);
+  return [...candidates];
+});
+
+type PlanFile =
+  | { readonly found: true; readonly path: string; readonly markdown: string }
+  | { readonly found: false; readonly path: string | null; readonly cause: string | null };
+
+export const readPlanFile = Effect.fn("DispatchReader.readPlanFile")(function* (
+  candidates: ReadonlyArray<string>,
+): Effect.fn.Return<PlanFile, never, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem;
+  let firstCause: string | null = null;
+  for (const path of candidates) {
+    const result = yield* Effect.gen(function* () {
+      const info = yield* fs.stat(path);
+      if (info.type !== "File") return { found: false, cause: "not a regular file" } as const;
+      const chunks = yield* Stream.runCollect(fs.stream(path, { bytesToRead: MAX_PLAN_BYTES + 1 }));
+      const contents = Buffer.concat(chunks);
+      return contents.length > MAX_PLAN_BYTES
+        ? ({ found: false, cause: "too large" } as const)
+        : ({ found: true, markdown: contents.toString("utf8") } as const);
+    }).pipe(Effect.catch((error) => Effect.succeed({ found: false, cause: error.message } as const)));
+    if (result.found) return { ...result, path };
+    firstCause ??= result.cause;
+  }
+  return { found: false, path: candidates[0] ?? null, cause: firstCause };
+});
 
 export const partWorktree = Effect.fn("DispatchReader.partWorktree")(function* (input: {
   readonly partId: string;

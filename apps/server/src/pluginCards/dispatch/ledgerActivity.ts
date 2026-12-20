@@ -47,10 +47,13 @@ const closureOf = (row: LedgerRow): LedgerActivity["closure"] => {
 };
 
 /** Reads a dispatch `ledger.jsonl`; a malformed line is skipped, never fatal. */
-export function readLedgerActivity(contents: string): LedgerActivity {
+export function readLedgerActivity(
+  contents: string,
+): LedgerActivity & { readonly specs: ReadonlyMap<string, string> } {
   let title: string | null = null;
   let lastEventMillis: number | null = null;
   let closure: LedgerActivity["closure"] = null;
+  const specs = new Map<string, string>();
   for (const line of contents.split("\n")) {
     if (line.trim() === "") continue;
     const row = parseRow(line);
@@ -65,7 +68,10 @@ export function readLedgerActivity(contents: string): LedgerActivity {
       closure = closureOf(row) ?? closure;
     } else if (row.type === "initiative-reopened") {
       closure = null;
+    } else if (row.type === "spec-emitted" && typeof row.spec === "string") {
+      const part = text(row.part);
+      if (part !== null) specs.set(part, row.spec);
     }
   }
-  return { title, lastEventAt: isoOf(lastEventMillis), closure };
+  return { title, lastEventAt: isoOf(lastEventMillis), closure, specs };
 }
