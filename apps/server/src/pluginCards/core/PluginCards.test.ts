@@ -24,6 +24,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -87,6 +88,7 @@ const makeHarness = Effect.fnUntraced(function* (options?: {
   readonly runsSource?: NonNullable<Parameters<typeof PluginCards.make>[0]>["runsSource"];
   readonly summary?: NonNullable<Parameters<typeof PluginCards.make>[0]>["summary"];
   readonly runner?: Layer.Layer<ProcessRunner.ProcessRunner>;
+  readonly fileSystem?: FileSystem.FileSystem;
 }) {
   const cards = new Map<string, ResolvedPluginCard | null>();
   const resolves = yield* Queue.unbounded<string>();
@@ -128,6 +130,9 @@ const makeHarness = Effect.fnUntraced(function* (options?: {
     options?.cliSessions === undefined
       ? (effect) => effect
       : Effect.provideService(CliSessionsLive, options.cliSessions),
+    options?.fileSystem === undefined
+      ? (effect) => effect
+      : Effect.provideService(FileSystem.FileSystem, options.fileSystem),
     Effect.provide(
       Layer.mergeAll(
         threadCommands,
@@ -1717,5 +1722,159 @@ it.effect("adds an initiative to the top of Next when its planning chat is known
       boardCard("planned", "next", 0),
       boardCard("older", "next", 1),
     ]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const branchPlanInput = { slug: "alpha", part: "part-a" };
+
+const makeBranchPlanHarness = Effect.fnUntraced(function* (status: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-branch-plan-" });
+  const dp = path.join(root, platform === "win32" ? "dp.exe" : "dp");
+  const { slug, part } = branchPlanInput;
+  const repo = path.join(root, "repo");
+  const worktree = path.join(root, "worktrees", part);
+  const initiative = path.join(root, slug);
+  const live = path.join(root, ".live");
+  const spec = "branch-plan.md";
+  for (const dir of [repo, worktree, initiative, live]) {
+    yield* fs.makeDirectory(dir, { recursive: true });
+  }
+  yield* fs.writeFileString(dp, "", { mode: 0o755 });
+  yield* fs.writeFileString(
+    path.join(initiative, "ledger.jsonl"),
+    JSON.stringify({ type: "spec-emitted", part, spec }),
+  );
+  yield* fs.writeFileString(
+    path.join(live, `${slug}.json`),
+    JSON.stringify({
+      slug,
+      closed: false,
+      totalWave: 1,
+      totalRunning: 0,
+      totalSettled: 0,
+      totalCostUsd: 0,
+      started: MOVED_AT,
+      touched: MOVED_AT,
+      liveUntil: MOVED_AT,
+      repos: [{ root: repo, worktrees: [worktree] }],
+    }),
+  );
+  const stdout = JSON.stringify({
+    initiative: { slug, title: "Alpha", repos: ["repo"] },
+    parts: [{ id: part, title: "Part A", repo: "repo", zone: [], wave: 1, status }],
+    waves: [],
+    closed: false,
+  });
+  const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
+    run: ({ args }) => {
+      const found = args[2] === slug;
+      return Effect.succeed({
+        stdout: found ? stdout : "",
+        stderr: found ? "" : "initiative not found",
+        code: ExitCode(found ? 0 : 1),
+        timedOut: false,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        stdoutInvalidUtf8: false,
+        stderrInvalidUtf8: false,
+      });
+    },
+  });
+  const fileAccesses: string[] = [];
+  const track = (file: string) => {
+    if (file !== dp) fileAccesses.push(file);
+  };
+  const { service } = yield* makeHarness({
+    runner,
+    fileSystem: {
+      ...fs,
+      stat: (file) => {
+        track(file);
+        return fs.stat(file);
+      },
+      readFileString: (file, encoding) => {
+        track(file);
+        return fs.readFileString(file, encoding);
+      },
+      stream: (file, options) => {
+        track(file);
+        return fs.stream(file, options);
+      },
+    },
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, { PATH: root, DISPATCH_INITIATIVES_ROOT: root }),
+  );
+  return {
+    service,
+    fileAccesses,
+    worktreePlan: path.join(worktree, spec),
+    repoPlan: path.join(repo, spec),
+    fallbackDir: path.join(worktree, ".claude", "plans"),
+  };
+});
+
+it.effect.each(["backlog", "planned", "briefed"])(
+  "reports a %s branch plan as drafting without looking for plan files",
+  (status) =>
+    Effect.gen(function* () {
+      const { service, fileAccesses } = yield* makeBranchPlanHarness(status);
+      assert.deepStrictEqual(yield* service.readBranchPlan(branchPlanInput), { state: "drafting" });
+      assert.deepStrictEqual(fileAccesses, []);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("returns the first readable branch plan with its full Markdown", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { service, repoPlan, fallbackDir } = yield* makeBranchPlanHarness("running");
+    const markdown = "# Café rollout\n\n```ts\nconst ready = true;\n```\n\n- Verify cleanup.\n";
+    yield* fs.writeFileString(repoPlan, markdown);
+    yield* fs.makeDirectory(fallbackDir, { recursive: true });
+    yield* fs.writeFileString(path.join(fallbackDir, `${branchPlanInput.part}.md`), "# Fallback\n");
+
+    assert.deepStrictEqual(yield* service.readBranchPlan(branchPlanInput), {
+      state: "written",
+      path: repoPlan,
+      markdown,
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reports the first candidate and its read error when no branch plan is readable", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { service, worktreePlan, repoPlan } = yield* makeBranchPlanHarness("specced");
+    yield* fs.makeDirectory(repoPlan);
+
+    assert.deepStrictEqual(yield* service.readBranchPlan(branchPlanInput), {
+      state: "missing",
+      path: worktreePlan,
+      cause: `NotFound: FileSystem.stat (${worktreePlan})`,
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  {
+    name: "the initiative cannot be read",
+    input: { ...branchPlanInput, slug: "unreadable" },
+    detail: "unreadable",
+  },
+  {
+    name: "the branch is unknown",
+    input: { ...branchPlanInput, part: "unknown-branch" },
+    detail: "unknown-branch",
+  },
+])("fails with source-failed and identifies what is missing when $name", ({ input, detail }) =>
+  Effect.gen(function* () {
+    const { service } = yield* makeBranchPlanHarness("specced");
+    const error = yield* Effect.flip(service.readBranchPlan(input));
+
+    assert.strictEqual(error.reason, "source-failed");
+    assert.include(error.detail ?? "", detail);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
