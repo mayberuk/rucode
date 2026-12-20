@@ -150,6 +150,36 @@ it.effect(
       const idle = yield* createThread("idle");
       const completed = yield* createThread("completed");
       yield* createRun(completed);
+      const question = yield* createThread("question", {
+        openQuestions: [
+          {
+            key: "81657b22af3ba842",
+            text: "Deploy now?",
+            summary: "Deploy now?",
+            kind: "just-confirm",
+            firstAskedAt: old,
+            runId: RunId.make("run:thread:settlement:question:1"),
+          },
+        ],
+      });
+      yield* createRun(question);
+      const possible = yield* createThread("possible", {
+        openQuestions: [],
+        possibleQuestionAt: old,
+      });
+      for (const [threadId, expected] of [
+        [question, false],
+        [completed, true],
+        [possible, true],
+      ] as const) {
+        const projection = yield* store.getThreadProjection(threadId);
+        const shell = ProjectionStore.threadShellFromProjection(projection);
+        assert.equal(
+          isAutoSettlementCandidate(shell, DateTime.toEpochMillis(now)),
+          expected,
+          threadId,
+        );
+      }
       for (const [name, overrides] of [
         ["archived", { archivedAt: old }],
         ["deleted", { deletedAt: old }],
@@ -255,7 +285,17 @@ it.effect(
       );
       assert.deepEqual(
         new Set(eligible.map((thread) => thread.id)),
-        new Set([idle, completed, queued, snoozed, woke, background, persistent, rolledBack]),
+        new Set([
+          idle,
+          completed,
+          possible,
+          queued,
+          snoozed,
+          woke,
+          background,
+          persistent,
+          rolledBack,
+        ]),
       );
       assert.deepEqual(
         new Set(eligible.map((thread) => thread.id)),

@@ -24878,6 +24878,7 @@
   "c38e253dfdbb049b": ["mis à jour il y a ", ["count"], " j"],
   "79183ccad52902e4": "Saisie du terminal",
   "44d5235a44eca3e1": "Historique du terminal",
+  "9f9fa66689c952a9": ["en tant que ", ["user"]],
   "a01d6738328a013f": ["« ", ["query"], " »"],
   "d2293dbffcc442e2": "Obtenir le ticket",
   "f5e3501edea29dc6": "Rechercher des tickets pour",
@@ -24913,6 +24914,8 @@
   "b65b8c539f39ef1e": "Vérification de dispatch…",
   "47921ce3007b817d": "dispatch vérifié",
   "d0a97a31a6f9efd7": ["Exécution de ", ["program"], "…"],
+  "c147c6eb2c1206ce": ["exécuté en tant que ", ["user"]],
+  "2cdf29189c4c73cc": ["sortie filtrée par ", ["filter"]],
   "359ba545c57e988e": ["code de sortie ", ["code"]],
   "34db35b6e76c229b": [
     [

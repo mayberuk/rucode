@@ -73,6 +73,19 @@ describe("commandCallDetail for mcp-gateway", () => {
 });
 
 describe("commandCallDetail for recall", () => {
+  it.each([
+    ["bare command", "recall turns slack"],
+    ["command with a prelude and a filter", "cd repo && recall turns slack | grep -i stream"],
+  ])("gives the same call detail for a %s", (_case, command) => {
+    expect(commandCallDetail(command)).toEqual({
+      verb: "searchConversations",
+      tool: undefined,
+      subject: "slack",
+      quoted: true,
+      tokens: [],
+    });
+  });
+
   it("reads the query and turns scope flags into words", () => {
     expect(
       commandCallDetail('recall turns "gateway card" --all --since 4w --limit 5 --repo rucode'),

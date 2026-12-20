@@ -32,6 +32,26 @@ describe("commandViewForOutput", () => {
     }
   });
 
+  it("decodes the full merge request view after a harmless prelude", () => {
+    expect(
+      settled(`cd repo && ${MR_COMMAND}`, '{"iid":42,"title":"Update docs","state":"opened"}', 0),
+    ).toEqual({
+      view: "glab.mr.view",
+      iid: 42,
+      title: "Update docs",
+      state: "opened",
+      draft: false,
+      sourceBranch: undefined,
+      targetBranch: undefined,
+      author: undefined,
+      webUrl: undefined,
+      mergeStatus: undefined,
+      hasConflicts: false,
+      blockingDiscussionsResolved: undefined,
+      pipeline: undefined,
+    });
+  });
+
   it.each([
     ["still running", { running: true, truncated: false, exitCode: undefined }],
     ["truncated", { running: false, truncated: true, exitCode: 0 }],
@@ -45,6 +65,7 @@ describe("commandViewForOutput", () => {
 
   it.each([
     ["an unknown command", "kubectl get pods -o json", mrOutput],
+    ["filtered output that still decodes as JSON", `${MR_COMMAND} | tail -80`, mrOutput],
     ["empty output", MR_COMMAND, ""],
     ["output of an unknown shape", MR_COMMAND, '{"unexpected":true}'],
     ["output that is not JSON", MR_COMMAND, "!42 Example merge request title"],

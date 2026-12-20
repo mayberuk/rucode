@@ -122,6 +122,7 @@ import {
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
+import { shellQuestions } from "./needsYouQuestions.ts";
 import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
@@ -2022,6 +2023,29 @@ function pendingRuntimeRequestSummary(
   };
 }
 
+function shellQuestionFields(thread: OrchestrationV2AppThread) {
+  if (thread.openQuestions === undefined && thread.possibleQuestionAt === undefined) return;
+  return shellQuestions({
+    openQuestions: thread.openQuestions ?? [],
+    dismissedQuestionKeys: thread.dismissedQuestionKeys ?? [],
+    possibleQuestionAt: thread.possibleQuestionAt ?? null,
+  });
+}
+
+function pendingQuestion(
+  thread: OrchestrationV2AppThread,
+  activeRunId: string | null,
+): OrchestrationV2PendingRuntimeRequestSummary | null {
+  const oldest = thread.openQuestions?.[0];
+  if (activeRunId !== null || oldest === undefined) return null;
+  return {
+    id: RuntimeRequestId.make(`question:${oldest.key}`),
+    kind: "user_input",
+    createdAt: oldest.firstAskedAt,
+    blocking: false,
+  };
+}
+
 function secretRequestAsPendingInput(
   item: OrchestrationV2TurnItem | null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
@@ -2228,7 +2252,9 @@ export function threadShellFromProjection(
       latestRootProviderFailure(latestRun, projection.turnItems),
       providerSession?.lastError ?? null,
     ),
-    pendingRuntimeRequest,
+    ...shellQuestionFields(projection.thread),
+    pendingRuntimeRequest:
+      pendingRuntimeRequest ?? pendingQuestion(projection.thread, activeRun?.id ?? null),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2564,6 +2590,7 @@ function shellFromState(input: {
     lastErrorClass: input.state.lastErrorClass,
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
+    ...shellQuestionFields(input.state.thread),
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
@@ -11041,6 +11068,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(t.payload_json, '$.settledOverride') IS NULL
               AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              AND json_type(t.payload_json, '$.openQuestions[0]') IS NULL
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
                 OR NOT EXISTS (
@@ -11469,7 +11497,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
           ),
-          pendingRuntimeRequest,
+          pendingRuntimeRequest:
+            pendingRuntimeRequest ?? pendingQuestion(thread, row.active_run_id),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
@@ -11702,6 +11731,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         SELECT request.thread_id FROM orchestration_v2_projection_runtime_requests request
         WHERE request.status = 'pending'
       )
+      -- Questions have no index. Skip JSON parsing for threads without the field.
+      OR CASE WHEN instr(t.payload_json, '"openQuestions"') > 0
+        THEN json_type(t.payload_json, '$.openQuestions[0]') IS NOT NULL
+        ELSE 0 END
       -- Same predicates as the shell's pending item and link reads, for their partial indexes.
       OR t.thread_id IN (
         SELECT item.thread_id
@@ -11718,8 +11751,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_provider_threads provider_thread
         WHERE ${providerThreadHasPendingTasksSql}
       )
-      -- Only a thread with a pull request link reads its payload. CASE, not AND: SQLite
-      -- 3.50 evaluates both AND operands here.
+      -- CASE limits json_each to linked threads. SQLite 3.50 evaluates both AND operands here.
       OR CASE WHEN ${indexedField("$.pullRequests[0]", "json_type")} IS NOT NULL
         THEN EXISTS (
           SELECT 1 FROM json_each(t.payload_json, '$.pullRequests') link
@@ -11952,9 +11984,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.pinnedAt")} AS pinned_at,
           ${indexedField("$.pinOrderKey")} AS pin_order_key,
           ${indexedField("$.snoozedUntil")} AS snoozed_until,
-          -- A superset of isLiveSubagentShell: the sources of its run status, pending request,
-          -- and pending background work. Each source is one list for the whole read, found
-          -- through its partial index, so finished threads cost no lookups.
+          -- Must cover every isLiveSubagentShell source so trims keep the whole parent chain.
           (${mayBeLiveSql}) AS may_be_live,
           -- One list for the whole read, found through the child_thread_id index. A lookup per
           -- thread would parse the payload of every subagent row.

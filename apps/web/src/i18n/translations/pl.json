@@ -26481,6 +26481,7 @@
   "c38e253dfdbb049b": ["zaktualizowano ", ["count"], " dni temu"],
   "79183ccad52902e4": "Wejście terminala",
   "44d5235a44eca3e1": "Historia przewijania terminala",
+  "9f9fa66689c952a9": ["jako ", ["user"]],
   "a01d6738328a013f": ["„", ["query"], "”"],
   "d2293dbffcc442e2": "Pobierz zgłoszenie",
   "f5e3501edea29dc6": "Szukaj zgłoszeń dla",
@@ -26518,6 +26519,8 @@
   "b65b8c539f39ef1e": "Sprawdzanie dispatch…",
   "47921ce3007b817d": "Sprawdzono dispatch",
   "d0a97a31a6f9efd7": ["Uruchamianie ", ["program"], "…"],
+  "c147c6eb2c1206ce": ["uruchomiono jako ", ["user"]],
+  "2cdf29189c4c73cc": ["wynik przefiltrowano przez ", ["filter"]],
   "359ba545c57e988e": ["kod wyjścia ", ["code"]],
   "34db35b6e76c229b": [
     [

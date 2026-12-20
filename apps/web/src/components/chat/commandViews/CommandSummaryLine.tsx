@@ -1,10 +1,12 @@
 import type { OrchestrationV2CommandSummaryChip } from "@t3tools/contracts";
+import { commandCompoundChips } from "@t3tools/shared/commandViews";
 import { useGT, plural, part } from "gt-react";
 import type { ComponentProps } from "react";
 
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { Badge } from "../../ui/badge";
+import { CommandCompoundChips } from "./CommandCompoundChips";
 import { COMMAND_MARK_ICONS } from "./commandMark";
 import {
   formatCommandSeconds,
@@ -219,6 +221,7 @@ export function commandChipText(gt: Gt, chip: OrchestrationV2CommandSummaryChip)
 /** Called with null on rows that have no summary, so the hook order never changes. */
 export function useCommandSummaryText(
   model: CommandSummaryRowModel | null,
+  command?: string,
 ): CommandSummaryText | null {
   const gt = useGT();
   if (model === null) return null;
@@ -227,7 +230,17 @@ export function useCommandSummaryText(
     const text = commandChipText(gt, chip);
     return text === null ? [] : [{ text, variant: chip.tone ?? ("secondary" as const) }];
   });
-  return { title, chips, label: [title, ...chips.map((chip) => chip.text)].join(", ") };
+  const labelParts = [title, ...chips.map((chip) => chip.text)];
+  if (command) {
+    for (const chip of commandCompoundChips(command)) {
+      if (chip.kind === "runAs") {
+        labelParts.push(gt`run as ${{ user: chip.text.slice("sudo -u ".length) }}`);
+      } else if (chip.kind === "filter") {
+        labelParts.push(gt`output filtered by ${{ filter: chip.text }}`);
+      }
+    }
+  }
+  return { title, chips, label: labelParts.join(", ") };
 }
 
 const MARK_TINT: Record<CommandRowVariant, string> = {
@@ -259,10 +272,12 @@ export function CommandSummaryMark({ model }: { model: CommandSummaryRowModel })
 export function CommandSummaryLine({
   text,
   rawCommand,
+  command,
   expanded,
 }: {
   text: CommandSummaryText;
   rawCommand: string;
+  command?: string | undefined;
   expanded: boolean;
 }) {
   return (
@@ -277,6 +292,7 @@ export function CommandSummaryLine({
           ))}
         </span>
       ) : null}
+      {command ? <CommandCompoundChips command={command} /> : null}
       <span
         aria-hidden
         className={cn(

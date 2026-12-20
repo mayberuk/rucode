@@ -439,7 +439,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : null,
   )?.child;
   const commandSummary = workEntryCommandSummary(workEntry);
-  const commandSummaryText = useCommandSummaryText(commandSummary?.model ?? null);
+  const commandSummaryText = useCommandSummaryText(
+    commandSummary?.model ?? null,
+    commandItem?.input,
+  );
   const runCall =
     props.commandRun && commandSummary && commandSummaryText && commandItem
       ? {
@@ -782,12 +785,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             fallback={commandSummaryText}
             running={runCall.running}
             rawCommand={commandSummary.rawCommand}
+            command={commandItem?.input}
             expanded={expanded}
           />
         ) : commandSummary && commandSummaryText ? (
           <CommandSummaryLine
             text={commandSummaryText}
             rawCommand={commandSummary.rawCommand}
+            command={commandItem?.input}
             expanded={expanded}
           />
         ) : (

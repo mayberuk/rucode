@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { ConfluenceIcon, GitLabIcon, JiraIcon, SlackIcon } from "../../Icons";
 import { Badge } from "../../ui/badge";
+import { CommandCompoundChips } from "./CommandCompoundChips";
 import type { CommandCallDetail, CommandCallToken } from "./commandRun.logic";
 import { CommandSummaryFacts, type CommandSummaryText } from "./CommandSummaryLine";
 import { formatCommandSeconds, type CommandSummaryRowModel } from "./commandSummary.logic";
@@ -88,12 +89,14 @@ export function CommandRunCallLabel({
   fallback,
   running,
   rawCommand,
+  command,
   expanded,
 }: {
   detail: CommandCallDetail | null;
   fallback: CommandSummaryText;
   running: boolean;
   rawCommand: string;
+  command?: string | undefined;
   expanded: boolean;
 }) {
   const gt = useGT();
@@ -140,6 +143,7 @@ export function CommandRunCallLabel({
           ))}
         </span>
       ) : null}
+      {command ? <CommandCompoundChips command={command} /> : null}
       <span
         aria-hidden
         className={cn(
