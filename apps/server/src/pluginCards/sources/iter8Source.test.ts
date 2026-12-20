@@ -65,7 +65,7 @@ const NOTES: ReadonlyArray<NoteFixture> = [
     author: user,
     body: "Region note",
     target: JSON.stringify({ kind: "region", rect: { x: 1, y: 2, w: 3, h: 4 } }),
-    capture: JSON.stringify({ url: "http://pg1.localhost:4173/other" }),
+    capture: JSON.stringify({ url: "http://pg1.localhost/other" }),
     resolution: JSON.stringify({ status: "done" }),
   },
   {
@@ -86,7 +86,7 @@ const NOTES: ReadonlyArray<NoteFixture> = [
       kind: "element",
       anchor: { name: "Submit button", text: "Submit", selector: ["button"] },
     }),
-    capture: JSON.stringify({ url: "http://pg1.localhost:4173/cart?step=2#frag", other: 1 }),
+    capture: JSON.stringify({ url: "http://pg1.localhost/cart?step=2#frag", other: 1 }),
     resolution: open,
   },
   {
