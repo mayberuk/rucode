@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type PluginBoardCard,
+  type PluginBranchPlan,
   type PluginBoardLane,
   type PluginBoardMoveInput,
   type PluginBoardState,
@@ -39,6 +40,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { Badge } from "~/components/ui/badge";
 import { ToastProvider } from "~/components/ui/toast";
+import * as editorPreferences from "~/editorPreferences";
 import * as pluginCardsRpc from "~/rpc/pluginCards";
 import { runsAtoms } from "~/rpc/runs";
 import * as environments from "~/state/environments";
@@ -48,6 +50,7 @@ import { BoardPage } from "./BoardPage";
 import { InitiativeDetailsSection } from "./InitiativeDetailsSection";
 import { CloseInitiativeDialog, type CloseDialogTarget } from "./board/CloseInitiativeDialog";
 import { InitiativeBoard } from "./board/InitiativeBoard";
+import { PartSheet } from "./board/PartSheet";
 import * as closeHook from "./board/useCloseInitiative";
 import { boardSearchFromUrl } from "./boardSearch";
 import * as liveAtoms from "./liveAtoms";
@@ -59,6 +62,7 @@ import "~/index.css";
 vi.mock(import("./liveAtoms"), { spy: true });
 vi.mock(import("./board/useCloseInitiative"), { spy: true });
 vi.mock(import("~/rpc/pluginCards"), { spy: true });
+vi.mock(import("~/editorPreferences"), { spy: true });
 vi.mock(import("~/state/environments"), { spy: true });
 
 const environmentId = EnvironmentId.make("env-a");
@@ -699,7 +703,7 @@ it("puts one segment per part and the matching legend above Needs you and the ex
   const needsYou = screen.getByRole("region", { name: "Needs you" }).element();
   const activeWave = screen
     .getByRole("button", {
-      name: "Payment retries Wave 2 of 4 · in progress 1 of 2 settled",
+      name: "Stage 2 in the initiative · Payment retries · in progress 1 of 2 settled",
     })
     .element();
   expect(bar.element().compareDocumentPosition(needsYou) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
@@ -760,7 +764,7 @@ it.each([
     );
     await expect.element(screen.getByText(expected, { exact: true })).toBeVisible();
     await expect.element(screen.getByRole("img", { name: /parts/ })).not.toBeInTheDocument();
-    await expect.element(screen.getByText("No parts yet")).toBeVisible();
+    await expect.element(screen.getByText("No branches yet")).toBeVisible();
   },
 );
 
@@ -1120,7 +1124,7 @@ it("shows the empty board under its slug heading when its title and waves are ab
   await using screen = await render(<RouterProvider router={router} />, { router: false });
   await expect.element(screen.getByRole("heading", { level: 1, name: "alpha" })).toBeVisible();
   expect(screen.getByText("alpha", { exact: true }).elements()).toHaveLength(1);
-  await expect.element(screen.getByText("No parts yet")).toBeVisible();
+  await expect.element(screen.getByText("No branches yet")).toBeVisible();
   await expect.element(screen.getByText(/^0 of 0 merged · Spend unknown · updated /)).toBeVisible();
   expect(screen.container.textContent).not.toContain("Wave ");
   expect(screen.container.textContent).not.toContain("Running now");
@@ -1135,16 +1139,18 @@ it("opens waves by state until the user toggles each wave independently", async 
     screenFor(board({ waves: [first, second, { ...third, state }] }));
   await using screen = await render(content("waiting"));
   const done = screen.getByRole("button", {
-    name: /Account access Wave 1 of 3 · done 1 of 1 settled/,
+    name: /Stage 1 in the initiative · Account access · done 1 of 1 settled/,
   });
   const active = screen.getByRole("button", {
-    name: /Payment retries and 2 more parts Wave 2 of 3 · in progress/,
+    name: /Stage 2 in the initiative · Payment retries and 2 more branches · in progress/,
   });
-  const next = screen.getByRole("button", { name: /^Receipt history/ });
+  const next = screen.getByRole("button", { name: /^Stage 3 in the initiative · Receipt history/ });
   await expect.element(done).toHaveAttribute("aria-expanded", "false");
   await expect.element(active).toHaveAttribute("aria-expanded", "true");
   await expect.element(next).toHaveAttribute("aria-expanded", "false");
-  await expect.element(next).toHaveAccessibleName(/Wave 3 of 3 · waits on Payment retries/);
+  await expect
+    .element(next)
+    .toHaveAccessibleName(/Stage 3 in the initiative · Receipt history · waits on Payment retries/);
   await expect.element(screen.getByText("part-b", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("part-a", { exact: true })).not.toBeInTheDocument();
   await expect.element(screen.getByText("part-c", { exact: true })).not.toBeInTheDocument();
@@ -1171,7 +1177,9 @@ it("names a first waiting wave without inventing a predecessor", async () => {
   );
   await expect
     .element(
-      screen.getByRole("button", { name: "Account access Wave 1 of 1 · waiting 0 of 0 settled" }),
+      screen.getByRole("button", {
+        name: "Stage 1 in the initiative · Account access · waiting 0 of 0 settled",
+      }),
     )
     .toHaveAttribute("aria-expanded", "false");
 });
@@ -1196,10 +1204,8 @@ it("renders phase segments, MR links, cost and age from the part snapshot", asyn
       }),
     ),
   );
-  await expect
-    .element(screen.getByText("Phase 2 of 3 · Payment retries", { exact: true }))
-    .toBeVisible();
-  const progress = screen.getByRole("img", { name: "1 of 3 phases done" });
+  await expect.element(screen.getByText("Running · task 2 of 3", { exact: true })).toBeVisible();
+  const progress = screen.getByRole("img", { name: "1 of 3 tasks done" });
   await expect.element(progress.getByText("1/3", { exact: true })).toBeVisible();
   expect(
     Array.from(
@@ -1254,7 +1260,7 @@ it.each([
 it.each([
   ["planned", "Planned", "circle"],
   ["briefed", "Briefed", "file-text"],
-  ["specced", "Spec written", "circle-dot-dashed"],
+  ["specced", "Plan written", "circle-dot-dashed"],
   ["queued", "Up next", "clock"],
   ["running", "Running", "circle-dashed"],
   ["gating", "Running the gate", "shield-ellipsis"],
@@ -1284,7 +1290,7 @@ it.each([
       status: "running",
       phases: [{ id: "phase-a", name: "Account access", state: "failed", attempt: 1 }],
     },
-    "Phase 1 of 1 · Account access failed",
+    "Running · task 1 of 1 failed",
   ],
 ] satisfies ReadonlyArray<readonly [string, Partial<PluginInitiativePart>, string]>)(
   "shows %s as an error badge carrying the status words",
@@ -1507,6 +1513,7 @@ it("changes the status icon without a transition or tint when reduced motion is 
 function partDetails(overrides: Partial<PluginInitiativePart> = {}) {
   return part("part-a", {
     title: "Checkout retries",
+    repo: "acme",
     wave: 2,
     status: "running",
     branch: "checkout-retries",
@@ -1516,7 +1523,7 @@ function partDetails(overrides: Partial<PluginInitiativePart> = {}) {
     cost: { usd: 1.25, state: "estimated" },
     phases: [
       { id: "phase-a", name: "Account access", state: "done", attempt: 1 },
-      { id: "phase-b", name: "Payment retries", state: "running", attempt: 2 },
+      { id: "phase-b", name: "Phase 2 — Payment retries", state: "running", attempt: 2 },
       { id: "phase-c", name: "Receipt history", state: "stale", attempt: null },
       { id: "phase-d", name: "Order history", state: "stale", attempt: null },
       { id: "phase-e", name: "Receipt emails", state: "pending", attempt: null },
@@ -1541,10 +1548,10 @@ function sheetBoard(
   return screenFor(board({ waves: [wave(2, "Checkout", "active", parts)] }, status));
 }
 
-it("opens the selected row's sheet with details, phases, attempts and gate check summaries", async () => {
+it("opens the selected branch on Progress with tasks, attempts and gate check summaries", async () => {
   await using screen = await render(sheetBoard([part("part-b"), partDetails()]));
   const row = screen.getByRole("button", {
-    name: "Checkout retries, Phase 2 of 6 · Payment retries · phase 6 failed. Open details",
+    name: "Checkout retries, Running · task 2 of 6 · task 6 failed. Open details",
     exact: true,
   });
   const dialog = page.getByRole("dialog", { name: "Checkout retries" });
@@ -1553,11 +1560,22 @@ it("opens the selected row's sheet with details, phases, attempts and gate check
   await expect
     .element(dialog)
     .toHaveAccessibleDescription(
-      "Wave 2 · Checkout · Phase 2 of 6 · Payment retries · phase 6 failed",
+      "Branch in Stage 2 of the initiative · acme · Running · task 2 of 6 · task 6 failed",
     );
+  const tabs = dialog.getByRole("tablist", { name: "Branch details" });
+  await expect
+    .element(tabs.getByRole("tab", { name: "Progress" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect
+    .element(tabs.getByRole("tab", { name: "Plan" }))
+    .toHaveAttribute("aria-selected", "false");
+  await expect.element(dialog.getByText("checkout-retries", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Copy branch name" })).toBeVisible();
+  const footer = dialog.element().querySelector('[data-slot="sheet-footer"]');
+  expect(
+    Array.from(footer?.querySelectorAll("a,button") ?? [], (action) => action.textContent),
+  ).toEqual(["Open MR"]);
   for (const [label, value] of [
-    ["Branch", "checkout-retries"],
-    ["Merge request", "!12"],
     ["Started", "5m ago"],
     ["Last activity", "2m ago"],
     ["Cost", "~$1.25"],
@@ -1575,7 +1593,7 @@ it("opens the selected row's sheet with details, phases, attempts and gate check
     await expect.element(link).toHaveAttribute("target", "_blank");
     await expect.element(link).toHaveAttribute("rel", "noreferrer");
   }
-  await expect.element(dialog.getByText("Phases · 1 of 6 done", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("Tasks · 1 of 6 done", { exact: true })).toBeVisible();
   for (const [phase, state] of [
     ["Account access", "Done · attempt 1"],
     ["Payment retries", "Running · attempt 2"],
@@ -1604,12 +1622,306 @@ it("opens the selected row's sheet with details, phases, attempts and gate check
   }
 });
 
+const planFile = {
+  state: "written",
+  path: "/checkout/.claude/plans/retries.md",
+  markdown: [
+    "## Objective",
+    "Keep retries safe after reconnecting.",
+    "## Phases",
+    "```xml",
+    '<task id="phase-b" wave="2">',
+    "<name>Restore checkout</name>",
+    "</task>",
+    "```",
+  ].join("\n"),
+} as const;
+
+function mockBranchPlanReads() {
+  const pending: Array<PromiseWithResolvers<Effect.Effect<PluginBranchPlan, PluginCardError>>> = [];
+  const read = vi
+    .spyOn(pluginCardsRpc.readPluginBranchPlan, "run")
+    .mockImplementation((_registry, request) => {
+      expect(request).toEqual({ environmentId, input: { slug: "alpha", part: "part-a" } });
+      const response = Promise.withResolvers<Effect.Effect<PluginBranchPlan, PluginCardError>>();
+      pending.push(response);
+      return Effect.flatten(Effect.promise(() => response.promise));
+    });
+  return {
+    read,
+    async respond(index: number, value: Effect.Effect<PluginBranchPlan, PluginCardError>) {
+      await vi.waitFor(() => expect(pending).toHaveLength(index + 1));
+      await act(() => pending[index]!.resolve(value));
+    },
+  };
+}
+
+it("reads a written plan on demand once and shows its task's live status", async () => {
+  const { read, respond } = mockBranchPlanReads();
+  using _read = read;
+  await using screen = await render(sheetBoard([partDetails()]));
+  const row = screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ });
+  await row.click();
+  const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+  await expect.element(dialog.getByRole("tabpanel", { name: "Progress" })).toBeVisible();
+  expect(read).not.toHaveBeenCalled();
+
+  await dialog.getByRole("tab", { name: "Plan" }).click();
+  const loading = dialog.getByRole("status", { name: "Loading the plan" });
+  await expect.element(loading).toBeVisible();
+  await expect.element(loading).toHaveAttribute("aria-busy", "true");
+
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await row.click();
+  await dialog.getByRole("tab", { name: "Plan" }).click();
+  await expect.element(loading).toBeVisible();
+  await respond(0, Effect.succeed(planFile));
+  const panel = dialog.getByRole("tabpanel", { name: "Plan" });
+  await expect.element(panel.getByText("Keep retries safe after reconnecting.")).toBeVisible();
+  await expect
+    .element(panel.getByRole("heading", { name: "Step 2 · 1 task · 0 of 1 done" }))
+    .toBeVisible();
+  await expect
+    .element(panel.getByRole("button", { name: /Restore checkout Running/ }))
+    .toBeVisible();
+  await expect.element(loading).not.toBeInTheDocument();
+
+  await dialog.getByRole("tab", { name: "Progress" }).click();
+  await dialog.getByRole("tab", { name: "Plan" }).click();
+  await expect.element(panel.getByText("Keep retries safe after reconnecting.")).toBeVisible();
+  expect(read).toHaveBeenCalledOnce();
+
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await row.click();
+  await dialog.getByRole("tab", { name: "Plan" }).click();
+  await respond(1, Effect.succeed(planFile));
+  await expect.element(panel.getByText("Keep retries safe after reconnecting.")).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("starts on the opener's tab and resets for the next branch, including a prose-only plan", async () => {
+  const { read, respond } = mockBranchPlanReads();
+  using _read = read;
+  const first = partDetails({ phases: [] });
+  const second = part("part-b", { title: "Order history" });
+  const stage = wave(2, "Checkout", "active", [first, second]);
+  const snapshot = board({ waves: [stage] }).board!;
+  const sheet = (row: PluginInitiativePart, initialTab?: "plan") => (
+    <PartSheet
+      part={row}
+      wave={stage}
+      board={snapshot}
+      environmentId={environmentId}
+      now={now}
+      open
+      onOpenChange={() => {}}
+      {...(initialTab ? { initialTab } : {})}
+    />
+  );
+  await using screen = await render(sheet(first, "plan"));
+  const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+  await expect
+    .element(dialog.getByRole("tab", { name: "Plan" }))
+    .toHaveAttribute("aria-selected", "true");
+  await respond(
+    0,
+    Effect.succeed({ ...planFile, markdown: "## Objective\nKeep the checkout reliable." }),
+  );
+  await expect.element(dialog.getByText("Keep the checkout reliable.")).toBeVisible();
+  await expect.element(dialog.getByText("No tasks in this plan")).toBeVisible();
+
+  await screen.rerender(sheet(second));
+  const next = page.getByRole("dialog", { name: "Order history" });
+  await expect
+    .element(next.getByRole("tab", { name: "Progress" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(next.getByText("Keep the checkout reliable.")).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it.each(["planned", "briefed", "backlog"] as const)(
+  "shows the drafting state for a %s branch and updates when its plan is written",
+  async (state) => {
+    const { read, respond } = mockBranchPlanReads();
+    using _read = read;
+    const backlog = state === "backlog";
+    const row = partDetails({
+      status: backlog ? "planned" : state,
+      wave: 4,
+      repo: "checkout",
+      ...(backlog
+        ? {
+            backlog: {
+              outcome: "Restore checkout",
+              dependsOn: ["retry-api", "ledger"],
+              interfaces: [],
+            },
+          }
+        : {}),
+    });
+    const content = (branch: PluginInitiativePart, written: number) =>
+      screenFor(
+        board({
+          waves: [
+            wave(4, "Checkout", "active", [branch], {
+              stage: {
+                state: "drafting",
+                plans: { written, total: 3 },
+                needsPerson: false,
+                approval: null,
+              },
+            }),
+          ],
+        }),
+      );
+    await using screen = await render(content(row, 2));
+    await screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+    await dialog.getByRole("tab", { name: "Plan" }).click();
+    await respond(0, Effect.succeed({ state: "drafting" }));
+    await expect
+      .element(
+        dialog.getByRole("heading", {
+          name: backlog
+            ? "The plan for this branch in the initiative is drafted while Stage 3 finishes"
+            : "The plan for this branch in the initiative is being drafted",
+        }),
+      )
+      .toBeVisible();
+    await expect.element(dialog.getByText("Stage 4 plans · 2 of 3 written")).toBeVisible();
+    await expect
+      .element(dialog.getByRole("status", { name: "Loading the plan" }))
+      .not.toBeInTheDocument();
+    if (backlog) {
+      await expect.element(dialog.getByRole("heading", { name: "Backlog entry" })).toBeVisible();
+      for (const [label, value] of [
+        ["Outcome", "Restore checkout"],
+        ["Depends on", "retry-api · ledger"],
+        ["Repository", "checkout"],
+      ] as const) {
+        const term = dialog.getByText(label, { exact: true });
+        expect(term.element().nextElementSibling?.textContent).toBe(value);
+      }
+    } else {
+      await expect
+        .element(dialog.getByRole("heading", { name: "Backlog entry" }))
+        .not.toBeInTheDocument();
+    }
+    const { backlog: _backlog, ...written } = row;
+    await screen.rerender(content({ ...written, status: "specced" }, 3));
+    await respond(1, Effect.succeed(planFile));
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        "Branch in Stage 4 of the initiative · checkout · Plan written · 6 tasks",
+      );
+    await expect
+      .element(
+        dialog
+          .getByRole("tabpanel", { name: "Plan" })
+          .getByText("Keep retries safe after reconnecting."),
+      )
+      .toBeVisible();
+    expect(read).toHaveBeenCalledTimes(2);
+  },
+);
+
+it.each([
+  [
+    "missing file",
+    Effect.succeed({
+      state: "missing",
+      path: planFile.path,
+      cause: "No such file or directory",
+    } as const),
+    "No such file or directory",
+    planFile.path,
+  ],
+  [
+    "rejected read",
+    Effect.fail(new PluginCardError({ reason: "source-failed", detail: "Connection lost" })),
+    "The plugin data for this card could not be read. Connection lost",
+    null,
+  ],
+] as const)(
+  "shows Retry after a %s and recovers with one more read",
+  async (_name, response, cause, path) => {
+    const { read, respond } = mockBranchPlanReads();
+    using _read = read;
+    const openEditor = vi.fn<ReturnType<typeof editorPreferences.useOpenInPreferredEditor>>(
+      async (folder) => {
+        expect(folder).toBe("/checkout/.claude/plans/");
+        return AsyncResult.success("vscode");
+      },
+    );
+    using _editor = vi
+      .spyOn(editorPreferences, "useOpenInPreferredEditor")
+      .mockImplementation((targetEnvironment) => {
+        expect(targetEnvironment).toBe(environmentId);
+        return openEditor;
+      });
+    await using screen = await render(sheetBoard([partDetails()]));
+    await screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+    await dialog.getByRole("tab", { name: "Plan" }).click();
+    await respond(0, response);
+    await expect
+      .element(dialog.getByRole("heading", { name: "The plan for this branch can't be read" }))
+      .toBeVisible();
+    await expect.element(dialog.getByText(cause, { exact: true })).toBeVisible();
+    await expect
+      .element(dialog.getByRole("status", { name: "Loading the plan" }))
+      .not.toBeInTheDocument();
+    const openFolder = dialog.getByRole("button", { name: "Open folder" });
+    if (path === null) {
+      await expect.element(openFolder).not.toBeInTheDocument();
+    } else {
+      await expect
+        .element(dialog.getByText(path, { exact: true }))
+        .toHaveAttribute("tabindex", "0");
+      await openFolder.click();
+      expect(openEditor).toHaveBeenCalledExactlyOnceWith("/checkout/.claude/plans/");
+    }
+    await dialog.getByRole("button", { name: "Retry" }).click();
+    await respond(1, Effect.succeed(planFile));
+    await expect.element(dialog.getByText("Keep retries safe after reconnecting.")).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("waits 15 seconds for the plan and retries a timed-out request", async () => {
+  const { read, respond } = mockBranchPlanReads();
+  using _read = read;
+  await using screen = await render(sheetBoard([partDetails()]));
+  await screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+  using _timers = fakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await clickWithFakeTimers(dialog.getByRole("tab", { name: "Plan" }));
+  const loading = dialog.getByRole("status", { name: "Loading the plan" });
+  expect(loading.element()).toHaveAttribute("aria-busy", "true");
+  expect(read).toHaveBeenCalledOnce();
+  await act(() => vi.advanceTimersByTimeAsync(14_999));
+  expect(loading.element()).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(
+    dialog.getByRole("heading", { name: "The plan for this branch can't be read" }).element(),
+  ).toBeVisible();
+  expect(dialog.getByText("The plan request timed out.", { exact: true }).element()).toBeVisible();
+  expect(loading.elements()).toHaveLength(0);
+  await clickWithFakeTimers(dialog.getByRole("button", { name: "Retry" }));
+  await respond(1, Effect.succeed(planFile));
+  expect(dialog.getByText("Keep retries safe after reconnecting.").element()).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("closes the sheet and returns focus to its row on Escape and on Close", async () => {
   await using screen = await render(sheetBoard([part("part-b"), partDetails()]));
   const row = screen.getByRole("button", { name: /^Checkout retries, .*\. Open details$/ });
   const dialog = page.getByRole("dialog", { name: "Checkout retries" });
   await row.click();
-  await expect.element(dialog.getByRole("link", { name: "!12" })).toHaveFocus();
+  await expect.element(dialog.getByRole("button", { name: "Copy branch name" })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(row).toHaveFocus();
@@ -1626,7 +1938,7 @@ it("copies the displayed branch from the sheet", async () => {
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await screen.getByRole("button", { name: /^Checkout retries, .*\. Open details$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Checkout retries" });
-  await dialog.getByRole("button", { name: "Copy branch" }).click();
+  await dialog.getByRole("button", { name: "Copy branch name" }).click();
   await expect.element(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(write.mock.calls).toEqual([["checkout-retries"]]);
   await expect.element(dialog.getByRole("link", { name: "Open MR" })).not.toBeInTheDocument();
@@ -1646,7 +1958,9 @@ it("offers Open MR without a branch and uses the ref when the request has no num
   await expect
     .element(dialog.getByRole("link", { name: "Open MR" }))
     .toHaveAttribute("href", mrUrl);
-  await expect.element(dialog.getByRole("button", { name: "Copy branch" })).not.toBeInTheDocument();
+  await expect
+    .element(dialog.getByRole("button", { name: "Copy branch name" }))
+    .not.toBeInTheDocument();
 });
 
 it("opens from the row surface and keeps the row's MR link independently clickable", async () => {
@@ -1660,7 +1974,7 @@ it("opens from the row surface and keeps the row's MR link independently clickab
   const dialog = page.getByRole("dialog", { name: "Checkout retries" });
   await expect.element(dialog).not.toBeInTheDocument();
 
-  await screen.getByRole("group", { name: /^Checkout retries, Phase 2 of 6/ }).click();
+  await screen.getByRole("group", { name: /^Checkout retries, Running · task 2 of 6/ }).click();
   await expect.element(dialog).toBeVisible();
 });
 
@@ -1673,7 +1987,9 @@ it("updates the open sheet with the selected part and closes it when that part l
   await screen.rerender(screenFor(board({ waves: [wave(3, "Payments", "active", [failed])] })));
   await expect
     .element(dialog)
-    .toHaveAccessibleDescription("Wave 3 · Payments · One gate check failing · attempt 2");
+    .toHaveAccessibleDescription(
+      "Branch in Stage 3 of the initiative · acme · One gate check failing · attempt 2",
+    );
   await expect.element(dialog.getByText("checkout-retries-v2", { exact: true })).toBeVisible();
   await expect
     .element(dialog.getByText("checkout-retries", { exact: true }))
@@ -1693,29 +2009,32 @@ it("explains what is still missing for an unsplit planned part without empty sec
   );
   await screen.getByRole("button", { name: "part-a, Planned. Open details" }).click();
   const dialog = page.getByRole("dialog", { name: "part-a" });
-  await expect.element(dialog).toHaveAccessibleDescription("Wave 2 · Checkout · Planned");
+  await expect
+    .element(dialog)
+    .toHaveAccessibleDescription("Branch in Stage 2 of the initiative · Planned");
   for (const label of [
-    "Created when the part starts",
-    "Opens after the gate passes",
+    "Branch and merge request come when the work starts",
     "Not started",
     "No activity yet",
     "Nothing spent yet",
   ]) {
     await expect.element(dialog.getByText(label, { exact: true })).toBeVisible();
   }
-  await expect.element(dialog.getByText(/^Phases ·/)).not.toBeInTheDocument();
+  await expect.element(dialog.getByText(/^Tasks ·/)).not.toBeInTheDocument();
   await expect.element(dialog.getByText(/^Gate ·/)).not.toBeInTheDocument();
-  await expect.element(dialog.getByRole("button", { name: "Copy branch" })).not.toBeInTheDocument();
+  await expect
+    .element(dialog.getByRole("button", { name: "Copy branch name" }))
+    .not.toBeInTheDocument();
   await expect.element(dialog.getByRole("link", { name: "Open MR" })).not.toBeInTheDocument();
   await expect.element(dialog.getByRole("button", { name: "Close" })).toBeVisible();
   expect(dialog.element().querySelector('[data-slot="sheet-footer"]')).toBeNull();
 });
 
 it.each([
-  ["gate-pass", null, "None"],
-  ["mr-open", { ref: "acme/app!12", number: 12, url: null }, "acme/app!12"],
-  ["mr-open", null, "None"],
-  ["merged", null, "None"],
+  ["gate-pass", null, "Branch and merge request come when the work starts"],
+  ["mr-open", { ref: "acme/app!12", number: 12, url: null }, "!12"],
+  ["mr-open", null, "Branch and merge request come when the work starts"],
+  ["merged", null, "Branch and merge request come when the work starts"],
 ] satisfies ReadonlyArray<
   readonly [PluginInitiativePart["status"], PluginInitiativePart["mergeRequest"], string]
 >)("shows the MR detail for a %s part without an MR URL", async (status, mergeRequest, label) => {
@@ -1781,7 +2100,7 @@ it.each([
   const dialog = page.getByRole("dialog", { name: "part-a" });
   await expect.element(dialog.getByText(label, { exact: true })).toBeVisible();
   await expect.element(dialog.getByText("No check details yet", { exact: true })).toBeVisible();
-  await expect.element(dialog.getByText(/^Phases ·/)).not.toBeInTheDocument();
+  await expect.element(dialog.getByText(/^Tasks ·/)).not.toBeInTheDocument();
   await expect.element(dialog.getByRole("list")).not.toBeInTheDocument();
 });
 
@@ -2335,38 +2654,40 @@ it("names the running phase in the part row and the recomputed headline when an 
   await expect
     .element(screen.getByText("Retry checkout is on phase 3 of 3.", { exact: true }))
     .toBeVisible();
-  await expect.element(screen.getByText(/^Phase 3 of 3 · Watcher/, { exact: false })).toBeVisible();
-  await expect.element(screen.getByText(/Phase 1 of 3/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/^Running · task 3 of 3/, { exact: false })).toBeVisible();
+  await expect.element(screen.getByText(/Running · task 1 of 3/)).not.toBeInTheDocument();
 });
 
-it("shows a phase's own number once in the part status", async () => {
+it("shows the running step and total steps on the branch row", async () => {
   await page.viewport(1000, 700);
   const running = part("part-a", {
     status: "running",
     phases: [
-      { id: "phase-a", name: "Phase 1 — Schema", state: "done", attempt: null },
-      { id: "phase-b", name: "Phase 2 — Parser", state: "running", attempt: null },
+      { id: "phase-a", name: "Schema", state: "done", attempt: null, step: 1 },
+      { id: "phase-b", name: "Parser", state: "running", attempt: null, step: 2 },
+      { id: "phase-c", name: "Publish", state: "pending", attempt: null, step: 4 },
     ],
   });
   await using screen = await render(
     screenFor(board({ waves: [wave(1, "Payment retries", "active", [running])] })),
   );
-  await expect.element(screen.getByText("Phase 2 of 2 · Parser", { exact: true })).toBeVisible();
-  expect(screen.container.textContent).not.toMatch(/Phase 2 of 2 · Phase 2/);
+  await expect.element(screen.getByText("Running · step 2 of 4", { exact: true })).toBeVisible();
 });
 
-it("keeps a differing number in a phase name", async () => {
+it("uses the first unfinished task when step numbers and running tasks are absent", async () => {
   await page.viewport(1000, 700);
   const running = part("part-a", {
     status: "running",
-    phases: [{ id: "phase-a", name: "Phase 2 — Parser", state: "running", attempt: null }],
+    phases: [
+      { id: "phase-a", name: "Schema", state: "done", attempt: null },
+      { id: "phase-b", name: "Parser", state: "pending", attempt: null },
+      { id: "phase-c", name: "Publish", state: "pending", attempt: null },
+    ],
   });
   await using screen = await render(
     screenFor(board({ waves: [wave(1, "Payment retries", "active", [running])] })),
   );
-  await expect
-    .element(screen.getByText("Phase 1 of 1 · Phase 2 — Parser", { exact: true }))
-    .toBeVisible();
+  await expect.element(screen.getByText("Running · task 2 of 3", { exact: true })).toBeVisible();
 });
 
 it("says a running part's earlier phase failed, in visible text and in its accessible name, at mobile width", async () => {
@@ -2402,10 +2723,10 @@ it("says a running part's earlier phase failed in the status text at desktop wid
     screenFor(board({ waves: [wave(1, "Payment retries", "active", [running])] })),
   );
   await expect
-    .element(screen.getByText("Phase 3 of 3 · Watcher · phase 1 failed", { exact: true }))
+    .element(screen.getByText("Running · task 3 of 3 · task 1 failed", { exact: true }))
     .toBeVisible();
   expect(
-    isBadge(badgeWithText(screen.container, "Phase 3 of 3 · Watcher · phase 1 failed"), "error"),
+    isBadge(badgeWithText(screen.container, "Running · task 3 of 3 · task 1 failed"), "error"),
   ).toBe(true);
 });
 
@@ -2422,7 +2743,7 @@ it("says a running part is on its failed phase when no phase is running", async 
     screenFor(board({ waves: [wave(1, "Payment retries", "active", [stuck])] })),
   );
   await expect
-    .element(screen.getByText("Phase 2 of 2 · Parser failed", { exact: true }))
+    .element(screen.getByText("Running · task 2 of 2 failed", { exact: true }))
     .toBeVisible();
 });
 
@@ -2474,7 +2795,7 @@ it("explains each outcome in the close dialog", async () => {
   // This fixture supplies the board route.
   await using screen = await render(<RouterProvider router={router} />, { router: false });
   await screen.getByRole("button", { name: "Close Alpha…" }).click();
-  const dialog = screen.getByRole("dialog", { name: "Close Alpha?" });
+  const dialog = page.getByRole("dialog", { name: "Close Alpha?" });
   await expect.element(dialog).toBeVisible();
   const group = dialog.getByRole("radiogroup", { name: "Outcome" }).element();
   for (const outcome of ["Verified", "Unverified"]) {
@@ -2499,7 +2820,7 @@ it("leaves --reason out of the previewed commands until a reason is typed", asyn
   // This fixture supplies the board route.
   await using screen = await render(<RouterProvider router={router} />, { router: false });
   await screen.getByRole("button", { name: "Close Alpha…" }).click();
-  const dialog = screen.getByRole("dialog", { name: "Close Alpha?" });
+  const dialog = page.getByRole("dialog", { name: "Close Alpha?" });
   await expect.element(dialog).toBeVisible();
   const preview = () => dialog.element().querySelector("pre")?.textContent ?? "";
   expect(preview()).toContain("dp pair close alpha");
@@ -2568,11 +2889,11 @@ it("shows a success toast naming the initiative when a close succeeds", async ()
   // This fixture supplies the board route.
   await using screen = await render(<RouterProvider router={router} />, { router: false });
   await screen.getByRole("button", { name: "Close Alpha…" }).click();
-  const dialog = screen.getByRole("dialog", { name: "Close Alpha?" });
+  const dialog = page.getByRole("dialog", { name: "Close Alpha?" });
   await dialog.getByRole("radio", { name: /^Unverified/ }).click();
   await dialog.getByRole("textbox").fill("shipped");
   await dialog.getByRole("button", { name: "Close initiative" }).click();
-  await expect.element(screen.getByText("Closed Alpha as Unverified")).toBeVisible();
+  await expect.element(page.getByText("Closed Alpha as Unverified", { exact: true })).toBeVisible();
 });
 
 async function wideViewport(): Promise<AsyncDisposable> {
@@ -3525,16 +3846,15 @@ it("holds a card dropped on Done there while its close dialog is open, and Escap
     expect.element(screen.getByRole("status")).toHaveTextContent("Alpha is over Done."),
   );
 
-  await expect.element(screen.getByRole("dialog", { name: "Close Alpha?" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Close Alpha?" });
+  await expect.element(dialog).toBeVisible();
   expect(laneCard(screen.container, "Done", "alpha")).not.toBeNull();
   expect(laneCard(screen.container, "Now", "alpha")).toBeNull();
   // The release lands on the travelling card; it must not follow its link.
   expect(router.state.location.search.slug).toBeUndefined();
 
   await userEvent.keyboard("{Escape}");
-  await expect
-    .element(screen.getByRole("dialog", { name: "Close Alpha?" }))
-    .not.toBeInTheDocument();
+  await expect.element(dialog).not.toBeInTheDocument();
   await vi.waitFor(() => {
     expect(laneCard(screen.container, "Now", "alpha")).not.toBeNull();
   });
@@ -3978,8 +4298,8 @@ it.each([
       await screen.getByRole("button", { name: "Add initiative" }).click();
       await page.getByRole("option", { name: /Bravo/ }).click();
     }
-    await expect.element(screen.getByText(title)).toBeVisible();
-    await expect.element(screen.getByText(description)).toBeVisible();
+    await expect.element(page.getByText(title, { exact: true })).toBeVisible();
+    await expect.element(page.getByText(description, { exact: true })).toBeVisible();
     expect(laneSlugs(screen.container, "Next")).toEqual(["alpha"]);
     expect(laneSlugs(screen.container, "Now")).toEqual([]);
   },

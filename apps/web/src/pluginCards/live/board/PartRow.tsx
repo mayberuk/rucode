@@ -11,8 +11,8 @@ import {
   failedPhase,
   formatCost,
   mergeRequestLabel,
-  phaseNameWithoutNumber,
   phaseSummary,
+  stepSummary,
 } from "./board.logic";
 import { PART_STATUS_LOOK, PHASE_SEGMENT_CLASS, PHASE_STATE_LOOK } from "./boardLook";
 
@@ -26,23 +26,27 @@ export function usePartStatusText(): (part: PluginInitiativePart) => string {
         return gt`Briefed`;
       case "specced":
         return part.phases.length === 0
-          ? gt`Spec written`
-          : gt`Spec written · ${plural({ count: part.phases.length }, { one: gtPart`${{ count: part.phases.length }} phase`, other: gtPart`${{ count: part.phases.length }} phases` })}`;
+          ? gt`Plan written`
+          : gt`Plan written · ${plural({ count: part.phases.length }, { one: gtPart`${{ count: part.phases.length }} task`, other: gtPart`${{ count: part.phases.length }} tasks` })}`;
       case "queued":
         return gt`Up next`;
       case "running": {
-        const { current, total } = phaseSummary(part.phases);
-        if (current === null) return gt`Running`;
-        const name = phaseNameWithoutNumber(current.phase.name, current.index);
-        const where =
-          name === ""
-            ? gt`Phase ${{ index: current.index }} of ${{ total }}`
-            : gt`Phase ${{ index: current.index }} of ${{ total }} · ${{ name }}`;
+        const step = stepSummary(part.phases);
+        const current = part.phases.findIndex(({ state }) => state === "running");
+        const unfinished = part.phases.findIndex(({ state }) => state !== "done");
+        const total = part.phases.length;
+        const index = current >= 0 ? current + 1 : unfinished >= 0 ? unfinished + 1 : total;
         const failed = failedPhase(part.phases);
-        if (failed === null) return where;
-        return failed.index === current.index
-          ? gt`${{ where }} failed`
-          : gt`${{ where }} · phase ${{ failed: failed.index }} failed`;
+        if (step !== null) {
+          return failed === null
+            ? gt`Running · step ${{ current: step.current }} of ${{ total: step.total }}`
+            : gt`Running · step ${{ current: step.current }} of ${{ total: step.total }} · task ${{ failed: failed.index }} failed`;
+        }
+        if (index === 0) return gt`Running`;
+        if (failed === null) return gt`Running · task ${{ index }} of ${{ total }}`;
+        return failed.index === index
+          ? gt`Running · task ${{ index }} of ${{ total }} failed`
+          : gt`Running · task ${{ index }} of ${{ total }} · task ${{ failed: failed.index }} failed`;
       }
       case "gating":
         return gt`Running the gate`;
@@ -175,7 +179,7 @@ export function PartRow({
       ) : (
         <div
           role="img"
-          aria-label={gt`${{ done }} of ${{ total }} phases done`}
+          aria-label={gt`${{ done }} of ${{ total }} tasks done`}
           className="flex items-center gap-1.5"
         >
           <div className="flex w-16 min-w-0 gap-0.5">

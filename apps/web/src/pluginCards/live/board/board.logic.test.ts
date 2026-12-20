@@ -51,6 +51,7 @@ import {
   type SpendView,
   spendTone,
   spendView,
+  stepSummary,
 } from "./board.logic";
 
 describe("boardTarget", () => {
@@ -181,6 +182,34 @@ describe("boardTarget", () => {
     ],
   ] as const)("%s", (_name, raw, open, connected, expected) => {
     expect(boardTarget(boardSearchFromUrl(raw), open, connected)).toStrictEqual(expected);
+  });
+});
+
+describe("stepSummary", () => {
+  const done = { id: "a", name: "Prepare", state: "done", attempt: 1, step: 7 } as const;
+  const pending = { id: "b", name: "Check", state: "pending", attempt: null, step: 1 } as const;
+  const running = { id: "c", name: "Build", state: "running", attempt: 2, step: 3 } as const;
+  const unknown = { id: "d", name: "Publish", state: "running", attempt: 1 } as const;
+
+  it.each([
+    ["no step numbers", [unknown], null],
+    [
+      "the first known running task over earlier pending and later running tasks",
+      [done, pending, unknown, running, { ...running, step: 4 }],
+      { current: 3, total: 7 },
+    ],
+    [
+      "the first known unfinished task without a running task",
+      [done, pending, { ...pending, step: 4 }],
+      { current: 1, total: 7 },
+    ],
+    [
+      "the final step when the tasks are done",
+      [done, { ...done, step: 3 }],
+      { current: 7, total: 7 },
+    ],
+  ] as const)("reports %s", (_name, phases, expected) => {
+    expect(stepSummary(phases)).toStrictEqual(expected);
   });
 });
 
