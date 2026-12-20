@@ -3911,6 +3911,12 @@ export const OrchestrationV2Command = Schema.Union([
     snoozedUntil: IsoDateTime,
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.question.dismiss"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    questionKey: Schema.String,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.unsnooze"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4428,6 +4434,22 @@ const OrchestrationV2InternalCommand = Schema.Union([
       Schema.Struct({ key: TrimmedNonEmptyString, text: TrimmedNonEmptyString }),
     ),
     title: Schema.NullOr(Schema.Struct({ value: TrimmedNonEmptyString, expected: Schema.String })),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.questions.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    completedAt: IsoDateTime,
+    questions: Schema.Array(
+      Schema.Struct({
+        key: OrchestrationV2OpenQuestion.fields.key,
+        text: OrchestrationV2OpenQuestion.fields.text,
+        summary: OrchestrationV2OpenQuestion.fields.summary,
+        kind: OrchestrationV2OpenQuestion.fields.kind,
+      }),
+    ),
+    possibleQuestion: Schema.Boolean,
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push
