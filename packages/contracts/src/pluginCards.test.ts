@@ -190,7 +190,7 @@ const cardOfEachKind: ReadonlyArray<PluginCardType> = [
     data: {
       runId: "r1",
       runDir: "/runs/r1",
-      target: "http://localhost:3000",
+      target: "https://app.example.test",
       verdict: "blocked",
       summary: "Login blocked",
       judge: null,
@@ -206,7 +206,7 @@ const cardOfEachKind: ReadonlyArray<PluginCardType> = [
     data: {
       runId: "r1",
       runDir: "/runs/r1",
-      target: "http://localhost:3000",
+      target: "https://app.example.test",
       steps: [{ index: 0, label: "Open page", state: "running", durationMs: null }],
       currentStep: 0,
       totalSteps: 5,
