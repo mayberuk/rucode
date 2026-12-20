@@ -1,6 +1,6 @@
-import { Buffer } from "node:buffer";
+import * as NodeBuffer from "node:buffer";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Registry matching is synchronous and uses host path semantics.
-import { basename } from "node:path";
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -68,7 +68,7 @@ const SpecPhases = Schema.Array(
 const MAX_PLAN_BYTES = 1024 * 1024;
 
 export const repoRootFor = (registry: DispatchLiveInitiative | null, repo: string): string | null =>
-  registry?.repos?.find(({ root }) => basename(root) === repo)?.root ?? null;
+  registry?.repos?.find(({ root }) => NodePath.basename(root) === repo)?.root ?? null;
 
 export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")(function* (input: {
   readonly partId: string;
@@ -108,11 +108,13 @@ export const readPlanFile = Effect.fn("DispatchReader.readPlanFile")(function* (
       const info = yield* fs.stat(path);
       if (info.type !== "File") return { found: false, cause: "not a regular file" } as const;
       const chunks = yield* Stream.runCollect(fs.stream(path, { bytesToRead: MAX_PLAN_BYTES + 1 }));
-      const contents = Buffer.concat(chunks);
+      const contents = NodeBuffer.Buffer.concat(chunks);
       return contents.length > MAX_PLAN_BYTES
         ? ({ found: false, cause: "too large" } as const)
         : ({ found: true, markdown: contents.toString("utf8") } as const);
-    }).pipe(Effect.catch((error) => Effect.succeed({ found: false, cause: error.message } as const)));
+    }).pipe(
+      Effect.catch((error) => Effect.succeed({ found: false, cause: error.message } as const)),
+    );
     if (result.found) return { ...result, path };
     firstCause ??= result.cause;
   }
