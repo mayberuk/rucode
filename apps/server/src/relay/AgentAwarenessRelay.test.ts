@@ -1172,12 +1172,18 @@ describe("AgentAwarenessRelay", () => {
           lastVisitedAt: null,
         };
         yield* Ref.set(currentShell, settled);
+        const {
+          openQuestions: _openQuestions,
+          openQuestionCount: _openQuestionCount,
+          possibleQuestionAt: _possibleQuestionAt,
+          ...payload
+        } = settled;
         yield* Queue.offer(events, {
           id: EventId.make("event:settled"),
           type: "thread.settled",
           threadId: THREAD_ID,
           occurredAt: now,
-          payload: settled,
+          payload,
         });
         yield* Queue.take(pulls);
         yield* relay.drain;
