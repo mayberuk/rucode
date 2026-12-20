@@ -41,6 +41,7 @@ import {
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
   type OrchestrationV2Notification,
+  OrchestrationV2OpenQuestion,
   type OrchestrationV2ServerCommand,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
@@ -96,6 +97,7 @@ import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
+import { dismissQuestion, recordAsks } from "./needsYouQuestions.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -737,6 +739,22 @@ function wakeWorkStartedAt(
 }
 
 const threadPullRequestLinksEqual = Schema.toEquivalence(Schema.NullOr(ThreadLinkedPullRequest));
+
+const questionStatesEqual = Schema.toEquivalence(
+  Schema.Struct({
+    openQuestions: Schema.Array(OrchestrationV2OpenQuestion),
+    dismissedQuestionKeys: Schema.Array(Schema.String),
+    possibleQuestionAt: Schema.NullOr(Schema.DateTimeUtc),
+  }),
+);
+
+const threadQuestionState = (thread: OrchestrationV2AppThread) => ({
+  openQuestions: thread.openQuestions ?? [],
+  dismissedQuestionKeys: thread.dismissedQuestionKeys ?? [],
+  possibleQuestionAt: thread.possibleQuestionAt ?? null,
+});
+
+const QUESTION_NOT_PENDING_MESSAGE = "This question has already been answered.";
 
 /** Unfinished runs (including queued) or open requests block moving a thread to another project. */
 export function threadHasUnfinishedWork(records: {
@@ -13307,12 +13325,86 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  const dispatchThreadQuestionsRecord = Effect.fn("Orchestrator.dispatchThreadQuestionsRecord")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "thread.questions.record" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { thread, runs } = yield* loadProjectionForCommand(command, ["runs"], {
+        latestRunLimit: 1,
+      });
+      const latestRun = runs[0];
+      if (latestRun?.id !== command.runId || latestRun.status !== "completed") return;
+
+      const completedAt = DateTime.make(command.completedAt);
+      if (Option.isNone(completedAt)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Question recording requires a valid run completion time.",
+        });
+      }
+      const previous = threadQuestionState(thread);
+      const next = recordAsks(previous, command, command.runId, completedAt.value);
+      if (questionStatesEqual(previous, next)) return;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...thread, ...next },
+      });
+    },
+  );
+
+  const dispatchThreadQuestionDismiss = Effect.fn("Orchestrator.dispatchThreadQuestionDismiss")(
+    function* (
+      command: Extract<
+        OrchestrationV2Command,
+        { readonly type: "thread.question.dismiss" | "thread.user-input.dismiss" }
+      >,
+      questionKey: string,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { thread } = yield* loadProjectionForCommand(command, []);
+      const next = dismissQuestion(threadQuestionState(thread), questionKey);
+      if (next === null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: QUESTION_NOT_PENDING_MESSAGE,
+        });
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...thread, ...next },
+      });
+    },
+  );
+
   const dispatchThreadUserInputDismiss = Effect.fn("Orchestrator.dispatchThreadUserInputDismiss")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
+      if (command.requestId.startsWith("question:")) {
+        return yield* dispatchThreadQuestionDismiss(
+          command,
+          command.requestId.slice("question:".length),
+          events,
+        );
+      }
       const request = yield* projectionStore
         .getRuntimeRequest(command.threadId, command.requestId)
         .pipe(
@@ -13324,7 +13416,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "This question has already been answered.",
+          cause: QUESTION_NOT_PENDING_MESSAGE,
         });
       }
       if (request.kind !== "user_input" || request.responseCapability.type !== "message") {
@@ -17989,6 +18081,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "runtime-request.respond":
         yield* dispatchRuntimeRequestRespond(command, events, effects);
         break;
+      case "thread.questions.record":
+        yield* dispatchThreadQuestionsRecord(command, events);
+        break;
+      case "thread.question.dismiss":
+        yield* dispatchThreadQuestionDismiss(command, command.questionKey, events);
+        break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);
         break;
@@ -18401,6 +18499,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.external-history.append" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||
+          command.type === "thread.questions.record" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
           command.type === "thread.pull-request-watch.checks-reopen" ||
           command.type === "thread.interrupt.unresponsive" ||
