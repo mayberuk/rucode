@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 
 import type { OrchestrationV2OpenQuestion, RunId } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
@@ -67,7 +67,10 @@ export function detectAsks(finalMessage: string): DetectedAsks {
     const text = line.slice(start[0].length).replace(QUESTION_NUMBER, "").split("**", 1)[0]?.trim();
     if (!text) continue;
 
-    const key = createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex").slice(0, 16);
+    const key = NodeCrypto.createHash("sha256")
+      .update(text.replace(/\s+/g, " "))
+      .digest("hex")
+      .slice(0, 16);
     if (questions.has(key)) continue;
     questions.set(key, {
       key,
