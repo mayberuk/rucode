@@ -3,13 +3,25 @@ import type {
   OrchestrationV2CommandViewKind,
 } from "@t3tools/contracts";
 
+/** The shell text around a program that `analyzeCommandLine` accepted, as typed. */
+export interface CommandCompound {
+  /** Each prelude with its `&&` or `;`, each stderr redirect, and a final `|| true`, in command order. */
+  readonly harmless: ReadonlyArray<string>;
+  /** From the first `|` through the last filter stage. */
+  readonly filter: string | undefined;
+  /** The user named by the literal `sudo -n -u USER` wrapper. */
+  readonly runAs: string | undefined;
+}
+
 /** One shell command reduced to its program and arguments, or rejected by `analyzeCommandLine`. */
 export interface CommandInvocation {
   readonly program: string;
   readonly args: ReadonlyArray<string>;
   readonly asksForJson: boolean;
-  /** A flag such as `--jq` or `--fields` reshapes the output, so a decoder must not read it. */
+  /** A flag such as `--jq` or a filter stage reshapes the output, so a decoder must not read it. */
   readonly shaped: boolean;
+  /** Absent for a simple command. */
+  readonly compound?: CommandCompound;
 }
 
 export interface CommandMatch {

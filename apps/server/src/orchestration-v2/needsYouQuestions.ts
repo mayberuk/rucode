@@ -1,0 +1,136 @@
+import { createHash } from "node:crypto";
+
+import type { OrchestrationV2OpenQuestion, RunId } from "@t3tools/contracts";
+import type * as DateTime from "effect/DateTime";
+
+export interface DetectedQuestion {
+  readonly key: string;
+  readonly text: string;
+  readonly summary: string;
+  readonly kind: "just-confirm" | "needs-your-call";
+}
+
+export interface DetectedAsks {
+  readonly questions: ReadonlyArray<DetectedQuestion>;
+  readonly possibleQuestion: boolean;
+}
+
+export interface QuestionState {
+  readonly openQuestions: ReadonlyArray<OrchestrationV2OpenQuestion>;
+  readonly dismissedQuestionKeys: ReadonlyArray<string>;
+  readonly possibleQuestionAt: DateTime.Utc | null;
+}
+
+const QUESTION_START = /^ {0,3}\*\*(Just confirm|Needs your call)[ \t]+[—–-][ \t]*/;
+const QUESTION_NUMBER = /^\d+\.[ \t]+/;
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const SUMMARY_LENGTH = 60;
+const QUESTION_TEXT_LENGTH = 500;
+
+function summarizeQuestion(text: string): string {
+  if (text.length <= SUMMARY_LENGTH) return text;
+
+  const prefix = text.slice(0, SUMMARY_LENGTH);
+  const boundary = /\s/.test(text.charAt(SUMMARY_LENGTH))
+    ? SUMMARY_LENGTH
+    : prefix.search(/\s+\S*$/);
+  return `${(boundary > 0 ? prefix.slice(0, boundary) : prefix).trimEnd()}…`;
+}
+
+export function detectAsks(finalMessage: string): DetectedAsks {
+  const questions = new Map<string, DetectedQuestion>();
+  let fence: string | undefined;
+  let lastProseLine = "";
+  let startsParagraph = true;
+  for (const line of finalMessage.split(/\r?\n/)) {
+    const fenceMatch = FENCE_LINE.exec(line);
+    const marker = fenceMatch?.[1];
+    if (fence !== undefined) {
+      if (marker?.startsWith(fence) && fenceMatch?.[2]?.trim() === "") fence = undefined;
+      continue;
+    }
+    if (marker !== undefined) {
+      fence = marker;
+      startsParagraph = true;
+      continue;
+    }
+    if (/^ {0,3}>/.test(line) || line.trim() === "") {
+      startsParagraph = true;
+      continue;
+    }
+    if (startsParagraph && /^(?: {4}| {0,3}\t)/.test(line)) continue;
+
+    lastProseLine = line;
+    startsParagraph = false;
+    const start = QUESTION_START.exec(line);
+    if (start === null) continue;
+    const text = line.slice(start[0].length).replace(QUESTION_NUMBER, "").split("**", 1)[0]?.trim();
+    if (!text) continue;
+
+    const key = createHash("sha256").update(text.replace(/\s+/g, " ")).digest("hex").slice(0, 16);
+    if (questions.has(key)) continue;
+    questions.set(key, {
+      key,
+      text,
+      summary: summarizeQuestion(text),
+      kind: start[1] === "Just confirm" ? "just-confirm" : "needs-your-call",
+    });
+  }
+
+  return {
+    questions: [...questions.values()],
+    possibleQuestion: questions.size === 0 && lastProseLine.replace(/[*_\s]+$/, "").endsWith("?"),
+  };
+}
+
+export function recordAsks(
+  previous: QuestionState,
+  asks: DetectedAsks,
+  runId: RunId,
+  completedAt: DateTime.Utc,
+): QuestionState {
+  const dismissedKeys = new Set(previous.dismissedQuestionKeys);
+  const askedKeys = new Set(asks.questions.map((question) => question.key));
+  const firstAskedAtByKey = new Map(
+    previous.openQuestions.map((question) => [question.key, question.firstAskedAt]),
+  );
+  const openQuestions = asks.questions
+    .filter((question) => !dismissedKeys.has(question.key))
+    .map((question) => ({
+      ...question,
+      text: question.text.slice(0, QUESTION_TEXT_LENGTH),
+      firstAskedAt: firstAskedAtByKey.get(question.key) ?? completedAt,
+      runId,
+    }))
+    .sort((a, b) => a.firstAskedAt.epochMilliseconds - b.firstAskedAt.epochMilliseconds);
+
+  return {
+    openQuestions,
+    dismissedQuestionKeys: previous.dismissedQuestionKeys.filter((key) => askedKeys.has(key)),
+    possibleQuestionAt: asks.possibleQuestion ? (previous.possibleQuestionAt ?? completedAt) : null,
+  };
+}
+
+export function dismissQuestion(previous: QuestionState, key: string): QuestionState | null {
+  const openQuestions = previous.openQuestions.filter((question) => question.key !== key);
+  if (openQuestions.length === previous.openQuestions.length) return null;
+
+  return {
+    ...previous,
+    openQuestions,
+    dismissedQuestionKeys: [...previous.dismissedQuestionKeys, key],
+  };
+}
+
+export function shellQuestions(state: QuestionState) {
+  return {
+    openQuestions: state.openQuestions.slice(0, 3).map(({ key, summary, kind, firstAskedAt }) => ({
+      key,
+      summary,
+      kind,
+      firstAskedAt,
+    })),
+    openQuestionCount: state.openQuestions.length,
+    possibleQuestionAt: state.possibleQuestionAt,
+  };
+}

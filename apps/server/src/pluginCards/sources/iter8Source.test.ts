@@ -377,6 +377,22 @@ it.layer(NodeServices.layer)("iter8 source", (it) => {
     }),
   );
 
+  it.effect.each([
+    ["iter8 show R95", "R95"],
+    ["sh -c 'iter8 show R95'", "R95"],
+    ["/usr/bin/zsh -lc 'iter8 show R95'", "R95"],
+    ["bash -lc 'iter8 show R95 2>&1 | head -c 8000'", "R95"],
+    ["ITER8_HOME=/h iter8 show R95", "R95@/h"],
+    ["ITER8_HOME=/h bash -lc 'iter8 show R95'", "R95@/h"],
+    ["cd /app && ITER8_HOME=local iter8 show R95", "R95@/app/local"],
+    ["ITER8_HOME=local bash -lc 'cd /app && iter8 show R95'", "R95@/app/local"],
+  ] as const)("recognises %s as round reference %s", ([text, key]) =>
+    Effect.gen(function* () {
+      const { source } = yield* setup();
+      expect(source.recognize(command(text))).toEqual([{ kind: "iter8.round", key }]);
+    }),
+  );
+
   it.effect("keeps the round key when iter8 done names the round", () =>
     Effect.gen(function* () {
       const { source } = yield* setup();
@@ -570,6 +586,10 @@ it.layer(NodeServices.layer)("iter8 source", (it) => {
       const { source } = yield* setup();
       for (const [text, out] of [
         ["iter8 rounds --json", '{"roundId":"R12"}'],
+        ["bash -lc 'iter8 rounds --json'", '{"roundId":"R12"}'],
+        ["sudo -n -u work bash -lc 'iter8 show R95'", null],
+        [`bash -lc 'sh -c "iter8 show R95"'`, null],
+        ["bash -lc 'iter8 show R95' extra", null],
         ["iter8 open http://localhost:3000", "Round R12"],
         ["iter8 note R12 hello", '{"roundId":"R12"}'],
         ["iter8 show 12", null],

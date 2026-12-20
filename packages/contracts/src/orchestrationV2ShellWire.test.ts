@@ -179,6 +179,10 @@ describe("compact shell wire codec", () => {
       updatedAt: t1,
       pinnedAt: t1,
       lastVisitedAt: t1,
+      openQuestions: [
+        { key: "81657b22af3ba842", summary: "Deploy now?", kind: "just-confirm", firstAskedAt: t0 },
+      ],
+      openQuestionCount: 1,
     });
     const settledThreads = Array.from({ length: 25 }, (_, index) => {
       const settledAt = DateTime.makeUnsafe(DateTime.toEpochMillis(t0) + (index + 1) * 60_000);
@@ -297,6 +301,9 @@ describe("compact shell wire codec", () => {
         itemCount: 5,
         visibleItemCount: 5,
         updatedAt: t1,
+        openQuestions: [],
+        openQuestionCount: 0,
+        possibleQuestionAt: null,
       },
     } as const satisfies OrchestrationV2ShellStreamItem;
     const patchedWire = JSON.parse(JSON.stringify(encodeStreamItem(patched)));
@@ -434,8 +441,24 @@ describe("compact shell wire codec", () => {
       relationshipToParent: null,
       rootThreadId: ThreadId.make("thread:minimal"),
     });
+    expect(decoded.threads[0]).not.toHaveProperty("openQuestions");
+    expect(decoded.threads[0]).not.toHaveProperty("openQuestionCount");
+    expect(decoded.threads[0]).not.toHaveProperty("possibleQuestionAt");
     const reencoded = JSON.parse(
-      JSON.stringify(encodeHttp({ ...decoded, compactShell: true })),
+      JSON.stringify(
+        encodeHttp({
+          ...decoded,
+          threads: [
+            {
+              ...decoded.threads[0]!,
+              openQuestions: [],
+              openQuestionCount: 0,
+              possibleQuestionAt: null,
+            },
+          ],
+          compactShell: true,
+        }),
+      ),
     ) as {
       readonly projects: ReadonlyArray<Record<string, unknown>>;
       readonly threads: ReadonlyArray<Record<string, unknown>>;

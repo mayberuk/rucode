@@ -69,6 +69,58 @@ it("exposes the leading assignments of a segment", () => {
   );
 });
 
+it.each([
+  ["bash -lc 'iter8 show R95'", new Map()],
+  ["/usr/bin/zsh -lc 'iter8 show R95'", new Map()],
+  ["sh -c 'iter8 show R95'", new Map()],
+  ["bash -cl 'iter8 show R95'", new Map()],
+  ["env ITER8_HOME=/h bash -lc 'iter8 show R95'", new Map([["ITER8_HOME", "/h"]])],
+] as const)("segments the literal script in %s", (command, assignments) => {
+  expect(segments(command)).toEqual([
+    { words: ["iter8", "show", "R95"], cwd: "/start", assignments },
+  ]);
+});
+
+it("carries wrapper assignments through the script's cd chain and lets inner assignments override them", () => {
+  const command =
+    "ITER8_HOME=outer env MODE=1 bash -lc 'cd /app && ITER8_HOME=inner iter8 show R95 | head'";
+  const inherited = new Map([
+    ["ITER8_HOME", "outer"],
+    ["MODE", "1"],
+  ]);
+  expect(segments(command)).toEqual([
+    { words: ["cd", "/app"], cwd: "/start", assignments: inherited },
+    {
+      words: ["iter8", "show", "R95"],
+      cwd: "/app",
+      assignments: new Map([
+        ["ITER8_HOME", "inner"],
+        ["MODE", "1"],
+      ]),
+    },
+    { words: ["head"], cwd: "/app", assignments: inherited },
+  ]);
+});
+
+it.each([
+  ["sudo -n -u work bash -lc 'x'", ["sudo", "-n", "-u", "work", "bash", "-lc", "x"]],
+  [`bash -lc 'zsh -c "iter8 show R95"'`, ["-lc", `zsh -c "iter8 show R95"`]],
+  [`bash -lc 'cd /app && sh -c "iter8 show R95"'`, ["-lc", `cd /app && sh -c "iter8 show R95"`]],
+  ["bash -lc 'bash script.sh'", ["-lc", "bash script.sh"]],
+  ["bash -lc 'x' extra", ["-lc", "x", "extra"]],
+  ["bash script.sh", ["script.sh"]],
+  ["bash -c", ["-c"]],
+  ["bash -xc 'x'", ["-xc", "x"]],
+  ["env -i bash -lc 'x'", ["-i", "bash", "-lc", "x"]],
+  ["notbash -lc 'x'", ["notbash", "-lc", "x"]],
+] as const)("preserves the existing segment for %s", (command, words) => {
+  expect(segments(command)).toEqual([{ words, cwd: "/start", assignments: new Map() }]);
+});
+
+it("preserves a shell invocation inside a compound outer command", () => {
+  expect(wordsOf("bash -lc 'x' && y")).toEqual([["-lc", "x"], ["y"]]);
+});
+
 it("keeps an assignment-looking word that is not leading", () => {
   expect(wordsOf("dp x A=1")).toEqual([["dp", "x", "A=1"]]);
 });

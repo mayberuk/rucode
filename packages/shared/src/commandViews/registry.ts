@@ -14,7 +14,7 @@ import type {
   CommandViewDefinition,
 } from "./types.ts";
 
-export type { CommandInvocation, CommandView } from "./types.ts";
+export type { CommandCompound, CommandInvocation, CommandView } from "./types.ts";
 export { analyzeCommandLine, optionValue } from "./commandLine.ts";
 export {
   gatewayCallArguments,
@@ -37,6 +37,13 @@ const ELLIPSIS = "…";
 
 const programs = new Set(commandViewDefinitions.map((definition) => definition.program));
 const utf8 = new TextEncoder();
+
+export type CommandCompoundChipKind = "harmless" | "filter" | "runAs";
+
+export interface CommandCompoundChip {
+  readonly kind: CommandCompoundChipKind;
+  readonly text: string;
+}
 
 export interface CommandSummaryInput {
   readonly command: string;
@@ -187,4 +194,19 @@ export function parseCommandView(command: string, output: string): CommandView |
   return resolved === undefined || !expectsJsonOutput(resolved)
     ? undefined
     : decodeView(resolved.definition, output);
+}
+
+/**
+ * The shell text around a command that has a view, as chips in the order run-as user, harmless
+ * pieces, filter; empty for a simple command or one with no view.
+ */
+export function commandCompoundChips(command: string): ReadonlyArray<CommandCompoundChip> {
+  const compound = resolveCommand(command)?.invocation.compound;
+  if (compound === undefined) return [];
+  const chips: CommandCompoundChip[] = [];
+  if (compound.runAs !== undefined)
+    chips.push({ kind: "runAs", text: `sudo -u ${compound.runAs}` });
+  for (const text of compound.harmless) chips.push({ kind: "harmless", text });
+  if (compound.filter !== undefined) chips.push({ kind: "filter", text: compound.filter });
+  return chips;
 }

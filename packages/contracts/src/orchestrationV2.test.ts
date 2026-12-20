@@ -17,6 +17,8 @@ import {
 import {
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
+  OrchestrationV2AppThread,
+  OrchestrationV2AppThreadJson,
   OrchestrationV2Command,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -531,8 +533,8 @@ describe("orchestration V2 contracts", () => {
   });
 });
 
-describe("thread shells", () => {
-  const shell = {
+describe("thread contracts", () => {
+  const thread = {
     id: "thread-test",
     projectId: "project-test",
     title: "Thread",
@@ -547,6 +549,15 @@ describe("thread shells", () => {
     forkedFrom: null,
     createdBy: "user",
     creationSource: "mobile",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+  };
+  const shell = {
+    ...thread,
     latestRunId: null,
     activeRunId: null,
     status: "idle",
@@ -556,13 +567,57 @@ describe("thread shells", () => {
     hasActionableProposedPlan: false,
     itemCount: 0,
     visibleItemCount: 0,
-    createdAt: "2026-10-01T00:00:00.000Z",
-    updatedAt: "2026-10-01T00:00:00.000Z",
-    archivedAt: null,
-    settledOverride: null,
-    settledAt: null,
-    deletedAt: null,
   };
+
+  it("round-trips an app thread with two open questions and decodes older threads", () => {
+    const decodeJson = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
+    const decodeRuntime = Schema.decodeUnknownSync(OrchestrationV2AppThread);
+    const encodeJson = Schema.encodeSync(OrchestrationV2AppThreadJson);
+    const firstAskedAt = "2026-10-01T09:00:00.000Z";
+    const secondAskedAt = "2026-10-02T09:00:00.000Z";
+    const openQuestions = [
+      {
+        key: "81657b22af3ba842",
+        text: "Deploy now?",
+        summary: "Deploy now?",
+        kind: "just-confirm",
+        firstAskedAt,
+        runId: "run-1",
+      },
+      {
+        key: "495f0d454e96ac9f",
+        text: "Use the preview?",
+        summary: "Use the preview?",
+        kind: "needs-your-call",
+        firstAskedAt: secondAskedAt,
+        runId: "run-2",
+      },
+    ];
+    const dismissedQuestionKeys = ["597db1aa530b6910"];
+    const input = { ...thread, openQuestions, dismissedQuestionKeys, possibleQuestionAt: null };
+    const decoded = decodeJson(input);
+
+    expect(decoded.openQuestions).toStrictEqual([
+      { ...openQuestions[0], firstAskedAt: DateTime.makeUnsafe(firstAskedAt) },
+      { ...openQuestions[1], firstAskedAt: DateTime.makeUnsafe(secondAskedAt) },
+    ]);
+    expect(decoded.dismissedQuestionKeys).toStrictEqual(dismissedQuestionKeys);
+    expect(decoded.possibleQuestionAt).toBeNull();
+    expect(decodeRuntime(decoded)).toStrictEqual(decoded);
+    expect(encodeJson(decoded)).toStrictEqual({ ...input, lastVisitedAt: null });
+
+    const possible = { ...thread, possibleQuestionAt: secondAskedAt };
+    const decodedPossible = decodeJson(possible);
+    expect(decodedPossible.possibleQuestionAt).toEqual(DateTime.makeUnsafe(secondAskedAt));
+    expect(encodeJson(decodedPossible)).toStrictEqual({ ...possible, lastVisitedAt: null });
+
+    const oldJson = decodeJson(thread);
+    const oldRuntime = decodeRuntime({ ...thread, createdAt: now, updatedAt: now });
+    for (const field of ["openQuestions", "dismissedQuestionKeys", "possibleQuestionAt"]) {
+      expect(oldJson).not.toHaveProperty(field);
+      expect(oldRuntime).not.toHaveProperty(field);
+    }
+  });
 
   describe.each([
     {
@@ -571,7 +626,7 @@ describe("thread shells", () => {
       input: { ...shell, createdAt: now, updatedAt: now },
     },
     { name: "JSON", schema: OrchestrationV2ThreadShellJson, input: shell },
-  ])("$name shell handoff links", ({ schema, input }) => {
+  ])("$name shell fields", ({ name, schema, input }) => {
     const decode = Schema.decodeUnknownSync(schema);
     const encode = Schema.encodeSync(schema);
     const handedOffFrom = {
@@ -586,28 +641,54 @@ describe("thread shells", () => {
       title: "Fresh thread",
     };
 
+    const askedAt = name === "JSON" ? DateTime.formatIso(now) : now;
+    const questions = {
+      openQuestions: [
+        {
+          key: "81657b22af3ba842",
+          summary: "Deploy now?",
+          kind: "just-confirm",
+          firstAskedAt: askedAt,
+        },
+      ],
+      openQuestionCount: 1,
+      possibleQuestionAt: askedAt,
+    };
+
     it.each([
-      { name: "both links", links: { handedOffFrom, handedOffTo } },
-      { name: "only the source link", links: { handedOffFrom } },
-      { name: "only the destination link", links: { handedOffTo } },
-    ])("round-trips $name unchanged", ({ links }) => {
-      const encoded = encode(decode({ ...input, ...links }));
+      { name: "both links", fields: { handedOffFrom, handedOffTo } },
+      { name: "only the source link", fields: { handedOffFrom } },
+      { name: "only the destination link", fields: { handedOffTo } },
+      { name: "question fields", fields: questions },
+    ])("round-trips $name", ({ fields }) => {
+      const encoded = encode(decode({ ...input, ...fields }));
       const decoded = decode(encoded);
-      for (const field of ["handedOffFrom", "handedOffTo"] as const) {
-        if (field in links) {
-          expect(encoded).toHaveProperty(field, links[field]);
-          expect(decoded).toHaveProperty(field, links[field]);
-        } else {
-          expect(encoded).not.toHaveProperty(field);
-          expect(decoded).not.toHaveProperty(field);
-        }
+      for (const [field, value] of Object.entries(fields)) {
+        expect(encoded).toHaveProperty(field, value);
+      }
+      if ("openQuestions" in fields) {
+        expect(decoded).toMatchObject({
+          openQuestions: [{ ...questions.openQuestions[0], firstAskedAt: now }],
+          openQuestionCount: 1,
+          possibleQuestionAt: now,
+        });
+      } else {
+        expect(decoded).toMatchObject(fields);
+      }
+      for (const field of ["handedOffFrom", "handedOffTo", ...Object.keys(questions)]) {
+        if (field in fields) continue;
+        expect(encoded).not.toHaveProperty(field);
+        expect(decoded).not.toHaveProperty(field);
       }
     });
 
-    it("decodes an older shell with both handoff fields absent", () => {
+    it("decodes an older shell with optional fields absent", () => {
       const decoded = decode(input);
       expect(decoded).not.toHaveProperty("handedOffFrom");
       expect(decoded).not.toHaveProperty("handedOffTo");
+      expect(decoded).not.toHaveProperty("openQuestions");
+      expect(decoded).not.toHaveProperty("openQuestionCount");
+      expect(decoded).not.toHaveProperty("possibleQuestionAt");
     });
   });
 });

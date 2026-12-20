@@ -9,7 +9,8 @@ export interface CommandSegment {
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WRAPPERS = new Set(["bash", "sh", "env"]);
+const SHELLS = new Set(["sh", "bash", "zsh"]);
+const SHELL_COMMAND_FLAGS = new Set(["-c", "-lc", "-cl"]);
 
 export function resolvePath(cwd: string, path: string): string {
   const joined = NodePathPosix.isAbsolute(path)
@@ -147,12 +148,9 @@ function programWords(raw: ReadonlyArray<string>) {
     return index;
   };
   let start = takeAssignments(0);
-  const first = raw[start];
-  if (first !== undefined && WRAPPERS.has(basename(first))) {
-    start += 1;
-    if (basename(first) === "env") start = takeAssignments(start);
-  }
-  return { words: raw.slice(start), assignments };
+  const hasEnv = basename(raw[start] ?? "") === "env";
+  if (hasEnv) start = takeAssignments(start + 1);
+  return { words: raw.slice(start), assignments, hasEnv };
 }
 
 /** A `cd` target that can be resolved without a shell: no `~`, `$`, `-` or backtick. */
@@ -160,12 +158,35 @@ const isResolvableDirectory = (target: string) =>
   target !== "-" && !target.startsWith("~") && !/[$`]/.test(target);
 
 export function commandSegments(command: string, cwd: string): ReadonlyArray<CommandSegment> {
+  let commands = tokenize(command).map(programWords);
+  let inheritedAssignments: ReadonlyMap<string, string> | undefined;
+  const outer = commands[0];
+  if (commands.length === 1 && outer?.words.length === 3) {
+    const [shell, flag, script] = outer.words;
+    if (SHELLS.has(basename(shell!)) && SHELL_COMMAND_FLAGS.has(flag!)) {
+      const inner = tokenize(script!).map(programWords);
+      if (!inner.some(({ words }) => SHELLS.has(basename(words[0] ?? "")))) {
+        commands = inner;
+        inheritedAssignments = outer.assignments;
+      }
+    }
+  }
+
   const segments: Array<CommandSegment> = [];
   let current = cwd;
-  for (const raw of tokenize(command)) {
-    const { words, assignments } = programWords(raw);
+  for (const { words: commandWords, assignments, hasEnv } of commands) {
+    const program = basename(commandWords[0] ?? "");
+    const words =
+      !hasEnv && (program === "bash" || program === "sh") ? commandWords.slice(1) : commandWords;
     if (words.length === 0) continue;
-    segments.push({ words, cwd: current, assignments });
+    segments.push({
+      words,
+      cwd: current,
+      assignments:
+        inheritedAssignments === undefined || inheritedAssignments.size === 0
+          ? assignments
+          : new Map([...inheritedAssignments, ...assignments]),
+    });
     const target = words[1];
     if (words[0] === "cd" && target !== undefined && isResolvableDirectory(target)) {
       current = resolvePath(current, target);
