@@ -26214,6 +26214,7 @@
   "bf0261edfdd4d676": "Die Übersicht wird aktualisiert, sobald der Server wieder verbunden ist.",
   "42ed18a3253c14b6": "Der Server hat das Board dieser Initiative nicht zurückgegeben.",
   "6ea2085f126c9e85": "Alle Initiativen",
+  "0c5b23622c52df93": "No branches yet",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26284,23 +26285,40 @@
   "c47cc159805a484d": "Antworte dort, wo die Frage gestellt wurde",
   "a9aa3cec035efa0b": "Geplant",
   "b76dfd80cb2d7746": "Aufgabe beschrieben",
-  "82dcafa9eb74c97c": "Spezifikation erstellt",
-  "ec45aa4c7ab36bd5": [
-    "Spezifikation erstellt · ",
+  "0f9084f8ae91e792": "Plan written",
+  "7d5edb3074f2071c": [
+    "Plan written · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " Phase"],
-        "other": [["count"], " Phasen"]
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
       }
     ]
   ],
   "453a001b3505691b": "Als Nächstes",
-  "529149678d8c2d3e": ["Phase ", ["index"], " von ", ["total"]],
-  "24bad8e6465ac31d": ["Phase ", ["index"], " von ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " fehlgeschlagen"],
-  "6ed3751cdb8207fe": [["where"], " · Phase ", ["failed"], " fehlgeschlagen"],
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "ea3f678911f0361e": [
+    "Running · step ",
+    ["current"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
+  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
+  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "2da3ee47f31aaf38": [
+    "Running · task ",
+    ["index"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
   "5c7d127ad8ba5fe5": "Freigabeprüfung läuft",
   "13ce6c0e941af539": "Freigabeprüfung fehlgeschlagen",
   "57570ad89a399a3b": [
@@ -26319,44 +26337,80 @@
   "4c11a723493a6c91": "MR nach dem Gate",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Details öffnen"],
-  "bb260b414d34fe40": ["Abgeschlossene Phasen: ", ["done"], " von ", ["total"]],
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "69f51cd8de1c5a3c": ["Phasen · ", ["done"], " von ", ["total"], " abgeschlossen"],
+  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
   "5eb8c8980296dbfb": "Als Nächstes",
+  "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · Versuch ", ["attempt"]],
   "9c1eef8d76737d7d": ["Freigabeprüfung · ", ["state"]],
   "7071813d688702e4": ["Freigabeprüfung · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Noch keine Prüfdetails",
-  "952011964368fd9c": ["Welle ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Wird beim Start des Teils erstellt",
-  "b61f298d226b0ff1": "Wird nach bestandener Freigabeprüfung geöffnet",
+  "995271a766e668bf": "Branch and merge request come when the work starts",
   "d9e1765307098ba6": "Gestartet",
   "fd0a7c2b18ce228b": "Noch nicht gestartet",
   "d1dd092aa7be747d": "Noch keine Aktivität",
   "a6d75dea6219c522": "Noch keine Ausgaben",
-  "67fed16ba0d6a03e": "Branch kopieren",
+  "de7e392d7b7d2113": [
+    "The plan for this branch in the initiative is drafted while Stage ",
+    ["previous"],
+    " finishes"
+  ],
+  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "44ce529153eec145": [
+    "Stage ",
+    ["number"],
+    " plans · ",
+    ["written"],
+    " of ",
+    ["total"],
+    " written"
+  ],
+  "c9746203ebe859a9": "Backlog entry",
+  "dc458f82c2532d35": "No outcome recorded",
+  "931ceeb630e6fe9e": "Depends on",
+  "f41af2885e3db279": "No dependencies",
+  "bcdedbef18cbf7fc": "Could not open plan folder",
+  "be02709045b54bb9": "An error occurred while opening the plan folder.",
+  "b3ce911ccc3716df": "The plan for this branch can't be read",
+  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
+  "4a2bad8c7cc9ecbd": "Open folder",
+  "ea97d8f901ea8d5e": "Loading the plan",
+  "0515863fbd84d463": "Branch details",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Stage ",
+    ["number"],
+    " of the initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
   "0e9520e0800933ef": "MR öffnen",
   "5c8dfb4143b0f7a2": [["title"], " wurde wieder geöffnet"],
   "7361415dbddb0076": [["title"], " wieder öffnen?"],
   "d6dc7906c924ab8d": "RuCode konnte das Wiederöffnen nicht bestätigen. Prüfe die Initiativenübersicht, bevor du es erneut versuchst.",
   "8ed6d8ff6dd26275": "Initiative wieder öffnen",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
-    " und ",
+    " and ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " weiterer Teil"],
-        "other": [["count"], " weitere Teile"]
+        "one": [["count"], " more branch"],
+        "other": [["count"], " more branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "in Arbeit",
   "0322b1988e813dfd": ["wartet auf ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " von ", ["total"], " abgeschlossen"],
-  "8ea80056903bae35": ["Welle ", ["number"], " von ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Geparkt",
   "0652a3683a341a9d": "Später",
   "5bd04ca785a1f391": "Als Nächstes",
@@ -26365,6 +26419,8 @@
   "2389a341f7962b64": "Der Checkout dieser Initiative hat sich geändert, während der Dialog offen war, daher ist der obige Befehl veraltet. Schließe dies und prüfe die aktualisierte Karte.",
   "0de7fe488e7bb021": "RuCode konnte nicht bestätigen, ob Dispatch sie geschlossen hat. Die Karte wird erst verschoben, wenn Dispatch das Schließen festhält.",
   "e4a8231595b1df3b": "Nachweis",
+  "13d2f7b27eaf3dc6": "The plan request timed out.",
+  "3865af300f625e31": "The plan request failed.",
   "836b74819b1ee5ce": "Dispatch-Übersicht",
   "c7f5b5951c634a57": ["Aktualisiert ", ["age"]],
   "5a5ab073eb54a544": ["Zwischengespeicherte Kopie von ", ["environment"]],

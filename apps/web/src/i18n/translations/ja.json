@@ -25038,6 +25038,7 @@
   "bf0261edfdd4d676": "サーバーに再接続するとボードが更新されます。",
   "42ed18a3253c14b6": "サーバーがこのイニシアチブのボードを返しませんでした。",
   "6ea2085f126c9e85": "すべてのイニシアチブ",
+  "0c5b23622c52df93": "No branches yet",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -25104,22 +25105,40 @@
   "c47cc159805a484d": "質問された場所で回答してください",
   "a9aa3cec035efa0b": "計画済み",
   "b76dfd80cb2d7746": "指示作成済み",
-  "82dcafa9eb74c97c": "仕様作成済み",
-  "ec45aa4c7ab36bd5": [
-    "仕様作成済み · ",
+  "0f9084f8ae91e792": "Plan written",
+  "7d5edb3074f2071c": [
+    "Plan written · ",
     [
       "count",
       "plural",
       {
-        "other": [["count"], " フェーズ"]
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
       }
     ]
   ],
   "453a001b3505691b": "次に実行",
-  "529149678d8c2d3e": [["total"], " フェーズ中 ", ["index"], " 番目"],
-  "24bad8e6465ac31d": [["total"], " フェーズ中 ", ["index"], " 番目 · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " は失敗"],
-  "6ed3751cdb8207fe": [["where"], " · フェーズ ", ["failed"], " が失敗"],
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "ea3f678911f0361e": [
+    "Running · step ",
+    ["current"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
+  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
+  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "2da3ee47f31aaf38": [
+    "Running · task ",
+    ["index"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
   "5c7d127ad8ba5fe5": "ゲートを実行中",
   "13ce6c0e941af539": "ゲート失敗",
   "57570ad89a399a3b": [
@@ -25138,43 +25157,80 @@
   "4c11a723493a6c91": "ゲート後の MR",
   "0921f28641c3b4f6": [["part"], "、", ["status"]],
   "adf57d9f524c3dc4": [["title"], "、", ["status"], "。詳細を開く"],
-  "bb260b414d34fe40": ["完了したフェーズ：", ["total"], " 件中 ", ["done"], " 件"],
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "69f51cd8de1c5a3c": ["フェーズ · ", ["total"], " 件中 ", ["done"], " 件完了"],
+  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
   "5eb8c8980296dbfb": "次",
+  "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · ", ["attempt"], " 回目"],
   "9c1eef8d76737d7d": ["ゲート · ", ["state"]],
   "7071813d688702e4": ["ゲート · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "チェックの詳細はまだありません",
-  "952011964368fd9c": ["ウェーブ ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "パート開始時に作成",
-  "b61f298d226b0ff1": "ゲート通過後に作成",
+  "995271a766e668bf": "Branch and merge request come when the work starts",
   "d9e1765307098ba6": "開始",
   "fd0a7c2b18ce228b": "未開始",
   "d1dd092aa7be747d": "アクティビティはまだありません",
   "a6d75dea6219c522": "まだ費用は発生していません",
-  "67fed16ba0d6a03e": "ブランチをコピー",
+  "de7e392d7b7d2113": [
+    "The plan for this branch in the initiative is drafted while Stage ",
+    ["previous"],
+    " finishes"
+  ],
+  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "44ce529153eec145": [
+    "Stage ",
+    ["number"],
+    " plans · ",
+    ["written"],
+    " of ",
+    ["total"],
+    " written"
+  ],
+  "c9746203ebe859a9": "Backlog entry",
+  "dc458f82c2532d35": "No outcome recorded",
+  "931ceeb630e6fe9e": "Depends on",
+  "f41af2885e3db279": "No dependencies",
+  "bcdedbef18cbf7fc": "Could not open plan folder",
+  "be02709045b54bb9": "An error occurred while opening the plan folder.",
+  "b3ce911ccc3716df": "The plan for this branch can't be read",
+  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
+  "4a2bad8c7cc9ecbd": "Open folder",
+  "ea97d8f901ea8d5e": "Loading the plan",
+  "0515863fbd84d463": "Branch details",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Stage ",
+    ["number"],
+    " of the initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
   "0e9520e0800933ef": "MR を開く",
   "5c8dfb4143b0f7a2": [["title"], " を再オープンしました"],
   "7361415dbddb0076": [["title"], " を再オープンしますか？"],
   "d6dc7906c924ab8d": "RuCode は再オープンを確認できませんでした。再試行する前にボードを確認してください。",
   "8ed6d8ff6dd26275": "イニシアチブを再オープン",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
-    " ほか ",
+    " and ",
     [
       "count",
       "plural",
       {
-        "other": [["count"], " 個のパート"]
+        "one": [["count"], " more branch"],
+        "other": [["count"], " more branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "進行中",
   "0322b1988e813dfd": [["name"], " の完了待ち"],
   "18e3948d7b68a0e3": [["total"], " 件中 ", ["settled"], " 件完了"],
-  "8ea80056903bae35": ["全 ", ["total"], " ウェーブのうち ", ["number"], " 番目 · ", ["state"]],
+  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "保留",
   "0652a3683a341a9d": "あとで",
   "5bd04ca785a1f391": "次",
@@ -25183,6 +25239,8 @@
   "2389a341f7962b64": "ダイアログを開いている間にこのイニシアチブのチェックアウトが変わったため、上のコマンドは古くなっています。これを閉じて、更新されたカードを確認してください。",
   "0de7fe488e7bb021": "RuCode は dispatch がクローズしたかどうかを確認できませんでした。カードは、dispatch がクローズを記録した時点で移動します。",
   "e4a8231595b1df3b": "エビデンス",
+  "13d2f7b27eaf3dc6": "The plan request timed out.",
+  "3865af300f625e31": "The plan request failed.",
   "836b74819b1ee5ce": "Dispatch の概要",
   "c7f5b5951c634a57": [["age"], "更新"],
   "5a5ab073eb54a544": [["environment"], " のキャッシュ"],

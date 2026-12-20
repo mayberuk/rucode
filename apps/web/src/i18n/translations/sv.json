@@ -25952,6 +25952,7 @@
   "bf0261edfdd4d676": "Tavlan uppdateras när servern ansluter igen.",
   "42ed18a3253c14b6": "Servern returnerade inte det här initiativets tavla.",
   "6ea2085f126c9e85": "Alla initiativ",
+  "0c5b23622c52df93": "No branches yet",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26022,23 +26023,40 @@
   "c47cc159805a484d": "Svara där frågan ställdes",
   "a9aa3cec035efa0b": "Planerad",
   "b76dfd80cb2d7746": "Genomgången",
-  "82dcafa9eb74c97c": "Specifikation skriven",
-  "ec45aa4c7ab36bd5": [
-    "Specifikation skriven · ",
+  "0f9084f8ae91e792": "Plan written",
+  "7d5edb3074f2071c": [
+    "Plan written · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " fas"],
-        "other": [["count"], " faser"]
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
       }
     ]
   ],
   "453a001b3505691b": "Näst på tur",
-  "529149678d8c2d3e": ["Fas ", ["index"], " av ", ["total"]],
-  "24bad8e6465ac31d": ["Fas ", ["index"], " av ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " misslyckades"],
-  "6ed3751cdb8207fe": [["where"], " · fas ", ["failed"], " misslyckades"],
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "ea3f678911f0361e": [
+    "Running · step ",
+    ["current"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
+  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
+  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "2da3ee47f31aaf38": [
+    "Running · task ",
+    ["index"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
   "5c7d127ad8ba5fe5": "Kör grinden",
   "13ce6c0e941af539": "Grinden misslyckades",
   "57570ad89a399a3b": [
@@ -26057,44 +26075,80 @@
   "4c11a723493a6c91": "MR efter grinden",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Öppna detaljer"],
-  "bb260b414d34fe40": [["done"], " av ", ["total"], " faser klara"],
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "69f51cd8de1c5a3c": ["Faser · ", ["done"], " av ", ["total"], " klara"],
+  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
   "5eb8c8980296dbfb": "Nästa",
+  "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · försök ", ["attempt"]],
   "9c1eef8d76737d7d": ["Grind · ", ["state"]],
   "7071813d688702e4": ["Grind · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Inga kontrolldetaljer än",
-  "952011964368fd9c": ["Våg ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Skapas när delen startar",
-  "b61f298d226b0ff1": "Öppnas när grinden är godkänd",
+  "995271a766e668bf": "Branch and merge request come when the work starts",
   "d9e1765307098ba6": "Startad",
   "fd0a7c2b18ce228b": "Inte startad",
   "d1dd092aa7be747d": "Ingen aktivitet än",
   "a6d75dea6219c522": "Inget förbrukat än",
-  "67fed16ba0d6a03e": "Kopiera gren",
+  "de7e392d7b7d2113": [
+    "The plan for this branch in the initiative is drafted while Stage ",
+    ["previous"],
+    " finishes"
+  ],
+  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "44ce529153eec145": [
+    "Stage ",
+    ["number"],
+    " plans · ",
+    ["written"],
+    " of ",
+    ["total"],
+    " written"
+  ],
+  "c9746203ebe859a9": "Backlog entry",
+  "dc458f82c2532d35": "No outcome recorded",
+  "931ceeb630e6fe9e": "Depends on",
+  "f41af2885e3db279": "No dependencies",
+  "bcdedbef18cbf7fc": "Could not open plan folder",
+  "be02709045b54bb9": "An error occurred while opening the plan folder.",
+  "b3ce911ccc3716df": "The plan for this branch can't be read",
+  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
+  "4a2bad8c7cc9ecbd": "Open folder",
+  "ea97d8f901ea8d5e": "Loading the plan",
+  "0515863fbd84d463": "Branch details",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Stage ",
+    ["number"],
+    " of the initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
   "0e9520e0800933ef": "Öppna MR",
   "5c8dfb4143b0f7a2": [["title"], " öppnades igen"],
   "7361415dbddb0076": ["Öppna ", ["title"], " igen?"],
   "d6dc7906c924ab8d": "RuCode kunde inte bekräfta att initiativet öppnades igen. Kontrollera tavlan innan du försöker igen.",
   "8ed6d8ff6dd26275": "Öppna initiativet igen",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
-    " och ",
+    " and ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " del till"],
-        "other": [["count"], " delar till"]
+        "one": [["count"], " more branch"],
+        "other": [["count"], " more branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "pågår",
   "0322b1988e813dfd": ["väntar på ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " av ", ["total"], " avslutade"],
-  "8ea80056903bae35": ["Våg ", ["number"], " av ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Parkerade",
   "0652a3683a341a9d": "Senare",
   "5bd04ca785a1f391": "Nästa",
@@ -26103,6 +26157,8 @@
   "2389a341f7962b64": "Det här initiativets utcheckning ändrades medan dialogen var öppen, så kommandot ovan är inaktuellt. Stäng det här och granska det uppdaterade kortet.",
   "0de7fe488e7bb021": "RuCode kunde inte bekräfta om dispatch stängde det. Kortet flyttas först när dispatch registrerar stängningen.",
   "e4a8231595b1df3b": "Belägg",
+  "13d2f7b27eaf3dc6": "The plan request timed out.",
+  "3865af300f625e31": "The plan request failed.",
   "836b74819b1ee5ce": "Dispatch-översikt",
   "c7f5b5951c634a57": ["Uppdaterad ", ["age"]],
   "5a5ab073eb54a544": ["Cachad kopia från ", ["environment"]],

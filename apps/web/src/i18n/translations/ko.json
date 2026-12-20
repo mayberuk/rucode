@@ -24855,6 +24855,7 @@
   "bf0261edfdd4d676": "서버가 다시 연결되면 보드가 업데이트됩니다.",
   "42ed18a3253c14b6": "서버가 이 이니셔티브의 보드를 반환하지 않았습니다.",
   "6ea2085f126c9e85": "모든 이니셔티브",
+  "0c5b23622c52df93": "No branches yet",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -24921,22 +24922,40 @@
   "c47cc159805a484d": "질문이 나온 곳에서 답변하세요",
   "a9aa3cec035efa0b": "계획됨",
   "b76dfd80cb2d7746": "작업 안내 작성 완료",
-  "82dcafa9eb74c97c": "명세 작성 완료",
-  "ec45aa4c7ab36bd5": [
-    "명세 작성 완료 · ",
+  "0f9084f8ae91e792": "Plan written",
+  "7d5edb3074f2071c": [
+    "Plan written · ",
     [
       "count",
       "plural",
       {
-        "other": ["단계 ", ["count"], "개"]
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
       }
     ]
   ],
   "453a001b3505691b": "다음 순서",
-  "529149678d8c2d3e": ["전체 ", ["total"], "단계 중 ", ["index"], "단계"],
-  "24bad8e6465ac31d": ["전체 ", ["total"], "단계 중 ", ["index"], "단계 · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " 실패"],
-  "6ed3751cdb8207fe": [["where"], " · ", ["failed"], "단계 실패"],
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "ea3f678911f0361e": [
+    "Running · step ",
+    ["current"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
+  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
+  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "2da3ee47f31aaf38": [
+    "Running · task ",
+    ["index"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
   "5c7d127ad8ba5fe5": "검증 진행 중",
   "13ce6c0e941af539": "검증 실패",
   "57570ad89a399a3b": [
@@ -24955,43 +24974,80 @@
   "4c11a723493a6c91": "게이트 이후 MR",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". 세부 정보 열기"],
-  "bb260b414d34fe40": ["완료한 단계: 전체 ", ["total"], "개 중 ", ["done"], "개"],
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "69f51cd8de1c5a3c": ["단계 · 전체 ", ["total"], "개 중 ", ["done"], "개 완료"],
+  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
   "5eb8c8980296dbfb": "다음",
+  "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · ", ["attempt"], "번째 시도"],
   "9c1eef8d76737d7d": ["검증 · ", ["state"]],
   "7071813d688702e4": ["검증 · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "아직 검사 세부 정보가 없습니다",
-  "952011964368fd9c": ["웨이브 ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "파트가 시작되면 생성",
-  "b61f298d226b0ff1": "검증을 통과하면 열림",
+  "995271a766e668bf": "Branch and merge request come when the work starts",
   "d9e1765307098ba6": "시작",
   "fd0a7c2b18ce228b": "시작 전",
   "d1dd092aa7be747d": "아직 활동이 없습니다",
   "a6d75dea6219c522": "아직 지출이 없습니다",
-  "67fed16ba0d6a03e": "브랜치 복사",
+  "de7e392d7b7d2113": [
+    "The plan for this branch in the initiative is drafted while Stage ",
+    ["previous"],
+    " finishes"
+  ],
+  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "44ce529153eec145": [
+    "Stage ",
+    ["number"],
+    " plans · ",
+    ["written"],
+    " of ",
+    ["total"],
+    " written"
+  ],
+  "c9746203ebe859a9": "Backlog entry",
+  "dc458f82c2532d35": "No outcome recorded",
+  "931ceeb630e6fe9e": "Depends on",
+  "f41af2885e3db279": "No dependencies",
+  "bcdedbef18cbf7fc": "Could not open plan folder",
+  "be02709045b54bb9": "An error occurred while opening the plan folder.",
+  "b3ce911ccc3716df": "The plan for this branch can't be read",
+  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
+  "4a2bad8c7cc9ecbd": "Open folder",
+  "ea97d8f901ea8d5e": "Loading the plan",
+  "0515863fbd84d463": "Branch details",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Stage ",
+    ["number"],
+    " of the initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
   "0e9520e0800933ef": "MR 열기",
   "5c8dfb4143b0f7a2": [["title"], " 다시 열림"],
   "7361415dbddb0076": [["title"], " 다시 열기?"],
   "d6dc7906c924ab8d": "RuCode에서 다시 열었는지 확인하지 못했습니다. 다시 시도하기 전에 보드를 확인하세요.",
   "8ed6d8ff6dd26275": "이니셔티브 다시 열기",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
-    " 외 ",
+    " and ",
     [
       "count",
       "plural",
       {
-        "other": ["파트 ", ["count"], "개"]
+        "one": [["count"], " more branch"],
+        "other": [["count"], " more branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "진행 중",
   "0322b1988e813dfd": [["name"], " 완료 대기 중"],
   "18e3948d7b68a0e3": ["전체 ", ["total"], "개 중 ", ["settled"], "개 완료"],
-  "8ea80056903bae35": ["전체 ", ["total"], "개 중 ", ["number"], "번째 웨이브 · ", ["state"]],
+  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "보류",
   "0652a3683a341a9d": "나중",
   "5bd04ca785a1f391": "다음",
@@ -25000,6 +25056,8 @@
   "2389a341f7962b64": "대화상자가 열려 있는 동안 이 이니셔티브의 체크아웃이 바뀌어 위 명령이 최신이 아닙니다. 이 창을 닫고 새로 고쳐진 카드를 확인하세요.",
   "0de7fe488e7bb021": "RuCode가 dispatch에서 닫혔는지 확인하지 못했습니다. dispatch가 닫기를 기록해야 카드가 이동합니다.",
   "e4a8231595b1df3b": "증거",
+  "13d2f7b27eaf3dc6": "The plan request timed out.",
+  "3865af300f625e31": "The plan request failed.",
   "836b74819b1ee5ce": "Dispatch 요약",
   "c7f5b5951c634a57": [["age"], " 업데이트"],
   "5a5ab073eb54a544": [["environment"], "의 캐시 사본"],
