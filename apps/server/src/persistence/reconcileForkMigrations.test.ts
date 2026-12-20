@@ -136,7 +136,7 @@ const seedCoordinatorRows = Effect.gen(function* () {
     VALUES ('t1', 'stage', 'dispatch-feed', ${at})`;
   yield* sql`INSERT INTO coordinator_dispatch_runs
       (run, wave, pid, role, dir, part, state, opened_at, last_row_at, every_s, view_json)
-    VALUES ('r-1', 1, 10, 'wave-run', '/tmp/run', 'part', 'open', ${at}, ${at}, 60, '{}')`;
+    VALUES ('r-1', 1, 10, 'wave-run', '/workspace/run', 'part', 'open', ${at}, ${at}, 60, '{}')`;
   yield* sql`INSERT INTO coordinator_phase_durations (part, phase, seconds, settled_at)
     VALUES ('part', '1', 30, ${at})`;
   yield* sql`INSERT INTO coordinator_records (kind, id, created_at, updated_at, body_json)
@@ -320,8 +320,9 @@ describe("fork ledger repair", () => {
       const ledgerBefore = yield* ledgerWithTimes;
       const schemaBefore = yield* schemaRows;
 
-      for (const attempt of [runMigrations(), reconcileForkMigrations()]) {
-        const failure = yield* Effect.flip(attempt);
+      const attempts = [Effect.flip(runMigrations()), Effect.flip(reconcileForkMigrations())];
+      for (const attempt of attempts) {
+        const failure = yield* attempt;
         assert.instanceOf(failure, Migrator.MigrationError);
         assert.strictEqual(failure instanceof Migrator.MigrationError && failure.kind, "BadState");
         assert.include(failure.message, "The database was not changed.");
