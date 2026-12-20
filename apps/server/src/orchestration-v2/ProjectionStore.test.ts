@@ -8520,7 +8520,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   };
   const oldestQuestionRequest = {
     id: RuntimeRequestId.make("question:81657b22af3ba842"),
-    kind: "user_input",
+    kind: "user_input" as const,
     createdAt: recordsAt(1),
     blocking: false,
   };
@@ -11742,7 +11742,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           kind: "monitor",
           awaited: true,
         },
-      ];
+      ] as const;
       assert.deepEqual((yield* store.getThreadShell(threadId))?.pendingBackgroundTasks, watchTasks);
       assert.equal(yield* phase, "running");
 
