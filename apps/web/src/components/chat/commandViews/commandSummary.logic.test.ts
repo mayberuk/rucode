@@ -247,7 +247,11 @@ describe("discovery titles", () => {
       )!;
       expect(
         renderToStaticMarkup(
-          createElement(GTProvider, { locale: "en", translations: {} }, createElement(Title, model)),
+          createElement(
+            GTProvider,
+            { locale: "en", translations: {} },
+            createElement(Title, model),
+          ),
         ),
       ).toBe(expected);
     },

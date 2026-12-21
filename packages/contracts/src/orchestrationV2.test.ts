@@ -41,6 +41,7 @@ import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
 
 const decodeOrchestrationV2Command = Schema.decodeUnknownSync(OrchestrationV2Command);
+const encodeOrchestrationV2CommandSummary = Schema.encodeSync(OrchestrationV2CommandSummary);
 const decodeOrchestrationV2TurnItemJson = Schema.decodeUnknownSync(OrchestrationV2TurnItemJson);
 const encodeOrchestrationV2TurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);
 const decodeOrchestrationV2ProviderThreadJson = Schema.decodeUnknownSync(
@@ -727,7 +728,11 @@ describe("command presentation item JSON", () => {
   } as const;
   const chip = { fact: "status", value: " open ", tone: "info" } as const;
   const summary = { view: "glab.mr.view", chips: [chip] } as const;
-  const discoveryFallback = { view: "mcp-gateway.call", subject: "recall guide", chips: [] } as const;
+  const discoveryFallback = {
+    view: "mcp-gateway.call",
+    subject: "recall guide",
+    chips: [],
+  } as const;
   const discovery = { ...discoveryFallback, discovery: { program: "recall", verb: "guide" } };
   const codecs = [
     { name: "item wire codec", codec: Schema.toCodecJson(OrchestrationV2TurnItem) },
@@ -864,7 +869,7 @@ describe("command presentation item JSON", () => {
       service: Schema.optional(Schema.String.check(Schema.isMaxLength(24))),
       chips: Schema.Array(OrchestrationV2CommandSummaryChip).check(Schema.isMaxLength(3)),
     });
-    const encoded = Schema.encodeSync(OrchestrationV2CommandSummary)(discovery);
+    const encoded = encodeOrchestrationV2CommandSummary(discovery);
     expect(encoded).toStrictEqual(discovery);
     expect(Schema.decodeSync(previousSummary)(encoded)).toStrictEqual(discoveryFallback);
   });
