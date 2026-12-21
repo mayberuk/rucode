@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../../processRunner.ts";
@@ -21,6 +22,9 @@ import {
 } from "./partRecords.ts";
 
 const partId = "part-a";
+const scopedPlanPaths = (root: string, ...paths: Array<string>) => ({
+  rootsByPath: new Map(paths.map((path) => [path, root])),
+});
 
 const files = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -454,7 +458,14 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       const repoRoot = path.join(root, "repo");
 
       assert.deepStrictEqual(
-        yield* planPathCandidates({ partId, ledgerSpec: "plans/chosen.md", worktree, repoRoot }),
+        [
+          ...(yield* planPathCandidates({
+            partId,
+            ledgerSpec: "plans/chosen.md",
+            worktree,
+            repoRoot,
+          })),
+        ],
         [
           path.join(worktree, "plans", "chosen.md"),
           path.join(repoRoot, "plans", "chosen.md"),
@@ -477,7 +488,7 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       const ledgerSpec = spec === "absolute" ? path.join(worktree, "inside.md") : spec;
 
       assert.deepStrictEqual(
-        yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }),
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }))],
         [plan, path.join(repoRoot, ".claude", "plans", "part-a.md")],
       );
     }),
@@ -490,19 +501,19 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       const ledgerSpec = "./.claude/plans/part-a.md";
 
       assert.deepStrictEqual(
-        yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }),
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }))],
         [plan],
       );
       assert.deepStrictEqual(
-        yield* planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot }),
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot }))],
         [plan],
       );
       assert.deepStrictEqual(
-        yield* planPathCandidates({ partId, ledgerSpec: null, worktree, repoRoot: null }),
+        [...(yield* planPathCandidates({ partId, ledgerSpec: null, worktree, repoRoot: null }))],
         [plan],
       );
       assert.deepStrictEqual(
-        yield* planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot: null }),
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot: null }))],
         [],
       );
     }),
@@ -519,9 +530,47 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       yield* write(plan, markdown);
       yield* write(last, "# Later\n");
 
-      assert.deepStrictEqual(yield* readPlanFile([missing, directory, plan, last]), {
+      assert.deepStrictEqual(
+        yield* readPlanFile(scopedPlanPaths(root, missing, directory, plan, last)),
+        {
+          found: true,
+          path: plan,
+          markdown,
+        },
+      );
+    }),
+  );
+
+  it.effect("requires symlink targets to stay inside the candidate's canonical root", () =>
+    Effect.gen(function* () {
+      const { fs, path, root, worktree, plan, write } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const outside = path.join(repoRoot, "outside.md");
+      const inside = path.join(worktree, "inside.md");
+      const ledgerSpec = "ledger.md";
+      const linkedRoot = path.join(root, "linked-worktree");
+      const markdown = "# Inside the worktree\n";
+      yield* write(outside, "# Outside the worktree\n");
+      yield* write(inside, markdown);
+      yield* fs.makeDirectory(path.dirname(plan), { recursive: true });
+      yield* fs.symlink(outside, path.join(worktree, ledgerSpec));
+      yield* fs.symlink(worktree, linkedRoot);
+
+      const candidates = yield* planPathCandidates({
+        partId,
+        ledgerSpec,
+        worktree: linkedRoot,
+        repoRoot,
+      });
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
+        found: false,
+        path: path.join(linkedRoot, ledgerSpec),
+        cause: "outside the repository",
+      });
+      yield* fs.symlink(inside, plan);
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
         found: true,
-        path: plan,
+        path: path.join(linkedRoot, ".claude", "plans", "part-a.md"),
         markdown,
       });
     }),
@@ -533,7 +582,7 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       const directory = path.join(root, "directory.md");
       yield* fs.makeDirectory(directory);
 
-      assert.deepStrictEqual(yield* readPlanFile([plan, directory]), {
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, plan, directory)), {
         found: false,
         path: plan,
         cause: `NotFound: FileSystem.stat (${plan})`,
@@ -545,7 +594,7 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
     Effect.gen(function* () {
       const { root } = yield* files;
 
-      assert.deepStrictEqual(yield* readPlanFile([root]), {
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, root)), {
         found: false,
         path: root,
         cause: "not a regular file",
@@ -553,31 +602,34 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
     }),
   );
 
-  it.effect("reports the open error when a plan is removed after stat", () =>
+  it.effect("reports the open error when a plan is removed before opening it", () =>
     Effect.gen(function* () {
-      const { fs, plan, write } = yield* files;
+      const { fs, root, plan, write } = yield* files;
       yield* write(plan, "# Plan\n");
+      const realPlan = yield* fs.realPath(plan);
 
-      const result = yield* readPlanFile([plan]).pipe(
+      const result = yield* readPlanFile(scopedPlanPaths(root, plan)).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
-          stat: (file) => {
-            assert.strictEqual(file, plan);
-            return fs.stat(file).pipe(Effect.tap(() => fs.remove(file)));
-          },
+          stream: (file, options) =>
+            Stream.unwrap(fs.remove(file).pipe(Effect.as(fs.stream(file, options)))),
         }),
       );
       assert.deepStrictEqual(result, {
         found: false,
         path: plan,
-        cause: `NotFound: FileSystem.open (${plan})`,
+        cause: `NotFound: FileSystem.open (${realPlan})`,
       });
     }),
   );
 
   it.effect("returns no path or cause when there are no candidates", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* readPlanFile([]), { found: false, path: null, cause: null });
+      assert.deepStrictEqual(yield* readPlanFile({ rootsByPath: new Map() }), {
+        found: false,
+        path: null,
+        cause: null,
+      });
     }),
   );
 
@@ -589,12 +641,12 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       yield* write(plan, markdown);
       yield* write(oversized, `${markdown}x`);
 
-      assert.deepStrictEqual(yield* readPlanFile([oversized]), {
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, oversized)), {
         found: false,
         path: oversized,
         cause: "too large",
       });
-      assert.deepStrictEqual(yield* readPlanFile([oversized, plan]), {
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, oversized, plan)), {
         found: true,
         path: plan,
         markdown,

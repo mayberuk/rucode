@@ -70,20 +70,26 @@ const MAX_PLAN_BYTES = 1024 * 1024;
 export const repoRootFor = (registry: DispatchLiveInitiative | null, repo: string): string | null =>
   registry?.repos?.find(({ root }) => NodePath.basename(root) === repo)?.root ?? null;
 
+interface ScopedPlanPaths {
+  readonly rootsByPath: ReadonlyMap<string, string>;
+}
+
 export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")(function* (input: {
   readonly partId: string;
   readonly ledgerSpec: string | null;
   readonly worktree: string | null;
   readonly repoRoot: string | null;
-}): Effect.fn.Return<ReadonlyArray<string>, never, Path.Path> {
+}): Effect.fn.Return<ScopedPlanPaths & Iterable<string>, never, Path.Path> {
   const path = yield* Path.Path;
   const roots = [input.worktree, input.repoRoot]
     .filter((root) => root !== null)
     .map((root) => path.resolve(root));
-  const candidates = new Set<string>();
+  const rootsByPath = new Map<string, string>();
   const addWithinRoot = (root: string, relative: string) => {
     const candidate = path.resolveWithin(root, relative);
-    if (Option.isSome(candidate) && candidate.value !== root) candidates.add(candidate.value);
+    if (Option.isSome(candidate) && candidate.value !== root && !rootsByPath.has(candidate.value)) {
+      rootsByPath.set(candidate.value, root);
+    }
   };
   const { ledgerSpec } = input;
   if (ledgerSpec?.endsWith(".md")) {
@@ -91,23 +97,31 @@ export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")
   }
   const defaultPlan = path.join(".claude", "plans", `${input.partId}.md`);
   for (const root of roots) addWithinRoot(root, defaultPlan);
-  return [...candidates];
+  return { rootsByPath, [Symbol.iterator]: () => rootsByPath.keys() };
 });
 
 type PlanFile =
   | { readonly found: true; readonly path: string; readonly markdown: string }
   | { readonly found: false; readonly path: string | null; readonly cause: string | null };
 
-export const readPlanFile = Effect.fn("DispatchReader.readPlanFile")(function* (
-  candidates: ReadonlyArray<string>,
-): Effect.fn.Return<PlanFile, never, FileSystem.FileSystem> {
+export const readPlanFile = Effect.fn("DispatchReader.readPlanFile")(function* ({
+  rootsByPath,
+}: ScopedPlanPaths): Effect.fn.Return<PlanFile, never, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   let firstCause: string | null = null;
-  for (const path of candidates) {
+  for (const [candidate, root] of rootsByPath) {
     const result = yield* Effect.gen(function* () {
-      const info = yield* fs.stat(path);
+      const info = yield* fs.stat(candidate);
       if (info.type !== "File") return { found: false, cause: "not a regular file" } as const;
-      const chunks = yield* Stream.runCollect(fs.stream(path, { bytesToRead: MAX_PLAN_BYTES + 1 }));
+      const realCandidate = yield* fs.realPath(candidate);
+      const realRoot = yield* fs.realPath(root);
+      if (Option.isNone(path.resolveWithin(realRoot, path.relative(realRoot, realCandidate)))) {
+        return { found: false, cause: "outside the repository" } as const;
+      }
+      const chunks = yield* Stream.runCollect(
+        fs.stream(realCandidate, { bytesToRead: MAX_PLAN_BYTES + 1 }),
+      );
       const contents = NodeBuffer.Buffer.concat(chunks);
       return contents.length > MAX_PLAN_BYTES
         ? ({ found: false, cause: "too large" } as const)
@@ -115,10 +129,10 @@ export const readPlanFile = Effect.fn("DispatchReader.readPlanFile")(function* (
     }).pipe(
       Effect.catch((error) => Effect.succeed({ found: false, cause: error.message } as const)),
     );
-    if (result.found) return { ...result, path };
+    if (result.found) return { ...result, path: candidate };
     firstCause ??= result.cause;
   }
-  return { found: false, path: candidates[0] ?? null, cause: firstCause };
+  return { found: false, path: rootsByPath.keys().next().value ?? null, cause: firstCause };
 });
 
 export const partWorktree = Effect.fn("DispatchReader.partWorktree")(function* (input: {
