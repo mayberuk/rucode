@@ -106,7 +106,7 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
       changes++;
     }),
   }).pipe(
-    Effect.provide(Layer.succeed(HttpClient.HttpClient, http)),
+    Effect.provideService(HttpClient.HttpClient, http),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner),
     Effect.provideService(HostProcess.HomeDirectory, dir),
   );
