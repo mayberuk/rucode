@@ -86,6 +86,7 @@ const devboxBiruk = EnvironmentId.make("devbox-biruk");
 const devboxWork = EnvironmentId.make("devbox-work");
 const macBook = EnvironmentId.make("macbook");
 const ORGANIZATION_ID = "org-7f3a91";
+const NEW_ORGANIZATION_ID = "org-new";
 const personalClaude = AccountPoolKey.make("claudeAgent:personal");
 const workClaude = AccountPoolKey.make(`claudeAgent:org:${ORGANIZATION_ID}`);
 const personalCodex = AccountPoolKey.make("codex:personal");
@@ -95,7 +96,7 @@ const workKey = AccountKey.make(`claudeAgent:3333333333333333:${ORGANIZATION_ID}
 const proKey = AccountKey.make("codex:6666666666666666:none");
 const plusKey = AccountKey.make("codex:7777777777777777:none");
 const newPersonalKey = AccountKey.make("claudeAgent:4444444444444444:none");
-const newWorkKey = AccountKey.make("claudeAgent:5555555555555555:org-new");
+const newWorkKey = AccountKey.make(`claudeAgent:5555555555555555:${NEW_ORGANIZATION_ID}`);
 const createdAt = DateTime.makeUnsafe("2026-12-01T10:00:00Z");
 
 interface MachineRow {
@@ -492,6 +493,7 @@ const button = (name: string) => dialog().getByRole("button", { name, exact: tru
 async function expectNothingPrivate() {
   const text = dialog().element().textContent ?? "";
   expect(text).not.toContain(ORGANIZATION_ID);
+  expect(text).not.toContain(NEW_ORGANIZATION_ID);
   expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
 }
 
@@ -836,7 +838,7 @@ describe("AddAccountDialog", () => {
         label: "Work 2",
         icon: "briefcase",
         color: "#d0802b",
-        poolKey: AccountPoolKey.make("claudeAgent:org:org-new"),
+        poolKey: AccountPoolKey.make(`claudeAgent:org:${NEW_ORGANIZATION_ID}`),
         poolOverride: false,
         boundaryOverride: false,
       },
