@@ -24,6 +24,7 @@ export interface ThreadRecapOfferInput {
   /** The thread's visit watermark as it stood when the view opened; undefined without visit tracking. */
   readonly previousVisitAt: string | null | undefined;
   readonly latestRunCompletedAt: string | null;
+  /** When the view opened, not a ticking clock: away time measured to now would keep growing while the user reads. */
   readonly now: number;
   readonly offerAfter: ThreadRecapOfferAfter;
 }
@@ -40,6 +41,8 @@ export function recapAwayLabelInput(
 export function shouldOfferThreadRecap(input: ThreadRecapOfferInput): boolean {
   if (input.offerAfter === "off" || input.previousVisitAt === undefined) return false;
   if (input.latestRunCompletedAt === null) return false;
+  const completedAt = Date.parse(input.latestRunCompletedAt);
+  if (Number.isNaN(completedAt) || completedAt > input.now) return false;
   if (input.previousVisitAt === null) return true;
   const away = recapAwayLabelInput(input);
   return away !== null && away >= OFFER_AFTER_MS[input.offerAfter];

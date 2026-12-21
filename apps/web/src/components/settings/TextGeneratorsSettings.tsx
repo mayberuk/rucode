@@ -300,6 +300,7 @@ function RecapModelRow({
                 )}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                 triggerAriaLabel={gt`Recap model`}
+                disabled={readOnly}
                 onInstanceModelChange={(instanceId, model) =>
                   updateSettings({
                     threadRecapModelSelection: pickModelSelection(selection, instanceId, model),
@@ -312,6 +313,7 @@ function RecapModelRow({
                 model={selection.model}
                 modelOptions={selection.options ?? []}
                 allowPromptInjectedEffort={false}
+                disabled={readOnly}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                 onModelOptionsChange={(options) =>
                   updateSettings({

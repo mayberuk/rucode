@@ -11574,14 +11574,14 @@
   "6211d05a4af6b790": "Em aberto",
   "daae57d051e8c38a": "Você pediu",
   "86176b65bc5c3501": "O agente respondeu",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Escrito por ",
     ["model"],
-    " a partir da primeira mensagem e das últimas ",
+    " a partir de ",
     ["count"],
     " de ",
     ["total"],
-    ". Mensagens anteriores ignoradas."
+    " mensagens. Mensagens anteriores ignoradas."
   ],
   "c9a25a2d13104a90": ["Escrito por ", ["model"], " a partir de toda a thread."],
   "46a1f59b084a6fbe": "Iniciando",

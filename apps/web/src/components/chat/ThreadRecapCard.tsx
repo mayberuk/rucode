@@ -63,6 +63,7 @@ const MINUTE_MS = 60_000;
 interface OpenedVisit {
   readonly threadKey: string;
   readonly previousVisitAt: string | null | undefined;
+  readonly returnedAtMs: number;
   readonly dismissed: boolean;
 }
 
@@ -70,13 +71,18 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
   const registry = useContext(RegistryContext);
   const shell = useThreadShell(threadRef);
   const threadKey = scopedThreadKey(threadRef);
-  const [visit, setVisit] = useState<OpenedVisit | null>(null);
-  if (shell !== null && visit?.threadKey !== threadKey) {
-    setVisit({ threadKey, previousVisitAt: shell.lastVisitedAt, dismissed: false });
-  }
-  const offerAfter = useClientSettings((settings) => settings.threadRecapOfferAfter);
   // The minute tick is UTC without a zone suffix, which Date.parse would read as local time.
   const nowMs = Date.parse(`${useNowMinute()}Z`);
+  const [visit, setVisit] = useState<OpenedVisit | null>(null);
+  if (shell !== null && visit?.threadKey !== threadKey) {
+    setVisit({
+      threadKey,
+      previousVisitAt: shell.lastVisitedAt,
+      returnedAtMs: nowMs,
+      dismissed: false,
+    });
+  }
+  const offerAfter = useClientSettings((settings) => settings.threadRecapOfferAfter);
   const canGenerate = useAtomValue(generateThreadRecap.permissionAtom(threadRef.environmentId));
   const memo = useAtomValue(threadRecapAtom(threadKey));
   const opened = visit?.threadKey === threadKey ? visit : null;
@@ -91,7 +97,7 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
     shouldOfferThreadRecap({
       previousVisitAt: opened.previousVisitAt,
       latestRunCompletedAt: shell.latestRun?.completedAt ?? null,
-      now: nowMs,
+      now: opened.returnedAtMs,
       offerAfter,
     });
   const dismiss = () =>
@@ -104,6 +110,7 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
     canGenerate,
     newestMessageId,
     previousVisitAt: opened?.previousVisitAt,
+    returnedAtMs: opened?.returnedAtMs ?? nowMs,
     offered,
     open: () => openThreadRecap(registry, threadRef),
     rewrite: () => void writeThreadRecap(registry, threadRef),
@@ -149,7 +156,7 @@ export const ThreadRecapCard = memo(function ThreadRecapCard({
     <RecapOffer
       shell={shell}
       previousVisitAt={banner.previousVisitAt ?? null}
-      nowMs={banner.nowMs}
+      returnedAtMs={banner.returnedAtMs}
       onOpen={banner.open}
       onDismiss={banner.dismiss}
     />
@@ -192,13 +199,13 @@ function AwayTitle({ awayMs }: { awayMs: number | null }) {
 function RecapOffer({
   shell,
   previousVisitAt,
-  nowMs,
+  returnedAtMs,
   onOpen,
   onDismiss,
 }: {
   shell: EnvironmentThreadShell;
   previousVisitAt: string | null;
-  nowMs: number;
+  returnedAtMs: number;
   onOpen: () => void;
   onDismiss: () => void;
 }) {
@@ -218,7 +225,7 @@ function RecapOffer({
           </ComposerBanner.Icon>
           <ComposerBanner.Content className="items-baseline whitespace-nowrap">
             <span className="min-w-0 truncate font-medium leading-7 sm:leading-6">
-              <AwayTitle awayMs={recapAwayLabelInput({ previousVisitAt, now: nowMs })} />
+              <AwayTitle awayMs={recapAwayLabelInput({ previousVisitAt, now: returnedAtMs })} />
             </span>
             {ranSinceVisit ? (
               <>
@@ -565,13 +572,13 @@ function RecapSummary({ recap }: { recap: ThreadRecap }) {
       ) : null}
       <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
         <dt className="text-xs font-medium text-muted-foreground">{gt`You asked`}</dt>
-        <dd className="truncate">{recap.lastAsk}</dd>
+        <dd>{recap.lastAsk}</dd>
         <dt className="text-xs font-medium text-muted-foreground">{gt`Agent replied`}</dt>
-        <dd className="truncate">{recap.lastReply}</dd>
+        <dd>{recap.lastReply}</dd>
       </dl>
       <p className="mt-2.5 text-2xs/4 text-muted-foreground">
         {skipped
-          ? gt`Written by ${{ model }} from the first message and the last ${{ count: recap.includedMessageCount - 1 }} of ${{ total: recap.totalMessageCount }}. Earlier messages skipped.`
+          ? gt`Written by ${{ model }} from ${{ count: recap.includedMessageCount }} of ${{ total: recap.totalMessageCount }} messages. Earlier messages skipped.`
           : gt`Written by ${{ model }} from the whole thread.`}
       </p>
     </div>

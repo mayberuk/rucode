@@ -11681,14 +11681,14 @@
   "6211d05a4af6b790": "Offen",
   "daae57d051e8c38a": "Du hast gefragt",
   "86176b65bc5c3501": "Agent hat geantwortet",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Geschrieben von ",
     ["model"],
-    " aus der ersten Nachricht und den letzten ",
+    " aus ",
     ["count"],
     " von ",
     ["total"],
-    ". Frühere Nachrichten übersprungen."
+    " Nachrichten. Frühere Nachrichten übersprungen."
   ],
   "c9a25a2d13104a90": ["Geschrieben von ", ["model"], " aus dem ganzen Thread."],
   "46a1f59b084a6fbe": "Startet",

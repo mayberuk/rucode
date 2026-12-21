@@ -48,6 +48,12 @@ describe("shouldOfferThreadRecap", () => {
     expect(offer({ latestRunCompletedAt: null, previousVisitAt: null })).toBe(false);
   });
 
+  it("never offers for a run that finished after the user came back", () => {
+    const afterReturn = new Date(NOW + MINUTE).toISOString();
+    expect(offer({ latestRunCompletedAt: afterReturn })).toBe(false);
+    expect(offer({ latestRunCompletedAt: afterReturn, previousVisitAt: null })).toBe(false);
+  });
+
   it("never offers while the threshold is off", () => {
     expect(offer({ offerAfter: "off" })).toBe(false);
     expect(offer({ offerAfter: "off", previousVisitAt: null })).toBe(false);

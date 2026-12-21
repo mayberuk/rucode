@@ -12591,14 +12591,14 @@
   "6211d05a4af6b790": "Otwarte",
   "daae57d051e8c38a": "Twoja prośba",
   "86176b65bc5c3501": "Odpowiedź agenta",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Napisane przez ",
     ["model"],
-    " na podstawie pierwszej wiadomości i ostatnich ",
+    " na podstawie ",
     ["count"],
     " z ",
     ["total"],
-    ". Wcześniejsze wiadomości pominięto."
+    " wiadomości. Wcześniejsze wiadomości pominięto."
   ],
   "c9a25a2d13104a90": ["Napisane przez ", ["model"], " na podstawie całego wątku."],
   "46a1f59b084a6fbe": "Rozpoczynanie",

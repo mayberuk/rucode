@@ -11623,12 +11623,12 @@
   "6211d05a4af6b790": "En suspens",
   "daae57d051e8c38a": "Vous avez demandé",
   "86176b65bc5c3501": "L’agent a répondu",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Rédigé par ",
     ["model"],
-    " à partir du premier message et des ",
+    " à partir de ",
     ["count"],
-    " derniers sur ",
+    " messages sur ",
     ["total"],
     ". Les messages plus anciens sont ignorés."
   ],

@@ -207,7 +207,7 @@ it("writes the recap once, showing the facts and a skeleton until it arrives, th
   await expect
     .element(
       screen.getByText(
-        "Written by Claude Haiku 5.5 from the first message and the last 39 of 212. Earlier messages skipped.",
+        "Written by Claude Haiku 5.5 from 40 of 212 messages. Earlier messages skipped.",
       ),
     )
     .toBeVisible();

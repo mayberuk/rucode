@@ -11383,14 +11383,14 @@
   "6211d05a4af6b790": "Open",
   "daae57d051e8c38a": "You asked",
   "86176b65bc5c3501": "Agent replied",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Written by ",
     ["model"],
-    " from the first message and the last ",
+    " from ",
     ["count"],
     " of ",
     ["total"],
-    ". Earlier messages skipped."
+    " messages. Earlier messages skipped."
   ],
   "c9a25a2d13104a90": ["Written by ", ["model"], " from the whole thread."],
   "46a1f59b084a6fbe": "Starting",

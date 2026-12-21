@@ -11505,14 +11505,14 @@
   "6211d05a4af6b790": "Öppet",
   "daae57d051e8c38a": "Du frågade",
   "86176b65bc5c3501": "Agenten svarade",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Skriven av ",
     ["model"],
-    " utifrån det första meddelandet och de sista ",
+    " utifrån ",
     ["count"],
     " av ",
     ["total"],
-    ". Tidigare meddelanden hoppades över."
+    " meddelanden. Tidigare meddelanden hoppades över."
   ],
   "c9a25a2d13104a90": ["Skriven av ", ["model"], " utifrån hela tråden."],
   "46a1f59b084a6fbe": "Startar",

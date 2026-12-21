@@ -11551,14 +11551,14 @@
   "6211d05a4af6b790": "Abierto",
   "daae57d051e8c38a": "Preguntaste",
   "86176b65bc5c3501": "El agente respondió",
-  "df44ae2b22f99531": [
+  "c8eb598e26b54e00": [
     "Escrito por ",
     ["model"],
-    " a partir del primer mensaje y los últimos ",
+    " a partir de ",
     ["count"],
     " de ",
     ["total"],
-    ". Se omitieron los mensajes anteriores."
+    " mensajes. Se omitieron los mensajes anteriores."
   ],
   "c9a25a2d13104a90": ["Escrito por ", ["model"], " a partir de todo el hilo."],
   "46a1f59b084a6fbe": "Iniciando",
