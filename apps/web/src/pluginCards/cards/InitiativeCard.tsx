@@ -293,9 +293,11 @@ export function InitiativeCard({
               <InitiativeProgress model={ready} />
               {ready.mode === "done" && (
                 <p className="px-3 pt-2 text-xs">
-                  {ready.stages.length === 1
-                    ? gt`The only stage in the initiative merged`
-                    : gt`All ${{ total: ready.stages.length }} stages in the initiative merged`}
+                  {!ready.allMerged
+                    ? gt`The initiative was closed before every branch merged`
+                    : ready.stages.length === 1
+                      ? gt`The only stage in the initiative merged`
+                      : gt`All ${{ total: ready.stages.length }} stages in the initiative merged`}
                 </p>
               )}
               <div className="px-1 pt-1">

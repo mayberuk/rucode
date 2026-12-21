@@ -44,6 +44,7 @@ export interface ReadyInitiativeCard {
   readonly showApproval: boolean;
   readonly merged: number;
   readonly total: number;
+  readonly allMerged: boolean;
   readonly mergedLabel: string;
 }
 
@@ -201,7 +202,8 @@ export function initiativeCardModel(
   const cells = stages.flatMap((stage) => stage.cells);
   const merged = cells.filter(({ state }) => state === "merged").length;
   const total = cells.length;
-  const done = board.closed || (total > 0 && merged === total);
+  const allMerged = total > 0 && merged === total;
+  const done = board.closed || allMerged;
   const mode = done ? "done" : reviewStage ? "review" : "running";
   const lowestUnmerged = waves.find(({ stage, parts }) =>
     stage === undefined
@@ -220,6 +222,7 @@ export function initiativeCardModel(
     showApproval: mode === "review" && approval?.needsPerson === true && approval.approval === null,
     merged,
     total,
+    allMerged,
     mergedLabel: resolve(msg`${{ merged }} of ${{ total }} merged`),
   };
 }
