@@ -304,7 +304,6 @@ export function buildInitiativeBoard(
 ): Omit<PluginInitiativeBoard, "asOf"> {
   const { state, registry } = inputs;
   const plan = planWaves(state);
-  const stages = new Map(state.stages?.map((stage) => [stage.number, stage]));
   const rawByRank = new Map(state.waves.map(({ number }) => [plan.displayOf(number), number]));
   for (const { wave } of state.parts) rawByRank.set(plan.displayOf(wave), wave);
   const backlogByPart = new Map(state.backlog?.map((entry) => [entry.part, entry]));
@@ -356,29 +355,38 @@ export function buildInitiativeBoard(
     };
   };
 
-  const waves = Array.from({ length: plan.total }, (_, index): PluginInitiativeWave => {
+  const stages = new Map(state.stages?.map((stage) => [stage.number, stage]));
+  const plannedWaves = Array.from({ length: plan.total }, (_, index) => {
     const rank = index + 1;
     const rawNumber = rawByRank.get(rank) ?? rank;
+    const stage = stages.get(rawNumber);
+    return {
+      rank,
+      rawNumber,
+      stage:
+        stage !== undefined && isStageState(stage.state)
+          ? {
+              state: stage.state,
+              plans: stage.plans,
+              needsPerson: stage.needsPerson,
+              approval: stage.approval,
+            }
+          : undefined,
+    };
+  });
+  const hasStages = plannedWaves.some(({ stage }) => stage !== undefined);
+  const waves = plannedWaves.map(({ rank, rawNumber, stage }): PluginInitiativeWave => {
     const ledgerParts = state.parts.filter((part) => part.wave === rawNumber);
     const parts = ledgerParts.map(buildPart);
     const settled = parts.filter(isSettled).length;
-    const stage = stages.get(rawNumber);
     return {
-      number: stages.size === 0 ? rank : rawNumber,
+      number: hasStages ? rawNumber : rank,
       ...waveName(ledgerParts.map((part) => part.title)),
       state: settled === parts.length ? "done" : rank <= plan.current ? "active" : "waiting",
       partsSettled: settled,
       partsTotal: parts.length,
       parts,
-      ...(stage !== undefined &&
-        isStageState(stage.state) && {
-          stage: {
-            state: stage.state,
-            plans: stage.plans,
-            needsPerson: stage.needsPerson,
-            approval: stage.approval,
-          },
-        }),
+      ...(stage === undefined ? {} : { stage }),
     };
   });
 

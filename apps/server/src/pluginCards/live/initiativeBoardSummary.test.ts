@@ -152,7 +152,7 @@ describe("initiative stage details", () => {
     needsPerson: true,
     approval: { actor: "person", at: "2026-11-21T12:00:00Z", summary: "Ready" },
   } as const;
-  const stages = (
+  const boardWithStages = (
     reported: DispatchInitiativeState["stages"],
     [first, second]: readonly [number, number] = [0, 1],
   ) =>
@@ -164,10 +164,10 @@ describe("initiative stage details", () => {
           ...(reported === undefined ? {} : { stages: reported }),
         }),
       }),
-    ).waves;
+    );
 
   it("keeps zero-based stage numbers with their branches and the full approval", () => {
-    const waves = stages([
+    const { waves } = boardWithStages([
       { ...stage, number: 1 },
       { ...stage, number: 0, branches: ["part-a"], state: "merged", approval: null },
     ]);
@@ -199,7 +199,7 @@ describe("initiative stage details", () => {
 
   it("keeps review stage 3 on the second wave when stage 2 is absent", () => {
     const reviewStage = 3;
-    const waves = stages(
+    const { waves } = boardWithStages(
       [
         { ...stage, number: 1, branches: ["part-a"], state: "merged", approval: null },
         { ...stage, number: reviewStage, state: "review", approval: null },
@@ -221,13 +221,17 @@ describe("initiative stage details", () => {
   });
 
   it("omits the stage when its state is unknown or its number does not match", () => {
-    const waves = stages([
+    const { waves, currentWave } = boardWithStages([
       { ...stage, number: 0, state: "future-state" },
+      { ...stage, number: 1, state: "future-state" },
       { ...stage, number: 3 },
     ]);
+    expect(waves.find(({ number }) => number === currentWave)?.parts.map(({ id }) => id)).toEqual([
+      "part-b",
+    ]);
     expect(waves.map((wave) => [wave.number, Object.hasOwn(wave, "stage")])).toEqual([
-      [0, false],
       [1, false],
+      [2, false],
     ]);
   });
 
@@ -236,7 +240,7 @@ describe("initiative stage details", () => {
     { name: "null", reported: null },
     { name: "empty", reported: [] },
   ])("keeps legacy wave data when stages are $name", ({ reported }) => {
-    const waves = stages(reported);
+    const { waves } = boardWithStages(reported);
     expect(
       waves.map(({ number, state, partsSettled, partsTotal, ...wave }) => ({
         number,
