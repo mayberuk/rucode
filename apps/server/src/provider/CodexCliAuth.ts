@@ -158,7 +158,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
                 : "Paste the address the browser ended on.",
             );
           }
-          yield* forwardLoopbackCallback(submission.url).pipe(
+          yield* forwardLoopbackCallback(submission.url, submission.redirect).pipe(
             Effect.provideService(HttpClient.HttpClient, httpClient),
             Effect.provideService(LoopbackCallbackInstanceId, options.instanceId),
           );

@@ -18,7 +18,6 @@ const apiKey = "sk-test-secret-value";
 const AUTHORIZATION_URL =
   "https://auth.openai.com/oauth/authorize?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback";
 const CALLBACK_URL = "http://localhost:1455/auth/callback?code=mock%2Bcode&state=s";
-const FORWARDED_URL = "http://127.0.0.1:1455/auth/callback?code=mock%2Bcode&state=s";
 
 const callbackPeer = `
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -90,7 +89,7 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
       assert.strictEqual(scenario, "pasteCallback");
       assert.deepEqual(
         { method: request.method, url: url.href },
-        { method: "GET", url: FORWARDED_URL },
+        { method: "GET", url: CALLBACK_URL },
       );
       callbackRequests.push({ method: request.method, url: url.href });
       return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
@@ -159,7 +158,7 @@ it.live("forwards a pasted browser callback and waits for Codex to report comple
       callbackUrl: CALLBACK_URL,
     });
     assert.deepEqual(submitted, prompt);
-    assert.deepEqual(h.callbackRequests, [{ method: "GET", url: FORWARDED_URL }]);
+    assert.deepEqual(h.callbackRequests, [{ method: "GET", url: CALLBACK_URL }]);
     assert.strictEqual(h.changed(), 0);
     assert.deepEqual((yield* h.requests).slice(1), [
       { method: "initialized" },

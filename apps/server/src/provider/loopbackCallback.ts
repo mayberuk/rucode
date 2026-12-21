@@ -31,7 +31,10 @@ export function loopbackRedirectUri(authorizationUrl: string | null): URL | null
 export function classifyPastedSignIn(
   pasted: string,
   authorizationUrl: string | null,
-): { _tag: "code"; code: string } | { _tag: "callback"; url: URL } | { _tag: "foreignAddress" } {
+):
+  | { _tag: "code"; code: string }
+  | { _tag: "callback"; url: URL; redirect: URL }
+  | { _tag: "foreignAddress" } {
   const text = pasted.trim();
   const url = URL.parse(text);
   if (!url) return { _tag: "code", code: text };
@@ -42,17 +45,19 @@ export function classifyPastedSignIn(
     url.port === redirect.port &&
     url.pathname === redirect.pathname
   ) {
-    return { _tag: "callback", url };
+    return { _tag: "callback", url, redirect };
   }
   return { _tag: "foreignAddress" };
 }
 
-export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(function* (url: URL) {
+export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(function* (
+  url: URL,
+  redirect: URL,
+) {
   const instanceId = yield* LoopbackCallbackInstanceId;
   const client = yield* HttpClient.HttpClient;
-  const destination = new URL("http://127.0.0.1");
-  destination.port = url.port;
-  destination.pathname = url.pathname;
+  const destination = new URL(redirect.origin);
+  destination.pathname = redirect.pathname;
   destination.search = url.search;
 
   // The one-time code must never go through the server's process-wide proxy.
@@ -64,7 +69,7 @@ export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(func
   const fetch =
     Context.getOrUndefined(yield* Effect.context(), FetchHttpClient.Fetch) ??
     (undici.fetch as typeof globalThis.fetch);
-  yield* HttpClient.withScope(client)
+  const response = yield* HttpClient.withScope(client)
     .get(destination)
     .pipe(
       Effect.timeout("10 seconds"),
@@ -85,4 +90,11 @@ export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(func
           }),
       ),
     );
+  if (response.status < 200 || response.status >= 400) {
+    return yield* new ProviderSetupError({
+      instanceId,
+      operation: "complete",
+      detail: "The sign-in page did not accept the address. Try again.",
+    });
+  }
 }, Effect.scoped);

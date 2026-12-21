@@ -24,7 +24,6 @@ const OPENED_URL =
   "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s";
 const CALLBACK_QUERY = "?code=good%2Bcode&state=s&part=1&part=2";
 const CALLBACK_URL = `http://localhost:40123/callback${CALLBACK_QUERY}`;
-const FORWARDED_URL = `http://127.0.0.1:40123/callback${CALLBACK_QUERY}`;
 
 // Mirrors `claude auth` 2.1.337 over pipes: a link, a prompt, then the code on stdin.
 // In "browser" mode it opens $BROWSER and waits for the localhost callback, a FIFO here.
@@ -77,7 +76,7 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
       assert.isTrue(options.expectCallback === true, "unexpected callback request");
       assert.deepEqual(
         { method: request.method, url: url.href },
-        { method: "GET", url: FORWARDED_URL },
+        { method: "GET", url: CALLBACK_URL },
       );
       requests.push({ method: request.method, url: url.href });
       return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
@@ -176,7 +175,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
         callbackUrl: CALLBACK_URL,
       });
       assert.deepEqual(submitted, prompt);
-      assert.deepEqual(requests, [{ method: "GET", url: FORWARDED_URL }]);
+      assert.deepEqual(requests, [{ method: "GET", url: CALLBACK_URL }]);
       yield* fs.writeFileString(`${dir}/callback`, "done\n");
       assert.strictEqual((yield* finished).phase, "succeeded");
       assert.deepEqual(stdin, []);

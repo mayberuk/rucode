@@ -278,7 +278,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
           return yield* failure("complete", FOREIGN_CALLBACK_DETAIL);
         }
         if (submission._tag === "callback") {
-          return yield* forwardLoopbackCallback(submission.url).pipe(
+          return yield* forwardLoopbackCallback(submission.url, submission.redirect).pipe(
             Effect.provideService(HttpClient.HttpClient, httpClient),
             Effect.provideService(LoopbackCallbackInstanceId, options.instanceId),
           );

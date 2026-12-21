@@ -19,13 +19,17 @@ import {
 const instanceId = ProviderInstanceId.make("codex_account_2");
 const authorize = (redirect: string) =>
   `https://provider.test/authorize?redirect_uri=${encodeURIComponent(redirect)}`;
-const CALLBACK = "http://localhost:1455/auth/callback?code=mock%2Bcode&state=s#fragment";
-const AUTHORIZATION = authorize("http://localhost:1455/auth/callback");
-const FORWARDED = "http://127.0.0.1:1455/auth/callback?code=mock%2Bcode&state=s";
-const forward = () =>
-  forwardLoopbackCallback(new URL(CALLBACK)).pipe(
+const CALLBACK_PORT_AND_PATH = ":1455/auth/callback";
+const CALLBACK_QUERY = "?code=mock%2Bcode&state=s";
+const CALLBACK = `http://localhost${CALLBACK_PORT_AND_PATH}${CALLBACK_QUERY}#fragment`;
+const AUTHORIZATION = authorize(`http://localhost${CALLBACK_PORT_AND_PATH}`);
+const forward = (pasted = CALLBACK, authorization = AUTHORIZATION) => {
+  const submission = classifyPastedSignIn(pasted, authorization);
+  if (submission._tag !== "callback") throw new Error(`Expected callback, got ${submission._tag}`);
+  return forwardLoopbackCallback(submission.url, submission.redirect).pipe(
     Effect.provideService(LoopbackCallbackInstanceId, instanceId),
   );
+};
 const DELIVERY_ERROR = {
   instanceId,
   operation: "complete",
@@ -65,11 +69,18 @@ it("preserves a trimmed code when the paste is not an address", () => {
   });
 });
 
-it.effect.each([302, 500])("treats HTTP %s as delivered with one direct local GET", (status) =>
+it.effect.each([
+  { pastedHost: "[::1]", redirectHost: "[::1]", status: 200 },
+  { pastedHost: "localhost", redirectHost: "localhost", status: 302 },
+  { pastedHost: "127.0.0.1", redirectHost: "localhost", status: 200 },
+])("forwards $pastedHost to $redirectHost and accepts HTTP $status", (row) =>
   Effect.gen(function* () {
+    const { pastedHost, redirectHost, status } = row;
+    const pasted = `http://${pastedHost}${CALLBACK_PORT_AND_PATH}${CALLBACK_QUERY}#fragment`;
+    const redirect = `http://${redirectHost}${CALLBACK_PORT_AND_PATH}`;
     const dispatchers: Undici.Agent[] = [];
     const fetch: typeof globalThis.fetch = (input, init) => {
-      assert.strictEqual(String(input), FORWARDED);
+      assert.strictEqual(String(input), `${redirect}${CALLBACK_QUERY}`);
       assert.strictEqual(init?.method, "GET");
       assert.strictEqual(init?.redirect, "manual");
       assert.isFalse(new Headers(init?.headers).has("traceparent"));
@@ -83,7 +94,7 @@ it.effect.each([302, 500])("treats HTTP %s as delivered with one direct local GE
         }),
       );
     };
-    const result = yield* forward().pipe(
+    const result = yield* forward(pasted, authorize(redirect)).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.provideService(FetchHttpClient.Fetch, fetch),
     );
@@ -93,17 +104,39 @@ it.effect.each([302, 500])("treats HTTP %s as delivered with one direct local GE
   }),
 );
 
+it.effect.each([400, 500])("reports a retryable setup error on HTTP %s", (status) =>
+  Effect.gen(function* () {
+    const error = yield* forward().pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, () =>
+        Promise.resolve(new Response(null, { status })),
+      ),
+      Effect.flip,
+    );
+    assert.deepEqual(
+      {
+        instanceId: error.instanceId,
+        operation: error.operation,
+        detail: error.detail,
+        cause: error.cause,
+      },
+      {
+        ...DELIVERY_ERROR,
+        detail: "The sign-in page did not accept the address. Try again.",
+      },
+    );
+  }),
+);
+
 it.effect("reports a safe setup error when the local listener cannot be reached", () =>
   Effect.gen(function* () {
-    const client = HttpClient.make((request, url) => {
-      assert.strictEqual(request.method, "GET");
-      assert.strictEqual(url.href, FORWARDED);
-      return Effect.fail(
+    const client = HttpClient.make((request) =>
+      Effect.fail(
         new HttpClientError.HttpClientError({
           reason: new HttpClientError.TransportError({ request }),
         }),
-      );
-    });
+      ),
+    );
     const error = yield* forward().pipe(
       Effect.provideService(HttpClient.HttpClient, client),
       Effect.flip,
@@ -124,11 +157,9 @@ it.effect("times out an unanswered callback at ten seconds and aborts the reques
   Effect.gen(function* () {
     const requested = yield* Deferred.make<AbortSignal>();
     const finished = yield* Deferred.make<void>();
-    const client = HttpClient.make((request, url, signal) => {
-      assert.strictEqual(request.method, "GET");
-      assert.strictEqual(url.href, FORWARDED);
-      return Deferred.succeed(requested, signal).pipe(Effect.andThen(Effect.never));
-    });
+    const client = HttpClient.make((_request, _url, signal) =>
+      Deferred.succeed(requested, signal).pipe(Effect.andThen(Effect.never)),
+    );
     const delivery = yield* forward().pipe(
       Effect.provideService(HttpClient.HttpClient, client),
       Effect.ensuring(Deferred.succeed(finished, undefined)),
