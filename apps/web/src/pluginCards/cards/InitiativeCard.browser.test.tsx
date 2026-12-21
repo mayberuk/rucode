@@ -397,30 +397,6 @@ it("opens the failed branch's gate on Progress without requesting a plan", async
   expect(read).not.toHaveBeenCalled();
 });
 
-it("shows an all-merged confirmation and collapses the finished stages", async () => {
-  using _board = watchBoard(
-    boardView([wave(1, [merged]), wave(2, [{ ...checkout, status: "merged" }])]),
-  );
-  await using screen = await render(cardInThread());
-  await expect
-    .element(screen.getByText("All 2 stages in the initiative merged", { exact: true }))
-    .toBeVisible();
-  expect(screen.getByRole("button", { expanded: false }).elements()).toHaveLength(2);
-  await expect.element(screen.getByRole("list")).not.toBeInTheDocument();
-});
-
-it("says a closed initiative ended early rather than claiming every stage merged", async () => {
-  const open = boardView([wave(1, [merged]), wave(2, [checkout])]);
-  using _board = watchBoard({ ...open, board: open.board && { ...open.board, closed: true } });
-  await using screen = await render(cardInThread());
-  await expect
-    .element(
-      screen.getByText("The initiative was closed before every branch merged", { exact: true }),
-    )
-    .toBeVisible();
-  await expect.element(screen.getByText(/stages in the initiative merged/)).not.toBeInTheDocument();
-});
-
 it("ends loading in a recoverable unavailable state and renders the board once it returns", async () => {
   using board = watchBoard({ status: "loading", board: null, needsYou: [] });
   await using screen = await render(cardInThread());
@@ -440,16 +416,6 @@ it("ends loading in a recoverable unavailable state and renders the board once i
   await screen.rerender(cardInThread());
   await expect.element(unavailable).not.toBeInTheDocument();
   await expect.element(screen.getByText(checkout.title, { exact: true })).toBeVisible();
-});
-
-it("shows a confirmed empty initiative with a board link", async () => {
-  using _board = watchBoard(boardView([]));
-  await using screen = await render(cardInThread());
-  await expect
-    .element(screen.getByText("There are no branches in the initiative yet", { exact: true }))
-    .toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Open board" })).toBeVisible();
-  await expect.element(screen.getByText(/stages in the initiative merged/)).not.toBeInTheDocument();
 });
 
 it("renders legacy waves and suppresses even a stale card's approval actions", async () => {

@@ -236,20 +236,15 @@ describe("initiative card model", () => {
     });
   });
 
-  it("reports plans as drafting for a backlog stage with multiple branches", () => {
-    expect(
-      model(
-        board([
-          wave(1, [inProgress], "running"),
-          wave(2, [draftingBranch, { ...draftingBranch, id: "Receipts" }], "backlog"),
-        ]),
-      ),
-    ).toMatchObject({
-      activeStage: 1,
-      stages: [
-        { number: 1, summary: "0 of 1 merged" },
-        { number: 2, summary: "2 branches · plans drafting" },
-      ],
+  it("keeps an empty review stage active when every existing branch has merged", () => {
+    const snapshot = board([
+      wave(1, [branch("Storage", { status: "merged" })], "merged"),
+      wave(2, [], "review"),
+    ]);
+    expect(model(snapshot, 2)).toMatchObject({
+      mode: "review",
+      activeStage: 2,
+      showApproval: true,
     });
   });
 

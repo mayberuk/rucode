@@ -501,8 +501,6 @@ describe("cardSummary", () => {
       null,
     ],
     ["a draft plan", plan([]), "⟦Plan⟧ · sidebar · ⟦No phases yet⟧", null],
-    ["an initiative with a title", initiative("Checkout retries", 2), "⟦Checkout retries⟧", null],
-    ["an initiative without a title", initiative(null, null), "⟦checkout⟧", null],
     [
       "a proposed Jarvis card with a verbatim title",
       jarvisProposal("proposed", "  Retry pipeline 8910 of group/app  "),

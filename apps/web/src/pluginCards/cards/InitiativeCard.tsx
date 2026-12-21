@@ -53,9 +53,12 @@ function InitiativeProgress({ model }: { readonly model: ReadyInitiativeCard }) 
                 {stage.cells.map((cell) => (
                   <Tooltip key={cell.id}>
                     <TooltipTrigger
-                      render={<span />}
                       data-progress-state={cell.state}
-                      className={cn("h-2 w-4 rounded-xs border", progressLook[cell.state])}
+                      render={
+                        <span
+                          className={cn("h-2 w-4 rounded-xs border", progressLook[cell.state])}
+                        />
+                      }
                     />
                     <TooltipPopup role="tooltip">{cell.label}</TooltipPopup>
                   </Tooltip>

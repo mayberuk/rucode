@@ -203,7 +203,7 @@ export function initiativeCardModel(
   const merged = cells.filter(({ state }) => state === "merged").length;
   const total = cells.length;
   const allMerged = total > 0 && merged === total;
-  const done = board.closed || allMerged;
+  const done = board.closed || (allMerged && reviewStage === undefined);
   const mode = done ? "done" : reviewStage ? "review" : "running";
   const lowestUnmerged = waves.find(({ stage, parts }) =>
     stage === undefined
