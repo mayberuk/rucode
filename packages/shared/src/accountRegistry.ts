@@ -58,7 +58,20 @@ export interface AccountAttentionItem {
   readonly at: DateTime.Utc | null;
 }
 
-const organizationPlans = new Set(["team", "enterprise", "business", "edu", "education"]);
+const organizationPlans = new Set([
+  "team",
+  "business",
+  "self_serve_business_prolite",
+  "self_serve_business_usage_based",
+  "enterprise",
+  "ent26",
+  "enterprise_cbp_automation",
+  "enterprise_cbp_usage_based",
+  "edu",
+  "education",
+  "edu_plus",
+  "edu_pro",
+]);
 
 export function planKindFor(_provider: AccountProvider, plan: string | null): AccountPlanKind {
   return plan !== null && organizationPlans.has(plan) ? "organization" : "individual";

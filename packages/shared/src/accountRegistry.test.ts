@@ -101,6 +101,18 @@ describe.each(["claudeAgent", "codex"] as const)("planKindFor %s", (provider) =>
   });
 });
 
+it.each([
+  "self_serve_business_prolite",
+  "self_serve_business_usage_based",
+  "ent26",
+  "enterprise_cbp_automation",
+  "enterprise_cbp_usage_based",
+  "edu_plus",
+  "edu_pro",
+])("maps Codex plan %s to organization", (plan) => {
+  expect(planKindFor("codex", plan)).toBe("organization");
+});
+
 describe("account pools and boundaries", () => {
   it.each([
     ["claudeAgent", "individual", "org-1", "claudeAgent:personal", "personal"],
