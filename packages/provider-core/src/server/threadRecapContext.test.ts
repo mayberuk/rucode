@@ -38,20 +38,62 @@ describe("formatThreadRecapContext", () => {
       totalMessageCount: 212,
       newestMessageId: "212",
     });
-    expect(result.context).toContain("[171 earlier messages skipped]");
+    expect(result.context).toContain(
+      "USER:\nMessage #2\n\n[171 earlier messages skipped]\n\nUSER:\nMessage #174",
+    );
     expect(result.context.match(/^Message #\d+$/gm)).toEqual([
       "Message #2",
       ...Array.from({ length: 39 }, (_, index) => `Message #${174 + index}`),
     ]);
   });
 
-  it("clips a 10,000-character message to at most 2,000 characters", () => {
+  it("keeps all 40 recent messages when they already include the first user message", () => {
+    const messages = Array.from({ length: 41 }, (_, index) => ({
+      id: String(index + 1),
+      role: index === 2 ? ("user" as const) : ("assistant" as const),
+      text: `Message #${index + 1}`,
+    }));
+
+    const result = formatThreadRecapContext(messages);
+
+    expect(result).toMatchObject({
+      includedMessageCount: 40,
+      totalMessageCount: 41,
+      newestMessageId: "41",
+    });
+    expect(result.context).toMatch(/^\[1 earlier messages skipped\]\n\nASSISTANT:\nMessage #2\n/);
+    expect(result.context.match(/^Message #\d+$/gm)).toEqual(
+      Array.from({ length: 40 }, (_, index) => `Message #${index + 2}`),
+    );
+  });
+
+  it.each([
+    { role: "user", length: 10_000 },
+    { role: "assistant", length: 2_001 },
+  ] as const)("clips a $length-character $role message to 2,000 characters", ({ role, length }) => {
+    const { context } = formatThreadRecapContext([{ id: "1", role, text: "x".repeat(length) }]);
+
+    const header = `${role.toUpperCase()}:\n`;
+    expect(context.startsWith(`${header}x`)).toBe(true);
+    const body = context.slice(header.length);
+    expect(body).toContain("[Content truncated]");
+    expect(body).toHaveLength(2_000);
+  });
+
+  it("keeps the first user and newest messages within the 24,000-character context budget", () => {
     const { context } = formatThreadRecapContext([
-      { id: "1", role: "user", text: "x".repeat(10_000) },
+      { id: "start", role: "user", text: "Start the recap" },
+      ...Array.from({ length: 13 }, (_, index) => ({
+        id: String(index + 1),
+        role: "assistant" as const,
+        text: "x".repeat(1_900),
+      })),
+      { id: "latest", role: "assistant", text: "Newest reply" },
     ]);
 
-    expect(context).toMatch(/^USER:\nx/);
-    expect(context.slice("USER:\n".length).length).toBeLessThanOrEqual(2_000);
+    expect(context.length).toBeLessThanOrEqual(24_000);
+    expect(context).toMatch(/^USER:\nStart the recap\n\n/);
+    expect(context).toMatch(/\n\nASSISTANT:\nNewest reply$/);
   });
 
   it("excludes system and reasoning messages from the context and both counts", () => {
@@ -69,6 +111,21 @@ describe("formatThreadRecapContext", () => {
     });
     expect(result.context).not.toContain("System instructions");
     expect(result.context).not.toContain("Internal reasoning");
+  });
+
+  it("excludes whitespace-only messages from the context and both counts", () => {
+    expect(
+      formatThreadRecapContext([
+        { id: "1", role: "user", text: " \t" },
+        { id: "2", role: "user", text: "Add a recap" },
+        { id: "3", role: "assistant", text: "\n  " },
+      ]),
+    ).toEqual({
+      context: "USER:\nAdd a recap",
+      includedMessageCount: 1,
+      totalMessageCount: 1,
+      newestMessageId: "2",
+    });
   });
 
   it("returns empty context and zero counts for an empty thread", () => {
