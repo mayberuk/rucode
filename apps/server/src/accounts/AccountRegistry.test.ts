@@ -110,8 +110,15 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
   const changes = yield* Queue.unbounded<readonly ServerProvider[]>();
   const states = yield* SubscriptionRef.make(authState("idle"));
   const listening = yield* Deferred.make<void>();
+  const unavailable = yield* Deferred.make<void>();
+  const stopped = yield* Deferred.make<void>();
   const calls: string[] = [];
   const fail = new Set<string>();
+  const subscriptionFailure = new ProviderSetupError({
+    instanceId,
+    operation: "subscribe",
+    detail: "Unavailable.",
+  });
   const probes: ProviderInstanceId[] = [];
   const results = new Map<ProviderInstanceId, ProviderLoginIdentity.ProviderLoginProbe>([
     [instanceId, login],
@@ -163,13 +170,21 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
               expect(results.has(target.instanceId)).toBe(true);
               if (owner === "client") {
                 expect(target).toEqual({ instanceId });
+                if (fail.has("subscribe")) return Stream.fail(subscriptionFailure);
                 return Stream.succeed(authState("waiting"));
               }
               expect(owner).toBe("account-registry");
+              if (fail.has("subscribe")) {
+                expect(target).toEqual({ instanceId });
+                return Stream.fail(subscriptionFailure).pipe(
+                  Stream.ensuring(Deferred.succeed(unavailable, undefined)),
+                );
+              }
               if (target.instanceId !== instanceId)
                 return Stream.succeed(authState("idle", target.instanceId));
               return SubscriptionRef.changes(states).pipe(
                 Stream.tap(() => Deferred.succeed(listening, undefined)),
+                Stream.ensuring(Deferred.succeed(stopped, undefined)),
               );
             },
             cancel: (input, owner) => {
@@ -189,7 +204,8 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
                   new ProviderSetupError({ instanceId, operation: "logout", detail: "Failed." }),
                 );
               results.set(instanceId, { _tag: "signedOut" });
-              return Effect.succeed(authState("idle"));
+              const state = { ...authState("idle"), message: "Signed out." };
+              return SubscriptionRef.set(states, state).pipe(Effect.as(state));
             },
           }),
         ),
@@ -209,6 +225,8 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
     fail,
     states,
     listening,
+    unavailable,
+    stopped,
     fs,
     path,
     stateDir,
@@ -352,7 +370,9 @@ it.effect(
         displayName: "Spare",
         accentColor: "#4f7ee0",
       });
+      expect(yield* Deferred.isDone(t.stopped)).toBe(false);
       yield* t.registry.signOut({ instanceId });
+      expect(yield* Deferred.isDone(t.stopped)).toBe(true);
       expect(t.calls).toEqual(["logout"]);
       expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
         "Spare",
@@ -579,6 +599,78 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["idle", "cancelled", "failed"] as const)(
+  "rechecks when provider authentication settles in %s without a provider status change",
+  (phase) =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      yield* Deferred.await(t.listening);
+      t.results.set(instanceId, { _tag: "signedOut" });
+      if (phase !== "idle") yield* SubscriptionRef.set(t.states, authState("waiting"));
+      yield* SubscriptionRef.set(t.states, { ...authState(phase), message: "Signed out." });
+      const changed = yield* t.snapshot((s) => s.signIns[0]?.status === "signedOut");
+      expect(changed.signIns).toEqual([
+        {
+          instanceId,
+          accountKey,
+          origin: "addAccount",
+          status: "signedOut",
+          mismatchKind: null,
+          observedAccountKey: null,
+          checkedAt: now,
+          loginExpiresAt: null,
+          boundaryOverride: false,
+          eligibleForAutomatic: false,
+        },
+      ]);
+      expect(t.probes).toEqual([instanceId, instanceId]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("suspends a missing provider and rechecks it on return with the same status", () =>
+  Effect.gen(function* () {
+    const t = yield* start([provider(instanceId)]);
+    yield* t.snapshot((s) => s.signIns[0]?.status === "signedIn");
+    t.results.set(instanceId, { _tag: "failed", message: "Unavailable." });
+    yield* t.publish([]);
+    const missing = yield* t.snapshot((s) => s.signIns[0]?.status === "unknown");
+    expect(missing.signIns.map((s) => [s.accountKey, s.eligibleForAutomatic])).toEqual([
+      [accountKey, false],
+    ]);
+    t.results.set(instanceId, { ...login, accountKey: otherKey });
+    yield* t.publish([provider(instanceId)]);
+    const restored = yield* t.snapshot((s) => s.signIns[0]?.status === "mismatch");
+    expect(
+      restored.signIns.map((s) => [s.accountKey, s.observedAccountKey, s.eligibleForAutomatic]),
+    ).toEqual([[accountKey, otherKey, false]]);
+    expect(t.probes).toEqual([instanceId, instanceId, instanceId]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("resumes watching auth flows after a bound provider becomes available", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    t.fail.add("subscribe");
+    yield* t.registry.confirm(confirm);
+    yield* Deferred.await(t.unavailable);
+    t.fail.delete("subscribe");
+    t.results.set(instanceId, { _tag: "signedOut" });
+    yield* t.publish([provider(instanceId)]);
+    yield* t.snapshot((s) => s.signIns[0]?.status === "signedOut");
+    yield* Deferred.await(t.listening);
+    t.results.set(instanceId, { _tag: "expired" });
+    yield* SubscriptionRef.set(t.states, authState("waiting"));
+    yield* SubscriptionRef.set(t.states, authState("succeeded"));
+    const changed = yield* t.snapshot((s) => s.signIns[0]?.status === "expired");
+    expect(changed.signIns.map((s) => [s.accountKey, s.eligibleForAutomatic])).toEqual([
+      [accountKey, false],
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("serializes a direct read with a running background check of the same instance", () =>
   Effect.gen(function* () {
     const t = yield* start();
@@ -691,6 +783,7 @@ it.effect(
 );
 
 it.effect.each([
+  { operation: "subscribe", expected: [] },
   { operation: "cancel", expected: ["cancel"] },
   { operation: "logout", expected: ["cancel", "logout"] },
 ] as const)(

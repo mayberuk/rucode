@@ -39,6 +39,13 @@ it.effect.each([
   },
   { name: "invalid JSON", contents: "{" },
   { name: "invalid fields", contents: JSON.stringify({ ...empty, bindings: null }) },
+  {
+    name: "an invalid pending instance id",
+    contents: JSON.stringify({
+      ...empty,
+      pending: { "bad id": { provider: "codex", createdAt: "2026-12-20T00:00:00Z" } },
+    }),
+  },
 ])("refuses to overwrite a registry with $name", ({ contents }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

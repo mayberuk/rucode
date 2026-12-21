@@ -29,6 +29,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as FiberMap from "effect/FiberMap";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -47,7 +48,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { forkParked } from "../serverActivation.ts";
+import { forkParked, withoutParentSpan } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import * as AccountRegistryStore from "./AccountRegistryStore.ts";
 import { signInStatusFor } from "./accountSignInStatus.ts";
@@ -217,6 +218,7 @@ const make = Effect.gen(function* () {
   const store = yield* AccountRegistryStore.open();
   const changes = yield* Semaphore.make(1);
   const probes = yield* RcMap.make({ lookup: (_id: ProviderInstanceId) => Semaphore.make(1) });
+  const watchers = yield* FiberMap.make<ProviderInstanceId, void, never>();
   let data = store.initial;
   const readings = new Map<ProviderInstanceId, AccountSignIn>();
   const snapshot = (): AccountRegistrySnapshot => ({
@@ -279,6 +281,7 @@ const make = Effect.gen(function* () {
       },
       { instanceId, ...binding, ...signInStatusFor(binding, login, now), checkedAt: now },
     );
+    yield* watchAuth(instanceId);
     return entry;
   });
 
@@ -391,6 +394,31 @@ const make = Effect.gen(function* () {
     readings.set(instanceId, { ...next, checkedAt: now });
     yield* SubscriptionRef.set(snapshots, snapshot());
   }, changes.withPermit);
+
+  const refreshBound = Effect.fn("AccountRegistry.refreshBound")(function* ({
+    instanceId,
+  }: Target) {
+    if (!Object.hasOwn(data.bindings, instanceId)) return;
+    yield* observe(instanceId, yield* identity.read(instanceId));
+  }, withInstance);
+
+  const watchAuth = Effect.fn("AccountRegistry.watchAuth")(function* (
+    instanceId: ProviderInstanceId,
+  ) {
+    // Logout and shared-login invalidation can both publish idle while already idle.
+    yield* Stream.suspend(() => auth.subscribe({ instanceId }, "account-registry")).pipe(
+      Stream.drop(1),
+      Stream.filter(
+        ({ phase }) =>
+          phase === "succeeded" || phase === "failed" || phase === "cancelled" || phase === "idle",
+      ),
+      Stream.runForEach(() => refreshBound({ instanceId })),
+      Effect.ignore,
+      Effect.interruptible,
+      withoutParentSpan,
+      FiberMap.run(watchers, instanceId, { onlyIfMissing: true }),
+    );
+  });
 
   const readLogin = Effect.fn("AccountRegistry.readLogin")(function* (
     instanceId: ProviderInstanceId,
@@ -546,6 +574,7 @@ const make = Effect.gen(function* () {
       yield* store.writable;
       yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
       yield* save(unbind(data, instanceId));
+      yield* FiberMap.remove(watchers, instanceId);
     },
     Effect.uninterruptible,
     changes.withPermit,
@@ -581,6 +610,7 @@ const make = Effect.gen(function* () {
 
   const check = Effect.fn("AccountRegistry.check")(function* ({ instanceId }: Target) {
     if (Object.hasOwn(data.pending, instanceId)) return;
+    if (Object.hasOwn(data.bindings, instanceId)) yield* watchAuth(instanceId);
     const probe = yield* identity.read(instanceId);
     if (Object.hasOwn(data.bindings, instanceId)) return yield* observe(instanceId, probe);
     if (probe._tag !== "signedIn") return;
@@ -614,54 +644,26 @@ const make = Effect.gen(function* () {
 
   const report = (error: AccountRegistryError) =>
     Effect.logWarning("Could not refresh accounts", { reason: error.reason });
-  const authStatuses = new Map<ProviderInstanceId, ServerProvider["auth"]["status"]>();
-  for (const p of yield* providers.getProviders) authStatuses.set(p.instanceId, p.auth.status);
+  const authStatuses = (batch: readonly ServerProvider[]) =>
+    new Map(batch.filter(supported).map((p) => [p.instanceId, p.auth.status] as const));
+  let previous = authStatuses(yield* providers.getProviders);
   yield* providers.streamChanges.pipe(
-    Stream.runForEach((batch) =>
-      Effect.forEach(
-        batch,
-        (p) => {
-          const previous = authStatuses.get(p.instanceId);
-          authStatuses.set(p.instanceId, p.auth.status);
-          if (
-            !supported(p) ||
-            previous === p.auth.status ||
-            Object.hasOwn(data.pending, p.instanceId)
-          )
-            return Effect.void;
-          return check({ instanceId: p.instanceId }).pipe(Effect.catch(report));
-        },
-        { discard: true },
-      ),
-    ),
-    forkParked,
-  );
-
-  yield* SubscriptionRef.changes(snapshots).pipe(
-    Stream.map((s) => s.signIns.map((signIn) => signIn.instanceId)),
-    Stream.changes,
-    Stream.switchMap((ids) =>
-      Stream.mergeAll(
-        ids.map((instanceId) =>
-          auth.subscribe({ instanceId }, "account-registry").pipe(
-            Stream.map((state) => state.phase),
-            Stream.changes,
-            Stream.drop(1),
-            Stream.filter(
-              (phase) =>
-                phase === "succeeded" ||
-                phase === "failed" ||
-                phase === "cancelled" ||
-                phase === "idle",
-            ),
-            Stream.map(() => instanceId),
-            Stream.catch(() => Stream.empty),
-          ),
-        ),
-        { concurrency: "unbounded" },
-      ),
-    ),
-    Stream.runForEach((instanceId) => check({ instanceId }).pipe(Effect.catch(report))),
+    Stream.runForEach((batch) => {
+      const current = authStatuses(batch);
+      const changed = new Set<ProviderInstanceId>();
+      for (const [id, status] of current) {
+        if (previous.get(id) !== status) changed.add(id);
+      }
+      for (const id of previous.keys()) {
+        if (!current.has(id) && Object.hasOwn(data.bindings, id)) changed.add(id);
+      }
+      previous = current;
+      return Effect.forEach(
+        changed,
+        (instanceId) => check({ instanceId }).pipe(Effect.catch(report)),
+        { concurrency: 4, discard: true },
+      );
+    }),
     forkParked,
   );
   yield* recheck({}).pipe(
