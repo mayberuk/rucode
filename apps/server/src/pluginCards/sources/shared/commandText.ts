@@ -159,7 +159,7 @@ function programWords(
   return { words: raw.slice(start), assignments, shell };
 }
 
-function shellScript(words: ReadonlyArray<string>) {
+function shellScriptIndex(words: ReadonlyArray<string>) {
   let hasCommandOption = false;
   let index = 0;
   for (; index < words.length; index += 1) {
@@ -168,12 +168,16 @@ function shellScript(words: ReadonlyArray<string>) {
       index += 1;
       break;
     }
+    if (word === "--rcfile" || word === "--init-file") {
+      index += 1;
+      continue;
+    }
     if (!word.startsWith("-") && !word.startsWith("+")) break;
     if (!/^[-+][A-Za-z]+$/.test(word)) continue;
     if (word.includes("c")) hasCommandOption = true;
     if (word.includes("o") || word.includes("O")) index += 1;
   }
-  return hasCommandOption ? words[index] : undefined;
+  return hasCommandOption && index < words.length ? index : undefined;
 }
 
 /** A `cd` target that can be resolved without a shell: no `~`, `$`, `-` or backtick. */
@@ -194,10 +198,15 @@ function appendCommandSegments(
     if (program === undefined) continue;
     segments.push({ words, cwd: current, assignments });
     if (shell && shellDepth < MAX_SHELL_DEPTH) {
-      const script = shellScript(words);
-      // The tokenizer would treat heredoc body lines as commands.
-      if (script !== undefined && !script.includes("<<")) {
-        appendCommandSegments(script, current, segments, shellDepth + 1, assignments);
+      const scriptIndex = shellScriptIndex(words);
+      if (scriptIndex !== undefined) {
+        const script = words[scriptIndex]!;
+        // The tokenizer would treat heredoc body lines as commands.
+        if (!script.includes("<<")) {
+          const previousCount = segments.length;
+          appendCommandSegments(script, current, segments, shellDepth + 1, assignments);
+          if (segments.length > previousCount) words.splice(scriptIndex, 1);
+        }
       }
     }
     if (program === "cd" && target !== undefined && isResolvableDirectory(target)) {

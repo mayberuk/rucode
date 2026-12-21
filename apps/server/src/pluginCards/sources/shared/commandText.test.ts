@@ -88,22 +88,25 @@ it("scopes assignment overrides to the inner command", () => {
 
 it("keeps the shell wrapper and its positional arguments before the script commands", () => {
   expect(wordsOf(`bash -c 'cat "$1/result.json"' _ /repo/.livecheck/runs/r1`)).toEqual([
-    ["-c", 'cat "$1/result.json"', "_", "/repo/.livecheck/runs/r1"],
+    ["-c", "_", "/repo/.livecheck/runs/r1"],
     ["cat", "$1/result.json"],
   ]);
 });
 
-it.each(["-co pipefail", "-c -o pipefail", "-c +O extglob --", "--noprofile -c"])(
-  "finds the shell command after options and their operands: %s",
-  (options) => {
-    expect(wordsOf(`bash ${options} 'dp delivery map widgets'`).at(-1)).toEqual([
-      "dp",
-      "delivery",
-      "map",
-      "widgets",
-    ]);
-  },
-);
+it.each([
+  "-co pipefail",
+  "-c -o pipefail",
+  "-c +O extglob --",
+  "--noprofile -c",
+  "--rcfile /dev/null -lc",
+  "--init-file /x -c",
+  "--rcfile=/dev/null -lc",
+])("finds the shell command after options and their operands: %s", (options) => {
+  expect(wordsOf(`bash ${options} 'dp delivery map widgets'`)).toEqual([
+    options.split(" "),
+    ["dp", "delivery", "map", "widgets"],
+  ]);
+});
 
 it.each(["-o pipefail", "--norc"])("keeps the shell invocation with no -c: %s", (options) => {
   expect(wordsOf(`bash ${options} script.sh`)).toEqual([[...options.split(" "), "script.sh"]]);
@@ -121,11 +124,7 @@ it("resolves cd inside a shell script against its starting directory", () => {
     segments('cd sub && bash -c "cd /x && dp initiative approve s --stage=2" && dp after'),
   ).toEqual([
     { words: ["cd", "sub"], cwd: "/start", assignments: new Map() },
-    {
-      words: ["-c", "cd /x && dp initiative approve s --stage=2"],
-      cwd: "/start/sub",
-      assignments: new Map(),
-    },
+    { words: ["-c"], cwd: "/start/sub", assignments: new Map() },
     { words: ["cd", "/x"], cwd: "/start/sub", assignments: new Map() },
     {
       words: ["dp", "initiative", "approve", "s", "--stage=2"],
@@ -133,6 +132,14 @@ it("resolves cd inside a shell script against its starting directory", () => {
       assignments: new Map(),
     },
     { words: ["dp", "after"], cwd: "/start/sub", assignments: new Map() },
+  ]);
+});
+
+it("reports a relative livecheck result only at the directory where the inner command runs", () => {
+  const resultPath = ".livecheck/runs/20261220-120000/result.json";
+  const parsed = segments(`bash -lc 'cd sub && cat ${resultPath}'`, "/repo");
+  expect(parsed.filter(({ words }) => words.some((word) => word.includes(resultPath)))).toEqual([
+    { words: ["cat", resultPath], cwd: "/repo/sub", assignments: new Map() },
   ]);
 });
 
