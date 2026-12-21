@@ -82,7 +82,9 @@ and permission claims match what the protocol can enforce.
   native OpenAI routing; a Codex login routed elsewhere is not registered, since its workspace
   cannot be verified.
   The registry never persists email addresses or sends them over the `accounts.*` stream.
-  Settings → Providers still shows each provider instance's sign-in email through the provider feed.
+  Settings → Providers still shows each provider instance's sign-in email through the provider feed,
+  and that feed reaches read-only paired clients too, with the Claude organization name. This is
+  upstream's behaviour for default instances, kept on purpose; each added account adds one more.
   A pasted sign-in callback is forwarded only to the flow's own loopback redirect, so the paste
   field cannot reach other local ports.
 

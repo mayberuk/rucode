@@ -1,6 +1,6 @@
 # Accounts
 
-**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins and RuCode-managed ChatGPT sign-ins. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen.
+**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins and RuCode-managed ChatGPT sign-ins. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen, but Settings → Providers still shows each sign-in's email, and a device you pair with read-only access can see those emails and organization names too.
 
 - **Needs attention** appears only when a login needs you. It lists those logins, most urgent first: a different account, expired, signed out, unknown, then expiring soon.
 - **Machines** shows each connected machine, how many accounts it has, and which accounts it allows.
