@@ -16815,21 +16815,21 @@
   "e747678bca485d48": ["Kopiera version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Kopiera version",
-  "b647f53a6b1b9128": "Icon",
-  "1c3c6cba83fa1fa9": "Icon for the account",
-  "42c550438a206e01": "Color",
-  "26880aa2e980d51a": "Color for the account",
-  "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
-  "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "b647f53a6b1b9128": "Ikon",
+  "1c3c6cba83fa1fa9": "Ikon för kontot",
+  "42c550438a206e01": "Färg",
+  "26880aa2e980d51a": "Färg för kontot",
+  "14f378d42dca1e75": [["color"], ", används av ", ["account"]],
+  "31a728cab4d3dc13": ["Används av ", ["account"]],
   "2ff57f87e8109ebd": "Inloggningen hos leverantören misslyckades. Försök igen.",
   "445d87468187ff0e": "Inloggningslänken är inte en webbadress, så den öppnades inte.",
-  "73395c448cbb9d95": "Could not copy to the clipboard.",
-  "e65d3e4e6a7680af": "The sign-in did not finish.",
+  "73395c448cbb9d95": "Det gick inte att kopiera till urklipp.",
+  "e65d3e4e6a7680af": "Inloggningen slutfördes inte.",
   "21ed11c81a6d836a": "Kopiera inloggningslänk",
-  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
-  "fcd446b0e36e827c": "Address the browser ended on",
+  "c943cb9a79d665ba": "Klistra in koden, eller adressen som webbläsaren hamnade på",
+  "fcd446b0e36e827c": "Adressen som webbläsaren hamnade på",
   "154075b1257e7369": [
-    "Starting sign-in on ",
+    "Startar inloggning på ",
     {
       "i": 1,
       "v": "v"
@@ -16837,21 +16837,21 @@
     "…"
   ],
   "a02068b866c8a982": [
-    "Signed in on ",
+    "Inloggad på ",
     {
       "i": 1,
       "v": "v"
     }
   ],
   "069e5f83bd765bff": [
-    "Callback link · finishing sign-in on ",
+    "Återanropslänk · slutför inloggningen på ",
     {
       "i": 1,
       "v": "v"
     }
   ],
   "ac169f1348f8fe39": [
-    "Finishing sign-in on ",
+    "Slutför inloggningen på ",
     {
       "i": 1,
       "v": "v"
@@ -16872,11 +16872,11 @@
     " ",
     "i din webbläsare."
   ],
-  "7630254587b609c8": "Waiting for you to finish in the browser",
-  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
-  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "7630254587b609c8": "Väntar på att du blir klar i webbläsaren",
+  "6efa332c94daa959": "Hamnade webbläsaren på localhost:1455? Klistra in adressen i stället",
+  "a8b563c9ef3ecc62": "Om sidan inte laddades (localhost:…), kopiera dess adress från adressfältet.",
   "f2b60a6239ecc4f9": [
-    "New folder on ",
+    "Ny mapp på ",
     {
       "i": 1,
       "v": "v"
@@ -16893,12 +16893,12 @@
     }
   ],
   "b44ef23fcecc22a6": [
-    "RuCode runs the unmodified CLI sign-in on ",
+    "RuCode kör den oförändrade CLI-inloggningen på ",
     {
       "i": 1,
       "v": "v"
     },
-    ". RuCode never sees your password."
+    ". RuCode ser aldrig ditt lösenord."
   ],
   "9b43664a04147b5d": "ACP:n kunde inte förberedas.",
   "c1700d02d01e7577": "Sök i ACP Registry",
@@ -16979,42 +16979,42 @@
   "357990deea2bcf58": "Agentleverantörer",
   "615119bd425385a3": "Konfigurera routning som inte är hemlig. Headers är endast för skrivning.",
   "ab5a2a5731282a75": "Inaktivera",
-  "cbd08db4d076393a": "This account is no longer registered.",
+  "cbd08db4d076393a": "Det här kontot är inte längre registrerat.",
   "423bf0fb5c489b8d": "Bekräfta",
-  "662068a6068ce0d9": "Other machines",
-  "76beac94201e5558": ["Sign in again · ", ["account"]],
-  "eb74009d42b99298": ["Sign in on ", ["machine"], " with the same account."],
-  "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
-  "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
-  "783bc75769839629": "Add account",
-  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
-  "c68534b01324b1b4": "Personal accounts only",
-  "3590e89600f73e95": "Work accounts only",
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "662068a6068ce0d9": "Andra datorer",
+  "76beac94201e5558": ["Logga in igen · ", ["account"]],
+  "eb74009d42b99298": ["Logga in på ", ["machine"], " med samma konto."],
+  "a3481fb647e81589": ["Logga in på en annan dator · ", ["account"]],
+  "cab8c3b895a146f4": "Varje dator loggar in på egen hand, i sin egen mapp.",
+  "783bc75769839629": "Lägg till konto",
+  "96276ed1e7c293e8": "Logga in på Claude eller Codex på en av dina datorer.",
+  "c68534b01324b1b4": "Endast personliga konton",
+  "3590e89600f73e95": "Endast jobbkonton",
+  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
+  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
   "cb64bc22a9413bcb": [
     ["pool"],
-    " only holds work accounts, so threads never move between work and personal sign-ins."
+    " innehåller bara jobbkonton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
   ],
   "2c8a4860010c365f": [
     ["pool"],
-    " only holds personal accounts, so threads never move between work and personal sign-ins."
+    " innehåller bara personliga konton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
   ],
-  "793ab4af60d82148": [["machine"], " holds work accounts only"],
-  "726f02a495a57855": [["machine"], " holds personal accounts only"],
-  "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
-  "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
-  "5b24e9f6f1efa5e8": "This personal account is not added there.",
-  "e95fc060d8bb5f3a": "This work account is not added there.",
-  "57ca1ddd8bed013a": ["Sign in on ", ["machine"], " anyway"],
-  "d8e90bdc36644028": ["Sign in on ", ["machine"]],
+  "793ab4af60d82148": [["machine"], " tar bara emot jobbkonton"],
+  "726f02a495a57855": [["machine"], " tar bara emot personliga konton"],
+  "4d2a5aef3f647bd0": "Inloggningen skulle ligga på jobbdatorer, där din arbetsgivare kanske kan läsa den. Jobbtrådar använder den ändå aldrig.",
+  "e2fdcab8d506a8de": "Inloggningen skulle ligga i din personliga hemmapp. Personliga trådar använder den ändå aldrig.",
+  "5b24e9f6f1efa5e8": "Det här personliga kontot läggs inte till där.",
+  "e95fc060d8bb5f3a": "Det här jobbkontot läggs inte till där.",
+  "57ca1ddd8bed013a": ["Logga in på ", ["machine"], " ändå"],
+  "d8e90bdc36644028": ["Logga in på ", ["machine"]],
   "1412494282123447": [
     [
       "count",
       "plural",
       {
-        "one": [["machines"], " holds work accounts only, so ", ["pool"], " is not offered there."],
-        "other": [["machines"], " hold work accounts only, so ", ["pool"], " is not offered there."]
+        "one": [["machines"], " tar bara emot jobbkonton, så ", ["pool"], " erbjuds inte där."],
+        "other": [["machines"], " tar bara emot jobbkonton, så ", ["pool"], " erbjuds inte där."]
       }
     ]
   ],
@@ -17025,48 +17025,51 @@
       {
         "one": [
           ["machines"],
-          " holds personal accounts only, so ",
+          " tar bara emot personliga konton, så ",
           ["pool"],
-          " is not offered there."
+          " erbjuds inte där."
         ],
         "other": [
           ["machines"],
-          " hold personal accounts only, so ",
+          " tar bara emot personliga konton, så ",
           ["pool"],
-          " is not offered there."
+          " erbjuds inte där."
         ]
       }
     ]
   ],
-  "7a15c0b6a979dc5b": [["machines"], " did not take the new label, icon, colour or pool."],
+  "7a15c0b6a979dc5b": [
+    ["machines"],
+    " tog inte emot den nya etiketten, ikonen, färgen eller poolen."
+  ],
   "dba4b6fedf76b3fe": [
     {
       "i": 1,
       "v": "v"
     },
-    " is not connected."
+    " är inte ansluten."
   ],
-  "28c9510ff8e94893": "Sign in anyway",
-  "7c56f79945b8c2fe": "Add anyway",
+  "28c9510ff8e94893": "Logga in ändå",
+  "7c56f79945b8c2fe": "Lägg till ändå",
   "6d8e4ebc889bace9": "Lägg till konto",
   "80bbda74ee500b82": "Dator",
-  "2319644ed3463020": "No machine here can add accounts.",
-  "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
+  "2319644ed3463020": "Ingen dator här kan lägga till konton.",
+  "ccdb98d61fb2c4c3": "Anslut en dator där den här sessionen får hantera leverantörer och försök sedan igen.",
   "983d5f90afa2dd09": [
-    "Next makes a new folder for this sign-in on ",
+    "Nästa skapar en ny mapp för den här inloggningen på ",
     {
       "i": 1,
       "v": "v"
     },
     "."
   ],
-  "a6c718267800ca80": "Reading the account…",
-  "d0b73c9b354152d6": "Personal account",
-  "2510bfa026efbf31": "Work org",
-  "12213bee093a9859": "Label",
+  "a6c718267800ca80": "Läser kontot…",
+  "d0b73c9b354152d6": "Personligt konto",
+  "2510bfa026efbf31": "Jobborganisation",
+  "12213bee093a9859": "Etikett",
   "a1cec310e8d9e10c": "Pool",
-  "09f1dfae9e766719": "This is a personal account",
-  "fc7acaa1ee7156a7": "This is a work account",
+  "09f1dfae9e766719": "Det här är ett personligt konto",
+  "fc7acaa1ee7156a7": "Det här är ett jobbkonto",
   "7ae64169e7158c7c": [
     "Använd ",
     {
@@ -17075,40 +17078,40 @@
     }
   ],
   "b478a170bf5ae40e": [
-    "Add to ",
+    "Lägg till i ",
     {
       "i": 1,
       "v": "v"
     },
-    " anyway…"
+    " ändå…"
   ],
-  "ee30eb1ca80a2245": "Sign in anyway…",
-  "89ae21822aa2dc7e": "Signed in just now",
-  "0bc312b763816730": "Signed in to a different account",
-  "858dcecbe8550cec": "Starting sign-in…",
+  "ee30eb1ca80a2245": "Logga in ändå…",
+  "89ae21822aa2dc7e": "Inloggad nyss",
+  "0bc312b763816730": "Inloggad på ett annat konto",
+  "858dcecbe8550cec": "Startar inloggning…",
   "38d3565cfd312db9": [
-    "added to ",
+    "tillagt i ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Override",
-  "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
-  "708155e7eec379a1": "Sign in there anyway…",
-  "5d5b877ee4f1691e": "Adding the new account…",
-  "75d46c20a6b05255": "Signed in again",
-  "fc81b0b38cef24c7": "Added as a new account",
-  "c516593ce8ae1615": "This is a different account",
+  "c8082be0c021ff1a": "Undantag",
+  "6361c7149878aaf8": "Varje dator loggar in på egen hand, i sin egen mapp. Trådar flyttar bara till det här kontot på datorer där det är inloggat.",
+  "708155e7eec379a1": "Logga in där ändå…",
+  "5d5b877ee4f1691e": "Lägger till det nya kontot…",
+  "75d46c20a6b05255": "Inloggad igen",
+  "fc81b0b38cef24c7": "Tillagt som nytt konto",
+  "c516593ce8ae1615": "Det här är ett annat konto",
   "7ee4779e3cb19d21": [
-    "The login on ",
+    "Inloggningen på ",
     {
       "i": 1,
       "v": "v"
     },
-    " belongs to another account."
+    " tillhör ett annat konto."
   ],
-  "f868e5b3d0a59111": "Use as a new account",
+  "f868e5b3d0a59111": "Använd som nytt konto",
   "6a2ffa44596f88ca": "Personligt",
   "ec1861cb511607a6": "Lägg till ChatGPT-konto",
   "2586a4f199e1b2ab": "Varje konto har sin egen Codex-instans och inloggning. Välj det andra kontot på inloggningssidan.",
@@ -22515,15 +22518,15 @@
   "d013fecdabd3c75f": "Starta nya worktrees från fjärrgrenen som standard",
   "f679a90b37c71003": "Skapande",
   "c7dc5fc7033b8b8f": "Grenar",
-  "53f9c8e2d790a3a5": "Work",
-  "cab65567f044fa62": ["Work ", ["ordinal"]],
-  "88551498e6060c8b": ["Personal ", ["ordinal"]],
-  "40a189972b572d80": "Personal Codex",
-  "f3ae68a986ee77fa": "Personal Claude",
-  "dbb737765d017d77": "Work Codex",
-  "b35e7442e5f7b0fd": ["Work Codex ", ["ordinal"]],
-  "6ff937d5ac5a8508": "Work Claude",
-  "4a6995a17e06f17a": ["Work Claude ", ["ordinal"]],
+  "53f9c8e2d790a3a5": "Jobb",
+  "cab65567f044fa62": ["Jobb ", ["ordinal"]],
+  "88551498e6060c8b": ["Personlig ", ["ordinal"]],
+  "40a189972b572d80": "Personlig Codex",
+  "f3ae68a986ee77fa": "Personlig Claude",
+  "dbb737765d017d77": "Jobb-Codex",
+  "b35e7442e5f7b0fd": ["Jobb-Codex ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Jobb-Claude",
+  "4a6995a17e06f17a": ["Jobb-Claude ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " och ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [

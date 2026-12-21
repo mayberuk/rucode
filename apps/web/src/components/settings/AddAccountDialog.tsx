@@ -166,7 +166,7 @@ function AddAccountWizard({
   const resolveMismatch = useAtomCommand(accountEnvironment.resolveMismatch, commands);
 
   function failureMessage(result: AtomCommandResult<unknown, unknown>) {
-    if (isAtomCommandInterrupted(result)) return null;
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
     const failure = squashAtomCommandFailure(result);
     return thrownErrorMessage(failure, m) ?? gt`Something went wrong. Try again.`;
   }

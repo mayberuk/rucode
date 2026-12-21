@@ -35,7 +35,7 @@ export type AddAccountMode =
       accountKey: AccountKey;
     };
 
-export const ADD_ACCOUNT_STEPS = { provider: 0, signIn: 1, confirm: 2, otherMachines: 3 } as const;
+const ADD_ACCOUNT_STEPS = { provider: 0, signIn: 1, confirm: 2, otherMachines: 3 } as const;
 
 export interface PreparedSignIn {
   readonly environmentId: EnvironmentId;
@@ -592,7 +592,7 @@ export function addAccountReducer(
   }
 }
 
-export function defaultAccountLabel(
+function defaultAccountLabel(
   scope: AccountScope,
   ordinal: number,
   resolve: MessageResolver = m,

@@ -18287,21 +18287,21 @@
   "e747678bca485d48": ["Kopiuj wersję ", ["version"]],
   "18040c4f55f3b533": "Wersja",
   "fd1d2853467e6195": "Kopiuj wersję",
-  "b647f53a6b1b9128": "Icon",
-  "1c3c6cba83fa1fa9": "Icon for the account",
-  "42c550438a206e01": "Color",
-  "26880aa2e980d51a": "Color for the account",
-  "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
-  "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "b647f53a6b1b9128": "Ikona",
+  "1c3c6cba83fa1fa9": "Ikona konta",
+  "42c550438a206e01": "Kolor",
+  "26880aa2e980d51a": "Kolor konta",
+  "14f378d42dca1e75": [["color"], ", używany przez ", ["account"]],
+  "31a728cab4d3dc13": ["Używany przez ", ["account"]],
   "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
   "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
-  "73395c448cbb9d95": "Could not copy to the clipboard.",
-  "e65d3e4e6a7680af": "The sign-in did not finish.",
+  "73395c448cbb9d95": "Nie udało się skopiować do schowka.",
+  "e65d3e4e6a7680af": "Logowanie nie zostało ukończone.",
   "21ed11c81a6d836a": "Skopiuj link logowania",
-  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
-  "fcd446b0e36e827c": "Address the browser ended on",
+  "c943cb9a79d665ba": "Wklej kod albo adres, na którym zatrzymała się przeglądarka",
+  "fcd446b0e36e827c": "Adres, na którym zatrzymała się przeglądarka",
   "154075b1257e7369": [
-    "Starting sign-in on ",
+    "Rozpoczynanie logowania na ",
     {
       "i": 1,
       "v": "v"
@@ -18309,21 +18309,21 @@
     "…"
   ],
   "a02068b866c8a982": [
-    "Signed in on ",
+    "Zalogowano na ",
     {
       "i": 1,
       "v": "v"
     }
   ],
   "069e5f83bd765bff": [
-    "Callback link · finishing sign-in on ",
+    "Link zwrotny · kończenie logowania na ",
     {
       "i": 1,
       "v": "v"
     }
   ],
   "ac169f1348f8fe39": [
-    "Finishing sign-in on ",
+    "Kończenie logowania na ",
     {
       "i": 1,
       "v": "v"
@@ -18344,11 +18344,11 @@
     " ",
     "w przeglądarce."
   ],
-  "7630254587b609c8": "Waiting for you to finish in the browser",
-  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
-  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "7630254587b609c8": "Czekamy, aż skończysz w przeglądarce",
+  "6efa332c94daa959": "Przeglądarka zatrzymała się na localhost:1455? Wklej zamiast tego adres",
+  "a8b563c9ef3ecc62": "Jeśli strona się nie wczytała (localhost:…), skopiuj jej adres z paska adresu.",
   "f2b60a6239ecc4f9": [
-    "New folder on ",
+    "Nowy folder na ",
     {
       "i": 1,
       "v": "v"
@@ -18365,12 +18365,12 @@
     }
   ],
   "b44ef23fcecc22a6": [
-    "RuCode runs the unmodified CLI sign-in on ",
+    "RuCode uruchamia niezmodyfikowane logowanie CLI na ",
     {
       "i": 1,
       "v": "v"
     },
-    ". RuCode never sees your password."
+    ". RuCode nigdy nie widzi Twojego hasła."
   ],
   "9b43664a04147b5d": "Nie udało się przygotować ACP.",
   "c1700d02d01e7577": "Szukaj w rejestrze ACP",
@@ -18453,42 +18453,64 @@
   "357990deea2bcf58": "Dostawcy agentów",
   "615119bd425385a3": "Skonfiguruj routing bez sekretów. Nagłówki są tylko do zapisu.",
   "ab5a2a5731282a75": "Wyłącz",
-  "cbd08db4d076393a": "This account is no longer registered.",
+  "cbd08db4d076393a": "To konto nie jest już zarejestrowane.",
   "423bf0fb5c489b8d": "Potwierdź",
-  "662068a6068ce0d9": "Other machines",
-  "76beac94201e5558": ["Sign in again · ", ["account"]],
-  "eb74009d42b99298": ["Sign in on ", ["machine"], " with the same account."],
-  "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
-  "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
-  "783bc75769839629": "Add account",
-  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
-  "c68534b01324b1b4": "Personal accounts only",
-  "3590e89600f73e95": "Work accounts only",
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "662068a6068ce0d9": "Inne komputery",
+  "76beac94201e5558": ["Zaloguj się ponownie · ", ["account"]],
+  "eb74009d42b99298": ["Zaloguj się na ", ["machine"], " tym samym kontem."],
+  "a3481fb647e81589": ["Zaloguj się na innym komputerze · ", ["account"]],
+  "cab8c3b895a146f4": "Każdy komputer loguje się osobno, we własnym folderze.",
+  "783bc75769839629": "Dodaj konto",
+  "96276ed1e7c293e8": "Zaloguj się do Claude lub Codex na jednym ze swoich komputerów.",
+  "c68534b01324b1b4": "Tylko konta prywatne",
+  "3590e89600f73e95": "Tylko konta służbowe",
+  "2f256507b47f3a54": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem ze swoją historią.",
+  "1da983651778a4f3": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem ze swoją historią.",
   "cb64bc22a9413bcb": [
     ["pool"],
-    " only holds work accounts, so threads never move between work and personal sign-ins."
+    " zawiera tylko konta służbowe, więc wątki nigdy nie przechodzą między logowaniami służbowymi i prywatnymi."
   ],
   "2c8a4860010c365f": [
     ["pool"],
-    " only holds personal accounts, so threads never move between work and personal sign-ins."
+    " zawiera tylko konta prywatne, więc wątki nigdy nie przechodzą między logowaniami służbowymi i prywatnymi."
   ],
-  "793ab4af60d82148": [["machine"], " holds work accounts only"],
-  "726f02a495a57855": [["machine"], " holds personal accounts only"],
-  "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
-  "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
-  "5b24e9f6f1efa5e8": "This personal account is not added there.",
-  "e95fc060d8bb5f3a": "This work account is not added there.",
-  "57ca1ddd8bed013a": ["Sign in on ", ["machine"], " anyway"],
-  "d8e90bdc36644028": ["Sign in on ", ["machine"]],
+  "793ab4af60d82148": [["machine"], " przyjmuje tylko konta służbowe"],
+  "726f02a495a57855": [["machine"], " przyjmuje tylko konta prywatne"],
+  "4d2a5aef3f647bd0": "Jego dane logowania trafiłyby na komputery służbowe, gdzie pracodawca może mieć do nich wgląd. Wątki służbowe i tak nigdy z niego nie korzystają.",
+  "e2fdcab8d506a8de": "Jego dane logowania trafiłyby do Twojego prywatnego folderu domowego. Wątki prywatne i tak nigdy z niego nie korzystają.",
+  "5b24e9f6f1efa5e8": "To konto prywatne nie jest tam dodawane.",
+  "e95fc060d8bb5f3a": "To konto służbowe nie jest tam dodawane.",
+  "57ca1ddd8bed013a": ["Mimo to zaloguj się na ", ["machine"]],
+  "d8e90bdc36644028": ["Zaloguj się na ", ["machine"]],
   "1412494282123447": [
     [
       "count",
       "plural",
       {
-        "one": [["machines"], " holds work accounts only, so ", ["pool"], " is not offered there."],
-        "other": [["machines"], " hold work accounts only, so ", ["pool"], " is not offered there."]
+        "few": [
+          ["machines"],
+          " przyjmują tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "many": [
+          ["machines"],
+          " przyjmują tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "one": [
+          ["machines"],
+          " przyjmuje tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "other": [
+          ["machines"],
+          " przyjmują tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ]
       }
     ]
   ],
@@ -18497,50 +18519,62 @@
       "count",
       "plural",
       {
+        "few": [
+          ["machines"],
+          " przyjmują tylko konta prywatne, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "many": [
+          ["machines"],
+          " przyjmują tylko konta prywatne, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
         "one": [
           ["machines"],
-          " holds personal accounts only, so ",
+          " przyjmuje tylko konta prywatne, więc nie proponujemy tam puli ",
           ["pool"],
-          " is not offered there."
+          "."
         ],
         "other": [
           ["machines"],
-          " hold personal accounts only, so ",
+          " przyjmują tylko konta prywatne, więc nie proponujemy tam puli ",
           ["pool"],
-          " is not offered there."
+          "."
         ]
       }
     ]
   ],
-  "7a15c0b6a979dc5b": [["machines"], " did not take the new label, icon, colour or pool."],
+  "7a15c0b6a979dc5b": [["machines"], ": nie przyjęto nowej etykiety, ikony, koloru ani puli."],
   "dba4b6fedf76b3fe": [
     {
       "i": 1,
       "v": "v"
     },
-    " is not connected."
+    " nie jest połączony."
   ],
-  "28c9510ff8e94893": "Sign in anyway",
-  "7c56f79945b8c2fe": "Add anyway",
+  "28c9510ff8e94893": "Mimo to zaloguj się",
+  "7c56f79945b8c2fe": "Mimo to dodaj",
   "6d8e4ebc889bace9": "Dodaj konto",
   "80bbda74ee500b82": "Komputer",
-  "2319644ed3463020": "No machine here can add accounts.",
-  "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
+  "2319644ed3463020": "Żaden komputer tutaj nie może dodawać kont.",
+  "ccdb98d61fb2c4c3": "Połącz komputer, na którym ta sesja może zarządzać dostawcami, a potem spróbuj ponownie.",
   "983d5f90afa2dd09": [
-    "Next makes a new folder for this sign-in on ",
+    "Dalej tworzy nowy folder dla tego logowania na ",
     {
       "i": 1,
       "v": "v"
     },
     "."
   ],
-  "a6c718267800ca80": "Reading the account…",
-  "d0b73c9b354152d6": "Personal account",
-  "2510bfa026efbf31": "Work org",
-  "12213bee093a9859": "Label",
-  "a1cec310e8d9e10c": "Pool",
-  "09f1dfae9e766719": "This is a personal account",
-  "fc7acaa1ee7156a7": "This is a work account",
+  "a6c718267800ca80": "Odczytywanie konta…",
+  "d0b73c9b354152d6": "Konto prywatne",
+  "2510bfa026efbf31": "Organizacja służbowa",
+  "12213bee093a9859": "Etykieta",
+  "a1cec310e8d9e10c": "Pula",
+  "09f1dfae9e766719": "To jest konto prywatne",
+  "fc7acaa1ee7156a7": "To jest konto służbowe",
   "7ae64169e7158c7c": [
     "Użyj ",
     {
@@ -18549,40 +18583,40 @@
     }
   ],
   "b478a170bf5ae40e": [
-    "Add to ",
+    "Mimo to dodaj do ",
     {
       "i": 1,
       "v": "v"
     },
-    " anyway…"
+    "…"
   ],
-  "ee30eb1ca80a2245": "Sign in anyway…",
-  "89ae21822aa2dc7e": "Signed in just now",
-  "0bc312b763816730": "Signed in to a different account",
-  "858dcecbe8550cec": "Starting sign-in…",
+  "ee30eb1ca80a2245": "Mimo to zaloguj się…",
+  "89ae21822aa2dc7e": "Zalogowano przed chwilą",
+  "0bc312b763816730": "Zalogowano na inne konto",
+  "858dcecbe8550cec": "Rozpoczynanie logowania…",
   "38d3565cfd312db9": [
-    "added to ",
+    "dodano do ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Override",
-  "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
-  "708155e7eec379a1": "Sign in there anyway…",
-  "5d5b877ee4f1691e": "Adding the new account…",
-  "75d46c20a6b05255": "Signed in again",
-  "fc81b0b38cef24c7": "Added as a new account",
-  "c516593ce8ae1615": "This is a different account",
+  "c8082be0c021ff1a": "Wyjątek",
+  "6361c7149878aaf8": "Każdy komputer loguje się osobno, we własnym folderze. Wątki przechodzą na to konto tylko na komputerach, na których jest zalogowane.",
+  "708155e7eec379a1": "Mimo to zaloguj się tam…",
+  "5d5b877ee4f1691e": "Dodawanie nowego konta…",
+  "75d46c20a6b05255": "Zalogowano ponownie",
+  "fc81b0b38cef24c7": "Dodano jako nowe konto",
+  "c516593ce8ae1615": "To jest inne konto",
   "7ee4779e3cb19d21": [
-    "The login on ",
+    "Logowanie na ",
     {
       "i": 1,
       "v": "v"
     },
-    " belongs to another account."
+    " należy do innego konta."
   ],
-  "f868e5b3d0a59111": "Use as a new account",
+  "f868e5b3d0a59111": "Użyj jako nowego konta",
   "6a2ffa44596f88ca": "Osobiste",
   "ec1861cb511607a6": "Dodaj konto ChatGPT",
   "2586a4f199e1b2ab": "Każde konto ma własną instancję Codex i własne logowanie. Wybierz inne konto na stronie logowania.",
@@ -24173,15 +24207,15 @@
   "d013fecdabd3c75f": "Domyślnie zaczynaj nowe worktree od zdalnego repo",
   "f679a90b37c71003": "Tworzenie",
   "c7dc5fc7033b8b8f": "Gałęzie",
-  "53f9c8e2d790a3a5": "Work",
-  "cab65567f044fa62": ["Work ", ["ordinal"]],
-  "88551498e6060c8b": ["Personal ", ["ordinal"]],
-  "40a189972b572d80": "Personal Codex",
-  "f3ae68a986ee77fa": "Personal Claude",
-  "dbb737765d017d77": "Work Codex",
-  "b35e7442e5f7b0fd": ["Work Codex ", ["ordinal"]],
-  "6ff937d5ac5a8508": "Work Claude",
-  "4a6995a17e06f17a": ["Work Claude ", ["ordinal"]],
+  "53f9c8e2d790a3a5": "Służbowe",
+  "cab65567f044fa62": ["Służbowe ", ["ordinal"]],
+  "88551498e6060c8b": ["Prywatne ", ["ordinal"]],
+  "40a189972b572d80": "Codex prywatny",
+  "f3ae68a986ee77fa": "Claude prywatny",
+  "dbb737765d017d77": "Codex służbowy",
+  "b35e7442e5f7b0fd": ["Codex służbowy ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Claude służbowy",
+  "4a6995a17e06f17a": ["Claude służbowy ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " i ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [

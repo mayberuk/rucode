@@ -15967,48 +15967,47 @@
   "e747678bca485d48": ["버전 ", ["version"], " 복사"],
   "18040c4f55f3b533": "버전",
   "fd1d2853467e6195": "버전 복사",
-  "b647f53a6b1b9128": "Icon",
-  "1c3c6cba83fa1fa9": "Icon for the account",
-  "42c550438a206e01": "Color",
-  "26880aa2e980d51a": "Color for the account",
-  "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
-  "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "b647f53a6b1b9128": "아이콘",
+  "1c3c6cba83fa1fa9": "계정 아이콘",
+  "42c550438a206e01": "색상",
+  "26880aa2e980d51a": "계정 색상",
+  "14f378d42dca1e75": [["color"], ", ", ["account"], "에서 사용 중"],
+  "31a728cab4d3dc13": [["account"], "에서 사용 중"],
   "2ff57f87e8109ebd": "제공자 로그인에 실패했습니다. 다시 시도하세요.",
   "445d87468187ff0e": "이 로그인 링크는 웹 주소가 아니므로 열지 않았습니다.",
-  "73395c448cbb9d95": "Could not copy to the clipboard.",
-  "e65d3e4e6a7680af": "The sign-in did not finish.",
+  "73395c448cbb9d95": "클립보드에 복사하지 못했습니다.",
+  "e65d3e4e6a7680af": "로그인이 완료되지 않았습니다.",
   "21ed11c81a6d836a": "로그인 링크 복사",
-  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
-  "fcd446b0e36e827c": "Address the browser ended on",
+  "c943cb9a79d665ba": "코드 또는 브라우저가 마지막으로 연 주소를 붙여넣으세요",
+  "fcd446b0e36e827c": "브라우저가 마지막으로 연 주소",
   "154075b1257e7369": [
-    "Starting sign-in on ",
     {
       "i": 1,
       "v": "v"
     },
-    "…"
+    "에서 로그인을 시작하는 중…"
   ],
   "a02068b866c8a982": [
-    "Signed in on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "069e5f83bd765bff": [
-    "Callback link · finishing sign-in on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "ac169f1348f8fe39": [
-    "Finishing sign-in on ",
     {
       "i": 1,
       "v": "v"
     },
-    "…"
+    "에 로그인했습니다"
+  ],
+  "069e5f83bd765bff": [
+    "콜백 링크 · ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "에서 로그인을 마무리하는 중"
+  ],
+  "ac169f1348f8fe39": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "에서 로그인을 마무리하는 중…"
   ],
   "cc3ba9e67fbfaf2b": [
     "브라우저에서 코드",
@@ -16023,16 +16022,15 @@
     },
     "을(를) 입력하세요."
   ],
-  "7630254587b609c8": "Waiting for you to finish in the browser",
-  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
-  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "7630254587b609c8": "브라우저에서 완료하기를 기다리는 중",
+  "6efa332c94daa959": "브라우저가 localhost:1455에서 멈췄나요? 대신 주소를 붙여넣으세요",
+  "a8b563c9ef3ecc62": "페이지가 열리지 않았다면(localhost:…) 주소창에서 주소를 복사하세요.",
   "f2b60a6239ecc4f9": [
-    "New folder on ",
     {
       "i": 1,
       "v": "v"
     },
-    ":",
+    "의 새 폴더:",
     " ",
     {
       "t": "code",
@@ -16044,12 +16042,12 @@
     }
   ],
   "b44ef23fcecc22a6": [
-    "RuCode runs the unmodified CLI sign-in on ",
+    "RuCode는 ",
     {
       "i": 1,
       "v": "v"
     },
-    ". RuCode never sees your password."
+    "에서 수정되지 않은 CLI 로그인을 실행합니다. RuCode는 비밀번호를 볼 수 없습니다."
   ],
   "9b43664a04147b5d": "ACP를 준비할 수 없습니다.",
   "c1700d02d01e7577": "ACP Registry 검색",
@@ -16129,42 +16127,46 @@
   "357990deea2bcf58": "에이전트 제공자",
   "615119bd425385a3": "비밀이 아닌 라우팅을 구성합니다. 헤더는 쓰기 전용입니다.",
   "ab5a2a5731282a75": "사용 안 함",
-  "cbd08db4d076393a": "This account is no longer registered.",
+  "cbd08db4d076393a": "이 계정은 더 이상 등록되어 있지 않습니다.",
   "423bf0fb5c489b8d": "확인",
-  "662068a6068ce0d9": "Other machines",
-  "76beac94201e5558": ["Sign in again · ", ["account"]],
-  "eb74009d42b99298": ["Sign in on ", ["machine"], " with the same account."],
-  "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
-  "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
-  "783bc75769839629": "Add account",
-  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
-  "c68534b01324b1b4": "Personal accounts only",
-  "3590e89600f73e95": "Work accounts only",
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "662068a6068ce0d9": "다른 머신",
+  "76beac94201e5558": ["다시 로그인 · ", ["account"]],
+  "eb74009d42b99298": [["machine"], "에서 같은 계정으로 로그인하세요."],
+  "a3481fb647e81589": ["다른 머신에서 로그인 · ", ["account"]],
+  "cab8c3b895a146f4": "각 머신은 자체 폴더에 따로 로그인합니다.",
+  "783bc75769839629": "계정 추가",
+  "96276ed1e7c293e8": "내 머신 중 하나에서 Claude 또는 Codex에 로그인하세요.",
+  "c68534b01324b1b4": "개인 계정만",
+  "3590e89600f73e95": "업무 계정만",
+  "2f256507b47f3a54": "그러면 업무 스레드가 기록과 함께 이 개인 계정으로 옮겨질 수 있습니다.",
+  "1da983651778a4f3": "그러면 개인 스레드가 기록과 함께 이 업무 계정으로 옮겨질 수 있습니다.",
   "cb64bc22a9413bcb": [
     ["pool"],
-    " only holds work accounts, so threads never move between work and personal sign-ins."
+    "에는 업무 계정만 들어가므로 스레드가 업무 로그인과 개인 로그인 사이를 옮겨 다니지 않습니다."
   ],
   "2c8a4860010c365f": [
     ["pool"],
-    " only holds personal accounts, so threads never move between work and personal sign-ins."
+    "에는 개인 계정만 들어가므로 스레드가 업무 로그인과 개인 로그인 사이를 옮겨 다니지 않습니다."
   ],
-  "793ab4af60d82148": [["machine"], " holds work accounts only"],
-  "726f02a495a57855": [["machine"], " holds personal accounts only"],
-  "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
-  "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
-  "5b24e9f6f1efa5e8": "This personal account is not added there.",
-  "e95fc060d8bb5f3a": "This work account is not added there.",
-  "57ca1ddd8bed013a": ["Sign in on ", ["machine"], " anyway"],
-  "d8e90bdc36644028": ["Sign in on ", ["machine"]],
+  "793ab4af60d82148": [["machine"], "은(는) 업무 계정만 받습니다"],
+  "726f02a495a57855": [["machine"], "은(는) 개인 계정만 받습니다"],
+  "4d2a5aef3f647bd0": "로그인 정보가 업무 머신에 남게 되며, 고용주가 읽을 수 있습니다. 업무 스레드는 여전히 이 계정을 쓰지 않습니다.",
+  "e2fdcab8d506a8de": "로그인 정보가 개인 홈 폴더에 남게 됩니다. 개인 스레드는 여전히 이 계정을 쓰지 않습니다.",
+  "5b24e9f6f1efa5e8": "이 개인 계정은 그곳에 추가되지 않습니다.",
+  "e95fc060d8bb5f3a": "이 업무 계정은 그곳에 추가되지 않습니다.",
+  "57ca1ddd8bed013a": ["그래도 ", ["machine"], "에서 로그인"],
+  "d8e90bdc36644028": [["machine"], "에서 로그인"],
   "1412494282123447": [
     [
       "count",
       "plural",
       {
-        "one": [["machines"], " holds work accounts only, so ", ["pool"], " is not offered there."],
-        "other": [["machines"], " hold work accounts only, so ", ["pool"], " is not offered there."]
+        "other": [
+          ["machines"],
+          "은(는) 업무 계정만 받으므로 ",
+          ["pool"],
+          "은(는) 그곳에 제공되지 않습니다."
+        ]
       }
     ]
   ],
@@ -16173,50 +16175,44 @@
       "count",
       "plural",
       {
-        "one": [
-          ["machines"],
-          " holds personal accounts only, so ",
-          ["pool"],
-          " is not offered there."
-        ],
         "other": [
           ["machines"],
-          " hold personal accounts only, so ",
+          "은(는) 개인 계정만 받으므로 ",
           ["pool"],
-          " is not offered there."
+          "은(는) 그곳에 제공되지 않습니다."
         ]
       }
     ]
   ],
-  "7a15c0b6a979dc5b": [["machines"], " did not take the new label, icon, colour or pool."],
+  "7a15c0b6a979dc5b": [["machines"], "에 새 레이블, 아이콘, 색상 또는 풀이 적용되지 않았습니다."],
   "dba4b6fedf76b3fe": [
     {
       "i": 1,
       "v": "v"
     },
-    " is not connected."
+    "이(가) 연결되어 있지 않습니다."
   ],
-  "28c9510ff8e94893": "Sign in anyway",
-  "7c56f79945b8c2fe": "Add anyway",
+  "28c9510ff8e94893": "그래도 로그인",
+  "7c56f79945b8c2fe": "그래도 추가",
   "6d8e4ebc889bace9": "계정 추가",
   "80bbda74ee500b82": "머신",
-  "2319644ed3463020": "No machine here can add accounts.",
-  "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
+  "2319644ed3463020": "여기에는 계정을 추가할 수 있는 머신이 없습니다.",
+  "ccdb98d61fb2c4c3": "이 세션이 제공자를 관리할 수 있는 머신을 연결한 뒤 다시 시도하세요.",
   "983d5f90afa2dd09": [
-    "Next makes a new folder for this sign-in on ",
+    "다음을 누르면 ",
     {
       "i": 1,
       "v": "v"
     },
-    "."
+    "에 이 로그인을 위한 새 폴더를 만듭니다."
   ],
-  "a6c718267800ca80": "Reading the account…",
-  "d0b73c9b354152d6": "Personal account",
-  "2510bfa026efbf31": "Work org",
-  "12213bee093a9859": "Label",
-  "a1cec310e8d9e10c": "Pool",
-  "09f1dfae9e766719": "This is a personal account",
-  "fc7acaa1ee7156a7": "This is a work account",
+  "a6c718267800ca80": "계정을 읽는 중…",
+  "d0b73c9b354152d6": "개인 계정",
+  "2510bfa026efbf31": "업무 조직",
+  "12213bee093a9859": "레이블",
+  "a1cec310e8d9e10c": "풀",
+  "09f1dfae9e766719": "개인 계정입니다",
+  "fc7acaa1ee7156a7": "업무 계정입니다",
   "7ae64169e7158c7c": [
     {
       "i": 1,
@@ -16225,40 +16221,39 @@
     " 사용"
   ],
   "b478a170bf5ae40e": [
-    "Add to ",
+    "그래도 ",
     {
       "i": 1,
       "v": "v"
     },
-    " anyway…"
+    "에 추가…"
   ],
-  "ee30eb1ca80a2245": "Sign in anyway…",
-  "89ae21822aa2dc7e": "Signed in just now",
-  "0bc312b763816730": "Signed in to a different account",
-  "858dcecbe8550cec": "Starting sign-in…",
+  "ee30eb1ca80a2245": "그래도 로그인…",
+  "89ae21822aa2dc7e": "방금 로그인함",
+  "0bc312b763816730": "다른 계정으로 로그인됨",
+  "858dcecbe8550cec": "로그인을 시작하는 중…",
   "38d3565cfd312db9": [
-    "added to ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "c8082be0c021ff1a": "Override",
-  "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
-  "708155e7eec379a1": "Sign in there anyway…",
-  "5d5b877ee4f1691e": "Adding the new account…",
-  "75d46c20a6b05255": "Signed in again",
-  "fc81b0b38cef24c7": "Added as a new account",
-  "c516593ce8ae1615": "This is a different account",
-  "7ee4779e3cb19d21": [
-    "The login on ",
     {
       "i": 1,
       "v": "v"
     },
-    " belongs to another account."
+    "에 추가됨"
   ],
-  "f868e5b3d0a59111": "Use as a new account",
+  "c8082be0c021ff1a": "예외",
+  "6361c7149878aaf8": "각 머신은 자체 폴더에 따로 로그인합니다. 스레드는 이 계정으로 로그인된 머신에서만 이 계정으로 옮겨집니다.",
+  "708155e7eec379a1": "그래도 그곳에서 로그인…",
+  "5d5b877ee4f1691e": "새 계정을 추가하는 중…",
+  "75d46c20a6b05255": "다시 로그인했습니다",
+  "fc81b0b38cef24c7": "새 계정으로 추가했습니다",
+  "c516593ce8ae1615": "다른 계정입니다",
+  "7ee4779e3cb19d21": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "의 로그인은 다른 계정의 것입니다."
+  ],
+  "f868e5b3d0a59111": "새 계정으로 사용",
   "6a2ffa44596f88ca": "개인",
   "ec1861cb511607a6": "ChatGPT 계정 추가",
   "2586a4f199e1b2ab": "각 계정에는 자체 Codex 인스턴스와 로그인이 있습니다. 로그인 페이지에서 다른 계정을 선택하세요.",
@@ -21544,15 +21539,15 @@
   "d013fecdabd3c75f": "기본적으로 새 워크트리를 원격에서 시작",
   "f679a90b37c71003": "생성",
   "c7dc5fc7033b8b8f": "브랜치",
-  "53f9c8e2d790a3a5": "Work",
-  "cab65567f044fa62": ["Work ", ["ordinal"]],
-  "88551498e6060c8b": ["Personal ", ["ordinal"]],
-  "40a189972b572d80": "Personal Codex",
-  "f3ae68a986ee77fa": "Personal Claude",
-  "dbb737765d017d77": "Work Codex",
-  "b35e7442e5f7b0fd": ["Work Codex ", ["ordinal"]],
-  "6ff937d5ac5a8508": "Work Claude",
-  "4a6995a17e06f17a": ["Work Claude ", ["ordinal"]],
+  "53f9c8e2d790a3a5": "업무",
+  "cab65567f044fa62": ["업무 ", ["ordinal"]],
+  "88551498e6060c8b": ["개인 ", ["ordinal"]],
+  "40a189972b572d80": "개인 Codex",
+  "f3ae68a986ee77fa": "개인 Claude",
+  "dbb737765d017d77": "업무 Codex",
+  "b35e7442e5f7b0fd": ["업무 Codex ", ["ordinal"]],
+  "6ff937d5ac5a8508": "업무 Claude",
+  "4a6995a17e06f17a": ["업무 Claude ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " 및 ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [

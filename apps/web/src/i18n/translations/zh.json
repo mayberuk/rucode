@@ -15649,48 +15649,50 @@
   "e747678bca485d48": ["复制版本 ", ["version"]],
   "18040c4f55f3b533": "版本",
   "fd1d2853467e6195": "复制版本",
-  "b647f53a6b1b9128": "Icon",
-  "1c3c6cba83fa1fa9": "Icon for the account",
-  "42c550438a206e01": "Color",
-  "26880aa2e980d51a": "Color for the account",
-  "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
-  "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "b647f53a6b1b9128": "图标",
+  "1c3c6cba83fa1fa9": "账户图标",
+  "42c550438a206e01": "颜色",
+  "26880aa2e980d51a": "账户颜色",
+  "14f378d42dca1e75": [["color"], "，", ["account"], " 正在使用"],
+  "31a728cab4d3dc13": [["account"], " 正在使用"],
   "2ff57f87e8109ebd": "提供方登录失败，请重试。",
   "445d87468187ff0e": "此登录链接不是网页地址，因此未打开。",
-  "73395c448cbb9d95": "Could not copy to the clipboard.",
-  "e65d3e4e6a7680af": "The sign-in did not finish.",
+  "73395c448cbb9d95": "无法复制到剪贴板。",
+  "e65d3e4e6a7680af": "登录未完成。",
   "21ed11c81a6d836a": "复制登录链接",
-  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
-  "fcd446b0e36e827c": "Address the browser ended on",
+  "c943cb9a79d665ba": "粘贴代码，或浏览器最后停留的地址",
+  "fcd446b0e36e827c": "浏览器最后停留的地址",
   "154075b1257e7369": [
-    "Starting sign-in on ",
+    "正在 ",
     {
       "i": 1,
       "v": "v"
     },
-    "…"
+    " 上开始登录…"
   ],
   "a02068b866c8a982": [
-    "Signed in on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "069e5f83bd765bff": [
-    "Callback link · finishing sign-in on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "ac169f1348f8fe39": [
-    "Finishing sign-in on ",
+    "已在 ",
     {
       "i": 1,
       "v": "v"
     },
-    "…"
+    " 上登录"
+  ],
+  "069e5f83bd765bff": [
+    "回调链接 · 正在 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 上完成登录"
+  ],
+  "ac169f1348f8fe39": [
+    "正在 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 上完成登录…"
   ],
   "cc3ba9e67fbfaf2b": [
     "在浏览器中输入代码",
@@ -15706,16 +15708,15 @@
     " ",
     "。"
   ],
-  "7630254587b609c8": "Waiting for you to finish in the browser",
-  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
-  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "7630254587b609c8": "正在等待你在浏览器中完成",
+  "6efa332c94daa959": "浏览器停在了 localhost:1455？改为粘贴该地址",
+  "a8b563c9ef3ecc62": "如果页面没有加载（localhost:…），请从地址栏复制它的地址。",
   "f2b60a6239ecc4f9": [
-    "New folder on ",
     {
       "i": 1,
       "v": "v"
     },
-    ":",
+    " 上的新文件夹：",
     " ",
     {
       "t": "code",
@@ -15727,12 +15728,12 @@
     }
   ],
   "b44ef23fcecc22a6": [
-    "RuCode runs the unmodified CLI sign-in on ",
+    "RuCode 在 ",
     {
       "i": 1,
       "v": "v"
     },
-    ". RuCode never sees your password."
+    " 上运行未经修改的 CLI 登录。RuCode 永远看不到你的密码。"
   ],
   "9b43664a04147b5d": "无法准备 ACP。",
   "c1700d02d01e7577": "搜索 ACP Registry",
@@ -15812,42 +15813,35 @@
   "357990deea2bcf58": "智能体提供方",
   "615119bd425385a3": "配置不含凭据的路由信息。请求头只能写入，无法读取。",
   "ab5a2a5731282a75": "停用",
-  "cbd08db4d076393a": "This account is no longer registered.",
+  "cbd08db4d076393a": "此账户已不再注册。",
   "423bf0fb5c489b8d": "确认",
-  "662068a6068ce0d9": "Other machines",
-  "76beac94201e5558": ["Sign in again · ", ["account"]],
-  "eb74009d42b99298": ["Sign in on ", ["machine"], " with the same account."],
-  "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
-  "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
-  "783bc75769839629": "Add account",
-  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
-  "c68534b01324b1b4": "Personal accounts only",
-  "3590e89600f73e95": "Work accounts only",
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
-  "cb64bc22a9413bcb": [
-    ["pool"],
-    " only holds work accounts, so threads never move between work and personal sign-ins."
-  ],
-  "2c8a4860010c365f": [
-    ["pool"],
-    " only holds personal accounts, so threads never move between work and personal sign-ins."
-  ],
-  "793ab4af60d82148": [["machine"], " holds work accounts only"],
-  "726f02a495a57855": [["machine"], " holds personal accounts only"],
-  "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
-  "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
-  "5b24e9f6f1efa5e8": "This personal account is not added there.",
-  "e95fc060d8bb5f3a": "This work account is not added there.",
-  "57ca1ddd8bed013a": ["Sign in on ", ["machine"], " anyway"],
-  "d8e90bdc36644028": ["Sign in on ", ["machine"]],
+  "662068a6068ce0d9": "其他机器",
+  "76beac94201e5558": ["重新登录 · ", ["account"]],
+  "eb74009d42b99298": ["在 ", ["machine"], " 上使用同一账户登录。"],
+  "a3481fb647e81589": ["在另一台机器上登录 · ", ["account"]],
+  "cab8c3b895a146f4": "每台机器各自登录，使用各自的文件夹。",
+  "783bc75769839629": "添加账户",
+  "96276ed1e7c293e8": "在你的某台机器上登录 Claude 或 Codex。",
+  "c68534b01324b1b4": "仅限个人账户",
+  "3590e89600f73e95": "仅限工作账户",
+  "2f256507b47f3a54": "这样工作会话可能会连同历史记录一起转到这个个人账户。",
+  "1da983651778a4f3": "这样个人会话可能会连同历史记录一起转到这个工作账户。",
+  "cb64bc22a9413bcb": [["pool"], " 只包含工作账户，因此会话永远不会在工作登录和个人登录之间转移。"],
+  "2c8a4860010c365f": [["pool"], " 只包含个人账户，因此会话永远不会在工作登录和个人登录之间转移。"],
+  "793ab4af60d82148": [["machine"], " 只接受工作账户"],
+  "726f02a495a57855": [["machine"], " 只接受个人账户"],
+  "4d2a5aef3f647bd0": "它的登录信息会留在工作机器上，你的雇主可能能够读取。工作会话仍然不会使用它。",
+  "e2fdcab8d506a8de": "它的登录信息会留在你的个人主文件夹中。个人会话仍然不会使用它。",
+  "5b24e9f6f1efa5e8": "此个人账户不会添加到那里。",
+  "e95fc060d8bb5f3a": "此工作账户不会添加到那里。",
+  "57ca1ddd8bed013a": ["仍然在 ", ["machine"], " 上登录"],
+  "d8e90bdc36644028": ["在 ", ["machine"], " 上登录"],
   "1412494282123447": [
     [
       "count",
       "plural",
       {
-        "one": [["machines"], " holds work accounts only, so ", ["pool"], " is not offered there."],
-        "other": [["machines"], " hold work accounts only, so ", ["pool"], " is not offered there."]
+        "other": [["machines"], " 只接受工作账户，因此那里不提供 ", ["pool"], "。"]
       }
     ]
   ],
@@ -15856,50 +15850,39 @@
       "count",
       "plural",
       {
-        "one": [
-          ["machines"],
-          " holds personal accounts only, so ",
-          ["pool"],
-          " is not offered there."
-        ],
-        "other": [
-          ["machines"],
-          " hold personal accounts only, so ",
-          ["pool"],
-          " is not offered there."
-        ]
+        "other": [["machines"], " 只接受个人账户，因此那里不提供 ", ["pool"], "。"]
       }
     ]
   ],
-  "7a15c0b6a979dc5b": [["machines"], " did not take the new label, icon, colour or pool."],
+  "7a15c0b6a979dc5b": [["machines"], " 未应用新的标签、图标、颜色或账户池。"],
   "dba4b6fedf76b3fe": [
     {
       "i": 1,
       "v": "v"
     },
-    " is not connected."
+    " 未连接。"
   ],
-  "28c9510ff8e94893": "Sign in anyway",
-  "7c56f79945b8c2fe": "Add anyway",
+  "28c9510ff8e94893": "仍然登录",
+  "7c56f79945b8c2fe": "仍然添加",
   "6d8e4ebc889bace9": "添加账号",
   "80bbda74ee500b82": "机器",
-  "2319644ed3463020": "No machine here can add accounts.",
-  "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
+  "2319644ed3463020": "这里没有可以添加账户的机器。",
+  "ccdb98d61fb2c4c3": "请连接一台此会话可以管理提供方的机器，然后重试。",
   "983d5f90afa2dd09": [
-    "Next makes a new folder for this sign-in on ",
+    "点击“下一步”会在 ",
     {
       "i": 1,
       "v": "v"
     },
-    "."
+    " 上为此登录新建一个文件夹。"
   ],
-  "a6c718267800ca80": "Reading the account…",
-  "d0b73c9b354152d6": "Personal account",
-  "2510bfa026efbf31": "Work org",
-  "12213bee093a9859": "Label",
-  "a1cec310e8d9e10c": "Pool",
-  "09f1dfae9e766719": "This is a personal account",
-  "fc7acaa1ee7156a7": "This is a work account",
+  "a6c718267800ca80": "正在读取账户…",
+  "d0b73c9b354152d6": "个人账户",
+  "2510bfa026efbf31": "工作组织",
+  "12213bee093a9859": "标签",
+  "a1cec310e8d9e10c": "账户池",
+  "09f1dfae9e766719": "这是个人账户",
+  "fc7acaa1ee7156a7": "这是工作账户",
   "7ae64169e7158c7c": [
     "使用 ",
     {
@@ -15908,40 +15891,39 @@
     }
   ],
   "b478a170bf5ae40e": [
-    "Add to ",
+    "仍然添加到 ",
     {
       "i": 1,
       "v": "v"
     },
-    " anyway…"
+    "…"
   ],
-  "ee30eb1ca80a2245": "Sign in anyway…",
-  "89ae21822aa2dc7e": "Signed in just now",
-  "0bc312b763816730": "Signed in to a different account",
-  "858dcecbe8550cec": "Starting sign-in…",
+  "ee30eb1ca80a2245": "仍然登录…",
+  "89ae21822aa2dc7e": "刚刚登录",
+  "0bc312b763816730": "已登录到其他账户",
+  "858dcecbe8550cec": "正在开始登录…",
   "38d3565cfd312db9": [
-    "added to ",
+    "已添加到 ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Override",
-  "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
-  "708155e7eec379a1": "Sign in there anyway…",
-  "5d5b877ee4f1691e": "Adding the new account…",
-  "75d46c20a6b05255": "Signed in again",
-  "fc81b0b38cef24c7": "Added as a new account",
-  "c516593ce8ae1615": "This is a different account",
+  "c8082be0c021ff1a": "例外",
+  "6361c7149878aaf8": "每台机器各自登录，使用各自的文件夹。会话只会在已登录此账户的机器上转到此账户。",
+  "708155e7eec379a1": "仍然在那里登录…",
+  "5d5b877ee4f1691e": "正在添加新账户…",
+  "75d46c20a6b05255": "已重新登录",
+  "fc81b0b38cef24c7": "已添加为新账户",
+  "c516593ce8ae1615": "这是另一个账户",
   "7ee4779e3cb19d21": [
-    "The login on ",
     {
       "i": 1,
       "v": "v"
     },
-    " belongs to another account."
+    " 上的登录属于另一个账户。"
   ],
-  "f868e5b3d0a59111": "Use as a new account",
+  "f868e5b3d0a59111": "用作新账户",
   "6a2ffa44596f88ca": "个人",
   "ec1861cb511607a6": "添加 ChatGPT 账户",
   "2586a4f199e1b2ab": "每个账户都有独立的 Codex 实例和登录信息。请在登录页面选择另一个账户。",
@@ -21165,15 +21147,15 @@
   "d013fecdabd3c75f": "默认从远程分支创建新工作树",
   "f679a90b37c71003": "创建",
   "c7dc5fc7033b8b8f": "分支",
-  "53f9c8e2d790a3a5": "Work",
-  "cab65567f044fa62": ["Work ", ["ordinal"]],
-  "88551498e6060c8b": ["Personal ", ["ordinal"]],
-  "40a189972b572d80": "Personal Codex",
-  "f3ae68a986ee77fa": "Personal Claude",
-  "dbb737765d017d77": "Work Codex",
-  "b35e7442e5f7b0fd": ["Work Codex ", ["ordinal"]],
-  "6ff937d5ac5a8508": "Work Claude",
-  "4a6995a17e06f17a": ["Work Claude ", ["ordinal"]],
+  "53f9c8e2d790a3a5": "工作",
+  "cab65567f044fa62": ["工作 ", ["ordinal"]],
+  "88551498e6060c8b": ["个人 ", ["ordinal"]],
+  "40a189972b572d80": "个人 Codex",
+  "f3ae68a986ee77fa": "个人 Claude",
+  "dbb737765d017d77": "工作 Codex",
+  "b35e7442e5f7b0fd": ["工作 Codex ", ["ordinal"]],
+  "6ff937d5ac5a8508": "工作 Claude",
+  "4a6995a17e06f17a": ["工作 Claude ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " 和 ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
