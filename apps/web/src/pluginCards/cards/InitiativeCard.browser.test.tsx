@@ -397,6 +397,18 @@ it("opens the failed branch's gate on Progress without requesting a plan", async
   expect(read).not.toHaveBeenCalled();
 });
 
+it("says a closed initiative ended early rather than claiming every stage merged", async () => {
+  const open = boardView([wave(1, [merged]), wave(2, [checkout])]);
+  using _board = watchBoard({ ...open, board: open.board && { ...open.board, closed: true } });
+  await using screen = await render(cardInThread());
+  await expect
+    .element(
+      screen.getByText("The initiative was closed before every branch merged", { exact: true }),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByText(/stages in the initiative merged/)).not.toBeInTheDocument();
+});
+
 it("ends loading in a recoverable unavailable state and renders the board once it returns", async () => {
   using board = watchBoard({ status: "loading", board: null, needsYou: [] });
   await using screen = await render(cardInThread());
