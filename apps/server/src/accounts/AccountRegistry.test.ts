@@ -821,6 +821,44 @@ it.effect("refuses cross-provider pools and preserves the binding when provider 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("signs out a binding after its provider instance is removed from settings", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    yield* t.settings.updateProviderInstance({ operation: "remove", instanceId });
+    expect((yield* t.snapshot()).accounts).toEqual([entry]);
+    t.fail.add("logout");
+
+    yield* t.registry.signOut({ instanceId });
+
+    expect(t.calls).toEqual([]);
+    expect(yield* t.snapshot()).toMatchObject({ accounts: [], pools: [], signIns: [] });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discards a pending sign-in after its provider instance is removed from settings", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.settings.updateProviderInstance({ operation: "remove", instanceId });
+    expect((yield* t.disk).pending).toEqual({
+      [instanceId]: { provider: "claudeAgent", createdAt: now },
+    });
+    const before = yield* t.snapshot();
+    t.fail.add("subscribe");
+
+    yield* t.registry.discardSignIn({ instanceId }, "client");
+
+    expect(t.calls).toEqual([]);
+    expect((yield* t.disk).pending).toEqual({});
+    expect(yield* t.snapshot()).toEqual(before);
+    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }, "client"))).reason).toBe(
+      "notPending",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("rechecks saved bindings on restart without adopting the observed replacement", () =>
   Effect.gen(function* () {
     const store = yield* AccountRegistryStore.open();
