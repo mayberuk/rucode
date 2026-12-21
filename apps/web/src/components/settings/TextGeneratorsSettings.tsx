@@ -7,7 +7,8 @@ import {
   TextGeneratorConfig,
   type TextGeneratorModel,
 } from "@t3tools/contracts";
-import { pickModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { resolveThreadRecapModelSelection } from "@t3tools/shared/serverSettings";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,6 +33,7 @@ import {
 import { getTextGenerationModelOptionsByInstance } from "../../modelSelection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -177,6 +179,7 @@ export function TextGeneratorsSettings({
             />
           );
         })}
+        <RecapModelRow environmentId={environmentId} providers={providers} readOnly={readOnly} />
       </SettingsSection>
       {editing !== null ? (
         <TextGeneratorWizard
@@ -241,6 +244,102 @@ export function TextGeneratorsSettings({
         </AlertDialogPopup>
       </AlertDialog>
     </>
+  );
+}
+
+// Shows the resolved recap model, not the text generation one, because recaps default to Haiku.
+function RecapModelRow({
+  environmentId,
+  providers,
+  readOnly,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly readOnly: boolean;
+}) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const targets = useTextGenerationTargets({
+    environmentId,
+    settings,
+    providers: providers.filter((provider) => provider.supportsTextGeneration !== false),
+    projectId: null,
+    selections: [settings.threadRecapModelSelection, settings.textGenerationModelSelection],
+  });
+  const dedicated = settings.threadRecapModelSelection !== null;
+  const selection = resolveThreadRecapModelSelection(settings, targets.providers);
+  const instanceEntry = targets.entries.find((entry) => entry.instanceId === selection.instanceId);
+  const hasProvider = targets.entries.some((entry) => entry.enabled && entry.isAvailable);
+  return (
+    <SettingsRow
+      {...setting("thread-recap-model")}
+      title={gt`Recap model`}
+      description={gt`By default recaps use Haiku 5.5 when Claude is set up, otherwise your text generation model.`}
+      control={
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
+          {dedicated && (!hasProvider || !instanceEntry) ? (
+            <span className="text-sm text-muted-foreground">
+              <T>No text generation providers available.</T>
+            </span>
+          ) : null}
+          {dedicated && hasProvider && instanceEntry ? (
+            <>
+              <ProviderModelPicker
+                environmentId={environmentId}
+                activeInstanceId={selection.instanceId}
+                model={selection.model}
+                lockedProvider={null}
+                instanceEntries={targets.entries}
+                modelOptionsByInstance={getTextGenerationModelOptionsByInstance(
+                  settings,
+                  targets.providers,
+                  selection.instanceId,
+                  selection.model,
+                )}
+                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                triggerAriaLabel={gt`Recap model`}
+                onInstanceModelChange={(instanceId, model) =>
+                  updateSettings({
+                    threadRecapModelSelection: pickModelSelection(selection, instanceId, model),
+                  })
+                }
+              />
+              <TraitsPicker
+                provider={instanceEntry.driverKind}
+                models={instanceEntry.models}
+                model={selection.model}
+                modelOptions={selection.options ?? []}
+                allowPromptInjectedEffort={false}
+                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                onModelOptionsChange={(options) =>
+                  updateSettings({
+                    threadRecapModelSelection: createModelSelection(
+                      selection.instanceId,
+                      selection.model,
+                      options,
+                    ),
+                  })
+                }
+              />
+            </>
+          ) : null}
+          <Switch
+            checked={dedicated}
+            disabled={readOnly || (!dedicated && !hasProvider)}
+            onCheckedChange={(checked) =>
+              updateSettings({
+                threadRecapModelSelection: checked
+                  ? createModelSelection(selection.instanceId, selection.model, selection.options)
+                  : null,
+              })
+            }
+            aria-label={gt`Use a separate recap model`}
+          />
+        </div>
+      }
+    />
   );
 }
 
