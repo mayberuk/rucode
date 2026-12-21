@@ -257,16 +257,32 @@ describe("initiative card model", () => {
   });
 
   it.each([
-    ["all branches merged", [branch("Storage", { status: "merged" })], false, "done", null],
-    ["board closed", [inProgress], true, "done", null],
-    ["no branches", [], false, "running", 2],
-    ["merge request still open", [branch("Storage", { status: "mr-open" })], false, "running", 2],
+    ["all branches merged", [branch("Storage", { status: "merged" })], false, "done", null, true],
+    [
+      "board closed with every branch merged",
+      [branch("Storage", { status: "merged" })],
+      true,
+      "done",
+      null,
+      true,
+    ],
+    ["board closed before a branch merged", [inProgress], true, "done", null, false],
+    ["no branches", [], false, "running", 2, false],
+    [
+      "merge request still open",
+      [branch("Storage", { status: "mr-open" })],
+      false,
+      "running",
+      2,
+      false,
+    ],
   ] as const)(
     "derives the mode and active stage with %s",
-    (_, branches, closed, mode, activeStage) => {
+    (_, branches, closed, mode, activeStage, allMerged) => {
       expect(model({ ...board([wave(2, branches)]), closed })).toMatchObject({
         mode,
         activeStage,
+        allMerged,
         total: branches.length,
       });
     },
