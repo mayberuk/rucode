@@ -53,8 +53,9 @@ export function fleetPageState(load: FleetLoad, connectedCount: number): FleetPa
   if (connectedCount === 0) return "noMachines";
   const hasAccounts = load.snapshots.some((snapshot) => snapshot.accounts.length > 0);
   if (hasAccounts) return "ready";
-  // A machine still loading may hold accounts, so empty waits for every machine to answer.
-  if (load.loading.length > 0) return "loading";
+  // A machine still loading may hold accounts, so empty waits for every machine to answer. A failed
+  // machine leaves the skeleton so its error and Retry show while the others load.
+  if (load.loading.length > 0) return load.failed.length > 0 ? "failed" : "loading";
   if (load.snapshots.length === 0) return "failed";
   return "empty";
 }
