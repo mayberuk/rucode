@@ -543,6 +543,25 @@ describe("AccountsSettings", () => {
     ]);
   });
 
+  it("closes the inline confirmation once a sign-out succeeds and keeps the account listed", async () => {
+    const harness = setup();
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await openMenu("Actions for Work");
+    await userEvent.click(menuItem("Sign out on devbox · work"));
+
+    const prompt = page.getByText(
+      "Sign out of Work on devbox · work? Agents running on it there stop.",
+    );
+    await expect.element(prompt).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+
+    expect(harness.calls("signOut")).toEqual([
+      { environmentId: devboxWork, input: { instanceId: "claudeAgent" } },
+    ]);
+    await expect.element(prompt).not.toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Work · Team" })).toBeVisible();
+  });
+
   it("opens sign-in on another machine and sets which accounts a machine allows", async () => {
     const harness = setup();
     await using _screen = await render(page_(), { router: "/settings/accounts" });
