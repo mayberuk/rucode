@@ -352,24 +352,33 @@ const make = Effect.gen(function* () {
     changes.withPermit,
   );
 
-  const rename = Effect.fn("AccountRegistry.rename")(function* (
-    instanceId: ProviderInstanceId,
+  const renameAddedInstances = Effect.fn("AccountRegistry.renameAddedInstances")(function* (
     entry: AccountRegistryEntry,
+    requiredInstanceId?: ProviderInstanceId,
   ) {
-    const instance = (yield* settings.getSettings.pipe(Effect.mapError(settingsError)))
-      .providerInstances[instanceId];
-    if (!instance) return yield* failure("unknownInstance");
-    yield* settings
-      .updateProviderInstance({
-        operation: "upsert",
-        instanceId,
-        instance: {
-          ...instance,
-          displayName: entry.label ?? displayName(entry.provider),
-          accentColor: entry.color,
-        },
-      })
-      .pipe(Effect.mapError(settingsError));
+    const ids = new Set<ProviderInstanceId>();
+    if (requiredInstanceId !== undefined) ids.add(requiredInstanceId);
+    for (const id of Record.keys(data.bindings)) {
+      const binding = data.bindings[id]!;
+      if (binding.accountKey === entry.key && binding.origin === "addAccount") ids.add(id);
+    }
+    const name = entry.label ?? displayName(entry.provider);
+    for (const instanceId of ids) {
+      const instance = (yield* settings.getSettings.pipe(Effect.mapError(settingsError)))
+        .providerInstances[instanceId];
+      if (!instance) {
+        if (instanceId === requiredInstanceId) return yield* failure("unknownInstance");
+        continue;
+      }
+      if (instance.displayName === name && instance.accentColor === entry.color) continue;
+      yield* settings
+        .updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: { ...instance, displayName: name, accentColor: entry.color },
+        })
+        .pipe(Effect.mapError(settingsError));
+    }
   });
 
   const withInstance = <A, E, R>(effect: Effect.Effect<A, E, R>, { instanceId }: Target) =>
@@ -491,7 +500,7 @@ const make = Effect.gen(function* () {
           ? "addAccount"
           : (data.bindings[instanceId]?.origin ?? "adopted");
         yield* store.writable;
-        if (origin === "addAccount") yield* rename(instanceId, entry);
+        yield* renameAddedInstances(entry, origin === "addAccount" ? instanceId : undefined);
         return yield* bind(instanceId, entry, login, origin, boundaryOverride, now);
       }).pipe(Effect.uninterruptible),
     );
@@ -514,11 +523,7 @@ const make = Effect.gen(function* () {
       };
       yield* store.writable;
       if (label !== undefined || icon !== undefined || color !== undefined) {
-        for (const id of Record.keys(data.bindings)) {
-          const binding = data.bindings[id]!;
-          if (binding.accountKey === accountKey && binding.origin === "addAccount")
-            yield* rename(id, entry);
-        }
+        yield* renameAddedInstances(entry);
       }
       yield* save({ ...data, accounts: { ...data.accounts, [accountKey]: entry } });
       return entry;
@@ -622,7 +627,7 @@ const make = Effect.gen(function* () {
         const now = yield* DateTime.now;
         const entry = defaultEntry(data, observed, now);
         yield* store.writable;
-        if (binding.origin === "addAccount") yield* rename(instanceId, entry);
+        if (binding.origin === "addAccount") yield* renameAddedInstances(entry, instanceId);
         return yield* bind(instanceId, entry, login, binding.origin, false, now);
       }).pipe(Effect.uninterruptible),
     );

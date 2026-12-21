@@ -295,6 +295,12 @@ it.effect("prepares isolated homes, skips retained folders and never adopts a pe
       displayName: "Codex account",
       config: { homePath: "/shared", shadowHomePath },
     });
+    yield* t.settings.updateProviderInstance({ operation: "remove", instanceId: codexId });
+    const next = yield* t.registry.prepareSignIn({ provider: "codex" });
+    expect((yield* t.settings.getSettings).providerInstances[next.instanceId]?.config).toEqual({
+      homePath: "",
+      shadowHomePath: t.path.join(t.stateDir, "accounts", "homes", "codex_account_2"),
+    });
   }).pipe(Effect.provide(layer)),
 );
 
@@ -413,6 +419,8 @@ it.effect("requires the machine override independently of the chosen pool and re
     yield* t.registry.setMachineScope({ scope: "work" });
     expect((yield* t.registry.readBack({ instanceId })).machineVerdict).toBe("outsideBoundary");
     const before = yield* t.disk;
+    expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe("outsideMachineBoundary");
+    expect(yield* t.disk).toEqual(before);
     expect(
       (yield* Effect.flip(
         t.registry.confirm({ ...confirm, poolKey: workPool, poolOverride: true }),
@@ -443,6 +451,11 @@ it.effect.each(["confirm", "update"] as const)(
           : t.registry.update({ accountKey, poolKey: workPool, poolOverride });
       const before = yield* t.disk;
       expect((yield* Effect.flip(move(false))).reason).toBe("outsidePoolBoundary");
+      if (method === "update") {
+        expect(
+          (yield* Effect.flip(t.registry.update({ accountKey, poolKey: workPool }))).reason,
+        ).toBe("outsidePoolBoundary");
+      }
       expect(yield* t.disk).toEqual(before);
       const moved = { ...entry, scope: "work", poolOverride: workPool };
       expect(yield* move(true)).toEqual(moved);
@@ -519,17 +532,59 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("retains a shared account until the last binding is removed", () =>
+it.effect("mirrors a shared account on both added instances and keeps it after one signs out", () =>
   Effect.gen(function* () {
     const t = yield* start();
     yield* t.prepare;
     yield* t.registry.confirm(confirm);
     const second = yield* t.prepare;
     t.results.set(second.instanceId, login);
-    yield* t.registry.confirm({ ...confirm, instanceId: second.instanceId });
+    const edits = { label: "Spare", icon: "leaf", color: "#4f7ee0" } as const;
+    yield* t.registry.confirm({ ...confirm, instanceId: second.instanceId, ...edits });
+    const { providerInstances } = yield* t.settings.getSettings;
+    expect(
+      [instanceId, second.instanceId].map((id) => [
+        providerInstances[id]?.displayName,
+        providerInstances[id]?.accentColor,
+      ]),
+    ).toEqual([
+      ["Spare", "#4f7ee0"],
+      ["Spare", "#4f7ee0"],
+    ]);
+    expect((yield* t.snapshot()).pools.map((p) => [p.key, p.accountKeys])).toEqual([
+      [poolKey, [accountKey]],
+    ]);
     yield* t.registry.signOut({ instanceId });
-    expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
+    expect((yield* t.disk).accounts).toEqual({ [accountKey]: { ...entry, ...edits } });
     expect((yield* t.disk).bindings).toEqual({ [second.instanceId]: binding });
+    yield* t.registry.update({ accountKey, label: null });
+    const updated = (yield* t.settings.getSettings).providerInstances;
+    expect([updated[instanceId]?.displayName, updated[second.instanceId]?.displayName]).toEqual([
+      "Spare",
+      "Claude account",
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a removed instance out of edits to a shared account", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    yield* t.settings.updateProviderInstance({ operation: "remove", instanceId });
+    const second = yield* t.prepare;
+    t.results.set(second.instanceId, login);
+    yield* t.registry.confirm({ ...confirm, instanceId: second.instanceId, label: "Spare" });
+    yield* t.registry.update({ accountKey, label: "Work", color: "#4f7ee0" });
+    const { providerInstances } = yield* t.settings.getSettings;
+    expect(providerInstances[instanceId]).toBeUndefined();
+    expect(providerInstances[second.instanceId]).toMatchObject({
+      displayName: "Work",
+      accentColor: "#4f7ee0",
+    });
+    expect((yield* t.disk).accounts).toEqual({
+      [accountKey]: { ...entry, label: "Work", color: "#4f7ee0" },
+    });
   }).pipe(Effect.provide(layer)),
 );
 
@@ -709,9 +764,28 @@ it.effect.each([
     const t = yield* start();
     yield* t.prepare;
     t.results.set(instanceId, probe);
+    const before = yield* t.disk;
     expect((yield* Effect.flip(t.registry.readBack({ instanceId }))).reason).toBe(reason);
     expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe(reason);
-    expect((yield* t.disk).accounts).toEqual({});
+    expect(yield* t.disk).toEqual(before);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["managed", "apiKey"] as const)("does not adopt a %s login", (reason) =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    t.results.set(codexId, { _tag: "unsupported", reason });
+    yield* t.publish([provider(codexId)]);
+    yield* t.registry.recheck({ instanceId: codexId });
+    expect(t.probes).toContain(codexId);
+    expect(yield* t.snapshot()).toEqual({
+      environmentId,
+      machineScope: "any",
+      accounts: [],
+      pools: [],
+      signIns: [],
+    });
+    expect((yield* t.disk).bindings).toEqual({});
   }).pipe(Effect.provide(layer)),
 );
 
@@ -848,6 +922,8 @@ it.effect("discards a pending sign-in after its provider instance is removed fro
     const before = yield* t.snapshot();
     t.fail.add("subscribe");
 
+    expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe("unknownInstance");
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
     yield* t.registry.discardSignIn({ instanceId }, "client");
 
     expect(t.calls).toEqual([]);
