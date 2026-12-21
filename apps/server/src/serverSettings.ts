@@ -285,8 +285,8 @@ function providerInstanceHolds(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
   options: ProviderInstanceUpdateOptions,
-): boolean {
-  if (options.onlyIf === undefined) return true;
+): Effect.Effect<boolean> {
+  if (options.onlyIf === undefined) return Effect.succeed(true);
   return options.onlyIf(
     Object.hasOwn(settings.providerInstances, mutation.instanceId)
       ? settings.providerInstances[mutation.instanceId]
@@ -371,7 +371,7 @@ function ensureProviderInstanceMutationAllowed(
 
 export interface ProviderInstanceUpdateOptions {
   /** Checked on the settings as they are when the write permit is held; false leaves them unchanged. */
-  readonly onlyIf?: (instance: ProviderInstanceConfig | undefined) => boolean;
+  readonly onlyIf?: (instance: ProviderInstanceConfig | undefined) => Effect.Effect<boolean>;
 }
 
 export class ServerSettingsService extends Context.Service<
@@ -463,7 +463,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     updateProviderInstance: (mutation, patch = {}, options = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
-          if (!providerInstanceHolds(currentSettings, mutation, options)) return currentSettings;
+          if (!(yield* providerInstanceHolds(currentSettings, mutation, options)))
+            return currentSettings;
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
@@ -1774,7 +1775,7 @@ const make = Effect.gen(function* () {
     updateProviderInstance: (mutation, patch = {}, options = {}) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
-          if (!providerInstanceHolds(current, mutation, options)) return current;
+          if (!(yield* providerInstanceHolds(current, mutation, options))) return current;
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);

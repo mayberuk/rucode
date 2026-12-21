@@ -12,6 +12,7 @@ import {
   type ServerSettings,
   type AccountRegistrySnapshot,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -28,8 +29,11 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Settings from "../serverSettings.ts";
 import * as AccountRegistry from "./AccountRegistry.ts";
@@ -106,6 +110,7 @@ const layer = ServerConfig.layerTest(process.cwd(), { prefix: "account-registry-
 const start = Effect.fn("test.start")(function* (
   initial: readonly ServerProvider[] = [],
   configuredInstances: ServerSettings["providerInstances"] = {},
+  logout?: ProviderAuthService.ProviderAuthService["Service"]["logout"],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -188,20 +193,22 @@ const start = Effect.fn("test.start")(function* (
                 Stream.ensuring(Deferred.succeed(stopped, undefined)),
               );
             },
-            logout: (input) => {
-              expect(results.has(input.instanceId)).toBe(true);
-              calls.push("logout");
-              if (fail.has("logout"))
-                return Effect.fail(
-                  new ProviderSetupError({ instanceId, operation: "logout", detail: "Failed." }),
+            logout:
+              logout ??
+              ((input) => {
+                expect(results.has(input.instanceId)).toBe(true);
+                calls.push("logout");
+                if (fail.has("logout"))
+                  return Effect.fail(
+                    new ProviderSetupError({ instanceId, operation: "logout", detail: "Failed." }),
+                  );
+                results.set(input.instanceId, { _tag: "signedOut" });
+                const state = { ...authState("idle"), message: "Signed out." };
+                return SubscriptionRef.set(states, state).pipe(
+                  Effect.andThen(Effect.suspend(() => afterLogout)),
+                  Effect.as(state),
                 );
-              results.set(input.instanceId, { _tag: "signedOut" });
-              const state = { ...authState("idle"), message: "Signed out." };
-              return SubscriptionRef.set(states, state).pipe(
-                Effect.andThen(Effect.suspend(() => afterLogout)),
-                Effect.as(state),
-              );
-            },
+              }),
           }),
         ),
       ),
@@ -842,11 +849,13 @@ it.effect("leaves a replacement instance with another home alone when sweeping a
 
     expect(t.calls).toEqual([]);
     expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(replacement);
-    expect((yield* t.disk).pending).toEqual({});
+    expect((yield* t.disk).pending).toEqual({
+      [instanceId]: { provider: "claudeAgent", createdAt: now },
+    });
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
+const preparedHomes = [
   {
     provider: "claudeAgent" as const,
     id: instanceId,
@@ -857,49 +866,60 @@ it.effect.each([
     id: ProviderInstanceId.make("codex_account_1"),
     config: (home: string) => ({ homePath: "/shared", shadowHomePath: home }),
   },
-])("discard skips a $provider replacement whose home is not the prepared one", (row) =>
+] as const;
+
+it.effect.each(preparedHomes)(
+  "discard skips a $provider replacement with a different home",
+  (row) =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      const prepared = yield* t.registry.prepareSignIn({ provider: row.provider });
+      expect(prepared.instanceId).toBe(row.id);
+      yield* t.settings.updateProviderInstance({ operation: "remove", instanceId: row.id });
+      const replacement = {
+        driver: ProviderDriverKind.make(row.provider),
+        enabled: true,
+        config: row.config("/elsewhere"),
+      };
+      yield* t.settings.updateProviderInstance({
+        operation: "create",
+        instanceId: row.id,
+        instance: replacement,
+      });
+
+      yield* t.registry.discardSignIn({ instanceId: row.id });
+
+      expect(t.calls).toEqual([]);
+      expect((yield* t.settings.getSettings).providerInstances[row.id]).toEqual(replacement);
+      expect((yield* t.disk).pending).toEqual({
+        [row.id]: { provider: row.provider, createdAt: now },
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(preparedHomes)("discard cleans up a $provider sign-in through a home alias", (row) =>
   Effect.gen(function* () {
     const t = yield* start();
     const prepared = yield* t.registry.prepareSignIn({ provider: row.provider });
     expect(prepared.instanceId).toBe(row.id);
-    yield* t.settings.updateProviderInstance({ operation: "remove", instanceId: row.id });
-    const replacement = {
-      driver: ProviderDriverKind.make(row.provider),
-      enabled: true,
-      config: row.config("/elsewhere"),
-    };
-    yield* t.settings.updateProviderInstance({
-      operation: "create",
-      instanceId: row.id,
-      instance: replacement,
-    });
-
-    yield* t.registry.discardSignIn({ instanceId: row.id });
-
-    expect(t.calls).toEqual([]);
-    expect((yield* t.settings.getSettings).providerInstances[row.id]).toEqual(replacement);
-    expect((yield* t.disk).pending).toEqual({});
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("discard cleans up a prepared sign-in whose home is spelled differently", () =>
-  Effect.gen(function* () {
-    const t = yield* start();
-    yield* t.prepare;
+    const alias = t.path.join(t.stateDir, "prepared-home-alias");
+    yield* t.fs.symlink(prepared.homePath, alias);
     yield* t.settings.updateProviderInstance({
       operation: "upsert",
-      instanceId,
+      instanceId: row.id,
       instance: {
-        driver: ProviderDriverKind.make("claudeAgent"),
+        driver: ProviderDriverKind.make(row.provider),
         enabled: true,
-        config: { homePath: `${t.stateDir}/accounts/../accounts/homes/${instanceId}/` },
+        config: row.config("~/prepared-home-alias"),
       },
     });
-
-    yield* t.registry.discardSignIn({ instanceId });
+    t.results.set(row.id, { _tag: "signedOut" });
+    yield* t.registry
+      .discardSignIn({ instanceId: row.id })
+      .pipe(Effect.provideService(HostProcess.HomeDirectory, t.stateDir));
 
     expect(t.calls).toEqual(["logout"]);
-    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
+    expect((yield* t.settings.getSettings).providerInstances[row.id]).toBeUndefined();
     expect((yield* t.disk).pending).toEqual({});
   }).pipe(Effect.provide(layer)),
 );
@@ -922,7 +942,84 @@ it.effect("discard leaves an instance of another driver alone", () =>
 
     expect(t.calls).toEqual([]);
     expect((yield* t.settings.getSettings).providerInstances[instanceId]?.driver).toBe("codex");
-    expect((yield* t.disk).pending).toEqual({});
+    expect((yield* t.disk).pending).toEqual({
+      [instanceId]: { provider: "claudeAgent", createdAt: now },
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discard keeps the pending sign-in when the controller is replaced before lookup", () =>
+  Effect.gen(function* () {
+    const replacement = {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      config: { homePath: "/replacement" },
+    };
+    let installReplacement: Effect.Effect<void> = Effect.void;
+    const calls: string[] = [];
+    const auth = yield* ProviderAuthService.makeProviderAuthService.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+            getInstance: () =>
+              Effect.suspend(() => installReplacement).pipe(
+                Effect.as({
+                  instanceId,
+                  driverKind: replacement.driver,
+                  enabled: true,
+                  displayName: undefined,
+                  continuationIdentity: {
+                    driverKind: replacement.driver,
+                    continuationKey: "claude:home:/replacement",
+                  },
+                  get snapshot(): never {
+                    throw new Error("Unexpected snapshot read");
+                  },
+                  get orchestrationAdapter(): never {
+                    throw new Error("Unexpected adapter read");
+                  },
+                  get textGeneration(): never {
+                    throw new Error("Unexpected text generation read");
+                  },
+                  auth: {
+                    credentialBinding: {
+                      owner: "provider" as const,
+                      key: "claude:home:/replacement",
+                    },
+                    start: () => Effect.die("Unexpected start"),
+                    complete: () => Effect.die("Unexpected complete"),
+                    cancel: () => Effect.die("Unexpected cancel"),
+                    subscribe: () => Stream.die("Unexpected subscribe"),
+                    logout: (stopSessions) =>
+                      stopSessions.pipe(
+                        Effect.andThen(Effect.sync(() => calls.push("logout"))),
+                        Effect.as(authState("idle")),
+                      ),
+                  },
+                }),
+              ),
+            listInstances: Effect.succeed([]),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getRecoveryThreadIds: () => Effect.succeed([]),
+          }),
+          Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+        ),
+      ),
+    );
+    const t = yield* start([], {}, auth.logout);
+    yield* t.prepare;
+    const before = yield* t.disk;
+    installReplacement = t.settings
+      .updateProviderInstance({ operation: "upsert", instanceId, instance: replacement })
+      .pipe(Effect.asVoid, Effect.orDie);
+
+    const discarded = yield* Effect.result(t.registry.discardSignIn({ instanceId }));
+
+    expect(calls).toEqual([]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(replacement);
+    expect((yield* t.disk).pending).toEqual(before.pending);
+    expect(discarded).toMatchObject({ _tag: "Failure", failure: { reason: "probeFailed" } });
   }).pipe(Effect.provide(layer)),
 );
 

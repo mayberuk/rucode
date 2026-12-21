@@ -1776,7 +1776,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const kept = yield* serverSettings.updateProviderInstance(
         { operation: "remove", instanceId },
         {},
-        { onlyIf: (instance) => instance?.driver === "codex" },
+        { onlyIf: (instance) => Effect.succeed(instance?.driver === "codex") },
       );
       assert.equal(kept.providerInstances[instanceId]?.driver, "claudeAgent");
       assert.equal(
@@ -1787,7 +1787,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const removed = yield* serverSettings.updateProviderInstance(
         { operation: "remove", instanceId },
         {},
-        { onlyIf: (instance) => instance?.driver === "claudeAgent" },
+        { onlyIf: (instance) => Effect.succeed(instance?.driver === "claudeAgent") },
       );
       assert.isUndefined(removed.providerInstances[instanceId]);
       assert.isUndefined((yield* serverSettings.getSettings).providerInstances[instanceId]);

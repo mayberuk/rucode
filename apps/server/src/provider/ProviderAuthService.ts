@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -25,6 +26,8 @@ export type { ProviderAuthController } from "@t3tools/provider-core/server/auth"
 interface ProviderAuthTarget {
   readonly instanceId: ProviderInstanceId;
 }
+
+type CredentialBinding = NonNullable<ProviderAuthController["credentialBinding"]>;
 
 export class ProviderAuthService extends Context.Service<
   ProviderAuthService,
@@ -56,6 +59,7 @@ export class ProviderAuthService extends Context.Service<
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly logout: (
       input: ProviderAuthTarget,
+      expectedBinding?: CredentialBinding,
     ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
     readonly subscribe: (
       input: ProviderAuthTarget,
@@ -76,13 +80,41 @@ export const makeProviderAuthService = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const fs = yield* FileSystem.FileSystem;
   const credentialChanges = yield* Semaphore.make(1);
 
   const getController = Effect.fn("ProviderAuthService.getController")(function* (
     instanceId: ProviderInstanceId,
     operation: string,
+    expectedBinding?: CredentialBinding,
   ) {
     const instance = yield* registry.getInstance(instanceId);
+    if (expectedBinding !== undefined) {
+      const binding = instance?.auth?.credentialBinding;
+      let key = binding?.key;
+      // The Codex CLI binding keeps the resolved CODEX_HOME spelling, including symlinks.
+      if (
+        binding?.owner === "provider" &&
+        key?.startsWith("codex:") &&
+        expectedBinding.key.startsWith("codex:")
+      ) {
+        const home = key.slice("codex:".length);
+        key = `codex:${yield* fs.realPath(home).pipe(Effect.orElseSucceed(() => home))}`;
+      }
+      if (binding?.owner !== expectedBinding.owner || key !== expectedBinding.key) {
+        yield* Effect.logWarning(
+          "Skipped sign-out because the provider credential binding changed",
+          {
+            instanceId,
+          },
+        );
+        return yield* new ProviderSetupError({
+          instanceId,
+          operation,
+          detail: "The provider credential binding changed.",
+        });
+      }
+    }
     if (!instance?.auth) {
       return yield* new ProviderSetupError({
         instanceId,
@@ -280,10 +312,10 @@ export const makeProviderAuthService = Effect.gen(function* () {
         }),
       );
     }),
-    logout: Effect.fn("ProviderAuthService.logout")(function* (input) {
+    logout: Effect.fn("ProviderAuthService.logout")(function* (input, expectedBinding) {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {
-          const auth = yield* getController(input.instanceId, "logout");
+          const auth = yield* getController(input.instanceId, "logout", expectedBinding);
           yield* checkSharedBinding(input.instanceId, "logout", auth);
           return yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
         }),

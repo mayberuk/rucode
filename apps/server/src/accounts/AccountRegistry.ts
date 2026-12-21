@@ -1,6 +1,7 @@
 import {
   AccountKey,
   AccountRegistryError,
+  CodexSettings,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -48,6 +49,8 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
+import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked, withoutParentSpan } from "../serverActivation.ts";
@@ -116,9 +119,7 @@ const defaultAccountInstanceIds = new Set([
   defaultInstanceIdForDriver(ProviderDriverKind.make("codex")),
 ]);
 const codexHome = Schema.decodeUnknownOption(Schema.Struct({ homePath: Schema.String }));
-const codexShadowHome = Schema.decodeUnknownOption(
-  Schema.Struct({ shadowHomePath: Schema.String }),
-);
+const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 // Provider sign-in flows time out well before this, leaving time to confirm a completed login.
 const PENDING_SIGN_IN_MAX_AGE = "1 hour";
 
@@ -565,31 +566,32 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const isPreparedSignIn =
-    (instanceId: ProviderInstanceId, provider: AccountProvider) =>
-    (instance: ProviderInstanceConfig | undefined) => {
-      if (instance === undefined) return false;
-      const home =
-        provider === "claudeAgent"
-          ? Option.map(codexHome(instance.config), (value) => value.homePath)
-          : Option.map(codexShadowHome(instance.config), (value) => value.shadowHomePath);
-      return (
-        instance.driver === provider &&
-        Option.isSome(home) &&
-        path.resolve(home.value) === path.resolve(stateDir, "accounts", "homes", instanceId)
-      );
-    };
+  const realHome = (home: string) => fs.realPath(home).pipe(Effect.orElseSucceed(() => home));
 
-  const hasPreparedSignIn = Effect.fn("AccountRegistry.hasPreparedSignIn")(function* (
-    instanceId: ProviderInstanceId,
-    provider: AccountProvider,
-  ) {
-    const { providerInstances } = yield* settings.getSettings.pipe(Effect.mapError(settingsError));
-    const instance = Object.hasOwn(providerInstances, instanceId)
-      ? providerInstances[instanceId]
-      : undefined;
-    return isPreparedSignIn(instanceId, provider)(instance);
-  });
+  const isPreparedSignIn = Effect.fn("AccountRegistry.isPreparedSignIn")(
+    function* (
+      instance: ProviderInstanceConfig | undefined,
+      provider: AccountProvider,
+      preparedHome: string,
+    ) {
+      if (instance?.driver !== provider) return false;
+      if (provider === "claudeAgent") {
+        const config = codexHome(instance.config);
+        if (Option.isNone(config) || !config.value.homePath.trim()) return false;
+        const home = yield* resolveClaudeHomePath(config.value);
+        return (yield* realHome(home)) === preparedHome;
+      }
+      const config = decodeCodexSettings(instance.config);
+      if (Option.isNone(config) || config.value.setupMode === "managed") return false;
+      const layout = yield* resolveCodexHomeLayout(config.value);
+      return (
+        layout.mode === "authOverlay" &&
+        layout.effectiveHomePath !== undefined &&
+        (yield* realHome(layout.effectiveHomePath)) === preparedHome
+      );
+    },
+    Effect.provideService(Path.Path, path),
+  );
 
   const discardSignIn = Effect.fn("AccountRegistry.discardSignIn")(
     function* ({ instanceId, expiredBefore }: Target & { readonly expiredBefore?: DateTime.Utc }) {
@@ -604,13 +606,33 @@ const make = Effect.gen(function* () {
         return;
       yield* store.writable;
       const { provider } = data.pending[instanceId]!;
-      if (yield* hasPreparedSignIn(instanceId, provider)) {
-        yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
+      const { providerInstances } = yield* settings.getSettings.pipe(
+        Effect.mapError(settingsError),
+      );
+      if (Object.hasOwn(providerInstances, instanceId)) {
+        const home = yield* realHome(path.resolve(stateDir, "accounts", "homes", instanceId));
+        if (!(yield* isPreparedSignIn(providerInstances[instanceId], provider, home))) {
+          return yield* Effect.logWarning(
+            "Skipped pending sign-in cleanup because the provider binding changed",
+            {
+              instanceId,
+            },
+          );
+        }
+        yield* auth
+          .logout(
+            { instanceId },
+            {
+              owner: "provider",
+              key: provider === "claudeAgent" ? `claude:home:${home}` : `codex:${home}`,
+            },
+          )
+          .pipe(Effect.mapError(logoutError));
         yield* settings
           .updateProviderInstance(
             { operation: "remove", instanceId },
             {},
-            { onlyIf: isPreparedSignIn(instanceId, provider) },
+            { onlyIf: (instance) => isPreparedSignIn(instance, provider, home) },
           )
           .pipe(Effect.mapError(settingsError));
       }
