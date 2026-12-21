@@ -79,9 +79,10 @@ export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")
   readonly ledgerSpec: string | null;
   readonly worktree: string | null;
   readonly repoRoot: string | null;
-}): Effect.fn.Return<ScopedPlanPaths & Iterable<string>, never, Path.Path> {
+}): Effect.fn.Return<ScopedPlanPaths & Iterable<string>, never, FileSystem.FileSystem | Path.Path> {
   const path = yield* Path.Path;
-  const roots = [input.worktree, input.repoRoot]
+  const { ledgerSpec, repoRoot, worktree } = input;
+  const roots = [worktree, repoRoot]
     .filter((root) => root !== null)
     .map((root) => path.resolve(root));
   const rootsByPath = new Map<string, string>();
@@ -91,11 +92,36 @@ export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")
       rootsByPath.set(candidate.value, root);
     }
   };
-  const { ledgerSpec } = input;
+  const planDirectory = path.join(".claude", "plans");
   if (ledgerSpec?.endsWith(".md")) {
-    for (const root of roots) addWithinRoot(root, ledgerSpec);
+    if (path.isAbsolute(ledgerSpec)) {
+      const absoluteSpec = path.resolve(ledgerSpec);
+      const tailStart = absoluteSpec.lastIndexOf(`${path.sep}${planDirectory}${path.sep}`);
+      for (const root of roots) {
+        addWithinRoot(root, path.relative(root, absoluteSpec));
+        if (tailStart !== -1) addWithinRoot(root, absoluteSpec.slice(tailStart + 1));
+      }
+      if (repoRoot !== null && !rootsByPath.has(absoluteSpec)) {
+        const fs = yield* FileSystem.FileSystem;
+        const records = path.resolve(repoRoot, ".git", "worktrees");
+        const entries = yield* fs.readDirectory(records).pipe(Effect.orElseSucceed(() => []));
+        for (const entry of entries) {
+          const adminDir = path.join(records, entry);
+          const record = yield* fs
+            .readFileString(path.join(adminDir, "gitdir"))
+            .pipe(Effect.orElseSucceed(() => ""));
+          const gitFile = /^([^\r\n]+)(?:\r?\n)?$/.exec(record)?.[1];
+          if (gitFile === undefined || path.basename(gitFile) !== ".git") continue;
+          const root = path.dirname(path.resolve(adminDir, gitFile));
+          addWithinRoot(root, path.relative(root, absoluteSpec));
+          if (rootsByPath.has(absoluteSpec)) break;
+        }
+      }
+    } else {
+      for (const root of roots) addWithinRoot(root, ledgerSpec);
+    }
   }
-  const defaultPlan = path.join(".claude", "plans", `${input.partId}.md`);
+  const defaultPlan = path.join(planDirectory, `${input.partId}.md`);
   for (const root of roots) addWithinRoot(root, defaultPlan);
   return { rootsByPath, [Symbol.iterator]: () => rootsByPath.keys() };
 });

@@ -479,18 +479,85 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
   it.effect.each([
     { name: "an escaping path", spec: "../escape.md" },
     { name: "an escaping path with the same root prefix", spec: "../repo-other/escape.md" },
-    { name: "an absolute path", spec: "absolute" },
+    { name: "an absolute path outside the repository", spec: "absolute" },
     { name: "a non-Markdown path", spec: "plan.txt" },
   ])("omits the ledger spec for $name", ({ spec }) =>
     Effect.gen(function* () {
       const { path, root, worktree, plan } = yield* files;
       const repoRoot = path.join(root, "repo");
-      const ledgerSpec = spec === "absolute" ? path.join(worktree, "inside.md") : spec;
+      const ledgerSpec = spec === "absolute" ? path.join(root, "outside.md") : spec;
 
       assert.deepStrictEqual(
         [...(yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }))],
         [plan, path.join(repoRoot, ".claude", "plans", "part-a.md")],
       );
+    }),
+  );
+
+  it.effect("prefers the worktree copy of an absolute ledger plan", () =>
+    Effect.gen(function* () {
+      const { path, root, worktree, write } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const planningWorktree = path.join(root, "planning");
+      const tail = path.join(".claude", "plans", "initiative.md");
+      const ledgerSpec = path.join(planningWorktree, tail);
+      const copy = path.join(worktree, tail);
+      const markdown = "# Worktree copy\n";
+      yield* write(ledgerSpec, "# Original plan\n");
+      yield* write(copy, markdown);
+      yield* write(
+        path.join(repoRoot, ".git", "worktrees", "planning", "gitdir"),
+        `${path.join(planningWorktree, ".git")}\n`,
+      );
+
+      const candidates = yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot });
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
+        found: true,
+        path: copy,
+        markdown,
+      });
+    }),
+  );
+
+  it.effect("reads a held branch's absolute ledger plan from a registered worktree", () =>
+    Effect.gen(function* () {
+      const { path, root, write, fs } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const planningWorktree = path.join(root, "planning checkout");
+      const ledgerSpec = path.join(planningWorktree, ".claude", "plans", "initiative.md");
+      const markdown = "# Held branch plan\n";
+      yield* write(ledgerSpec, markdown);
+      const worktreeRecords = path.join(repoRoot, ".git", "worktrees");
+      yield* fs.makeDirectory(path.join(worktreeRecords, "missing"), { recursive: true });
+      yield* write(
+        path.join(worktreeRecords, "planning", "gitdir"),
+        `${path.join(planningWorktree, ".git")}\n`,
+      );
+
+      const candidates = yield* planPathCandidates({
+        partId,
+        ledgerSpec,
+        worktree: null,
+        repoRoot,
+      });
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
+        found: true,
+        path: ledgerSpec,
+        markdown,
+      });
+    }),
+  );
+
+  it.effect("refuses the original absolute path from an unregistered checkout", () =>
+    Effect.gen(function* () {
+      const { path, root, worktree, write } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const ledgerSpec = path.join(root, "unregistered", ".claude", "plans", "initiative.md");
+      yield* write(ledgerSpec, "# Outside the repository\n");
+
+      const candidates = yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot });
+      assert.isFalse(candidates.rootsByPath.has(ledgerSpec));
+      assert.isFalse((yield* readPlanFile(candidates)).found);
     }),
   );
 
