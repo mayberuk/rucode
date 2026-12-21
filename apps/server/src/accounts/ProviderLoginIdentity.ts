@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+// @effect-diagnostics nodeBuiltinImport:off -- Effect's Digest is effectful; accountKeyFor has a synchronous API.
+import * as NodeCrypto from "node:crypto";
 import type { ProviderInstanceId } from "@t3tools/contracts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 import * as Context from "effect/Context";
@@ -57,7 +58,10 @@ export function accountKeyFor(
   email: string,
   organizationId: string | null,
 ): string {
-  const hash = createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 16);
+  const hash = NodeCrypto.createHash("sha256")
+    .update(email.trim().toLowerCase())
+    .digest("hex")
+    .slice(0, 16);
   return `${provider}:${hash}:${organizationId ?? "none"}`;
 }
 
