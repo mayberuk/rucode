@@ -12,7 +12,7 @@ export const FOREIGN_CALLBACK_DETAIL =
 export class LoopbackCallbackInstanceId extends Context.Service<
   LoopbackCallbackInstanceId,
   ProviderInstanceId
->()("t3/provider/LoopbackCallbackInstanceId") {}
+>()("t3/provider/loopbackCallback/LoopbackCallbackInstanceId") {}
 
 function isLoopbackHttp(url: URL | null): url is URL {
   return (
@@ -64,15 +64,17 @@ export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(func
   const fetch =
     Context.getOrUndefined(yield* Effect.context(), FetchHttpClient.Fetch) ??
     (undici.fetch as typeof globalThis.fetch);
-  const requestInit = { redirect: "manual" as const, dispatcher };
   yield* HttpClient.withScope(client)
     .get(destination)
     .pipe(
       Effect.timeout("10 seconds"),
       // HTTP spans can record the one-time code from the request URL or the Location header.
       Effect.withTracerEnabled(false),
-      Effect.provideService(FetchHttpClient.Fetch, fetch),
-      Effect.provideService(FetchHttpClient.RequestInit, requestInit),
+      Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
+        const directInit = { ...init, dispatcher };
+        return fetch(input, directInit as Omit<typeof directInit, "dispatcher">);
+      }),
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.mapError(
         () =>
           new ProviderSetupError({
