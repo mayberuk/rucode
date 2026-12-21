@@ -17,13 +17,13 @@ const LOADING = { status: "loading" } as const;
 const PLAN_READ_TIMEOUT_MS = 15_000;
 const inFlight = new WeakMap<
   AtomRegistry.AtomRegistry,
-  Map<string, { readonly drafting: boolean; readonly read: Promise<BranchPlanResult> }>
+  Map<string, { readonly freshness: string; readonly read: Promise<BranchPlanResult> }>
 >();
 
 function readPlan(
   registry: AtomRegistry.AtomRegistry,
   key: string,
-  drafting: boolean,
+  freshness: string,
   request: Parameters<typeof readPluginBranchPlan.run>[1],
 ) {
   let reads = inFlight.get(registry);
@@ -32,7 +32,7 @@ function readPlan(
     inFlight.set(registry, reads);
   }
   const pending = reads.get(key);
-  if (pending?.drafting === drafting) return pending.read;
+  if (pending?.freshness === freshness) return pending.read;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PLAN_READ_TIMEOUT_MS);
@@ -59,7 +59,7 @@ function readPlan(
       clearTimeout(timeout);
       if (reads.get(key)?.read === read) reads.delete(key);
     });
-  reads.set(key, { drafting, read });
+  reads.set(key, { freshness, read });
   return read;
 }
 
@@ -72,9 +72,13 @@ export function useBranchPlan(
   const registry = useContext(RegistryContext);
   const { id, status } = part;
   const drafting = status === "planned" || status === "briefed";
+  // An opened wave reports planned and specced branches alike as queued, so the plan's own
+  // presence is the only signal that a drafting response has gone stale.
+  const written = part.plan !== undefined;
+  const freshness = `${drafting}:${written}`;
   const [attempt, setAttempt] = useState(0);
   const key = `${environmentId}:${slug}:${id}`;
-  const requestKey = JSON.stringify([key, drafting, attempt]);
+  const requestKey = JSON.stringify([key, freshness, attempt]);
   const requested = useRef<{
     readonly key: string;
     readonly registry: AtomRegistry.AtomRegistry;
@@ -92,7 +96,7 @@ export function useBranchPlan(
       requested.current = {
         key: requestKey,
         registry,
-        read: readPlan(registry, key, drafting, { environmentId, input: { slug, part: id } }),
+        read: readPlan(registry, key, freshness, { environmentId, input: { slug, part: id } }),
       };
     }
     let active = true;
@@ -102,7 +106,7 @@ export function useBranchPlan(
     return () => {
       active = false;
     };
-  }, [drafting, enabled, environmentId, id, key, registry, requestKey, slug]);
+  }, [enabled, environmentId, freshness, id, key, registry, requestKey, slug]);
 
   const state = loaded?.key === requestKey ? loaded.result : LOADING;
   return { ...state, retry: () => setAttempt((value) => value + 1) };

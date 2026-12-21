@@ -1828,6 +1828,37 @@ it.each(["planned", "briefed", "backlog"] as const)(
   },
 );
 
+it("requests the plan again when an opened wave's queued branch gets its plan written", async () => {
+  const { read, respond } = mockBranchPlanReads();
+  using _read = read;
+  const content = (branch: PluginInitiativePart) =>
+    screenFor(board({ waves: [wave(4, "Checkout", "active", [branch])] }));
+  const queued = partDetails({ status: "queued", wave: 4, repo: "checkout" });
+  await using screen = await render(content(queued));
+  await screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+  await dialog.getByRole("tab", { name: "Plan" }).click();
+  await respond(0, Effect.succeed({ state: "drafting" }));
+  await expect
+    .element(
+      dialog.getByRole("heading", {
+        name: "The plan for this branch in the initiative is being drafted",
+      }),
+    )
+    .toBeVisible();
+
+  await screen.rerender(content({ ...queued, plan: { tasks: 6, steps: 3, risky: 0 } }));
+  await respond(1, Effect.succeed(planFile));
+  await expect
+    .element(
+      dialog
+        .getByRole("tabpanel", { name: "Plan" })
+        .getByText("Keep retries safe after reconnecting."),
+    )
+    .toBeVisible();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it.each([
   [
     "missing file",
