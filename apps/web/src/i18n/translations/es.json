@@ -24549,6 +24549,7 @@
   "f26a6d1557aef643": "Cargando la iniciativa",
   "f073326fb5a58901": "Por ahora no se pueden leer los detalles de la iniciativa",
   "dfeec23604b16c93": "La iniciativa aún no tiene ramas",
+  "024442645216465d": "The initiative was closed before every branch merged",
   "13564d3156c941db": "Se completó la fusión de la única etapa de la iniciativa",
   "7613ede245e360c5": ["Se completó la fusión de las ", ["total"], " etapas de la iniciativa"],
   "ab2f698eb696e0b2": "No se pudo abrir la página",
