@@ -79,8 +79,10 @@ const live = (overrides: Partial<DispatchLivePart> = {}): DispatchLivePart => ({
 
 const records = (overrides: Partial<PartRecords> = {}): PartRecords => ({
   branch: null,
+  repo: "acme/app",
   waveLive: [],
   specPhases: null,
+  planPhases: null,
   ...overrides,
 });
 
@@ -141,6 +143,221 @@ const onlyPart = (board: ReturnType<typeof buildInitiativeBoard>) => {
   if (part === undefined) throw new Error("board has no part");
   return part;
 };
+
+describe("initiative stage details", () => {
+  const stage = {
+    state: "approved",
+    branches: ["part-b"],
+    plans: { written: 2, total: 3 },
+    needsPerson: true,
+    approval: { actor: "person", at: "2026-11-21T12:00:00Z", summary: "Ready" },
+  } as const;
+  const boardWithStages = (
+    reported: DispatchInitiativeState["stages"],
+    [first, second]: readonly [number, number] = [0, 1],
+  ) =>
+    buildInitiativeBoard(
+      inputs({
+        state: state({
+          parts: [ledgerPart("part-a", first, "merged"), ledgerPart("part-b", second, "specced")],
+          waves: [ledgerWave(first, true, true), ledgerWave(second, false, false)],
+          ...(reported === undefined ? {} : { stages: reported }),
+        }),
+      }),
+    );
+
+  it("keeps zero-based stage numbers with their branches and the full approval", () => {
+    const { waves } = boardWithStages([
+      { ...stage, number: 1 },
+      { ...stage, number: 0, branches: ["part-a"], state: "merged", approval: null },
+    ]);
+    expect(
+      waves.map(({ number, parts, stage }) => ({ number, branch: parts[0]?.id, stage })),
+    ).toEqual([
+      {
+        number: 0,
+        branch: "part-a",
+        stage: {
+          state: "merged",
+          plans: { written: 2, total: 3 },
+          needsPerson: true,
+          approval: null,
+        },
+      },
+      {
+        number: 1,
+        branch: "part-b",
+        stage: {
+          state: "approved",
+          plans: { written: 2, total: 3 },
+          needsPerson: true,
+          approval: { actor: "person", at: "2026-11-21T12:00:00Z", summary: "Ready" },
+        },
+      },
+    ]);
+  });
+
+  it("keeps review stage 3 on the second wave when stage 2 is absent", () => {
+    const reviewStage = 3;
+    const { waves } = boardWithStages(
+      [
+        { ...stage, number: 1, branches: ["part-a"], state: "merged", approval: null },
+        { ...stage, number: reviewStage, state: "review", approval: null },
+      ],
+      [1, 3],
+    );
+    expect(waves.map(({ number, state }) => [number, state])).toEqual([
+      [1, "done"],
+      [3, "active"],
+    ]);
+    const review = waves.find(({ number }) => number === reviewStage);
+    expect(review?.parts.map(({ id }) => id)).toEqual(["part-b"]);
+    expect(review?.stage).toEqual({
+      state: "review",
+      plans: { written: 2, total: 3 },
+      needsPerson: true,
+      approval: null,
+    });
+  });
+
+  it("omits the stage when its state is unknown or its number does not match", () => {
+    const { waves, currentWave } = boardWithStages([
+      { ...stage, number: 0, state: "future-state" },
+      { ...stage, number: 1, state: "future-state" },
+      { ...stage, number: 3 },
+    ]);
+    expect(waves.find(({ number }) => number === currentWave)?.parts.map(({ id }) => id)).toEqual([
+      "part-b",
+    ]);
+    expect(waves.map((wave) => [wave.number, Object.hasOwn(wave, "stage")])).toEqual([
+      [1, false],
+      [2, false],
+    ]);
+  });
+
+  it.each([
+    { name: "omitted", reported: undefined },
+    { name: "null", reported: null },
+    { name: "empty", reported: [] },
+  ])("keeps legacy wave data when stages are $name", ({ reported }) => {
+    const { waves } = boardWithStages(reported);
+    expect(
+      waves.map(({ number, state, partsSettled, partsTotal, ...wave }) => ({
+        number,
+        state,
+        partsSettled,
+        partsTotal,
+        hasStage: Object.hasOwn(wave, "stage"),
+      })),
+    ).toEqual([
+      { number: 1, state: "done", partsSettled: 1, partsTotal: 1, hasStage: false },
+      { number: 2, state: "active", partsSettled: 0, partsTotal: 1, hasStage: false },
+    ]);
+  });
+});
+
+describe("initiative branch details", () => {
+  it("keeps backlog branches planned in an open wave and matches the entry by branch", () => {
+    const outcome = "Persist check results";
+    const dependsOn = ["schema", "storage"];
+    const interfaces = ["CheckResult", "CheckQuery"];
+    const board = buildInitiativeBoard(
+      inputs({
+        state: state({
+          parts: [
+            ledgerPart("missing-entry", 1, "backlog"),
+            ledgerPart("with-entry", 1, "backlog"),
+            ledgerPart("not-backlog", 1, "planned"),
+          ],
+          waves: [ledgerWave(1, true, false)],
+          backlog: [
+            { part: "not-backlog", stage: 1, outcome, dependsOn, interfaces },
+            { part: "with-entry", stage: 1, outcome, dependsOn, interfaces },
+          ],
+        }),
+      }),
+    );
+    expect(
+      board.waves
+        .flatMap((wave) => wave.parts)
+        .map(({ id, repo, status, ...part }) => ({
+          id,
+          repo,
+          status,
+          ...(Object.hasOwn(part, "backlog") ? { backlog: part.backlog } : {}),
+        })),
+    ).toEqual([
+      {
+        id: "missing-entry",
+        repo: "acme/app",
+        status: "planned",
+        backlog: { outcome: null, dependsOn: [], interfaces: [] },
+      },
+      {
+        id: "with-entry",
+        repo: "acme/app",
+        status: "planned",
+        backlog: { outcome, dependsOn, interfaces },
+      },
+      { id: "not-backlog", repo: "acme/app", status: "queued" },
+    ]);
+  });
+
+  it("counts all plan rows and matches steps by id without replacing live phases", () => {
+    const part = onlyPart(
+      buildInitiativeBoard(
+        inputs({
+          state: state({ parts: [ledgerPart("part-a", 1, "specced")] }),
+          records: new Map([
+            [
+              "part-a",
+              records({
+                repo: "acme/app",
+                planPhases: [
+                  { id: "3", wave: 4, tier: "standard", risk: "high" },
+                  { id: "1", wave: 2, tier: "standard", risk: "low" },
+                  { id: "2", wave: 2, tier: "standard", risk: "high" },
+                  { id: "4", wave: 0 },
+                ],
+                waveLive: [
+                  live({
+                    wave: 1,
+                    phases: [
+                      { id: "1", name: "Live schema", wave: 1, tier: "standard" },
+                      { id: "4", name: "Live docs", wave: 1, tier: "standard" },
+                      { id: "5", name: "Live checks", wave: 1, tier: "standard" },
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          ]),
+        }),
+      ),
+    );
+    expect(part.plan).toEqual({ tasks: 4, steps: 3, risky: 2 });
+    expect(part.phases).toStrictEqual([
+      { id: "1", name: "Live schema", state: "pending", attempt: null, step: 2 },
+      { id: "4", name: "Live docs", state: "pending", attempt: null, step: 0 },
+      { id: "5", name: "Live checks", state: "pending", attempt: null },
+    ]);
+  });
+
+  it.each([
+    { name: "unreadable", planPhases: null, expected: {} },
+    { name: "empty", planPhases: [], expected: { plan: { tasks: 0, steps: 0, risky: 0 } } },
+  ])("distinguishes an $name plan", ({ planPhases, expected }) => {
+    const part = onlyPart(
+      buildInitiativeBoard(
+        inputs({
+          state: state({ parts: [ledgerPart("part-a", 1, "specced")] }),
+          records: new Map([["part-a", records({ planPhases })]]),
+        }),
+      ),
+    );
+    expect(Object.hasOwn(part, "plan") ? { plan: part.plan } : {}).toStrictEqual(expected);
+  });
+});
 
 describe("waves", () => {
   it("numbers dp's 0-based waves from 1 and names each from its parts' lead phrases", () => {
@@ -470,6 +687,7 @@ describe("a part with no worktree", () => {
     expect(part).toEqual({
       id: "part-a",
       title: "part-a",
+      repo: "acme/app",
       wave: 1,
       status: "gate-fail",
       phases: [],

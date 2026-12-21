@@ -4,6 +4,7 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -86,6 +87,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectActionsSuggest]: AuthSettingsWriteScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadRecapGenerate]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,
@@ -144,6 +146,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pluginCardsSubscribeLive]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsSubscribeInitiative]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsReadAsset]: AuthOrchestrationReadScope,
+  [WS_METHODS.pluginCardsReadBranchPlan]: AuthFilesystemReadScope,
   [WS_METHODS.pluginCardsRefreshDispatchReadiness]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginCardsListRunSessions]: AuthOrchestrationReadScope,
   // Answering a decision posts a message as the user and records the answer with dp.

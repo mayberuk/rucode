@@ -3,6 +3,7 @@ import { useMessages } from "gt-react";
 import {
   EyeIcon,
   GitBranchIcon,
+  LayersIcon,
   ListChecksIcon,
   ListTodoIcon,
   MessageSquareIcon,
@@ -25,6 +26,7 @@ import { WorkLogButton } from "./WorkLog";
 const KIND_ICONS = {
   "dispatch.decision": SplitIcon,
   "dispatch.plan": ListTodoIcon,
+  "dispatch.initiative": LayersIcon,
   "dispatch.runProgress": PlayIcon,
   "dispatch.verify": ListChecksIcon,
   "livecheck.result": EyeIcon,

@@ -416,6 +416,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("wide full width column layout messages composer monitor")],
   },
   {
+    id: "thread-recap-offer-after",
+    title: msg("Offer a recap when you return after"),
+    to: "/settings/appearance",
+    searchTerms: [msg("thread recap summary catch up away idle return minutes hour day off")],
+  },
+  {
     id: "html-preview-width",
     title: msg("HTML preview width"),
     to: "/settings/appearance",
@@ -1247,6 +1253,15 @@ const SETTINGS_SEARCH_ITEMS = [
         "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
       ),
     ],
+    providerSettingsOnly: true,
+    textGeneratorsOnly: true,
+  },
+  {
+    id: "thread-recap-model",
+    title: msg("Recap model"),
+    to: "/settings/providers",
+    scope: "environment",
+    searchTerms: [msg("thread recap summary catch up model haiku text generation")],
     providerSettingsOnly: true,
     textGeneratorsOnly: true,
   },

@@ -189,6 +189,7 @@ import * as ReviewService from "../src/review/ReviewService.ts";
 import * as ScheduledTasks from "../src/scheduledTasks/ScheduledTaskService.ts";
 import * as BootServiceControl from "../src/bootServiceControl/BootServiceControl.ts";
 import * as ProjectActionSuggestions from "../src/projectActions/ProjectActionSuggestions.ts";
+import * as ThreadRecapService from "../src/orchestration-v2/ThreadRecapService.ts";
 import * as SlackService from "../src/slack/SlackService.ts";
 import * as SecretCheck from "../src/secrets/SecretCheck.ts";
 import * as SecretRequests from "../src/secrets/SecretRequests.ts";
@@ -1386,6 +1387,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
         Layer.mock(BootServiceControl.BootServiceControl)({}),
         Layer.mock(ProjectActionSuggestions.ProjectActionSuggestions)({}),
+        Layer.mock(ThreadRecapService.ThreadRecapService)({}),
         Layer.mock(SlackService.SlackService)({}),
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),

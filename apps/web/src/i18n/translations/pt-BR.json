@@ -8855,6 +8855,7 @@
   "f5abe37d221769d7": "Novo grupo…",
   "78b96e6088c4cb45": "Remover do grupo",
   "4764ea56fa675e1b": "Localizar na thread",
+  "48ff2049dfba0f4e": "Resumo",
   "4e4aef4304d3d46b": "Voltar para a janela principal",
   "fdce7a834dd0dc4e": "Abrir em janela separada",
   "b0ee53f27b5d15c8": ["Nova thread em ", ["branch"]],
@@ -9583,6 +9584,7 @@
   "19002185afc9bed1": "Publicando o repositório",
   "a77f3a8c8a54e566": "Preparando a thread do pull request",
   "516ba3b741c07f77": "Entrada de inicialização do terminal inválida",
+  "463c593d253f26fb": "O modelo não respondeu a tempo.",
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
   "78a3c5c5e2ef4710": "Esta conexão não pode alterar threads nem projetos.",
   "6299380f954608f7": "Não foi possível acessar este ambiente. Tente novamente.",
@@ -11492,6 +11494,96 @@
   ],
   "14172f88d51d8511": "Com falha",
   "2a61b633ec5035a5": "Nenhum agente ainda",
+  "23a96e7ad66a8477": "Você ainda não leu esta thread",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você ficou fora por ", ["count"], " minuto"],
+        "other": ["Você ficou fora por ", ["count"], " minutos"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você ficou fora por ", ["count"], " hora"],
+        "other": ["Você ficou fora por ", ["count"], " horas"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você ficou fora por ", ["count"], " dia"],
+        "other": ["Você ficou fora por ", ["count"], " dias"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Agora não",
+  "8d5ef40f11556e4c": "Resumo da thread",
+  "4063f6adcbf2dd66": "uma execução terminou desde então",
+  "634eb93a5118e176": "Escrever de novo",
+  "43f4c9d9aa5c8aa8": "Fechar o resumo",
+  "394cbd505b1672f6": "Resumo",
+  "37c043761e678270": "Estado atual da thread",
+  "a9f8856a80cad2be": "A thread tem mensagens novas desde este resumo.",
+  "67d2a63f7e9cb961": "Em execução",
+  "88fce8f2c6539650": ["Em execução · ", ["duration"]],
+  "896813f56d959f03": ["A última execução falhou ", ["age"]],
+  "3d2c428af660d91d": ["A última execução foi interrompida ", ["age"]],
+  "792a4e76c6b92e51": ["A última execução terminou ", ["age"]],
+  "ef5edd2b47698b04": "Aguardando sua resposta",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit"],
+        "other": [["count"], " arquivos sem commit"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Mesclado",
+  "bcdbd67c1aa33eca": "Fechado",
+  "5fff69737b24d87d": "Rascunho",
+  "5c1d2b6a4c2adc66": "Verificações aprovadas",
+  "157fff4c984665e4": "Verificações com falha",
+  "e4069c27c3532b77": "Verificações em andamento",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " auxiliar ainda em execução"],
+        "other": [["count"], " auxiliares ainda em execução"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Escrevendo um resumo…",
+  "01179d2aa5c52a02": "Ainda não há nada para resumir.",
+  "de3ee7c848cfbe16": "Não foi possível escrever um resumo: nenhum modelo de texto está disponível.",
+  "c8346b2f2a799251": "Não foi possível escrever um resumo.",
+  "cf7fc396a3345959": "Escolher um modelo nas Configurações",
+  "850caedf0da1b88a": "Decidido",
+  "6211d05a4af6b790": "Em aberto",
+  "daae57d051e8c38a": "Você pediu",
+  "86176b65bc5c3501": "O agente respondeu",
+  "c8eb598e26b54e00": [
+    "Escrito por ",
+    ["model"],
+    " a partir de ",
+    ["count"],
+    " de ",
+    ["total"],
+    " mensagens. Mensagens anteriores ignoradas."
+  ],
+  "c9a25a2d13104a90": ["Escrito por ", ["model"], " a partir de toda a thread."],
   "46a1f59b084a6fbe": "Iniciando",
   "9d5919ee08628e3e": "Executando",
   "e5a415ec6e6134ad": "Na fila",
@@ -12781,7 +12873,6 @@
   "981cd824de3bcc4f": "O coordenador está respondendo…",
   "ac9ef65379bd3f1c": "Perguntar sobre esta decisão",
   "8b78112ac757c7c0": "Enviar pergunta",
-  "9145a516edab8a43": "Agora não",
   "116a20e288273e2d": "Reverter",
   "5e258cadc58568b4": "Por quê",
   "298141e4bd07819b": "Perguntar por quê",
@@ -16644,9 +16735,6 @@
     "."
   ],
   "c25af012d8b60677": "Aberto",
-  "5fff69737b24d87d": "Rascunho",
-  "bcdbd67c1aa33eca": "Fechado",
-  "a47b852425d1385a": "Mesclado",
   "1b604ba15b1939c0": "Abrir no host",
   "90affb45e8855742": ["Abrir no ", ["host"]],
   "3e8600bbd366d3b6": "Copiar link",
@@ -17420,6 +17508,11 @@
   "e1ade8e1d15f6e0d": "Arte do Nightly",
   "e37677a15b1dc4dc": "Arte do Dev",
   "83e9890e28774019": "Pílula de versão",
+  "30744965b7824336": "Desativado",
+  "40eb267f079ffd5e": "30 minutos",
+  "51bc0e376d49308f": "1 hora",
+  "2d48e20fc158d905": "4 horas",
+  "e2eda3619661f16f": "1 dia",
   "fa19d6dfe885a810": "Confortável",
   "82489df317cb56f7": "Larga",
   "238e97d628be7d44": "Total",
@@ -17453,6 +17546,9 @@
   "b39959839820cb3f": "Formata matemática em LaTeX, como $x^2$ ou \\[x^2\\], nas mensagens e nas pré-visualizações de Markdown. O editor de mensagens mantém o código TeX editável.",
   "fbf55f7b88a7ed01": "Redefinir a renderização de matemática para o padrão",
   "742e09370bcf1022": "Renderizar matemática",
+  "25328c456908f6cb": "Mostra um resumo de um clique de uma thread quando você volta a ela depois de ficar fora por este tempo.",
+  "3756b89992f4f03a": "Restaurar a oferta de resumo ao padrão",
+  "92f61f319d86bcf1": "Oferecer um resumo ao voltar depois de",
   "d63c0bde4186681f": "Define a velocidade de abertura e fechamento dos painéis.",
   "a7bf434e6b31c8fd": "Duração da animação dos painéis",
   "2d88cd7fbd517a40": "Redefinir as animações do painel para o padrão",
@@ -19076,6 +19172,7 @@
   "f3d8f81de0f3f663": "Thread: concluir",
   "81af34b9e2bb4ed7": "Thread: fixar",
   "8298dd9ebe225f36": "Thread: gerar título novamente",
+  "4a12f847ee422885": "Thread: resumo",
   "e1fd2948276c18e3": "Thread: desfazer",
   "a3bcedcc70a86ee9": "Uso: custo",
   "b8816b28178657f0": "Uso: tokens",
@@ -19145,7 +19242,6 @@
   "d3866ead082d14e5": "Adicionar atalho de teclado",
   "d4345c90894a3220": "Abrir keybindings.json",
   "e56a8d51219efaa0": "Nenhum atalho de teclado corresponde à sua pesquisa.",
-  "30744965b7824336": "Desativado",
   "67b629d0f2dcabdb": "Quando eu pedir",
   "7649181bd2173f19": "Automático",
   "a0027242afc82925": "Os agentes não enviam feedback para a equipe do T3.",
@@ -20906,6 +21002,7 @@
   "ce96b983f10b7034": "Confirmação ao fechar terminais",
   "e339939e626a458a": "Confirmação ao excluir",
   "37332cedde655a07": "Atalho de saída",
+  "33aa8dc75812eeec": "Modelo do resumo",
   "80689a0dc7d82e6c": "Instruções para o título das threads",
   "3536e53c8aeccfaa": "Restaurar as configurações padrão?",
   "921adb918d97c345": ["Isto vai redefinir: ", ["settings"], "."],
@@ -22106,6 +22203,8 @@
   "797a847b60405422": "Adicione uma API de modelo para escrever títulos de threads, mensagens de commit e outros textos curtos sem iniciar um agente de código.",
   "6cd8b646b9e46f4f": "Desativado · ",
   "9f06f839d33cb550": ["Mais ações para ", ["name"]],
+  "3ef27822b0c7e3a2": "Por padrão, os resumos usam o Haiku 5.5 quando o Claude está configurado; caso contrário, seu modelo de geração de texto.",
+  "2cd16062b9d698f0": "Usar um modelo de resumo separado",
   "0faf99576edf98ea": "Adicionar um gerador de texto",
   "cb48e98d00817f82": "Escreve títulos de threads, mensagens de commit e outros textos curtos sem iniciar um agente de código. Sua chave de API é armazenada neste ambiente.",
   "cb36fd455e309749": "Serviço",
@@ -22945,6 +23044,7 @@
   "b6ed2aab885b4c44": "transparente transparência sólido menus caixas de diálogo editor de mensagens",
   "621bd3cfb98d4ac9": "vermelho verde azul laranja adições exclusões alterações contagens paleta daltonismo",
   "a85e5014889a9732": "largo largura total coluna layout mensagens editor de mensagens monitor",
+  "80ac2e6a3fe96b84": "thread resumo recap atualizar ausente inativo voltar minutos hora dia desativado",
   "43641551d79f7e37": "largo largura total em linha página renderizar gráfico painel artefato centralizado",
   "817c75fd131771b6": "personalizar mostrar ocultar painel cartão ambiente editor scripts branch pull request git alterações servidores automações linhagem uso limites 5 horas semanal cota tokens janela de contexto",
   "b5c67211f1634ede": "personalizar layout barra lateral thread linha cartão branch worktree ambiente máquina projeto pull request issues terminais agentes ocultar mover",
@@ -23068,6 +23168,7 @@
   "5adabd515ad931c3": "fontes de uso CLIProxyAPI proxy de CLI hub cota assinatura limites chave de gerenciamento adicionar remover",
   "9064800223f7e641": "Geradores de texto",
   "4789486105d5b4aa": "modelo api chave de api openai openrouter anthropic ollama lm studio endpoint personalizado url base títulos de threads mensagens de commit",
+  "ff4fa236a31d46fc": "thread resumo recap atualizar modelo haiku geração de texto",
   "ba742ef27be1950e": "Intervalo de verificação de saúde",
   "17705d2a5c2f4986": "atualizar disponibilidade versões estado de autenticação modelos verificações em segundo plano segundos desativado",
   "d0a704131bf21945": "ferramentas tools mcp servidor adicionar editar remover entrar sair oauth gateway conector token revogar",
@@ -24864,6 +24965,16 @@
   "d9c568382521ee69": "sem push",
   "ddd3d3555e0097ad": "Rascunho",
   "1d694421a246aa23": "Solicitação de mesclagem",
+  "f052734cb17b60f7": ["Abrir o plano de “", ["title"], "”"],
+  "c14b607e164a5c24": "Abrir o plano",
+  "86a5a25af11e746c": "Abrir detalhes da validação",
+  "38660e96f35d643a": ["Branches da etapa ", ["number"], " da iniciativa"],
+  "f26a6d1557aef643": "Carregando a iniciativa",
+  "f073326fb5a58901": "Não foi possível ler os detalhes da iniciativa no momento",
+  "dfeec23604b16c93": "A iniciativa ainda não tem branches",
+  "024442645216465d": "A iniciativa foi encerrada antes que todos os seus branches fossem mesclados",
+  "13564d3156c941db": "A única etapa da iniciativa foi mesclada",
+  "7613ede245e360c5": ["Todas as ", ["total"], " etapas da iniciativa foram mescladas"],
   "ab2f698eb696e0b2": "Não foi possível abrir a página",
   "6fcb1d116697a388": "Não há pré-visualização disponível nesta conversa.",
   "f6cbffb19f8b1ae0": "Este não é um endereço de página do iter8.",
@@ -24956,6 +25067,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plano em elaboração",
+  "0f9084f8ae91e792": "Plano elaborado",
+  "d60b6b409d88cae5": "Mesclada",
+  "13ce6c0e941af539": "Falha na validação",
+  "567b7e680b2e530f": ["Em andamento · etapa ", ["current"], " de ", ["total"]],
+  "a9aa3cec035efa0b": "Planejada",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " tarefa"],
+        "other": [["tasks"], " tarefas"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " etapa"],
+        "other": [["steps"], " etapas"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": ["Com risco: ", ["risky"]],
+  "8d6c7105cc042170": ["Tentativa ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · tentativa ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · planos aprovados pelo coordenador"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · planos em elaboração"
+  ],
+  "1054a8a8caac7e71": [["merged"], " de ", ["total"], " mescladas"],
+  "caa800da9b756014": ["Etapa ", ["number"], " da iniciativa"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Fazer push",
   "0818d9b33318930d": "Fazendo push",
@@ -24982,6 +25147,7 @@
   "9ddb289647a7ac78": ["etapa ", ["current"], " de ", ["total"]],
   "89c0dfa999c2369d": ["etapa ", ["current"]],
   "ac27691990dae05b": "Aguardando",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Checagem ao vivo",
   "94c42625e67e608e": ["Verificando ", ["target"]],
   "f43e4d5376054714": "Não foi possível ler o reviewdesk",
@@ -25071,7 +25237,6 @@
   "88331679d036b1aa": "Gastos",
   "4cb2157c0816268b": ["Onda ", ["current"], " de ", ["total"]],
   "9ed5417cdc5e0496": "Nenhuma",
-  "1054a8a8caac7e71": [["merged"], " de ", ["total"], " mescladas"],
   "9c67c83e6e009e33": "Agentes",
   "3bd9d52f46f07044": "Agentes em atividade agora",
   "fdfb9198e4f60a48": "Decisões",
@@ -25278,7 +25443,6 @@
   "d66931fd37a74223": ["Pipeline nº ", ["id"]],
   "4bc361c630d97cea": "Abrir solicitação de mesclagem",
   "7b0aa21dde485b57": "Aberta",
-  "d60b6b409d88cae5": "Mesclada",
   "e8fcf70960200c95": "Pode falhar",
   "8b442b36e4dd2d70": ["Abrir o log de ", ["job"]],
   "4fe33dcf7d2554b8": "Abrir log",
@@ -26317,6 +26481,115 @@
   "6961a35efe006f21": "Aguardando a próxima onda começar.",
   "4473c03320b419f0": ["Aguardando o início de ", ["part"], "."],
   "a2621f7b31adc16c": "Todas as partes estão concluídas.",
+  "e8136595a7195393": "Ocultar a abordagem",
+  "8da4ce92982cbe07": "Mostrar a abordagem",
+  "e610cbffc6bcd78b": "Tarefa sem nome",
+  "09aa37b5d965fc2e": "Alto risco",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " arquivo"],
+        "other": [["files"], " arquivos"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Critérios de conclusão",
+  "7fad0856c5752e42": "Arquivos sob responsabilidade desta tarefa",
+  "3b599db736884bc5": "Verificar",
+  "a0a521cf9915686d": "Copiar comandos de verificação",
+  "24ee39ebbe0c731c": "Objetivo",
+  "903ff34c7a4f7d3f": "Abordagem",
+  "941ebaade5cf62ef": "Etapas do plano",
+  "25bf1b9d11a3216d": "Contratos",
+  "d87e7a2bb3c542f4": "Testes",
+  "1333f4304fea1b4b": "Etapas que uma pessoa deve executar",
+  "b10705a45ea7c02a": "Fora do escopo",
+  "7a3ecdbd47bd6023": "Desatualizada",
+  "ed4a6c28d6722d2c": "Ir para uma seção",
+  "80205590439560e4": "Não foi possível abrir o arquivo do plano",
+  "c7ba969887c5e337": "Ocorreu um erro ao abrir o arquivo do plano.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " tarefa"],
+        "other": [["tasksCount"], " tarefas"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " etapa"],
+        "other": [["stepsCount"], " etapas"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Abrir arquivo · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " linha"],
+        "other": [["lines"], " linhas"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Abrir arquivo · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " linha"],
+        "other": [["lines"], " linhas"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Copiar plano como Markdown",
+  "d7bb213488cb02ac": "Este plano não tem tarefas",
+  "5dfd596e461a357a": [
+    "Etapa ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarefa"],
+        "other": [["count"], " tarefas"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " de ",
+    ["count"],
+    " concluídas"
+  ],
+  "1815636a04e9dda4": [
+    "Etapa ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarefa"],
+        "other": [["count"], " tarefas"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["Descartar ", ["title"], "?"],
   "82e64e23dc2561d9": ["Fechar ", ["title"], "?"],
   "6c4164f24180e0ec": ["Em ", ["environment"]],
@@ -26339,6 +26612,7 @@
   "bf0261edfdd4d676": "O quadro será atualizado quando o servidor se reconectar.",
   "42ed18a3253c14b6": "O servidor não retornou o quadro desta iniciativa.",
   "6ea2085f126c9e85": "Todas as iniciativas",
+  "0c5b23622c52df93": "Ainda não há branches",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26357,7 +26631,6 @@
   "a548384d56f61512": [["role"], " em ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Nada em execução agora",
-  "67d2a63f7e9cb961": "Em execução",
   "68527a6ca93cab76": "Execuções de agentes até agora",
   "eabbd4ed213a2269": [
     [
@@ -26410,27 +26683,38 @@
   "bb551bd43b8051b9": ["Continuando com ", ["option"]],
   "c8e76b1d902e4465": "Requer confirmação no chat",
   "c47cc159805a484d": "Responda onde a pergunta foi feita",
-  "a9aa3cec035efa0b": "Planejada",
   "b76dfd80cb2d7746": "Instruções prontas",
-  "82dcafa9eb74c97c": "Especificação pronta",
-  "ec45aa4c7ab36bd5": [
-    "Especificação pronta · ",
+  "7d5edb3074f2071c": [
+    "Plano elaborado · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " fase"],
-        "other": [["count"], " fases"]
+        "one": [["count"], " tarefa"],
+        "other": [["count"], " tarefas"]
       }
     ]
   ],
   "453a001b3505691b": "A seguir",
-  "529149678d8c2d3e": ["Fase ", ["index"], " de ", ["total"]],
-  "24bad8e6465ac31d": ["Fase ", ["index"], " de ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " falhou"],
-  "6ed3751cdb8207fe": [["where"], " · a fase ", ["failed"], " falhou"],
+  "ea3f678911f0361e": [
+    "Em andamento · etapa ",
+    ["current"],
+    " de ",
+    ["total"],
+    " · falha na tarefa ",
+    ["failed"]
+  ],
+  "596527d2f5cfb537": ["Em andamento · tarefa ", ["index"], " de ", ["total"]],
+  "0c018e473f21cfff": ["Em andamento · falha na tarefa ", ["index"], " de ", ["total"]],
+  "2da3ee47f31aaf38": [
+    "Em andamento · tarefa ",
+    ["index"],
+    " de ",
+    ["total"],
+    " · falha na tarefa ",
+    ["failed"]
+  ],
   "5c7d127ad8ba5fe5": "Validação em andamento",
-  "13ce6c0e941af539": "Falha na validação",
   "57570ad89a399a3b": [
     [
       "count",
@@ -26448,45 +26732,79 @@
   "4c11a723493a6c91": "MR após o gate",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Abrir detalhes"],
-  "bb260b414d34fe40": ["Fases concluídas: ", ["done"], " de ", ["total"]],
+  "ec2635bc2b88b7ba": [["done"], " de ", ["total"], " tarefas concluídas"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Desatualizada",
-  "69f51cd8de1c5a3c": ["Fases · ", ["done"], " de ", ["total"], " concluídas"],
+  "4aa0b311eebc57ec": ["Tarefas · ", ["done"], " de ", ["total"], " concluídas"],
   "5eb8c8980296dbfb": "Próxima",
+  "09bd77fe55fb2a4d": ["Tarefa ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · tentativa ", ["attempt"]],
   "9c1eef8d76737d7d": ["Validação · ", ["state"]],
   "7071813d688702e4": ["Validação · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Ainda não há detalhes das verificações",
-  "952011964368fd9c": ["Onda ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Criada quando a parte começa",
-  "b61f298d226b0ff1": "Abre quando a validação é aprovada",
+  "995271a766e668bf": "O branch e a solicitação de mesclagem serão criados quando o trabalho começar",
   "d9e1765307098ba6": "Início",
   "fd0a7c2b18ce228b": "Não iniciada",
   "d1dd092aa7be747d": "Nenhuma atividade ainda",
   "a6d75dea6219c522": "Nenhum gasto ainda",
-  "67fed16ba0d6a03e": "Copiar branch",
+  "de7e392d7b7d2113": [
+    "O plano deste branch é elaborado enquanto a etapa ",
+    ["previous"],
+    " da iniciativa é concluída"
+  ],
+  "fb53b58b958fa827": "O plano deste branch da iniciativa está em elaboração",
+  "44ce529153eec145": [
+    "Planos da etapa ",
+    ["number"],
+    " · ",
+    ["written"],
+    " de ",
+    ["total"],
+    " elaborados"
+  ],
+  "c9746203ebe859a9": "Item do backlog",
+  "dc458f82c2532d35": "Nenhum resultado registrado",
+  "931ceeb630e6fe9e": "Depende de",
+  "f41af2885e3db279": "Sem dependências",
+  "bcdedbef18cbf7fc": "Não foi possível abrir a pasta do plano",
+  "be02709045b54bb9": "Ocorreu um erro ao abrir a pasta do plano.",
+  "b3ce911ccc3716df": "Não foi possível ler o plano deste branch",
+  "27b9a112d9b6e47e": "O servidor não encontrou um arquivo de plano que pudesse ler.",
+  "4a2bad8c7cc9ecbd": "Abrir pasta",
+  "ea97d8f901ea8d5e": "Carregando o plano",
+  "0515863fbd84d463": "Detalhes do branch",
+  "f1e1dc74eb233c16": "Plano",
+  "7a25c78ab42579d2": [
+    "Branch da etapa ",
+    ["number"],
+    " da iniciativa · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch da etapa ", ["number"], " da iniciativa · ", ["status"]],
   "0e9520e0800933ef": "Abrir MR",
   "5c8dfb4143b0f7a2": [["title"], " foi reaberta"],
   "7361415dbddb0076": ["Reabrir ", ["title"], "?"],
   "d6dc7906c924ab8d": "O RuCode não conseguiu confirmar a reabertura. Confira o quadro antes de tentar de novo.",
   "8ed6d8ff6dd26275": "Reabrir iniciativa",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
-    " e mais ",
+    " e ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " parte"],
-        "other": [["count"], " partes"]
+        "one": ["mais ", ["count"], " branch"],
+        "other": ["mais ", ["count"], " branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "em andamento",
   "0322b1988e813dfd": ["aguardando ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " de ", ["total"], " concluídas"],
-  "8ea80056903bae35": ["Onda ", ["number"], " de ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Etapa ", ["number"], " da iniciativa · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Em espera",
   "0652a3683a341a9d": "Depois",
   "5bd04ca785a1f391": "Próximo",
@@ -26495,6 +26813,8 @@
   "2389a341f7962b64": "O checkout desta iniciativa mudou enquanto a caixa de diálogo estava aberta, então o comando acima está desatualizado. Feche esta janela e revise o card atualizado.",
   "0de7fe488e7bb021": "O RuCode não conseguiu confirmar se o dispatch a fechou. O card só se move quando o dispatch registra o fechamento.",
   "e4a8231595b1df3b": "Evidência",
+  "13d2f7b27eaf3dc6": "A solicitação do plano excedeu o tempo limite.",
+  "3865af300f625e31": "Não foi possível obter o plano.",
   "836b74819b1ee5ce": "Resumo do Dispatch",
   "c7f5b5951c634a57": ["Atualizado ", ["age"]],
   "5a5ab073eb54a544": ["Cópia em cache de ", ["environment"]],

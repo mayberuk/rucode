@@ -15,12 +15,16 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ProcessRunner from "../../processRunner.ts";
 import { listDecisionRecords } from "../dispatch/decisionRecord.ts";
 import { type DispatchInitiativeState, readInitiativeState } from "../dispatch/initiativeState.ts";
+import { readLedgerActivity } from "../dispatch/ledgerActivity.ts";
 import { DispatchLiveInitiative, dispatchInitiativesRoot } from "../dispatch/liveRegistry.ts";
 import {
   partWorktree,
+  planPathCandidates,
   readPairSummary,
   readSpecPhases,
   readWorktreeBranch,
+  repoRootFor,
+  resolvePlanFileWithinRoot,
 } from "../dispatch/partRecords.ts";
 import { isInitiativeSlug } from "./dispatchLiveSummary.ts";
 import {
@@ -56,18 +60,27 @@ const CHANGE_QUIET_PERIOD = Duration.millis(250);
 const RECHECK_INTERVAL = Duration.seconds(30);
 const WATCHED_WAVE_FILE = /^wave-run-\d+\.json(\.gate|\.alive)?$/;
 const ACTIVE_STATUSES: ReadonlySet<string> = new Set(["running", "gating"]);
+const PLAN_STATUSES: ReadonlySet<string> = new Set([
+  "specced",
+  "gate-fail",
+  "gate-pass",
+  "mr-open",
+  "merged",
+]);
+const MAX_PLAN_BYTES = 1024 * 1024;
 
 const decodeRegistry = Schema.decodeUnknownOption(Schema.fromJsonString(DispatchLiveInitiative));
 
 const sourceFailed = new PluginCardError({ reason: "source-failed" });
 
 type BoardContent = Omit<PluginInitiativeBoard, "asOf">;
-type SpecPhases = NonNullable<PartRecords["specPhases"]>;
+type SpecPhases = NonNullable<Effect.Success<ReturnType<typeof readSpecPhases>>>;
 
 interface CachedLedger {
   readonly size: number | null;
   readonly mtime: number | null;
   readonly state: DispatchInitiativeState;
+  readonly specs: ReadonlyMap<string, string>;
 }
 
 interface WatchedCheckouts {
@@ -113,7 +126,10 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
     const registryPath = path.join(root, ".live", `${slug}.json`);
     let ledger: CachedLedger | null = null;
     const waveLive = yield* makeWaveLiveReader({ procRoot: options.procRoot });
-    const specPhases = new Map<string, SpecPhases>();
+    const specPhases = new Map<
+      string,
+      { realPath: string; mtime: number | null; phases: SpecPhases }
+    >();
     let registryWarned = false;
     const watched = yield* SubscriptionRef.make<WatchedCheckouts>({
       workDirs: [],
@@ -144,27 +160,63 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
         Effect.orElseSucceed(() => ({ size: null, mtime: null })),
       );
       if (ledger !== null && ledger.size === stat.size && ledger.mtime === stat.mtime) {
-        return ledger.state;
+        return ledger;
       }
       const state = yield* readInitiativeState(slug);
       if (state === null) return null;
-      ledger = { ...stat, state };
-      return state;
+      const contents = yield* fs.readFileString(ledgerPath).pipe(Effect.orElseSucceed(() => ""));
+      ledger = { ...stat, state, specs: readLedgerActivity(contents).specs };
+      return ledger;
     });
 
-    const readSpec = Effect.fnUntraced(function* (worktree: string, partId: string) {
-      const key = path.join(worktree, ".claude", "plans", `${partId}.md`);
-      const cached = specPhases.get(key);
-      if (cached !== undefined) return cached;
-      const phases = yield* readSpecPhases(worktree, partId, null);
-      if (phases !== null) specPhases.set(key, phases);
+    const readSpec = Effect.fn("InitiativeBoard.readSpec")(function* (
+      cwd: string,
+      partId: string,
+      candidate: string,
+      candidateRoot: string,
+    ) {
+      const realPath = yield* resolvePlanFileWithinRoot(candidate, candidateRoot).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (realPath === null) {
+        specPhases.delete(candidate);
+        return null;
+      }
+      const info = yield* fs.stat(realPath).pipe(Effect.orElseSucceed(() => null));
+      if (info?.type !== "File" || Number(info.size) > MAX_PLAN_BYTES) {
+        specPhases.delete(candidate);
+        return null;
+      }
+      const mtime = mtimeOf(info);
+      const cached = specPhases.get(candidate);
+      if (cached?.realPath === realPath && cached.mtime === mtime) return cached.phases;
+      specPhases.delete(candidate);
+      const phases = yield* readSpecPhases(cwd, partId, realPath);
+      if (phases !== null) specPhases.set(candidate, { realPath, mtime, phases });
       return phases;
+    });
+
+    const readPartPlan = Effect.fn("InitiativeBoard.readPartPlan")(function* (input: {
+      readonly partId: string;
+      readonly ledgerSpec: string | null;
+      readonly worktree: string | null;
+      readonly repoRoot: string | null;
+    }) {
+      const cwd = input.worktree ?? input.repoRoot;
+      if (cwd === null) return null;
+      const candidates = yield* planPathCandidates(input);
+      for (const [candidate, candidateRoot] of candidates.rootsByPath) {
+        const phases = yield* readSpec(cwd, input.partId, candidate, candidateRoot);
+        if (phases !== null) return phases;
+      }
+      return null;
     });
 
     const readBoard = Effect.gen(function* () {
       const registry = yield* readRegistry;
-      const state = yield* readLedger;
-      if (state === null) return null;
+      const snapshot = yield* readLedger;
+      if (snapshot === null) return null;
+      const { state, specs } = snapshot;
       const pair = yield* readPairSummary(root, slug);
 
       const located = yield* Effect.forEach(state.parts, (part) =>
@@ -183,12 +235,32 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
 
       const records = new Map<string, PartRecords>();
       for (const { part, worktree } of located) {
-        if (worktree === null) continue;
-        const entries = (live.get(worktree) ?? []).filter((entry) => entry.part === part.id);
+        const entries =
+          worktree === null
+            ? []
+            : (live.get(worktree) ?? []).filter((entry) => entry.part === part.id);
+        const planPhases = PLAN_STATUSES.has(part.status)
+          ? yield* readPartPlan({
+              partId: part.id,
+              ledgerSpec: specs.get(part.id) ?? null,
+              worktree,
+              repoRoot: repoRootFor(registry, part.repo),
+            })
+          : null;
         records.set(part.id, {
-          branch: yield* readWorktreeBranch(worktree),
+          branch: worktree === null ? null : yield* readWorktreeBranch(worktree),
+          repo: part.repo,
           waveLive: entries,
-          specPhases: entries.length === 0 ? yield* readSpec(worktree, part.id) : null,
+          specPhases:
+            worktree !== null && entries.length === 0 && part.status !== "backlog"
+              ? yield* readSpec(
+                  worktree,
+                  part.id,
+                  path.join(worktree, ".claude", "plans", `${part.id}.md`),
+                  worktree,
+                )
+              : null,
+          planPhases,
         });
       }
 

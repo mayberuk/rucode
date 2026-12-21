@@ -100,6 +100,21 @@ export function phaseSummary(phases: ReadonlyArray<PluginInitiativePhase>): Phas
   return { done, total: phases.length, current, next: next ?? null, attempt };
 }
 
+export function stepSummary(
+  phases: ReadonlyArray<PluginInitiativePhase>,
+): { readonly current: number; readonly total: number } | null {
+  let total: number | undefined;
+  let running: number | undefined;
+  let unfinished: number | undefined;
+  for (const { state, step } of phases) {
+    if (step === undefined) continue;
+    total = total === undefined ? step : Math.max(total, step);
+    if (state === "running") running ??= step;
+    if (state !== "done") unfinished ??= step;
+  }
+  return total === undefined ? null : { current: running ?? unfinished ?? total, total };
+}
+
 /** The first failed phase, which stays reported when a later phase is the current one. */
 export function failedPhase(phases: ReadonlyArray<PluginInitiativePhase>): PhaseSummary["current"] {
   const index = phases.findIndex(({ state }) => state === "failed");

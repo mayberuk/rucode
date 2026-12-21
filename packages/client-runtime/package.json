@@ -532,6 +532,10 @@
       "types": "./src/state/threadStatus.ts",
       "default": "./src/state/threadStatus.ts"
     },
+    "./state/thread-recap": {
+      "types": "./src/state/threadRecap.ts",
+      "default": "./src/state/threadRecap.ts"
+    },
     "./state/thread-list-environments": {
       "types": "./src/state/threadListEnvironments.ts",
       "default": "./src/state/threadListEnvironments.ts"

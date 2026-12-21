@@ -8885,6 +8885,7 @@
   "f5abe37d221769d7": "Neue Gruppe…",
   "78b96e6088c4cb45": "Aus Gruppe entfernen",
   "4764ea56fa675e1b": "Im Thread suchen",
+  "48ff2049dfba0f4e": "Rückblick",
   "4e4aef4304d3d46b": "Zurück zum Hauptfenster",
   "fdce7a834dd0dc4e": "In eigenem Fenster öffnen",
   "b0ee53f27b5d15c8": ["Neuer Thread auf ", ["branch"]],
@@ -9636,6 +9637,7 @@
   "19002185afc9bed1": "Repository wird veröffentlicht",
   "a77f3a8c8a54e566": "Pull-Request-Thread wird vorbereitet",
   "516ba3b741c07f77": "Ungültige Eingabe zum Starten des Terminals",
+  "463c593d253f26fb": "Das Modell hat nicht rechtzeitig geantwortet.",
   "49413c094f376c9d": "Diese Umgebung konnte keine Nutzung melden.",
   "78a3c5c5e2ef4710": "Diese Verbindung kann keine Threads oder Projekte ändern.",
   "6299380f954608f7": "Diese Umgebung ist nicht erreichbar. Versuche es erneut.",
@@ -11599,6 +11601,96 @@
   ],
   "14172f88d51d8511": "Fehlgeschlagen",
   "2a61b633ec5035a5": "Noch keine Agenten",
+  "23a96e7ad66a8477": "Du hast diesen Thread noch nicht gelesen",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du warst ", ["count"], " Minute weg"],
+        "other": ["Du warst ", ["count"], " Minuten weg"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du warst ", ["count"], " Stunde weg"],
+        "other": ["Du warst ", ["count"], " Stunden weg"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du warst ", ["count"], " Tag weg"],
+        "other": ["Du warst ", ["count"], " Tage weg"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Nicht jetzt",
+  "8d5ef40f11556e4c": "Thread-Rückblick",
+  "4063f6adcbf2dd66": "seitdem ist ein Lauf beendet",
+  "634eb93a5118e176": "Neu schreiben",
+  "43f4c9d9aa5c8aa8": "Rückblick schließen",
+  "394cbd505b1672f6": "Rückblick",
+  "37c043761e678270": "Aktueller Stand des Threads",
+  "a9f8856a80cad2be": "Seit diesem Rückblick gibt es neue Nachrichten im Thread.",
+  "67d2a63f7e9cb961": "Läuft gerade",
+  "88fce8f2c6539650": ["Läuft gerade · ", ["duration"]],
+  "896813f56d959f03": ["Letzter Lauf fehlgeschlagen ", ["age"]],
+  "3d2c428af660d91d": ["Letzter Lauf gestoppt ", ["age"]],
+  "792a4e76c6b92e51": ["Letzter Lauf beendet ", ["age"]],
+  "ef5edd2b47698b04": "Wartet auf deine Antwort",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei nicht committet"],
+        "other": [["count"], " Dateien nicht committet"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Gemergt",
+  "bcdbd67c1aa33eca": "Geschlossen",
+  "5fff69737b24d87d": "Entwurf",
+  "5c1d2b6a4c2adc66": "Checks bestanden",
+  "157fff4c984665e4": "Checks fehlgeschlagen",
+  "e4069c27c3532b77": "Checks laufen",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Helfer läuft noch"],
+        "other": [["count"], " Helfer laufen noch"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Rückblick wird geschrieben…",
+  "01179d2aa5c52a02": "Es gibt noch nichts zusammenzufassen.",
+  "de3ee7c848cfbe16": "Der Rückblick konnte nicht geschrieben werden: Kein Textmodell verfügbar.",
+  "c8346b2f2a799251": "Der Rückblick konnte nicht geschrieben werden.",
+  "cf7fc396a3345959": "Modell in den Einstellungen wählen",
+  "850caedf0da1b88a": "Entschieden",
+  "6211d05a4af6b790": "Offen",
+  "daae57d051e8c38a": "Du hast gefragt",
+  "86176b65bc5c3501": "Agent hat geantwortet",
+  "c8eb598e26b54e00": [
+    "Geschrieben von ",
+    ["model"],
+    " aus ",
+    ["count"],
+    " von ",
+    ["total"],
+    " Nachrichten. Frühere Nachrichten übersprungen."
+  ],
+  "c9a25a2d13104a90": ["Geschrieben von ", ["model"], " aus dem ganzen Thread."],
   "46a1f59b084a6fbe": "Startet",
   "9d5919ee08628e3e": "Läuft",
   "e5a415ec6e6134ad": "Eingereiht",
@@ -12881,7 +12973,6 @@
   "981cd824de3bcc4f": "Der Koordinator antwortet…",
   "ac9ef65379bd3f1c": "Zu dieser Entscheidung nachfragen",
   "8b78112ac757c7c0": "Frage senden",
-  "9145a516edab8a43": "Nicht jetzt",
   "116a20e288273e2d": "Rückgängig machen",
   "5e258cadc58568b4": "Warum",
   "298141e4bd07819b": "Nach dem Grund fragen",
@@ -16685,9 +16776,6 @@
     ]
   ],
   "c25af012d8b60677": "Offen",
-  "5fff69737b24d87d": "Entwurf",
-  "bcdbd67c1aa33eca": "Geschlossen",
-  "a47b852425d1385a": "Gemergt",
   "1b604ba15b1939c0": "Auf dem Host öffnen",
   "90affb45e8855742": ["Auf ", ["host"], " öffnen"],
   "3e8600bbd366d3b6": "Link kopieren",
@@ -17463,6 +17551,11 @@
   "e1ade8e1d15f6e0d": "Nightly-Artwork",
   "e37677a15b1dc4dc": "Dev-Artwork",
   "83e9890e28774019": "Versions-Badge",
+  "30744965b7824336": "Aus",
+  "40eb267f079ffd5e": "30 Minuten",
+  "51bc0e376d49308f": "1 Stunde",
+  "2d48e20fc158d905": "4 Stunden",
+  "e2eda3619661f16f": "1 Tag",
   "fa19d6dfe885a810": "Komfortabel",
   "82489df317cb56f7": "Breit",
   "238e97d628be7d44": "Voll",
@@ -17496,6 +17589,9 @@
   "b39959839820cb3f": "LaTeX-Formeln wie $x^2$ oder \\[x^2\\] in Nachrichten und Markdown-Vorschauen setzen. Im Eingabefeld bleibt der TeX-Quelltext bearbeitbar.",
   "fbf55f7b88a7ed01": "Mathe-Darstellung auf Standard zurücksetzen",
   "742e09370bcf1022": "Formeln darstellen",
+  "25328c456908f6cb": "Zeige einen Rückblick mit einem Klick, wenn du nach dieser Zeit zu einem Thread zurückkehrst.",
+  "3756b89992f4f03a": "Rückblick-Angebot auf Standard zurücksetzen",
+  "92f61f319d86bcf1": "Rückblick anbieten, wenn du zurückkehrst nach",
   "d63c0bde4186681f": "Lege fest, wie schnell Panels sich öffnen und schließen.",
   "a7bf434e6b31c8fd": "Dauer der Panel-Animation",
   "2d88cd7fbd517a40": "Panel-Animationen auf Standard zurücksetzen",
@@ -19140,6 +19236,7 @@
   "f3d8f81de0f3f663": "Thread: Erledigen",
   "81af34b9e2bb4ed7": "Thread: Anheften",
   "8298dd9ebe225f36": "Thread: Titel neu erzeugen",
+  "4a12f847ee422885": "Thread: Rückblick",
   "e1fd2948276c18e3": "Thread: Rückgängig",
   "a3bcedcc70a86ee9": "Nutzung: Kosten",
   "b8816b28178657f0": "Nutzung: Tokens",
@@ -19209,7 +19306,6 @@
   "d3866ead082d14e5": "Tastenkürzel hinzufügen",
   "d4345c90894a3220": "keybindings.json öffnen",
   "e56a8d51219efaa0": "Keine Tastenkürzel entsprechen deiner Suche.",
-  "30744965b7824336": "Aus",
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
   "7649181bd2173f19": "Automatisch",
   "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",
@@ -20962,6 +21058,7 @@
   "ce96b983f10b7034": "Bestätigung beim Schließen von Terminals",
   "e339939e626a458a": "Löschen bestätigen",
   "37332cedde655a07": "Tastenkürzel zum Beenden",
+  "33aa8dc75812eeec": "Rückblick-Modell",
   "80689a0dc7d82e6c": "Anweisungen für Thread-Titel",
   "3536e53c8aeccfaa": "Standardeinstellungen wiederherstellen?",
   "921adb918d97c345": ["Dadurch wird zurückgesetzt: ", ["settings"], "."],
@@ -22166,6 +22263,8 @@
   "797a847b60405422": "Füge eine Modell-API hinzu, um Thread-Titel, Commit-Nachrichten und andere kurze Texte zu schreiben, ohne einen Coding-Agenten zu starten.",
   "6cd8b646b9e46f4f": "Aus · ",
   "9f06f839d33cb550": ["Weitere Aktionen für ", ["name"]],
+  "3ef27822b0c7e3a2": "Standardmäßig verwendet der Rückblick Haiku 5.5, wenn Claude eingerichtet ist, sonst dein Textgenerierungsmodell.",
+  "2cd16062b9d698f0": "Eigenes Rückblick-Modell verwenden",
   "0faf99576edf98ea": "Textgenerator hinzufügen",
   "cb48e98d00817f82": "Schreibt Thread-Titel, Commit-Nachrichten und andere kurze Texte, ohne einen Coding-Agenten zu starten. Dein API-Schlüssel wird in dieser Umgebung gespeichert.",
   "cb36fd455e309749": "Dienst",
@@ -23010,6 +23109,7 @@
   "b6ed2aab885b4c44": "transparent transparenz deckend menüs dialoge eingabefeld",
   "621bd3cfb98d4ac9": "rot grün blau orange hinzufügungen löschungen änderungen anzahl palette farbenblind",
   "a85e5014889a9732": "breit volle breite spalte layout nachrichten eingabefeld monitor",
+  "80ac2e6a3fe96b84": "thread rückblick zusammenfassung recap nachholen abwesend inaktiv zurückkehren minuten stunde tag aus",
   "43641551d79f7e37": "breit volle breite inline seite rendern diagramm dashboard artefakt zentriert",
   "817c75fd131771b6": "anpassen anzeigen ausblenden panel karte umgebung editor skripte branch pull request git änderungen server automatisierungen herkunft nutzung limits 5 stunden wöchentlich kontingent tokens kontextfenster",
   "b5c67211f1634ede": "anpassen layout seitenleiste thread zeile karte branch worktree umgebung rechner projekt pull request issues terminals agenten ausblenden verschieben",
@@ -23133,6 +23233,7 @@
   "5adabd515ad931c3": "nutzungsquellen CLIProxyAPI cli proxy hub kontingent abonnement limits verwaltung schlüssel hinzufügen entfernen",
   "9064800223f7e641": "Textgeneratoren",
   "4789486105d5b4aa": "modell api api-schlüssel openai openrouter anthropic ollama lm studio eigener endpunkt basis-url thread-titel commit-nachrichten",
+  "ff4fa236a31d46fc": "thread rückblick zusammenfassung recap nachholen modell haiku textgenerierung",
   "ba742ef27be1950e": "Intervall der Zustandsprüfung",
   "17705d2a5c2f4986": "aktualisieren verfügbarkeit versionen anmeldestatus modelle hintergrund prüfungen sekunden aus",
   "d0a704131bf21945": "werkzeuge tools mcp server hinzufügen bearbeiten entfernen anmelden abmelden oauth gateway connector token widerrufen",
@@ -24938,6 +25039,16 @@
   "d9c568382521ee69": "nicht gepusht",
   "ddd3d3555e0097ad": "Entwurf",
   "1d694421a246aa23": "Merge-Anfrage",
+  "f052734cb17b60f7": ["Plan für „", ["title"], "“ öffnen"],
+  "c14b607e164a5c24": "Plan öffnen",
+  "86a5a25af11e746c": "Details zur Freigabeprüfung öffnen",
+  "38660e96f35d643a": ["Branches in Phase ", ["number"], " der Initiative"],
+  "f26a6d1557aef643": "Initiative wird geladen",
+  "f073326fb5a58901": "Details der Initiative können derzeit nicht gelesen werden",
+  "dfeec23604b16c93": "Die Initiative hat noch keine Branches",
+  "024442645216465d": "Die Initiative wurde geschlossen, bevor alle Branches zusammengeführt waren",
+  "13564d3156c941db": "Die einzige Phase der Initiative wurde zusammengeführt",
+  "7613ede245e360c5": ["Alle ", ["total"], " Phasen der Initiative wurden zusammengeführt"],
   "ab2f698eb696e0b2": "Die Seite konnte nicht geöffnet werden",
   "6fcb1d116697a388": "In diesem Thread ist keine Vorschau verfügbar.",
   "f6cbffb19f8b1ae0": "Das ist keine iter8-Seitenadresse.",
@@ -25030,6 +25141,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan wird erstellt",
+  "0f9084f8ae91e792": "Plan erstellt",
+  "d60b6b409d88cae5": "Zusammengeführt",
+  "13ce6c0e941af539": "Freigabeprüfung fehlgeschlagen",
+  "567b7e680b2e530f": ["Läuft · Schritt ", ["current"], " von ", ["total"]],
+  "a9aa3cec035efa0b": "Geplant",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " Aufgabe"],
+        "other": [["tasks"], " Aufgaben"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " Schritt"],
+        "other": [["steps"], " Schritte"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": ["Risikoreich: ", ["risky"]],
+  "8d6c7105cc042170": ["Versuch ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · Versuch ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " Branch"],
+        "other": [["total"], " Branches"]
+      }
+    ],
+    " · Pläne vom Koordinator genehmigt"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " Branch"],
+        "other": [["total"], " Branches"]
+      }
+    ],
+    " · Pläne werden erstellt"
+  ],
+  "1054a8a8caac7e71": [["merged"], " von ", ["total"], " zusammengeführt"],
+  "caa800da9b756014": ["Phase ", ["number"], " der Initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Notiz ", ["id"]],
   "1ac78e4c8e36d066": "Pushen",
   "0818d9b33318930d": "Wird gepusht",
@@ -25056,6 +25221,7 @@
   "9ddb289647a7ac78": ["Schritt ", ["current"], " von ", ["total"]],
   "89c0dfa999c2369d": ["Schritt ", ["current"]],
   "ac27691990dae05b": "Wartet",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Live-Check",
   "94c42625e67e608e": [["target"], " wird geprüft"],
   "f43e4d5376054714": "reviewdesk konnte nicht gelesen werden",
@@ -25145,7 +25311,6 @@
   "88331679d036b1aa": "Ausgaben",
   "4cb2157c0816268b": ["Welle ", ["current"], " von ", ["total"]],
   "9ed5417cdc5e0496": "Keine",
-  "1054a8a8caac7e71": [["merged"], " von ", ["total"], " zusammengeführt"],
   "9c67c83e6e009e33": "Agenten",
   "3bd9d52f46f07044": "Agenten, die gerade arbeiten",
   "fdfb9198e4f60a48": "Entscheidungen",
@@ -25355,7 +25520,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Merge-Anfrage öffnen",
   "7b0aa21dde485b57": "Offen",
-  "d60b6b409d88cae5": "Zusammengeführt",
   "e8fcf70960200c95": "Darf fehlschlagen",
   "8b442b36e4dd2d70": ["Log von ", ["job"], " öffnen"],
   "4fe33dcf7d2554b8": "Log öffnen",
@@ -26395,6 +26559,115 @@
   "6961a35efe006f21": "Die nächste Welle steht noch aus.",
   "4473c03320b419f0": ["Der Start von ", ["part"], " steht noch aus."],
   "a2621f7b31adc16c": "Alle Teile sind abgeschlossen.",
+  "e8136595a7195393": "Vorgehen ausblenden",
+  "8da4ce92982cbe07": "Vorgehen anzeigen",
+  "e610cbffc6bcd78b": "Unbenannte Aufgabe",
+  "09aa37b5d965fc2e": "Hohes Risiko",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " Datei"],
+        "other": [["files"], " Dateien"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Abschlusskriterien",
+  "7fad0856c5752e42": "Dateien im Zuständigkeitsbereich der Aufgabe",
+  "3b599db736884bc5": "Überprüfen",
+  "a0a521cf9915686d": "Prüfbefehle kopieren",
+  "24ee39ebbe0c731c": "Ziel",
+  "903ff34c7a4f7d3f": "Vorgehen",
+  "941ebaade5cf62ef": "Schritte im Plan",
+  "25bf1b9d11a3216d": "Vereinbarungen",
+  "d87e7a2bb3c542f4": "Tests",
+  "1333f4304fea1b4b": "Schritte, die ein Mensch ausführen muss",
+  "b10705a45ea7c02a": "Außerhalb des Umfangs",
+  "7a3ecdbd47bd6023": "Veraltet",
+  "ed4a6c28d6722d2c": "Zum Abschnitt springen",
+  "80205590439560e4": "Plandatei konnte nicht geöffnet werden",
+  "c7ba969887c5e337": "Beim Öffnen der Plandatei ist ein Fehler aufgetreten.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " Aufgabe"],
+        "other": [["tasksCount"], " Aufgaben"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " Schritt"],
+        "other": [["stepsCount"], " Schritte"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Datei öffnen · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " Zeile"],
+        "other": [["lines"], " Zeilen"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Datei öffnen · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " Zeile"],
+        "other": [["lines"], " Zeilen"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Plan als Markdown kopieren",
+  "d7bb213488cb02ac": "Dieser Plan enthält keine Aufgaben",
+  "5dfd596e461a357a": [
+    "Schritt ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Aufgabe"],
+        "other": [["count"], " Aufgaben"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " von ",
+    ["count"],
+    " erledigt"
+  ],
+  "1815636a04e9dda4": [
+    "Schritt ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Aufgabe"],
+        "other": [["count"], " Aufgaben"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": [["title"], " verwerfen?"],
   "82e64e23dc2561d9": [["title"], " schließen?"],
   "6c4164f24180e0ec": ["Auf ", ["environment"]],
@@ -26417,6 +26690,7 @@
   "bf0261edfdd4d676": "Die Übersicht wird aktualisiert, sobald der Server wieder verbunden ist.",
   "42ed18a3253c14b6": "Der Server hat das Board dieser Initiative nicht zurückgegeben.",
   "6ea2085f126c9e85": "Alle Initiativen",
+  "0c5b23622c52df93": "Noch keine Branches",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26434,7 +26708,6 @@
   "a548384d56f61512": [["role"], " bei ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Gerade läuft nichts",
-  "67d2a63f7e9cb961": "Läuft gerade",
   "68527a6ca93cab76": "Agent-Läufe bisher",
   "eabbd4ed213a2269": [
     [
@@ -26485,27 +26758,40 @@
   "bb551bd43b8051b9": ["Weiter mit ", ["option"]],
   "c8e76b1d902e4465": "Erfordert eine Bestätigung im zugehörigen Chat",
   "c47cc159805a484d": "Antworte dort, wo die Frage gestellt wurde",
-  "a9aa3cec035efa0b": "Geplant",
   "b76dfd80cb2d7746": "Aufgabe beschrieben",
-  "82dcafa9eb74c97c": "Spezifikation erstellt",
-  "ec45aa4c7ab36bd5": [
-    "Spezifikation erstellt · ",
+  "7d5edb3074f2071c": [
+    "Plan erstellt · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " Phase"],
-        "other": [["count"], " Phasen"]
+        "one": [["count"], " Aufgabe"],
+        "other": [["count"], " Aufgaben"]
       }
     ]
   ],
   "453a001b3505691b": "Als Nächstes",
-  "529149678d8c2d3e": ["Phase ", ["index"], " von ", ["total"]],
-  "24bad8e6465ac31d": ["Phase ", ["index"], " von ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " fehlgeschlagen"],
-  "6ed3751cdb8207fe": [["where"], " · Phase ", ["failed"], " fehlgeschlagen"],
+  "ea3f678911f0361e": [
+    "Läuft · Schritt ",
+    ["current"],
+    " von ",
+    ["total"],
+    " · Aufgabe ",
+    ["failed"],
+    " fehlgeschlagen"
+  ],
+  "596527d2f5cfb537": ["Läuft · Aufgabe ", ["index"], " von ", ["total"]],
+  "0c018e473f21cfff": ["Läuft · Aufgabe ", ["index"], " von ", ["total"], " fehlgeschlagen"],
+  "2da3ee47f31aaf38": [
+    "Läuft · Aufgabe ",
+    ["index"],
+    " von ",
+    ["total"],
+    " · Aufgabe ",
+    ["failed"],
+    " fehlgeschlagen"
+  ],
   "5c7d127ad8ba5fe5": "Freigabeprüfung läuft",
-  "13ce6c0e941af539": "Freigabeprüfung fehlgeschlagen",
   "57570ad89a399a3b": [
     [
       "count",
@@ -26522,45 +26808,79 @@
   "4c11a723493a6c91": "MR nach dem Gate",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Details öffnen"],
-  "bb260b414d34fe40": ["Abgeschlossene Phasen: ", ["done"], " von ", ["total"]],
+  "ec2635bc2b88b7ba": [["done"], " von ", ["total"], " Aufgaben erledigt"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Veraltet",
-  "69f51cd8de1c5a3c": ["Phasen · ", ["done"], " von ", ["total"], " abgeschlossen"],
+  "4aa0b311eebc57ec": ["Aufgaben · ", ["done"], " von ", ["total"], " erledigt"],
   "5eb8c8980296dbfb": "Als Nächstes",
+  "09bd77fe55fb2a4d": ["Aufgabe ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · Versuch ", ["attempt"]],
   "9c1eef8d76737d7d": ["Freigabeprüfung · ", ["state"]],
   "7071813d688702e4": ["Freigabeprüfung · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Noch keine Prüfdetails",
-  "952011964368fd9c": ["Welle ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Wird beim Start des Teils erstellt",
-  "b61f298d226b0ff1": "Wird nach bestandener Freigabeprüfung geöffnet",
+  "995271a766e668bf": "Branch und Merge-Anfrage werden bei Arbeitsbeginn erstellt",
   "d9e1765307098ba6": "Gestartet",
   "fd0a7c2b18ce228b": "Noch nicht gestartet",
   "d1dd092aa7be747d": "Noch keine Aktivität",
   "a6d75dea6219c522": "Noch keine Ausgaben",
-  "67fed16ba0d6a03e": "Branch kopieren",
+  "de7e392d7b7d2113": [
+    "Der Plan für diesen Branch wird erstellt, während Phase ",
+    ["previous"],
+    " der Initiative zum Abschluss kommt"
+  ],
+  "fb53b58b958fa827": "Der Plan für diesen Branch der Initiative wird erstellt",
+  "44ce529153eec145": [
+    "Pläne für Phase ",
+    ["number"],
+    " · ",
+    ["written"],
+    " von ",
+    ["total"],
+    " erstellt"
+  ],
+  "c9746203ebe859a9": "Backlog-Eintrag",
+  "dc458f82c2532d35": "Kein Ergebnis erfasst",
+  "931ceeb630e6fe9e": "Hängt ab von",
+  "f41af2885e3db279": "Keine Abhängigkeiten",
+  "bcdedbef18cbf7fc": "Planordner konnte nicht geöffnet werden",
+  "be02709045b54bb9": "Beim Öffnen des Planordners ist ein Fehler aufgetreten.",
+  "b3ce911ccc3716df": "Der Plan für diesen Branch kann nicht gelesen werden",
+  "27b9a112d9b6e47e": "Der Server konnte keine lesbare Plandatei finden.",
+  "4a2bad8c7cc9ecbd": "Ordner öffnen",
+  "ea97d8f901ea8d5e": "Plan wird geladen",
+  "0515863fbd84d463": "Branch-Details",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Phase ",
+    ["number"],
+    " der Initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Phase ", ["number"], " der Initiative · ", ["status"]],
   "0e9520e0800933ef": "MR öffnen",
   "5c8dfb4143b0f7a2": [["title"], " wurde wieder geöffnet"],
   "7361415dbddb0076": [["title"], " wieder öffnen?"],
   "d6dc7906c924ab8d": "RuCode konnte das Wiederöffnen nicht bestätigen. Prüfe die Initiativenübersicht, bevor du es erneut versuchst.",
   "8ed6d8ff6dd26275": "Initiative wieder öffnen",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " und ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " weiterer Teil"],
-        "other": [["count"], " weitere Teile"]
+        "one": [["count"], " weiterer Branch"],
+        "other": [["count"], " weitere Branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "in Arbeit",
   "0322b1988e813dfd": ["wartet auf ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " von ", ["total"], " abgeschlossen"],
-  "8ea80056903bae35": ["Welle ", ["number"], " von ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Phase ", ["number"], " der Initiative · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Geparkt",
   "0652a3683a341a9d": "Später",
   "5bd04ca785a1f391": "Als Nächstes",
@@ -26569,6 +26889,8 @@
   "2389a341f7962b64": "Der Checkout dieser Initiative hat sich geändert, während der Dialog offen war, daher ist der obige Befehl veraltet. Schließe dies und prüfe die aktualisierte Karte.",
   "0de7fe488e7bb021": "RuCode konnte nicht bestätigen, ob Dispatch sie geschlossen hat. Die Karte wird erst verschoben, wenn Dispatch das Schließen festhält.",
   "e4a8231595b1df3b": "Nachweis",
+  "13d2f7b27eaf3dc6": "Zeitüberschreitung beim Abrufen des Plans.",
+  "3865af300f625e31": "Der Plan konnte nicht abgerufen werden.",
   "836b74819b1ee5ce": "Dispatch-Übersicht",
   "c7f5b5951c634a57": ["Aktualisiert ", ["age"]],
   "5a5ab073eb54a544": ["Zwischengespeicherte Kopie von ", ["environment"]],

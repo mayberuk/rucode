@@ -83,6 +83,7 @@ import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ProjectActionSuggestionLedger from "./projectActions/ProjectActionSuggestionLedger.ts";
 import * as ProjectActionSuggestions from "./projectActions/ProjectActionSuggestions.ts";
+import * as ThreadRecapService from "./orchestration-v2/ThreadRecapService.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as DelegatedTaskAnalytics from "./telemetry/DelegatedTaskAnalytics.ts";
@@ -1091,7 +1092,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer.pipe(
       HttpRouter.provideRequest(
-        ProjectActionSuggestions.layer.pipe(Layer.provide(ProjectActionSuggestionLedger.layer)),
+        Layer.merge(
+          ProjectActionSuggestions.layer.pipe(Layer.provide(ProjectActionSuggestionLedger.layer)),
+          ThreadRecapService.layer,
+        ),
       ),
       Layer.provide(ReviewAskService.layer),
     ),

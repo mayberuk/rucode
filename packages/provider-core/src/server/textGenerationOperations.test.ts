@@ -38,6 +38,107 @@ it.effect("fails a thread title reply that is only the schema key", () =>
   }),
 );
 
+const recapInput = {
+  cwd: process.cwd(),
+  modelSelection: { instanceId: ProviderInstanceId.make("acme-provider"), model: "acme-model" },
+  context: "USER:\nAdd a recap\n\nASSISTANT:\nWhere should it appear?",
+  includedMessageCount: 2,
+  totalMessageCount: 2,
+};
+
+it.effect("sends the recap context and normalizes the runner's reply", () =>
+  Effect.gen(function* () {
+    const textGeneration = fromRunner("Stub", (request) => {
+      assert.strictEqual(request.operation, "generateThreadRecap");
+      assert.include(request.prompt, recapInput.context);
+      return decodeJsonReply(
+        request,
+        "Stub",
+        JSON.stringify({
+          about: "  Add a thread recap.  ",
+          decided: [
+            "  Use plain language  ",
+            "  ",
+            "  Keep it short  ",
+            "  Include the latest ask  ",
+            "  Extra decision  ",
+          ],
+          open: [
+            "  Where to show it?  ",
+            "\t",
+            "  When to refresh it?  ",
+            "  Who can see it?  ",
+            "  Extra question  ",
+          ],
+          lastAsk: "  Add a recap.  ",
+          lastReply: "  Where should\nit appear?  ",
+        }),
+      );
+    });
+
+    const recap = yield* textGeneration.generateThreadRecap(recapInput);
+
+    assert.deepEqual(recap, {
+      about: "Add a thread recap.",
+      decided: ["Use plain language", "Keep it short", "Include the latest ask"],
+      open: ["Where to show it?", "When to refresh it?", "Who can see it?"],
+      lastAsk: "Add a recap.",
+      lastReply: "Where should it appear?",
+    });
+  }),
+);
+
+it.effect.each([
+  {
+    field: "decided",
+    lists: {
+      decided: [
+        "  Use plain language  ",
+        "  ",
+        "  Keep it short  ",
+        "  Include the latest ask  ",
+        "  Extra decision  ",
+      ],
+      open: [],
+    },
+    expected: {
+      decided: ["Use plain language", "Keep it short", "Include the latest ask"],
+      open: [],
+    },
+  },
+  {
+    field: "open",
+    lists: {
+      decided: ["Use plain language"],
+      open: [
+        "  Where to show it?  ",
+        "\t",
+        "  When to refresh it?  ",
+        "  Who can see it?  ",
+        "  Extra question  ",
+      ],
+    },
+    expected: {
+      decided: ["Use plain language"],
+      open: ["Where to show it?", "When to refresh it?", "Who can see it?"],
+    },
+  },
+])("normalizes a recap with only $field over the cap", ({ lists, expected }) =>
+  Effect.gen(function* () {
+    const textGeneration = fromRunner("Stub", (request) =>
+      decodeJsonReply(
+        request,
+        "Stub",
+        JSON.stringify({ about: "", ...lists, lastAsk: "", lastReply: "" }),
+      ),
+    );
+
+    const { decided, open } = yield* textGeneration.generateThreadRecap(recapInput);
+
+    assert.deepEqual({ decided, open }, expected);
+  }),
+);
+
 const projectActionsInput = {
   cwd: "/home/user/acme/app",
   projectName: "acme-app",

@@ -111,14 +111,13 @@ export function InitiativeBoard({
         now={now}
       />
       {board.waves.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{gt`No parts yet`}</p>
+        <p className="text-xs text-muted-foreground">{gt`No branches yet`}</p>
       ) : (
         <div className="flex flex-col gap-4">
           {board.waves.map((wave) => (
             <WaveGroup
               key={wave.number}
               wave={wave}
-              total={board.waves.length}
               previousName={previousWave(board, wave.number)?.name ?? null}
               now={now}
               onOpenPart={setSelectedPartId}
@@ -128,6 +127,7 @@ export function InitiativeBoard({
       )}
       {selectedPart && selectedWave ? (
         <PartSheet
+          environmentId={environmentId}
           part={selectedPart}
           wave={selectedWave}
           board={board}

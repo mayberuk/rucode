@@ -23,6 +23,7 @@ import {
   PinOffIcon,
   PlayIcon,
   RefreshCwIcon,
+  ScrollTextIcon,
   TimerIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -63,6 +64,7 @@ const ICONS: Record<string, LucideIcon> = {
   "pin-off": PinOffIcon,
   play: PlayIcon,
   "refresh-cw": RefreshCwIcon,
+  "scroll-text": ScrollTextIcon,
   timer: TimerIcon,
   trash: Trash2Icon,
 };
@@ -76,6 +78,7 @@ const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
   pin: "thread.pin",
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
+  recap: "thread.recap",
 };
 
 /** The open thread's menu actions (settle, pin, snooze, archive...) as palette rows. */

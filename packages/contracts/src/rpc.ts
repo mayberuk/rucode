@@ -538,6 +538,8 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
+  PluginBranchPlan,
+  PluginBranchPlanInput,
   PluginCardActionInput,
   PluginCardAsset,
   PluginCardAssetInput,
@@ -640,6 +642,7 @@ import {
   ProjectActionsSuggestInput,
   ProjectActionsSuggestResult,
 } from "./projectActions.ts";
+import { ThreadRecap, ThreadRecapError, ThreadRecapGenerateInput } from "./threadRecap.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -654,6 +657,7 @@ export const WS_METHODS = {
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
   threadsMoveWorkspace: "threads.moveWorkspace",
+  threadRecapGenerate: "thread.recap.generate",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -835,6 +839,7 @@ export const WS_METHODS = {
   pluginCardsAnswerDecision: "pluginCards.answerDecision",
   pluginCardsRunAction: "pluginCards.runAction",
   pluginCardsReadAsset: "pluginCards.readAsset",
+  pluginCardsReadBranchPlan: "pluginCards.readBranchPlan",
   pluginCardsSendRunMessage: "pluginCards.sendRunMessage",
   pluginCardsCancelRunMessage: "pluginCards.cancelRunMessage",
   pluginCardsRetryRunMessage: "pluginCards.retryRunMessage",
@@ -2290,6 +2295,12 @@ const WsThreadsMoveWorkspaceRpc = Rpc.make(WS_METHODS.threadsMoveWorkspace, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadRecapGenerateRpc = Rpc.make(WS_METHODS.threadRecapGenerate, {
+  payload: ThreadRecapGenerateInput,
+  success: ThreadRecap,
+  error: Schema.Union([ThreadRecapError, EnvironmentAuthorizationError]),
+});
+
 const WsShellOpenInEditorRpc = Rpc.make(WS_METHODS.shellOpenInEditor, {
   payload: LaunchEditorInput,
   error: Schema.Union([ExternalLauncherError, EnvironmentAuthorizationError]),
@@ -3143,6 +3154,12 @@ const WsPluginCardsReadAssetRpc = Rpc.make(WS_METHODS.pluginCardsReadAsset, {
   error: PluginCardsRpcError,
 });
 
+const WsPluginCardsReadBranchPlanRpc = Rpc.make(WS_METHODS.pluginCardsReadBranchPlan, {
+  payload: PluginBranchPlanInput,
+  success: PluginBranchPlan,
+  error: PluginCardsRpcError,
+});
+
 const WsPluginCardsSendRunMessageRpc = Rpc.make(WS_METHODS.pluginCardsSendRunMessage, {
   payload: PluginRunSendInput,
   success: PluginRunSendResult,
@@ -3563,6 +3580,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPluginCardsAnswerDecisionRpc,
   WsPluginCardsRunActionRpc,
   WsPluginCardsReadAssetRpc,
+  WsPluginCardsReadBranchPlanRpc,
   WsPluginCardsSendRunMessageRpc,
   WsPluginCardsCancelRunMessageRpc,
   WsPluginCardsRetryRunMessageRpc,
@@ -3664,6 +3682,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsThreadsMoveWorkspaceRpc,
+  WsThreadRecapGenerateRpc,
   WsProjectsWriteFileRpc,
   WsProjectsMutateRpc,
   WsProjectActionsSuggestRpc,

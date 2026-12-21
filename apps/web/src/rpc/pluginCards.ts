@@ -41,3 +41,8 @@ export const readPluginCardAsset = createEnvironmentRpcCommand(connectionAtomRun
   label: "environment-data:plugin-cards:read-asset",
   tag: WS_METHODS.pluginCardsReadAsset,
 });
+
+export const readPluginBranchPlan = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:plugin-cards:read-branch-plan",
+  tag: WS_METHODS.pluginCardsReadBranchPlan,
+});
