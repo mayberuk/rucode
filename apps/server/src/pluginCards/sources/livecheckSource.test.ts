@@ -320,6 +320,7 @@ it.layer(NodeServices.layer)("livecheck source", (it) => {
         ["echo scripts/run-dir", null],
         ["ls .livecheck/runs/", "20261121-095800-login-flow\n"],
         [`cat $DIR/.livecheck/runs/${RUN_ID}/result.json`, null],
+        [`bash /p/scripts/run-dir/finalize-run.sh "$ROOT"/.livecheck/runs/${RUN_ID}`, null],
         [`cat ~/repo/.livecheck/runs/${RUN_ID}/result.json`, null],
         [`cat foo.livecheck/runs/${RUN_ID}`, null],
         ["bash /p/scripts/run-dir/prune-runs.sh /repo", "pruned 0 runs"],

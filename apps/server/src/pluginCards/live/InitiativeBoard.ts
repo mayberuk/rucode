@@ -24,6 +24,7 @@ import {
   readSpecPhases,
   readWorktreeBranch,
   repoRootFor,
+  resolvePlanFileWithinRoot,
 } from "../dispatch/partRecords.ts";
 import { isInitiativeSlug } from "./dispatchLiveSummary.ts";
 import {
@@ -125,7 +126,10 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
     const registryPath = path.join(root, ".live", `${slug}.json`);
     let ledger: CachedLedger | null = null;
     const waveLive = yield* makeWaveLiveReader({ procRoot: options.procRoot });
-    const specPhases = new Map<string, { mtime: number | null; phases: SpecPhases }>();
+    const specPhases = new Map<
+      string,
+      { realPath: string; mtime: number | null; phases: SpecPhases }
+    >();
     let registryWarned = false;
     const watched = yield* SubscriptionRef.make<WatchedCheckouts>({
       workDirs: [],
@@ -169,18 +173,26 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
       cwd: string,
       partId: string,
       candidate: string,
+      candidateRoot: string,
     ) {
-      const info = yield* fs.stat(candidate).pipe(Effect.orElseSucceed(() => null));
+      const realPath = yield* resolvePlanFileWithinRoot(candidate, candidateRoot).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (realPath === null) {
+        specPhases.delete(candidate);
+        return null;
+      }
+      const info = yield* fs.stat(realPath).pipe(Effect.orElseSucceed(() => null));
       if (info?.type !== "File" || Number(info.size) > MAX_PLAN_BYTES) {
         specPhases.delete(candidate);
         return null;
       }
       const mtime = mtimeOf(info);
       const cached = specPhases.get(candidate);
-      if (cached !== undefined && cached.mtime === mtime) return cached.phases;
+      if (cached?.realPath === realPath && cached.mtime === mtime) return cached.phases;
       specPhases.delete(candidate);
-      const phases = yield* readSpecPhases(cwd, partId, candidate);
-      if (phases !== null) specPhases.set(candidate, { mtime, phases });
+      const phases = yield* readSpecPhases(cwd, partId, realPath);
+      if (phases !== null) specPhases.set(candidate, { realPath, mtime, phases });
       return phases;
     });
 
@@ -193,8 +205,8 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
       const cwd = input.worktree ?? input.repoRoot;
       if (cwd === null) return null;
       const candidates = yield* planPathCandidates(input);
-      for (const candidate of candidates) {
-        const phases = yield* readSpec(cwd, input.partId, candidate);
+      for (const [candidate, candidateRoot] of candidates.rootsByPath) {
+        const phases = yield* readSpec(cwd, input.partId, candidate, candidateRoot);
         if (phases !== null) return phases;
       }
       return null;
@@ -245,6 +257,7 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
                   worktree,
                   part.id,
                   path.join(worktree, ".claude", "plans", `${part.id}.md`),
+                  worktree,
                 )
               : null,
           planPhases,

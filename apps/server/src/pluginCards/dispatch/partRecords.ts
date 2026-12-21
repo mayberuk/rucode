@@ -1,4 +1,5 @@
 import * as NodeBuffer from "node:buffer";
+import { isBareGitConfig } from "@t3tools/shared/git";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Registry matching is synchronous and uses host path semantics.
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
@@ -101,16 +102,18 @@ const findRegisteredPlanRoot = Effect.fn("DispatchReader.findRegisteredPlanRoot"
 
     let commonDir = git.directory;
     if (git.linked) {
-      const commonDirFile = yield* fs.readFileString(path.join(git.directory, "commondir")).pipe(
+      const adminDir = yield* fs.realPath(git.directory);
+      const commonDirFile = yield* fs.readFileString(path.join(adminDir, "commondir")).pipe(
         Effect.catchIf(
           (error) => error.reason._tag === "NotFound",
           () => Effect.succeed(null),
         ),
       );
+      commonDir = adminDir;
       if (commonDirFile !== null) {
         const target = /^([^\r\n]+)(?:\r?\n)?$/.exec(commonDirFile)?.[1];
         if (target === undefined) return null;
-        commonDir = path.resolve(git.directory, target);
+        commonDir = path.resolve(adminDir, target);
       }
       if ((yield* fs.stat(commonDir)).type !== "Directory") return null;
     }
@@ -118,9 +121,12 @@ const findRegisteredPlanRoot = Effect.fn("DispatchReader.findRegisteredPlanRoot"
     const containsSpec = (root: string) =>
       root !== absoluteSpec &&
       Option.isSome(path.resolveWithin(root, path.relative(root, absoluteSpec)));
-    if (path.basename(commonDir) === ".git") {
-      const mainRoot = path.dirname(commonDir);
-      if (containsSpec(mainRoot)) return mainRoot;
+    const mainRoot = path.dirname(commonDir);
+    if (path.basename(commonDir) === ".git" && containsSpec(mainRoot)) {
+      const config = yield* fs
+        .readFileString(path.join(commonDir, "config"))
+        .pipe(Effect.orElseSucceed(() => ""));
+      if (config.length > 0 && !isBareGitConfig(config)) return mainRoot;
     }
 
     const records = path.join(commonDir, "worktrees");
@@ -191,19 +197,29 @@ type PlanFile =
   | { readonly found: true; readonly path: string; readonly markdown: string }
   | { readonly found: false; readonly path: string | null; readonly cause: string | null };
 
+export const resolvePlanFileWithinRoot = Effect.fn("DispatchReader.resolvePlanFileWithinRoot")(
+  function* (candidate: string, root: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const realCandidate = yield* fs.realPath(candidate);
+    const realRoot = yield* fs.realPath(root);
+    return Option.isSome(path.resolveWithin(realRoot, path.relative(realRoot, realCandidate)))
+      ? realCandidate
+      : null;
+  },
+);
+
 export const readPlanFile = Effect.fn("DispatchReader.readPlanFile")(function* ({
   rootsByPath,
 }: ScopedPlanPaths): Effect.fn.Return<PlanFile, never, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   let firstCause: string | null = null;
   for (const [candidate, root] of rootsByPath) {
     const result = yield* Effect.gen(function* () {
       const info = yield* fs.stat(candidate);
       if (info.type !== "File") return { found: false, cause: "not a regular file" } as const;
-      const realCandidate = yield* fs.realPath(candidate);
-      const realRoot = yield* fs.realPath(root);
-      if (Option.isNone(path.resolveWithin(realRoot, path.relative(realRoot, realCandidate)))) {
+      const realCandidate = yield* resolvePlanFileWithinRoot(candidate, root);
+      if (realCandidate === null) {
         return { found: false, cause: "outside the repository" } as const;
       }
       const chunks = yield* Stream.runCollect(

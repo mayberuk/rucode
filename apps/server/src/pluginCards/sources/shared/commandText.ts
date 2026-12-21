@@ -113,6 +113,9 @@ function tokenize(command: string): Array<Array<string>> {
       word += "`";
       inWord = true;
       index = copySubstitution(index + 1, "`");
+    } else if (char === "#" && !inWord) {
+      const newline = command.indexOf("\n", index + 1);
+      index = newline === -1 ? command.length : newline;
     } else if (char === " " || char === "\t" || char === "\r") {
       endWord();
       index += 1;
@@ -151,12 +154,13 @@ function programWords(
     return index;
   };
   let start = takeAssignments(0);
+  const standalone = start === raw.length;
   const first = raw[start];
   if (first !== undefined && basename(first) === "env") start = takeAssignments(start + 1);
   const program = raw[start];
   const shell = program !== undefined && SHELL_WRAPPERS.has(basename(program));
   if (shell) start += 1;
-  return { words: raw.slice(start), assignments, shell };
+  return { words: raw.slice(start), assignments, shell, standalone };
 }
 
 function shellScriptIndex(words: ReadonlyArray<string>) {
@@ -192,8 +196,13 @@ function appendCommandSegments(
   inheritedAssignments?: ReadonlyMap<string, string>,
 ) {
   let current = cwd;
+  let currentAssignments = inheritedAssignments;
   for (const raw of tokenize(command)) {
-    const { words, assignments, shell } = programWords(raw, inheritedAssignments);
+    const { words, assignments, shell, standalone } = programWords(raw, currentAssignments);
+    if (standalone) {
+      currentAssignments = assignments;
+      continue;
+    }
     const [program, target] = words;
     if (program === undefined) continue;
     segments.push({ words, cwd: current, assignments });
@@ -203,9 +212,8 @@ function appendCommandSegments(
         const script = words[scriptIndex]!;
         // The tokenizer would treat heredoc body lines as commands.
         if (!script.includes("<<")) {
-          const previousCount = segments.length;
+          words.splice(scriptIndex, 1);
           appendCommandSegments(script, current, segments, shellDepth + 1, assignments);
-          if (segments.length > previousCount) words.splice(scriptIndex, 1);
         }
       }
     }

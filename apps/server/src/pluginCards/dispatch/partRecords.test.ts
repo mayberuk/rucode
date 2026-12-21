@@ -527,14 +527,17 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
     ({ repo, source }) =>
       Effect.gen(function* () {
         const { path, root, write, fs } = yield* files;
-        const repoRoot = path.join(root, repo);
-        const planningWorktree = path.join(root, "planning checkout");
-        const ledgerSpec = path.join(root, source, ".claude", "plans", "initiative.md");
+        const realRoot = yield* fs.realPath(root);
+        const repoRoot = path.join(realRoot, repo);
+        const planningWorktree = path.join(realRoot, "planning checkout");
+        const ledgerSpec = path.join(realRoot, source, ".claude", "plans", "initiative.md");
         const markdown = "# Held branch plan\n";
         yield* write(ledgerSpec, markdown);
-        const worktreeRecords = path.join(root, "main checkout", ".git", "worktrees");
+        const commonDir = path.join(realRoot, "main checkout", ".git");
+        const worktreeRecords = path.join(commonDir, "worktrees");
         const planningAdmin = path.join(worktreeRecords, "planning");
-        const adminAlias = path.join(root, "planning admin");
+        const adminAlias = path.join(realRoot, "planning admin");
+        yield* write(path.join(commonDir, "config"), "[core]\n\tbare = false\n");
         yield* fs.makeDirectory(path.join(worktreeRecords, "missing"), { recursive: true });
         yield* write(
           path.join(planningAdmin, "gitdir"),
@@ -565,6 +568,41 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
           path: ledgerSpec,
           markdown,
         });
+      }),
+  );
+
+  it.effect(
+    "finds plans through a symlinked Git admin directory without inferring a bare checkout",
+    () =>
+      Effect.gen(function* () {
+        const { path, fs, root, write } = yield* files;
+        const main = yield* fs.realPath(root);
+        const common = path.join(main, "container", ".git");
+        const admin = path.join(common, "worktrees", "current");
+        const alias = path.join(main, "admin-alias");
+        const repoRoot = path.join(main, "current");
+        const sibling = path.join(main, "sibling");
+        const siblingAdmin = path.join(common, "worktrees", "sibling");
+        const siblingPlan = path.join(sibling, "held-plan.md");
+        const parentPlan = path.join(path.dirname(common), "held-plan.md");
+        const config = path.join(common, "config");
+        yield* write(path.join(admin, "commondir"), "../..\n");
+        yield* fs.symlink(admin, alias);
+        yield* write(path.join(repoRoot, ".git"), `gitdir: ${alias}\n`);
+        yield* write(path.join(siblingAdmin, "gitdir"), `${path.join(sibling, ".git")}\n`);
+        yield* write(path.join(sibling, ".git"), `gitdir: ${siblingAdmin}\n`);
+        yield* write(siblingPlan, "# Sibling plan\n");
+        yield* write(parentPlan, "# Main worktree plan\n");
+        const hasPlan = (ledgerSpec: string) =>
+          planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot }).pipe(
+            Effect.map((candidates) => candidates.rootsByPath.has(ledgerSpec)),
+          );
+
+        yield* write(config, "[core]\n\tbare = false\n");
+        assert.isTrue(yield* hasPlan(parentPlan));
+        yield* write(config, "[core]\n\tbare = true\n");
+        assert.isFalse(yield* hasPlan(parentPlan));
+        assert.isTrue(yield* hasPlan(siblingPlan));
       }),
   );
 

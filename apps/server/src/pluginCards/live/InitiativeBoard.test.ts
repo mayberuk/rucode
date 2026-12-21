@@ -238,7 +238,8 @@ const withBoard = <A, E, R>(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* TestClock.setTime(NOW);
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-initiative-board-" });
+    const tempRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-initiative-board-" });
+    const root = yield* fs.realPath(tempRoot);
     const fixture: Fixture = {
       root,
       initiativesRoot: path.join(root, "initiatives"),
@@ -614,6 +615,7 @@ it.layer(NodeServices.layer)("initiative board", (it) => {
   it.effect.each([
     { name: "a directory", kind: "directory", triesLedgerPlan: false },
     { name: "over the size limit", kind: "oversize", triesLedgerPlan: false },
+    { name: "a symlink outside the checkout", kind: "external", triesLedgerPlan: false },
     { name: "rejected by dp", kind: "rejected", triesLedgerPlan: true },
   ])("uses the next candidate when the ledger plan is $name", ({ kind, triesLedgerPlan }) =>
     withBoard((fixture, board) =>
@@ -650,6 +652,11 @@ it.layer(NodeServices.layer)("initiative board", (it) => {
         } else if (kind === "oversize") {
           yield* write(ledgerPlan, "x");
           yield* fs.truncate(ledgerPlan, 1024 * 1024 + 1);
+        } else if (kind === "external") {
+          const external = `${fixture.root}/outside.md`;
+          yield* write(external, "# Outside the checkout\n");
+          yield* fs.symlink(external, ledgerPlan);
+          fixture.specs.set(ledgerPlan, { cwd: worktree, stdout: undefined });
         } else {
           yield* write(ledgerPlan, "# Unreadable plan\n");
           fixture.specs.set(ledgerPlan, { cwd: worktree, stdout: undefined });

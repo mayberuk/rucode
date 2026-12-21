@@ -86,6 +86,30 @@ it("scopes assignment overrides to the inner command", () => {
   expect(parsed.find(({ words }) => words[0] === "z")?.assignments).toEqual(new Map());
 });
 
+it("keeps standalone assignments in their shell and command assignments on their command", () => {
+  const parsed = segments(
+    "ITER8_HOME=/outer; ITER8_HOME=/one bash -c 'ITER8_HOME=/two; ITER8_HOME=/temp iter8 show R11; iter8 show R12'; iter8 show R13",
+  );
+  expect(
+    parsed
+      .filter(({ words }) => words[0] === "iter8")
+      .map(({ words, assignments }) => [words[2], assignments.get("ITER8_HOME")]),
+  ).toEqual([
+    ["R11", "/temp"],
+    ["R12", "/two"],
+    ["R13", "/outer"],
+  ]);
+});
+
+it("skips shell comments through the newline and keeps literal hashes", () => {
+  expect(
+    wordsOf(
+      `bash -lc '# note; dp delivery map widgets\necho a#b "#quoted" \\#escaped # note; dp after'`,
+    ),
+  ).toEqual([["-lc"], ["echo", "a#b", "#quoted", "#escaped"]]);
+  expect(wordsOf("bash -lc '# note; dp delivery map widgets'")).toEqual([["-lc"]]);
+});
+
 it("keeps the shell wrapper and its positional arguments before the script commands", () => {
   expect(wordsOf(`bash -c 'cat "$1/result.json"' _ /repo/.livecheck/runs/r1`)).toEqual([
     ["-c", "_", "/repo/.livecheck/runs/r1"],
