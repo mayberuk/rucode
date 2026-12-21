@@ -2160,6 +2160,23 @@ it.each([
   ).toBe(next);
 });
 
+it("refreshes a wake row when Find gains a member inside it", () => {
+  const row: Extract<MessagesTimelineRow, { kind: "coordinator-wakes" }> = {
+    kind: "coordinator-wakes",
+    id: "coordinator-wakes:wake",
+    createdAt: "2026-01-01T00:00:00Z",
+    wakes: [],
+    working: false,
+    memberIds: ["wake", "turn-fold:run"],
+  };
+  const previous = computeStableMessagesTimelineRows([row], { result: [], byId: new Map() });
+  const next = computeStableMessagesTimelineRows(
+    [{ ...row, memberIds: ["wake", "entry:reply"] }],
+    previous,
+  );
+  expect(next.result[0]).toMatchObject({ memberIds: ["wake", "entry:reply"] });
+});
+
 it("keeps an unchanged attempt fold stable", () => {
   const row: Extract<MessagesTimelineRow, { kind: "attempt-fold" }> = {
     kind: "attempt-fold",

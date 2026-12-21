@@ -2906,6 +2906,7 @@ function rowRunIds(row: MessagesTimelineRow): ReadonlyArray<RunId> {
   if (row.kind === "work" || row.kind === "work-live") {
     return row.groupedEntries.flatMap((entry) => entry.runId ?? []);
   }
+  if (row.kind === "work-toggle" || row.kind === "command-run") return row.runId ? [row.runId] : [];
   return [];
 }
 
@@ -3004,7 +3005,7 @@ function foldCoordinatorWakes(
         reply: null,
         working: false,
         historyEndOrdinal: timelineRowHistoryEndOrdinal(row),
-        runIds: new Set(),
+        runIds: new Set(rowRunIds(row)),
         memberIds: [row.id],
         kept: [],
       });
@@ -3574,6 +3575,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         aw.createdAt === bw.createdAt &&
         aw.working === bw.working &&
         aw.historyEndOrdinal === bw.historyEndOrdinal &&
+        aw.memberIds.join("\n") === bw.memberIds.join("\n") &&
         aw.wakes.length === bw.wakes.length &&
         aw.wakes.every((wake, index) => {
           const other = bw.wakes[index]!;
