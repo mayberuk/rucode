@@ -1,6 +1,6 @@
 # Accounts
 
-**Settings → Accounts** lists every Claude and Codex sign-in on every machine connected to RuCode. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. RuCode shows each account's plan and where it is signed in. It does not show your email address or your organization's name.
+**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins and RuCode-managed ChatGPT sign-ins. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen.
 
 - **Needs attention** appears only when a login needs you. It lists those logins, most urgent first: a different account, expired, signed out, unknown, then expiring soon.
 - **Machines** shows each connected machine, how many accounts it has, and which accounts it allows.
@@ -13,7 +13,7 @@
 3. Sign in on the page that opens in your browser. If the page shows a code, paste it into RuCode. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
 4. Give the account a name, icon and colour, then confirm.
 
-You can start this from any RuCode client, including your phone or another computer. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
+You can start **Add account** from the web or desktop app on another computer, or from a browser on your phone. **Settings → Accounts** and **Add account** are unavailable in the native mobile app. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
 
 ## Sign in again
 
