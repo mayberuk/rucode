@@ -154,13 +154,12 @@ function programWords(
     return index;
   };
   let start = takeAssignments(0);
-  const standalone = start === raw.length;
   const first = raw[start];
   if (first !== undefined && basename(first) === "env") start = takeAssignments(start + 1);
   const program = raw[start];
   const shell = program !== undefined && SHELL_WRAPPERS.has(basename(program));
   if (shell) start += 1;
-  return { words: raw.slice(start), assignments, shell, standalone };
+  return { start, assignments, shell };
 }
 
 function shellScriptIndex(words: ReadonlyArray<string>) {
@@ -188,35 +187,40 @@ function shellScriptIndex(words: ReadonlyArray<string>) {
 const isResolvableDirectory = (target: string) =>
   target !== "-" && !target.startsWith("~") && !/[$`]/.test(target);
 
-function appendCommandSegments(
+function visitCommandSegments(
   command: string,
   cwd: string,
-  segments: Array<CommandSegment>,
+  visit: (
+    raw: ReadonlyArray<string>,
+    segment: CommandSegment,
+    scriptIndex: number | undefined,
+  ) => void,
   shellDepth: number,
   inheritedAssignments?: ReadonlyMap<string, string>,
 ) {
   let current = cwd;
-  let currentAssignments = inheritedAssignments;
   for (const raw of tokenize(command)) {
-    const { words, assignments, shell, standalone } = programWords(raw, currentAssignments);
-    if (standalone) {
-      currentAssignments = assignments;
-      continue;
-    }
-    const [program, target] = words;
-    if (program === undefined) continue;
-    segments.push({ words, cwd: current, assignments });
+    const { start, assignments, shell } = programWords(raw, inheritedAssignments);
+    const words = raw.slice(start);
+    let script: string | undefined;
+    let scriptIndex: number | undefined;
     if (shell && shellDepth < MAX_SHELL_DEPTH) {
-      const scriptIndex = shellScriptIndex(words);
-      if (scriptIndex !== undefined) {
-        const script = words[scriptIndex]!;
+      const index = shellScriptIndex(words);
+      if (index !== undefined) {
+        const candidate = words[index]!;
         // The tokenizer would treat heredoc body lines as commands.
-        if (!script.includes("<<")) {
-          words.splice(scriptIndex, 1);
-          appendCommandSegments(script, current, segments, shellDepth + 1, assignments);
+        if (!candidate.includes("<<")) {
+          script = candidate;
+          scriptIndex = start + index;
+          words.splice(index, 1);
         }
       }
     }
+    visit(raw, { words, cwd: current, assignments }, scriptIndex);
+    if (script !== undefined) {
+      visitCommandSegments(script, current, visit, shellDepth + 1, assignments);
+    }
+    const [program, target] = words;
     if (program === "cd" && target !== undefined && isResolvableDirectory(target)) {
       current = resolvePath(current, target);
     }
@@ -225,8 +229,30 @@ function appendCommandSegments(
 
 export function commandSegments(command: string, cwd: string): ReadonlyArray<CommandSegment> {
   const segments: Array<CommandSegment> = [];
-  appendCommandSegments(command, cwd, segments, 0);
+  visitCommandSegments(
+    command,
+    cwd,
+    (_raw, segment) => {
+      if (segment.words.length > 0) segments.push(segment);
+    },
+    0,
+  );
   return segments;
+}
+
+export function commandTokens(command: string, cwd: string): Array<{ word: string; cwd: string }> {
+  const tokens: Array<{ word: string; cwd: string }> = [];
+  visitCommandSegments(
+    command,
+    cwd,
+    (raw, segment, scriptIndex) => {
+      for (const [index, word] of raw.entries()) {
+        if (index !== scriptIndex) tokens.push({ word, cwd: segment.cwd });
+      }
+    },
+    0,
+  );
+  return tokens;
 }
 
 export function invokes(words: ReadonlyArray<string>, program: string): boolean {

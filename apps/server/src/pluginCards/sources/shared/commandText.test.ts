@@ -1,6 +1,13 @@
 import { expect, it } from "@effect/vitest";
 
-import { commandSegments, flagValue, invokes, positionals, resolvePath } from "./commandText.ts";
+import {
+  commandSegments,
+  commandTokens,
+  flagValue,
+  invokes,
+  positionals,
+  resolvePath,
+} from "./commandText.ts";
 
 const segments = (command: string, cwd = "/start") => commandSegments(command, cwd);
 const wordsOf = (command: string) => segments(command).map((segment) => segment.words);
@@ -86,18 +93,29 @@ it("scopes assignment overrides to the inner command", () => {
   expect(parsed.find(({ words }) => words[0] === "z")?.assignments).toEqual(new Map());
 });
 
-it("keeps standalone assignments in their shell and command assignments on their command", () => {
-  const parsed = segments(
-    "ITER8_HOME=/outer; ITER8_HOME=/one bash -c 'ITER8_HOME=/two; ITER8_HOME=/temp iter8 show R11; iter8 show R12'; iter8 show R13",
-  );
-  expect(
-    parsed
-      .filter(({ words }) => words[0] === "iter8")
-      .map(({ words, assignments }) => [words[2], assignments.get("ITER8_HOME")]),
-  ).toEqual([
-    ["R11", "/temp"],
-    ["R12", "/two"],
-    ["R13", "/outer"],
+it("does not let an assignment in a pipeline override the shell's environment", () => {
+  const parsed = segments("ITER8_HOME=/outer bash -c 'ITER8_HOME=/other | cat; iter8 show R12'");
+  expect(parsed.at(-1)).toEqual({
+    words: ["iter8", "show", "R12"],
+    cwd: "/start",
+    assignments: new Map([["ITER8_HOME", "/outer"]]),
+  });
+});
+
+it("keeps raw tokens at their own working directories and unwraps the shell operand", () => {
+  const tokens = commandTokens("A=1 env B=2 bash -c 'cd sub; C=3' _ arg; pwd", "/start");
+  expect(tokens.map(({ word, cwd }) => [word, cwd])).toEqual([
+    ["A=1", "/start"],
+    ["env", "/start"],
+    ["B=2", "/start"],
+    ["bash", "/start"],
+    ["-c", "/start"],
+    ["_", "/start"],
+    ["arg", "/start"],
+    ["cd", "/start"],
+    ["sub", "/start"],
+    ["C=3", "/start/sub"],
+    ["pwd", "/start"],
   ]);
 });
 

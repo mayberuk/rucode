@@ -93,6 +93,26 @@ const readCheckoutGitDirectory = Effect.fn("DispatchReader.readCheckoutGitDirect
   Effect.orElseSucceed(() => null),
 );
 
+const realPathWithMissingTail = Effect.fn("DispatchReader.realPathWithMissingTail")(function* (
+  absolutePath: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  let ancestor = absolutePath;
+  while (true) {
+    const real = yield* fs.realPath(ancestor).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
+    if (real !== null) return path.resolve(real, path.relative(ancestor, absolutePath));
+    const parent = path.dirname(ancestor);
+    if (parent === ancestor) return null;
+    ancestor = parent;
+  }
+});
+
 const findRegisteredPlanRoot = Effect.fn("DispatchReader.findRegisteredPlanRoot")(
   function* (repoRoot: string, absoluteSpec: string) {
     const fs = yield* FileSystem.FileSystem;
@@ -118,15 +138,27 @@ const findRegisteredPlanRoot = Effect.fn("DispatchReader.findRegisteredPlanRoot"
       if ((yield* fs.stat(commonDir)).type !== "Directory") return null;
     }
 
-    const containsSpec = (root: string) =>
-      root !== absoluteSpec &&
-      Option.isSome(path.resolveWithin(root, path.relative(root, absoluteSpec)));
+    const realSpec = yield* realPathWithMissingTail(absoluteSpec);
+    if (realSpec === null) return null;
+    const relativeSpecWithin = (root: string) =>
+      fs.realPath(root).pipe(
+        Effect.map((realRoot) => {
+          const relative = path.relative(realRoot, realSpec);
+          return relative !== "" && Option.isSome(path.resolveWithin(realRoot, relative))
+            ? relative
+            : null;
+        }),
+        Effect.orElseSucceed(() => null),
+      );
     const mainRoot = path.dirname(commonDir);
-    if (path.basename(commonDir) === ".git" && containsSpec(mainRoot)) {
-      const config = yield* fs
-        .readFileString(path.join(commonDir, "config"))
-        .pipe(Effect.orElseSucceed(() => ""));
-      if (config.length > 0 && !isBareGitConfig(config)) return mainRoot;
+    if (path.basename(commonDir) === ".git") {
+      const relative = yield* relativeSpecWithin(mainRoot);
+      if (relative !== null) {
+        const config = yield* fs
+          .readFileString(path.join(commonDir, "config"))
+          .pipe(Effect.orElseSucceed(() => ""));
+        if (config.length > 0 && !isBareGitConfig(config)) return { root: mainRoot, relative };
+      }
     }
 
     const records = path.join(commonDir, "worktrees");
@@ -139,14 +171,17 @@ const findRegisteredPlanRoot = Effect.fn("DispatchReader.findRegisteredPlanRoot"
       const gitFile = /^([^\r\n]+)(?:\r?\n)?$/.exec(record)?.[1];
       if (gitFile === undefined || path.basename(gitFile) !== ".git") continue;
       const root = path.dirname(path.resolve(adminDir, gitFile));
-      if (!containsSpec(root)) continue;
+      const relative = yield* relativeSpecWithin(root);
+      if (relative === null) continue;
 
       const backlink = yield* readCheckoutGitDirectory(root);
       if (!backlink?.linked) continue;
       const realBacklink = yield* fs.realPath(backlink.directory).pipe(Effect.option);
       if (Option.isNone(realBacklink)) continue;
       const realAdmin = yield* fs.realPath(adminDir).pipe(Effect.option);
-      if (Option.isSome(realAdmin) && realAdmin.value === realBacklink.value) return root;
+      if (Option.isSome(realAdmin) && realAdmin.value === realBacklink.value) {
+        return { root, relative };
+      }
     }
     return null;
   },
@@ -181,8 +216,8 @@ export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")
         if (tailStart !== -1) addWithinRoot(root, absoluteSpec.slice(tailStart + 1));
       }
       if (repoRoot !== null && !rootsByPath.has(absoluteSpec)) {
-        const root = yield* findRegisteredPlanRoot(path.resolve(repoRoot), absoluteSpec);
-        if (root !== null) addWithinRoot(root, path.relative(root, absoluteSpec));
+        const registered = yield* findRegisteredPlanRoot(path.resolve(repoRoot), absoluteSpec);
+        if (registered !== null) addWithinRoot(registered.root, registered.relative);
       }
     } else {
       for (const root of roots) addWithinRoot(root, ledgerSpec);

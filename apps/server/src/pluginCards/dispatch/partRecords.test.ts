@@ -606,6 +606,38 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       }),
   );
 
+  it.effect("finds a registered main-checkout plan through a symlinked checkout prefix", () =>
+    Effect.gen(function* () {
+      const { path, fs, root, write } = yield* files;
+      const checkouts = path.join(root, "checkouts");
+      const alias = path.join(root, "short");
+      const repoRoot = path.join(root, "topic");
+      const common = path.join(checkouts, "main", ".git");
+      const admin = path.join("main", ".git", "worktrees", "topic");
+      const relativePlan = path.join("plans", "held", "initiative.md");
+      const ledgerSpec = path.join(alias, "main", relativePlan);
+      const markdown = "# Held branch plan\n";
+      yield* write(path.join(common, "config"), "[core]\n\tbare = false\n");
+      yield* write(path.join(checkouts, admin, "commondir"), "../..\n");
+      yield* fs.symlink(checkouts, alias);
+      yield* write(path.join(repoRoot, ".git"), `gitdir: ${path.join(alias, admin)}\n`);
+      const input = { partId, ledgerSpec, worktree: null, repoRoot };
+
+      const missing = yield* planPathCandidates(input);
+      assert.include(
+        [...missing.rootsByPath].map(([candidate, checkout]) => path.relative(checkout, candidate)),
+        relativePlan,
+      );
+
+      yield* write(ledgerSpec, markdown);
+      assert.deepStrictEqual(yield* readPlanFile(yield* planPathCandidates(input)), {
+        found: true,
+        path: yield* fs.realPath(ledgerSpec),
+        markdown,
+      });
+    }),
+  );
+
   it.effect.each(["missing", "a directory", "pointing elsewhere"] as const)(
     "ignores a worktree record when the checkout's .git file is %s",
     (backlink) =>

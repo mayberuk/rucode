@@ -275,6 +275,20 @@ it.layer(NodeServices.layer)("livecheck source", (it) => {
     }),
   );
 
+  it.effect.each([
+    "RUN_DIR=/repo/.livecheck/runs/20261220-120000",
+    "bash -lc 'RUN_DIR=/repo/.livecheck/runs/20261220-120000'",
+    'RUN_DIR=.livecheck/runs/20261220-120000; cat "$RUN_DIR/result.json"; cd sub; pwd',
+  ])("recognises a run only at the assignment's working directory: %s", (text) =>
+    Effect.gen(function* () {
+      const { source } = yield* setup();
+      expect(source.recognize(command(text))).toEqual([
+        { kind: "livecheck.progress", key: "/repo/.livecheck/runs/20261220-120000" },
+        { kind: "livecheck.result", key: "/repo/.livecheck/runs/20261220-120000" },
+      ]);
+    }),
+  );
+
   it.effect("uses only the nested working directory for a shell command's relative run path", () =>
     Effect.gen(function* () {
       const { source } = yield* setup();
