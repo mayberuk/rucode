@@ -100,6 +100,7 @@ export function AccountSignInPanel({
   const startedFlowId = useRef<string | null>(null);
   const reservedTab = useRef<{ readonly tab: Window | null } | null>(null);
   const signedIn = useStableCallback(onSignedIn);
+  const canStart = useStableCallback(() => mounted.current && allowStart);
 
   const auth = query.data;
   const phase = auth?.phase ?? null;
@@ -239,15 +240,16 @@ export function AccountSignInPanel({
     const tab = window.desktopBridge ? null : window.open("", "_blank");
     if (tab) tab.opener = null;
     reservedTab.current = { tab };
-    setPasteInstead(true);
-    if (flowId && active) {
-      const cancelled = await run(() => cancel({ environmentId, input: { instanceId, flowId } }));
-      if (cancelled === null) {
-        reservedTab.current = null;
-        tab?.close();
-        return;
-      }
+    const cancelled =
+      flowId && active
+        ? await run(() => cancel({ environmentId, input: { instanceId, flowId } }))
+        : undefined;
+    if (cancelled === null || !canStart()) {
+      reservedTab.current = null;
+      tab?.close();
+      return;
     }
+    setPasteInstead(true);
     ownFlowId.current = null;
     startedFlowId.current = null;
     if ((await begin("server")) === null) {

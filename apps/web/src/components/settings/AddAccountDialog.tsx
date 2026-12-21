@@ -1082,7 +1082,12 @@ function OtherMachinesStep({
           size="xs"
           variant="outline"
           onClick={() =>
-            dispatch({ type: "machineRetry", environmentId: machine.environmentId, policyKnown })
+            dispatch({
+              type: "machineRetry",
+              environmentId: machine.environmentId,
+              policyKnown,
+              outside,
+            })
           }
         >
           <T>Try again</T>
@@ -1225,8 +1230,10 @@ function OtherMachinesStep({
               </span>
             </MachineRow>
           ))}
-          {split.offered.map((machine) => row(machine, "offered"))}
-          {split.unknown.map((machine) => row(machine, "unknown"))}
+          {[
+            ...split.offered.map((machine) => row(machine, "offered")),
+            ...split.unknown.map((machine) => row(machine, "unknown")),
+          ]}
         </div>
       ) : null}
       {split.outside.length > 0 && !state.othersRevealed ? (

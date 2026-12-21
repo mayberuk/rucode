@@ -194,6 +194,7 @@ export type AddAccountAction =
       readonly type: "machineRetry";
       readonly environmentId: EnvironmentId;
       readonly policyKnown: boolean;
+      readonly outside: boolean;
     }
   | { readonly type: "reauthSignedIn" }
   | { readonly type: "reauthReadBack"; readonly sameAccount: boolean }
@@ -615,7 +616,8 @@ export function addAccountReducer(
       if (!action.policyKnown) return state;
       const current = state.machines[action.environmentId];
       if (current?.phase !== "failed" && current?.phase !== "differentAccount") return state;
-      if (current.instanceId === null) return withMachine(state, action.environmentId, undefined);
+      if (current.instanceId === null || (action.outside && !current.boundaryOverride))
+        return withMachine(state, action.environmentId, undefined);
       return withMachine(state, action.environmentId, {
         phase: "signingIn",
         instanceId: current.instanceId,

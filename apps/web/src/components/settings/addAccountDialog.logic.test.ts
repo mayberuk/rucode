@@ -766,12 +766,56 @@ describe("sign in on other machines", () => {
       sameAccount: false,
     });
     expect(different.machines[macBook]?.phase).toBe("differentAccount");
-    const retry = { type: "machineRetry", environmentId: macBook, policyKnown: false } as const;
+    const retry = {
+      type: "machineRetry",
+      environmentId: macBook,
+      policyKnown: false,
+      outside: false,
+    } as const;
     expect(run(different, retry)).toBe(different);
-    expect(run(different, { ...retry, policyKnown: true }).machines[macBook]).toEqual({
+    expect(
+      run(different, { ...retry, policyKnown: true, outside: true }).machines[macBook],
+    ).toEqual({
       phase: "signingIn",
       instanceId: onMacBook.instanceId,
       boundaryOverride: true,
+      attempt: 1,
+    });
+  });
+
+  const failedInside = () =>
+    run(
+      atOtherMachines(),
+      { type: "machineStarted", environmentId: macBook, boundaryOverride: false },
+      { type: "machinePrepared", signIn: onMacBook },
+      { type: "machineFailed", environmentId: macBook, message: "MacBook refused" },
+    );
+
+  it("returns to the override prompt when retrying on a machine now outside the boundary", () => {
+    const failed = run(failedInside(), { type: "revealOtherMachines" });
+    const retry = {
+      type: "machineRetry",
+      environmentId: macBook,
+      policyKnown: true,
+      outside: true,
+    } as const;
+    const next = run(failed, retry);
+    expect(next.machines[macBook]).toBeUndefined();
+    expect(next.othersRevealed).toBe(true);
+    expect(instancesToDiscard(next, new Set([macBook]))).toContainEqual(onMacBook);
+  });
+
+  it("starts another sign-in on retry when the machine stays inside the boundary", () => {
+    const retry = {
+      type: "machineRetry",
+      environmentId: macBook,
+      policyKnown: true,
+      outside: false,
+    } as const;
+    expect(run(failedInside(), retry).machines[macBook]).toEqual({
+      phase: "signingIn",
+      instanceId: onMacBook.instanceId,
+      boundaryOverride: false,
       attempt: 1,
     });
   });
@@ -790,9 +834,12 @@ describe("sign in on other machines", () => {
       attempt: 0,
     });
     expect(
-      run(failed, { type: "machineRetry", environmentId: macBook, policyKnown: true }).machines[
-        macBook
-      ],
+      run(failed, {
+        type: "machineRetry",
+        environmentId: macBook,
+        policyKnown: true,
+        outside: false,
+      }).machines[macBook],
     ).toBeUndefined();
   });
 
@@ -805,9 +852,12 @@ describe("sign in on other machines", () => {
     });
     expect(gone.machines[macBook]).toMatchObject({ phase: "failed", instanceId: null });
     expect(
-      run(gone, { type: "machineRetry", environmentId: macBook, policyKnown: true }).machines[
-        macBook
-      ],
+      run(gone, {
+        type: "machineRetry",
+        environmentId: macBook,
+        policyKnown: true,
+        outside: true,
+      }).machines[macBook],
     ).toBeUndefined();
   });
 

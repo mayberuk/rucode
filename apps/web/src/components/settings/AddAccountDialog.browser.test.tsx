@@ -311,6 +311,7 @@ function setup(
   const flows = new Map<string, { flowId: string; provider: string }>();
   const touched = new Set<string>();
   const gates = {
+    cancel: [] as Array<Promise<void>>,
     prepare: [] as Array<Promise<void>>,
     readBack: [] as Array<Promise<void>>,
     start: [] as Array<Promise<void>>,
@@ -460,6 +461,7 @@ function setup(
     },
     "environment-data:provider:auth-cancel": async (call) => {
       record("cancel", call);
+      await gates.cancel.shift();
       const key = refKey(call.environmentId, call.input.instanceId as string);
       if (flows.get(key)?.flowId !== call.input.flowId)
         return failure("notPending", "That sign-in already ended.");
@@ -508,6 +510,11 @@ function setup(
     holdStart: () => {
       const held = gate();
       gates.start.push(held.opened);
+      return held.open;
+    },
+    holdCancel: () => {
+      const held = gate();
+      gates.cancel.push(held.opened);
       return held.open;
     },
     holdReadBack: () => {
@@ -1131,6 +1138,31 @@ describe("AddAccountDialog", () => {
       "client",
       "server",
     ]);
+  });
+
+  it("stops the Claude paste-address restart when policy disappears during cancellation", async () => {
+    using harness = setup({ claudeRedirect: "none" });
+    const mode = { kind: "signInElsewhere", accountKey: workKey } as const;
+    const withoutMacBook: AccountFleet = {
+      ...fleet,
+      machines: fleet.machines.filter((machine) => machine.environmentId !== macBook),
+    };
+    await using screen = await render(<Owner mode={mode} />);
+    const close = vi.fn();
+    using _open = stubGlobal("open", () => ({ close, location: { href: "" }, opener: window }));
+    const releaseCancel = harness.holdCancel();
+
+    await userEvent.click(button("Sign in on MacBook"));
+    await userEvent.click(button("Browser ended on localhost? Paste the address instead"));
+    expect(harness.calls("cancel")).toHaveLength(1);
+    expect(harness.calls("start")).toHaveLength(1);
+    await screen.rerender(<Owner mode={mode} fleet={withoutMacBook} />);
+    await expect.element(dialog().getByText("Account policy not loaded yet")).toBeVisible();
+
+    await act(releaseCancel);
+    expect(harness.calls("start")).toHaveLength(1);
+    expect(close).toHaveBeenCalledOnce();
+    await expect.element(dialog().getByText("The sign-in did not finish.")).toBeVisible();
   });
 
   it("gives two machines their own sign-in when both name it claudeAgent_account_2", async () => {
