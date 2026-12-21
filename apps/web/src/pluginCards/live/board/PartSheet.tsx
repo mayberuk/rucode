@@ -31,6 +31,7 @@ import { useOpenInPreferredEditor } from "~/editorPreferences";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
+import { readPluginBranchPlan } from "~/rpc/pluginCards";
 import { serverEnvironment } from "~/state/server";
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
@@ -438,31 +439,41 @@ function BranchDetailsTabs({
   initialTab = "progress",
 }: Omit<PartSheetProps, "onOpenChange">) {
   const gt = useGT();
-  const [planSelected, setPlanSelected] = useState(initialTab === "plan");
-  const request = useBranchPlan(environmentId, board.slug, part, open && planSelected);
+  const canReadPlan = useAtomValue(readPluginBranchPlan.permissionAtom(environmentId)) === true;
+  const [planSelected, setPlanSelected] = useState(canReadPlan && initialTab === "plan");
+  const showPlan = canReadPlan && planSelected;
+  const request = useBranchPlan(environmentId, board.slug, part, open && showPlan);
   return (
     <Tabs.Root
-      defaultValue={initialTab}
+      value={showPlan ? "plan" : "progress"}
       onValueChange={(value) => setPlanSelected(value === "plan")}
       className="flex min-h-0 flex-1 flex-col gap-4"
       data-slot="sheet-panel"
     >
       <Tabs.List aria-label={gt`Branch details`} className="flex shrink-0 gap-1 px-3.5">
-        <Tabs.Tab value="progress" className={tabClassName}>{gt`Progress`}</Tabs.Tab>
-        <Tabs.Tab value="plan" className={tabClassName}>{gt`Plan`}</Tabs.Tab>
+        <Tabs.Tab value="progress" className={tabClassName}>
+          {gt`Progress`}
+        </Tabs.Tab>
+        {canReadPlan && (
+          <Tabs.Tab value="plan" className={tabClassName}>
+            {gt`Plan`}
+          </Tabs.Tab>
+        )}
       </Tabs.List>
       <Tabs.Panel value="progress" className={panelClassName}>
         <BranchProgress part={part} now={now} />
       </Tabs.Panel>
-      <Tabs.Panel value="plan" className={panelClassName}>
-        <BranchPlanPanel
-          request={request}
-          part={part}
-          wave={wave}
-          board={board}
-          environmentId={environmentId}
-        />
-      </Tabs.Panel>
+      {canReadPlan && (
+        <Tabs.Panel value="plan" className={panelClassName}>
+          <BranchPlanPanel
+            request={request}
+            part={part}
+            wave={wave}
+            board={board}
+            environmentId={environmentId}
+          />
+        </Tabs.Panel>
+      )}
     </Tabs.Root>
   );
 }

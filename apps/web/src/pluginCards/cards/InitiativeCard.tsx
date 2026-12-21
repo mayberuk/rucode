@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, PluginInitiativeBoard } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -9,6 +10,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
+import { readPluginBranchPlan } from "~/rpc/pluginCards";
 
 import { PluginCardShell } from "../core/PluginCardShell";
 import type { PluginCardRendererProps } from "../core/types";
@@ -77,23 +79,29 @@ function InitiativeProgress({ model }: { readonly model: ReadyInitiativeCard }) 
 function BranchRow({
   row,
   stage,
+  branchTab,
   onOpen,
 }: {
   readonly row: InitiativeCardBranch;
   readonly stage: number;
+  readonly branchTab: BranchSelection["tab"];
   readonly onOpen: OpenBranch;
 }) {
   const gt = useGT();
   const stateId = useId();
-  const openPlan = (
+  const openBranch = (
     <button
       type="button"
-      aria-label={gt`Open plan for ${{ title: row.title }}`}
+      aria-label={
+        branchTab === "plan"
+          ? gt`Open plan for ${{ title: row.title }}`
+          : gt`Details for ${{ title: row.title }}`
+      }
       aria-describedby={stateId}
       className="group flex min-h-8 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-start hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       onClick={(event) => {
         event.currentTarget.focus({ preventScroll: true });
-        onOpen({ stage, id: row.id, tab: "plan" });
+        onOpen({ stage, id: row.id, tab: branchTab });
       }}
     >
       <span className="min-w-0 wrap-anywhere text-sm text-foreground/90">{row.title}</span>
@@ -112,7 +120,7 @@ function BranchRow({
           aria-hidden
           className="invisible col-start-1 row-start-1 self-center wrap-anywhere font-medium group-hover:visible group-focus-visible:visible"
         >
-          {gt`Open plan`}
+          {branchTab === "plan" ? gt`Open plan` : gt`Branch details`}
         </span>
       </span>
     </button>
@@ -123,10 +131,10 @@ function BranchRow({
       className={row.failed ? "rounded-md bg-destructive/10" : undefined}
     >
       {row.detail === null ? (
-        openPlan
+        openBranch
       ) : (
         <Tooltip>
-          <TooltipTrigger render={openPlan} />
+          <TooltipTrigger render={openBranch} />
           <TooltipPopup role="tooltip">{row.detail}</TooltipPopup>
         </Tooltip>
       )}
@@ -155,16 +163,24 @@ function BranchRow({
 
 function StageRows({
   stage,
+  branchTab,
   onOpen,
 }: {
   readonly stage: InitiativeCardStage;
+  readonly branchTab: BranchSelection["tab"];
   readonly onOpen: OpenBranch;
 }) {
   const gt = useGT();
   return (
     <ul aria-label={gt`Branches in Stage ${{ number: stage.number }} of the initiative`}>
       {stage.rows.map((row) => (
-        <BranchRow key={row.id} row={row} stage={stage.number} onOpen={onOpen} />
+        <BranchRow
+          key={row.id}
+          row={row}
+          stage={stage.number}
+          branchTab={branchTab}
+          onOpen={onOpen}
+        />
       ))}
     </ul>
   );
@@ -173,10 +189,12 @@ function StageRows({
 function InitiativeStage({
   stage,
   active,
+  branchTab,
   onOpen,
 }: {
   readonly stage: InitiativeCardStage;
   readonly active: boolean;
+  readonly branchTab: BranchSelection["tab"];
   readonly onOpen: OpenBranch;
 }) {
   const label = (
@@ -189,7 +207,7 @@ function InitiativeStage({
     return (
       <div>
         <h4 className={stageHeadingClass}>{label}</h4>
-        <StageRows stage={stage} onOpen={onOpen} />
+        <StageRows stage={stage} branchTab={branchTab} onOpen={onOpen} />
       </div>
     );
   }
@@ -208,7 +226,7 @@ function InitiativeStage({
         {label}
       </CollapsibleTrigger>
       <CollapsiblePanel animate={false}>
-        <StageRows stage={stage} onOpen={onOpen} />
+        <StageRows stage={stage} branchTab={branchTab} onOpen={onOpen} />
       </CollapsiblePanel>
     </Collapsible>
   );
@@ -253,6 +271,7 @@ export function InitiativeCard({
   const gt = useGT();
   const messages = useMessages();
   const view = useInitiativeBoard(environmentId, card.data.slug);
+  const canReadPlan = useAtomValue(readPluginBranchPlan.permissionAtom(environmentId)) === true;
   const [selection, setSelection] = useState<BranchSelection | null>(null);
   const model = initiativeCardModel(card.data, view, messages);
   const title = card.data.title || view.board?.title;
@@ -309,6 +328,7 @@ export function InitiativeCard({
                     key={stage.number}
                     stage={stage}
                     active={stage.number === ready.activeStage}
+                    branchTab={canReadPlan ? "plan" : "progress"}
                     onOpen={setSelection}
                   />
                 ))}

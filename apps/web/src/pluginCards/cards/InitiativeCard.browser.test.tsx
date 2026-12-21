@@ -7,6 +7,7 @@ import {
   type PluginInitiativeWave,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -162,6 +163,12 @@ function watchBoard(view: InitiativeBoardView) {
     });
 }
 
+function mockBranchPlanPermission(allowed: boolean) {
+  return vi
+    .spyOn(pluginCardsRpc.readPluginBranchPlan, "permissionAtom")
+    .mockReturnValue(Atom.make(allowed));
+}
+
 function cardInThread() {
   const Renderer = pluginCardRenderer(card.kind);
   if (Renderer === null) throw new Error("The thread cannot render an initiative card");
@@ -207,6 +214,7 @@ it.each([
   async (label, message, other) => {
     using _board = watchBoard(reviewView);
     using _send = allowSend();
+    using _permission = mockBranchPlanPermission(true);
     await using screen = await render(cardInThread());
     const queued = Promise.withResolvers<{ sequence: number }>();
     using startTurn = vi
@@ -341,6 +349,7 @@ it("shows the running stage and merged count with a single attention row", async
 
 it("reveals branch details on hover and opens that branch's plan in the thread", async () => {
   using _board = watchBoard(runningView);
+  using _permission = mockBranchPlanPermission(true);
   await using screen = await render(cardInThread());
   using read = vi
     .spyOn(pluginCardsRpc.readPluginBranchPlan, "run")
@@ -376,6 +385,31 @@ it("reveals branch details on hover and opens that branch's plan in the thread",
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(openPlan).toHaveFocus();
+});
+
+it("offers translated branch details and opens Progress when filesystem access is denied", async () => {
+  using _board = watchBoard(runningView);
+  using _permission = mockBranchPlanPermission(false);
+  using read = vi
+    .spyOn(pluginCardsRpc.readPluginBranchPlan, "run")
+    .mockReturnValue(Effect.succeed({ state: "drafting" }));
+  await using screen = await render(cardInThread(), { locale: "de" });
+
+  const openDetails = screen.getByRole("button", { name: new RegExp(checkout.title) });
+  await expect.element(openDetails).toHaveAccessibleName(`Details zu ${checkout.title}`);
+  await userEvent.hover(openDetails);
+  await expect.element(openDetails.getByText("Branch-Details", { exact: true })).toBeVisible();
+  await openDetails.click();
+
+  const dialog = page.getByRole("dialog", { name: checkout.title });
+  await expect
+    .element(dialog.getByRole("tab", { name: "Fortschritt", selected: true }))
+    .toBeVisible();
+  await expect
+    .element(dialog.getByRole("tabpanel", { name: "Fortschritt" }).getByText("Recover checkout"))
+    .toBeVisible();
+  await expect.element(dialog.getByRole("tab", { name: "Plan" })).not.toBeInTheDocument();
+  expect(read).not.toHaveBeenCalled();
 });
 
 it("opens the failed branch's gate on Progress without requesting a plan", async () => {

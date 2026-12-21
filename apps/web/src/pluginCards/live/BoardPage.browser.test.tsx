@@ -1549,6 +1549,7 @@ function sheetBoard(
 }
 
 it("opens the selected branch on Progress with tasks, attempts and gate check summaries", async () => {
+  using _permission = mockBranchPlanPermission(true);
   await using screen = await render(sheetBoard([part("part-b"), partDetails()]));
   const row = screen.getByRole("button", {
     name: "Checkout retries, Running · task 2 of 6 · task 6 failed. Open details",
@@ -1637,7 +1638,14 @@ const planFile = {
   ].join("\n"),
 } as const;
 
+function mockBranchPlanPermission(allowed: boolean) {
+  return vi
+    .spyOn(pluginCardsRpc.readPluginBranchPlan, "permissionAtom")
+    .mockReturnValue(Atom.make(allowed));
+}
+
 function mockBranchPlanReads() {
+  const permission = mockBranchPlanPermission(true);
   const pending: Array<PromiseWithResolvers<Effect.Effect<PluginBranchPlan, PluginCardError>>> = [];
   const read = vi
     .spyOn(pluginCardsRpc.readPluginBranchPlan, "run")
@@ -1649,6 +1657,7 @@ function mockBranchPlanReads() {
     });
   return {
     read,
+    permission,
     async respond(index: number, value: Effect.Effect<PluginBranchPlan, PluginCardError>) {
       await vi.waitFor(() => expect(pending).toHaveLength(index + 1));
       await act(() => pending[index]!.resolve(value));
@@ -1657,8 +1666,9 @@ function mockBranchPlanReads() {
 }
 
 it("reads a written plan on demand once and shows its task's live status", async () => {
-  const { read, respond } = mockBranchPlanReads();
+  const { read, respond, permission } = mockBranchPlanReads();
   using _read = read;
+  using _permission = permission;
   await using screen = await render(sheetBoard([partDetails()]));
   const row = screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ });
   await row.click();
@@ -1702,8 +1712,9 @@ it("reads a written plan on demand once and shows its task's live status", async
 });
 
 it("starts on the opener's tab and resets for the next branch, including a prose-only plan", async () => {
-  const { read, respond } = mockBranchPlanReads();
+  const { read, respond, permission } = mockBranchPlanReads();
   using _read = read;
+  using _permission = permission;
   const first = partDetails({ phases: [] });
   const second = part("part-b", { title: "Order history" });
   const stage = wave(2, "Checkout", "active", [first, second]);
@@ -1741,11 +1752,41 @@ it("starts on the opener's tab and resets for the next branch, including a prose
   expect(read).toHaveBeenCalledOnce();
 });
 
+it("opens Progress without reading the plan when filesystem access is denied", async () => {
+  using _permission = mockBranchPlanPermission(false);
+  using read = vi
+    .spyOn(pluginCardsRpc.readPluginBranchPlan, "run")
+    .mockReturnValue(Effect.succeed(planFile));
+  const row = partDetails();
+  const stage = wave(2, "Checkout", "active", [row]);
+  await using _screen = await render(
+    <PartSheet
+      part={row}
+      wave={stage}
+      board={board({ waves: [stage] }).board!}
+      environmentId={environmentId}
+      now={now}
+      initialTab="plan"
+      open
+      onOpenChange={() => {}}
+    />,
+  );
+
+  const dialog = page.getByRole("dialog", { name: "Checkout retries" });
+  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog.getByRole("tab", { name: "Plan" })).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("tab", { name: "Progress", selected: true })).toBeVisible();
+  await expect.element(dialog.getByRole("tabpanel", { name: "Progress" })).toBeVisible();
+  expect(dialog.getByRole("tabpanel", { includeHidden: true }).elements()).toHaveLength(1);
+  expect(read).not.toHaveBeenCalled();
+});
+
 it.each(["planned", "briefed", "backlog"] as const)(
   "shows the drafting state for a %s branch and updates when its plan is written",
   async (state) => {
-    const { read, respond } = mockBranchPlanReads();
+    const { read, respond, permission } = mockBranchPlanReads();
     using _read = read;
+    using _permission = permission;
     const backlog = state === "backlog";
     const row = partDetails({
       status: backlog ? "planned" : state,
@@ -1829,8 +1870,9 @@ it.each(["planned", "briefed", "backlog"] as const)(
 );
 
 it("requests the plan again when an opened wave's queued branch gets its plan written", async () => {
-  const { read, respond } = mockBranchPlanReads();
+  const { read, respond, permission } = mockBranchPlanReads();
   using _read = read;
+  using _permission = permission;
   const content = (branch: PluginInitiativePart) =>
     screenFor(board({ waves: [wave(4, "Checkout", "active", [branch])] }));
   const queued = partDetails({ status: "queued", wave: 4, repo: "checkout" });
@@ -1879,8 +1921,9 @@ it.each([
 ] as const)(
   "shows Retry after a %s and recovers with one more read",
   async (_name, response, cause, path) => {
-    const { read, respond } = mockBranchPlanReads();
+    const { read, respond, permission } = mockBranchPlanReads();
     using _read = read;
+    using _permission = permission;
     const openEditor = vi.fn<ReturnType<typeof editorPreferences.useOpenInPreferredEditor>>(
       async (folder) => {
         expect(folder).toBe("/checkout/.claude/plans/");
@@ -1923,8 +1966,9 @@ it.each([
 );
 
 it("waits 15 seconds for the plan and retries a timed-out request", async () => {
-  const { read, respond } = mockBranchPlanReads();
+  const { read, respond, permission } = mockBranchPlanReads();
   using _read = read;
+  using _permission = permission;
   await using screen = await render(sheetBoard([partDetails()]));
   await screen.getByRole("button", { name: /^Checkout retries, .*Open details$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Checkout retries" });
