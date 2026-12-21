@@ -16687,6 +16687,91 @@
   "e747678bca485d48": ["Copy version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copy version",
+  "b647f53a6b1b9128": "Icon",
+  "1c3c6cba83fa1fa9": "Icon for the account",
+  "42c550438a206e01": "Color",
+  "26880aa2e980d51a": "Color for the account",
+  "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
+  "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "2ff57f87e8109ebd": "Provider sign-in failed. Try again.",
+  "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
+  "73395c448cbb9d95": "Could not copy to the clipboard.",
+  "e65d3e4e6a7680af": "The sign-in did not finish.",
+  "21ed11c81a6d836a": "Copy sign-in link",
+  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
+  "fcd446b0e36e827c": "Address the browser ended on",
+  "154075b1257e7369": [
+    "Starting sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a02068b866c8a982": [
+    "Signed in on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "069e5f83bd765bff": [
+    "Callback link · finishing sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ac169f1348f8fe39": [
+    "Finishing sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "cc3ba9e67fbfaf2b": [
+    "Enter code",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "in your browser."
+  ],
+  "7630254587b609c8": "Waiting for you to finish in the browser",
+  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
+  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "f2b60a6239ecc4f9": [
+    "New folder on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "b44ef23fcecc22a6": [
+    "RuCode runs the unmodified CLI sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". RuCode never sees your password."
+  ],
   "9b43664a04147b5d": "The ACP could not be prepared.",
   "c1700d02d01e7577": "Search ACP Registry",
   "63d9d513f86087ec": "Search agents…",
@@ -16766,6 +16851,136 @@
   "357990deea2bcf58": "Agent providers",
   "615119bd425385a3": "Configure non-secret routing. Headers are write-only.",
   "ab5a2a5731282a75": "Disable",
+  "cbd08db4d076393a": "This account is no longer registered.",
+  "423bf0fb5c489b8d": "Confirm",
+  "662068a6068ce0d9": "Other machines",
+  "76beac94201e5558": ["Sign in again · ", ["account"]],
+  "eb74009d42b99298": ["Sign in on ", ["machine"], " with the same account."],
+  "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
+  "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
+  "783bc75769839629": "Add account",
+  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
+  "c68534b01324b1b4": "Personal accounts only",
+  "3590e89600f73e95": "Work accounts only",
+  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
+  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "cb64bc22a9413bcb": [
+    ["pool"],
+    " only holds work accounts, so threads never move between work and personal sign-ins."
+  ],
+  "2c8a4860010c365f": [
+    ["pool"],
+    " only holds personal accounts, so threads never move between work and personal sign-ins."
+  ],
+  "793ab4af60d82148": [["machine"], " holds work accounts only"],
+  "726f02a495a57855": [["machine"], " holds personal accounts only"],
+  "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
+  "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
+  "5b24e9f6f1efa5e8": "This personal account is not added there.",
+  "e95fc060d8bb5f3a": "This work account is not added there.",
+  "57ca1ddd8bed013a": ["Sign in on ", ["machine"], " anyway"],
+  "d8e90bdc36644028": ["Sign in on ", ["machine"]],
+  "1412494282123447": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["machines"], " holds work accounts only, so ", ["pool"], " is not offered there."],
+        "other": [["machines"], " hold work accounts only, so ", ["pool"], " is not offered there."]
+      }
+    ]
+  ],
+  "55ecbfce4140e189": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machines"],
+          " holds personal accounts only, so ",
+          ["pool"],
+          " is not offered there."
+        ],
+        "other": [
+          ["machines"],
+          " hold personal accounts only, so ",
+          ["pool"],
+          " is not offered there."
+        ]
+      }
+    ]
+  ],
+  "7a15c0b6a979dc5b": [["machines"], " did not take the new label, icon, colour or pool."],
+  "dba4b6fedf76b3fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is not connected."
+  ],
+  "28c9510ff8e94893": "Sign in anyway",
+  "7c56f79945b8c2fe": "Add anyway",
+  "6d8e4ebc889bace9": "Add account",
+  "80bbda74ee500b82": "Machine",
+  "2319644ed3463020": "No machine here can add accounts.",
+  "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
+  "983d5f90afa2dd09": [
+    "Next makes a new folder for this sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "a6c718267800ca80": "Reading the account…",
+  "d0b73c9b354152d6": "Personal account",
+  "2510bfa026efbf31": "Work org",
+  "12213bee093a9859": "Label",
+  "a1cec310e8d9e10c": "Pool",
+  "09f1dfae9e766719": "This is a personal account",
+  "fc7acaa1ee7156a7": "This is a work account",
+  "7ae64169e7158c7c": [
+    "Use ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b478a170bf5ae40e": [
+    "Add to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " anyway…"
+  ],
+  "ee30eb1ca80a2245": "Sign in anyway…",
+  "89ae21822aa2dc7e": "Signed in just now",
+  "0bc312b763816730": "Signed in to a different account",
+  "858dcecbe8550cec": "Starting sign-in…",
+  "38d3565cfd312db9": [
+    "added to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c8082be0c021ff1a": "Override",
+  "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
+  "708155e7eec379a1": "Sign in there anyway…",
+  "5d5b877ee4f1691e": "Adding the new account…",
+  "75d46c20a6b05255": "Signed in again",
+  "fc81b0b38cef24c7": "Added as a new account",
+  "c516593ce8ae1615": "This is a different account",
+  "7ee4779e3cb19d21": [
+    "The login on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " belongs to another account."
+  ],
+  "f868e5b3d0a59111": "Use as a new account",
   "6a2ffa44596f88ca": "Personal",
   "ec1861cb511607a6": "Add ChatGPT account",
   "2586a4f199e1b2ab": "Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.",
@@ -17402,13 +17617,6 @@
   "04d1b655740efd75": "This choice applies only to this device. Choose Off to stop sharing.",
   "7c34683f9c12650d": "Remove key…",
   "0e8b39933f68ff59": "Remove key",
-  "7ae64169e7158c7c": [
-    "Use ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "a875ca0320fde4a2": "ChatGPT account",
   "96e0b0d8c9ffbc58": "Preparing sign-in.",
   "94906bc2c1703d86": "Codex setup failed. Try again.",
@@ -18480,7 +18688,6 @@
   "a2d95d39d3398bda": "Credential rejected",
   "9eae463720500113": "Stored on the server.",
   "b6e27ab2537ef874": "Create one",
-  "6d8e4ebc889bace9": "Add account",
   "efcff280a5c896b4": "Clear all conditions",
   "f9acaf4dcbd2ad74": "Remove condition",
   "5e4f65d543e41b85": "Remove group and its conditions",
@@ -18703,7 +18910,6 @@
   "9cab5bd6475291cf": "Check this address",
   "03ce9bea5f88ddbd": "This app cannot confirm it is one of your machines. The pairing code you paste is sent there.",
   "30b696434167411f": "Linked",
-  "80bbda74ee500b82": "Machine",
   "613383a88d730855": "Link several environments",
   "5b94e4df777b5267": ["Link several machines from ", ["source"]],
   "7a06c344a44a1337": "Select none",
@@ -19225,12 +19431,9 @@
   "706a381ab54273c1": "No in-app sign-in advertised. Follow the provider's docs to finish setup.",
   "381447d7c9182f7e": ["Connect on ", ["environment"], " to load models."],
   "3447b7e316cd3161": ["Sign in on ", ["environment"], "."],
-  "2ff57f87e8109ebd": "Provider sign-in failed. Try again.",
-  "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
   "fc4d22d805be5987": "Account",
   "50528e41401a698f": "Sign-in method",
   "1327f20ad8a52cb1": "Provider default",
-  "21ed11c81a6d836a": "Copy sign-in link",
   "d1ed830af3585884": "Could not copy the sign-in link.",
   "e3149348ae6d1a75": "Cancel sign-in",
   "dee7577532a78229": "Change account",
@@ -19258,20 +19461,6 @@
   "50c877d9fa8db3ec": "Copy sign-in link",
   "663df6ba60de573b": "Open docs",
   "78a1a02732fc74e8": "Sign out",
-  "cc3ba9e67fbfaf2b": [
-    "Enter code",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "in your browser."
-  ],
   "a11d2816a2b3106c": "Loading sign-in terminal…",
   "b2f7638eb3def111": "If the final localhost page does not load, paste its full URL here.",
   "c47139011d99f0e2": "Updating",
@@ -22173,6 +22362,15 @@
   "d013fecdabd3c75f": "Start new worktrees from remote by default",
   "f679a90b37c71003": "Creation",
   "c7dc5fc7033b8b8f": "Branches",
+  "53f9c8e2d790a3a5": "Work",
+  "cab65567f044fa62": ["Work ", ["ordinal"]],
+  "88551498e6060c8b": ["Personal ", ["ordinal"]],
+  "40a189972b572d80": "Personal Codex",
+  "f3ae68a986ee77fa": "Personal Claude",
+  "dbb737765d017d77": "Work Codex",
+  "b35e7442e5f7b0fd": ["Work Codex ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Work Claude",
+  "4a6995a17e06f17a": ["Work Claude ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " and ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
@@ -25539,7 +25737,6 @@
   "9311682f95850abb": "Proposal",
   "c98a684f9ec2f2b6": "Post reply",
   "e72fde0355deef79": "Send answer",
-  "423bf0fb5c489b8d": "Confirm",
   "174f17107d60d4bc": ["Posted to ", ["source"]],
   "afaf1b27d053c9c7": ["Delivered · ", ["title"]],
   "fd6d30414deeb68f": ["Failed · ", ["title"]],
