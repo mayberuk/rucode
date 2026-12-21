@@ -32,31 +32,31 @@ it.effect("starts empty on a missing file and reopens a saved scope", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-for (const [name, contents] of [
-  ["newer version", JSON.stringify({ ...empty, version: 2, machineScope: "work" })],
-  ["invalid JSON", "{"],
-  ["invalid fields", JSON.stringify({ ...empty, bindings: null })],
-] as const) {
-  it.effect(`refuses to overwrite a registry with ${name}`, () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { stateDir } = yield* ServerConfig.ServerConfig;
-      const directory = path.join(stateDir, "accounts");
-      const file = path.join(directory, "registry.json");
-      yield* fs.makeDirectory(directory, { recursive: true });
-      const running = yield* AccountRegistryStore.open();
-      yield* fs.writeFileString(file, contents);
-      const store = yield* AccountRegistryStore.open();
-      expect(store.initial).toEqual(empty);
-      expect(
-        (yield* Effect.flip(store.write({ ...store.initial, machineScope: "personal" }))).reason,
-      ).toBe("probeFailed");
-      expect(
-        (yield* Effect.flip(running.write({ ...running.initial, machineScope: "personal" })))
-          .reason,
-      ).toBe("probeFailed");
-      expect(yield* fs.readFileString(file)).toBe(contents);
-    }).pipe(Effect.provide(layer)),
-  );
-}
+it.effect.each([
+  {
+    name: "newer version",
+    contents: JSON.stringify({ ...empty, version: 2, machineScope: "work" }),
+  },
+  { name: "invalid JSON", contents: "{" },
+  { name: "invalid fields", contents: JSON.stringify({ ...empty, bindings: null }) },
+])("refuses to overwrite a registry with $name", ({ contents }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const directory = path.join(stateDir, "accounts");
+    const file = path.join(directory, "registry.json");
+    yield* fs.makeDirectory(directory, { recursive: true });
+    const running = yield* AccountRegistryStore.open();
+    yield* fs.writeFileString(file, contents);
+    const store = yield* AccountRegistryStore.open();
+    expect(store.initial).toEqual(empty);
+    expect(
+      (yield* Effect.flip(store.write({ ...store.initial, machineScope: "personal" }))).reason,
+    ).toBe("probeFailed");
+    expect(
+      (yield* Effect.flip(running.write({ ...running.initial, machineScope: "personal" }))).reason,
+    ).toBe("probeFailed");
+    expect(yield* fs.readFileString(file)).toBe(contents);
+  }).pipe(Effect.provide(layer)),
+);

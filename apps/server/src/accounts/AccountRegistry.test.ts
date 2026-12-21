@@ -410,8 +410,9 @@ it.effect("requires the machine override independently of the chosen pool and re
   }).pipe(Effect.provide(layer)),
 );
 
-for (const method of ["confirm", "update"] as const) {
-  it.effect(`${method} requires consent to cross pool scope and the derived pool clears it`, () =>
+it.effect.each(["confirm", "update"] as const)(
+  "%s requires consent to cross pool scope and the derived pool clears it",
+  (method) =>
     Effect.gen(function* () {
       const t = yield* start();
       yield* t.prepare;
@@ -440,8 +441,7 @@ for (const method of ["confirm", "update"] as const) {
       expect(yield* t.registry.update({ accountKey, poolKey })).toEqual(entry);
       expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
     }).pipe(Effect.provide(layer)),
-  );
-}
+);
 
 it.effect(
   "adopts both providers once across a machine boundary and preserves their display names",
@@ -598,24 +598,30 @@ it.effect("serializes a direct read with a running background check of the same 
   }).pipe(Effect.provide(layer)),
 );
 
-for (const [name, probe, reason] of [
-  ["signed out", { _tag: "signedOut" }, "notSignedIn"],
-  ["expired", { _tag: "expired" }, "notSignedIn"],
-  ["managed", { _tag: "unsupported", reason: "managed" }, "unsupportedLogin"],
-  ["API key", { _tag: "unsupported", reason: "apiKey" }, "unsupportedLogin"],
-  ["failed", { _tag: "failed", message: "Timed out" }, "probeFailed"],
-] as const) {
-  it.effect(`refuses a ${name} read-back without registering the login`, () =>
-    Effect.gen(function* () {
-      const t = yield* start();
-      yield* t.prepare;
-      t.results.set(instanceId, probe);
-      expect((yield* Effect.flip(t.registry.readBack({ instanceId }))).reason).toBe(reason);
-      expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe(reason);
-      expect((yield* t.disk).accounts).toEqual({});
-    }).pipe(Effect.provide(layer)),
-  );
-}
+it.effect.each([
+  { name: "signed out", probe: { _tag: "signedOut" }, reason: "notSignedIn" },
+  { name: "expired", probe: { _tag: "expired" }, reason: "notSignedIn" },
+  {
+    name: "managed",
+    probe: { _tag: "unsupported", reason: "managed" },
+    reason: "unsupportedLogin",
+  },
+  {
+    name: "API key",
+    probe: { _tag: "unsupported", reason: "apiKey" },
+    reason: "unsupportedLogin",
+  },
+  { name: "failed", probe: { _tag: "failed", message: "Timed out" }, reason: "probeFailed" },
+] as const)("refuses a $name read-back without registering the login", ({ probe, reason }) =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    t.results.set(instanceId, probe);
+    expect((yield* Effect.flip(t.registry.readBack({ instanceId }))).reason).toBe(reason);
+    expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe(reason);
+    expect((yield* t.disk).accounts).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("refuses discard after confirmation without cancelling or signing out", () =>
   Effect.gen(function* () {
@@ -684,11 +690,12 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-for (const [operation, expected] of [
-  ["cancel", ["cancel"]],
-  ["logout", ["cancel", "logout"]],
-] as const) {
-  it.effect(`keeps a pending instance available for retry after a failed ${operation}`, () =>
+it.effect.each([
+  { operation: "cancel", expected: ["cancel"] },
+  { operation: "logout", expected: ["cancel", "logout"] },
+] as const)(
+  "keeps a pending instance available for retry after a failed $operation",
+  ({ operation, expected }) =>
     Effect.gen(function* () {
       const t = yield* start();
       yield* t.prepare;
@@ -703,8 +710,7 @@ for (const [operation, expected] of [
         "Claude account",
       );
     }).pipe(Effect.provide(layer)),
-  );
-}
+);
 
 it.effect("refuses cross-provider pools and preserves the binding when provider logout fails", () =>
   Effect.gen(function* () {

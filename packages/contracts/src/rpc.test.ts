@@ -38,6 +38,23 @@ import { PeerLinksLinkInput, WS_METHODS, WsRpcGroup } from "./rpc.ts";
 const decodeSearchPeopleSuccess = Schema.decodeSync(
   WsRpcGroup.requests.get("reviewAsk.searchPeople")!.successSchema,
 );
+const subscribeAccountsRpc = WsRpcGroup.requests.get("accounts.subscribe")!;
+const decodeSubscribeAccountsPayload = Schema.decodeSync(subscribeAccountsRpc.payloadSchema);
+const accountStreamSchema = subscribeAccountsRpc.successSchema;
+const accountStream = isStreamSchema(accountStreamSchema)
+  ? {
+      success: accountStreamSchema.success,
+      decodeError: Schema.decodeUnknownSync(accountStreamSchema.error),
+    }
+  : undefined;
+const decodePrepareAccountSignInSuccess = Schema.decodeSync(
+  WsRpcGroup.requests.get("accounts.prepareSignIn")!.successSchema,
+);
+const decodeAccountRpcErrors = new Map(
+  [...WsRpcGroup.requests]
+    .filter(([method]) => method.startsWith("accounts.") && method !== "accounts.subscribe")
+    .map(([method, rpc]) => [method, Schema.decodeUnknownSync(rpc.errorSchema)] as const),
+);
 
 describe("WebSocket RPC contracts", () => {
   describe("accounts", () => {
@@ -60,11 +77,10 @@ describe("WebSocket RPC contracts", () => {
 
     it("streams snapshots and typed failures", () => {
       expect(WS_METHODS.accountsSubscribe).toBe("accounts.subscribe");
-      const rpc = WsRpcGroup.requests.get("accounts.subscribe")!;
-      expect(Schema.decodeUnknownSync(rpc.payloadSchema)({})).toStrictEqual({});
-      if (!isStreamSchema(rpc.successSchema)) throw new Error("Expected an account stream");
-      expect(rpc.successSchema.success).toBe(AccountRegistrySnapshot);
-      expect(Schema.decodeUnknownSync(rpc.successSchema.error)(failure)).toMatchObject(failure);
+      expect(decodeSubscribeAccountsPayload({})).toStrictEqual({});
+      if (accountStream === undefined) throw new Error("Expected an account stream");
+      expect(accountStream.success).toBe(AccountRegistrySnapshot);
+      expect(accountStream.decodeError(failure)).toMatchObject(failure);
     });
 
     it.each([
@@ -102,9 +118,9 @@ describe("WebSocket RPC contracts", () => {
       }
       if (success === null) {
         const prepared = { ...target, homePath: "/accounts/homes/claudeAgent_account_1" };
-        expect(Schema.decodeUnknownSync(rpc.successSchema)(prepared)).toStrictEqual(prepared);
+        expect(decodePrepareAccountSignInSuccess(prepared)).toStrictEqual(prepared);
       } else expect(rpc.successSchema).toBe(success);
-      expect(Schema.decodeUnknownSync(rpc.errorSchema)(failure)).toMatchObject(failure);
+      expect(decodeAccountRpcErrors.get(method)!(failure)).toMatchObject(failure);
       expect(clientRpcRequiredScopes(method, input)).toStrictEqual(["providers:manage"]);
     });
   });
