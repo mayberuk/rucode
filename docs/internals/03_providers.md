@@ -78,8 +78,9 @@ and permission claims match what the protocol can enforce.
   `settings.json`. Account identity comes only from the CLIs' own status commands
   (`claude auth status --json` and Codex's app-server `account/read`), never from credential or
   account files such as `.credentials.json`, `.claude.json` or `auth.json`. Codex's
-  `account/rateLimits/read` supplies the organization ID only when `config/read` confirms native
-  OpenAI routing.
+  `account/rateLimits/read` supplies the organization ID, and only after `config/read` confirms
+  native OpenAI routing; a Codex login routed elsewhere is not registered, since its workspace
+  cannot be verified.
   The registry never persists email addresses or sends them over the `accounts.*` stream.
   Settings → Providers still shows each provider instance's sign-in email through the provider feed.
   A pasted sign-in callback is forwarded only to the flow's own loopback redirect, so the paste
