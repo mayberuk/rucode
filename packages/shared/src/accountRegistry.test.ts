@@ -208,11 +208,12 @@ describe("mergeAccountFleet", () => {
     { order: "newer machine first", snapshots: [macBookSnapshot, devboxSnapshot] },
   ])("merges edits and keeps bindings by account key with $order", ({ snapshots }) => {
     const fleet = mergeAccountFleet(snapshots);
-    expect([...fleet.machines].sort((a, b) => a.environmentId.localeCompare(b.environmentId)))
-      .toEqual([
-        { environmentId: devbox, machineScope: "any" },
-        { environmentId: macBook, machineScope: "personal" },
-      ]);
+    expect(
+      [...fleet.machines].sort((a, b) => a.environmentId.localeCompare(b.environmentId)),
+    ).toEqual([
+      { environmentId: devbox, machineScope: "any" },
+      { environmentId: macBook, machineScope: "personal" },
+    ]);
     expect(
       fleet.accounts.map(({ signIns, ...entry }) => ({
         ...entry,
@@ -225,7 +226,12 @@ describe("mergeAccountFleet", () => {
     expect(
       fleet.pools.map((entry) => ({ ...entry, accountKeys: [...entry.accountKeys].sort() })),
     ).toEqual([
-      { ...pool, name: "Plus", nameUpdatedAt: laterEdit, accountKeys: [accountKey, spareKey, workKey] },
+      {
+        ...pool,
+        name: "Plus",
+        nameUpdatedAt: laterEdit,
+        accountKeys: [accountKey, spareKey, workKey],
+      },
     ]);
   });
 

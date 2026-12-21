@@ -24,6 +24,7 @@ export type AccountPlanKind = typeof AccountPlanKind.Type;
 export const AccountColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/));
 export type AccountColor = typeof AccountColor.Type;
 
+/** @public */
 export const ACCOUNT_ICON_NAMES = [
   "house",
   "leaf",

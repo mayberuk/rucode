@@ -47,43 +47,40 @@ export function classifyPastedSignIn(
   return { _tag: "foreignAddress" };
 }
 
-export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(
-  function* (url: URL) {
-    const instanceId = yield* LoopbackCallbackInstanceId;
-    const client = yield* HttpClient.HttpClient;
-    const destination = new URL("http://127.0.0.1");
-    destination.port = url.port;
-    destination.pathname = url.pathname;
-    destination.search = url.search;
+export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(function* (url: URL) {
+  const instanceId = yield* LoopbackCallbackInstanceId;
+  const client = yield* HttpClient.HttpClient;
+  const destination = new URL("http://127.0.0.1");
+  destination.port = url.port;
+  destination.pathname = url.pathname;
+  destination.search = url.search;
 
-    // The one-time code must never go through the server's process-wide proxy.
-    const undici = loadUndici();
-    const dispatcher = yield* Effect.acquireRelease(
-      Effect.sync(() => new undici.Agent()),
-      (agent) => Effect.promise(() => agent.destroy()),
+  // The one-time code must never go through the server's process-wide proxy.
+  const undici = loadUndici();
+  const dispatcher = yield* Effect.acquireRelease(
+    Effect.sync(() => new undici.Agent()),
+    (agent) => Effect.promise(() => agent.destroy()),
+  );
+  const fetch =
+    Context.getOrUndefined(yield* Effect.context(), FetchHttpClient.Fetch) ??
+    (undici.fetch as typeof globalThis.fetch);
+  const requestInit = { redirect: "manual" as const, dispatcher };
+  yield* HttpClient.withScope(client)
+    .get(destination)
+    .pipe(
+      Effect.timeout("10 seconds"),
+      // HTTP spans can record the one-time code from the request URL or the Location header.
+      Effect.withTracerEnabled(false),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+      Effect.provideService(FetchHttpClient.RequestInit, requestInit),
+      Effect.mapError(
+        () =>
+          new ProviderSetupError({
+            instanceId,
+            operation: "complete",
+            detail:
+              "Could not reach the sign-in callback. Check that sign-in is still running and try again.",
+          }),
+      ),
     );
-    const fetch =
-      Context.getOrUndefined(yield* Effect.context(), FetchHttpClient.Fetch) ??
-      (undici.fetch as typeof globalThis.fetch);
-    const requestInit = { redirect: "manual" as const, dispatcher };
-    yield* HttpClient.withScope(client)
-      .get(destination)
-      .pipe(
-        Effect.timeout("10 seconds"),
-        // HTTP spans can record the one-time code from the request URL or the Location header.
-        Effect.withTracerEnabled(false),
-        Effect.provideService(FetchHttpClient.Fetch, fetch),
-        Effect.provideService(FetchHttpClient.RequestInit, requestInit),
-        Effect.mapError(
-          () =>
-            new ProviderSetupError({
-              instanceId,
-              operation: "complete",
-              detail:
-                "Could not reach the sign-in callback. Check that sign-in is still running and try again.",
-            }),
-        ),
-      );
-  },
-  Effect.scoped,
-);
+}, Effect.scoped);
