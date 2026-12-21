@@ -10674,6 +10674,34 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " jetons"],
   "be8f34b3eb795bd9": "Impossible de charger le travail. Cliquez pour réessayer.",
   "af6bc7ae73374c91": "Chargement de l’historique du travail",
+  "f3b3a921185ccbeb": ["Réveillé à ", ["time"], " · a soulevé une décision"],
+  "48a59c8f565a92a9": ["Réveillé à ", ["time"], " · a soulevé une décision : ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Réveillé à ", ["time"], " · en cours…"],
+        "one": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"],
+        "many": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"],
+        "other": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Réveillé à ", ["time"], " · rien pour vous"],
+        "one": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · rien pour vous"],
+        "many": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · rien pour vous"],
+        "other": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · rien pour vous"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "A soulevé une décision",
+  "e630bd8b8df43ab3": ["A soulevé une décision : ", ["question"]],
   "70267e0b78c1df51": "Envoyez un message pour démarrer la conversation.",
   "8c2d81e40e6a8454": [
     {

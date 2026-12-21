@@ -10635,6 +10635,34 @@
   "c8b554791f39f200": [["title"], " · tokens: ", ["before"], " → ", ["after"]],
   "be8f34b3eb795bd9": "Não foi possível carregar o trabalho. Clique para tentar novamente.",
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
+  "f3b3a921185ccbeb": ["Acordou às ", ["time"], " · levantou uma decisão"],
+  "48a59c8f565a92a9": ["Acordou às ", ["time"], " · levantou uma decisão: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Acordou às ", ["time"], " · trabalhando…"],
+        "one": ["Acordou ", ["count"], " vezes desde ", ["time"], " · trabalhando…"],
+        "many": ["Acordou ", ["count"], " vezes desde ", ["time"], " · trabalhando…"],
+        "other": ["Acordou ", ["count"], " vezes desde ", ["time"], " · trabalhando…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Acordou às ", ["time"], " · nada para você"],
+        "one": ["Acordou ", ["count"], " vezes desde ", ["time"], " · nada para você"],
+        "many": ["Acordou ", ["count"], " vezes desde ", ["time"], " · nada para você"],
+        "other": ["Acordou ", ["count"], " vezes desde ", ["time"], " · nada para você"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Levantou uma decisão",
+  "e630bd8b8df43ab3": ["Levantou uma decisão: ", ["question"]],
   "70267e0b78c1df51": "Envie uma mensagem para iniciar a conversa.",
   "8c2d81e40e6a8454": [
     {

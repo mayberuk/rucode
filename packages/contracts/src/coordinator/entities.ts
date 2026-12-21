@@ -654,6 +654,14 @@ export const WakeItem = Schema.Struct({
 });
 export type WakeItem = typeof WakeItem.Type;
 
+export const COORDINATOR_WAKE_MESSAGE_ID_PREFIX = "message:coordinator-wake:";
+
+export const coordinatorWakeMessageId = (wakeId: WakeId) =>
+  `${COORDINATOR_WAKE_MESSAGE_ID_PREFIX}${wakeId}`;
+
+export const isCoordinatorWakeMessageId = (messageId: string) =>
+  messageId.startsWith(COORDINATOR_WAKE_MESSAGE_ID_PREFIX);
+
 export const WakeDigest = Schema.Struct({
   id: WakeId,
   createdAt: IsoDateTime,

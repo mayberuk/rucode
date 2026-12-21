@@ -10443,6 +10443,30 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
+  "f3b3a921185ccbeb": ["Woke at ", ["time"], " · raised a call"],
+  "48a59c8f565a92a9": ["Woke at ", ["time"], " · raised a call: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Woke at ", ["time"], " · working…"],
+        "other": ["Woke ", ["count"], " times since ", ["time"], " · working…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Woke at ", ["time"], " · nothing needed you"],
+        "other": ["Woke ", ["count"], " times since ", ["time"], " · nothing needed you"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Raised a call",
+  "e630bd8b8df43ab3": ["Raised a call: ", ["question"]],
   "70267e0b78c1df51": "Send a message to start the conversation.",
   "8c2d81e40e6a8454": [
     {

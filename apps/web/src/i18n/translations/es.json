@@ -10608,6 +10608,34 @@
   "c8b554791f39f200": [["title"], " · tokens: ", ["before"], " → ", ["after"]],
   "be8f34b3eb795bd9": "No se pudo cargar el trabajo. Haz clic para reintentarlo.",
   "af6bc7ae73374c91": "Cargando el historial de trabajo",
+  "f3b3a921185ccbeb": ["Despertó a las ", ["time"], " · planteó una decisión"],
+  "48a59c8f565a92a9": ["Despertó a las ", ["time"], " · planteó una decisión: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Despertó a las ", ["time"], " · trabajando…"],
+        "one": ["Despertó ", ["count"], " veces desde las ", ["time"], " · trabajando…"],
+        "many": ["Despertó ", ["count"], " veces desde las ", ["time"], " · trabajando…"],
+        "other": ["Despertó ", ["count"], " veces desde las ", ["time"], " · trabajando…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Despertó a las ", ["time"], " · nada para ti"],
+        "one": ["Despertó ", ["count"], " veces desde las ", ["time"], " · nada para ti"],
+        "many": ["Despertó ", ["count"], " veces desde las ", ["time"], " · nada para ti"],
+        "other": ["Despertó ", ["count"], " veces desde las ", ["time"], " · nada para ti"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Planteó una decisión",
+  "e630bd8b8df43ab3": ["Planteó una decisión: ", ["question"]],
   "70267e0b78c1df51": "Envía un mensaje para empezar la conversación.",
   "8c2d81e40e6a8454": [
     {

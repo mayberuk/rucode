@@ -1,5 +1,7 @@
 import {
+  coordinatorWakeMessageId,
   ThreadId,
+  WakeId,
   type PluginCard,
   type PluginCardPlacement,
   type PluginDecisionAnswerProgress,
@@ -2158,6 +2160,37 @@ it.each([
   ).toBe(next);
 });
 
+it("refreshes a wake row when Find gains a member inside it", () => {
+  const row: Extract<MessagesTimelineRow, { kind: "coordinator-wakes" }> = {
+    kind: "coordinator-wakes",
+    id: "coordinator-wakes:wake",
+    createdAt: "2026-01-01T00:00:00Z",
+    wakes: [],
+    working: false,
+    memberIds: ["wake", "turn-fold:run"],
+  };
+  const previous = computeStableMessagesTimelineRows([row], { result: [], byId: new Map() });
+  const next = computeStableMessagesTimelineRows(
+    [{ ...row, memberIds: ["wake", "entry:reply"] }],
+    previous,
+  );
+  expect(next.result[0]).toMatchObject({ memberIds: ["wake", "entry:reply"] });
+});
+
+it("keeps an unchanged attempt fold stable", () => {
+  const row: Extract<MessagesTimelineRow, { kind: "attempt-fold" }> = {
+    kind: "attempt-fold",
+    id: "attempt-fold",
+    runId: RunId.make("run"),
+    attemptId: RunAttemptId.make("attempt"),
+    createdAt: "2026-01-01T00:00:00Z",
+    label: "Earlier attempt",
+    expanded: false,
+  };
+  const previous = computeStableMessagesTimelineRows([row], { result: [], byId: new Map() });
+  expect(computeStableMessagesTimelineRows([{ ...row }], previous)).toBe(previous);
+});
+
 describe("streaming v2 row projection", () => {
   function fixture(text = "") {
     const source = makeStreamingTimelineFixture(text);
@@ -4301,4 +4334,181 @@ describe("plugin card rows", () => {
       ).toEqual(["live-assistant"]);
     },
   );
+});
+
+describe("coordinator wakes", () => {
+  const at = (minute: number) => `2026-12-21T19:${String(minute).padStart(2, "0")}:00.000Z`;
+  const message = (
+    id: string,
+    role: "user" | "assistant",
+    run: string,
+    minute: number,
+    text: string,
+  ): TimelineEntry => ({
+    id: `entry:${id}`,
+    kind: "message",
+    createdAt: at(minute),
+    message: {
+      id: MessageId.make(id),
+      role,
+      text,
+      runId: RunId.make(run),
+      createdAt: at(minute),
+      updatedAt: at(minute),
+      streaming: false,
+    },
+  });
+  const wake = (wakeId: string, run: string, minute: number, lines: ReadonlyArray<string>) =>
+    message(
+      coordinatorWakeMessageId(WakeId.make(wakeId)),
+      "user",
+      run,
+      minute,
+      [`RuCode coordinator wake: ${lines.length} items since 19:00Z (cache-window)`, ...lines].join(
+        "\n",
+      ),
+    );
+  const raiseCall = (
+    run: string,
+    minute: number,
+    question: string,
+    status = "completed",
+  ): TimelineEntry => ({
+    id: `entry:call:${run}`,
+    kind: "work",
+    createdAt: at(minute),
+    entry: {
+      id: `call:${run}`,
+      createdAt: at(minute),
+      runId: RunId.make(run),
+      label: "Raise a call",
+      tone: "tool",
+      structuredPayload: {
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__coordinator_raise_call",
+        status,
+        input: { question },
+      } as never,
+    },
+  });
+  const rowsOf = (timelineEntries: ReadonlyArray<TimelineEntry>) =>
+    deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+
+  it("folds back-to-back wake turns into one row and keeps the person's conversation intact", () => {
+    const rows = rowsOf([
+      message("q1", "user", "r0", 0, "Will the export ship tonight?"),
+      message("a1", "assistant", "r0", 1, "Yes, review passed this morning."),
+      wake("wake_a", "r1", 9, [
+        "- CSV export (#231): checks passed [checks-finished; rucode-events at 19:08Z]",
+      ]),
+      message("w1", "assistant", "r1", 9, "Nothing needs you."),
+      wake("wake_b", "r2", 21, [
+        "- Review Desk: idle with nothing to wait on [idle-nothing-to-wait-on; rucode-events at 19:20Z]",
+        "- host: load 71.41 on 32 cores for 2 min [machine-overloaded; host at 19:20Z]",
+      ]),
+      message("w2", "assistant", "r2", 21, "Load was the test run; nudged Review Desk."),
+      message("q2", "user", "r3", 22, "And the migration?"),
+      message("a2", "assistant", "r3", 23, "It ships in the same pull request."),
+    ]);
+
+    expect(rows.map((row) => (row.kind === "message" ? row.message.id : row.kind))).toEqual([
+      "q1",
+      "a1",
+      "coordinator-wakes",
+      "q2",
+      "a2",
+    ]);
+    expect(rows[2]).toMatchObject({
+      kind: "coordinator-wakes",
+      id: `coordinator-wakes:${coordinatorWakeMessageId(WakeId.make("wake_a"))}`,
+      createdAt: at(21),
+      working: false,
+      wakes: [
+        { items: ["CSV export (#231): checks passed"], reply: "Nothing needs you.", call: null },
+        {
+          items: [
+            "Review Desk: idle with nothing to wait on",
+            "host: load 71.41 on 32 cores for 2 min",
+          ],
+          reply: "Load was the test run; nudged Review Desk.",
+          call: null,
+        },
+      ],
+    });
+  });
+
+  it("gives a wake that raised a call its own row between quiet ones", () => {
+    const rows = rowsOf([
+      wake("wake_a", "r1", 9, [
+        "- CSV export (#231): checks passed [checks-finished; x at 19:08Z]",
+      ]),
+      message("w1", "assistant", "r1", 9, "Nothing needs you."),
+      wake("wake_b", "r2", 40, [
+        "- CSV export (#231): second review overdue [deadline; x at 19:40Z]",
+      ]),
+      raiseCall("r2", 40, "Hold the release cut?"),
+      message("w2", "assistant", "r2", 41, "Raised a call about the release cut."),
+      wake("wake_c", "r3", 50, ["- host: load back to normal [machine; host at 19:50Z]"]),
+      message("w3", "assistant", "r3", 50, "Nothing needs you."),
+    ]);
+
+    expect(
+      rows.map((row) =>
+        row.kind === "coordinator-wakes"
+          ? row.wakes.map((entry) => entry.call?.question ?? "quiet")
+          : row.kind,
+      ),
+    ).toEqual([["quiet"], ["Hold the release cut?"], ["quiet"]]);
+  });
+
+  it("keeps delivered messages and errors, and counts a call only once it succeeded", () => {
+    const rows = rowsOf([
+      wake("wake_a", "r1", 9, []),
+      raiseCall("r1", 9, "Hold the release cut?", "inProgress"),
+      {
+        id: "entry:error:r1",
+        kind: "work",
+        createdAt: at(10),
+        entry: {
+          id: "error:r1",
+          createdAt: at(10),
+          runId: RunId.make("r1"),
+          label: "Provider error",
+          tone: "error",
+          itemType: "error",
+          toolLifecycleStatus: "failed",
+          projectedItem: {
+            item: { type: "error", status: "failed", parentItemId: null, runId: RunId.make("r1") },
+          } as never,
+        },
+      },
+      message("w1", "assistant", "r1", 10, "Read it."),
+    ]);
+    const wakeEntry = rowsOf([
+      message(
+        coordinatorWakeMessageId(WakeId.make("wake_b")),
+        "user",
+        "r2",
+        20,
+        "RuCode coordinator wake: 1 items since 19:00Z (urgent)\n\nFrom Review Desk · devbox\nThe second review landed.\nShip it?",
+      ),
+    ])[0];
+
+    expect(rows.map((row) => row.kind)).toEqual(["coordinator-wakes", "work"]);
+    expect(rows[0]).toMatchObject({ wakes: [{ call: null, reply: "Read it." }] });
+    expect(wakeEntry).toMatchObject({
+      kind: "coordinator-wakes",
+      wakes: [
+        {
+          items: [],
+          messages: ["From Review Desk · devbox\nThe second review landed.\nShip it?"],
+        },
+      ],
+    });
+  });
 });

@@ -11612,6 +11612,34 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "be8f34b3eb795bd9": "Nie udało się wczytać pracy. Kliknij, aby ponowić.",
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
+  "f3b3a921185ccbeb": ["Wybudzony o ", ["time"], " · poprosił o decyzję"],
+  "48a59c8f565a92a9": ["Wybudzony o ", ["time"], " · poprosił o decyzję: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Wybudzony o ", ["time"], " · pracuje…"],
+        "few": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"],
+        "many": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"],
+        "other": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Wybudzony o ", ["time"], " · nic dla ciebie"],
+        "few": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"],
+        "many": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"],
+        "other": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Poprosił o decyzję",
+  "e630bd8b8df43ab3": ["Poprosił o decyzję: ", ["question"]],
   "70267e0b78c1df51": "Wyślij wiadomość, aby rozpocząć rozmowę.",
   "8c2d81e40e6a8454": [
     {

@@ -10562,6 +10562,32 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
+  "f3b3a921185ccbeb": ["Vaknade ", ["time"], " · tog upp ett beslut"],
+  "48a59c8f565a92a9": ["Vaknade ", ["time"], " · tog upp ett beslut: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Vaknade ", ["time"], " · arbetar…"],
+        "one": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · arbetar…"],
+        "other": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · arbetar…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Vaknade ", ["time"], " · inget för dig"],
+        "one": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · inget för dig"],
+        "other": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · inget för dig"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Tog upp ett beslut",
+  "e630bd8b8df43ab3": ["Tog upp ett beslut: ", ["question"]],
   "70267e0b78c1df51": "Skicka ett meddelande för att starta konversationen.",
   "8c2d81e40e6a8454": [
     {

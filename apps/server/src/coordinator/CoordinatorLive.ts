@@ -15,7 +15,12 @@ import { layer as ordersLayer } from "./StandingOrders.ts";
 import * as PeerStatusForward from "./PeerStatusForward.ts";
 import * as ThreadHygiene from "./ThreadHygiene.ts";
 import { layer as rulesLayer } from "./WakeRules.ts";
-import { cacheWindowLayer, deliveryLayer, layer as schedulerLayer } from "./WakeScheduler.ts";
+import {
+  cacheWindowLayer,
+  deliveryLayer,
+  personActivityLayer,
+  layer as schedulerLayer,
+} from "./WakeScheduler.ts";
 
 const peerClient = PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer));
 const directory = directoryLayer.pipe(Layer.provide(peerClient));
@@ -28,7 +33,7 @@ const dependents = Layer.mergeAll(callsLayer, ordersLayer, ingestLayer, evidence
   Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryLayer))),
 );
 
-const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer);
+const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer, personActivityLayer);
 
 /** Everything the coordinator needs from the server, in one layer; the ingest and wake loops start with it. */
 export const CoordinatorLive = Layer.merge(
