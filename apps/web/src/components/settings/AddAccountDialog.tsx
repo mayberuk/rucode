@@ -57,7 +57,7 @@ import {
   poolChoices,
   poolDisplayName,
   prepareStatus,
-  disconnectedMachine,
+  runningEnvironmentId,
   suggestedDraft,
   type AddAccountAction,
   type AddAccountMode,
@@ -183,17 +183,11 @@ function AddAccountWizard({
     onOpenChange(false);
   }
 
-  // A prepare that resolves after close() belongs to no wizard state, so its instance is
-  // discarded here instead of being added to the state that close() already walked.
-  function discardLate(environmentId: EnvironmentId, instanceId: ProviderInstanceId) {
-    void discard({ environmentId, input: { instanceId } });
-  }
-
   async function prepareOn(provider: AccountProvider, environmentId: EnvironmentId) {
     const result = await prepare({ environmentId, input: { provider } });
     if (result._tag === "Success") {
       if (closed.current) {
-        discardLate(environmentId, result.value.instanceId);
+        void discard({ environmentId, input: { instanceId: result.value.instanceId } });
         return;
       }
       dispatch({ type: "prepared", signIn: { environmentId, provider, ...result.value } });
@@ -288,7 +282,7 @@ function AddAccountWizard({
     const result = await prepare({ environmentId, input: { provider: stepFourEntry.provider } });
     if (result._tag === "Success") {
       if (closed.current) {
-        discardLate(environmentId, result.value.instanceId);
+        void discard({ environmentId, input: { instanceId: result.value.instanceId } });
         return;
       }
       dispatch({
@@ -390,8 +384,22 @@ function AddAccountWizard({
       });
   }
 
-  const runningOn = disconnectedMachine(state, connectedIds);
-  const disconnected = runningOn !== null;
+  const lostMachines = [
+    ...new Map(
+      state.prepared
+        .filter(
+          (signIn) =>
+            state.machines[signIn.environmentId]?.phase === "signingIn" &&
+            !connectedIds.has(signIn.environmentId),
+        )
+        .map(({ environmentId }) => [
+          environmentId,
+          { environmentId, label: labelOf(environmentId) },
+        ]),
+    ).values(),
+  ];
+  const runningOn = runningEnvironmentId(state);
+  const disconnected = runningOn !== null && !connectedIds.has(runningOn);
   const accountLabel = (entry: AccountRegistryEntry | null) => {
     if (entry === null) return "";
     const known = fleetAccount(fleet, entry.key);
@@ -514,7 +522,8 @@ function AddAccountWizard({
               entry={stepFourEntry}
               accountLabel={accountLabel(stepFourEntry)}
               fleet={fleet}
-              machines={machines}
+              machines={[...machines, ...lostMachines]}
+              connectedIds={connectedIds}
               labelOf={labelOf}
               locale={locale}
               fanOutFailed={fanOutFailed}
@@ -970,6 +979,7 @@ function OtherMachinesStep({
   accountLabel,
   fleet,
   machines,
+  connectedIds,
   labelOf,
   locale,
   fanOutFailed,
@@ -982,6 +992,7 @@ function OtherMachinesStep({
   readonly accountLabel: string;
   readonly fleet: AccountFleet;
   readonly machines: ReadonlyArray<MachineChoice>;
+  readonly connectedIds: ReadonlySet<EnvironmentId>;
   readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly locale: string;
   readonly fanOutFailed: ReadonlyArray<EnvironmentId>;
@@ -1008,6 +1019,7 @@ function OtherMachinesStep({
 
   const row = (machine: MachineChoice, outside: boolean) => {
     const signIn: MachineSignIn | undefined = state.machines[machine.environmentId];
+    const reachable = connectedIds.has(machine.environmentId);
     const status =
       signIn === undefined ? (
         <Button
@@ -1054,7 +1066,16 @@ function OtherMachinesStep({
           {waitingIcon}
           <T>Starting sign-in…</T>
         </span>
-      ) : signIn.phase === "signingIn" ? null : (
+      ) : signIn.phase === "signingIn" ? (
+        reachable ? null : (
+          <p role="alert" className="flex items-center gap-2 text-xs text-warning-foreground">
+            <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+            <T>
+              <Var>{machine.label}</Var> is not connected.
+            </T>
+          </p>
+        )
+      ) : (
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           {waitingIcon}
           <T>Reading the account…</T>
@@ -1068,7 +1089,7 @@ function OtherMachinesStep({
             {signIn.message}
           </p>
         ) : null}
-        {signIn?.phase === "signingIn" ? (
+        {signIn?.phase === "signingIn" && reachable ? (
           <div className="px-3 pb-3 sm:px-4">
             <AccountSignInPanel
               key={`${signIn.instanceId}:${signIn.attempt}`}

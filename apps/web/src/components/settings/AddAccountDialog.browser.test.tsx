@@ -724,6 +724,43 @@ describe("AddAccountDialog", () => {
     expect(harness.calls("discard")).toEqual([]);
   });
 
+  it("discards a sign-in whose start finishes after the dialog was closed", async () => {
+    using harness = setup();
+    const finishPrepare = harness.holdPrepare();
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+
+    await expect.element(page.getByRole("radio", { name: /^devbox · biruk/ })).toBeChecked();
+    await userEvent.click(button("Next"));
+    await expect.element(dialog().getByText("Starting sign-in on devbox · biruk…")).toBeVisible();
+    await userEvent.click(dialog().getByRole("button", { name: "Close" }));
+    expect(harness.opened).toEqual([false]);
+    expect(harness.calls("discard")).toEqual([]);
+
+    finishPrepare();
+    await vi.waitFor(() =>
+      expect(harness.calls("discard")).toEqual([
+        { environmentId: devboxBiruk, input: { instanceId: instance } },
+      ]),
+    );
+  });
+
+  it("shows a dropped machine on its own row and keeps the other rows usable", async () => {
+    using harness = setup();
+    await using _screen = await render(
+      <Owner mode={{ kind: "signInElsewhere", accountKey: spareKey }} />,
+    );
+
+    await userEvent.click(button("Sign in there anyway…"));
+    await userEvent.click(button("Sign in on MacBook anyway"));
+    await expect.element(button("Open claude.ai")).toBeVisible();
+
+    await harness.disconnect(macBook);
+    await expect.element(dialog().getByText("MacBook is not connected.")).toBeVisible();
+    await expect.element(button("Open claude.ai")).not.toBeInTheDocument();
+    await expect.element(button("Sign in on devbox · work anyway")).toBeVisible();
+    await expect.element(button("Done")).toBeVisible();
+  });
+
   it("says no machine here can add accounts when none lets this session manage providers", async () => {
     using harness = setup({ manageable: [] });
     await using _screen = await render(<Owner mode={{ kind: "add" }} />);

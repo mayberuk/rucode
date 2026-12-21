@@ -312,26 +312,6 @@ export function runningEnvironmentId(state: AddAccountState): EnvironmentId | nu
   return null;
 }
 
-/**
- * The machine the wizard is waiting on that is no longer connected: the sign-in's own machine,
- * or on the other-machines step a row still signing in.
- */
-export function disconnectedMachine(
-  state: AddAccountState,
-  connected: ReadonlySet<EnvironmentId>,
-): EnvironmentId | null {
-  const running = runningEnvironmentId(state);
-  if (running !== null) return connected.has(running) ? null : running;
-  if (state.step !== ADD_ACCOUNT_STEPS.otherMachines) return null;
-  return (
-    state.prepared.find(
-      (signIn) =>
-        state.machines[signIn.environmentId]?.phase === "signingIn" &&
-        !connected.has(signIn.environmentId),
-    )?.environmentId ?? null
-  );
-}
-
 function withMachine(
   state: AddAccountState,
   environmentId: EnvironmentId,
