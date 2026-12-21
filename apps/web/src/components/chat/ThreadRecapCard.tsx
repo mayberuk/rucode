@@ -78,7 +78,8 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
     setVisit({
       threadKey,
       previousVisitAt: shell.lastVisitedAt,
-      returnedAtMs: nowMs,
+      // The minute tick rounds down, so count a run that finished earlier in this minute as before the return.
+      returnedAtMs: nowMs + MINUTE_MS - 1,
       dismissed: false,
     });
   }
@@ -572,9 +573,9 @@ function RecapSummary({ recap }: { recap: ThreadRecap }) {
       ) : null}
       <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
         <dt className="text-xs font-medium text-muted-foreground">{gt`You asked`}</dt>
-        <dd>{recap.lastAsk}</dd>
+        <dd className="wrap-anywhere">{recap.lastAsk}</dd>
         <dt className="text-xs font-medium text-muted-foreground">{gt`Agent replied`}</dt>
-        <dd>{recap.lastReply}</dd>
+        <dd className="wrap-anywhere">{recap.lastReply}</dd>
       </dl>
       <p className="mt-2.5 text-2xs/4 text-muted-foreground">
         {skipped
