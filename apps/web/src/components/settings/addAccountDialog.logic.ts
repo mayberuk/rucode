@@ -37,9 +37,16 @@ export type AddAccountMode =
 
 const ADD_ACCOUNT_STEPS = { provider: 0, signIn: 1, confirm: 2, otherMachines: 3 } as const;
 
-export interface PreparedSignIn {
+/** Each server names its own instances, so only the machine and instance together identify one. */
+export interface SignInRef {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
+}
+
+export const sameSignIn = (left: SignInRef, right: SignInRef) =>
+  left.environmentId === right.environmentId && left.instanceId === right.instanceId;
+
+export interface PreparedSignIn extends SignInRef {
   readonly provider: AccountProvider;
   readonly homePath: string;
 }
@@ -93,14 +100,15 @@ export interface AddAccountState {
   readonly environmentId: EnvironmentId | null;
   /** Every pending instance this dialog created, confirmed or not. */
   readonly prepared: ReadonlyArray<PreparedSignIn>;
-  readonly confirmedInstances: ReadonlyArray<ProviderInstanceId>;
-  readonly signedIn: ReadonlyArray<ProviderInstanceId>;
+  readonly confirmedInstances: ReadonlyArray<SignInRef>;
+  readonly signedIn: ReadonlyArray<SignInRef>;
   readonly preparing: {
     readonly provider: AccountProvider;
     readonly environmentId: EnvironmentId;
     readonly attempt: Attempt<never>;
   } | null;
   readonly readBack: {
+    readonly environmentId: EnvironmentId;
     readonly instanceId: ProviderInstanceId;
     readonly attempt: Attempt<AccountReadBack>;
   } | null;
@@ -129,15 +137,17 @@ export type AddAccountAction =
       readonly environmentId: EnvironmentId;
       readonly message: string;
     }
-  | { readonly type: "signedIn"; readonly instanceId: ProviderInstanceId }
+  | { readonly type: "signedIn"; readonly signIn: SignInRef }
   | { readonly type: "retryReadBack" }
   | {
       readonly type: "readBackSucceeded";
+      readonly environmentId: EnvironmentId;
       readonly readBack: AccountReadBack;
       readonly draft: AccountDraft;
     }
   | {
       readonly type: "readBackFailed";
+      readonly environmentId: EnvironmentId;
       readonly instanceId: ProviderInstanceId;
       readonly message: string;
     }
@@ -151,7 +161,7 @@ export type AddAccountAction =
   | {
       readonly type: "confirmed";
       readonly entry: AccountRegistryEntry;
-      readonly instanceId: ProviderInstanceId;
+      readonly signIn: SignInRef;
     }
   | { readonly type: "confirmFailed"; readonly message: string }
   | { readonly type: "revealOtherMachines" }
@@ -247,7 +257,7 @@ export function currentReadBack(
   state: AddAccountState,
 ): { readonly status: "idle" } | Attempt<AccountReadBack> {
   const signIn = currentSignIn(state);
-  if (signIn === null || state.readBack?.instanceId !== signIn.instanceId)
+  if (signIn === null || state.readBack === null || !sameSignIn(state.readBack, signIn))
     return { status: "idle" };
   return state.readBack.attempt;
 }
@@ -294,6 +304,11 @@ export function confirmPlan(state: AddAccountState): ConfirmPlan {
   };
 }
 
+/** True once the machine's own sign-in flow finished for this sign-in. */
+export function isSignedIn(state: AddAccountState, signIn: SignInRef): boolean {
+  return state.signedIn.some((done) => sameSignIn(done, signIn));
+}
+
 /** Pending instances to discard on close: every unconfirmed one on a machine still reachable. */
 export function instancesToDiscard(
   state: AddAccountState,
@@ -301,7 +316,8 @@ export function instancesToDiscard(
 ): ReadonlyArray<PreparedSignIn> {
   return state.prepared.filter(
     (signIn) =>
-      !state.confirmedInstances.includes(signIn.instanceId) && connected.has(signIn.environmentId),
+      !state.confirmedInstances.some((confirmed) => sameSignIn(confirmed, signIn)) &&
+      connected.has(signIn.environmentId),
   );
 }
 
@@ -311,6 +327,11 @@ export function runningEnvironmentId(state: AddAccountState): EnvironmentId | nu
   if (state.kind === "add" && (state.step === 1 || state.step === 2)) return state.environmentId;
   return null;
 }
+
+const sameRef = ({ environmentId, instanceId }: SignInRef): SignInRef => ({
+  environmentId,
+  instanceId,
+});
 
 function withMachine(
   state: AddAccountState,
@@ -324,7 +345,7 @@ function withMachine(
 }
 
 function addPrepared(state: AddAccountState, signIn: PreparedSignIn): AddAccountState {
-  return state.prepared.some((existing) => existing.instanceId === signIn.instanceId)
+  return state.prepared.some((existing) => sameSignIn(existing, signIn))
     ? state
     : { ...state, prepared: [...state.prepared, signIn] };
 }
@@ -362,14 +383,12 @@ export function addAccountReducer(
       }
       if (state.step === 1) {
         const signIn = currentSignIn(state);
-        if (signIn === null || !state.signedIn.includes(signIn.instanceId)) return state;
+        if (signIn === null || !isSignedIn(state, signIn)) return state;
         const keep = currentReadBack(state).status === "done";
         return {
           ...state,
           step: 2,
-          readBack: keep
-            ? state.readBack
-            : { instanceId: signIn.instanceId, attempt: { status: "running" } },
+          readBack: keep ? state.readBack : { ...sameRef(signIn), attempt: { status: "running" } },
         };
       }
       return state;
@@ -413,22 +432,30 @@ export function addAccountReducer(
       };
     }
     case "signedIn":
-      return state.signedIn.includes(action.instanceId)
+      return isSignedIn(state, action.signIn)
         ? state
-        : { ...state, signedIn: [...state.signedIn, action.instanceId] };
+        : { ...state, signedIn: [...state.signedIn, sameRef(action.signIn)] };
     case "retryReadBack": {
       const signIn = currentSignIn(state);
       if (signIn === null || currentReadBack(state).status !== "failed") return state;
       return {
         ...state,
-        readBack: { instanceId: signIn.instanceId, attempt: { status: "running" } },
+        readBack: { ...sameRef(signIn), attempt: { status: "running" } },
       };
     }
     case "readBackSucceeded": {
-      if (state.readBack?.instanceId !== action.readBack.instanceId) return state;
+      if (
+        state.readBack === null ||
+        !sameSignIn(state.readBack, {
+          environmentId: action.environmentId,
+          instanceId: action.readBack.instanceId,
+        })
+      )
+        return state;
       return {
         ...state,
         readBack: {
+          environmentId: action.environmentId,
           instanceId: action.readBack.instanceId,
           attempt: { status: "done", value: action.readBack },
         },
@@ -439,10 +466,11 @@ export function addAccountReducer(
       };
     }
     case "readBackFailed":
-      if (state.readBack?.instanceId !== action.instanceId) return state;
+      if (state.readBack === null || !sameSignIn(state.readBack, action)) return state;
       return {
         ...state,
         readBack: {
+          environmentId: action.environmentId,
           instanceId: action.instanceId,
           attempt: { status: "failed", message: action.message },
         },
@@ -481,9 +509,9 @@ export function addAccountReducer(
         ...state,
         step: ADD_ACCOUNT_STEPS.otherMachines,
         confirming: null,
-        confirmedInstances: state.confirmedInstances.includes(action.instanceId)
+        confirmedInstances: state.confirmedInstances.some((done) => sameSignIn(done, action.signIn))
           ? state.confirmedInstances
-          : [...state.confirmedInstances, action.instanceId],
+          : [...state.confirmedInstances, sameRef(action.signIn)],
         confirmed: {
           entry: action.entry,
           environmentId: state.environmentId,
@@ -535,7 +563,10 @@ export function addAccountReducer(
       if (current?.phase !== "confirming") return state;
       return {
         ...withMachine(state, action.environmentId, { phase: "signedIn" }),
-        confirmedInstances: [...state.confirmedInstances, action.instanceId],
+        confirmedInstances: [
+          ...state.confirmedInstances,
+          { environmentId: action.environmentId, instanceId: action.instanceId },
+        ],
       };
     }
     case "machineFailed": {

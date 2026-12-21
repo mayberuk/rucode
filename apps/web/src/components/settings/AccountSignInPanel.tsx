@@ -31,7 +31,19 @@ function isLoopbackCallbackAddress(value: string): boolean {
 
 /** A loopback address that already carries the sign-in's code, so sending it cannot be partial. */
 function isCompleteCallbackAddress(value: string): boolean {
-  return isLoopbackCallbackAddress(value) && new URL(value.trim()).searchParams.has("code");
+  return (
+    isLoopbackCallbackAddress(value) &&
+    (new URL(value.trim()).searchParams.get("code") ?? "") !== ""
+  );
+}
+
+/** Only a sign-in whose browser redirects to a loopback http page can end on an address to paste. */
+function redirectsToLoopbackHttp(authorizeUrl: string): boolean {
+  if (!URL.canParse(authorizeUrl)) return false;
+  const redirect = new URL(authorizeUrl).searchParams.get("redirect_uri");
+  if (redirect === null || !URL.canParse(redirect)) return false;
+  const target = new URL(redirect);
+  return target.protocol === "http:" && isLoopbackHost(target.hostname);
 }
 
 function linkLabel(url: string, withPath: boolean): string {
@@ -210,6 +222,8 @@ export function AccountSignInPanel({
   const failed = startError !== null || phase === "failed" || (phase === "cancelled" && !pending);
   const pasteField =
     browserUrl !== null && interaction?.type === "browser" && interaction.acceptsCallback === true;
+  const acceptsAddress =
+    provider !== "claudeAgent" || (browserUrl !== null && redirectsToLoopbackHttp(browserUrl));
 
   if (query.error && !auth) {
     return (
@@ -349,7 +363,9 @@ export function AccountSignInPanel({
             >
               <label className="grid gap-1">
                 {provider === "claudeAgent" && !pasteInstead
-                  ? gt`Paste the code, or the address the browser ended on`
+                  ? acceptsAddress
+                    ? gt`Paste the code, or the address the browser ended on`
+                    : gt`Paste the code`
                   : gt`Address the browser ended on`}
                 <Input
                   size="sm"
@@ -364,7 +380,8 @@ export function AccountSignInPanel({
                     // Typing adds one character at a time and must never send a partial address.
                     const insertedAtOnce = value.length - draft.length > 1;
                     setDraft(value);
-                    if (insertedAtOnce && isCompleteCallbackAddress(value)) void send(value);
+                    if (insertedAtOnce && acceptsAddress && isCompleteCallbackAddress(value))
+                      void send(value);
                   }}
                 />
               </label>
@@ -377,11 +394,14 @@ export function AccountSignInPanel({
                 </p>
               ) : (
                 <>
-                  <p className="text-xs text-muted-foreground">
-                    <T>
-                      If the page didn't load (localhost:…), copy its address from the address bar.
-                    </T>
-                  </p>
+                  {acceptsAddress ? (
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        If the page didn't load (localhost:…), copy its address from the address
+                        bar.
+                      </T>
+                    </p>
+                  ) : null}
                   {draft.trim() ? (
                     <Button
                       type="submit"

@@ -66,8 +66,10 @@ vi.mock(import("../../state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
-      providerAuthState: ((target: { input: { instanceId: string } }) =>
-        authAtom(target.input.instanceId)) as never,
+      providerAuthState: ((target: {
+        environmentId: EnvironmentId;
+        input: { instanceId: string };
+      }) => authAtom(refKey(target.environmentId, target.input.instanceId))) as never,
     },
   };
 });
@@ -111,6 +113,11 @@ const allMachines: ReadonlyArray<MachineRow> = [
 ];
 const environmentsAtom = Atom.make<ReadonlyArray<MachineRow>>(allMachines).pipe(Atom.keepAlive);
 
+// Servers name their own instances, so one id can exist on two machines at once.
+const refKey = (environmentId: EnvironmentId, instanceId: string) =>
+  `${environmentId}|${instanceId}`;
+const instanceOfKey = (key: string) => key.slice(key.indexOf("|") + 1);
+
 function idle(instanceId: string): ProviderAuthState {
   return {
     instanceId: ProviderInstanceId.make(instanceId),
@@ -122,8 +129,10 @@ function idle(instanceId: string): ProviderAuthState {
     interaction: null,
   };
 }
-const authAtom = Atom.family((instanceId: string) =>
-  Atom.make(AsyncResult.success<ProviderAuthState, never>(idle(instanceId))).pipe(Atom.keepAlive),
+const authAtom = Atom.family((key: string) =>
+  Atom.make(AsyncResult.success<ProviderAuthState, never>(idle(instanceOfKey(key)))).pipe(
+    Atom.keepAlive,
+  ),
 );
 
 function entry(overrides: Partial<AccountRegistryEntry> & Pick<AccountRegistryEntry, "key">) {
@@ -288,27 +297,32 @@ function gate() {
  * Doubles that act like one machine's registry and CLI sign-in. Each refuses arguments that do
  * not match what that machine knows, the way the server would.
  */
-function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } = {}) {
+function setup(
+  options: {
+    readonly manageable?: ReadonlyArray<EnvironmentId>;
+    readonly claudeRedirect?: "loopback" | "none";
+  } = {},
+) {
   const calls: Record<string, Call[]> = {};
   const readBacks = new Map<string, AccountReadBack>();
   const prepared = new Map<string, { environmentId: EnvironmentId; provider: string }>();
+  const counters = new Map<EnvironmentId, number>();
   const flows = new Map<string, { flowId: string; provider: string }>();
   const touched = new Set<string>();
   const gates = { prepare: [] as Array<Promise<void>>, readBack: [] as Array<Promise<void>> };
   const prepareFailures: string[] = [];
-  let instanceCounter = 1;
   let flowCounter = 0;
   const opened: boolean[] = [];
-  const known = (instanceId: string) =>
-    prepared.has(instanceId) || instanceId === "claudeAgent" || instanceId === "codex";
-  const providerOf = (instanceId: string) =>
-    prepared.get(instanceId)?.provider ??
-    (instanceId.startsWith("codex") ? "codex" : "claudeAgent");
-  const setAuth = (instanceId: string, state: Partial<ProviderAuthState>) => {
-    touched.add(instanceId);
+  const known = (key: string) =>
+    prepared.has(key) || instanceOfKey(key) === "claudeAgent" || instanceOfKey(key) === "codex";
+  const providerOf = (key: string) =>
+    prepared.get(key)?.provider ??
+    (instanceOfKey(key).startsWith("codex") ? "codex" : "claudeAgent");
+  const setAuth = (key: string, state: Partial<ProviderAuthState>) => {
+    touched.add(key);
     appAtomRegistry.set(
-      authAtom(instanceId),
-      AsyncResult.success({ ...idle(instanceId), ...state }),
+      authAtom(key),
+      AsyncResult.success({ ...idle(instanceOfKey(key)), ...state }),
     );
   };
   const record = (name: string, call: Call) => {
@@ -329,9 +343,13 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
       await gates.prepare.shift();
       const refusal = prepareFailures.shift();
       if (refusal) return failure("probeFailed", refusal);
-      instanceCounter += 1;
-      const instanceId = `${provider}_account_${instanceCounter}`;
-      prepared.set(instanceId, { environmentId: call.environmentId, provider });
+      const count = (counters.get(call.environmentId) ?? 1) + 1;
+      counters.set(call.environmentId, count);
+      const instanceId = `${provider}_account_${count}`;
+      prepared.set(refKey(call.environmentId, instanceId), {
+        environmentId: call.environmentId,
+        provider,
+      });
       return success({
         instanceId: ProviderInstanceId.make(instanceId),
         homePath: `/home/biruk/.t3/accounts/homes/${instanceId}`,
@@ -340,12 +358,12 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
     "environment-data:accounts.readBack": async (call) => {
       record("readBack", call);
       await gates.readBack.shift();
-      const back = readBacks.get(call.input.instanceId as string);
+      const back = readBacks.get(refKey(call.environmentId, call.input.instanceId as string));
       return back ? success(back) : failure("notSignedIn", "This login is not signed in.");
     },
     "environment-data:accounts.confirm": async (call) => {
       record("confirm", call);
-      const back = readBacks.get(call.input.instanceId as string);
+      const back = readBacks.get(refKey(call.environmentId, call.input.instanceId as string));
       if (!back || back.identity.accountKey !== call.input.accountKey)
         return failure("identityChanged", "The login changed.");
       return success(
@@ -364,13 +382,13 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
     },
     "environment-data:accounts.discardSignIn": async (call) => {
       record("discard", call);
-      return prepared.has(call.input.instanceId as string)
+      return prepared.has(refKey(call.environmentId, call.input.instanceId as string))
         ? success(undefined)
         : failure("notPending", "This instance has no pending sign-in.");
     },
     "environment-data:accounts.resolveMismatch": async (call) => {
       record("resolveMismatch", call);
-      const back = readBacks.get(call.input.instanceId as string);
+      const back = readBacks.get(refKey(call.environmentId, call.input.instanceId as string));
       return back && call.input.resolution === "registerAsNew"
         ? success(entry({ key: back.identity.accountKey }))
         : failure("unknownInstance", "Unknown instance.");
@@ -383,11 +401,12 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
     "environment-data:provider:auth-start": async (call) => {
       record("start", call);
       const instanceId = call.input.instanceId as string;
-      if (!known(instanceId)) return failure("unknownInstance", "Unknown instance.");
+      const key = refKey(call.environmentId, instanceId);
+      if (!known(key)) return failure("unknownInstance", "Unknown instance.");
       flowCounter += 1;
       const flowId = `flow-${flowCounter}`;
-      const provider = providerOf(instanceId);
-      flows.set(instanceId, { flowId, provider });
+      const provider = providerOf(key);
+      flows.set(key, { flowId, provider });
       const interaction: ProviderAuthState["interaction"] =
         provider === "codex" && call.input.callbackMode === "client"
           ? {
@@ -407,28 +426,31 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
             : {
                 type: "browser",
                 id: flowId,
-                url: "https://claude.ai/oauth/authorize?code=true",
+                url:
+                  options.claudeRedirect === "none"
+                    ? "https://claude.ai/oauth/authorize?code=true"
+                    : "https://claude.ai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
                 requiresConsent: false,
                 acceptsCallback: true,
               };
       const state = { phase: "waiting" as const, flowId, interaction };
-      setAuth(instanceId, state);
+      setAuth(key, state);
       return success({ ...idle(instanceId), ...state });
     },
     "environment-data:provider:auth-complete": async (call) => {
       record("complete", call);
-      const instanceId = call.input.instanceId as string;
-      if (flows.get(instanceId)?.flowId !== call.input.flowId)
+      const key = refKey(call.environmentId, call.input.instanceId as string);
+      if (flows.get(key)?.flowId !== call.input.flowId)
         return failure("notPending", "That sign-in already ended.");
-      setAuth(instanceId, { phase: "verifying", flowId: call.input.flowId as string });
+      setAuth(key, { phase: "verifying", flowId: call.input.flowId as string });
       return success(undefined);
     },
     "environment-data:provider:auth-cancel": async (call) => {
       record("cancel", call);
-      const instanceId = call.input.instanceId as string;
-      if (flows.get(instanceId)?.flowId !== call.input.flowId)
+      const key = refKey(call.environmentId, call.input.instanceId as string);
+      if (flows.get(key)?.flowId !== call.input.flowId)
         return failure("notPending", "That sign-in already ended.");
-      setAuth(instanceId, { phase: "cancelled", flowId: call.input.flowId as string });
+      setAuth(key, { phase: "cancelled", flowId: call.input.flowId as string });
       return success(undefined);
     },
   };
@@ -436,7 +458,11 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
   return {
     calls: (name: string) => calls[name] ?? [],
     opened,
-    readBacks,
+    setReadBack: (
+      instanceId: string,
+      back: AccountReadBack,
+      environmentId: EnvironmentId = devboxBiruk,
+    ) => readBacks.set(refKey(environmentId, instanceId), back),
     prepareFailures,
     holdPrepare: () => {
       const held = gate();
@@ -448,9 +474,12 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
       gates.readBack.push(held.opened);
       return held.open;
     },
-    flowOf: (instanceId: string) => flows.get(instanceId)?.flowId ?? null,
-    succeed: (instanceId: string) =>
-      act(() => setAuth(instanceId, { phase: "succeeded", flowId: flows.get(instanceId)!.flowId })),
+    flowOf: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) =>
+      flows.get(refKey(environmentId, instanceId))?.flowId ?? null,
+    succeed: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) => {
+      const key = refKey(environmentId, instanceId);
+      return act(() => setAuth(key, { phase: "succeeded", flowId: flows.get(key)!.flowId }));
+    },
     disconnect: (environmentId: EnvironmentId) =>
       act(() =>
         appAtomRegistry.set(
@@ -463,21 +492,27 @@ function setup(options: { readonly manageable?: ReadonlyArray<EnvironmentId> } =
         ),
       ),
     [Symbol.dispose]: () => {
-      for (const instanceId of touched)
-        appAtomRegistry.set(authAtom(instanceId), AsyncResult.success(idle(instanceId)));
+      for (const key of touched)
+        appAtomRegistry.set(authAtom(key), AsyncResult.success(idle(instanceOfKey(key))));
       appAtomRegistry.set(environmentsAtom, allMachines);
     },
   };
 }
 
-function Owner({ mode }: { readonly mode: AddAccountMode }) {
+function Owner({
+  mode,
+  fleet: shownFleet = fleet,
+}: {
+  readonly mode: AddAccountMode;
+  readonly fleet?: AccountFleet;
+}) {
   const [open, setOpen] = useState(true);
   return (
     <AppAtomRegistryProvider>
       <AddAccountDialog
         open={open}
         mode={mode}
-        fleet={fleet}
+        fleet={shownFleet}
         onOpenChange={(next) => {
           mocks.onOpenChange(next);
           setOpen(next);
@@ -508,7 +543,7 @@ async function toConfirm(
   harness: ReturnType<typeof setup>,
   back = readBackFor(instance, newPersonalKey),
 ) {
-  harness.readBacks.set(instance, back);
+  harness.setReadBack(instance, back);
   await toSignIn();
   await harness.succeed(instance);
   await userEvent.click(button("Next"));
@@ -518,7 +553,7 @@ async function toConfirm(
 describe("AddAccountDialog", () => {
   it("walks Claude through sign-in, confirm and other machines, and back", async () => {
     using harness = setup();
-    harness.readBacks.set(instance, readBackFor(instance, newPersonalKey));
+    harness.setReadBack(instance, readBackFor(instance, newPersonalKey));
     await using _screen = await render(<Owner mode={{ kind: "add" }} />);
 
     await expect.element(page.getByRole("radio", { name: "Claude" })).toBeChecked();
@@ -790,7 +825,7 @@ describe("AddAccountDialog", () => {
     await harness.succeed(instance);
     await userEvent.click(button("Next"));
     await expect.element(dialog().getByText("This login is not signed in.")).toBeVisible();
-    harness.readBacks.set(instance, readBackFor(instance, newPersonalKey));
+    harness.setReadBack(instance, readBackFor(instance, newPersonalKey));
     await userEvent.click(button("Try again"));
     await expect.element(dialog().getByLabelText("Label")).toHaveValue("Personal 3");
     expect(harness.calls("readBack")).toHaveLength(2);
@@ -822,18 +857,19 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByText("added to Work Claude 2")).toBeVisible();
     expect(harness.calls("confirm").map((call) => call.input.boundaryOverride)).toEqual([true]);
 
-    harness.readBacks.set(
-      "claudeAgent_account_3",
-      readBackFor("claudeAgent_account_3", newWorkKey),
+    harness.setReadBack(
+      "claudeAgent_account_2",
+      readBackFor("claudeAgent_account_2", newWorkKey),
+      macBook,
     );
     await userEvent.click(button("Sign in on MacBook"));
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed("claudeAgent_account_3");
+    await harness.succeed("claudeAgent_account_2", macBook);
     await vi.waitFor(() => expect(harness.calls("confirm")).toHaveLength(2));
     expect(harness.calls("confirm")[1]).toEqual({
       environmentId: macBook,
       input: {
-        instanceId: "claudeAgent_account_3",
+        instanceId: "claudeAgent_account_2",
         accountKey: newWorkKey,
         label: "Work 2",
         icon: "briefcase",
@@ -844,17 +880,21 @@ describe("AddAccountDialog", () => {
       },
     });
 
-    harness.readBacks.set("claudeAgent_account_4", readBackFor("claudeAgent_account_4", workKey));
+    harness.setReadBack(
+      "claudeAgent_account_2",
+      readBackFor("claudeAgent_account_2", workKey),
+      devboxWork,
+    );
     await userEvent.click(button("Sign in on devbox · work"));
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed("claudeAgent_account_4");
+    await harness.succeed("claudeAgent_account_2", devboxWork);
     await expect.element(dialog().getByText("Signed in to a different account")).toBeVisible();
     expect(harness.calls("confirm")).toHaveLength(2);
 
     await userEvent.click(button("Done"));
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
-        { environmentId: devboxWork, input: { instanceId: "claudeAgent_account_4" } },
+        { environmentId: devboxWork, input: { instanceId: "claudeAgent_account_2" } },
       ]),
     );
     await expectNothingPrivate();
@@ -876,10 +916,10 @@ describe("AddAccountDialog", () => {
         ),
       )
       .toBeVisible();
-    harness.readBacks.set(instance, readBackFor(instance, mainKey));
+    harness.setReadBack(instance, readBackFor(instance, mainKey), macBook);
     await userEvent.click(button("Sign in on MacBook anyway"));
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed(instance);
+    await harness.succeed(instance, macBook);
     await vi.waitFor(() => expect(harness.calls("confirm")).toHaveLength(1));
     expect(harness.calls("confirm")[0]).toEqual({
       environmentId: macBook,
@@ -919,10 +959,128 @@ describe("AddAccountDialog", () => {
     ]);
   });
 
+  it("gives two machines their own sign-in when both name it claudeAgent_account_2", async () => {
+    using harness = setup();
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+
+    await userEvent.click(button("Next"));
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    await userEvent.click(button("Back"));
+    await userEvent.click(page.getByRole("radio", { name: /^devbox · work/ }));
+    await userEvent.click(button("Next"));
+    await expect
+      .element(dialog().getByText("Starting sign-in on devbox · work…"))
+      .not.toBeInTheDocument();
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    expect(harness.calls("start").map((call) => call.environmentId)).toEqual([
+      devboxBiruk,
+      devboxWork,
+    ]);
+
+    await userEvent.click(dialog().getByRole("button", { name: "Close" }));
+    await vi.waitFor(() =>
+      expect(harness.calls("discard")).toEqual([
+        { environmentId: devboxBiruk, input: { instanceId: "claudeAgent_account_2" } },
+        { environmentId: devboxWork, input: { instanceId: "claudeAgent_account_2" } },
+      ]),
+    );
+  });
+
+  it("discards its pending sign-in when it unmounts without Close", async () => {
+    using harness = setup();
+    const screen = await render(<Owner mode={{ kind: "add" }} />);
+    await toSignIn();
+
+    await screen.unmount();
+    await vi.waitFor(() =>
+      expect(harness.calls("discard")).toEqual([
+        { environmentId: devboxBiruk, input: { instanceId: instance } },
+      ]),
+    );
+  });
+
+  it("judges a moved account's machines by its own plan, not its pool override", async () => {
+    using harness = setup();
+    const movedKey = AccountKey.make("claudeAgent:8888888888888888:none");
+    const moved: AccountFleetAccount = {
+      ...entry({
+        key: movedKey,
+        label: "Moved",
+        scope: "work",
+        poolOverride: workClaude,
+        icon: "leaf",
+        color: "#e0a040",
+      }),
+      signIns: [signIn(movedKey, devboxWork, "claudeAgent_account_1")],
+    };
+    const movedFleet: AccountFleet = {
+      ...fleet,
+      accounts: [...accounts, moved],
+      pools: fleet.pools.map((candidate) =>
+        candidate.key === workClaude
+          ? { ...candidate, accountKeys: [...candidate.accountKeys, movedKey] }
+          : candidate,
+      ),
+    };
+    await using _screen = await render(
+      <Owner mode={{ kind: "signInElsewhere", accountKey: movedKey }} fleet={movedFleet} />,
+    );
+
+    await expect.element(button("Sign in on devbox · biruk")).toBeVisible();
+    await expect.element(button("Sign in on MacBook")).not.toBeInTheDocument();
+    await expect
+      .element(
+        dialog().getByText(
+          "MacBook holds work accounts only, so Personal Claude is not offered there.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(button("Sign in there anyway…"));
+    await expect
+      .element(
+        dialog().getByText(
+          "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(button("Sign in on MacBook anyway")).toBeVisible();
+    expect(harness.calls("prepare")).toEqual([]);
+  });
+
+  it("asks for the code only when the sign-in does not end on a localhost page", async () => {
+    using harness = setup({ claudeRedirect: "none" });
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await toSignIn();
+
+    const field = dialog().getByLabelText("Paste the code", { exact: true });
+    await expect.element(field).toBeVisible();
+    await expect
+      .element(
+        dialog().getByText(
+          "If the page didn't load (localhost:…), copy its address from the address bar.",
+        ),
+      )
+      .not.toBeInTheDocument();
+    await userEvent.fill(field, "http://localhost:54545/callback?code=abc&state=xyz");
+    expect(harness.calls("complete")).toEqual([]);
+  });
+
+  it("waits for Continue on a pasted address that carries no code", async () => {
+    using harness = setup();
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await toSignIn();
+
+    await userEvent.fill(
+      dialog().getByLabelText("Paste the code, or the address the browser ended on"),
+      "http://localhost:54545/callback?code=&state=xyz",
+    );
+    expect(harness.calls("complete")).toEqual([]);
+  });
+
   it("confirms Sign in again without further steps when it is the same account", async () => {
     using harness = setup();
     const workInstance = "claudeAgent";
-    harness.readBacks.set(workInstance, readBackFor(workInstance, workKey));
+    harness.setReadBack(workInstance, readBackFor(workInstance, workKey), macBook);
     await using _screen = await render(
       <Owner
         mode={{
@@ -942,7 +1100,7 @@ describe("AddAccountDialog", () => {
       .not.toBeInTheDocument();
     await expect.element(button("Done")).toBeDisabled();
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed(workInstance);
+    await harness.succeed(workInstance, macBook);
     await expect.element(dialog().getByText("Signed in again")).toBeVisible();
     expect(harness.calls("confirm")).toEqual([
       {
@@ -968,7 +1126,7 @@ describe("AddAccountDialog", () => {
   it("offers Use as a new account when Sign in again reads back a different account", async () => {
     using harness = setup();
     const workInstance = "claudeAgent";
-    harness.readBacks.set(workInstance, readBackFor(workInstance, newWorkKey));
+    harness.setReadBack(workInstance, readBackFor(workInstance, newWorkKey), macBook);
     await using _screen = await render(
       <Owner
         mode={{
@@ -981,7 +1139,7 @@ describe("AddAccountDialog", () => {
     );
 
     await expect.element(button("Open claude.ai")).toBeVisible();
-    await harness.succeed(workInstance);
+    await harness.succeed(workInstance, macBook);
     await expect.element(dialog().getByText("This is a different account")).toBeVisible();
     expect(harness.calls("confirm")).toEqual([]);
     await expect.element(button("Try again")).toBeVisible();

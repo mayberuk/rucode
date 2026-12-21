@@ -15,7 +15,12 @@ import {
   type EnvironmentId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
-import { effectivePoolKey, poolScopeOf, type AccountFleet } from "@t3tools/shared/accountRegistry";
+import {
+  derivedPoolKey,
+  effectivePoolKey,
+  poolScopeOf,
+  type AccountFleet,
+} from "@t3tools/shared/accountRegistry";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   CheckIcon,
@@ -24,10 +29,11 @@ import {
   MonitorIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useContext, useReducer, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 
 import { m } from "../../i18n/messages";
 import { accountEnvironment, updateAccountOnMachines } from "../../state/accounts";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -50,6 +56,7 @@ import {
   fleetAccount,
   initialAddAccountState,
   instancesToDiscard,
+  isSignedIn,
   needsPrepare,
   needsReadBack,
   otherMachines,
@@ -64,6 +71,7 @@ import {
   type AddAccountState,
   type MachineChoice,
   type MachineSignIn,
+  type SignInRef,
 } from "./addAccountDialog.logic";
 import { providerClients } from "./providerDriverMeta";
 import { OPTION_CARD_CLASS_NAME, ProviderOptionGrid } from "./ProviderOptionGrid";
@@ -158,6 +166,7 @@ function AddAccountWizard({
   );
   const [fanOutFailed, setFanOutFailed] = useState<ReadonlyArray<EnvironmentId>>([]);
   const closed = useRef(false);
+  const unmounted = useRef(false);
 
   const commands = { reportFailure: false, reportDefect: false };
   const prepare = useAtomCommand(accountEnvironment.prepareSignIn, commands);
@@ -172,7 +181,7 @@ function AddAccountWizard({
     return thrownErrorMessage(failure, m) ?? gt`Something went wrong. Try again.`;
   }
 
-  function close() {
+  const discardPending = useStableCallback(() => {
     closed.current = true;
     for (const signIn of instancesToDiscard(state, connectedIds)) {
       void discard({
@@ -180,13 +189,26 @@ function AddAccountWizard({
         input: { instanceId: signIn.instanceId },
       });
     }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- discards the machines' pending sign-ins when the wizard unmounts without Close, such as when Settings is left mid-sign-in
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      if (!closed.current) discardPending();
+    };
+  }, [discardPending]);
+
+  function close() {
+    discardPending();
     onOpenChange(false);
   }
 
   async function prepareOn(provider: AccountProvider, environmentId: EnvironmentId) {
     const result = await prepare({ environmentId, input: { provider } });
     if (result._tag === "Success") {
-      if (closed.current) {
+      if (closed.current || unmounted.current) {
         void discard({ environmentId, input: { instanceId: result.value.instanceId } });
         return;
       }
@@ -202,13 +224,14 @@ function AddAccountWizard({
     if (result._tag === "Success") {
       dispatch({
         type: "readBackSucceeded",
+        environmentId,
         readBack: result.value,
         draft: suggestedDraft(result.value, fleet, resolve),
       });
       return;
     }
     const message = failureMessage(result);
-    if (message !== null) dispatch({ type: "readBackFailed", instanceId, message });
+    if (message !== null) dispatch({ type: "readBackFailed", environmentId, instanceId, message });
   }
 
   function next() {
@@ -225,7 +248,7 @@ function AddAccountWizard({
       return;
     }
     const signIn = currentSignIn(state);
-    if (state.step !== 1 || signIn === null || !state.signedIn.includes(signIn.instanceId)) return;
+    if (state.step !== 1 || signIn === null || !isSignedIn(state, signIn)) return;
     const read = needsReadBack(state);
     dispatch({ type: "next" });
     if (read) void readCurrent(signIn.environmentId, signIn.instanceId);
@@ -258,7 +281,11 @@ function AddAccountWizard({
       });
       return;
     }
-    dispatch({ type: "confirmed", entry: result.value, instanceId: signIn.instanceId });
+    dispatch({
+      type: "confirmed",
+      entry: result.value,
+      signIn: { environmentId: signIn.environmentId, instanceId: signIn.instanceId },
+    });
     const fanOut = fanOutUpdate(
       fleetAccount(fleet, result.value.key),
       result.value,
@@ -281,7 +308,7 @@ function AddAccountWizard({
     dispatch({ type: "machineStarted", environmentId, boundaryOverride });
     const result = await prepare({ environmentId, input: { provider: stepFourEntry.provider } });
     if (result._tag === "Success") {
-      if (closed.current) {
+      if (closed.current || unmounted.current) {
         void discard({ environmentId, input: { instanceId: result.value.instanceId } });
         return;
       }
@@ -497,7 +524,7 @@ function AddAccountWizard({
               dispatch({ type: "retryPrepare" });
               void prepareOn(state.provider, state.environmentId);
             }}
-            onSignedIn={(instanceId) => dispatch({ type: "signedIn", instanceId })}
+            onSignedIn={(signIn) => dispatch({ type: "signedIn", signIn })}
           />
         </div>
         <div className={state.step === 2 ? "grid gap-5" : "hidden"}>
@@ -562,11 +589,7 @@ function AddAccountWizard({
       ) : state.step === 1 ? (
         <>
           {back}
-          <Button
-            size="sm"
-            disabled={signIn === null || !state.signedIn.includes(signIn.instanceId)}
-            onClick={next}
-          >
+          <Button size="sm" disabled={signIn === null || !isSignedIn(state, signIn)} onClick={next}>
             <T>Next</T>
           </Button>
         </>
@@ -726,7 +749,7 @@ function SignInStep({
   readonly state: AddAccountState;
   readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly onRetry: () => void;
-  readonly onSignedIn: (instanceId: ProviderInstanceId) => void;
+  readonly onSignedIn: (signIn: SignInRef) => void;
 }) {
   const signIn = currentSignIn(state);
   const preparing = prepareStatus(state);
@@ -744,14 +767,16 @@ function SignInStep({
   }
   return (
     <AccountSignInPanel
-      key={signIn.instanceId}
+      key={`${signIn.environmentId}:${signIn.instanceId}`}
       environmentId={signIn.environmentId}
       environmentLabel={labelOf(signIn.environmentId)}
       instanceId={signIn.instanceId}
       provider={signIn.provider}
       homePath={signIn.homePath}
       requireFreshFlow={false}
-      onSignedIn={() => onSignedIn(signIn.instanceId)}
+      onSignedIn={() =>
+        onSignedIn({ environmentId: signIn.environmentId, instanceId: signIn.instanceId })
+      }
     />
   );
 }
@@ -1002,20 +1027,22 @@ function OtherMachinesStep({
   const gt = useGT();
   const resolve = useMessages();
   const confirmedOn = state.confirmed?.environmentId ?? null;
+  const scope = poolScopeOf(derivedPoolKey(entry));
   const split = otherMachines({
     fleet,
     accountKey: entry.key,
-    scope: entry.scope,
+    scope,
     machines: machines.filter((machine) => machine.environmentId !== confirmedOn),
   });
   const pool = poolDisplayName(effectivePoolKey(entry), entry.provider, fleet, resolve);
+  const derivedPool = poolDisplayName(derivedPoolKey(entry), entry.provider, fleet, resolve);
   const plan = planDisplayName(entry.provider, entry.plan);
   const title = plan ? `${accountLabel} · ${plan}` : accountLabel;
   const overridden =
     state.confirmed !== null && (state.confirmed.poolOverride || state.confirmed.boundaryOverride);
   const list = (names: ReadonlyArray<MachineChoice>) =>
     new Intl.ListFormat(locale, { type: "conjunction" }).format(names.map((name) => name.label));
-  const personal = entry.scope === "personal";
+  const personal = scope === "personal";
 
   const row = (machine: MachineChoice, outside: boolean) => {
     const signIn: MachineSignIn | undefined = state.machines[machine.environmentId];
@@ -1092,7 +1119,7 @@ function OtherMachinesStep({
         {signIn?.phase === "signingIn" && reachable ? (
           <div className="px-3 pb-3 sm:px-4">
             <AccountSignInPanel
-              key={`${signIn.instanceId}:${signIn.attempt}`}
+              key={`${machine.environmentId}:${signIn.instanceId}:${signIn.attempt}`}
               environmentId={machine.environmentId}
               environmentLabel={machine.label}
               instanceId={signIn.instanceId}
@@ -1160,15 +1187,15 @@ function OtherMachinesStep({
               ? gt`${plural(
                   { count: split.outside.length },
                   {
-                    one: part`${{ machines: list(split.outside) }} holds work accounts only, so ${{ pool }} is not offered there.`,
-                    other: part`${{ machines: list(split.outside) }} hold work accounts only, so ${{ pool }} is not offered there.`,
+                    one: part`${{ machines: list(split.outside) }} holds work accounts only, so ${{ pool: derivedPool }} is not offered there.`,
+                    other: part`${{ machines: list(split.outside) }} hold work accounts only, so ${{ pool: derivedPool }} is not offered there.`,
                   },
                 )}`
               : gt`${plural(
                   { count: split.outside.length },
                   {
-                    one: part`${{ machines: list(split.outside) }} holds personal accounts only, so ${{ pool }} is not offered there.`,
-                    other: part`${{ machines: list(split.outside) }} hold personal accounts only, so ${{ pool }} is not offered there.`,
+                    one: part`${{ machines: list(split.outside) }} holds personal accounts only, so ${{ pool: derivedPool }} is not offered there.`,
+                    other: part`${{ machines: list(split.outside) }} hold personal accounts only, so ${{ pool: derivedPool }} is not offered there.`,
                   },
                 )}`}
           </p>

@@ -20,6 +20,7 @@ import {
   fanOutUpdate,
   initialAddAccountState,
   instancesToDiscard,
+  isSignedIn,
   needsPrepare,
   needsReadBack,
   otherMachines,
@@ -213,20 +214,26 @@ const personalDraft: AccountDraft = {
   poolKey: personalClaude,
 };
 
+const ref = ({ environmentId, instanceId }: PreparedSignIn) => ({ environmentId, instanceId });
+
 const run = (state: AddAccountState, ...actions: AddAccountAction[]) =>
   actions.reduce(addAccountReducer, state);
 
 const start = () => initialAddAccountState({ kind: "add", environmentId: devboxBiruk });
 const atSignIn = () => run(start(), { type: "next" }, { type: "prepared", signIn: prepared });
-const signedIn = () => run(atSignIn(), { type: "signedIn", instanceId: prepared.instanceId });
+const signedIn = () => run(atSignIn(), { type: "signedIn", signIn: prepared });
 const atConfirm = (back: AccountReadBack = readBack(), draft: AccountDraft = personalDraft) =>
-  run(signedIn(), { type: "next" }, { type: "readBackSucceeded", readBack: back, draft });
+  run(
+    signedIn(),
+    { type: "next" },
+    { type: "readBackSucceeded", environmentId: devboxBiruk, readBack: back, draft },
+  );
 const confirmedEntry = entry({ key: newPersonalKey, label: "Personal 3", color: "#d0802b" });
 const atOtherMachines = () =>
   run(
     atConfirm(),
     { type: "confirmStarted" },
-    { type: "confirmed", entry: confirmedEntry, instanceId: prepared.instanceId },
+    { type: "confirmed", entry: confirmedEntry, signIn: prepared },
   );
 
 describe("add account steps", () => {
@@ -309,6 +316,7 @@ describe("add account steps", () => {
       { type: "next" },
       {
         type: "readBackFailed",
+        environmentId: devboxBiruk,
         instanceId: prepared.instanceId,
         message: "This login is not a subscription.",
       },
@@ -344,7 +352,7 @@ describe("add account steps", () => {
 
   it("never discards a completed sign-in on Back and reuses it on Next", () => {
     const state = run(signedIn(), { type: "back" });
-    expect(state.signedIn).toEqual([prepared.instanceId]);
+    expect(state.signedIn).toEqual([ref(prepared)]);
     expect(instancesToDiscard(state, new Set([devboxBiruk]))).toEqual([prepared]);
     expect(needsPrepare(state)).toBe(false);
     const forward = run(state, { type: "next" });
@@ -400,6 +408,49 @@ describe("cancel discards what the dialog created", () => {
       { type: "machinePrepared", signIn: onMacBook },
     );
     expect(instancesToDiscard(state, connected)).toEqual([onMacBook]);
+  });
+
+  it("tells apart two machines that name their sign-in the same", () => {
+    const sameIdOnMacBook: PreparedSignIn = { ...prepared, environmentId: macBook };
+    const both = run(
+      atSignIn(),
+      { type: "back" },
+      { type: "selectMachine", environmentId: macBook },
+      { type: "next" },
+      { type: "prepared", signIn: sameIdOnMacBook },
+    );
+    expect(both.prepared).toEqual([prepared, sameIdOnMacBook]);
+    expect(currentSignIn(both)).toEqual(sameIdOnMacBook);
+    expect(instancesToDiscard(both, new Set([devboxBiruk, macBook]))).toEqual([
+      prepared,
+      sameIdOnMacBook,
+    ]);
+  });
+
+  it("keeps a machine's sign-in apart from another machine's confirmed one of the same name", () => {
+    const sameIdOnMacBook: PreparedSignIn = { ...prepared, environmentId: macBook };
+    const state = run(
+      atOtherMachines(),
+      { type: "machineStarted", environmentId: macBook, boundaryOverride: false },
+      { type: "machinePrepared", signIn: sameIdOnMacBook },
+    );
+    expect(instancesToDiscard(state, new Set([devboxBiruk, macBook]))).toEqual([sameIdOnMacBook]);
+  });
+
+  it("does not count another machine's finished sign-in or read-back as this one's", () => {
+    const sameIdOnMacBook: PreparedSignIn = { ...prepared, environmentId: macBook };
+    const state = run(
+      signedIn(),
+      { type: "next" },
+      { type: "back" },
+      { type: "back" },
+      { type: "selectMachine", environmentId: macBook },
+      { type: "next" },
+      { type: "prepared", signIn: sameIdOnMacBook },
+    );
+    expect(isSignedIn(state, sameIdOnMacBook)).toBe(false);
+    expect(run(state, { type: "next" }).step).toBe(1);
+    expect(currentReadBack(state)).toEqual({ status: "idle" });
   });
 
   it("skips a machine that is no longer connected", () => {
@@ -470,7 +521,7 @@ describe("pool override", () => {
       { type: "selectPool", poolKey: workClaude },
       { type: "overridePool" },
       { type: "confirmStarted" },
-      { type: "confirmed", entry: confirmedEntry, instanceId: prepared.instanceId },
+      { type: "confirmed", entry: confirmedEntry, signIn: prepared },
     );
     expect(state.step).toBe(3);
     expect(state.confirmed).toEqual({
@@ -499,7 +550,7 @@ describe("machine boundary override", () => {
     const done = run(
       state,
       { type: "confirmStarted" },
-      { type: "confirmed", entry: confirmedEntry, instanceId: prepared.instanceId },
+      { type: "confirmed", entry: confirmedEntry, signIn: prepared },
     );
     expect(done.confirmed?.boundaryOverride).toBe(true);
   });
@@ -624,7 +675,7 @@ describe("sign in on other machines", () => {
       { type: "machineConfirmed", environmentId: macBook, instanceId: onMacBook.instanceId },
     );
     expect(done.machines[macBook]).toEqual({ phase: "signedIn" });
-    expect(done.confirmedInstances).toEqual([prepared.instanceId, onMacBook.instanceId]);
+    expect(done.confirmedInstances).toEqual([ref(prepared), ref(onMacBook)]);
   });
 
   it("stops at a different account and signs in again on Try again", () => {
