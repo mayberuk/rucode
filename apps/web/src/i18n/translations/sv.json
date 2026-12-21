@@ -16900,6 +16900,75 @@
     },
     ". RuCode ser aldrig ditt lösenord."
   ],
+  "d2e3935596086f7e": "Inte ändrat på alla datorer",
+  "080f091b98fdb3b0": [["machines"], " tog inte emot ändringen."],
+  "99dc2bc33b72657d": "Konton",
+  "23dcf9b0aeab1d6b": "Läser in konton",
+  "96276ed1e7c293e8": "Logga in på Claude eller Codex på en av dina datorer.",
+  "367280f294c12f25": "Anslut en dator för att se dess Claude- och Codex-konton.",
+  "969c6dfdfacd5f51": "Behöver åtgärdas",
+  "ca4c9a2f87404e30": "Datorer",
+  "2bfe5134101b5279": ["Trådar där kan inte använda ", ["account"], "."],
+  "c68534b01324b1b4": "Endast personliga konton",
+  "3590e89600f73e95": "Endast jobbkonton",
+  "b60cc938ddd3c388": "Alla konton",
+  "b0cee0ecb3b88d96": ["Det gick inte att läsa in konton: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Inga konton",
+        "one": [["count"], " konto"],
+        "other": [["count"], " konton"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Tillåtna konton på ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Personliga konton",
+  "d66086d9134cb0be": "Jobborganisation",
+  "c984aef70c0ee594": ["Åtgärder för ", ["pool"]],
+  "3a43422d09cf215a": "Lämna tomt för att använda standardnamnet.",
+  "69edf46f7754d190": ["Åtgärder för ", ["account"]],
+  "c70047f777e18919": ["Logga in igen på ", ["machine"]],
+  "a8afc13575606610": ["Logga ut på ", ["machine"]],
+  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
+  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
+  "8dfca7a51581ee93": ["Flytta till ", ["pool"], " ändå"],
+  "6d8e4ebc889bace9": "Lägg till konto",
+  "795b4237872c1386": "Inga konton än",
+  "bbbb1d67ba13c56f": "Ingen dator ansluten",
+  "32111e0efc4c768e": "Logga in igen",
+  "e39a57514be028e9": "Granska",
+  "ce29e376510a40f0": "Registrerat",
+  "2f1374c97bc95825": "Inloggad nu",
+  "65f0cf7f5bb6f35d": "En annan organisation",
+  "34f92dad67eaa32c": "Ett annat konto",
+  "f868e5b3d0a59111": "Använd som nytt konto",
+  "78a1a02732fc74e8": "Logga ut",
+  "d1fc9b0696400c3a": [
+    "Logga ut ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agenter som kör med det där stoppas."
+  ],
+  "f4c9ed38c1d2b868": "Läser in konton…",
+  "1bffb4298d6653cb": "Tillåtna konton här",
+  "1874bdb4f9e4ea01": "Byt namn på pool",
+  "c8082be0c021ff1a": "Undantag",
+  "948361f82de000b7": "Redigera etikett, ikon och färg",
+  "f144d93555a47fe2": "Flytta till pool",
+  "5d7213b6f0205d15": "Logga in på en annan dator…",
+  "09f1dfae9e766719": "Det här är ett personligt konto",
+  "fc7acaa1ee7156a7": "Det här är ett jobbkonto",
+  "12213bee093a9859": "Etikett",
   "9b43664a04147b5d": "ACP:n kunde inte förberedas.",
   "c1700d02d01e7577": "Sök i ACP Registry",
   "63d9d513f86087ec": "Sök agenter…",
@@ -16987,11 +17056,6 @@
   "a3481fb647e81589": ["Logga in på en annan dator · ", ["account"]],
   "cab8c3b895a146f4": "Varje dator loggar in på egen hand, i sin egen mapp.",
   "783bc75769839629": "Lägg till konto",
-  "96276ed1e7c293e8": "Logga in på Claude eller Codex på en av dina datorer.",
-  "c68534b01324b1b4": "Endast personliga konton",
-  "3590e89600f73e95": "Endast jobbkonton",
-  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
-  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " innehåller bara jobbkonton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
@@ -17051,7 +17115,6 @@
   ],
   "28c9510ff8e94893": "Logga in ändå",
   "7c56f79945b8c2fe": "Lägg till ändå",
-  "6d8e4ebc889bace9": "Lägg till konto",
   "80bbda74ee500b82": "Dator",
   "2319644ed3463020": "Ingen dator här kan lägga till konton.",
   "ccdb98d61fb2c4c3": "Anslut en dator där den här sessionen får hantera leverantörer och försök sedan igen.",
@@ -17066,10 +17129,7 @@
   "a6c718267800ca80": "Läser kontot…",
   "d0b73c9b354152d6": "Personligt konto",
   "2510bfa026efbf31": "Jobborganisation",
-  "12213bee093a9859": "Etikett",
   "a1cec310e8d9e10c": "Pool",
-  "09f1dfae9e766719": "Det här är ett personligt konto",
-  "fc7acaa1ee7156a7": "Det här är ett jobbkonto",
   "7ae64169e7158c7c": [
     "Använd ",
     {
@@ -17097,7 +17157,6 @@
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Undantag",
   "6361c7149878aaf8": "Varje dator loggar in på egen hand, i sin egen mapp. Trådar flyttar bara till det här kontot på datorer där det är inloggat.",
   "708155e7eec379a1": "Logga in där ändå…",
   "5d5b877ee4f1691e": "Lägger till det nya kontot…",
@@ -17112,7 +17171,6 @@
     },
     " tillhör ett annat konto."
   ],
-  "f868e5b3d0a59111": "Använd som nytt konto",
   "6a2ffa44596f88ca": "Personligt",
   "ec1861cb511607a6": "Lägg till ChatGPT-konto",
   "2586a4f199e1b2ab": "Varje konto har sin egen Codex-instans och inloggning. Välj det andra kontot på inloggningssidan.",
@@ -19179,7 +19237,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Returadressen hittades inte på den här datorn.",
-  "ca4c9a2f87404e30": "Datorer",
   "ec19ebee886e7a4d": "Letar efter andra inloggningar",
   "04d8e12c180de9e5": [
     [
@@ -19593,7 +19650,6 @@
   "366e370da9d8b04c": "Öppna webbläsare",
   "50c877d9fa8db3ec": "Kopiera inloggningslänk",
   "663df6ba60de573b": "Öppna dokumentation",
-  "78a1a02732fc74e8": "Logga ut",
   "a11d2816a2b3106c": "Läser in inloggningsterminalen…",
   "b2f7638eb3def111": "Om den sista localhost-sidan inte laddas klistrar du in dess fullständiga URL här.",
   "c47139011d99f0e2": "Uppdaterar",
@@ -20852,7 +20908,6 @@
   "689e49118f287674": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som RuCode samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
   "e5c8162be357745f": "Meddelanden för beroenden, resurser och valfria verktyg som RuCode använder.",
-  "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Senaste",
@@ -22519,6 +22574,52 @@
   "d013fecdabd3c75f": "Starta nya worktrees från fjärrgrenen som standard",
   "f679a90b37c71003": "Skapande",
   "c7dc5fc7033b8b8f": "Grenar",
+  "b4e2508071ea7a6b": "Går snart ut",
+  "9052ec822facbcc8": "Inloggningen har gått ut",
+  "6ac112d1fd762a45": "Utloggad",
+  "e15cd61017247408": "Annan organisation",
+  "ebd138034bbee6f9": "Annat konto",
+  "da240aea90636e95": "Kunde inte kontrollera",
+  "e1260998fdfd3dd5": "Går ut om mindre än en dag",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Går ut om ", ["count"], " dag"],
+        "other": ["Går ut om ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Inte inloggad på någon dator",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " inloggningsproblem"],
+        "other": [["count"], " inloggningsproblem"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": ["Inloggningen för ", ["account"], " har gått ut"],
+  "a6ac8f96415486d2": ["Inloggningen för ", ["account"], " gick ut ", ["when"]],
+  "e4623a34709cf90b": [["account"], " går snart ut"],
+  "f3924b24b3956267": [["account"], " går ut om mindre än en dag"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " går ut om ", ["count"], " dag"],
+        "other": [["account"], " går ut om ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " är inloggad i en annan organisation"],
+  "5e4f3d5303935140": [["machine"], " är inloggad med ett annat konto"],
+  "5a8662f560def0a8": [["account"], " är utloggad på ", ["machine"]],
+  "8c00c3ad5d82749c": ["Kunde inte kontrollera ", ["account"], " på ", ["machine"]],
   "53f9c8e2d790a3a5": "Jobb",
   "cab65567f044fa62": ["Jobb ", ["ordinal"]],
   "88551498e6060c8b": ["Personlig ", ["ordinal"]],
@@ -22591,7 +22692,6 @@
   "f07b905ec4f8c3cb": "CLI:t hittades inte i PATH.",
   "08edaeb8f59af541": ["Inte autentiserad · ", ["method"]],
   "95ed222ecd6d69b3": "Installerad · Inloggning inte kontrollerad",
-  "969c6dfdfacd5f51": "Behöver åtgärdas",
   "847d799e8022d258": "Leverantören är installerad, men servern kunde inte verifiera den helt.",
   "93195db6f63012c0": "Inte tillgänglig",
   "0beaafddbbdc15ea": "Leverantören klarade inte sina startkontroller.",
@@ -22908,6 +23008,7 @@
   "59dec694d3e79544": "1password valv autentiseringsuppgifter api-nyckel",
   "1530004d22f67c92": "Lägg till hemlighetsleverantör",
   "f1d6eafab620f7a8": "nytt 1password valv op cli konto",
+  "49c1360275a5dc4a": "claude codex logga in inloggning prenumeration plan pool personlig jobb organisation utgången etikett färg",
   "3ef2f40a87c9dfca": "Arkiverade trådar",
   "bdf0ae3b21ae39bf": "återställ öppna igen borttagen historik projekt",
   "848e3a957d60d93d": "Ge värden en etikett.",

@@ -16772,6 +16772,75 @@
     },
     ". RuCode never sees your password."
   ],
+  "d2e3935596086f7e": "Not changed on every machine",
+  "080f091b98fdb3b0": [["machines"], " did not take the change."],
+  "99dc2bc33b72657d": "Accounts",
+  "23dcf9b0aeab1d6b": "Loading accounts",
+  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
+  "367280f294c12f25": "Connect a machine to see its Claude and Codex accounts.",
+  "969c6dfdfacd5f51": "Needs attention",
+  "ca4c9a2f87404e30": "Machines",
+  "2bfe5134101b5279": ["Threads there can't use ", ["account"], "."],
+  "c68534b01324b1b4": "Personal accounts only",
+  "3590e89600f73e95": "Work accounts only",
+  "b60cc938ddd3c388": "Any account",
+  "b0cee0ecb3b88d96": ["Couldn't load accounts: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "No accounts",
+        "one": [["count"], " account"],
+        "other": [["count"], " accounts"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Accounts allowed on ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Personal accounts",
+  "d66086d9134cb0be": "Work org",
+  "c984aef70c0ee594": ["Actions for ", ["pool"]],
+  "3a43422d09cf215a": "Leave it empty to use the default name.",
+  "69edf46f7754d190": ["Actions for ", ["account"]],
+  "c70047f777e18919": ["Sign in again on ", ["machine"]],
+  "a8afc13575606610": ["Sign out on ", ["machine"]],
+  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
+  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "8dfca7a51581ee93": ["Move to ", ["pool"], " anyway"],
+  "6d8e4ebc889bace9": "Add account",
+  "795b4237872c1386": "No accounts yet",
+  "bbbb1d67ba13c56f": "No machine connected",
+  "32111e0efc4c768e": "Sign in again",
+  "e39a57514be028e9": "Review",
+  "ce29e376510a40f0": "Registered",
+  "2f1374c97bc95825": "Signed in now",
+  "65f0cf7f5bb6f35d": "A different organization",
+  "34f92dad67eaa32c": "A different account",
+  "f868e5b3d0a59111": "Use as a new account",
+  "78a1a02732fc74e8": "Sign out",
+  "d1fc9b0696400c3a": [
+    "Sign out of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agents running on it there stop."
+  ],
+  "f4c9ed38c1d2b868": "Loading accounts…",
+  "1bffb4298d6653cb": "Accounts allowed here",
+  "1874bdb4f9e4ea01": "Rename pool",
+  "c8082be0c021ff1a": "Override",
+  "948361f82de000b7": "Edit label, icon and colour",
+  "f144d93555a47fe2": "Move to pool",
+  "5d7213b6f0205d15": "Sign in on another machine…",
+  "09f1dfae9e766719": "This is a personal account",
+  "fc7acaa1ee7156a7": "This is a work account",
+  "12213bee093a9859": "Label",
   "9b43664a04147b5d": "The ACP could not be prepared.",
   "c1700d02d01e7577": "Search ACP Registry",
   "63d9d513f86087ec": "Search agents…",
@@ -16859,11 +16928,6 @@
   "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
   "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
   "783bc75769839629": "Add account",
-  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
-  "c68534b01324b1b4": "Personal accounts only",
-  "3590e89600f73e95": "Work accounts only",
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " only holds work accounts, so threads never move between work and personal sign-ins."
@@ -16920,7 +16984,6 @@
   ],
   "28c9510ff8e94893": "Sign in anyway",
   "7c56f79945b8c2fe": "Add anyway",
-  "6d8e4ebc889bace9": "Add account",
   "80bbda74ee500b82": "Machine",
   "2319644ed3463020": "No machine here can add accounts.",
   "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
@@ -16935,10 +16998,7 @@
   "a6c718267800ca80": "Reading the account…",
   "d0b73c9b354152d6": "Personal account",
   "2510bfa026efbf31": "Work org",
-  "12213bee093a9859": "Label",
   "a1cec310e8d9e10c": "Pool",
-  "09f1dfae9e766719": "This is a personal account",
-  "fc7acaa1ee7156a7": "This is a work account",
   "7ae64169e7158c7c": [
     "Use ",
     {
@@ -16966,7 +17026,6 @@
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Override",
   "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
   "708155e7eec379a1": "Sign in there anyway…",
   "5d5b877ee4f1691e": "Adding the new account…",
@@ -16981,7 +17040,6 @@
     },
     " belongs to another account."
   ],
-  "f868e5b3d0a59111": "Use as a new account",
   "6a2ffa44596f88ca": "Personal",
   "ec1861cb511607a6": "Add ChatGPT account",
   "2586a4f199e1b2ab": "Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.",
@@ -19052,7 +19110,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Couldn't find the return address on this machine.",
-  "ca4c9a2f87404e30": "Machines",
   "ec19ebee886e7a4d": "Looking for other logins",
   "04d8e12c180de9e5": [
     [
@@ -19461,7 +19518,6 @@
   "366e370da9d8b04c": "Open browser",
   "50c877d9fa8db3ec": "Copy sign-in link",
   "663df6ba60de573b": "Open docs",
-  "78a1a02732fc74e8": "Sign out",
   "a11d2816a2b3106c": "Loading sign-in terminal…",
   "b2f7638eb3def111": "If the final localhost page does not load, paste its full URL here.",
   "c47139011d99f0e2": "Updating",
@@ -20726,7 +20782,6 @@
   "689e49118f287674": "How we handle your data, including the pseudonymous product usage data RuCode collects.",
   "839480a750be0623": ["How we handle your data. ", ["telemetryOff"]],
   "e5c8162be357745f": "Notices for dependencies, assets, and optional tools used by RuCode.",
-  "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Latest",
@@ -22363,6 +22418,52 @@
   "d013fecdabd3c75f": "Start new worktrees from remote by default",
   "f679a90b37c71003": "Creation",
   "c7dc5fc7033b8b8f": "Branches",
+  "b4e2508071ea7a6b": "Expires soon",
+  "9052ec822facbcc8": "Sign-in expired",
+  "6ac112d1fd762a45": "Signed out",
+  "e15cd61017247408": "Different organization",
+  "ebd138034bbee6f9": "Different account",
+  "da240aea90636e95": "Couldn't check",
+  "e1260998fdfd3dd5": "Expires in less than a day",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Expires in ", ["count"], " day"],
+        "other": ["Expires in ", ["count"], " days"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Not signed in on any machine",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sign-in problem"],
+        "other": [["count"], " sign-in problems"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": [["account"], " sign-in expired"],
+  "a6ac8f96415486d2": [["account"], " sign-in expired ", ["when"]],
+  "e4623a34709cf90b": [["account"], " expires soon"],
+  "f3924b24b3956267": [["account"], " expires in less than a day"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " expires in ", ["count"], " day"],
+        "other": [["account"], " expires in ", ["count"], " days"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " signed in to a different organization"],
+  "5e4f3d5303935140": [["machine"], " signed in to a different account"],
+  "5a8662f560def0a8": [["account"], " signed out on ", ["machine"]],
+  "8c00c3ad5d82749c": ["Couldn't check ", ["account"], " on ", ["machine"]],
   "53f9c8e2d790a3a5": "Work",
   "cab65567f044fa62": ["Work ", ["ordinal"]],
   "88551498e6060c8b": ["Personal ", ["ordinal"]],
@@ -22429,7 +22530,6 @@
   "f07b905ec4f8c3cb": "CLI not detected on PATH.",
   "08edaeb8f59af541": ["Not authenticated · ", ["method"]],
   "95ed222ecd6d69b3": "Installed · Sign-in not checked",
-  "969c6dfdfacd5f51": "Needs attention",
   "847d799e8022d258": "The provider is installed, but the server could not fully verify it.",
   "93195db6f63012c0": "Unavailable",
   "0beaafddbbdc15ea": "The provider failed its startup checks.",
@@ -22746,6 +22846,7 @@
   "59dec694d3e79544": "1password vault credentials api key",
   "1530004d22f67c92": "Add secret provider",
   "f1d6eafab620f7a8": "new 1password vault op cli account",
+  "49c1360275a5dc4a": "claude codex sign in login subscription plan pool personal work organization expired label colour color",
   "3ef2f40a87c9dfca": "Archived threads",
   "bdf0ae3b21ae39bf": "restore reopen deleted history projects",
   "848e3a957d60d93d": "Give the host a label.",

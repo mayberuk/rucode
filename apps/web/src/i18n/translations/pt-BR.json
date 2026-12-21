@@ -17010,6 +17010,75 @@
     },
     ". O RuCode nunca vê sua senha."
   ],
+  "d2e3935596086f7e": "Não alterado em todas as máquinas",
+  "080f091b98fdb3b0": [["machines"], " não aplicou a alteração."],
+  "99dc2bc33b72657d": "Contas",
+  "23dcf9b0aeab1d6b": "Carregando contas",
+  "96276ed1e7c293e8": "Entre no Claude ou no Codex em uma das suas máquinas.",
+  "367280f294c12f25": "Conecte uma máquina para ver as contas do Claude e do Codex dela.",
+  "969c6dfdfacd5f51": "Precisa de atenção",
+  "ca4c9a2f87404e30": "Máquinas",
+  "2bfe5134101b5279": ["As threads de lá não podem usar ", ["account"], "."],
+  "c68534b01324b1b4": "Somente contas pessoais",
+  "3590e89600f73e95": "Somente contas de trabalho",
+  "b60cc938ddd3c388": "Qualquer conta",
+  "b0cee0ecb3b88d96": ["Não foi possível carregar as contas: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Nenhuma conta",
+        "one": [["count"], " conta"],
+        "other": [["count"], " contas"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Contas permitidas em ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Contas pessoais",
+  "d66086d9134cb0be": "Organização de trabalho",
+  "c984aef70c0ee594": ["Ações de ", ["pool"]],
+  "3a43422d09cf215a": "Deixe vazio para usar o nome padrão.",
+  "69edf46f7754d190": ["Ações de ", ["account"]],
+  "c70047f777e18919": ["Entrar novamente em ", ["machine"]],
+  "a8afc13575606610": ["Sair em ", ["machine"]],
+  "2f256507b47f3a54": "Threads de trabalho poderiam então passar para esta conta pessoal, levando o histórico junto.",
+  "1da983651778a4f3": "Threads pessoais poderiam então passar para esta conta de trabalho, levando o histórico junto.",
+  "8dfca7a51581ee93": ["Mover para ", ["pool"], " mesmo assim"],
+  "6d8e4ebc889bace9": "Adicionar conta",
+  "795b4237872c1386": "Nenhuma conta ainda",
+  "bbbb1d67ba13c56f": "Nenhuma máquina conectada",
+  "32111e0efc4c768e": "Entrar novamente",
+  "e39a57514be028e9": "Revisar",
+  "ce29e376510a40f0": "Registrada",
+  "2f1374c97bc95825": "Conectada agora",
+  "65f0cf7f5bb6f35d": "Outra organização",
+  "34f92dad67eaa32c": "Outra conta",
+  "f868e5b3d0a59111": "Usar como nova conta",
+  "78a1a02732fc74e8": "Sair",
+  "d1fc9b0696400c3a": [
+    "Sair de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " em ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Os agentes que a usam lá param."
+  ],
+  "f4c9ed38c1d2b868": "Carregando contas…",
+  "1bffb4298d6653cb": "Contas permitidas aqui",
+  "1874bdb4f9e4ea01": "Renomear grupo",
+  "c8082be0c021ff1a": "Exceção",
+  "948361f82de000b7": "Editar rótulo, ícone e cor",
+  "f144d93555a47fe2": "Mover para um grupo",
+  "5d7213b6f0205d15": "Entrar em outra máquina…",
+  "09f1dfae9e766719": "Esta é uma conta pessoal",
+  "fc7acaa1ee7156a7": "Esta é uma conta de trabalho",
+  "12213bee093a9859": "Rótulo",
   "9b43664a04147b5d": "Não foi possível preparar o ACP.",
   "c1700d02d01e7577": "Pesquisar no ACP Registry",
   "63d9d513f86087ec": "Pesquisar agentes…",
@@ -17097,11 +17166,6 @@
   "a3481fb647e81589": ["Entrar em outra máquina · ", ["account"]],
   "cab8c3b895a146f4": "Cada máquina faz login por conta própria, na sua própria pasta.",
   "783bc75769839629": "Adicionar conta",
-  "96276ed1e7c293e8": "Entre no Claude ou no Codex em uma das suas máquinas.",
-  "c68534b01324b1b4": "Somente contas pessoais",
-  "3590e89600f73e95": "Somente contas de trabalho",
-  "2f256507b47f3a54": "Threads de trabalho poderiam então passar para esta conta pessoal, levando o histórico junto.",
-  "1da983651778a4f3": "Threads pessoais poderiam então passar para esta conta de trabalho, levando o histórico junto.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " só contém contas de trabalho, para que as threads nunca passem entre logins de trabalho e pessoais."
@@ -17168,7 +17232,6 @@
   ],
   "28c9510ff8e94893": "Entrar mesmo assim",
   "7c56f79945b8c2fe": "Adicionar mesmo assim",
-  "6d8e4ebc889bace9": "Adicionar conta",
   "80bbda74ee500b82": "Máquina",
   "2319644ed3463020": "Nenhuma máquina aqui pode adicionar contas.",
   "ccdb98d61fb2c4c3": "Conecte uma máquina em que esta sessão possa gerenciar provedores e tente novamente.",
@@ -17183,10 +17246,7 @@
   "a6c718267800ca80": "Lendo a conta…",
   "d0b73c9b354152d6": "Conta pessoal",
   "2510bfa026efbf31": "Organização de trabalho",
-  "12213bee093a9859": "Rótulo",
   "a1cec310e8d9e10c": "Grupo",
-  "09f1dfae9e766719": "Esta é uma conta pessoal",
-  "fc7acaa1ee7156a7": "Esta é uma conta de trabalho",
   "7ae64169e7158c7c": [
     "Usar ",
     {
@@ -17214,7 +17274,6 @@
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Exceção",
   "6361c7149878aaf8": "Cada máquina faz login por conta própria, na sua própria pasta. As threads só passam para esta conta nas máquinas em que ela está conectada.",
   "708155e7eec379a1": "Entrar lá mesmo assim…",
   "5d5b877ee4f1691e": "Adicionando a nova conta…",
@@ -17229,7 +17288,6 @@
     },
     " pertence a outra conta."
   ],
-  "f868e5b3d0a59111": "Usar como nova conta",
   "6a2ffa44596f88ca": "Pessoal",
   "ec1861cb511607a6": "Adicionar conta do ChatGPT",
   "2586a4f199e1b2ab": "Cada conta tem a própria instância e o próprio login do Codex. Escolha a outra conta na página de login.",
@@ -19316,7 +19374,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Não foi possível encontrar o endereço de retorno nesta máquina.",
-  "ca4c9a2f87404e30": "Máquinas",
   "ec19ebee886e7a4d": "Procurando outros logins",
   "04d8e12c180de9e5": [
     [
@@ -19731,7 +19788,6 @@
   "366e370da9d8b04c": "Abrir navegador",
   "50c877d9fa8db3ec": "Copiar link de login",
   "663df6ba60de573b": "Abrir documentação",
-  "78a1a02732fc74e8": "Sair",
   "a11d2816a2b3106c": "Carregando terminal de login…",
   "b2f7638eb3def111": "Se a página final em localhost não carregar, cole a URL completa dela aqui.",
   "c47139011d99f0e2": "Atualizando",
@@ -20991,7 +21047,6 @@
   "689e49118f287674": "Como tratamos seus dados, incluindo os dados de uso do produto pseudonimizados que o RuCode coleta.",
   "839480a750be0623": ["Como tratamos seus dados. ", ["telemetryOff"]],
   "e5c8162be357745f": "Avisos de dependências, recursos e ferramentas opcionais usados pelo RuCode.",
-  "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estável",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Mais recente",
@@ -22651,6 +22706,52 @@
   "d013fecdabd3c75f": "Iniciar novos worktrees do remoto por padrão",
   "f679a90b37c71003": "Criação",
   "c7dc5fc7033b8b8f": "Branches do Git",
+  "b4e2508071ea7a6b": "Expira em breve",
+  "9052ec822facbcc8": "Login expirado",
+  "6ac112d1fd762a45": "Desconectada",
+  "e15cd61017247408": "Outra organização",
+  "ebd138034bbee6f9": "Outra conta",
+  "da240aea90636e95": "Não foi possível verificar",
+  "e1260998fdfd3dd5": "Expira em menos de um dia",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Expira em ", ["count"], " dia"],
+        "other": ["Expira em ", ["count"], " dias"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Sem login em nenhuma máquina",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " problema de login"],
+        "other": [["count"], " problemas de login"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": ["O login de ", ["account"], " expirou"],
+  "a6ac8f96415486d2": ["O login de ", ["account"], " expirou ", ["when"]],
+  "e4623a34709cf90b": [["account"], " expira em breve"],
+  "f3924b24b3956267": [["account"], " expira em menos de um dia"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " expira em ", ["count"], " dia"],
+        "other": [["account"], " expira em ", ["count"], " dias"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " entrou em outra organização"],
+  "5e4f3d5303935140": [["machine"], " entrou com outra conta"],
+  "5a8662f560def0a8": [["account"], " saiu em ", ["machine"]],
+  "8c00c3ad5d82749c": ["Não foi possível verificar ", ["account"], " em ", ["machine"]],
   "53f9c8e2d790a3a5": "Trabalho",
   "cab65567f044fa62": ["Trabalho ", ["ordinal"]],
   "88551498e6060c8b": ["Pessoal ", ["ordinal"]],
@@ -22729,7 +22830,6 @@
   "f07b905ec4f8c3cb": "CLI não detectado no PATH.",
   "08edaeb8f59af541": ["Não autenticado · ", ["method"]],
   "95ed222ecd6d69b3": "Instalado · Login não verificado",
-  "969c6dfdfacd5f51": "Precisa de atenção",
   "847d799e8022d258": "O provedor está instalado, mas o servidor não conseguiu verificá-lo completamente.",
   "93195db6f63012c0": "Indisponível",
   "0beaafddbbdc15ea": "O provedor falhou nas verificações de inicialização.",
@@ -23046,6 +23146,7 @@
   "59dec694d3e79544": "1password cofre credenciais chave de api",
   "1530004d22f67c92": "Adicionar provedor de segredos",
   "f1d6eafab620f7a8": "novo 1password cofre op cli conta",
+  "49c1360275a5dc4a": "claude codex entrar login assinatura plano grupo pessoal trabalho organização expirado rótulo cor",
   "3ef2f40a87c9dfca": "Threads arquivadas",
   "bdf0ae3b21ae39bf": "restaurar reabrir excluídos histórico projetos",
   "848e3a957d60d93d": "Dê um rótulo ao host.",

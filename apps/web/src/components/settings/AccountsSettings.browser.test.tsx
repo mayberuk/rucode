@@ -1,0 +1,611 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
+  ProviderInstanceId,
+  type AccountPool,
+  type AccountRegistryEntry,
+  type AccountRegistrySnapshot,
+  type AccountSignIn,
+  type MachineAccountScope,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { page, userEvent } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { act, render } from "../../../test/render";
+import "../../index.css";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { toastManager } from "../ui/toast";
+
+type Command = (request: {
+  environmentId: EnvironmentId;
+  input: Record<string, unknown>;
+}) => Promise<AtomCommandResult<unknown, unknown>>;
+interface FanOutCall {
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+}
+
+const mocks = vi.hoisted(() => ({
+  commands: {} as Record<string, Command>,
+  updateEverywhere: (_input: FanOutCall): Promise<{ failed: ReadonlyArray<string> }> => {
+    throw new Error("updateAccountEverywhere was not expected");
+  },
+  renameEverywhere: (_input: FanOutCall): Promise<{ failed: ReadonlyArray<string> }> => {
+    throw new Error("renamePoolEverywhere was not expected");
+  },
+  refreshes: {} as Record<string, number>,
+}));
+
+vi.mock(import("../../state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: ((command: { label: string }) =>
+    mocks.commands[command.label] ??
+    (() => {
+      throw new Error(`No double for ${command.label}`);
+    })) as never,
+}));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: (() => ({
+    isReady: true,
+    networkStatus: "online",
+    environments: useAtomValue(environmentsAtom),
+    presentationById: new Map(),
+  })) as never,
+}));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: (() => true) as never,
+  useEnvironmentsWithScope: ((targets: ReadonlyArray<{ environmentId: string }>) =>
+    new Set(targets.map((target) => target.environmentId))) as never,
+}));
+vi.mock(import("../../state/accounts"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    accountEnvironment: {
+      ...actual.accountEnvironment,
+      snapshot: ((environmentId: string) => snapshotAtom(environmentId)) as never,
+      update: {
+        ...actual.accountEnvironment.update,
+        permissionAtom: (() => allowedAtom) as never,
+      },
+    },
+  };
+});
+vi.mock(import("@t3tools/client-runtime/state/accounts"), async (original) => ({
+  ...(await original()),
+  updateAccountEverywhere: ((input: FanOutCall) =>
+    Effect.promise(() => mocks.updateEverywhere(input))) as never,
+  renamePoolEverywhere: ((input: FanOutCall) =>
+    Effect.promise(() => mocks.renameEverywhere(input))) as never,
+}));
+vi.mock(import("../../hooks/useNowMinute"), () => ({
+  useNowMinute: () => "2026-12-17T14:05",
+}));
+vi.mock(import("./AddAccountDialog"), async (original) => ({
+  ...(await original()),
+  AddAccountDialog: (({ open, mode }: { open: boolean; mode: unknown }) =>
+    open ? (
+      <div role="dialog" aria-label="Account dialog" data-mode={JSON.stringify(mode)} />
+    ) : null) as never,
+}));
+
+import { AccountsSettings } from "./AccountsSettings";
+
+const devboxBiruk = EnvironmentId.make("devbox-biruk");
+const devboxWork = EnvironmentId.make("devbox-work");
+const macBook = EnvironmentId.make("macbook");
+const ORGANIZATION_ID = "org-7f3a91";
+const personalClaude = AccountPoolKey.make("claudeAgent:personal");
+const workClaude = AccountPoolKey.make(`claudeAgent:org:${ORGANIZATION_ID}`);
+const personalCodex = AccountPoolKey.make("codex:personal");
+const mainKey = AccountKey.make("claudeAgent:1111111111111111:none");
+const spareKey = AccountKey.make("claudeAgent:2222222222222222:none");
+const workKey = AccountKey.make(`claudeAgent:3333333333333333:${ORGANIZATION_ID}`);
+const proKey = AccountKey.make("codex:6666666666666666:none");
+const plusKey = AccountKey.make("codex:7777777777777777:none");
+const NOW = Date.parse("2026-12-17T14:05:00Z");
+const at = (offsetMs: number) => DateTime.makeUnsafe(NOW + offsetMs);
+const HOUR = 3_600_000;
+
+interface MachineRow {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly entry: { readonly enabled: boolean };
+  readonly connection: { readonly phase: string };
+}
+const machine = (environmentId: EnvironmentId, label: string, phase = "connected") => ({
+  environmentId,
+  label,
+  entry: { enabled: true },
+  connection: { phase },
+});
+const allMachines: ReadonlyArray<MachineRow> = [
+  machine(devboxBiruk, "devbox · biruk"),
+  machine(devboxWork, "devbox · work"),
+  machine(macBook, "MacBook"),
+];
+const environmentsAtom = Atom.make<ReadonlyArray<MachineRow>>(allMachines).pipe(Atom.keepAlive);
+const allowedAtom = Atom.make(true);
+
+type SnapshotResult = AsyncResult.AsyncResult<AccountRegistrySnapshot, Error>;
+const snapshotStateAtom = Atom.family((_environmentId: string) =>
+  Atom.make<SnapshotResult>(AsyncResult.initial(true)).pipe(Atom.keepAlive),
+);
+const snapshotAtom = Atom.family((environmentId: string) =>
+  Atom.make((get) => {
+    mocks.refreshes[environmentId] = (mocks.refreshes[environmentId] ?? 0) + 1;
+    return get(snapshotStateAtom(environmentId));
+  }),
+);
+
+function entry(overrides: Partial<AccountRegistryEntry> & Pick<AccountRegistryEntry, "key">) {
+  return {
+    provider: "claudeAgent",
+    organizationId: null,
+    planKind: "individual",
+    plan: "max",
+    scope: "personal",
+    label: null,
+    icon: "house",
+    color: "#9a5bd8",
+    poolOverride: null,
+    createdAt: DateTime.makeUnsafe("2026-12-01T10:00:00Z"),
+    updatedAt: DateTime.makeUnsafe("2026-12-01T10:00:00Z"),
+    ...overrides,
+  } satisfies AccountRegistryEntry;
+}
+const main = entry({ key: mainKey, label: "Main", plan: "max" });
+const spare = entry({
+  key: spareKey,
+  label: "Spare",
+  icon: "leaf",
+  color: "#4f7ee0",
+  createdAt: DateTime.makeUnsafe("2026-12-02T10:00:00Z"),
+});
+const work = entry({
+  key: workKey,
+  organizationId: ORGANIZATION_ID,
+  planKind: "organization",
+  plan: "team",
+  scope: "work",
+  label: "Work",
+  icon: "briefcase",
+  color: "#c2569a",
+});
+const pro = entry({
+  key: proKey,
+  provider: "codex",
+  plan: "pro",
+  label: "Pro",
+  icon: "zap",
+  color: "#1597a6",
+});
+const plus = entry({
+  key: plusKey,
+  provider: "codex",
+  plan: "plus",
+  label: "Plus",
+  icon: "feather",
+  color: "#737a96",
+  createdAt: DateTime.makeUnsafe("2026-12-03T10:00:00Z"),
+});
+
+function signIn(
+  accountKey: AccountKey,
+  instance: string,
+  status: AccountSignIn["status"] = "signedIn",
+  overrides: Partial<AccountSignIn> = {},
+): AccountSignIn {
+  return {
+    instanceId: ProviderInstanceId.make(instance),
+    accountKey,
+    origin: "adopted",
+    status,
+    mismatchKind: null,
+    observedAccountKey: accountKey,
+    loginExpiresAt: null,
+    boundaryOverride: false,
+    eligibleForAutomatic: status === "signedIn" || status === "expiring",
+    checkedAt: null,
+    ...overrides,
+  };
+}
+function pool(key: AccountPoolKey, accountKeys: ReadonlyArray<AccountKey>): AccountPool {
+  return {
+    key,
+    provider: key.startsWith("codex") ? "codex" : "claudeAgent",
+    scope: key.includes(":org:") ? "work" : "personal",
+    organizationId: key.includes(":org:") ? ORGANIZATION_ID : null,
+    name: null,
+    nameUpdatedAt: null,
+    accountKeys,
+  };
+}
+function snapshot(
+  environmentId: EnvironmentId,
+  machineScope: MachineAccountScope,
+  parts: Pick<AccountRegistrySnapshot, "accounts" | "pools" | "signIns">,
+): AccountRegistrySnapshot {
+  return { environmentId, machineScope, ...parts };
+}
+
+const plusExpiredAt = at(-17 * HOUR);
+const biruk = snapshot(devboxBiruk, "personal", {
+  accounts: [main, spare, pro, plus],
+  pools: [pool(personalClaude, [mainKey, spareKey]), pool(personalCodex, [proKey, plusKey])],
+  signIns: [
+    signIn(mainKey, "claudeAgent"),
+    signIn(spareKey, "claudeAgent_account_1"),
+    signIn(proKey, "codex"),
+    signIn(plusKey, "codex_account_1", "expired", { loginExpiresAt: plusExpiredAt }),
+  ],
+});
+const workMachine = snapshot(devboxWork, "work", {
+  accounts: [work],
+  pools: [pool(workClaude, [workKey])],
+  signIns: [
+    signIn(workKey, "claudeAgent", "expiring", { loginExpiresAt: at(2 * 24 * HOUR + 6 * HOUR) }),
+  ],
+});
+const macBookMachine = snapshot(macBook, "work", {
+  accounts: [work],
+  pools: [pool(workClaude, [workKey])],
+  signIns: [
+    signIn(workKey, "claudeAgent", "mismatch", {
+      mismatchKind: "otherOrganization",
+      observedAccountKey: AccountKey.make("claudeAgent:3333333333333333:org-other"),
+    }),
+  ],
+});
+
+function setSnapshot(environmentId: EnvironmentId, result: SnapshotResult) {
+  appAtomRegistry.set(snapshotStateAtom(environmentId), result);
+}
+
+function setup(
+  snapshots: Partial<Record<EnvironmentId, SnapshotResult>> = {
+    [devboxBiruk]: AsyncResult.success(biruk),
+    [devboxWork]: AsyncResult.success(workMachine),
+    [macBook]: AsyncResult.success(macBookMachine),
+  },
+) {
+  const calls: Record<string, Array<Parameters<Command>[0]>> = {};
+  const record =
+    (name: string): Command =>
+    async (request) => {
+      (calls[name] ??= []).push(request);
+      return AsyncResult.success(undefined);
+    };
+  mocks.commands = {
+    "environment-data:accounts.recheck": record("recheck"),
+    "environment-data:accounts.resolveMismatch": record("resolveMismatch"),
+    "environment-data:accounts.signOut": record("signOut"),
+    "environment-data:accounts.setMachineScope": record("setMachineScope"),
+  };
+  mocks.updateEverywhere = () =>
+    Promise.reject(new Error("updateAccountEverywhere was not expected"));
+  mocks.renameEverywhere = () => Promise.reject(new Error("renamePoolEverywhere was not expected"));
+  mocks.refreshes = {};
+  appAtomRegistry.set(environmentsAtom, allMachines);
+  for (const environmentId of [devboxBiruk, devboxWork, macBook]) {
+    setSnapshot(environmentId, snapshots[environmentId] ?? AsyncResult.initial(true));
+  }
+  return { calls: (name: string) => calls[name] ?? [] };
+}
+
+const page_ = () => (
+  <AppAtomRegistryProvider>
+    <AccountsSettings />
+  </AppAtomRegistryProvider>
+);
+
+/** Each section's heading with the titles of its rows, in order. */
+function sections(container: HTMLElement) {
+  return Array.from(container.querySelectorAll("section"), (section) => [
+    section.querySelector("h2")?.textContent ?? "",
+    Array.from(section.querySelectorAll("h3"), (row) => row.textContent ?? ""),
+  ]);
+}
+
+const openMenu = (name: string) => userEvent.click(page.getByRole("button", { name }));
+const menuItem = (name: string) => page.getByRole("menuitem", { name, exact: true });
+const dialogMode = () =>
+  JSON.parse(
+    page.getByRole("dialog", { name: "Account dialog" }).element().getAttribute("data-mode")!,
+  );
+
+describe("AccountsSettings", () => {
+  it("lists every machine's accounts in their pools with nothing private", async () => {
+    setup();
+    await using screen = await render(page_(), { router: "/settings/accounts" });
+    await expect.element(page.getByRole("heading", { name: "Personal Claude" })).toBeVisible();
+
+    expect(sections(screen.container)).toEqual([
+      [
+        "Needs attention",
+        [
+          "MacBook signed in to a different organization",
+          expect.stringMatching(/^Plus sign-in expired .+/),
+          "Work expires in 2 days",
+        ],
+      ],
+      ["Machines", ["devbox · biruk", "devbox · work", "MacBook"]],
+      ["Personal Claude", ["Main · Max", "Spare · Max"]],
+      ["Personal Codex", ["Pro · ChatGPT Pro", "Plus · ChatGPT Plus"]],
+      ["Work Claude", ["Work · Team"]],
+    ]);
+    await expect.element(page.getByText("4 accounts")).toBeVisible();
+    expect(page.getByText("1 account", { exact: true }).elements()).toHaveLength(2);
+    await expect
+      .element(page.getByText("Personal accounts", { exact: true }).first())
+      .toBeVisible();
+    await expect.element(page.getByText("Work org", { exact: true })).toBeVisible();
+    const text = screen.container.textContent ?? "";
+    expect(text).not.toContain(ORGANIZATION_ID);
+    expect(text).not.toContain("org-other");
+    expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
+  });
+
+  it("opens Sign in again for the expired machine and account", async () => {
+    setup();
+    await using screen = await render(page_(), { router: "/settings/accounts" });
+    const row = page.getByRole("heading", { name: /^Plus sign-in expired/ });
+    await expect.element(row).toBeVisible();
+    const attention = screen.container.querySelector("section")!;
+    const plusRow = row.element().closest<HTMLElement>("[data-slot=settings-row]")!;
+    expect(attention.contains(plusRow)).toBe(true);
+    await userEvent.click(
+      page.elementLocator(plusRow).getByRole("button", { name: "Sign in again" }),
+    );
+
+    expect(dialogMode()).toEqual({
+      kind: "signInAgain",
+      environmentId: devboxBiruk,
+      instanceId: "codex_account_1",
+      accountKey: plusKey,
+    });
+  });
+
+  it("reviews the MacBook mismatch and offers its three ways out", async () => {
+    const harness = setup();
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    const review = page.getByRole("button", { name: "Review" });
+    await userEvent.click(review);
+    await expect.element(review).toHaveAttribute("aria-expanded", "true");
+
+    const row = page
+      .getByRole("heading", { name: "MacBook signed in to a different organization" })
+      .element()
+      .closest<HTMLElement>("[data-slot=settings-row]")!;
+    const inRow = page.elementLocator(row);
+    await expect.element(inRow.getByText("Work · Team")).toBeVisible();
+    await expect.element(inRow.getByText("A different organization")).toBeVisible();
+    await expect.element(inRow.getByRole("button", { name: "Sign out" })).toBeVisible();
+
+    await userEvent.click(inRow.getByRole("button", { name: "Use as a new account" }));
+    expect(harness.calls("resolveMismatch")).toEqual([
+      {
+        environmentId: macBook,
+        input: { instanceId: "claudeAgent", resolution: "registerAsNew" },
+      },
+    ]);
+
+    await userEvent.click(inRow.getByRole("button", { name: "Sign in again" }));
+    expect(dialogMode()).toEqual({
+      kind: "signInAgain",
+      environmentId: macBook,
+      instanceId: "claudeAgent",
+      accountKey: workKey,
+    });
+  });
+
+  it("re-checks an unknown sign-in and settles on its new status", async () => {
+    const harness = setup({
+      [devboxBiruk]: AsyncResult.success({
+        ...biruk,
+        signIns: [signIn(mainKey, "claudeAgent", "unknown")],
+      }),
+      [devboxWork]: AsyncResult.success(
+        snapshot(devboxWork, "work", { accounts: [], pools: [], signIns: [] }),
+      ),
+      [macBook]: AsyncResult.success(
+        snapshot(macBook, "work", { accounts: [], pools: [], signIns: [] }),
+      ),
+    });
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await expect
+      .element(page.getByRole("heading", { name: "Couldn't check Main on devbox · biruk" }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Check again" }));
+    expect(harness.calls("recheck")).toEqual([
+      { environmentId: devboxBiruk, input: { instanceId: "claudeAgent" } },
+    ]);
+
+    await act(() =>
+      setSnapshot(
+        devboxBiruk,
+        AsyncResult.success({ ...biruk, signIns: [signIn(mainKey, "claudeAgent")] }),
+      ),
+    );
+    await expect
+      .element(page.getByRole("heading", { name: "Needs attention" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("renames a pool with one fan-out to the machines holding it", async () => {
+    setup();
+    const renames: FanOutCall[] = [];
+    mocks.renameEverywhere = async (input) => {
+      renames.push(input);
+      return { failed: [] };
+    };
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await openMenu("Actions for Work Claude");
+    await userEvent.click(menuItem("Rename pool"));
+    const name = page.getByLabelText("Name");
+    await name.fill("Day job");
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(renames).toHaveLength(1));
+    expect(renames).toEqual([
+      { poolKey: workClaude, name: "Day job", environmentIds: [devboxWork, macBook] },
+    ]);
+    await expect.element(name).not.toBeInTheDocument();
+  });
+
+  it("names the machines that did not take an edit in one message", async () => {
+    setup();
+    const updates: FanOutCall[] = [];
+    mocks.updateEverywhere = async (input) => {
+      updates.push(input);
+      return { failed: [macBook] };
+    };
+    using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "toast");
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await openMenu("Actions for Work");
+    await userEvent.click(menuItem("Edit label, icon and colour"));
+    await page.getByLabelText("Label").fill("Day job");
+    await userEvent.click(page.getByRole("button", { name: "Leaf" }));
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledExactlyOnceWith({
+        type: "error",
+        title: "Not changed on every machine",
+        description: "MacBook did not take the change.",
+      }),
+    );
+    expect(updates).toEqual([
+      {
+        accountKey: workKey,
+        patch: { label: "Day job", icon: "leaf", color: "#c2569a" },
+        environmentIds: [devboxWork, macBook],
+      },
+    ]);
+  });
+
+  it("asks for the stated-risk confirmation before moving Main into Work Claude", async () => {
+    setup();
+    const updates: FanOutCall[] = [];
+    mocks.updateEverywhere = async (input) => {
+      updates.push(input);
+      return { failed: [] };
+    };
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await openMenu("Actions for Main");
+    await userEvent.click(menuItem("Move to pool"));
+    await userEvent.click(menuItem("Work Claude"));
+
+    await expect.element(page.getByText("This is a personal account")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Work threads could then move onto this personal account, taking their history with them.",
+        ),
+      )
+      .toBeVisible();
+    expect(updates).toEqual([]);
+    await userEvent.click(page.getByRole("button", { name: "Move to Work Claude anyway" }));
+
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates).toEqual([
+      {
+        accountKey: mainKey,
+        patch: { poolKey: workClaude, poolOverride: true },
+        environmentIds: [devboxBiruk],
+      },
+    ]);
+  });
+
+  it("signs out on a machine only after the inline confirmation", async () => {
+    const harness = setup();
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await openMenu("Actions for Spare");
+    await userEvent.click(menuItem("Sign out on devbox · biruk"));
+
+    await expect
+      .element(
+        page.getByText("Sign out of Spare on devbox · biruk? Agents running on it there stop."),
+      )
+      .toBeVisible();
+    expect(harness.calls("signOut")).toEqual([]);
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
+    expect(harness.calls("signOut")).toEqual([
+      { environmentId: devboxBiruk, input: { instanceId: "claudeAgent_account_1" } },
+    ]);
+  });
+
+  it("opens sign-in on another machine and sets which accounts a machine allows", async () => {
+    const harness = setup();
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await openMenu("Actions for Pro");
+    await userEvent.click(menuItem("Sign in on another machine…"));
+    expect(dialogMode()).toEqual({ kind: "signInElsewhere", accountKey: proKey });
+
+    await openMenu("Accounts allowed on MacBook: Work accounts only");
+    await userEvent.click(page.getByRole("menuitemradio", { name: "Personal accounts only" }));
+    expect(harness.calls("setMachineScope")).toEqual([
+      { environmentId: macBook, input: { scope: "personal" } },
+    ]);
+  });
+
+  it("settles from loading on the empty state, which offers Add account", async () => {
+    setup({});
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+    await expect.element(page.getByRole("status", { name: "Loading accounts" })).toBeVisible();
+
+    const empty = { accounts: [], pools: [], signIns: [] };
+    await act(() => {
+      setSnapshot(devboxBiruk, AsyncResult.success(snapshot(devboxBiruk, "any", empty)));
+      setSnapshot(devboxWork, AsyncResult.success(snapshot(devboxWork, "any", empty)));
+    });
+    await expect.element(page.getByRole("status", { name: "Loading accounts" })).toBeVisible();
+    await act(() => setSnapshot(macBook, AsyncResult.success(snapshot(macBook, "any", empty))));
+
+    await expect.element(page.getByText("No accounts yet")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add account" }));
+    expect(dialogMode()).toEqual({ kind: "add" });
+  });
+
+  it("shows a failed machine inline with Retry and keeps the others' accounts", async () => {
+    setup({
+      [devboxBiruk]: AsyncResult.success(biruk),
+      [devboxWork]: AsyncResult.failure(Cause.fail(new Error("Subscription closed"))),
+      [macBook]: AsyncResult.success(
+        snapshot(macBook, "work", { accounts: [], pools: [], signIns: [] }),
+      ),
+    });
+    appAtomRegistry.set(environmentsAtom, [
+      ...allMachines,
+      machine(EnvironmentId.make("laptop"), "Old laptop", "disconnected"),
+    ]);
+    await using _screen = await render(page_(), { router: "/settings/accounts" });
+
+    await expect.element(page.getByRole("heading", { name: "Personal Claude" })).toBeVisible();
+    const failed = page
+      .getByRole("heading", { name: "devbox · work" })
+      .element()
+      .closest<HTMLElement>("[data-slot=settings-row]")!;
+    await expect
+      .element(page.elementLocator(failed).getByText(/^Couldn't load accounts: /))
+      .toBeVisible();
+    const before = mocks.refreshes[devboxWork] ?? 0;
+    await userEvent.click(page.elementLocator(failed).getByRole("button", { name: "Retry" }));
+    expect(mocks.refreshes[devboxWork]).toBe(before + 1);
+    const disconnected = page
+      .getByRole("heading", { name: "Old laptop" })
+      .element()
+      .closest<HTMLElement>("[data-slot=settings-row]")!;
+    await expect
+      .element(page.elementLocator(disconnected).getByText("Not connected"))
+      .toBeVisible();
+  });
+});

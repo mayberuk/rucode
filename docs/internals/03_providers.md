@@ -74,6 +74,13 @@ and permission claims match what the protocol can enforce.
   bypass a provider's sandbox or approval rules.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
   keep turns working if that server is unreachable.
+- **Account registry.** Each environment keeps its own registry in a fork-owned file, never in
+  `settings.json`. Account identity comes only from the CLIs' own status commands
+  (`claude auth status --json`, and Codex's app-server `account/read` and `account/rateLimits/read`),
+  never from credential or account files such as `.credentials.json`, `.claude.json` or `auth.json`.
+  Email addresses stay inside the server process and are never persisted or sent to a client. A
+  pasted sign-in callback is forwarded only to the flow's own loopback redirect, so the paste field
+  cannot reach other local ports.
 
 ## Model manifest
 

@@ -16983,6 +16983,75 @@
     },
     ". RuCode nunca ve tu contraseña."
   ],
+  "d2e3935596086f7e": "No se cambió en todas las máquinas",
+  "080f091b98fdb3b0": [["machines"], " no aplicó el cambio."],
+  "99dc2bc33b72657d": "Cuentas",
+  "23dcf9b0aeab1d6b": "Cargando cuentas",
+  "96276ed1e7c293e8": "Inicia sesión en Claude o Codex en una de tus máquinas.",
+  "367280f294c12f25": "Conecta una máquina para ver sus cuentas de Claude y Codex.",
+  "969c6dfdfacd5f51": "Requiere atención",
+  "ca4c9a2f87404e30": "Máquinas",
+  "2bfe5134101b5279": ["Los hilos de allí no pueden usar ", ["account"], "."],
+  "c68534b01324b1b4": "Solo cuentas personales",
+  "3590e89600f73e95": "Solo cuentas de trabajo",
+  "b60cc938ddd3c388": "Cualquier cuenta",
+  "b0cee0ecb3b88d96": ["No se pudieron cargar las cuentas: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Sin cuentas",
+        "one": [["count"], " cuenta"],
+        "other": [["count"], " cuentas"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Cuentas permitidas en ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Cuentas personales",
+  "d66086d9134cb0be": "Organización de trabajo",
+  "c984aef70c0ee594": ["Acciones de ", ["pool"]],
+  "3a43422d09cf215a": "Déjalo vacío para usar el nombre predeterminado.",
+  "69edf46f7754d190": ["Acciones de ", ["account"]],
+  "c70047f777e18919": ["Volver a iniciar sesión en ", ["machine"]],
+  "a8afc13575606610": ["Cerrar sesión en ", ["machine"]],
+  "2f256507b47f3a54": "Los hilos de trabajo podrían pasar a esta cuenta personal y llevarse su historial.",
+  "1da983651778a4f3": "Los hilos personales podrían pasar a esta cuenta de trabajo y llevarse su historial.",
+  "8dfca7a51581ee93": ["Mover a ", ["pool"], " de todos modos"],
+  "6d8e4ebc889bace9": "Añadir cuenta",
+  "795b4237872c1386": "Aún no hay cuentas",
+  "bbbb1d67ba13c56f": "Ninguna máquina conectada",
+  "32111e0efc4c768e": "Volver a iniciar sesión",
+  "e39a57514be028e9": "Revisar",
+  "ce29e376510a40f0": "Registrada",
+  "2f1374c97bc95825": "Sesión actual",
+  "65f0cf7f5bb6f35d": "Otra organización",
+  "34f92dad67eaa32c": "Otra cuenta",
+  "f868e5b3d0a59111": "Usar como cuenta nueva",
+  "78a1a02732fc74e8": "Cerrar sesión",
+  "d1fc9b0696400c3a": [
+    "¿Cerrar sesión de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Los agentes que la usan allí se detienen."
+  ],
+  "f4c9ed38c1d2b868": "Cargando cuentas…",
+  "1bffb4298d6653cb": "Cuentas permitidas aquí",
+  "1874bdb4f9e4ea01": "Cambiar nombre del grupo",
+  "c8082be0c021ff1a": "Excepción",
+  "948361f82de000b7": "Editar etiqueta, icono y color",
+  "f144d93555a47fe2": "Mover a un grupo",
+  "5d7213b6f0205d15": "Iniciar sesión en otra máquina…",
+  "09f1dfae9e766719": "Esta es una cuenta personal",
+  "fc7acaa1ee7156a7": "Esta es una cuenta de trabajo",
+  "12213bee093a9859": "Etiqueta",
   "9b43664a04147b5d": "No se pudo preparar el ACP.",
   "c1700d02d01e7577": "Buscar en el ACP Registry",
   "63d9d513f86087ec": "Buscar agentes…",
@@ -17070,11 +17139,6 @@
   "a3481fb647e81589": ["Iniciar sesión en otra máquina · ", ["account"]],
   "cab8c3b895a146f4": "Cada máquina inicia sesión por su cuenta, en su propia carpeta.",
   "783bc75769839629": "Añadir cuenta",
-  "96276ed1e7c293e8": "Inicia sesión en Claude o Codex en una de tus máquinas.",
-  "c68534b01324b1b4": "Solo cuentas personales",
-  "3590e89600f73e95": "Solo cuentas de trabajo",
-  "2f256507b47f3a54": "Los hilos de trabajo podrían pasar a esta cuenta personal y llevarse su historial.",
-  "1da983651778a4f3": "Los hilos personales podrían pasar a esta cuenta de trabajo y llevarse su historial.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " solo contiene cuentas de trabajo, así que los hilos nunca pasan entre sesiones de trabajo y personales."
@@ -17141,7 +17205,6 @@
   ],
   "28c9510ff8e94893": "Iniciar sesión de todos modos",
   "7c56f79945b8c2fe": "Añadir de todos modos",
-  "6d8e4ebc889bace9": "Añadir cuenta",
   "80bbda74ee500b82": "Máquina",
   "2319644ed3463020": "Ninguna máquina de aquí puede añadir cuentas.",
   "ccdb98d61fb2c4c3": "Conecta una máquina donde esta sesión pueda administrar proveedores y vuelve a intentarlo.",
@@ -17156,10 +17219,7 @@
   "a6c718267800ca80": "Leyendo la cuenta…",
   "d0b73c9b354152d6": "Cuenta personal",
   "2510bfa026efbf31": "Organización de trabajo",
-  "12213bee093a9859": "Etiqueta",
   "a1cec310e8d9e10c": "Grupo",
-  "09f1dfae9e766719": "Esta es una cuenta personal",
-  "fc7acaa1ee7156a7": "Esta es una cuenta de trabajo",
   "7ae64169e7158c7c": [
     "Usar ",
     {
@@ -17187,7 +17247,6 @@
       "v": "v"
     }
   ],
-  "c8082be0c021ff1a": "Excepción",
   "6361c7149878aaf8": "Cada máquina inicia sesión por su cuenta, en su propia carpeta. Los hilos solo pasan a esta cuenta en las máquinas donde tiene la sesión iniciada.",
   "708155e7eec379a1": "Iniciar sesión allí de todos modos…",
   "5d5b877ee4f1691e": "Añadiendo la cuenta nueva…",
@@ -17202,7 +17261,6 @@
     },
     " pertenece a otra cuenta."
   ],
-  "f868e5b3d0a59111": "Usar como cuenta nueva",
   "6a2ffa44596f88ca": "De uso personal",
   "ec1861cb511607a6": "Añadir cuenta de ChatGPT",
   "2586a4f199e1b2ab": "Cada cuenta tiene su propia instancia de Codex y su propio inicio de sesión. Elige la otra cuenta en la página de inicio de sesión.",
@@ -19291,7 +19349,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "No se encontró la dirección de retorno en este equipo.",
-  "ca4c9a2f87404e30": "Máquinas",
   "ec19ebee886e7a4d": "Buscando otras cuentas",
   "04d8e12c180de9e5": [
     [
@@ -19705,7 +19762,6 @@
   "366e370da9d8b04c": "Abrir navegador",
   "50c877d9fa8db3ec": "Copiar enlace de inicio de sesión",
   "663df6ba60de573b": "Abrir documentación",
-  "78a1a02732fc74e8": "Cerrar sesión",
   "a11d2816a2b3106c": "Cargando la terminal de inicio de sesión…",
   "b2f7638eb3def111": "Si la última página de localhost no carga, pega aquí su URL completa.",
   "c47139011d99f0e2": "Actualizando",
@@ -20977,7 +21033,6 @@
   "689e49118f287674": "Cómo tratamos tus datos, incluidos los datos de uso del producto seudonimizados que recopila RuCode.",
   "839480a750be0623": ["Cómo tratamos tus datos. ", ["telemetryOff"]],
   "e5c8162be357745f": "Avisos de las dependencias, recursos y herramientas opcionales que usa RuCode.",
-  "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Última",
@@ -22630,6 +22685,52 @@
   "d013fecdabd3c75f": "Crear los worktrees nuevos desde el remoto por defecto",
   "f679a90b37c71003": "Creación",
   "c7dc5fc7033b8b8f": "Ramas",
+  "b4e2508071ea7a6b": "Caduca pronto",
+  "9052ec822facbcc8": "Sesión caducada",
+  "6ac112d1fd762a45": "Sesión cerrada",
+  "e15cd61017247408": "Otra organización",
+  "ebd138034bbee6f9": "Otra cuenta",
+  "da240aea90636e95": "No se pudo comprobar",
+  "e1260998fdfd3dd5": "Caduca en menos de un día",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Caduca en ", ["count"], " día"],
+        "other": ["Caduca en ", ["count"], " días"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Sin sesión en ninguna máquina",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " problema de sesión"],
+        "other": [["count"], " problemas de sesión"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": ["La sesión de ", ["account"], " caducó"],
+  "a6ac8f96415486d2": ["La sesión de ", ["account"], " caducó ", ["when"]],
+  "e4623a34709cf90b": [["account"], " caduca pronto"],
+  "f3924b24b3956267": [["account"], " caduca en menos de un día"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " caduca en ", ["count"], " día"],
+        "other": [["account"], " caduca en ", ["count"], " días"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " inició sesión en otra organización"],
+  "5e4f3d5303935140": [["machine"], " inició sesión con otra cuenta"],
+  "5a8662f560def0a8": [["account"], " cerró sesión en ", ["machine"]],
+  "8c00c3ad5d82749c": ["No se pudo comprobar ", ["account"], " en ", ["machine"]],
   "53f9c8e2d790a3a5": "Trabajo",
   "cab65567f044fa62": ["Trabajo ", ["ordinal"]],
   "88551498e6060c8b": ["Personal ", ["ordinal"]],
@@ -22702,7 +22803,6 @@
   "f07b905ec4f8c3cb": "No se detectó la CLI en el PATH.",
   "08edaeb8f59af541": ["No autenticado · ", ["method"]],
   "95ed222ecd6d69b3": "Instalado · Inicio de sesión sin comprobar",
-  "969c6dfdfacd5f51": "Requiere atención",
   "847d799e8022d258": "El proveedor está instalado, pero el servidor no pudo verificarlo por completo.",
   "93195db6f63012c0": "No disponible",
   "0beaafddbbdc15ea": "El proveedor no superó sus comprobaciones de inicio.",
@@ -23019,6 +23119,7 @@
   "59dec694d3e79544": "1password bóveda credenciales clave de api",
   "1530004d22f67c92": "Añadir proveedor de secretos",
   "f1d6eafab620f7a8": "nueva bóveda de 1password op cli cuenta",
+  "49c1360275a5dc4a": "claude codex iniciar sesión login suscripción plan grupo personal trabajo organización caducada etiqueta color",
   "3ef2f40a87c9dfca": "Hilos archivados",
   "bdf0ae3b21ae39bf": "restaurar reabrir historial eliminado proyectos",
   "848e3a957d60d93d": "Ponle una etiqueta al host.",
