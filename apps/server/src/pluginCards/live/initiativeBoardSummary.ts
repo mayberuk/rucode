@@ -305,6 +305,8 @@ export function buildInitiativeBoard(
   const { state, registry } = inputs;
   const plan = planWaves(state);
   const stages = new Map(state.stages?.map((stage) => [stage.number, stage]));
+  const rawByRank = new Map(state.waves.map(({ number }) => [plan.displayOf(number), number]));
+  for (const { wave } of state.parts) rawByRank.set(plan.displayOf(wave), wave);
   const backlogByPart = new Map(state.backlog?.map((entry) => [entry.part, entry]));
   const currentOpened = state.waves.some(
     (wave) => wave.opened && !wave.closed && plan.displayOf(wave.number) === plan.current,
@@ -355,15 +357,16 @@ export function buildInitiativeBoard(
   };
 
   const waves = Array.from({ length: plan.total }, (_, index): PluginInitiativeWave => {
-    const number = index + 1;
-    const ledgerParts = state.parts.filter((part) => plan.displayOf(part.wave) === number);
+    const rank = index + 1;
+    const rawNumber = rawByRank.get(rank) ?? rank;
+    const ledgerParts = state.parts.filter((part) => part.wave === rawNumber);
     const parts = ledgerParts.map(buildPart);
     const settled = parts.filter(isSettled).length;
-    const stage = stages.get(number);
+    const stage = stages.get(rawNumber);
     return {
-      number,
+      number: stages.size === 0 ? rank : rawNumber,
       ...waveName(ledgerParts.map((part) => part.title)),
-      state: settled === parts.length ? "done" : number <= plan.current ? "active" : "waiting",
+      state: settled === parts.length ? "done" : rank <= plan.current ? "active" : "waiting",
       partsSettled: settled,
       partsTotal: parts.length,
       parts,

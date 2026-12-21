@@ -146,51 +146,95 @@ const onlyPart = (board: ReturnType<typeof buildInitiativeBoard>) => {
 
 describe("initiative stage details", () => {
   const stage = {
-    number: 2,
     state: "approved",
     branches: ["part-b"],
     plans: { written: 2, total: 3 },
     needsPerson: true,
     approval: { actor: "person", at: "2026-11-21T12:00:00Z", summary: "Ready" },
   } as const;
-  const stages = (reported: DispatchInitiativeState["stages"]) =>
+  const stages = (
+    reported: DispatchInitiativeState["stages"],
+    [first, second]: readonly [number, number] = [0, 1],
+  ) =>
     buildInitiativeBoard(
       inputs({
         state: state({
-          parts: [ledgerPart("part-a", 0, "merged"), ledgerPart("part-b", 1, "specced")],
-          waves: [ledgerWave(0, true, true), ledgerWave(1, false, false)],
+          parts: [ledgerPart("part-a", first, "merged"), ledgerPart("part-b", second, "specced")],
+          waves: [ledgerWave(first, true, true), ledgerWave(second, false, false)],
           ...(reported === undefined ? {} : { stages: reported }),
         }),
       }),
     ).waves;
 
-  it("matches stages by board wave number and keeps the full approval", () => {
-    const waves = stages([stage, { ...stage, number: 1, state: "merged", approval: null }]);
-    expect(waves.map((wave) => wave.stage)).toEqual([
-      { state: "merged", plans: { written: 2, total: 3 }, needsPerson: true, approval: null },
+  it("keeps zero-based stage numbers with their branches and the full approval", () => {
+    const waves = stages([
+      { ...stage, number: 1 },
+      { ...stage, number: 0, branches: ["part-a"], state: "merged", approval: null },
+    ]);
+    expect(
+      waves.map(({ number, parts, stage }) => ({ number, branch: parts[0]?.id, stage })),
+    ).toEqual([
       {
-        state: "approved",
-        plans: { written: 2, total: 3 },
-        needsPerson: true,
-        approval: { actor: "person", at: "2026-11-21T12:00:00Z", summary: "Ready" },
+        number: 0,
+        branch: "part-a",
+        stage: {
+          state: "merged",
+          plans: { written: 2, total: 3 },
+          needsPerson: true,
+          approval: null,
+        },
+      },
+      {
+        number: 1,
+        branch: "part-b",
+        stage: {
+          state: "approved",
+          plans: { written: 2, total: 3 },
+          needsPerson: true,
+          approval: { actor: "person", at: "2026-11-21T12:00:00Z", summary: "Ready" },
+        },
       },
     ]);
   });
 
+  it("keeps review stage 3 on the second wave when stage 2 is absent", () => {
+    const reviewStage = 3;
+    const waves = stages(
+      [
+        { ...stage, number: 1, branches: ["part-a"], state: "merged", approval: null },
+        { ...stage, number: reviewStage, state: "review", approval: null },
+      ],
+      [1, 3],
+    );
+    expect(waves.map(({ number, state }) => [number, state])).toEqual([
+      [1, "done"],
+      [3, "active"],
+    ]);
+    const review = waves.find(({ number }) => number === reviewStage);
+    expect(review?.parts.map(({ id }) => id)).toEqual(["part-b"]);
+    expect(review?.stage).toEqual({
+      state: "review",
+      plans: { written: 2, total: 3 },
+      needsPerson: true,
+      approval: null,
+    });
+  });
+
   it("omits the stage when its state is unknown or its number does not match", () => {
     const waves = stages([
-      { ...stage, state: "future-state" },
+      { ...stage, number: 0, state: "future-state" },
       { ...stage, number: 3 },
     ]);
     expect(waves.map((wave) => [wave.number, Object.hasOwn(wave, "stage")])).toEqual([
+      [0, false],
       [1, false],
-      [2, false],
     ]);
   });
 
   it.each([
     { name: "omitted", reported: undefined },
     { name: "null", reported: null },
+    { name: "empty", reported: [] },
   ])("keeps legacy wave data when stages are $name", ({ reported }) => {
     const waves = stages(reported);
     expect(
