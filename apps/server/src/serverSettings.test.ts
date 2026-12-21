@@ -1760,6 +1760,40 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }),
   );
 
+  it.effect("removes a provider instance only while its entry still passes the precondition", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("claude_conditional_remove");
+      yield* serverSettings.updateProviderInstance({
+        operation: "upsert",
+        instanceId,
+        instance: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          config: { homePath: "/replacement" },
+        },
+      });
+
+      const kept = yield* serverSettings.updateProviderInstance(
+        { operation: "remove", instanceId },
+        {},
+        { onlyIf: (instance) => instance?.driver === "codex" },
+      );
+      assert.equal(kept.providerInstances[instanceId]?.driver, "claudeAgent");
+      assert.equal(
+        (yield* serverSettings.getSettings).providerInstances[instanceId]?.driver,
+        "claudeAgent",
+      );
+
+      const removed = yield* serverSettings.updateProviderInstance(
+        { operation: "remove", instanceId },
+        {},
+        { onlyIf: (instance) => instance?.driver === "claudeAgent" },
+      );
+      assert.isUndefined(removed.providerInstances[instanceId]);
+      assert.isUndefined((yield* serverSettings.getSettings).providerInstances[instanceId]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("folds legacy project overrides into projectSettingsOverrides once", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;

@@ -135,6 +135,7 @@ const start = Effect.fn("test.start")(function* (
   const release = yield* Deferred.make<void>();
   let pause = false;
   let active = 0;
+  let afterLogout: Effect.Effect<void> = Effect.void;
   const context = yield* Layer.build(
     AccountRegistry.layer.pipe(
       Layer.provideMerge(
@@ -196,7 +197,10 @@ const start = Effect.fn("test.start")(function* (
                 );
               results.set(input.instanceId, { _tag: "signedOut" });
               const state = { ...authState("idle"), message: "Signed out." };
-              return SubscriptionRef.set(states, state).pipe(Effect.as(state));
+              return SubscriptionRef.set(states, state).pipe(
+                Effect.andThen(Effect.suspend(() => afterLogout)),
+                Effect.as(state),
+              );
             },
           }),
         ),
@@ -228,6 +232,9 @@ const start = Effect.fn("test.start")(function* (
       SubscriptionRef.set(providers, batch).pipe(Effect.andThen(Queue.offer(changes, batch))),
     pause: () => {
       pause = true;
+    },
+    afterLogout: (effect: Effect.Effect<void>) => {
+      afterLogout = effect;
     },
     started,
     release,
@@ -871,6 +878,81 @@ it.effect.each([
 
     expect(t.calls).toEqual([]);
     expect((yield* t.settings.getSettings).providerInstances[row.id]).toEqual(replacement);
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discard cleans up a prepared sign-in whose home is spelled differently", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.settings.updateProviderInstance({
+      operation: "upsert",
+      instanceId,
+      instance: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        config: { homePath: `${t.stateDir}/accounts/../accounts/homes/${instanceId}/` },
+      },
+    });
+
+    yield* t.registry.discardSignIn({ instanceId });
+
+    expect(t.calls).toEqual(["logout"]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discard leaves an instance of another driver alone", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.settings.updateProviderInstance({
+      operation: "upsert",
+      instanceId,
+      instance: {
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        config: { homePath: t.path.join(t.stateDir, "accounts", "homes", instanceId) },
+      },
+    });
+
+    yield* t.registry.discardSignIn({ instanceId });
+
+    expect(t.calls).toEqual([]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]?.driver).toBe("codex");
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discard does not remove a replacement that appears during logout", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    const replacement = {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      config: { homePath: "/elsewhere" },
+    };
+    t.afterLogout(
+      t.settings.updateProviderInstance({ operation: "remove", instanceId }).pipe(
+        Effect.andThen(
+          t.settings.updateProviderInstance({
+            operation: "create",
+            instanceId,
+            instance: replacement,
+          }),
+        ),
+        Effect.orDie,
+        Effect.asVoid,
+      ),
+    );
+
+    yield* t.registry.discardSignIn({ instanceId });
+
+    expect(t.calls).toEqual(["logout"]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(replacement);
     expect((yield* t.disk).pending).toEqual({});
   }).pipe(Effect.provide(layer)),
 );

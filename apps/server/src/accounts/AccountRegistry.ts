@@ -13,6 +13,7 @@ import {
   type AccountRegistryErrorReason,
   type AccountRegistrySnapshot,
   type AccountSignIn,
+  type ProviderInstanceConfig,
   type ServerProvider,
   type WS_METHODS,
   type WsRpcGroup,
@@ -564,21 +565,30 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const isPreparedSignInInstance = Effect.fn("AccountRegistry.isPreparedSignInInstance")(function* (
+  const isPreparedSignIn =
+    (instanceId: ProviderInstanceId, provider: AccountProvider) =>
+    (instance: ProviderInstanceConfig | undefined) => {
+      if (instance === undefined) return false;
+      const home =
+        provider === "claudeAgent"
+          ? Option.map(codexHome(instance.config), (value) => value.homePath)
+          : Option.map(codexShadowHome(instance.config), (value) => value.shadowHomePath);
+      return (
+        instance.driver === provider &&
+        Option.isSome(home) &&
+        path.resolve(home.value) === path.resolve(stateDir, "accounts", "homes", instanceId)
+      );
+    };
+
+  const hasPreparedSignIn = Effect.fn("AccountRegistry.hasPreparedSignIn")(function* (
     instanceId: ProviderInstanceId,
     provider: AccountProvider,
   ) {
     const { providerInstances } = yield* settings.getSettings.pipe(Effect.mapError(settingsError));
-    const config = Object.hasOwn(providerInstances, instanceId)
-      ? providerInstances[instanceId]?.config
+    const instance = Object.hasOwn(providerInstances, instanceId)
+      ? providerInstances[instanceId]
       : undefined;
-    const home =
-      provider === "claudeAgent"
-        ? Option.map(codexHome(config), (value) => value.homePath)
-        : Option.map(codexShadowHome(config), (value) => value.shadowHomePath);
-    return (
-      Option.isSome(home) && home.value === path.join(stateDir, "accounts", "homes", instanceId)
-    );
+    return isPreparedSignIn(instanceId, provider)(instance);
   });
 
   const discardSignIn = Effect.fn("AccountRegistry.discardSignIn")(
@@ -593,10 +603,15 @@ const make = Effect.gen(function* () {
       )
         return;
       yield* store.writable;
-      if (yield* isPreparedSignInInstance(instanceId, data.pending[instanceId]!.provider)) {
+      const { provider } = data.pending[instanceId]!;
+      if (yield* hasPreparedSignIn(instanceId, provider)) {
         yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
         yield* settings
-          .updateProviderInstance({ operation: "remove", instanceId })
+          .updateProviderInstance(
+            { operation: "remove", instanceId },
+            {},
+            { onlyIf: isPreparedSignIn(instanceId, provider) },
+          )
           .pipe(Effect.mapError(settingsError));
       }
       const pending = { ...data.pending };
