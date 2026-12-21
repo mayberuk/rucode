@@ -72,6 +72,7 @@ export const livecheckSource: PluginCardSourceFactory = Effect.gen(function* () 
       for (const word of segment.words) runDirsIn(word, segment.cwd, runDirs);
       lastCwd = segment.cwd;
     }
+    if (runDirs.size === 0) runDirsIn(text, command.cwd, runDirs);
     if (runDirs.size === 0 && command.output !== null) {
       const listed = new Set<string>();
       runDirsIn(command.output, lastCwd, listed);

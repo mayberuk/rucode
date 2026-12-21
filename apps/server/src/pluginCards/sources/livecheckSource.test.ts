@@ -259,6 +259,36 @@ it.layer(NodeServices.layer)("livecheck source", (it) => {
     }),
   );
 
+  it.effect("recognises a run directory assigned before a shell command", () =>
+    Effect.gen(function* () {
+      const { source } = yield* setup();
+      const refs = source.recognize(
+        command(
+          `bash -lc 'RUN_DIR=/repo/.livecheck/runs/20261220-120000; cat "$RUN_DIR/result.json"'`,
+        ),
+      );
+
+      expect(refs).toEqual([
+        { kind: "livecheck.progress", key: "/repo/.livecheck/runs/20261220-120000" },
+        { kind: "livecheck.result", key: "/repo/.livecheck/runs/20261220-120000" },
+      ]);
+    }),
+  );
+
+  it.effect("uses only the nested working directory for a shell command's relative run path", () =>
+    Effect.gen(function* () {
+      const { source } = yield* setup();
+      const refs = source.recognize(
+        command("bash -lc 'cd sub && cat .livecheck/runs/20261220-120000/result.json'"),
+      );
+
+      expect(refs).toEqual([
+        { kind: "livecheck.progress", key: "/repo/sub/.livecheck/runs/20261220-120000" },
+        { kind: "livecheck.result", key: "/repo/sub/.livecheck/runs/20261220-120000" },
+      ]);
+    }),
+  );
+
   it.effect(
     "takes only the newest two runs from a listing, and none when the command names one",
     () =>
