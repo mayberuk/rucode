@@ -74,6 +74,79 @@ interface ScopedPlanPaths {
   readonly rootsByPath: ReadonlyMap<string, string>;
 }
 
+const readCheckoutGitDirectory = Effect.fn("DispatchReader.readCheckoutGitDirectory")(
+  function* (checkout: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dotGit = path.join(checkout, ".git");
+    const info = yield* fs.stat(dotGit);
+    if (info.type === "Directory") return { directory: dotGit, linked: false };
+    if (info.type !== "File") return null;
+
+    const link = yield* fs.readFileString(dotGit);
+    const target = /^gitdir: ([^\r\n]+)(?:\r?\n)?$/.exec(link)?.[1];
+    return target === undefined
+      ? null
+      : { directory: path.resolve(checkout, target), linked: true };
+  },
+  Effect.orElseSucceed(() => null),
+);
+
+const findRegisteredPlanRoot = Effect.fn("DispatchReader.findRegisteredPlanRoot")(
+  function* (repoRoot: string, absoluteSpec: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const git = yield* readCheckoutGitDirectory(repoRoot);
+    if (git === null) return null;
+
+    let commonDir = git.directory;
+    if (git.linked) {
+      const commonDirFile = yield* fs.readFileString(path.join(git.directory, "commondir")).pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed(null),
+        ),
+      );
+      if (commonDirFile !== null) {
+        const target = /^([^\r\n]+)(?:\r?\n)?$/.exec(commonDirFile)?.[1];
+        if (target === undefined) return null;
+        commonDir = path.resolve(git.directory, target);
+      }
+      if ((yield* fs.stat(commonDir)).type !== "Directory") return null;
+    }
+
+    const containsSpec = (root: string) =>
+      root !== absoluteSpec &&
+      Option.isSome(path.resolveWithin(root, path.relative(root, absoluteSpec)));
+    if (path.basename(commonDir) === ".git") {
+      const mainRoot = path.dirname(commonDir);
+      if (containsSpec(mainRoot)) return mainRoot;
+    }
+
+    const records = path.join(commonDir, "worktrees");
+    const entries = yield* fs.readDirectory(records);
+    for (const entry of entries) {
+      const adminDir = path.join(records, entry);
+      const record = yield* fs
+        .readFileString(path.join(adminDir, "gitdir"))
+        .pipe(Effect.orElseSucceed(() => ""));
+      const gitFile = /^([^\r\n]+)(?:\r?\n)?$/.exec(record)?.[1];
+      if (gitFile === undefined || path.basename(gitFile) !== ".git") continue;
+      const root = path.dirname(path.resolve(adminDir, gitFile));
+      if (!containsSpec(root)) continue;
+
+      const backlink = yield* readCheckoutGitDirectory(root);
+      if (!backlink?.linked) continue;
+      const realBacklink = yield* fs.realPath(backlink.directory).pipe(Effect.option);
+      if (Option.isNone(realBacklink)) continue;
+      const realAdmin = yield* fs.realPath(adminDir).pipe(Effect.option);
+      if (Option.isSome(realAdmin) && realAdmin.value === realBacklink.value) return root;
+    }
+    return null;
+  },
+  Effect.orElseSucceed(() => null),
+);
+
 export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")(function* (input: {
   readonly partId: string;
   readonly ledgerSpec: string | null;
@@ -102,20 +175,8 @@ export const planPathCandidates = Effect.fn("DispatchReader.planPathCandidates")
         if (tailStart !== -1) addWithinRoot(root, absoluteSpec.slice(tailStart + 1));
       }
       if (repoRoot !== null && !rootsByPath.has(absoluteSpec)) {
-        const fs = yield* FileSystem.FileSystem;
-        const records = path.resolve(repoRoot, ".git", "worktrees");
-        const entries = yield* fs.readDirectory(records).pipe(Effect.orElseSucceed(() => []));
-        for (const entry of entries) {
-          const adminDir = path.join(records, entry);
-          const record = yield* fs
-            .readFileString(path.join(adminDir, "gitdir"))
-            .pipe(Effect.orElseSucceed(() => ""));
-          const gitFile = /^([^\r\n]+)(?:\r?\n)?$/.exec(record)?.[1];
-          if (gitFile === undefined || path.basename(gitFile) !== ".git") continue;
-          const root = path.dirname(path.resolve(adminDir, gitFile));
-          addWithinRoot(root, path.relative(root, absoluteSpec));
-          if (rootsByPath.has(absoluteSpec)) break;
-        }
+        const root = yield* findRegisteredPlanRoot(path.resolve(repoRoot), absoluteSpec);
+        if (root !== null) addWithinRoot(root, path.relative(root, absoluteSpec));
       }
     } else {
       for (const root of roots) addWithinRoot(root, ledgerSpec);
@@ -198,18 +259,9 @@ export const readWorktreeBranch = Effect.fn("DispatchReader.readWorktreeBranch")
   function* (worktree: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const dotGit = path.join(worktree, ".git");
-    const info = yield* fs.stat(dotGit);
-    let gitDirectory = dotGit;
-    if (info.type === "File") {
-      const link = yield* fs.readFileString(dotGit);
-      const target = /^gitdir: ([^\r\n]+)(?:\r?\n)?$/.exec(link)?.[1];
-      if (target === undefined) return null;
-      gitDirectory = path.resolve(worktree, target);
-    } else if (info.type !== "Directory") {
-      return null;
-    }
-    const head = yield* fs.readFileString(path.join(gitDirectory, "HEAD"));
+    const git = yield* readCheckoutGitDirectory(worktree);
+    if (git === null) return null;
+    const head = yield* fs.readFileString(path.join(git.directory, "HEAD"));
     return /^ref: refs\/heads\/([^\r\n]+)(?:\r?\n)?$/.exec(head)?.[1] ?? null;
   },
   Effect.orElseSucceed(() => null),
