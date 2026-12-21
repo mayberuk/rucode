@@ -9,7 +9,11 @@ import { workEntryCommandSummary } from "../TimelineWorkEntryRow.logic";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "../WorkLog";
 import { type TimelineRow, TimelineRowCtx, WorkGroupViewCtx } from "../timelineRowContext";
 import { CommandRunMarkIcon } from "./CommandRunCall";
-import { commandRunHeaderModel, type CommandRunCall } from "./commandRun.logic";
+import {
+  commandRunHeaderModel,
+  type CommandRunCall,
+  type CommandRunMarkKey,
+} from "./commandRun.logic";
 import { formatCommandSeconds } from "./commandSummary.logic";
 
 type CommandRunRow = Extract<TimelineRow, { kind: "command-run" }>;
@@ -22,7 +26,7 @@ function MarkTile({
   running,
   grow,
 }: {
-  markKey: string;
+  markKey: CommandRunMarkKey;
   running: boolean;
   grow: boolean;
 }) {
@@ -67,6 +71,10 @@ function runTitle(
   }
 }
 
+function discoveryRunTitle(gt: Gt, command: string, running: boolean): string {
+  return running ? gt`Looking up ${{ command }}` : gt`Looked up ${{ command }}`;
+}
+
 function callsOf(row: CommandRunRow): CommandRunCall[] {
   return row.entries.flatMap((entry) => {
     const item = entry.structuredPayload;
@@ -102,8 +110,13 @@ export function CommandRunTimelineRow({ row }: { row: CommandRunRow }) {
   const [mountedEntryIds] = useState(() => new Set(row.entries.map((entry) => entry.id)));
   const [mountedMarks] = useState(() => new Set(header.marks));
   const [openAtMount] = useState(open);
-  const services = header.marks.filter((mark) => mark !== "mcp-gateway");
-  const title = runTitle(gt, row.program, row.live, services, locale);
+  const discovery = calls[0]?.summary.discovery;
+  const services = header.marks.flatMap((mark) =>
+    typeof mark === "string" && mark !== "mcp-gateway" ? [mark] : [],
+  );
+  const title = discovery
+    ? discoveryRunTitle(gt, discovery.program, running)
+    : runTitle(gt, row.program, row.live, services, locale);
   const countText = gt`${plural({ count: header.callCount }, { one: part`${{ count: header.callCount }} call`, other: part`${{ count: header.callCount }} calls` })}`;
   const multiMark = header.marks.length > 1;
 
@@ -111,7 +124,7 @@ export function CommandRunTimelineRow({ row }: { row: CommandRunRow }) {
     <span className="flex shrink-0 items-center">
       {header.marks.map((mark) => (
         <MarkTile
-          key={mark}
+          key={String(mark)}
           markKey={mark}
           running={header.runningMarks.has(mark)}
           grow={row.live && !mountedMarks.has(mark)}

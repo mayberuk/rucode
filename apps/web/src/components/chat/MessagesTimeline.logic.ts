@@ -606,7 +606,7 @@ type MessagesTimelineRowContent =
       thought?: WorkLogEntry;
     }
   | {
-      /** Consecutive calls to one summarised CLI (mcp-gateway, recall, glab, dp), drawn as one card. */
+      /** Consecutive lookups or other summarised calls from one CLI, drawn as one card. */
       kind: "command-run";
       id: string;
       createdAt: string;
@@ -776,13 +776,16 @@ export interface StableMessagesTimelineRowsState {
   result: MessagesTimelineRow[];
 }
 
-/** The CLI of a summarised command, such as `mcp-gateway`; null for every other entry. */
-function commandRunKey(entry: WorkLogEntry): string | null {
+function commandRunKey(entry: WorkLogEntry) {
   const summary =
     entry.structuredPayload?.type === "command_execution"
       ? entry.structuredPayload.summary
       : undefined;
-  return summary === undefined ? null : summary.view.slice(0, summary.view.indexOf("."));
+  if (summary === undefined) return null;
+  return {
+    program: summary.discovery?.program ?? summary.view.slice(0, summary.view.indexOf(".")),
+    discovery: summary.discovery !== undefined,
+  };
 }
 
 function workGroupId(timelineEntryId: string): string {
@@ -2401,7 +2404,9 @@ export function deriveMessagesTimelineRows(
           const candidate = timelineEntries[ahead];
           if (endsGroup(candidate) || candidate?.kind !== "work") return false;
           const key = commandRunKey(candidate.entry);
-          if (key !== null) return key === runKey;
+          if (key !== null) {
+            return key.program === runKey?.program && key.discovery === runKey.discovery;
+          }
           if (candidate.entry.itemType !== "reasoning") return false;
         }
         return false;
@@ -2444,7 +2449,7 @@ export function deriveMessagesTimelineRows(
           id: `command-run:${timelineEntry.id}`,
           createdAt: timelineEntry.createdAt,
           runId: timelineEntry.entry.runId ?? null,
-          program: runKey,
+          program: runKey.program,
           groupId,
           entries: visibleGroupedEntries,
           live,
