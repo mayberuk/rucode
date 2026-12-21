@@ -191,6 +191,12 @@ describe("fleetLoad and fleetPageState", () => {
     ],
     ["every machine failed", [failed(devboxBiruk), failed(macBook)], 2, "failed"],
     [
+      "one machine failed while another still loads",
+      [failed(devboxBiruk), loading(macBook)],
+      2,
+      "failed",
+    ],
+    [
       "the machines that answered hold no account",
       [delivered(devboxBiruk), failed(macBook)],
       2,
