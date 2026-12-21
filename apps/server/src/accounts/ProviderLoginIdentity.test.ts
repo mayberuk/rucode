@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+// @effect-diagnostics nodeBuiltinImport:off -- The expected hash is computed synchronously before registering tests.
+import * as NodeCrypto from "node:crypto";
+import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
@@ -25,12 +26,12 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderLoginIdentity from "./ProviderLoginIdentity.ts";
 
 const email = "mock.login@example.invalid";
-const hash = createHash("sha256").update(email).digest("hex").slice(0, 16);
+const hash = NodeCrypto.createHash("sha256").update(email).digest("hex").slice(0, 16);
 const instanceId = ProviderInstanceId.make("custom-account-instance");
 const futureExpiry = "2099-12-20T00:00:00.000Z";
 const status = { loggedIn: true, authMethod: "claude.ai", email: `  ${email.toUpperCase()}  ` };
 const chatgpt = { type: "chatgpt", email, planType: "plus" };
-const services = Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));
+const services = Effect.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer));
 const noHttp = HttpClient.make(() => Effect.die("Unexpected HTTP request from login probe"));
 
 function instanceFor(driver: string, auth?: ProviderAuthController): ProviderInstance {
@@ -109,7 +110,14 @@ it("normalizes the email and uses none for a missing organization", () => {
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("CLI login identity", () => {
-  const claudeCases = [
+  const claudeCases: ReadonlyArray<{
+    name: string;
+    payload?: object;
+    raw?: string;
+    exitCode?: number;
+    now?: string;
+    expected: ProviderLoginIdentity.ProviderLoginProbe;
+  }> = [
     {
       name: "reports the team, organization and future expiry",
       payload: {
@@ -189,10 +197,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("CLI login iden
       expected: { _tag: "failed", message: "Claude could not report its login identity." },
     },
   ];
-  for (const row of claudeCases) {
-    it.live(`Claude ${row.name}`, () =>
-      Effect.gen(function* () {
-        const fixture = yield* makeFixture(`
+  it.live.each(claudeCases)("Claude $name", (row) =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture(`
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 assert.deepEqual(process.argv.slice(2), ["auth", "status", "--json"]);
@@ -202,42 +209,50 @@ writeFileSync(process.env.REQUEST_LOG, "auth status --json");
 console.log(${JSON.stringify(row.raw ?? JSON.stringify(row.payload))});
 process.exitCode = ${row.exitCode ?? 0};
 `);
-        const auth = yield* makeClaudeAuth({
-          instanceId,
-          credentialKey: "claude:instance-home",
-          binaryPath: fixture.binaryPath,
-          environment: {
-            CLAUDE_CONFIG_DIR: fixture.home,
-            EXPECTED_HOME: fixture.home,
-            REQUEST_LOG: fixture.requestLog,
-            RESOLVED_INSTANCE: "retained",
-          },
-          onChanged: Effect.die("Unexpected sign-in change"),
-        }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fixture.guarded),
-          Effect.provideService(HttpClient.HttpClient, noHttp),
-        );
-        const probe = read(instanceFor("claudeAgent", auth)).pipe(
-          Effect.provideService(FileSystem.FileSystem, fixture.guarded),
-        );
-        const result = yield* row.now === undefined
-          ? probe
-          : TestClock.setTime(Date.parse(row.now)).pipe(
-              Effect.andThen(probe),
-              Effect.provide(TestClock.layer()),
-            );
-        assert.strictEqual(
-          yield* fixture.fs.readFileString(fixture.requestLog),
-          "auth status --json",
-        );
-        assert.deepEqual(fixture.operations, []);
-        assert.notInclude(JSON.stringify(result).toLowerCase(), email);
-        assert.deepEqual(result, row.expected);
-      }).pipe(services),
-    );
-  }
+      const auth = yield* makeClaudeAuth({
+        instanceId,
+        credentialKey: "claude:instance-home",
+        binaryPath: fixture.binaryPath,
+        environment: {
+          CLAUDE_CONFIG_DIR: fixture.home,
+          EXPECTED_HOME: fixture.home,
+          REQUEST_LOG: fixture.requestLog,
+          RESOLVED_INSTANCE: "retained",
+        },
+        onChanged: Effect.die("Unexpected sign-in change"),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fixture.guarded),
+        Effect.provideService(HttpClient.HttpClient, noHttp),
+      );
+      const probe = read(instanceFor("claudeAgent", auth)).pipe(
+        Effect.provideService(FileSystem.FileSystem, fixture.guarded),
+      );
+      const result = yield* row.now === undefined
+        ? probe
+        : TestClock.setTime(Date.parse(row.now)).pipe(
+            Effect.andThen(probe),
+            Effect.provide(TestClock.layer()),
+          );
+      assert.strictEqual(
+        yield* fixture.fs.readFileString(fixture.requestLog),
+        "auth status --json",
+      );
+      assert.deepEqual(fixture.operations, []);
+      assert.notInclude(JSON.stringify(result).toLowerCase(), email);
+      assert.deepEqual(result, row.expected);
+    }).pipe(services),
+  );
 
-  const codexCases = [
+  const codexCases: ReadonlyArray<{
+    name: string;
+    account?: object | null;
+    limits?: object;
+    requiresOpenaiAuth?: boolean;
+    accountError?: string;
+    limitsError?: string;
+    exitError?: string;
+    expected: ProviderLoginIdentity.ProviderLoginProbe;
+  }> = [
     {
       name: "uses the rate-limits account id and account plan",
       account: chatgpt,
@@ -322,21 +337,20 @@ process.exitCode = ${row.exitCode ?? 0};
       expected: { _tag: "failed", message: "Codex could not report its login identity." },
     },
   ];
-  for (const row of codexCases) {
-    it.live(`Codex ${row.name}`, () =>
-      Effect.gen(function* () {
-        const useLimits = row.limits !== undefined || row.limitsError !== undefined;
-        const expected = [
-          "initialize",
-          "initialized",
-          "account/read",
-          ...(useLimits ? ["account/rateLimits/read"] : []),
-        ];
-        const account = {
-          account: row.account,
-          requiresOpenaiAuth: row.requiresOpenaiAuth ?? true,
-        };
-        const fixture = yield* makeFixture(`
+  it.live.each(codexCases)("Codex $name", (row) =>
+    Effect.gen(function* () {
+      const useLimits = row.limits !== undefined || row.limitsError !== undefined;
+      const expected = [
+        "initialize",
+        "initialized",
+        "account/read",
+        ...(useLimits ? ["account/rateLimits/read"] : []),
+      ];
+      const account = {
+        account: row.account,
+        requiresOpenaiAuth: row.requiresOpenaiAuth ?? true,
+      };
+      const fixture = yield* makeFixture(`
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -375,54 +389,53 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
 });
 `);
-        const auth = yield* makeCodexCliAuth({
-          instanceId,
-          credentialKey: "codex:shadow-home",
-          launch: {
-            binaryPath: fixture.binaryPath,
-            homePath: fixture.home,
-            environment: {
-              CODEX_HOME: `${fixture.home}-shared`,
-              EXPECTED_HOME: fixture.home,
-              REQUEST_LOG: fixture.requestLog,
-              RESOLVED_INSTANCE: "retained",
-            },
+      const auth = yield* makeCodexCliAuth({
+        instanceId,
+        credentialKey: "codex:shadow-home",
+        launch: {
+          binaryPath: fixture.binaryPath,
+          homePath: fixture.home,
+          environment: {
+            CODEX_HOME: `${fixture.home}-shared`,
+            EXPECTED_HOME: fixture.home,
+            REQUEST_LOG: fixture.requestLog,
+            RESOLVED_INSTANCE: "retained",
           },
-          onChanged: Effect.die("Unexpected sign-in change"),
-        }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fixture.guarded),
-          Effect.provideService(HttpClient.HttpClient, noHttp),
-        );
-        const spans: string[] = [];
-        const failures: string[] = [];
-        const tracer = Tracer.make({
-          span: (options) => {
-            const span = new Tracer.NativeSpan(options);
-            spans.push(span.name);
-            const end = span.end.bind(span);
-            span.end = (endTime, exit) => {
-              end(endTime, exit);
-              if (Exit.isFailure(exit)) failures.push(Cause.pretty(exit.cause));
-            };
-            return span;
-          },
-        });
-        const result = yield* read(instanceFor("codex", auth)).pipe(
-          Effect.provideService(FileSystem.FileSystem, fixture.guarded),
-          Effect.withTracer(tracer),
-        );
-        assert.deepEqual(
-          (yield* fixture.fs.readFileString(fixture.requestLog)).trim().split("\n"),
-          expected,
-        );
-        assert.deepEqual(fixture.operations, []);
-        assert.include(spans, "ProviderLoginIdentity.read");
-        assert.notInclude(failures.join("\n"), email);
-        assert.notInclude(JSON.stringify(result), email);
-        assert.deepEqual(result, row.expected);
-      }).pipe(services),
-    );
-  }
+        },
+        onChanged: Effect.die("Unexpected sign-in change"),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fixture.guarded),
+        Effect.provideService(HttpClient.HttpClient, noHttp),
+      );
+      const spans: string[] = [];
+      const failures: string[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span.name);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            if (Exit.isFailure(exit)) failures.push(Cause.pretty(exit.cause));
+          };
+          return span;
+        },
+      });
+      const result = yield* read(instanceFor("codex", auth)).pipe(
+        Effect.provideService(FileSystem.FileSystem, fixture.guarded),
+        Effect.withTracer(tracer),
+      );
+      assert.deepEqual(
+        (yield* fixture.fs.readFileString(fixture.requestLog)).trim().split("\n"),
+        expected,
+      );
+      assert.deepEqual(fixture.operations, []);
+      assert.include(spans, "ProviderLoginIdentity.read");
+      assert.notInclude(failures.join("\n"), email);
+      assert.notInclude(JSON.stringify(result), email);
+      assert.deepEqual(result, row.expected);
+    }).pipe(services),
+  );
 });
 
 it.effect("refuses the RuCode-managed Codex connection and other drivers", () =>
@@ -505,7 +518,10 @@ it.effect("returns a timeout at 20 seconds while a hung subprocess cleans up", (
       yield* Deferred.await(stopping);
       assert.deepEqual(
         yield* Fiber.await(pending),
-        Exit.succeed({ _tag: "failed", message: "Provider login probe timed out." }),
+        Exit.succeed<ProviderLoginIdentity.ProviderLoginProbe>({
+          _tag: "failed",
+          message: "Provider login probe timed out.",
+        }),
       );
       assert.isFalse(yield* Deferred.isDone(stopped));
     }).pipe(
