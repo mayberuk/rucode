@@ -18763,6 +18763,7 @@
     }
   ],
   "6361c7149878aaf8": "Każdy komputer loguje się osobno, we własnym folderze. Wątki przechodzą na to konto tylko na komputerach, na których jest zalogowane.",
+  "370cfb8d75267631": "Zasady kont nie zostały jeszcze wczytane",
   "708155e7eec379a1": "Mimo to zaloguj się tam…",
   "5d5b877ee4f1691e": "Dodawanie nowego konta…",
   "75d46c20a6b05255": "Zalogowano ponownie",
@@ -26703,6 +26704,7 @@
   "1d694421a246aa23": "Merge request",
   "f052734cb17b60f7": ["Otwórz plan dla „", ["title"], "”"],
   "c14b607e164a5c24": "Otwórz plan",
+  "0515863fbd84d463": "Szczegóły gałęzi",
   "86a5a25af11e746c": "Otwórz szczegóły bramki",
   "38660e96f35d643a": ["Gałęzie w etapie ", ["number"], " inicjatywy"],
   "f26a6d1557aef643": "Wczytywanie inicjatywy",
@@ -28613,7 +28615,6 @@
   "27b9a112d9b6e47e": "Serwer nie znalazł pliku planu, który można odczytać.",
   "4a2bad8c7cc9ecbd": "Otwórz folder",
   "ea97d8f901ea8d5e": "Wczytywanie planu",
-  "0515863fbd84d463": "Szczegóły gałęzi",
   "f1e1dc74eb233c16": "Plan",
   "7a25c78ab42579d2": [
     "Gałąź w etapie ",

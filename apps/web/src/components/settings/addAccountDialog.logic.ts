@@ -150,7 +150,7 @@ export type AddAccountAction =
       readonly environmentId: EnvironmentId;
       readonly instanceId: ProviderInstanceId;
       readonly message: string;
-      /** The machine no longer has this instance, so it can only be replaced, not retried. */
+      /** The machine no longer has this instance, so it can only be replaced, not retried. Also sent when Confirm finds it gone. */
       readonly instanceGone?: boolean;
     }
   | { readonly type: "editDraft"; readonly patch: Partial<Omit<AccountDraft, "poolKey">> }
@@ -471,20 +471,24 @@ export function addAccountReducer(
     case "readBackFailed": {
       if (state.readBack === null || !sameSignIn(state.readBack, action)) return state;
       if (action.instanceGone) {
-        const gone = state.prepared.find((signIn) => sameSignIn(signIn, action));
-        return {
+        const selected = currentSignIn(state);
+        const dropped = {
           ...state,
-          step: Math.min(state.step, 1),
           prepared: state.prepared.filter((signIn) => !sameSignIn(signIn, action)),
           signedIn: state.signedIn.filter((signIn) => !sameSignIn(signIn, action)),
           readBack: null,
-          preparing: gone
-            ? {
-                provider: gone.provider,
-                environmentId: gone.environmentId,
-                attempt: { status: "failed", message: action.message },
-              }
-            : null,
+          confirming: null,
+        };
+        // The user may have moved on to another machine's sign-in since this read-back began.
+        if (selected === null || !sameSignIn(selected, action)) return dropped;
+        return {
+          ...dropped,
+          step: Math.min(state.step, 1),
+          preparing: {
+            provider: selected.provider,
+            environmentId: selected.environmentId,
+            attempt: { status: "failed", message: action.message },
+          },
         };
       }
       return {
@@ -767,6 +771,8 @@ interface OtherMachines {
   readonly signedIn: ReadonlyArray<MachineChoice>;
   readonly offered: ReadonlyArray<MachineChoice>;
   readonly outside: ReadonlyArray<MachineChoice>;
+  /** Machines whose account policy has not loaded, so nothing can be said about them yet. */
+  readonly unknown: ReadonlyArray<MachineChoice>;
 }
 
 /** Splits the machines that can add accounts by whether this account belongs on them. */
@@ -779,20 +785,23 @@ export function otherMachines(input: {
   const account = fleetAccount(input.fleet, input.accountKey);
   const scopeOf = (environmentId: EnvironmentId): MachineAccountScope | undefined =>
     input.fleet.machines.find((machine) => machine.environmentId === environmentId)?.machineScope;
-  const isAllowed = (machineScope: MachineAccountScope | undefined, scope: AccountScope) =>
-    machineScope !== undefined && machineVerdict(machineScope, scope) === "allowed";
   const signedIn: MachineChoice[] = [];
   const offered: MachineChoice[] = [];
   const outside: MachineChoice[] = [];
+  const unknown: MachineChoice[] = [];
   for (const machine of input.machines) {
     const bound = account?.signIns.some(
       (signIn) => signIn.environmentId === machine.environmentId && signIn.eligibleForAutomatic,
     );
     if (bound) signedIn.push(machine);
-    else if (isAllowed(scopeOf(machine.environmentId), input.scope)) offered.push(machine);
-    else outside.push(machine);
+    else {
+      const machineScope = scopeOf(machine.environmentId);
+      if (machineScope === undefined) unknown.push(machine);
+      else if (machineVerdict(machineScope, input.scope) === "allowed") offered.push(machine);
+      else outside.push(machine);
+    }
   }
-  return { signedIn, offered, outside };
+  return { signedIn, offered, outside, unknown };
 }
 
 /**

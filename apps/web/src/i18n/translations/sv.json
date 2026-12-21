@@ -17246,6 +17246,7 @@
     }
   ],
   "6361c7149878aaf8": "Varje dator loggar in på egen hand, i sin egen mapp. Trådar flyttar bara till det här kontot på datorer där det är inloggat.",
+  "370cfb8d75267631": "Kontopolicyn har inte lästs in än",
   "708155e7eec379a1": "Logga in där ändå…",
   "5d5b877ee4f1691e": "Lägger till det nya kontot…",
   "75d46c20a6b05255": "Inloggad igen",
@@ -24795,6 +24796,7 @@
   "1d694421a246aa23": "Merge request",
   "f052734cb17b60f7": ["Öppna planen för ”", ["title"], "”"],
   "c14b607e164a5c24": "Öppna planen",
+  "0515863fbd84d463": "Grendetaljer",
   "86a5a25af11e746c": "Öppna information om grinden",
   "38660e96f35d643a": ["Grenar i steg ", ["number"], " i initiativet"],
   "f26a6d1557aef643": "Läser in initiativet",
@@ -26575,7 +26577,6 @@
   "27b9a112d9b6e47e": "Servern hittade ingen läsbar planfil.",
   "4a2bad8c7cc9ecbd": "Öppna mapp",
   "ea97d8f901ea8d5e": "Läser in planen",
-  "0515863fbd84d463": "Grendetaljer",
   "f1e1dc74eb233c16": "Plan",
   "7a25c78ab42579d2": [
     "Gren i steg ",

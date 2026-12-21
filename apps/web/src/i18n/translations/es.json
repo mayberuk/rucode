@@ -17336,6 +17336,7 @@
     }
   ],
   "6361c7149878aaf8": "Cada máquina inicia sesión por su cuenta, en su propia carpeta. Los hilos solo pasan a esta cuenta en las máquinas donde tiene la sesión iniciada.",
+  "370cfb8d75267631": "La política de cuentas aún no se ha cargado",
   "708155e7eec379a1": "Iniciar sesión allí de todos modos…",
   "5d5b877ee4f1691e": "Añadiendo la cuenta nueva…",
   "75d46c20a6b05255": "Sesión iniciada de nuevo",
@@ -24955,6 +24956,7 @@
   "1d694421a246aa23": "Solicitud de fusión",
   "f052734cb17b60f7": ["Abrir el plan de «", ["title"], "»"],
   "c14b607e164a5c24": "Abrir el plan",
+  "0515863fbd84d463": "Detalles de la rama",
   "86a5a25af11e746c": "Ver detalles de la validación",
   "38660e96f35d643a": ["Ramas de la etapa ", ["number"], " de la iniciativa"],
   "f26a6d1557aef643": "Cargando la iniciativa",
@@ -26758,7 +26760,6 @@
   "27b9a112d9b6e47e": "El servidor no encontró ningún archivo del plan que pudiera leer.",
   "4a2bad8c7cc9ecbd": "Abrir carpeta",
   "ea97d8f901ea8d5e": "Cargando el plan",
-  "0515863fbd84d463": "Detalles de la rama",
   "f1e1dc74eb233c16": "Plan",
   "7a25c78ab42579d2": [
     "Rama de la etapa ",

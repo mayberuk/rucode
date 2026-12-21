@@ -54,7 +54,8 @@ function linkLabel(url: string, withPath: boolean): string {
 /**
  * Drives the CLI's own sign-in on a provider instance. It starts a flow when it mounts on an
  * instance with none running; with `requireFreshFlow` it also replaces a finished one, and only a
- * flow seen running while mounted counts as signed in.
+ * flow seen running while mounted counts as signed in. With `cancelStartedFlowOnUnmount` an
+ * unmount cancels the flow this panel started; any other flow is left running.
  */
 export function AccountSignInPanel({
   environmentId,
@@ -63,6 +64,7 @@ export function AccountSignInPanel({
   provider,
   homePath,
   requireFreshFlow,
+  cancelStartedFlowOnUnmount,
   onSignedIn,
 }: {
   readonly environmentId: EnvironmentId;
@@ -71,6 +73,7 @@ export function AccountSignInPanel({
   readonly provider: AccountProvider;
   readonly homePath: string | null;
   readonly requireFreshFlow: boolean;
+  readonly cancelStartedFlowOnUnmount: boolean;
   readonly onSignedIn: () => void;
 }) {
   const gt = useGT();
@@ -92,6 +95,7 @@ export function AccountSignInPanel({
   const autoStarted = useRef(false);
   const mounted = useRef(false);
   const ownFlowId = useRef<string | null>(null);
+  const startedFlowId = useRef<string | null>(null);
   const reservedTab = useRef<{ readonly tab: Window | null } | null>(null);
   const signedIn = useStableCallback(onSignedIn);
 
@@ -115,10 +119,13 @@ export function AccountSignInPanel({
     return null;
   }
 
-  function adoptStartedFlow(startedFlowId: string | null) {
-    ownFlowId.current = startedFlowId;
-    if (!mounted.current && startedFlowId !== null)
-      void cancel({ environmentId, input: { instanceId, flowId: startedFlowId } });
+  function adoptStartedFlow(flow: string | null) {
+    ownFlowId.current = flow;
+    startedFlowId.current = flow;
+    if (!mounted.current && flow !== null && cancelStartedFlowOnUnmount) {
+      startedFlowId.current = null;
+      void cancel({ environmentId, input: { instanceId, flowId: flow } });
+    }
   }
 
   function begin(callbackMode: "server" | "client") {
@@ -149,21 +156,26 @@ export function AccountSignInPanel({
     });
   });
 
-  const cancelRunningFlow = useStableCallback(() => {
-    if (active && flowId !== null) void cancel({ environmentId, input: { instanceId, flowId } });
+  const cancelStartedFlow = useStableCallback(() => {
+    const started = startedFlowId.current;
+    if (!cancelStartedFlowOnUnmount || started === null) return;
+    // The subscription may not show a flow that was just started yet, so only a visibly ended one is skipped.
+    if (flowId === started && !active) return;
+    startedFlowId.current = null;
+    void cancel({ environmentId, input: { instanceId, flowId: started } });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the machine's running CLI sign-in when the panel unmounts, such as when Sign in again is closed mid-flow
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the sign-in this panel started when it unmounts, such as when Sign in again is closed mid-flow
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       // StrictMode's simulated unmount remounts synchronously; only a real unmount stays unmounted here.
       queueMicrotask(() => {
-        if (!mounted.current) cancelRunningFlow();
+        if (!mounted.current) cancelStartedFlow();
       });
     };
-  }, [cancelRunningFlow]);
+  }, [cancelStartedFlow]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports a sign-in flow the machine finished, which arrives on its auth state stream
   useEffect(() => {
@@ -235,6 +247,7 @@ export function AccountSignInPanel({
       }
     }
     ownFlowId.current = null;
+    startedFlowId.current = null;
     if ((await begin("server")) === null) {
       reservedTab.current = null;
       tab?.close();

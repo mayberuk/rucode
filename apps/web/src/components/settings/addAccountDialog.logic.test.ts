@@ -354,6 +354,62 @@ describe("add account steps", () => {
     expect(currentSignIn(run(retrying, { type: "prepared", signIn: fresh }))).toEqual(fresh);
   });
 
+  it("keeps another machine's preparation when a late read-back reports the first instance gone", () => {
+    const gone = {
+      type: "readBackFailed",
+      environmentId: devboxBiruk,
+      instanceId: prepared.instanceId,
+      message: "The provider instance is unavailable.",
+      instanceGone: true,
+    } as const;
+    const onMacBook = run(
+      signedIn(),
+      { type: "next" },
+      { type: "back" },
+      { type: "back" },
+      { type: "selectMachine", environmentId: macBook },
+      { type: "next" },
+      gone,
+    );
+    expect(onMacBook.step).toBe(1);
+    expect(onMacBook.prepared).toEqual([]);
+    expect(isSignedIn(onMacBook, ref(prepared))).toBe(false);
+    expect(onMacBook.readBack).toBeNull();
+    expect(prepareStatus(onMacBook)).toEqual({ status: "running" });
+
+    const failed = run(onMacBook, {
+      type: "prepareFailed",
+      provider: "claudeAgent",
+      environmentId: macBook,
+      message: "MacBook refused",
+    });
+    expect(prepareStatus(failed)).toEqual({ status: "failed", message: "MacBook refused" });
+    expect(prepareStatus(run(failed, { type: "retryPrepare" }))).toEqual({ status: "running" });
+  });
+
+  it("returns to a fresh prepare when Confirm finds the instance gone", () => {
+    const gone = run(
+      atConfirm(),
+      { type: "confirmStarted" },
+      {
+        type: "readBackFailed",
+        environmentId: devboxBiruk,
+        instanceId: prepared.instanceId,
+        message: "The provider instance is unavailable.",
+        instanceGone: true,
+      },
+    );
+    expect(gone.step).toBe(1);
+    expect(gone.confirming).toBeNull();
+    expect(gone.prepared).toEqual([]);
+    expect(currentSignIn(gone)).toBeNull();
+    expect(currentReadBack(gone)).toEqual({ status: "idle" });
+    expect(prepareStatus(gone)).toEqual({
+      status: "failed",
+      message: "The provider instance is unavailable.",
+    });
+  });
+
   it.each([
     { name: "step 2 to step 1", state: atSignIn, to: 0 },
     { name: "step 3 to step 2", state: () => atConfirm(), to: 1 },
@@ -879,6 +935,7 @@ describe("other machines", () => {
       signedIn: [machines[1]],
       offered: [machines[2]],
       outside: [machines[0]],
+      unknown: [],
     });
   });
 
@@ -887,10 +944,11 @@ describe("other machines", () => {
       signedIn: [machines[0]],
       offered: [],
       outside: [machines[1], machines[2]],
+      unknown: [],
     });
   });
 
-  it("keeps a machine the fleet has no snapshot for outside the boundary", () => {
+  it("sets a machine the fleet has no snapshot for apart, neither offered nor outside", () => {
     const unknown = { environmentId: EnvironmentId.make("env-unknown"), label: "Unknown" };
     expect(
       otherMachines({
@@ -902,7 +960,8 @@ describe("other machines", () => {
     ).toEqual({
       signedIn: [machines[1]],
       offered: [machines[2]],
-      outside: [machines[0], unknown],
+      outside: [machines[0]],
+      unknown: [unknown],
     });
   });
 });

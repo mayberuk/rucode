@@ -17363,6 +17363,7 @@
     }
   ],
   "6361c7149878aaf8": "Cada máquina faz login por conta própria, na sua própria pasta. As threads só passam para esta conta nas máquinas em que ela está conectada.",
+  "370cfb8d75267631": "A política de contas ainda não foi carregada",
   "708155e7eec379a1": "Entrar lá mesmo assim…",
   "5d5b877ee4f1691e": "Adicionando a nova conta…",
   "75d46c20a6b05255": "Conectado novamente",
@@ -24967,6 +24968,7 @@
   "1d694421a246aa23": "Solicitação de mesclagem",
   "f052734cb17b60f7": ["Abrir o plano de “", ["title"], "”"],
   "c14b607e164a5c24": "Abrir o plano",
+  "0515863fbd84d463": "Detalhes do branch",
   "86a5a25af11e746c": "Abrir detalhes da validação",
   "38660e96f35d643a": ["Branches da etapa ", ["number"], " da iniciativa"],
   "f26a6d1557aef643": "Carregando a iniciativa",
@@ -26772,7 +26774,6 @@
   "27b9a112d9b6e47e": "O servidor não encontrou um arquivo de plano que pudesse ler.",
   "4a2bad8c7cc9ecbd": "Abrir pasta",
   "ea97d8f901ea8d5e": "Carregando o plano",
-  "0515863fbd84d463": "Detalhes do branch",
   "f1e1dc74eb233c16": "Plano",
   "7a25c78ab42579d2": [
     "Branch da etapa ",

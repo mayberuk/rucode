@@ -292,10 +292,18 @@ function AddAccountWizard({
       },
     });
     if (result._tag !== "Success") {
-      dispatch({
-        type: "confirmFailed",
-        message: failureMessage(result) ?? gt`Something went wrong. Try again.`,
-      });
+      const message = failureMessage(result) ?? gt`Something went wrong. Try again.`;
+      dispatch(
+        instanceIsGone(result)
+          ? {
+              type: "readBackFailed",
+              environmentId: signIn.environmentId,
+              instanceId: signIn.instanceId,
+              message,
+              instanceGone: true,
+            }
+          : { type: "confirmFailed", message },
+      );
       return;
     }
     dispatch({
@@ -792,6 +800,7 @@ function SignInStep({
       provider={signIn.provider}
       homePath={signIn.homePath}
       requireFreshFlow={false}
+      cancelStartedFlowOnUnmount={false}
       onSignedIn={() =>
         onSignedIn({ environmentId: signIn.environmentId, instanceId: signIn.instanceId })
       }
@@ -1144,6 +1153,7 @@ function OtherMachinesStep({
               provider={entry.provider}
               homePath={null}
               requireFreshFlow={signIn.attempt > 0}
+              cancelStartedFlowOnUnmount={false}
               onSignedIn={() => onSignedIn(machine.environmentId)}
             />
           </div>
@@ -1177,7 +1187,10 @@ function OtherMachinesStep({
           on machines where it is signed in.
         </T>
       </p>
-      {confirmedOn !== null || split.signedIn.length > 0 || split.offered.length > 0 ? (
+      {confirmedOn !== null ||
+      split.signedIn.length > 0 ||
+      split.offered.length > 0 ||
+      split.unknown.length > 0 ? (
         <div className={machineList}>
           {confirmedOn !== null ? (
             <MachineRow label={labelOf(confirmedOn)}>
@@ -1196,6 +1209,18 @@ function OtherMachinesStep({
             </MachineRow>
           ))}
           {split.offered.map((machine) => row(machine, false))}
+          {split.unknown.map((machine) =>
+            state.machines[machine.environmentId] === undefined ? (
+              <MachineRow key={machine.environmentId} label={machine.label}>
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  {waitingIcon}
+                  <T>Account policy not loaded yet</T>
+                </span>
+              </MachineRow>
+            ) : (
+              row(machine, false)
+            ),
+          )}
         </div>
       ) : null}
       {split.outside.length > 0 && !state.othersRevealed ? (
@@ -1274,6 +1299,7 @@ function ReauthBody({
           provider={provider}
           homePath={null}
           requireFreshFlow
+          cancelStartedFlowOnUnmount
           onSignedIn={onSignedIn}
         />
       );
