@@ -146,6 +146,7 @@ export type AddAccountAction =
   | { readonly type: "useDerivedPool" }
   | { readonly type: "overridePool" }
   | { readonly type: "overrideBoundary" }
+  | { readonly type: "clearBoundaryOverride" }
   | { readonly type: "confirmStarted" }
   | {
       readonly type: "confirmed";
@@ -467,6 +468,8 @@ export function addAccountReducer(
       return confirmPlan(state).poolMismatch ? { ...state, poolOverride: true } : state;
     case "overrideBoundary":
       return confirmPlan(state).outsideMachine ? { ...state, boundaryOverride: true } : state;
+    case "clearBoundaryOverride":
+      return state.boundaryOverride ? { ...state, boundaryOverride: false } : state;
     case "confirmStarted":
       return confirmPlan(state).canConfirm
         ? { ...state, confirming: { status: "running" } }

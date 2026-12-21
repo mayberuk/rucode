@@ -888,11 +888,22 @@ function ConfirmStep({
           </AlertTitle>
           <AlertDescription>
             {state.boundaryOverride ? (
-              <span>
-                {personal
-                  ? gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
-                  : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
-              </span>
+              <>
+                <span>
+                  {personal
+                    ? gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
+                    : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
+                </span>
+                <span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => dispatch({ type: "clearBoundaryOverride" })}
+                  >
+                    <T>Undo</T>
+                  </Button>
+                </span>
+              </>
             ) : (
               <>
                 <span>

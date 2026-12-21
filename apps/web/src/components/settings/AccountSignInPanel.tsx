@@ -29,6 +29,11 @@ function isLoopbackCallbackAddress(value: string): boolean {
   return (url.protocol === "http:" || url.protocol === "https:") && isLoopbackHost(url.hostname);
 }
 
+/** A loopback address that already carries the sign-in's code, so sending it cannot be partial. */
+function isCompleteCallbackAddress(value: string): boolean {
+  return isLoopbackCallbackAddress(value) && new URL(value.trim()).searchParams.has("code");
+}
+
 function linkLabel(url: string, withPath: boolean): string {
   const parsed = new URL(url);
   return withPath ? `${parsed.host}${parsed.pathname.replace(/\/$/, "")}` : parsed.host;
@@ -70,6 +75,7 @@ export function AccountSignInPanel({
   const [opened, setOpened] = useState(false);
   const [pasteInstead, setPasteInstead] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const autoStarted = useRef(false);
   const ownFlowId = useRef<string | null>(null);
@@ -100,6 +106,7 @@ export function AccountSignInPanel({
     setDraft("");
     setSentCallback(null);
     setOpened(false);
+    setStartError(null);
     return run(() =>
       start({ environmentId, input: { instanceId, callbackMode } }).then((result) => {
         if (result._tag === "Success") ownFlowId.current = result.value.flowId;
@@ -116,7 +123,7 @@ export function AccountSignInPanel({
     }).then((result) => {
       if (result._tag === "Success") ownFlowId.current = result.value.flowId;
       else if (!isAtomCommandInterrupted(result))
-        setError(
+        setStartError(
           thrownErrorMessage(squashAtomCommandFailure(result), m) ??
             gt`Provider sign-in failed. Try again.`,
         );
@@ -200,7 +207,7 @@ export function AccountSignInPanel({
   }
 
   const finishing = sentCallback !== null && phase === "waiting" && error === null;
-  const failed = phase === "failed" || (phase === "cancelled" && !pending);
+  const failed = startError !== null || phase === "failed" || (phase === "cancelled" && !pending);
   const pasteField =
     browserUrl !== null && interaction?.type === "browser" && interaction.acceptsCallback === true;
 
@@ -219,7 +226,7 @@ export function AccountSignInPanel({
 
   return (
     <div className="grid gap-4">
-      {phase === null || phase === "starting" || (phase === "idle" && !failed) ? (
+      {!failed && (phase === null || phase === "starting" || phase === "idle") ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
           <T>
@@ -240,7 +247,7 @@ export function AccountSignInPanel({
       {failed ? (
         <div className="grid gap-2">
           <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
-            {auth?.message ?? gt`The sign-in did not finish.`}
+            {startError ?? auth?.message ?? gt`The sign-in did not finish.`}
           </p>
           <Button
             size="sm"
@@ -354,8 +361,10 @@ export function AccountSignInPanel({
                   maxLength={16_384}
                   onChange={(event) => {
                     const value = event.target.value;
+                    // Typing adds one character at a time and must never send a partial address.
+                    const insertedAtOnce = value.length - draft.length > 1;
                     setDraft(value);
-                    if (isLoopbackCallbackAddress(value)) void send(value);
+                    if (insertedAtOnce && isCompleteCallbackAddress(value)) void send(value);
                   }}
                 />
               </label>
@@ -373,7 +382,7 @@ export function AccountSignInPanel({
                       If the page didn't load (localhost:…), copy its address from the address bar.
                     </T>
                   </p>
-                  {draft.trim() && !isLoopbackCallbackAddress(draft) ? (
+                  {draft.trim() ? (
                     <Button
                       type="submit"
                       size="sm"
