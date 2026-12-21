@@ -118,21 +118,26 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     );
   });
 
-  /** Runs a short `claude auth` command to the end and returns its exit code and stdout. */
-  const runAuthCommand = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
-    return yield* Effect.gen(function* () {
-      const child = yield* spawnClaude(args, options.environment, home);
-      const [stdout, , exitCode] = yield* Effect.all(
-        [
-          collectUint8StreamText({ stream: child.stdout, maxBytes: 64 * 1024 }),
-          Stream.runDrain(child.stderr),
-          child.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return { exitCode: Number(exitCode), stdout: stdout.text };
-    }).pipe(Effect.scoped, Effect.timeoutOption(STATUS_TIMEOUT), Effect.map(Option.getOrUndefined));
-  });
+  const runClaudeCommand = Effect.fn("ClaudeAuth.runClaudeCommand")(function* (
+    args: ReadonlyArray<string>,
+  ) {
+    const child = yield* spawnClaude(args, options.environment, home);
+    const [stdout, , exitCode] = yield* Effect.all(
+      [
+        collectUint8StreamText({ stream: child.stdout, maxBytes: 64 * 1024 }),
+        Stream.runDrain(child.stderr),
+        child.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { exitCode: Number(exitCode), stdout: stdout.text };
+  }, Effect.scoped);
+
+  const runAuthCommand = (args: ReadonlyArray<string>) =>
+    runClaudeCommand(args).pipe(
+      Effect.timeoutOption(STATUS_TIMEOUT),
+      Effect.map(Option.getOrUndefined),
+    );
 
   const isSignedIn = runAuthCommand(["auth", "status", "--json"]).pipe(
     Effect.map(
@@ -320,7 +325,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     return "Signed out of Claude Code.";
   });
 
-  const controller: ProviderAuthController = yield* ProviderAuthFlow.make({
+  const controller = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: { owner: "provider", key: options.credentialKey },
     methods: Effect.succeed(CLAUDE_AUTH_METHODS),
@@ -328,5 +333,13 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     authenticate,
     logout,
   });
-  return controller;
+  return { ...controller, runClaudeCommand };
 });
+
+export function hasClaudeLaunch(
+  auth: ProviderAuthController | undefined,
+): auth is Effect.Success<ReturnType<typeof makeClaudeAuth>> {
+  return (
+    auth !== undefined && "runClaudeCommand" in auth && typeof auth.runClaudeCommand === "function"
+  );
+}

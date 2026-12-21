@@ -3,6 +3,7 @@ import {
   type ProviderAuthMethod,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -65,10 +66,14 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       ...(cause === undefined ? {} : { cause }),
     });
 
-  const openClient = (operation: string) =>
+  const openAppServerClient = () =>
     withCodexAppServerClient({ ...options.launch, cwd: process.cwd() }).pipe(
       Effect.map(({ client }) => client),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+
+  const openClient = (operation: string) =>
+    openAppServerClient().pipe(
       Effect.mapError((cause) =>
         isSpawnError(cause)
           ? failure(operation, "Codex is not installed. Install Codex, then sign in.", cause)
@@ -234,7 +239,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     Effect.as("Signed out of Codex."),
   );
 
-  return yield* ProviderAuthFlow.make({
+  const controller = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: { owner: "provider", key: options.credentialKey },
     methods: Effect.succeed(METHODS),
@@ -242,4 +247,15 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     authenticate,
     logout,
   });
+  return { ...controller, openAppServerClient };
 });
+
+export function hasCodexCliLaunch(
+  auth: ProviderAuthController | undefined,
+): auth is Effect.Success<ReturnType<typeof makeCodexCliAuth>> {
+  return (
+    auth !== undefined &&
+    "openAppServerClient" in auth &&
+    typeof auth.openAppServerClient === "function"
+  );
+}
