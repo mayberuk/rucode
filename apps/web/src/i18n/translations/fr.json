@@ -10674,6 +10674,34 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " jetons"],
   "be8f34b3eb795bd9": "Impossible de charger le travail. Cliquez pour réessayer.",
   "af6bc7ae73374c91": "Chargement de l’historique du travail",
+  "f3b3a921185ccbeb": ["Réveillé à ", ["time"], " · a soulevé une décision"],
+  "48a59c8f565a92a9": ["Réveillé à ", ["time"], " · a soulevé une décision : ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Réveillé à ", ["time"], " · en cours…"],
+        "one": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"],
+        "many": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"],
+        "other": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · en cours…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Réveillé à ", ["time"], " · rien pour vous"],
+        "one": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · rien pour vous"],
+        "many": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · rien pour vous"],
+        "other": ["Réveillé ", ["count"], " fois depuis ", ["time"], " · rien pour vous"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "A soulevé une décision",
+  "e630bd8b8df43ab3": ["A soulevé une décision : ", ["question"]],
   "70267e0b78c1df51": "Envoyez un message pour démarrer la conversation.",
   "8c2d81e40e6a8454": [
     {
@@ -24763,6 +24791,7 @@
   "1d694421a246aa23": "Demande de fusion",
   "f052734cb17b60f7": ["Ouvrir le plan de « ", ["title"], " »"],
   "c14b607e164a5c24": "Ouvrir le plan",
+  "0515863fbd84d463": "Détails de la branche",
   "86a5a25af11e746c": "Ouvrir les détails de la validation",
   "38660e96f35d643a": ["Branches de l’étape ", ["number"], " de l’initiative"],
   "f26a6d1557aef643": "Chargement de l’initiative",
@@ -26578,7 +26607,6 @@
   "27b9a112d9b6e47e": "Le serveur n’a trouvé aucun fichier de plan lisible.",
   "4a2bad8c7cc9ecbd": "Ouvrir le dossier",
   "ea97d8f901ea8d5e": "Chargement du plan",
-  "0515863fbd84d463": "Détails de la branche",
   "f1e1dc74eb233c16": "Plan",
   "7a25c78ab42579d2": [
     "Branche de l’étape ",

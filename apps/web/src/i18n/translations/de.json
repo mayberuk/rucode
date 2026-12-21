@@ -10700,6 +10700,32 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " Tokens"],
   "be8f34b3eb795bd9": "Arbeit konnte nicht geladen werden. Klicke zum Wiederholen.",
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
+  "f3b3a921185ccbeb": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt"],
+  "48a59c8f565a92a9": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Um ", ["time"], " aufgewacht · arbeitet…"],
+        "one": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · arbeitet…"],
+        "other": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · arbeitet…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Um ", ["time"], " aufgewacht · nichts für dich"],
+        "one": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · nichts für dich"],
+        "other": ["Seit ", ["time"], " ", ["count"], "-mal aufgewacht · nichts für dich"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Entscheidung angefragt",
+  "e630bd8b8df43ab3": ["Entscheidung angefragt: ", ["question"]],
   "70267e0b78c1df51": "Sende eine Nachricht, um die Unterhaltung zu beginnen.",
   "8c2d81e40e6a8454": [
     {
@@ -24727,6 +24753,7 @@
   "1d694421a246aa23": "Merge-Anfrage",
   "f052734cb17b60f7": ["Plan für „", ["title"], "“ öffnen"],
   "c14b607e164a5c24": "Plan öffnen",
+  "0515863fbd84d463": "Branch-Details",
   "86a5a25af11e746c": "Details zur Freigabeprüfung öffnen",
   "38660e96f35d643a": ["Branches in Phase ", ["number"], " der Initiative"],
   "f26a6d1557aef643": "Initiative wird geladen",
@@ -26535,7 +26562,6 @@
   "27b9a112d9b6e47e": "Der Server konnte keine lesbare Plandatei finden.",
   "4a2bad8c7cc9ecbd": "Ordner öffnen",
   "ea97d8f901ea8d5e": "Plan wird geladen",
-  "0515863fbd84d463": "Branch-Details",
   "f1e1dc74eb233c16": "Plan",
   "7a25c78ab42579d2": [
     "Branch in Phase ",
