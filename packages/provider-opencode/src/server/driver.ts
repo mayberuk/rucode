@@ -220,6 +220,16 @@ function selectOpenCodeRuntimeTextGeneration(
             v2: generateV2ProjectActions(input),
           })
       : undefined;
+  const { generateThreadRecap: generateV1ThreadRecap } = v1;
+  const { generateThreadRecap: generateV2ThreadRecap } = v2;
+  const generateThreadRecap: ProviderTextGeneration["generateThreadRecap"] =
+    generateV1ThreadRecap && generateV2ThreadRecap
+      ? (input) =>
+          byOpenCodeRuntime(resolve, {
+            v1: generateV1ThreadRecap(input),
+            v2: generateV2ThreadRecap(input),
+          })
+      : undefined;
 
   return {
     generateCommitMessage: (input) =>
@@ -238,6 +248,7 @@ function selectOpenCodeRuntimeTextGeneration(
         v2: v2.generateBranchName(input),
       }),
     ...(generateProjectActions && { generateProjectActions }),
+    ...(generateThreadRecap && { generateThreadRecap }),
     generateThreadTitle: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateThreadTitle(input),
