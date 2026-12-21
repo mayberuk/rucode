@@ -65,6 +65,7 @@ export function AccountSignInPanel({
   homePath,
   requireFreshFlow,
   cancelStartedFlowOnUnmount,
+  allowStart = true,
   onSignedIn,
 }: {
   readonly environmentId: EnvironmentId;
@@ -74,6 +75,7 @@ export function AccountSignInPanel({
   readonly homePath: string | null;
   readonly requireFreshFlow: boolean;
   readonly cancelStartedFlowOnUnmount: boolean;
+  readonly allowStart?: boolean;
   readonly onSignedIn: () => void;
 }) {
   const gt = useGT();
@@ -186,9 +188,9 @@ export function AccountSignInPanel({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the machine's CLI sign-in once its auth state has loaded without a flow to show
   useEffect(() => {
-    if (phase === null || autoStarted.current || active) return;
+    if (!allowStart || phase === null || autoStarted.current || active) return;
     if (phase === "idle" || requireFreshFlow) autoStart();
-  }, [phase, active, requireFreshFlow, autoStart]);
+  }, [allowStart, phase, active, requireFreshFlow, autoStart]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the tab reserved at the click to the sign-in link once the restarted flow publishes it
   useEffect(() => {
@@ -267,9 +269,11 @@ export function AccountSignInPanel({
         <p role="alert" className="text-sm text-destructive">
           {query.error}
         </p>
-        <Button size="sm" variant="outline" className="w-fit" onClick={query.refresh}>
-          <T>Try again</T>
-        </Button>
+        {allowStart ? (
+          <Button size="sm" variant="outline" className="w-fit" onClick={query.refresh}>
+            <T>Try again</T>
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -299,15 +303,17 @@ export function AccountSignInPanel({
           <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
             {startError ?? auth?.message ?? gt`The sign-in did not finish.`}
           </p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="w-fit"
-            disabled={pending}
-            onClick={() => void begin(readProviderAuthCallbackMode(environmentId))}
-          >
-            <T>Try again</T>
-          </Button>
+          {allowStart ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-fit"
+              disabled={pending}
+              onClick={() => void begin(readProviderAuthCallbackMode(environmentId))}
+            >
+              <T>Try again</T>
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -359,15 +365,17 @@ export function AccountSignInPanel({
               <T>Waiting for you to finish in the browser</T>
             </p>
           ) : null}
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            className="w-fit"
-            disabled={pending}
-            onClick={() => void pasteAddressInstead()}
-          >
-            <T>Browser ended on localhost:1455? Paste the address instead</T>
-          </Button>
+          {allowStart ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              className="w-fit"
+              disabled={pending}
+              onClick={() => void pasteAddressInstead()}
+            >
+              <T>Browser ended on localhost:1455? Paste the address instead</T>
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -389,6 +397,17 @@ export function AccountSignInPanel({
               <CopyIcon />
             </Button>
           </div>
+          {allowStart && provider === "claudeAgent" && !acceptsAddress && !pasteInstead ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              className="w-fit"
+              disabled={pending}
+              onClick={() => void pasteAddressInstead()}
+            >
+              <T>Browser ended on localhost? Paste the address instead</T>
+            </Button>
+          ) : null}
           {pasteField ? (
             <form
               className="grid gap-2 text-sm leading-normal"

@@ -440,7 +440,7 @@ function setup(
                 type: "browser",
                 id: flowId,
                 url:
-                  options.claudeRedirect === "none"
+                  options.claudeRedirect === "none" && call.input.callbackMode === "client"
                     ? "https://claude.ai/oauth/authorize?code=true"
                     : "https://claude.ai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback",
                 requiresConsent: false,
@@ -1063,6 +1063,34 @@ describe("AddAccountDialog", () => {
     expect(harness.calls("prepare")).toEqual([]);
   });
 
+  it("preserves an attempt but hides retry while the machine's policy is unavailable", async () => {
+    using harness = setup();
+    const mode = { kind: "signInElsewhere", accountKey: workKey } as const;
+    const withoutMacBook: AccountFleet = {
+      ...fleet,
+      machines: fleet.machines.filter((machine) => machine.environmentId !== macBook),
+    };
+    harness.setReadBack(instance, readBackFor(instance, newWorkKey), macBook);
+    await using screen = await render(<Owner mode={mode} />);
+
+    await userEvent.click(button("Sign in on MacBook"));
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    await screen.rerender(<Owner mode={mode} fleet={withoutMacBook} />);
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    expect(harness.calls("start")).toHaveLength(1);
+    expect(harness.calls("cancel")).toEqual([]);
+
+    await harness.succeed(instance, macBook);
+    await expect.element(dialog().getByText("Signed in to a different account")).toBeVisible();
+    await expect.element(button("Try again")).not.toBeInTheDocument();
+    await expect.element(dialog().getByText("Account policy not loaded yet")).toBeVisible();
+    await expect.element(button("Sign in on MacBook")).not.toBeInTheDocument();
+    await expect.element(button("Sign in on MacBook anyway")).not.toBeInTheDocument();
+
+    await screen.rerender(<Owner mode={mode} />);
+    await expect.element(button("Try again")).toBeVisible();
+  });
+
   it("restarts a Codex device sign-in in callback mode to paste the address instead", async () => {
     using harness = setup();
     // The desktop shell opens links itself, so no reserved browser tab opens during the test.
@@ -1078,6 +1106,26 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByLabelText("Address the browser ended on")).toBeVisible();
     expect(harness.calls("cancel")).toEqual([
       { environmentId: devboxBiruk, input: { instanceId: codexInstance, flowId: deviceFlow } },
+    ]);
+    expect(harness.calls("start").map((call) => call.input.callbackMode)).toEqual([
+      "client",
+      "server",
+    ]);
+  });
+
+  it("restarts a remote Claude sign-in in callback mode to paste the address instead", async () => {
+    using harness = setup({ claudeRedirect: "none" });
+    using _bridge = stubGlobal("desktopBridge", {});
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+
+    await toSignIn();
+    await expect.element(dialog().getByLabelText("Paste the code", { exact: true })).toBeVisible();
+    const codeFlow = harness.flowOf(instance);
+    await userEvent.click(button("Browser ended on localhost? Paste the address instead"));
+    await expect.element(dialog().getByLabelText("Address the browser ended on")).toBeVisible();
+    await expect.element(dialog().getByText(/copy its address from the address bar/)).toBeVisible();
+    expect(harness.calls("cancel")).toEqual([
+      { environmentId: devboxBiruk, input: { instanceId: instance, flowId: codeFlow } },
     ]);
     expect(harness.calls("start").map((call) => call.input.callbackMode)).toEqual([
       "client",

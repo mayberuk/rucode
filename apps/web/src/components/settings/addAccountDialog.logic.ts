@@ -190,7 +190,11 @@ export type AddAccountAction =
       readonly message: string;
       readonly instanceGone?: boolean;
     }
-  | { readonly type: "machineRetry"; readonly environmentId: EnvironmentId }
+  | {
+      readonly type: "machineRetry";
+      readonly environmentId: EnvironmentId;
+      readonly policyKnown: boolean;
+    }
   | { readonly type: "reauthSignedIn" }
   | { readonly type: "reauthReadBack"; readonly sameAccount: boolean }
   | { readonly type: "reauthConfirmed" }
@@ -608,6 +612,7 @@ export function addAccountReducer(
       });
     }
     case "machineRetry": {
+      if (!action.policyKnown) return state;
       const current = state.machines[action.environmentId];
       if (current?.phase !== "failed" && current?.phase !== "differentAccount") return state;
       if (current.instanceId === null) return withMachine(state, action.environmentId, undefined);

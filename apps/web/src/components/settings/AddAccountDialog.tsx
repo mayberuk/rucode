@@ -1071,23 +1071,39 @@ function OtherMachinesStep({
     new Intl.ListFormat(locale, { type: "conjunction" }).format(names.map((name) => name.label));
   const personal = scope === "personal";
 
-  const row = (machine: MachineChoice, outside: boolean) => {
+  const row = (machine: MachineChoice, policy: "offered" | "outside" | "unknown") => {
     const signIn: MachineSignIn | undefined = state.machines[machine.environmentId];
     const reachable = connectedIds.has(machine.environmentId);
-    const status =
-      signIn === undefined ? (
+    const policyKnown = policy !== "unknown";
+    const outside = policy === "outside";
+    const retry =
+      policyKnown && (signIn?.phase === "failed" || signIn?.phase === "differentAccount") ? (
         <Button
           size="xs"
-          variant={outside ? "warning-outline" : "outline"}
-          aria-label={
-            outside
-              ? gt`Sign in on ${{ machine: machine.label }} anyway`
-              : gt`Sign in on ${{ machine: machine.label }}`
+          variant="outline"
+          onClick={() =>
+            dispatch({ type: "machineRetry", environmentId: machine.environmentId, policyKnown })
           }
-          onClick={() => onSignIn(machine.environmentId, outside)}
         >
-          {outside ? <T>Sign in anyway</T> : <T>Sign in</T>}
+          <T>Try again</T>
         </Button>
+      ) : null;
+    const status =
+      signIn === undefined ? (
+        policyKnown ? (
+          <Button
+            size="xs"
+            variant={outside ? "warning-outline" : "outline"}
+            aria-label={
+              outside
+                ? gt`Sign in on ${{ machine: machine.label }} anyway`
+                : gt`Sign in on ${{ machine: machine.label }}`
+            }
+            onClick={() => onSignIn(machine.environmentId, outside)}
+          >
+            {outside ? <T>Sign in anyway</T> : <T>Sign in</T>}
+          </Button>
+        ) : null
       ) : signIn.phase === "signedIn" ? (
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           {doneIcon}
@@ -1099,22 +1115,10 @@ function OtherMachinesStep({
           <span>
             <T>Signed in to a different account</T>
           </span>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => dispatch({ type: "machineRetry", environmentId: machine.environmentId })}
-          >
-            <T>Try again</T>
-          </Button>
+          {retry}
         </span>
       ) : signIn.phase === "failed" ? (
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => dispatch({ type: "machineRetry", environmentId: machine.environmentId })}
-        >
-          <T>Try again</T>
-        </Button>
+        retry
       ) : signIn.phase === "preparing" ? (
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           {waitingIcon}
@@ -1137,7 +1141,19 @@ function OtherMachinesStep({
       );
     return (
       <div key={machine.environmentId}>
-        <MachineRow label={machine.label}>{status}</MachineRow>
+        <MachineRow label={machine.label}>
+          {policyKnown ? (
+            status
+          ) : (
+            <div className="grid justify-items-end gap-1">
+              {status}
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {waitingIcon}
+                <T>Account policy not loaded yet</T>
+              </span>
+            </div>
+          )}
+        </MachineRow>
         {signIn?.phase === "failed" ? (
           <p role="alert" className="px-3 pb-2.5 text-xs text-destructive sm:px-4">
             {signIn.message}
@@ -1154,6 +1170,7 @@ function OtherMachinesStep({
               homePath={null}
               requireFreshFlow={signIn.attempt > 0}
               cancelStartedFlowOnUnmount={false}
+              allowStart={policyKnown}
               onSignedIn={() => onSignedIn(machine.environmentId)}
             />
           </div>
@@ -1208,19 +1225,8 @@ function OtherMachinesStep({
               </span>
             </MachineRow>
           ))}
-          {split.offered.map((machine) => row(machine, false))}
-          {split.unknown.map((machine) =>
-            state.machines[machine.environmentId] === undefined ? (
-              <MachineRow key={machine.environmentId} label={machine.label}>
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {waitingIcon}
-                  <T>Account policy not loaded yet</T>
-                </span>
-              </MachineRow>
-            ) : (
-              row(machine, false)
-            ),
-          )}
+          {split.offered.map((machine) => row(machine, "offered"))}
+          {split.unknown.map((machine) => row(machine, "unknown"))}
         </div>
       ) : null}
       {split.outside.length > 0 && !state.othersRevealed ? (
@@ -1258,7 +1264,9 @@ function OtherMachinesStep({
               ? gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
               : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
           </p>
-          <div className={machineList}>{split.outside.map((machine) => row(machine, true))}</div>
+          <div className={machineList}>
+            {split.outside.map((machine) => row(machine, "outside"))}
+          </div>
         </div>
       ) : null}
       {fanOutFailed.length > 0 ? (

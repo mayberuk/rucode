@@ -759,16 +759,16 @@ describe("sign in on other machines", () => {
     expect(done.confirmedInstances).toEqual([ref(prepared), ref(onMacBook)]);
   });
 
-  it("stops at a different account and signs in again on Try again", () => {
+  it("retries a different account only when the machine's policy is known", () => {
     const different = run(reading(), {
       type: "machineReadBack",
       environmentId: macBook,
       sameAccount: false,
     });
     expect(different.machines[macBook]?.phase).toBe("differentAccount");
-    expect(
-      run(different, { type: "machineRetry", environmentId: macBook }).machines[macBook],
-    ).toEqual({
+    const retry = { type: "machineRetry", environmentId: macBook, policyKnown: false } as const;
+    expect(run(different, retry)).toBe(different);
+    expect(run(different, { ...retry, policyKnown: true }).machines[macBook]).toEqual({
       phase: "signingIn",
       instanceId: onMacBook.instanceId,
       boundaryOverride: true,
@@ -789,9 +789,11 @@ describe("sign in on other machines", () => {
       boundaryOverride: false,
       attempt: 0,
     });
-    expect(run(failed, { type: "machineRetry", environmentId: macBook }).machines[macBook]).toBe(
-      undefined,
-    );
+    expect(
+      run(failed, { type: "machineRetry", environmentId: macBook, policyKnown: true }).machines[
+        macBook
+      ],
+    ).toBeUndefined();
   });
 
   it("prepares a fresh sign-in on Try again when the machine dropped the instance", () => {
@@ -802,9 +804,11 @@ describe("sign in on other machines", () => {
       instanceGone: true,
     });
     expect(gone.machines[macBook]).toMatchObject({ phase: "failed", instanceId: null });
-    expect(run(gone, { type: "machineRetry", environmentId: macBook }).machines[macBook]).toBe(
-      undefined,
-    );
+    expect(
+      run(gone, { type: "machineRetry", environmentId: macBook, policyKnown: true }).machines[
+        macBook
+      ],
+    ).toBeUndefined();
   });
 
   it("reveals the machines outside the boundary on Sign in there anyway", () => {
