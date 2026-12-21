@@ -24667,7 +24667,7 @@
   "f26a6d1557aef643": "Chargement de l’initiative",
   "f073326fb5a58901": "Impossible de lire les détails de l’initiative pour le moment",
   "dfeec23604b16c93": "L’initiative n’a pas encore de branches",
-  "024442645216465d": "The initiative was closed before every branch merged",
+  "024442645216465d": "L’initiative a été clôturée avant que toutes ses branches soient fusionnées",
   "13564d3156c941db": "L’unique étape de l’initiative a été fusionnée",
   "7613ede245e360c5": ["Les ", ["total"], " étapes de l’initiative ont toutes été fusionnées"],
   "ab2f698eb696e0b2": "Impossible d’ouvrir la page",

@@ -24561,7 +24561,7 @@
   "f26a6d1557aef643": "Carregando a iniciativa",
   "f073326fb5a58901": "Não foi possível ler os detalhes da iniciativa no momento",
   "dfeec23604b16c93": "A iniciativa ainda não tem branches",
-  "024442645216465d": "The initiative was closed before every branch merged",
+  "024442645216465d": "A iniciativa foi encerrada antes que todos os seus branches fossem mesclados",
   "13564d3156c941db": "A única etapa da iniciativa foi mesclada",
   "7613ede245e360c5": ["Todas as ", ["total"], " etapas da iniciativa foram mescladas"],
   "ab2f698eb696e0b2": "Não foi possível abrir a página",

@@ -6,7 +6,7 @@ import type {
   PluginInitiativeWave,
 } from "@t3tools/contracts";
 import { mFallback } from "gt-react";
-import { describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect, it } from "vite-plus/test";
 
 import type { InitiativeBoardView } from "../live/liveAtoms";
 import { initiativeCardModel } from "./initiativeCard.logic";
@@ -223,19 +223,16 @@ describe("initiative card model", () => {
 
   it("uses currentWave with no stage information and treats an older backlog branch as planned", () => {
     const snapshot = board([wave(1, [branch("Earlier")]), wave(2, [draftingBranch])]);
-    expect(model(snapshot, 2)).toMatchObject({
-      mode: "running",
-      activeStage: 2,
-      showApproval: false,
-      stages: [
-        { number: 1, label: "Stage 1 in the initiative" },
-        {
-          number: 2,
-          label: "Stage 2 in the initiative",
-          cells: [{ id: "Draft", state: "waiting" }],
-          rows: [{ title: "Draft", state: "Planned" }],
-        },
-      ],
+    const result = model(snapshot, 2);
+    assert(result.mode === "running");
+    expect(result.activeStage).toBe(2);
+    expect(result.showApproval).toBe(false);
+    expect(result.stages[0]).toMatchObject({ number: 1, label: "Stage 1 in the initiative" });
+    expect(result.stages.find(({ number }) => number === result.activeStage)).toMatchObject({
+      number: 2,
+      label: "Stage 2 in the initiative",
+      cells: [{ id: "Draft", state: "waiting" }],
+      rows: [{ title: "Draft", state: "Planned" }],
     });
   });
 
