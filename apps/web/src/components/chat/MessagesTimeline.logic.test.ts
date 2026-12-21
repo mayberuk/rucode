@@ -2160,6 +2160,20 @@ it.each([
   ).toBe(next);
 });
 
+it("keeps an unchanged attempt fold stable", () => {
+  const row: Extract<MessagesTimelineRow, { kind: "attempt-fold" }> = {
+    kind: "attempt-fold",
+    id: "attempt-fold",
+    runId: RunId.make("run"),
+    attemptId: RunAttemptId.make("attempt"),
+    createdAt: "2026-01-01T00:00:00Z",
+    label: "Earlier attempt",
+    expanded: false,
+  };
+  const previous = computeStableMessagesTimelineRows([row], { result: [], byId: new Map() });
+  expect(computeStableMessagesTimelineRows([{ ...row }], previous)).toBe(previous);
+});
+
 describe("streaming v2 row projection", () => {
   function fixture(text = "") {
     const source = makeStreamingTimelineFixture(text);
@@ -4337,7 +4351,12 @@ describe("coordinator wakes", () => {
         "\n",
       ),
     );
-  const raiseCall = (run: string, minute: number, question: string): TimelineEntry => ({
+  const raiseCall = (
+    run: string,
+    minute: number,
+    question: string,
+    status = "completed",
+  ): TimelineEntry => ({
     id: `entry:call:${run}`,
     kind: "work",
     createdAt: at(minute),
@@ -4350,6 +4369,7 @@ describe("coordinator wakes", () => {
       structuredPayload: {
         type: "dynamic_tool",
         toolName: "mcp__t3-code__coordinator_raise_call",
+        status,
         input: { question },
       } as never,
     },
@@ -4427,5 +4447,51 @@ describe("coordinator wakes", () => {
           : row.kind,
       ),
     ).toEqual([["quiet"], ["Hold the release cut?"], ["quiet"]]);
+  });
+
+  it("keeps delivered messages and errors, and counts a call only once it succeeded", () => {
+    const rows = rowsOf([
+      wake("wake_a", "r1", 9, []),
+      raiseCall("r1", 9, "Hold the release cut?", "inProgress"),
+      {
+        id: "entry:error:r1",
+        kind: "work",
+        createdAt: at(10),
+        entry: {
+          id: "error:r1",
+          createdAt: at(10),
+          runId: RunId.make("r1"),
+          label: "Provider error",
+          tone: "error",
+          itemType: "error",
+          toolLifecycleStatus: "failed",
+          projectedItem: {
+            item: { type: "error", status: "failed", parentItemId: null, runId: RunId.make("r1") },
+          } as never,
+        },
+      },
+      message("w1", "assistant", "r1", 10, "Read it."),
+    ]);
+    const wakeEntry = rowsOf([
+      message(
+        coordinatorWakeMessageId(WakeId.make("wake_b")),
+        "user",
+        "r2",
+        20,
+        "RuCode coordinator wake: 1 items since 19:00Z (urgent)\n\nFrom Review Desk · devbox\nThe second review landed.\nShip it?",
+      ),
+    ])[0];
+
+    expect(rows.map((row) => row.kind)).toEqual(["coordinator-wakes", "work"]);
+    expect(rows[0]).toMatchObject({ wakes: [{ call: null, reply: "Read it." }] });
+    expect(wakeEntry).toMatchObject({
+      kind: "coordinator-wakes",
+      wakes: [
+        {
+          items: [],
+          messages: ["From Review Desk · devbox\nThe second review landed.\nShip it?"],
+        },
+      ],
+    });
   });
 });

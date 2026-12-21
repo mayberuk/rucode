@@ -1624,7 +1624,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     query: normalizedFindQuery,
     match: activeFindMatch,
     navigationId: findNavigationId,
-    rowIndex: activeFindMatch ? rows.findIndex((row) => row.id === activeFindMatch.entryId) : -1,
+    rowIndex: activeFindMatch
+      ? rows.findIndex(
+          (row) =>
+            row.id === activeFindMatch.entryId ||
+            (row.kind === "coordinator-wakes" && row.memberIds.includes(activeFindMatch.entryId)),
+        )
+      : -1,
     listRef,
     contentInsetEndAdjustment,
   });
@@ -2356,6 +2362,11 @@ function CoordinatorWakesTimelineRow({
               <div className="min-w-0 break-words">
                 {wake.items.length > 0 ? (
                   <p className="text-muted-foreground">{wake.items.join(" · ")}</p>
+                ) : null}
+                {wake.messages.length > 0 ? (
+                  <p className="whitespace-pre-wrap text-muted-foreground">
+                    {wake.messages.join("\n\n")}
+                  </p>
                 ) : null}
                 {wake.call !== null ? (
                   <p>
