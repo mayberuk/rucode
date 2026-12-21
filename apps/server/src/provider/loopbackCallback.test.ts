@@ -14,6 +14,7 @@ import {
   classifyPastedSignIn,
   forwardLoopbackCallback,
   LoopbackCallbackInstanceId,
+  loopbackOnlyLookup,
 } from "./loopbackCallback.ts";
 
 const instanceId = ProviderInstanceId.make("codex_account_2");
@@ -40,13 +41,17 @@ const DELIVERY_ERROR = {
 
 it.each(["localhost", "127.0.0.1", "[::1]"])("accepts a matching callback on %s", (host) => {
   const address = `http://${host}:1455/auth/callback?code=mock&state=s`;
-  const submission = classifyPastedSignIn(` ${address} `, AUTHORIZATION);
+  const submission = classifyPastedSignIn(
+    ` ${address} `,
+    authorize(`http://${host}${CALLBACK_PORT_AND_PATH}`),
+  );
   if (submission._tag !== "callback")
     return assert.fail(`Expected a callback, got ${submission._tag}`);
   assert.strictEqual(submission.url.href, address);
 });
 
 it.each([
+  ["another loopback spelling", "http://127.0.0.1:1455/auth/callback?code=mock", AUTHORIZATION],
   ["another port", "http://localhost:1456/auth/callback?code=mock", AUTHORIZATION],
   ["another path", "http://localhost:1455/auth/callback/extra", AUTHORIZATION],
   ["a non-loopback host", "http://localhost.example.test:1455/auth/callback", AUTHORIZATION],
@@ -72,7 +77,7 @@ it("preserves a trimmed code when the paste is not an address", () => {
 it.effect.each([
   { pastedHost: "[::1]", redirectHost: "[::1]", status: 200 },
   { pastedHost: "localhost", redirectHost: "localhost", status: 302 },
-  { pastedHost: "127.0.0.1", redirectHost: "localhost", status: 200 },
+  { pastedHost: "127.0.0.1", redirectHost: "127.0.0.1", status: 200 },
 ])("forwards $pastedHost to $redirectHost and accepts HTTP $status", (row) =>
   Effect.gen(function* () {
     const { pastedHost, redirectHost, status } = row;
@@ -103,6 +108,33 @@ it.effect.each([
     assert.isTrue(dispatchers[0]!.destroyed);
   }),
 );
+
+const lookup = (hostname: string, all: boolean) =>
+  new Promise<{ error: NodeJS.ErrnoException | null; result: unknown }>((resolve) => {
+    loopbackOnlyLookup(hostname, { all }, (error, address, family) =>
+      resolve({ error, result: all ? address : { address, family } }),
+    );
+  });
+
+it("resolves only loopback addresses for the callback host", async () => {
+  const one = await lookup("127.0.0.1", false);
+  assert.isNull(one.error);
+  assert.deepEqual(one.result, { address: "127.0.0.1", family: 4 });
+
+  const local = await lookup("localhost", true);
+  assert.isNull(local.error);
+  assert.isAbove((local.result as { address: string }[]).length, 0);
+  for (const entry of local.result as { address: string }[]) {
+    assert.match(entry.address, /^(127\.|::1$)/);
+  }
+});
+
+it.each(["192.0.2.1", "10.1.2.3", "2001:db8::1"])("refuses to resolve %s", async (address) => {
+  for (const all of [false, true]) {
+    const refused = await lookup(address, all);
+    assert.strictEqual(refused.error?.code, "ENOTFOUND");
+  }
+});
 
 it.effect.each([400, 500])("reports a retryable setup error on HTTP %s", (status) =>
   Effect.gen(function* () {

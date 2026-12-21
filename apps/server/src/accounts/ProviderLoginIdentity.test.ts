@@ -255,20 +255,13 @@ process.exitCode = ${row.exitCode ?? 0};
     expected: ProviderLoginIdentity.ProviderLoginProbe;
   }> = [
     {
-      name: "skips rate limits on a custom route and reports no organization",
+      name: "does not register a custom-routed login",
       account: chatgpt,
       config: {
         model_provider: "custom",
         model_providers: { custom: { base_url: "https://gateway.example.invalid/v1" } },
       },
-      expected: {
-        _tag: "signedIn",
-        provider: "codex",
-        accountKey: `codex:${hash}:none`,
-        organizationId: null,
-        plan: "plus",
-        loginExpiresAt: null,
-      },
+      expected: { _tag: "unsupported", reason: "customRoute" },
     },
     {
       name: "uses the rate-limits account id and account plan",

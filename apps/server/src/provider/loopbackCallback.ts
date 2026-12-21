@@ -1,4 +1,6 @@
 import { type ProviderInstanceId, ProviderSetupError } from "@t3tools/contracts";
+import * as NodeDns from "node:dns";
+import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -21,6 +23,28 @@ function isLoopbackHttp(url: URL | null): url is URL {
   );
 }
 
+const isLoopbackAddress = (address: string) =>
+  address === "::1" || (NodeNet.isIPv4(address) && address.startsWith("127."));
+
+/** Resolves like dns.lookup but yields only loopback addresses, so a name never routes the code off this machine. */
+export const loopbackOnlyLookup: NodeNet.LookupFunction = (hostname, options, callback) => {
+  NodeDns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, "", 4);
+    const loopback = addresses.filter((entry) => isLoopbackAddress(entry.address));
+    const first = loopback[0];
+    if (!first) {
+      return callback(
+        Object.assign(new Error(`${hostname} does not resolve to a loopback address`), {
+          code: "ENOTFOUND",
+        }),
+        "",
+        4,
+      );
+    }
+    return options.all ? callback(null, loopback) : callback(null, first.address, first.family);
+  });
+};
+
 export function loopbackRedirectUri(authorizationUrl: string | null): URL | null {
   const redirectUri =
     authorizationUrl && URL.parse(authorizationUrl)?.searchParams.get("redirect_uri");
@@ -42,6 +66,7 @@ export function classifyPastedSignIn(
   if (
     isLoopbackHttp(url) &&
     redirect &&
+    url.hostname === redirect.hostname &&
     url.port === redirect.port &&
     url.pathname === redirect.pathname
   ) {
@@ -63,7 +88,7 @@ export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(func
   // The one-time code must never go through the server's process-wide proxy.
   const undici = loadUndici();
   const dispatcher = yield* Effect.acquireRelease(
-    Effect.sync(() => new undici.Agent()),
+    Effect.sync(() => new undici.Agent({ connect: { lookup: loopbackOnlyLookup } })),
     (agent) => Effect.promise(() => agent.destroy()),
   );
   const fetch =

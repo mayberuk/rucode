@@ -27,7 +27,7 @@ export type ProviderLoginProbe =
     }
   | { _tag: "signedOut" }
   | { _tag: "expired" }
-  | { _tag: "unsupported"; reason: "apiKey" | "managed" | "otherProvider" }
+  | { _tag: "unsupported"; reason: "apiKey" | "managed" | "otherProvider" | "customRoute" }
   | { _tag: "failed"; message: string };
 
 const PublicAccountField = Schema.String.check(Schema.isPattern(/^[^@]*$/u));
@@ -124,9 +124,10 @@ const readCodex = Effect.fn("ProviderLoginIdentity.readCodex")(
     if (!account && requiresOpenaiAuth) return { _tag: "signedOut" } as const;
     if (account?.type !== "chatgpt") return { _tag: "unsupported", reason: "apiKey" } as const;
     const { config } = yield* client.request("config/read", { includeLayers: false });
-    const organizationId = codexRoutesSpendNativeQuota(accountResponse, config)
-      ? ((yield* client.request("account/rateLimits/read", null)).accountId ?? null)
-      : null;
+    if (!codexRoutesSpendNativeQuota(accountResponse, config))
+      return { _tag: "unsupported", reason: "customRoute" } as const;
+    const organizationId =
+      (yield* client.request("account/rateLimits/read", null)).accountId ?? null;
     if (
       !account.email?.trim() ||
       !isPublicAccountField(account.planType) ||

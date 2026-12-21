@@ -115,6 +115,9 @@ const defaultAccountInstanceIds = new Set([
   defaultInstanceIdForDriver(ProviderDriverKind.make("codex")),
 ]);
 const codexHome = Schema.decodeUnknownOption(Schema.Struct({ homePath: Schema.String }));
+const codexShadowHome = Schema.decodeUnknownOption(
+  Schema.Struct({ shadowHomePath: Schema.String }),
+);
 // Provider sign-in flows time out well before this, leaving time to confirm a completed login.
 const PENDING_SIGN_IN_MAX_AGE = "1 hour";
 
@@ -561,6 +564,23 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const isPreparedSignInInstance = Effect.fn("AccountRegistry.isPreparedSignInInstance")(function* (
+    instanceId: ProviderInstanceId,
+    provider: AccountProvider,
+  ) {
+    const { providerInstances } = yield* settings.getSettings.pipe(Effect.mapError(settingsError));
+    const config = Object.hasOwn(providerInstances, instanceId)
+      ? providerInstances[instanceId]?.config
+      : undefined;
+    const home =
+      provider === "claudeAgent"
+        ? Option.map(codexHome(config), (value) => value.homePath)
+        : Option.map(codexShadowHome(config), (value) => value.shadowHomePath);
+    return (
+      Option.isSome(home) && home.value === path.join(stateDir, "accounts", "homes", instanceId)
+    );
+  });
+
   const discardSignIn = Effect.fn("AccountRegistry.discardSignIn")(
     function* ({ instanceId, expiredBefore }: Target & { readonly expiredBefore?: DateTime.Utc }) {
       if (!Object.hasOwn(data.pending, instanceId)) {
@@ -573,7 +593,7 @@ const make = Effect.gen(function* () {
       )
         return;
       yield* store.writable;
-      if (yield* hasConfiguredProviderInstance(instanceId)) {
+      if (yield* isPreparedSignInInstance(instanceId, data.pending[instanceId]!.provider)) {
         yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
         yield* settings
           .updateProviderInstance({ operation: "remove", instanceId })

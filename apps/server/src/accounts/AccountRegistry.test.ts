@@ -173,11 +173,6 @@ const start = Effect.fn("test.start")(function* (
           Layer.mock(ProviderAuthService.ProviderAuthService)({
             subscribe: (target, owner) => {
               expect(results.has(target.instanceId)).toBe(true);
-              if (owner === "client") {
-                expect(target).toEqual({ instanceId });
-                calls.push("subscribe");
-                return Stream.succeed(authState("waiting"));
-              }
               expect(owner).toBe("account-registry");
               if (fail.has("subscribe")) {
                 expect(target).toEqual({ instanceId });
@@ -192,25 +187,14 @@ const start = Effect.fn("test.start")(function* (
                 Stream.ensuring(Deferred.succeed(stopped, undefined)),
               );
             },
-            cancel: (input, owner) => {
-              expect([input, owner]).toEqual([{ instanceId, flowId: "flow" }, "client"]);
-              calls.push("cancel");
-              return Effect.fail(
-                new ProviderSetupError({
-                  instanceId,
-                  operation: "cancel",
-                  detail: "The sign-in flow has already settled.",
-                }),
-              );
-            },
             logout: (input) => {
-              expect(input).toEqual({ instanceId });
+              expect(results.has(input.instanceId)).toBe(true);
               calls.push("logout");
               if (fail.has("logout"))
                 return Effect.fail(
                   new ProviderSetupError({ instanceId, operation: "logout", detail: "Failed." }),
                 );
-              results.set(instanceId, { _tag: "signedOut" });
+              results.set(input.instanceId, { _tag: "signedOut" });
               const state = { ...authState("idle"), message: "Signed out." };
               return SubscriptionRef.set(states, state).pipe(Effect.as(state));
             },
@@ -809,19 +793,6 @@ it.effect("refuses discard after confirmation without cancelling or signing out"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("discards a pending sign-in even if the flow settles before cancellation", () =>
-  Effect.gen(function* () {
-    const t = yield* start();
-    yield* t.prepare;
-
-    yield* t.registry.discardSignIn({ instanceId });
-
-    expect(t.calls).toEqual(["logout"]);
-    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
-    expect((yield* t.disk).pending).toEqual({});
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect("cleans up expired pending sign-ins when the registry starts", () =>
   Effect.gen(function* () {
     const store = yield* AccountRegistryStore.open();
@@ -830,13 +801,89 @@ it.effect("cleans up expired pending sign-ins when the registry starts", () =>
       pending: { [instanceId]: { provider: "claudeAgent", createdAt: now } },
     });
     yield* TestClock.setTime(3_600_001);
+    const { stateDir } = yield* ServerConfig.ServerConfig;
     const t = yield* start([provider(codexId)], {
-      [instanceId]: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true, config: {} },
+      [instanceId]: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        config: { homePath: `${stateDir}/accounts/homes/${instanceId}` },
+      },
     });
     yield* t.snapshot((s) => s.signIns.some((signIn) => signIn.instanceId === codexId));
 
     expect(t.calls).toEqual(["logout"]);
     expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("leaves a replacement instance with another home alone when sweeping at startup", () =>
+  Effect.gen(function* () {
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      pending: { [instanceId]: { provider: "claudeAgent", createdAt: now } },
+    });
+    yield* TestClock.setTime(3_600_001);
+    const replacement = {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      config: {},
+    };
+    const t = yield* start([provider(codexId)], { [instanceId]: replacement });
+    yield* t.snapshot((s) => s.signIns.some((signIn) => signIn.instanceId === codexId));
+
+    expect(t.calls).toEqual([]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(replacement);
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  {
+    provider: "claudeAgent" as const,
+    id: instanceId,
+    config: (home: string) => ({ homePath: home }),
+  },
+  {
+    provider: "codex" as const,
+    id: ProviderInstanceId.make("codex_account_1"),
+    config: (home: string) => ({ homePath: "/shared", shadowHomePath: home }),
+  },
+])("discard skips a $provider replacement whose home is not the prepared one", (row) =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    const prepared = yield* t.registry.prepareSignIn({ provider: row.provider });
+    expect(prepared.instanceId).toBe(row.id);
+    yield* t.settings.updateProviderInstance({ operation: "remove", instanceId: row.id });
+    const replacement = {
+      driver: ProviderDriverKind.make(row.provider),
+      enabled: true,
+      config: row.config("/elsewhere"),
+    };
+    yield* t.settings.updateProviderInstance({
+      operation: "create",
+      instanceId: row.id,
+      instance: replacement,
+    });
+
+    yield* t.registry.discardSignIn({ instanceId: row.id });
+
+    expect(t.calls).toEqual([]);
+    expect((yield* t.settings.getSettings).providerInstances[row.id]).toEqual(replacement);
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discard logs out and removes a prepared codex sign-in", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    const codexSignIn = ProviderInstanceId.make("codex_account_1");
+    yield* t.registry.prepareSignIn({ provider: "codex" });
+    t.results.set(codexSignIn, { _tag: "signedOut" });
+    yield* t.registry.discardSignIn({ instanceId: codexSignIn });
+    expect(t.calls).toEqual(["logout"]);
+    expect((yield* t.settings.getSettings).providerInstances[codexSignIn]).toBeUndefined();
     expect((yield* t.disk).pending).toEqual({});
   }).pipe(Effect.provide(layer)),
 );
