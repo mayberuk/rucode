@@ -193,6 +193,61 @@ describe("WebSocket RPC contracts", () => {
     );
   });
 
+  describe("thread recap", () => {
+    const method = "thread.recap.generate";
+    const request = { threadId: "thread-1" };
+    const getRpc = () => {
+      const rpc = WsRpcGroup.requests.get(method);
+      if (rpc === undefined) throw new Error(`${method} is not registered`);
+      return rpc;
+    };
+
+    it("registers the recap method and decodes its recap payload and complete result", () => {
+      expect(WS_METHODS.threadRecapGenerate).toBe(method);
+      const rpc = getRpc();
+      expect(Schema.decodeSync(rpc.payloadSchema)(request)).toStrictEqual(request);
+      const recap = {
+        about: "Add keyboard shortcuts",
+        decided: ["Keep the existing shortcuts"],
+        open: ["Choose a shortcut for search"],
+        lastAsk: "Can we reuse the palette?",
+        lastReply: "Yes, the palette already lists thread actions.",
+        newestMessageId: "message-3",
+        includedMessageCount: 2,
+        totalMessageCount: 3,
+        modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-5-5" },
+        generatedAt: "2026-07-27T00:00:00.000Z",
+      };
+      expect(Schema.decodeSync(rpc.successSchema)(recap)).toStrictEqual(recap);
+    });
+
+    it("rejects a request without a thread ID", () => {
+      const decodePayload = Schema.decodeUnknownSync(getRpc().payloadSchema);
+      expect(() => decodePayload({})).toThrow(/threadId/);
+    });
+
+    it.each(["no-messages", "no-model", "failed"])("decodes the %s failure", (reason) => {
+      const error = { _tag: "ThreadRecapError", reason, detail: "Recap unavailable." };
+      const decoded = Schema.decodeUnknownSync(getRpc().errorSchema)(error);
+      expect({ ...decoded }).toStrictEqual(error);
+    });
+
+    it("rejects an unsupported recap failure reason", () => {
+      const error = { _tag: "ThreadRecapError", reason: "disabled", detail: "Recap unavailable." };
+      expect(() => Schema.decodeUnknownSync(getRpc().errorSchema)(error)).toThrow(/reason/);
+    });
+
+    it("requires the operate scope and decodes an authorization refusal", () => {
+      expect(clientRpcRequiredScopes(method, request)).toStrictEqual(["orchestration:operate"]);
+      const error = {
+        _tag: "EnvironmentAuthorizationError",
+        requiredScope: "orchestration:operate",
+        message: "Scope required.",
+      };
+      expect(Schema.decodeUnknownSync(getRpc().errorSchema)(error)).toMatchObject(error);
+    });
+  });
+
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

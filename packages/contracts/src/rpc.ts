@@ -627,6 +627,7 @@ import {
   ProjectActionsSuggestInput,
   ProjectActionsSuggestResult,
 } from "./projectActions.ts";
+import { ThreadRecap, ThreadRecapError, ThreadRecapGenerateInput } from "./threadRecap.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -641,6 +642,7 @@ export const WS_METHODS = {
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
   threadsMoveWorkspace: "threads.moveWorkspace",
+  threadRecapGenerate: "thread.recap.generate",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -2177,6 +2179,12 @@ const WsThreadsMoveWorkspaceRpc = Rpc.make(WS_METHODS.threadsMoveWorkspace, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadRecapGenerateRpc = Rpc.make(WS_METHODS.threadRecapGenerate, {
+  payload: ThreadRecapGenerateInput,
+  success: ThreadRecap,
+  error: Schema.Union([ThreadRecapError, EnvironmentAuthorizationError]),
+});
+
 const WsShellOpenInEditorRpc = Rpc.make(WS_METHODS.shellOpenInEditor, {
   payload: LaunchEditorInput,
   error: Schema.Union([ExternalLauncherError, EnvironmentAuthorizationError]),
@@ -3540,6 +3548,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsThreadsMoveWorkspaceRpc,
+  WsThreadRecapGenerateRpc,
   WsProjectsWriteFileRpc,
   WsProjectsMutateRpc,
   WsProjectActionsSuggestRpc,

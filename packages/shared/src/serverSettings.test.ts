@@ -26,6 +26,7 @@ import {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
   resolveSpeechPostProcessingModelSelection,
+  resolveThreadRecapModelSelection,
 } from "./serverSettings.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
@@ -708,6 +709,128 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
       applyServerSettingsPatch(pinned, { speechPostProcessingModelSelection: null })
         .speechPostProcessingModelSelection,
     ).toBeNull();
+  });
+});
+
+describe("resolveThreadRecapModelSelection", () => {
+  const claude = {
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-07-27T00:00:00.000Z",
+    availability: "available",
+    models: [],
+    slashCommands: [],
+    skills: [],
+  } satisfies ServerProvider;
+  const codex = {
+    ...claude,
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+  };
+  const haiku = { instanceId: "claudeAgent", model: "claude-haiku-5-5" };
+  const textGeneration = createModelSelection(codex.instanceId, "gpt-5.4-mini");
+  const explicit = createModelSelection(codex.instanceId, "gpt-6-luna", [
+    { id: "reasoningEffort", value: "low" },
+  ]);
+  const base = {
+    ...DEFAULT_SERVER_SETTINGS,
+    threadRecapModelSelection: null,
+    textGenerationModelSelection: textGeneration,
+  };
+  const claudeDisabled = {
+    ...base,
+    providerInstances: { [claude.instanceId]: { driver: claude.driver, enabled: false } },
+  };
+  const codexDisabled = { [codex.instanceId]: { driver: codex.driver, enabled: false } };
+
+  it.each([
+    {
+      case: "uses the explicit enabled and usable model",
+      settings: { ...base, threadRecapModelSelection: explicit },
+      providers: [claude, codex],
+      expected: explicit,
+    },
+    {
+      case: "uses Haiku on the unconfigured Claude default instance",
+      settings: base,
+      providers: undefined,
+      expected: haiku,
+    },
+    {
+      case: "uses Haiku when the Claude snapshot can generate text",
+      settings: base,
+      providers: [claude],
+      expected: haiku,
+    },
+    {
+      case: "uses the text-generation model when settings disable Claude",
+      settings: claudeDisabled,
+      providers: [claude, codex],
+      expected: textGeneration,
+    },
+    {
+      case: "uses the text-generation model when Claude is unavailable",
+      settings: base,
+      providers: [{ ...claude, availability: "unavailable" as const }, codex],
+      expected: textGeneration,
+    },
+    {
+      case: "uses the text-generation model when the Claude instance has another driver",
+      settings: {
+        ...base,
+        providerInstances: { [claude.instanceId]: { driver: codex.driver } },
+      },
+      providers: [{ ...codex, instanceId: claude.instanceId }, codex],
+      expected: textGeneration,
+    },
+    {
+      case: "uses Haiku when settings disable the explicit provider",
+      settings: {
+        ...base,
+        threadRecapModelSelection: explicit,
+        providerInstances: codexDisabled,
+      },
+      providers: [claude, codex],
+      expected: haiku,
+    },
+    {
+      case: "uses the text-generation model when settings disable the explicit provider and Claude",
+      settings: {
+        ...claudeDisabled,
+        threadRecapModelSelection: explicit,
+        providerInstances: { ...claudeDisabled.providerInstances, ...codexDisabled },
+      },
+      providers: [claude, codex],
+      expected: textGeneration,
+    },
+    {
+      case: "uses Haiku when the explicit provider cannot generate text",
+      settings: { ...base, threadRecapModelSelection: explicit },
+      providers: [claude, { ...codex, supportsTextGeneration: false }],
+      expected: haiku,
+    },
+  ])("$case", ({ settings, providers, expected }) => {
+    expect(resolveThreadRecapModelSelection(settings, providers)).toStrictEqual(expected);
+  });
+
+  it("replaces the recap selection and clears it with an explicit null patch", () => {
+    const pinned = { ...base, threadRecapModelSelection: explicit };
+    const replacement = { instanceId: claude.instanceId, model: "claude-opus-5-5" };
+    const updated = applyServerSettingsPatch(
+      pinned,
+      decodeServerSettingsPatch({ threadRecapModelSelection: replacement }),
+    );
+    expect(updated.threadRecapModelSelection).toStrictEqual(replacement);
+    const cleared = applyServerSettingsPatch(
+      updated,
+      decodeServerSettingsPatch({ threadRecapModelSelection: null }),
+    );
+    expect(cleared.threadRecapModelSelection).toBeNull();
   });
 });
 

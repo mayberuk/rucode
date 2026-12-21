@@ -175,6 +175,29 @@ export function resolveSpeechPostProcessingModelSelection(
     : settings.textGenerationModelSelection;
 }
 
+export function resolveThreadRecapModelSelection(
+  settings: ServerSettings,
+  providers?: ReadonlyArray<ServerProvider>,
+): ModelSelection {
+  const selection = settings.threadRecapModelSelection;
+  if (
+    selection &&
+    isModelSelectionProviderEnabled(settings, selection) &&
+    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+  ) {
+    return selection;
+  }
+
+  const driver = ProviderDriverKind.make("claudeAgent");
+  const instanceId = defaultInstanceIdForDriver(driver);
+  const instance = settings.providerInstances[instanceId] ?? { driver, config: {} };
+  return instance.driver === driver &&
+    resolveProviderInstanceEnabled(instance) &&
+    isTextGenerationTargetUsable(settings, providers, instanceId)
+    ? { instanceId, model: defaultTextGenerationModel(driver) }
+    : settings.textGenerationModelSelection;
+}
+
 export interface PersistedServerObservabilitySettings {
   readonly otlpTracesUrl: string | undefined;
   readonly otlpMetricsUrl: string | undefined;
@@ -618,6 +641,9 @@ export function applyServerSettingsPatch(
       : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
+      : {}),
+    ...(patch.threadRecapModelSelection !== undefined
+      ? { threadRecapModelSelection: patch.threadRecapModelSelection }
       : {}),
     ...(patch.defaultProjectScripts !== undefined
       ? { defaultProjectScripts: patch.defaultProjectScripts }
