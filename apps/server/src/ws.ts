@@ -322,6 +322,7 @@ import * as SlackActivity from "./slack/SlackActivity.ts";
 import * as SlackService from "./slack/SlackService.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
+import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ProjectActionSuggestions from "./projectActions/ProjectActionSuggestions.ts";
@@ -2128,6 +2129,7 @@ export const layerWsRpc = (
         () => ReviewAskService.unavailable,
       );
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+      const accounts = yield* AccountRegistry.AccountRegistry;
       const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const projectActionSuggestions = yield* ProjectActionSuggestions.ProjectActionSuggestions;
@@ -2748,6 +2750,18 @@ export const layerWsRpc = (
         [WS_METHODS.issuesUpdate]: (input) => issues.update(input),
         [WS_METHODS.issuesSetState]: (input) => issues.setState(input),
         [WS_METHODS.issuesReact]: (input) => issues.react(input),
+        [WS_METHODS.accountsSubscribe]: () => accounts.subscribe(),
+        [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
+        [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
+        [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input),
+        [WS_METHODS.accountsDiscardSignIn]: (input) =>
+          accounts.discardSignIn(input, currentSessionId),
+        [WS_METHODS.accountsUpdate]: (input) => accounts.update(input),
+        [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
+        [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
+        [WS_METHODS.accountsResolveMismatch]: (input) => accounts.resolveMismatch(input),
+        [WS_METHODS.accountsSignOut]: (input) => accounts.signOut(input),
+        [WS_METHODS.accountsRecheck]: (input) => accounts.recheck(input),
         [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
         [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
         [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),

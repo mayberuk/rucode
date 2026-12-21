@@ -3,6 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 
+import { AccountReadBack, AccountRegistryEntry, AccountRegistrySnapshot } from "./accounts.ts";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { AuthSourceControlWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
@@ -39,6 +40,75 @@ const decodeSearchPeopleSuccess = Schema.decodeSync(
 );
 
 describe("WebSocket RPC contracts", () => {
+  describe("accounts", () => {
+    const target = { instanceId: "claudeAgent_account_1" };
+    const accountKey = "claudeAgent:0123456789abcdef:none";
+    const poolKey = "claudeAgent:personal";
+    const patch = {
+      accountKey,
+      label: null,
+      icon: "house",
+      color: "#9a5bd8",
+      poolKey,
+      poolOverride: false,
+    };
+    const failure = {
+      _tag: "AccountRegistryError",
+      reason: "identityChanged",
+      message: "Changed.",
+    };
+
+    it("streams snapshots and typed failures", () => {
+      expect(WS_METHODS.accountsSubscribe).toBe("accounts.subscribe");
+      const rpc = WsRpcGroup.requests.get("accounts.subscribe")!;
+      expect(Schema.decodeUnknownSync(rpc.payloadSchema)({})).toStrictEqual({});
+      if (!isStreamSchema(rpc.successSchema)) throw new Error("Expected an account stream");
+      expect(rpc.successSchema.success).toBe(AccountRegistrySnapshot);
+      expect(Schema.decodeUnknownSync(rpc.successSchema.error)(failure)).toMatchObject(failure);
+    });
+
+    it.each([
+      ["accountsPrepareSignIn", "accounts.prepareSignIn", { provider: "claudeAgent" }, null],
+      ["accountsReadBack", "accounts.readBack", target, AccountReadBack],
+      [
+        "accountsConfirm",
+        "accounts.confirm",
+        { ...target, ...patch, boundaryOverride: true },
+        AccountRegistryEntry,
+      ],
+      ["accountsDiscardSignIn", "accounts.discardSignIn", target, Schema.Void],
+      ["accountsUpdate", "accounts.update", patch, AccountRegistryEntry],
+      ["accountsRenamePool", "accounts.renamePool", { poolKey, name: null }, Schema.Void],
+      ["accountsSetMachineScope", "accounts.setMachineScope", { scope: "work" }, Schema.Void],
+      [
+        "accountsResolveMismatch",
+        "accounts.resolveMismatch",
+        { ...target, resolution: "registerAsNew" },
+        AccountRegistryEntry,
+      ],
+      ["accountsSignOut", "accounts.signOut", target, Schema.Void],
+      ["accountsRecheck", "accounts.recheck", target, Schema.Void],
+    ] as const)("binds %s to %s with provider management access", (key, method, input, success) => {
+      expect(WS_METHODS[key]).toBe(method);
+      const rpc = WsRpcGroup.requests.get(method)!;
+      const decode = Schema.decodeUnknownSync(rpc.payloadSchema);
+      expect(decode(input)).toStrictEqual(input);
+      if (method === "accounts.update")
+        expect(decode({ accountKey })).toStrictEqual({ accountKey });
+      if (method === "accounts.recheck") expect(decode({})).toStrictEqual({});
+      if (method === "accounts.confirm") {
+        expect(() => decode({ ...target, ...patch })).toThrow(/boundaryOverride/);
+        expect(() => decode({ ...input, poolOverride: undefined })).toThrow(/poolOverride/);
+      }
+      if (success === null) {
+        const prepared = { ...target, homePath: "/accounts/homes/claudeAgent_account_1" };
+        expect(Schema.decodeUnknownSync(rpc.successSchema)(prepared)).toStrictEqual(prepared);
+      } else expect(rpc.successSchema).toBe(success);
+      expect(Schema.decodeUnknownSync(rpc.errorSchema)(failure)).toMatchObject(failure);
+      expect(clientRpcRequiredScopes(method, input)).toStrictEqual(["providers:manage"]);
+    });
+  });
+
   describe("same-machine servers", () => {
     const server = {
       environmentId: "environment-work",

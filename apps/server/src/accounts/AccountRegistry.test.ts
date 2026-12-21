@@ -1,0 +1,773 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSetupError,
+  type ProviderAuthState,
+  type ServerProvider,
+  type AccountRegistrySnapshot,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
+import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as Settings from "../serverSettings.ts";
+import * as AccountRegistry from "./AccountRegistry.ts";
+import * as AccountRegistryStore from "./AccountRegistryStore.ts";
+import * as ProviderLoginIdentity from "./ProviderLoginIdentity.ts";
+
+const instanceId = ProviderInstanceId.make("claudeAgent_account_1");
+const codexId = ProviderInstanceId.make("codex");
+const environmentId = EnvironmentId.make("devbox");
+const accountKey = AccountKey.make("claudeAgent:0123456789abcdef:none");
+const otherKey = AccountKey.make("claudeAgent:0000000000000000:none");
+const workKey = AccountKey.make("codex:1111111111111111:1");
+const poolKey = AccountPoolKey.make("claudeAgent:personal");
+const workPool = AccountPoolKey.make("claudeAgent:org:1");
+const login = {
+  _tag: "signedIn",
+  provider: "claudeAgent",
+  accountKey,
+  organizationId: null,
+  plan: "max",
+  loginExpiresAt: null,
+} as const;
+const confirm = {
+  instanceId,
+  accountKey,
+  icon: "star",
+  label: "Main",
+  color: "#1597a6",
+  poolKey,
+  poolOverride: false,
+  boundaryOverride: false,
+} as const;
+const now = DateTime.makeUnsafe(0);
+const entry = {
+  key: accountKey,
+  provider: "claudeAgent",
+  organizationId: null,
+  planKind: "individual",
+  plan: "max",
+  scope: "personal",
+  label: "Main",
+  icon: "star",
+  color: "#1597a6",
+  poolOverride: null,
+  createdAt: now,
+  updatedAt: now,
+};
+const binding = { accountKey, origin: "addAccount", boundaryOverride: false, boundAt: now };
+const provider = (id: ProviderInstanceId): ServerProvider => ({
+  instanceId: id,
+  driver: ProviderDriverKind.make(id === codexId ? "codex" : "claudeAgent"),
+  enabled: true,
+  installed: true,
+  version: "test",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-12-20T00:00:00Z",
+  models: [],
+  slashCommands: [],
+  skills: [],
+});
+const authState = (phase: ProviderAuthState["phase"], id = instanceId): ProviderAuthState => ({
+  instanceId: id,
+  phase,
+  flowId: phase === "idle" ? null : "flow",
+  authorizationUrl: null,
+  expiresAt: null,
+  message: null,
+});
+const layer = ServerConfig.layerTest(process.cwd(), { prefix: "account-registry-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+
+const start = Effect.fn("test.start")(function* (initial: readonly ServerProvider[] = []) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const providers = yield* SubscriptionRef.make(initial);
+  const changes = yield* Queue.unbounded<readonly ServerProvider[]>();
+  const states = yield* SubscriptionRef.make(authState("idle"));
+  const listening = yield* Deferred.make<void>();
+  const calls: string[] = [];
+  const fail = new Set<string>();
+  const probes: ProviderInstanceId[] = [];
+  const results = new Map<ProviderInstanceId, ProviderLoginIdentity.ProviderLoginProbe>([
+    [instanceId, login],
+    [
+      codexId,
+      { ...login, provider: "codex", accountKey: workKey, organizationId: "1", plan: "team" },
+    ],
+  ]);
+  const started = yield* Deferred.make<void>();
+  const release = yield* Deferred.make<void>();
+  let pause = false;
+  let active = 0;
+  const context = yield* Layer.build(
+    AccountRegistry.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Settings.layerTest({
+            providerInstances: {
+              [codexId]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: { homePath: "/shared" },
+              },
+            },
+          }),
+          Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+            getEnvironmentId: Effect.succeed(environmentId),
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: SubscriptionRef.get(providers),
+            streamChanges: Stream.fromQueue(changes),
+          }),
+          Layer.succeed(ProviderLoginIdentity.ProviderLoginIdentity, {
+            read: (id) =>
+              Effect.gen(function* () {
+                const result = results.get(id);
+                if (!result) throw new Error("Unexpected provider instance");
+                probes.push(id);
+                if (pause) {
+                  expect(++active).toBe(1);
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(release);
+                  active--;
+                }
+                return result;
+              }),
+          }),
+          Layer.mock(ProviderAuthService.ProviderAuthService)({
+            subscribe: (target, owner) => {
+              expect(results.has(target.instanceId)).toBe(true);
+              if (owner === "client") {
+                expect(target).toEqual({ instanceId });
+                return Stream.succeed(authState("waiting"));
+              }
+              expect(owner).toBe("account-registry");
+              if (target.instanceId !== instanceId)
+                return Stream.succeed(authState("idle", target.instanceId));
+              return SubscriptionRef.changes(states).pipe(
+                Stream.tap(() => Deferred.succeed(listening, undefined)),
+              );
+            },
+            cancel: (input, owner) => {
+              expect([input, owner]).toEqual([{ instanceId, flowId: "flow" }, "client"]);
+              calls.push("cancel");
+              if (fail.has("cancel"))
+                return Effect.fail(
+                  new ProviderSetupError({ instanceId, operation: "cancel", detail: "Failed." }),
+                );
+              return Effect.succeed(authState("cancelled"));
+            },
+            logout: (input) => {
+              expect(input).toEqual({ instanceId });
+              calls.push("logout");
+              if (fail.has("logout"))
+                return Effect.fail(
+                  new ProviderSetupError({ instanceId, operation: "logout", detail: "Failed." }),
+                );
+              results.set(instanceId, { _tag: "signedOut" });
+              return Effect.succeed(authState("idle"));
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+  const registry = Context.get(context, AccountRegistry.AccountRegistry);
+  const settings = Context.get(context, Settings.ServerSettingsService);
+  const snapshot = (accept: (s: AccountRegistrySnapshot) => boolean = () => true) =>
+    registry.subscribe().pipe(Stream.filter(accept), Stream.runHead, Effect.map(Option.getOrThrow));
+  return {
+    registry,
+    settings,
+    results,
+    probes,
+    calls,
+    fail,
+    states,
+    listening,
+    fs,
+    path,
+    stateDir,
+    snapshot,
+    disk: AccountRegistryStore.open().pipe(Effect.map((s) => s.initial)),
+    prepare: registry.prepareSignIn({ provider: "claudeAgent" }),
+    publish: (batch: readonly ServerProvider[]) =>
+      SubscriptionRef.set(providers, batch).pipe(Effect.andThen(Queue.offer(changes, batch))),
+    pause: () => {
+      pause = true;
+    },
+    started,
+    release,
+  };
+});
+
+it.effect("prepares isolated homes, skips retained folders and never adopts a pending login", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    const homePath = t.path.join(t.stateDir, "accounts", "homes", "claudeAgent_account_1");
+    expect(yield* t.prepare).toEqual({ instanceId, homePath });
+    const instance = (yield* t.settings.getSettings).providerInstances[instanceId]!;
+    expect(instance).toEqual({
+      driver: "claudeAgent",
+      enabled: true,
+      displayName: "Claude account",
+      config: { homePath },
+    });
+    expect(
+      (yield* makeClaudeEnvironment(instance.config as { homePath: string }, {})).CLAUDE_CONFIG_DIR,
+    ).toBe(homePath);
+    expect(yield* t.fs.readDirectory(homePath)).toEqual([]);
+    expect((yield* t.disk).pending).toEqual({
+      [instanceId]: { provider: "claudeAgent", createdAt: now },
+    });
+    yield* t.publish([provider(instanceId)]);
+    yield* t.registry.recheck({});
+    expect(yield* t.registry.readBack({ instanceId })).toEqual({
+      instanceId,
+      identity: {
+        provider: "claudeAgent",
+        accountKey,
+        organizationId: null,
+        planKind: "individual",
+        plan: "max",
+        loginExpiresAt: null,
+      },
+      registered: null,
+      derivedPoolKey: poolKey,
+      machineVerdict: "allowed",
+    });
+    expect((yield* t.snapshot()).accounts).toEqual([]);
+    yield* t.registry.discardSignIn({ instanceId }, "client");
+    expect(t.calls).toEqual(["cancel", "logout"]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
+    expect((yield* t.disk).pending).toEqual({});
+    expect(yield* t.fs.readDirectory(homePath)).toEqual([]);
+    expect((yield* t.prepare).instanceId).toBe("claudeAgent_account_2");
+    const codex = yield* t.registry.prepareSignIn({ provider: "codex" });
+    const shadowHomePath = t.path.join(t.stateDir, "accounts", "homes", "codex_account_1");
+    expect(codex).toEqual({ instanceId: "codex_account_1", homePath: shadowHomePath });
+    expect(yield* t.fs.readDirectory(shadowHomePath)).toEqual([]);
+    expect((yield* t.settings.getSettings).providerInstances[codex.instanceId]).toEqual({
+      driver: "codex",
+      enabled: true,
+      displayName: "Codex account",
+      config: { homePath: "/shared", shadowHomePath },
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "publishes the saved binding and pool once, mirrors edits and drops the last signed-out entry",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      const stream = yield* t.registry.subscribe().pipe(Stream.toQueue({ capacity: 8 }));
+      expect(yield* Queue.take(stream)).toEqual({
+        environmentId,
+        machineScope: "any",
+        accounts: [],
+        pools: [],
+        signIns: [],
+      });
+      expect(yield* t.registry.confirm(confirm)).toEqual(entry);
+      const pool = {
+        key: poolKey,
+        provider: "claudeAgent",
+        scope: "personal",
+        organizationId: null,
+        name: null,
+        nameUpdatedAt: null,
+        accountKeys: [accountKey],
+      };
+      expect(yield* Queue.take(stream)).toEqual({
+        environmentId,
+        machineScope: "any",
+        accounts: [entry],
+        pools: [pool],
+        signIns: [
+          {
+            instanceId,
+            accountKey,
+            origin: "addAccount",
+            status: "signedIn",
+            eligibleForAutomatic: true,
+            boundaryOverride: false,
+            checkedAt: now,
+            observedAccountKey: accountKey,
+            loginExpiresAt: null,
+            mismatchKind: null,
+          },
+        ],
+      });
+      expect(yield* t.disk).toEqual({
+        version: 1,
+        machineScope: "any",
+        accounts: { [accountKey]: entry },
+        bindings: { [instanceId]: binding },
+        pending: {},
+        poolNames: {},
+      });
+      const instance = (yield* t.settings.getSettings).providerInstances[instanceId]!;
+      expect([instance.displayName, instance.accentColor]).toEqual(["Main", "#1597a6"]);
+      expect((yield* t.registry.readBack({ instanceId })).registered).toEqual(entry);
+      yield* TestClock.adjust("1 minute");
+      yield* t.registry.recheck({ instanceId });
+      yield* t.registry.renamePool({ poolKey, name: "Pro" });
+      expect((yield* Queue.take(stream)).pools).toEqual([
+        { ...pool, name: "Pro", nameUpdatedAt: DateTime.makeUnsafe(60000) },
+      ]);
+      const patch = { label: "Spare", color: "#4f7ee0", icon: "leaf" } as const;
+      expect(yield* t.registry.update({ accountKey, ...patch })).toEqual({
+        ...entry,
+        ...patch,
+        updatedAt: DateTime.makeUnsafe(60000),
+      });
+      expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual({
+        ...instance,
+        displayName: "Spare",
+        accentColor: "#4f7ee0",
+      });
+      yield* t.registry.signOut({ instanceId });
+      expect(t.calls).toEqual(["logout"]);
+      expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
+        "Spare",
+      );
+      expect(yield* t.snapshot()).toEqual({
+        environmentId,
+        machineScope: "any",
+        accounts: [],
+        pools: [],
+        signIns: [],
+      });
+      expect((yield* t.disk).accounts).toEqual({});
+      expect((yield* t.disk).bindings).toEqual({});
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("rejects changed identity even with both overrides", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    expect((yield* t.registry.readBack({ instanceId })).identity.accountKey).toBe(accountKey);
+    const before = yield* t.disk;
+    t.results.set(instanceId, { ...login, accountKey: otherKey });
+    expect(
+      (yield* Effect.flip(
+        t.registry.confirm({ ...confirm, boundaryOverride: true, poolOverride: true }),
+      )).reason,
+    ).toBe("identityChanged");
+    expect(yield* t.disk).toEqual(before);
+    expect((yield* t.registry.confirm({ ...confirm, accountKey: otherKey })).key).toBe(otherKey);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("requires the machine override independently of the chosen pool and records it", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.setMachineScope({ scope: "work" });
+    expect((yield* t.registry.readBack({ instanceId })).machineVerdict).toBe("outsideBoundary");
+    const before = yield* t.disk;
+    expect(
+      (yield* Effect.flip(
+        t.registry.confirm({ ...confirm, poolKey: workPool, poolOverride: true }),
+      )).reason,
+    ).toBe("outsideMachineBoundary");
+    expect(yield* t.disk).toEqual(before);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
+      "Claude account",
+    );
+    expect(yield* t.registry.confirm({ ...confirm, boundaryOverride: true })).toEqual(entry);
+    expect((yield* t.disk).bindings).toEqual({
+      [instanceId]: { ...binding, boundaryOverride: true },
+    });
+    expect((yield* t.snapshot()).signIns.map((s) => s.boundaryOverride)).toEqual([true]);
+  }).pipe(Effect.provide(layer)),
+);
+
+for (const method of ["confirm", "update"] as const) {
+  it.effect(`${method} requires consent to cross pool scope and the derived pool clears it`, () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      if (method === "update") yield* t.registry.confirm(confirm);
+      const move = (poolOverride: boolean) =>
+        method === "confirm"
+          ? t.registry.confirm({ ...confirm, poolKey: workPool, poolOverride })
+          : t.registry.update({ accountKey, poolKey: workPool, poolOverride });
+      const before = yield* t.disk;
+      expect((yield* Effect.flip(move(false))).reason).toBe("outsidePoolBoundary");
+      expect(yield* t.disk).toEqual(before);
+      const moved = { ...entry, scope: "work", poolOverride: workPool };
+      expect(yield* move(true)).toEqual(moved);
+      expect((yield* t.disk).accounts).toEqual({ [accountKey]: moved });
+      expect((yield* t.snapshot()).pools).toEqual([
+        {
+          key: workPool,
+          provider: "claudeAgent",
+          scope: "work",
+          organizationId: "1",
+          name: null,
+          nameUpdatedAt: null,
+          accountKeys: [accountKey],
+        },
+      ]);
+      expect(yield* t.registry.update({ accountKey, poolKey })).toEqual(entry);
+      expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
+    }).pipe(Effect.provide(layer)),
+  );
+}
+
+it.effect(
+  "adopts both providers once across a machine boundary and preserves their display names",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* AccountRegistryStore.open();
+      yield* store.write({ ...store.initial, machineScope: "personal" });
+      const t = yield* start([provider(instanceId), provider(codexId)]);
+      const initial = yield* t.snapshot((s) => s.accounts.length === 2);
+      expect(initial.accounts).toEqual([
+        { ...entry, icon: "house", color: "#9a5bd8", label: null },
+        {
+          ...entry,
+          key: workKey,
+          provider: "codex",
+          organizationId: "1",
+          plan: "team",
+          planKind: "organization",
+          scope: "work",
+          icon: "briefcase",
+          color: "#4f7ee0",
+          label: null,
+        },
+      ]);
+      expect(initial.pools.map((p) => [p.key, p.accountKeys])).toEqual([
+        [poolKey, [accountKey]],
+        ["codex:org:1", [workKey]],
+      ]);
+      expect((yield* t.disk).bindings).toEqual({
+        [instanceId]: { ...binding, origin: "adopted" },
+        [codexId]: { ...binding, origin: "adopted", accountKey: workKey },
+      });
+      yield* TestClock.adjust("1 minute");
+      yield* t.registry.recheck({});
+      expect(yield* t.snapshot()).toEqual(initial);
+      t.results.set(codexId, { _tag: "expired" });
+      yield* t.publish([
+        provider(instanceId),
+        { ...provider(codexId), auth: { status: "unauthenticated" } },
+      ]);
+      const changed = yield* t.snapshot((s) => s.signIns.some((si) => si.status === "expired"));
+      expect(
+        changed.signIns.map((si) => [si.instanceId, si.status, si.eligibleForAutomatic]),
+      ).toEqual([
+        [instanceId, "signedIn", true],
+        [codexId, "expired", false],
+      ]);
+      expect(t.probes.filter((id) => id === instanceId)).toHaveLength(2);
+      expect(t.probes.filter((id) => id === codexId)).toHaveLength(3);
+      yield* t.registry.update({ accountKey: workKey, label: "Work", color: "#1597a6" });
+      expect((yield* t.settings.getSettings).providerInstances[codexId]).toEqual({
+        driver: "codex",
+        config: { homePath: "/shared" },
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("retains a shared account until the last binding is removed", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const second = yield* t.prepare;
+    t.results.set(second.instanceId, login);
+    yield* t.registry.confirm({ ...confirm, instanceId: second.instanceId });
+    yield* t.registry.signOut({ instanceId });
+    expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
+    expect((yield* t.disk).bindings).toEqual({ [second.instanceId]: binding });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "detects drift at 15 minutes and on auth changes, restores eligibility and rebinds a new login",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      yield* Deferred.await(t.listening);
+      t.results.set(instanceId, { ...login, accountKey: otherKey });
+      yield* TestClock.adjust("899999 millis");
+      expect(t.probes).toEqual([instanceId]);
+      yield* TestClock.adjust("1 millis");
+      const changed = yield* t.snapshot((s) => s.signIns[0]?.status === "mismatch");
+      expect(changed.signIns).toEqual([
+        {
+          instanceId,
+          accountKey,
+          origin: "addAccount",
+          status: "mismatch",
+          mismatchKind: "otherAccount",
+          observedAccountKey: otherKey,
+          checkedAt: DateTime.makeUnsafe(900000),
+          loginExpiresAt: null,
+          boundaryOverride: false,
+          eligibleForAutomatic: false,
+        },
+      ]);
+      t.results.set(instanceId, { _tag: "signedOut" });
+      yield* t.publish([{ ...provider(instanceId), auth: { status: "unauthenticated" } }]);
+      const signedOut = yield* t.snapshot((s) => s.signIns[0]?.status === "signedOut");
+      expect(signedOut.signIns.map((s) => s.eligibleForAutomatic)).toEqual([false]);
+      t.results.set(instanceId, login);
+      yield* SubscriptionRef.set(t.states, authState("waiting"));
+      yield* SubscriptionRef.set(t.states, authState("succeeded"));
+      const restored = yield* t.snapshot((s) => s.signIns[0]?.status === "signedIn");
+      expect(restored.signIns.map((s) => s.eligibleForAutomatic)).toEqual([true]);
+      t.results.set(instanceId, { _tag: "expired" });
+      yield* t.registry.recheck({ instanceId });
+      expect((yield* t.snapshot()).signIns.map((s) => [s.status, s.eligibleForAutomatic])).toEqual([
+        ["expired", false],
+      ]);
+      t.results.set(instanceId, { ...login, accountKey: otherKey });
+      yield* t.registry.recheck({ instanceId });
+      const replacement = yield* t.registry.resolveMismatch({
+        instanceId,
+        resolution: "registerAsNew",
+      });
+      expect(replacement).toEqual({
+        ...entry,
+        key: otherKey,
+        label: null,
+        icon: "house",
+        color: "#9a5bd8",
+        createdAt: DateTime.makeUnsafe(900000),
+        updatedAt: DateTime.makeUnsafe(900000),
+      });
+      expect((yield* t.disk).bindings).toEqual({
+        [instanceId]: { ...binding, accountKey: otherKey, boundAt: DateTime.makeUnsafe(900000) },
+      });
+      expect((yield* t.snapshot()).accounts).toEqual([replacement]);
+      expect(
+        (yield* t.snapshot()).signIns.map((s) => [s.status, s.accountKey, s.eligibleForAutomatic]),
+      ).toEqual([["signedIn", otherKey, true]]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("serializes a direct read with a running background check of the same instance", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    t.pause();
+    const first = yield* t.registry
+      .recheck({ instanceId })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Deferred.await(t.started);
+    const second = yield* t.registry
+      .readBack({ instanceId })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Deferred.succeed(t.release, undefined);
+    yield* Fiber.join(first);
+    expect((yield* Fiber.join(second)).identity.accountKey).toBe(accountKey);
+  }).pipe(Effect.provide(layer)),
+);
+
+for (const [name, probe, reason] of [
+  ["signed out", { _tag: "signedOut" }, "notSignedIn"],
+  ["expired", { _tag: "expired" }, "notSignedIn"],
+  ["managed", { _tag: "unsupported", reason: "managed" }, "unsupportedLogin"],
+  ["API key", { _tag: "unsupported", reason: "apiKey" }, "unsupportedLogin"],
+  ["failed", { _tag: "failed", message: "Timed out" }, "probeFailed"],
+] as const) {
+  it.effect(`refuses a ${name} read-back without registering the login`, () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      t.results.set(instanceId, probe);
+      expect((yield* Effect.flip(t.registry.readBack({ instanceId }))).reason).toBe(reason);
+      expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe(reason);
+      expect((yield* t.disk).accounts).toEqual({});
+    }).pipe(Effect.provide(layer)),
+  );
+}
+
+it.effect("refuses discard after confirmation without cancelling or signing out", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }, "client"))).reason).toBe(
+      "notPending",
+    );
+    expect(t.calls).toEqual([]);
+    expect((yield* t.disk).bindings).toEqual({ [instanceId]: binding });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses unknown targets before contacting a provider", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    expect((yield* Effect.flip(t.registry.update({ accountKey, label: "Main" }))).reason).toBe(
+      "unknownAccount",
+    );
+    expect((yield* Effect.flip(t.registry.renamePool({ poolKey, name: "Main" }))).reason).toBe(
+      "unknownPool",
+    );
+    expect((yield* Effect.flip(t.registry.readBack({ instanceId }))).reason).toBe(
+      "unknownInstance",
+    );
+    expect((yield* Effect.flip(t.registry.signOut({ instanceId }))).reason).toBe("unknownInstance");
+    expect((yield* Effect.flip(t.registry.recheck({ instanceId }))).reason).toBe("unknownInstance");
+    expect(
+      (yield* Effect.flip(t.registry.resolveMismatch({ instanceId, resolution: "registerAsNew" })))
+        .reason,
+    ).toBe("unknownInstance");
+    expect(
+      (yield* Effect.flip(
+        t.registry.discardSignIn({ instanceId: ProviderInstanceId.make("constructor") }, "client"),
+      )).reason,
+    ).toBe("notPending");
+    expect(t.calls).toEqual([]);
+    expect(t.probes).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "read-back suspends a drifting login and resolution checks the observed key and scope again",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      t.results.set(instanceId, { ...login, accountKey: otherKey });
+      expect((yield* t.registry.readBack({ instanceId })).identity.accountKey).toBe(otherKey);
+      expect(
+        (yield* t.snapshot()).signIns.map((s) => [
+          s.status,
+          s.accountKey,
+          s.observedAccountKey,
+          s.eligibleForAutomatic,
+        ]),
+      ).toEqual([["mismatch", accountKey, otherKey, false]]);
+      const resolve = t.registry.resolveMismatch({ instanceId, resolution: "registerAsNew" });
+      yield* t.registry.setMachineScope({ scope: "work" });
+      expect((yield* Effect.flip(resolve)).reason).toBe("outsideMachineBoundary");
+      t.results.set(instanceId, login);
+      expect((yield* Effect.flip(resolve)).reason).toBe("identityChanged");
+      expect((yield* t.disk).bindings).toEqual({ [instanceId]: binding });
+    }).pipe(Effect.provide(layer)),
+);
+
+for (const [operation, expected] of [
+  ["cancel", ["cancel"]],
+  ["logout", ["cancel", "logout"]],
+] as const) {
+  it.effect(`keeps a pending instance available for retry after a failed ${operation}`, () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      const before = yield* t.disk;
+      t.fail.add(operation);
+      expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }, "client"))).reason).toBe(
+        "probeFailed",
+      );
+      expect(t.calls).toEqual(expected);
+      expect(yield* t.disk).toEqual(before);
+      expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
+        "Claude account",
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+}
+
+it.effect("refuses cross-provider pools and preserves the binding when provider logout fails", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    expect(
+      (yield* Effect.flip(
+        t.registry.confirm({ ...confirm, poolKey: AccountPoolKey.make("codex:personal") }),
+      )).reason,
+    ).toBe("unknownPool");
+    yield* t.registry.confirm(confirm);
+    t.fail.add("logout");
+    expect((yield* Effect.flip(t.registry.signOut({ instanceId }))).reason).toBe("probeFailed");
+    expect((yield* t.disk).bindings).toEqual({ [instanceId]: binding });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("rechecks saved bindings on restart without adopting the observed replacement", () =>
+  Effect.gen(function* () {
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      accounts: {
+        [otherKey]: {
+          ...entry,
+          key: otherKey,
+          provider: "claudeAgent",
+          planKind: "individual",
+          scope: "personal",
+          icon: "star",
+        },
+      },
+      bindings: { [instanceId]: { ...binding, accountKey: otherKey, origin: "adopted" } },
+      poolNames: { [poolKey]: { name: "Main", updatedAt: now } },
+    });
+    const t = yield* start([provider(instanceId)]);
+    const snapshot = yield* t.snapshot((s) => s.signIns[0]?.checkedAt !== null);
+    expect(snapshot.signIns).toEqual([
+      {
+        instanceId,
+        accountKey: otherKey,
+        origin: "adopted",
+        status: "mismatch",
+        mismatchKind: "otherAccount",
+        observedAccountKey: accountKey,
+        loginExpiresAt: null,
+        boundaryOverride: false,
+        eligibleForAutomatic: false,
+        checkedAt: now,
+      },
+    ]);
+    expect(snapshot.accounts).toEqual([{ ...entry, key: otherKey }]);
+    expect(snapshot.pools).toEqual([
+      {
+        key: poolKey,
+        provider: "claudeAgent",
+        scope: "personal",
+        organizationId: null,
+        name: "Main",
+        nameUpdatedAt: now,
+        accountKeys: [otherKey],
+      },
+    ]);
+    expect(t.probes).toEqual([instanceId]);
+  }).pipe(Effect.provide(layer)),
+);

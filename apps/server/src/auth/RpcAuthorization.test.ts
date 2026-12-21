@@ -48,6 +48,26 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
+  it("separates account observation from provider management", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.accountsSubscribe)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    for (const method of [
+      WS_METHODS.accountsPrepareSignIn,
+      WS_METHODS.accountsReadBack,
+      WS_METHODS.accountsConfirm,
+      WS_METHODS.accountsDiscardSignIn,
+      WS_METHODS.accountsUpdate,
+      WS_METHODS.accountsRenamePool,
+      WS_METHODS.accountsSetMachineScope,
+      WS_METHODS.accountsResolveMismatch,
+      WS_METHODS.accountsSignOut,
+      WS_METHODS.accountsRecheck,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthProvidersManageScope);
+    }
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,
