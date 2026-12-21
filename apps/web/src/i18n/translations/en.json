@@ -24240,6 +24240,7 @@
   "f26a6d1557aef643": "Loading the initiative",
   "f073326fb5a58901": "Initiative details can't be read right now",
   "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "024442645216465d": "The initiative was closed before every branch merged",
   "13564d3156c941db": "The only stage in the initiative merged",
   "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Could not open the page",
