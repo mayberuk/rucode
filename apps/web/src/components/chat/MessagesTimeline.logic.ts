@@ -78,6 +78,7 @@ import {
   type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { isCoordinatorWakeMessageId } from "@t3tools/contracts";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -578,7 +579,24 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
   return entry?.historyOrdinal;
 }
 
+export interface CoordinatorWake {
+  readonly id: MessageId;
+  readonly createdAt: string;
+  /** One line per digest item, without its rule and source tag. */
+  readonly items: ReadonlyArray<string>;
+  readonly reply: string | null;
+  /** Set when the coordinator raised a call during this wake; the question is null when its input was not loaded. */
+  readonly call: { readonly question: string | null } | null;
+}
+
 type MessagesTimelineRowContent =
+  | {
+      kind: "coordinator-wakes";
+      id: string;
+      createdAt: string;
+      wakes: ReadonlyArray<CoordinatorWake>;
+      working: boolean;
+    }
   | {
       kind: "worktree-setup";
       id: string;
@@ -2814,11 +2832,14 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = insertTimePlacedCards(
-    attachTrailingToolGroupsToAssistant(
-      attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+  const result = foldCoordinatorWakes(
+    insertTimePlacedCards(
+      attachTrailingToolGroupsToAssistant(
+        attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+      ),
+      timeCards,
     ),
-    timeCards,
+    input.timelineEntries,
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -2833,6 +2854,136 @@ export function deriveMessagesTimelineRows(
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
+}
+
+const isWakeRow = (row: MessagesTimelineRow) =>
+  row.kind === "message" &&
+  row.message.role === "user" &&
+  isCoordinatorWakeMessageId(row.message.id);
+
+function wakeDigestItems(text: string): ReadonlyArray<string> {
+  return text.split("\n").flatMap((line) => {
+    if (line.startsWith("- ")) return [line.slice(2).replace(/\s*\[[^\]]*\]$/, "")];
+    if (line.startsWith("From ")) return [line];
+    return [];
+  });
+}
+
+function raisedCallsByRunId(entries: ReadonlyArray<TimelineEntry>) {
+  const calls = new Map<RunId, { question: string | null }>();
+  for (const entry of entries) {
+    if (entry.kind !== "work" || !entry.entry.runId) continue;
+    const item = entry.entry.structuredPayload;
+    if (item?.type !== "dynamic_tool" || !item.toolName?.endsWith("coordinator_raise_call"))
+      continue;
+    const input = item.input;
+    const question =
+      typeof input === "object" && input !== null && "question" in input
+        ? input.question
+        : undefined;
+    calls.set(entry.entry.runId, { question: typeof question === "string" ? question : null });
+  }
+  return calls;
+}
+
+function rowRunIds(row: MessagesTimelineRow): ReadonlyArray<RunId> {
+  if (row.kind === "turn-fold") return [row.runId];
+  if (row.kind === "message" && row.message.runId) return [row.message.runId];
+  if (row.kind === "work") return row.groupedEntries.flatMap((entry) => entry.runId ?? []);
+  return [];
+}
+
+/**
+ * Coordinator wakes are background turns: each wake message, its work and its reply collapse into
+ * one row, and wakes with nothing between them share that row, so the person's own conversation stays
+ * on screen. A wake that raised a call gets a row of its own.
+ */
+function foldCoordinatorWakes(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  entries: ReadonlyArray<TimelineEntry>,
+): MessagesTimelineRow[] {
+  if (!rows.some(isWakeRow)) return [...rows];
+  const calls = raisedCallsByRunId(entries);
+  const result: MessagesTimelineRow[] = [];
+  interface OpenWake {
+    readonly id: MessageId;
+    readonly createdAt: string;
+    readonly items: ReadonlyArray<string>;
+    reply: string | null;
+    working: boolean;
+    historyEndOrdinal: number | undefined;
+    readonly runIds: Set<RunId>;
+  }
+  let open: OpenWake[] = [];
+
+  const push = (wakes: ReadonlyArray<OpenWake>, settled: ReadonlyArray<CoordinatorWake>) => {
+    const last = wakes.at(-1);
+    if (last === undefined) return;
+    result.push({
+      kind: "coordinator-wakes",
+      id: `coordinator-wakes:${wakes[0]!.id}`,
+      createdAt: last.createdAt,
+      wakes: settled,
+      working: last.working,
+      historyEndOrdinal: last.historyEndOrdinal,
+    });
+  };
+  const flush = () => {
+    let quiet: OpenWake[] = [];
+    let quietSettled: CoordinatorWake[] = [];
+    for (const wake of open) {
+      const call = [...wake.runIds].map((runId) => calls.get(runId)).find((found) => found);
+      const settled: CoordinatorWake = {
+        id: wake.id,
+        createdAt: wake.createdAt,
+        items: wake.items,
+        reply: wake.reply,
+        call: call ?? null,
+      };
+      if (settled.call === null) {
+        quiet.push(wake);
+        quietSettled.push(settled);
+        continue;
+      }
+      push(quiet, quietSettled);
+      quiet = [];
+      quietSettled = [];
+      push([wake], [settled]);
+    }
+    push(quiet, quietSettled);
+    open = [];
+  };
+
+  for (const row of rows) {
+    if (row.kind === "message" && isWakeRow(row)) {
+      open.push({
+        id: row.message.id,
+        createdAt: row.createdAt,
+        items: wakeDigestItems(row.message.text),
+        reply: null,
+        working: false,
+        historyEndOrdinal: timelineRowHistoryEndOrdinal(row),
+        runIds: new Set(),
+      });
+      continue;
+    }
+    const wake = open.at(-1);
+    if (wake === undefined || (row.kind === "message" && row.message.role === "user")) {
+      flush();
+      result.push(row);
+      continue;
+    }
+    for (const runId of rowRunIds(row)) wake.runIds.add(runId);
+    if (row.kind === "message" && row.message.role === "assistant" && row.message.text.trim()) {
+      wake.reply = row.message.text.trim();
+    }
+    if (row.kind === "thinking" || row.kind === "working" || row.kind === "work-live") {
+      wake.working = true;
+    }
+    wake.historyEndOrdinal = timelineRowHistoryEndOrdinal(row) ?? wake.historyEndOrdinal;
+  }
+  flush();
+  return result;
 }
 
 function pluginCardRow(
@@ -3360,6 +3511,26 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     }
 
     case "attempt-fold":
+    case "coordinator-wakes": {
+      const aw = a as Extract<MessagesTimelineRow, { kind: "coordinator-wakes" }>;
+      const bw = b as typeof aw;
+      return (
+        aw.createdAt === bw.createdAt &&
+        aw.working === bw.working &&
+        aw.historyEndOrdinal === bw.historyEndOrdinal &&
+        aw.wakes.length === bw.wakes.length &&
+        aw.wakes.every((wake, index) => {
+          const other = bw.wakes[index]!;
+          return (
+            wake.id === other.id &&
+            wake.reply === other.reply &&
+            wake.call?.question === other.call?.question &&
+            (wake.call === null) === (other.call === null) &&
+            wake.items.join("\n") === other.items.join("\n")
+          );
+        })
+      );
+    }
     case "turn-fold": {
       const bf = b as typeof a;
       const anchors = a.deferredWorkItemIds ?? [];

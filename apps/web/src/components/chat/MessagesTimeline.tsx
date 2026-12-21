@@ -2,7 +2,8 @@ import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { plural, part, T, useGT, useMessages, Var } from "gt-react";
+import { formatShortTimestamp } from "../../timestampFormat";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import {
@@ -139,7 +140,12 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import {
+  TimelineRowTimestamp,
+  ActivityShimmerOverlay,
+  MESSAGE_HEADING_LEVEL,
+} from "./TimelineRowParts";
+import ChatMarkdown from "../ChatMarkdown";
 import {
   WorkGroupSection,
   WorkingTimelineRow,
@@ -2015,7 +2021,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       className={cn(
         isWorkLogRow || isSubagentGroup
           ? undefined
-          : row.kind === "turn-fold" || row.kind === "working"
+          : row.kind === "turn-fold" || row.kind === "working" || row.kind === "coordinator-wakes"
             ? "pb-1.5"
             : row.kind === "message" && row.groupedWithNext
               ? "pb-1"
@@ -2071,6 +2077,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         </WorkLogBlock>
       ) : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+      {row.kind === "coordinator-wakes" ? <CoordinatorWakesTimelineRow row={row} /> : null}
       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
@@ -2273,6 +2280,103 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
         />
       </div>
       {loading ? <WorkHistorySkeleton /> : null}
+    </div>
+  );
+}
+
+function CoordinatorWakesTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "coordinator-wakes" }>;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const first = row.wakes[0]!;
+  const count = row.wakes.length;
+  const call = row.wakes.find((wake) => wake.call !== null)?.call ?? null;
+  const time = formatShortTimestamp(first.createdAt, ctx.timestampFormat);
+  const label =
+    call !== null
+      ? call.question === null
+        ? gt`Woke at ${{ time }} · raised a call`
+        : gt`Woke at ${{ time }} · raised a call: ${{ question: call.question }}`
+      : row.working
+        ? gt`${plural(
+            { count },
+            {
+              "=1": part`Woke at ${{ time }} · working…`,
+              other: part`Woke ${{ count }} times since ${{ time }} · working…`,
+            },
+          )}`
+        : gt`${plural(
+            { count },
+            {
+              "=1": part`Woke at ${{ time }} · nothing needed you`,
+              other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
+            },
+          )}`;
+
+  return (
+    <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
+      <div className="relative flex items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          data-scroll-anchor-ignore
+          onClick={() => setExpanded((value) => !value)}
+          className={cn(
+            "flex min-w-0 cursor-pointer select-none items-center gap-1.5 rounded-md px-1 text-left text-sm leading-relaxed tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+            call === null ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
+          {call !== null ? (
+            <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+          ) : null}
+          <span className="min-w-0 truncate">{label}</span>
+          {expanded ? (
+            <ChevronDownIcon className="size-3.5 shrink-0" />
+          ) : (
+            <ChevronRightIcon className="size-3.5 shrink-0" />
+          )}
+        </button>
+        <TimelineRowTimestamp
+          createdAt={row.createdAt}
+          timestampFormat={ctx.timestampFormat}
+          className="ms-auto"
+        />
+      </div>
+      {expanded ? (
+        <ol className="mt-2 flex flex-col gap-3 px-1 text-sm">
+          {row.wakes.map((wake) => (
+            <li key={wake.id} className="flex gap-3">
+              <span className="w-16 shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">
+                {formatShortTimestamp(wake.createdAt, ctx.timestampFormat)}
+              </span>
+              <div className="min-w-0 break-words">
+                {wake.items.length > 0 ? (
+                  <p className="text-muted-foreground">{wake.items.join(" · ")}</p>
+                ) : null}
+                {wake.call !== null ? (
+                  <p>
+                    {wake.call.question === null
+                      ? gt`Raised a call`
+                      : gt`Raised a call: ${{ question: wake.call.question }}`}
+                  </p>
+                ) : null}
+                {wake.reply !== null ? (
+                  <ChatMarkdown
+                    text={wake.reply}
+                    cwd={ctx.markdownCwd}
+                    threadRef={ctx.threadRef ?? undefined}
+                    headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                  />
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : null}
     </div>
   );
 }

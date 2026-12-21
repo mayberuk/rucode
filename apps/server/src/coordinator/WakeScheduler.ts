@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
   CoordinatorError,
+  coordinatorWakeMessageId,
   MessageId,
   ProviderDriverKind,
   WakeId,
@@ -142,6 +143,29 @@ export const cacheWindowLayer = Layer.effect(
   }),
 );
 
+/** When the person last wrote to a thread themselves, in epoch ms; wakes and agent messages do not count. */
+export const PersonActivity = Context.Reference<{
+  readonly lastMessageAt: (threadId: ThreadId) => Effect.Effect<number | null>;
+}>("t3/coordinator/WakeScheduler/PersonActivity", {
+  defaultValue: () => ({ lastMessageAt: () => Effect.succeed(null) }),
+});
+
+export const personActivityLayer = Layer.effect(
+  PersonActivity,
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    return {
+      lastMessageAt: Effect.fn("PersonActivity.lastMessageAt")(
+        function* (threadId: ThreadId) {
+          const at = (yield* projections.getThreadShell(threadId))?.latestUserAuthoredMessageAt;
+          return at == null ? null : DateTime.toEpochMillis(at);
+        },
+        Effect.orElseSucceed(() => null),
+      ),
+    };
+  }),
+);
+
 export class WakeScheduler extends Context.Service<
   WakeScheduler,
   {
@@ -172,6 +196,10 @@ const RETRY_AFTER_FAILURE = Duration.seconds(30);
 /** How often a batch held for want of a coordinator thread looks for one. */
 const NO_COORDINATOR_RECHECK = Duration.seconds(60);
 const ASSUMED_WINDOW: CacheWindow = { windowSeconds: 300, lastModelCallAt: null, lapsesAt: null };
+/** Wakes wait until the person has been quiet in the coordinator chat this long, so they never land mid-conversation. */
+const PERSON_QUIET = Duration.minutes(5);
+/** A long conversation still lets an urgent batch through after this long. */
+const URGENT_HOLD_MAX = Duration.minutes(10);
 
 const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
@@ -181,6 +209,7 @@ const make = Effect.gen(function* () {
   const registry = yield* CoordinatorRegistry;
   const delivery = yield* WakeDelivery;
   const windows = yield* CacheWindowSource;
+  const activity = yield* PersonActivity;
   const lock = yield* Semaphore.make(1);
   const signal = yield* Queue.sliding<void>(1);
 
@@ -260,6 +289,15 @@ const make = Effect.gen(function* () {
       else if (rule?.body.snoozedUntil != null)
         nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
     }
+    const spokeAt = yield* activity.lastMessageAt(coordinator);
+    if (nextAt !== null && spokeAt !== null) {
+      const quietAt = spokeAt + Duration.toMillis(PERSON_QUIET);
+      const holdUntil =
+        urgent && pendingSince !== null
+          ? Math.min(quietAt, Date.parse(pendingSince) + Duration.toMillis(URGENT_HOLD_MAX))
+          : quietAt;
+      nextAt = Math.max(nextAt, holdUntil);
+    }
   });
 
   const flush = Effect.gen(function* () {
@@ -271,7 +309,7 @@ const make = Effect.gen(function* () {
     const reason = urgent ? "urgent" : "cache-window";
     const since = pendingSince ?? createdAt;
     const { text, delivered: items, remaining } = renderDigest(pending, since, reason);
-    const messageId = MessageId.make(`message:coordinator-wake:${id}`);
+    const messageId = MessageId.make(coordinatorWakeMessageId(id));
     const delivered = yield* delivery.deliver({ threadId: coordinator, messageId, text }).pipe(
       Effect.as(true),
       Effect.catchCause((cause) =>

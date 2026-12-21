@@ -10443,6 +10443,30 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
+  "f3b3a921185ccbeb": ["Woke at ", ["time"], " · raised a call"],
+  "48a59c8f565a92a9": ["Woke at ", ["time"], " · raised a call: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Woke at ", ["time"], " · working…"],
+        "other": ["Woke ", ["count"], " times since ", ["time"], " · working…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Woke at ", ["time"], " · nothing needed you"],
+        "other": ["Woke ", ["count"], " times since ", ["time"], " · nothing needed you"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Raised a call",
+  "e630bd8b8df43ab3": ["Raised a call: ", ["question"]],
   "70267e0b78c1df51": "Send a message to start the conversation.",
   "8c2d81e40e6a8454": [
     {
@@ -24336,6 +24360,7 @@
   "1d694421a246aa23": "Merge request",
   "f052734cb17b60f7": ["Open plan for ", ["title"]],
   "c14b607e164a5c24": "Open plan",
+  "0515863fbd84d463": "Branch details",
   "86a5a25af11e746c": "Open gate details",
   "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
   "f26a6d1557aef643": "Loading the initiative",
@@ -26109,7 +26134,6 @@
   "27b9a112d9b6e47e": "The server could not find a readable plan file.",
   "4a2bad8c7cc9ecbd": "Open folder",
   "ea97d8f901ea8d5e": "Loading the plan",
-  "0515863fbd84d463": "Branch details",
   "f1e1dc74eb233c16": "Plan",
   "7a25c78ab42579d2": [
     "Branch in Stage ",
