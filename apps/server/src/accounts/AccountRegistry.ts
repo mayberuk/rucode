@@ -1,6 +1,7 @@
 import {
   AccountKey,
   AccountRegistryError,
+  defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
   type AccountIdentity,
@@ -109,6 +110,10 @@ const logoutError = () =>
   });
 const displayName = (provider: AccountProvider) =>
   provider === "codex" ? "Codex account" : "Claude account";
+const defaultAccountInstanceIds = new Set([
+  defaultInstanceIdForDriver(ProviderDriverKind.make("claudeAgent")),
+  defaultInstanceIdForDriver(ProviderDriverKind.make("codex")),
+]);
 const codexHome = Schema.decodeUnknownOption(Schema.Struct({ homePath: Schema.String }));
 
 function identityFor({
@@ -539,29 +544,42 @@ const make = Effect.gen(function* () {
     yield* save({ ...data, machineScope: scope });
   }, changes.withPermit);
 
+  const hasConfiguredProviderInstance = Effect.fn("AccountRegistry.hasConfiguredProviderInstance")(
+    function* (instanceId: ProviderInstanceId) {
+      if (defaultAccountInstanceIds.has(instanceId)) return true;
+      const { providerInstances } = yield* settings.getSettings.pipe(
+        Effect.mapError(settingsError),
+      );
+      return Object.hasOwn(providerInstances, instanceId);
+    },
+  );
+
   const discardSignIn = Effect.fn("AccountRegistry.discardSignIn")(
     function* ({ instanceId }: Target, ownerSessionId: string) {
       if (!Object.hasOwn(data.pending, instanceId)) return yield* failure("notPending");
       yield* store.writable;
-      const state = yield* auth
-        .subscribe({ instanceId }, ownerSessionId)
-        .pipe(Stream.runHead, Effect.mapError(logoutError));
-      if (
-        Option.isSome(state) &&
-        state.value.flowId &&
-        ["waiting", "verifying", "starting"].includes(state.value.phase)
-      ) {
-        yield* auth
-          .cancel({ instanceId, flowId: state.value.flowId }, ownerSessionId)
-          .pipe(Effect.mapError(logoutError));
+      if (yield* hasConfiguredProviderInstance(instanceId)) {
+        const state = yield* auth
+          .subscribe({ instanceId }, ownerSessionId)
+          .pipe(Stream.runHead, Effect.mapError(logoutError));
+        if (
+          Option.isSome(state) &&
+          state.value.flowId &&
+          ["waiting", "verifying", "starting"].includes(state.value.phase)
+        ) {
+          yield* auth
+            .cancel({ instanceId, flowId: state.value.flowId }, ownerSessionId)
+            .pipe(Effect.mapError(logoutError));
+        }
+        yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
+        yield* settings
+          .updateProviderInstance({ operation: "remove", instanceId })
+          .pipe(Effect.mapError(settingsError));
       }
-      yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
-      yield* settings
-        .updateProviderInstance({ operation: "remove", instanceId })
-        .pipe(Effect.mapError(settingsError));
       const pending = { ...data.pending };
       delete pending[instanceId];
       yield* save({ ...data, pending });
+      yield* FiberMap.remove(watchers, instanceId);
     },
     Effect.uninterruptible,
     changes.withPermit,
@@ -572,7 +590,9 @@ const make = Effect.gen(function* () {
     function* ({ instanceId }: Target) {
       if (!Object.hasOwn(data.bindings, instanceId)) return yield* failure("unknownInstance");
       yield* store.writable;
-      yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
+      if (yield* hasConfiguredProviderInstance(instanceId)) {
+        yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
+      }
       yield* save(unbind(data, instanceId));
       yield* FiberMap.remove(watchers, instanceId);
     },
