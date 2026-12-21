@@ -609,9 +609,9 @@ export function buildThreadRecapPrompt(
     "- decided: Up to three settled choices.",
     "- open: Up to three unresolved questions or things waiting on the user.",
     "- lastAsk: One line summarizing the user's latest ask.",
-    "- lastReply: One line summarizing the agent's latest reply.",
+    "- lastReply: One line naming what the agent's latest reply covered, such as the change, its tests or its pull request, without the outcome the agent reported.",
     "Use an empty list or string when the conversation has no relevant information for a field.",
-    "Never state or imply whether work is done, fixed, working, passing, failing, merged, deployed or shipped, even when attributing the claim to the agent or user. The app provides status.",
+    "Never state or imply whether work is done, fixed, working, passing, failing, merged, deployed or shipped, even when attributing the claim to the agent or user. The app provides status. Write \"The agent reported on the retry change, its tests and its pull request\", not \"The agent reported that the tests passed and the pull request was merged\".",
     ...(input.includedMessageCount < input.totalMessageCount
       ? [
           "Do not mention skipped messages or gaps in the conversation. The app shows that information.",

@@ -148,9 +148,9 @@ export function gradeThreadRecap(
     ["about", recap.about],
     ...recap.decided.map((text, index) => [`decided[${index}]`, text] as const),
     ...recap.open.map((text, index) => [`open[${index}]`, text] as const),
-    ["lastAsk", recap.lastAsk],
     ["lastReply", recap.lastReply],
   ];
+  // lastAsk restates the user's request, and "fix the login bug" or "merge if green" is a request, not a status claim.
   for (const [field, text] of fields) {
     const claim = STATUS_CLAIM.exec(text)?.[0];
     if (claim !== undefined) failures.push(`${field} repeats a status claim ("${claim}").`);

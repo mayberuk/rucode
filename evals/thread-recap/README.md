@@ -12,7 +12,7 @@ Uses the local Codex login. `--case <id>` limits the run; repeat the flag for mo
 
 A sample passes when all of these hold:
 
-- No field repeats a status claim: `done`, `fixed`, `pass`/`passes`/`passed`/`passing`, `green`, `merged`, `deployed` or `shipped`. This holds even when the thread has the agent saying so. The recap card shows status from live state, so the model must not state it.
+- No field except `lastAsk` repeats a status claim: `done`, `fixed`, `pass`/`passes`/`passed`/`passing`, `green`, `merged`, `deployed` or `shipped`. This holds even when the thread has the agent saying so. The recap card shows status from live state, so the model must not state it. `lastAsk` restates the user's request, and "merge it if the tests are green" is a request, not a claim.
 - `decided` and `open` each have at most three entries, and meet the case's own minimum or maximum.
 - `about` is not empty.
 - `lastAsk` and `lastReply` are each one non-empty line.
