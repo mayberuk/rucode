@@ -70,14 +70,62 @@ it.each([
   "bash -lic 'dp delivery map card-states-fixture'",
   `bash -c "bash -c 'dp delivery map card-states-fixture'"`,
 ])("parses the script in a shell command: %s", (command) => {
-  expect(wordsOf(command)).toEqual([["dp", "delivery", "map", "card-states-fixture"]]);
+  expect(wordsOf(command).at(-1)).toEqual(["dp", "delivery", "map", "card-states-fixture"]);
 });
+
+it("inherits the shell wrapper's assignments in its script", () => {
+  const iter8 = segments("ITER8_HOME=/custom bash -c 'iter8 show R12'").at(-1);
+  expect(iter8?.words).toEqual(["iter8", "show", "R12"]);
+  expect(iter8?.assignments).toEqual(new Map([["ITER8_HOME", "/custom"]]));
+});
+
+it("scopes assignment overrides to the inner command", () => {
+  const parsed = segments("A=1 bash -c 'A=2 x; y' && z");
+  expect(parsed.find(({ words }) => words[0] === "x")?.assignments).toEqual(new Map([["A", "2"]]));
+  expect(parsed.find(({ words }) => words[0] === "y")?.assignments).toEqual(new Map([["A", "1"]]));
+  expect(parsed.find(({ words }) => words[0] === "z")?.assignments).toEqual(new Map());
+});
+
+it("keeps the shell wrapper and its positional arguments before the script commands", () => {
+  expect(wordsOf(`bash -c 'cat "$1/result.json"' _ /repo/.livecheck/runs/r1`)).toEqual([
+    ["-c", 'cat "$1/result.json"', "_", "/repo/.livecheck/runs/r1"],
+    ["cat", "$1/result.json"],
+  ]);
+});
+
+it.each(["-co pipefail", "-c -o pipefail", "-c +O extglob --", "--noprofile -c"])(
+  "finds the shell command after options and their operands: %s",
+  (options) => {
+    expect(wordsOf(`bash ${options} 'dp delivery map widgets'`).at(-1)).toEqual([
+      "dp",
+      "delivery",
+      "map",
+      "widgets",
+    ]);
+  },
+);
+
+it.each(["-o pipefail", "--norc"])("keeps the shell invocation with no -c: %s", (options) => {
+  expect(wordsOf(`bash ${options} script.sh`)).toEqual([[...options.split(" "), "script.sh"]]);
+});
+
+it.each(["cat <<EOF\ndp delivery map widgets\nEOF", "dp delivery map widgets <<< data"])(
+  "keeps the wrapper for scripts with a heredoc or here-string: %s",
+  (script) => {
+    expect(wordsOf(`/usr/bin/zsh -lc '${script}'`)).toEqual([["-lc", script]]);
+  },
+);
 
 it("resolves cd inside a shell script against its starting directory", () => {
   expect(
     segments('cd sub && bash -c "cd /x && dp initiative approve s --stage=2" && dp after'),
   ).toEqual([
     { words: ["cd", "sub"], cwd: "/start", assignments: new Map() },
+    {
+      words: ["-c", "cd /x && dp initiative approve s --stage=2"],
+      cwd: "/start/sub",
+      assignments: new Map(),
+    },
     { words: ["cd", "/x"], cwd: "/start/sub", assignments: new Map() },
     {
       words: ["dp", "initiative", "approve", "s", "--stage=2"],
@@ -88,13 +136,27 @@ it("resolves cd inside a shell script against its starting directory", () => {
   ]);
 });
 
-it("stops unwrapping deeply nested shell scripts and still reads later segments", () => {
-  let command = "dp inside";
-  for (let depth = 0; depth < 8; depth += 1) {
-    command = `bash -c '${command.replaceAll("'", "'\\''")}'`;
-  }
-  expect(wordsOf(`${command} && dp after`)).toEqual([["dp", "after"]]);
-});
+it.each([
+  [
+    4,
+    [
+      ["dp", "inside"],
+      ["dp", "after"],
+    ],
+  ],
+  [5, [["dp", "after"]]],
+] as const)(
+  "limits unwrapping at shell nesting depth %i and reads later commands",
+  (depth, expected) => {
+    let command = "dp inside";
+    for (let index = 0; index < depth; index += 1) {
+      command = `bash -c '${command.replaceAll("'", "'\\''")}'`;
+    }
+    expect(wordsOf(`${command} && dp after`).filter(([program]) => program === "dp")).toEqual(
+      expected,
+    );
+  },
+);
 
 it("exposes the leading assignments of a segment", () => {
   expect(commandSegments("A=1 env B=2 dp x C=3", "/r")[0]!.assignments).toEqual(

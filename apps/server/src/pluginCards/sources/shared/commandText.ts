@@ -4,13 +4,12 @@ import * as NodePathPosix from "node:path/posix";
 export interface CommandSegment {
   readonly words: ReadonlyArray<string>;
   readonly cwd: string;
-  /** The leading `NAME=value` words, unexpanded. */
+  /** The leading and inherited `NAME=value` assignments, unexpanded. */
   readonly assignments: ReadonlyMap<string, string>;
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const SHELL_WRAPPERS = new Set(["bash", "sh", "zsh"]);
-const SHELL_COMMAND_OPTION = /^-[A-Za-z]*c[A-Za-z]*$/;
 const MAX_SHELL_DEPTH = 4;
 
 export function resolvePath(cwd: string, path: string): string {
@@ -136,8 +135,11 @@ function tokenize(command: string): Array<Array<string>> {
   return segments;
 }
 
-function programWords(raw: ReadonlyArray<string>) {
-  const assignments = new Map<string, string>();
+function programWords(
+  raw: ReadonlyArray<string>,
+  inheritedAssignments?: ReadonlyMap<string, string>,
+) {
+  const assignments = new Map(inheritedAssignments);
   const takeAssignments = (from: number) => {
     let index = from;
     while (index < raw.length && ASSIGNMENT.test(raw[index]!)) {
@@ -157,6 +159,23 @@ function programWords(raw: ReadonlyArray<string>) {
   return { words: raw.slice(start), assignments, shell };
 }
 
+function shellScript(words: ReadonlyArray<string>) {
+  let hasCommandOption = false;
+  let index = 0;
+  for (; index < words.length; index += 1) {
+    const word = words[index]!;
+    if (word === "--") {
+      index += 1;
+      break;
+    }
+    if (!word.startsWith("-") && !word.startsWith("+")) break;
+    if (!/^[-+][A-Za-z]+$/.test(word)) continue;
+    if (word.includes("c")) hasCommandOption = true;
+    if (word.includes("o") || word.includes("O")) index += 1;
+  }
+  return hasCommandOption ? words[index] : undefined;
+}
+
 /** A `cd` target that can be resolved without a shell: no `~`, `$`, `-` or backtick. */
 const isResolvableDirectory = (target: string) =>
   target !== "-" && !target.startsWith("~") && !/[$`]/.test(target);
@@ -166,19 +185,21 @@ function appendCommandSegments(
   cwd: string,
   segments: Array<CommandSegment>,
   shellDepth: number,
+  inheritedAssignments?: ReadonlyMap<string, string>,
 ) {
   let current = cwd;
   for (const raw of tokenize(command)) {
-    const { words, assignments, shell } = programWords(raw);
+    const { words, assignments, shell } = programWords(raw, inheritedAssignments);
     const [program, target] = words;
     if (program === undefined) continue;
-    if (shell && target !== undefined && SHELL_COMMAND_OPTION.test(program)) {
-      if (shellDepth < MAX_SHELL_DEPTH) {
-        appendCommandSegments(target, current, segments, shellDepth + 1);
-      }
-      continue;
-    }
     segments.push({ words, cwd: current, assignments });
+    if (shell && shellDepth < MAX_SHELL_DEPTH) {
+      const script = shellScript(words);
+      // The tokenizer would treat heredoc body lines as commands.
+      if (script !== undefined && !script.includes("<<")) {
+        appendCommandSegments(script, current, segments, shellDepth + 1, assignments);
+      }
+    }
     if (program === "cd" && target !== undefined && isResolvableDirectory(target)) {
       current = resolvePath(current, target);
     }

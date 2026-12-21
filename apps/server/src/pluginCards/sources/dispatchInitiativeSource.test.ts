@@ -182,6 +182,10 @@ it.layer(NodeServices.layer)("dispatch initiative source", (it) => {
     ["a missing slug", "dp initiative approve --actor person"],
     ["a delivery flag value without a slug", "dp delivery map --specs widgets"],
     ["an unrelated command", "echo dp delivery map widgets"],
+    [
+      "a delivery map in a heredoc body",
+      "/usr/bin/zsh -lc 'cat <<EOF\ndp delivery map widgets\nEOF'",
+    ],
   ] as const)("refuses %s", ([, text]) =>
     Effect.gen(function* () {
       const { source } = yield* setup();
