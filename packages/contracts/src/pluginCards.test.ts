@@ -1324,6 +1324,7 @@ describe("initiative drop input", () => {
 });
 
 describe("plugin card RPC methods", () => {
+  const readBranchPlan = WS_METHODS.pluginCardsReadBranchPlan;
   const readMethods = [
     WS_METHODS.pluginCardsSubscribeThread,
     WS_METHODS.pluginCardsSubscribeLive,
@@ -1345,7 +1346,7 @@ describe("plugin card RPC methods", () => {
   ];
 
   it("names every method on the wire", () => {
-    expect([...readMethods, ...operateMethods].toSorted()).toEqual([
+    expect([readBranchPlan, ...readMethods, ...operateMethods].toSorted()).toEqual([
       "pluginCards.answerDecision",
       "pluginCards.cancelRunMessage",
       "pluginCards.closeInitiative",
@@ -1353,6 +1354,7 @@ describe("plugin card RPC methods", () => {
       "pluginCards.listRunSessions",
       "pluginCards.moveBoardInitiative",
       "pluginCards.readAsset",
+      "pluginCards.readBranchPlan",
       "pluginCards.refreshDispatchReadiness",
       "pluginCards.reopenInitiative",
       "pluginCards.retryRunMessage",
@@ -1365,7 +1367,7 @@ describe("plugin card RPC methods", () => {
   });
 
   it("registers every method in the server RPC group", () => {
-    for (const method of [...readMethods, ...operateMethods]) {
+    for (const method of [readBranchPlan, ...readMethods, ...operateMethods]) {
       expect(WsRpcGroup.requests.has(method)).toBe(true);
     }
   });
@@ -1373,6 +1375,11 @@ describe("plugin card RPC methods", () => {
   it.each(readMethods)("requires exactly the read scope for %s", (method) => {
     expect(CLIENT_GUARDED_RPC_SCOPES[method]).toBe("orchestration:read");
     expect(clientRpcRequiredScopes(method, {})).toEqual(["orchestration:read"]);
+  });
+
+  it("requires exactly the filesystem read scope for branch plans", () => {
+    expect(CLIENT_GUARDED_RPC_SCOPES[readBranchPlan]).toBe("filesystem:read");
+    expect(clientRpcRequiredScopes(readBranchPlan, {})).toEqual(["filesystem:read"]);
   });
 
   it.each(operateMethods)("requires exactly the operate scope for %s", (method) => {
