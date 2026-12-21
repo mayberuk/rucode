@@ -24334,6 +24334,16 @@
   "d9c568382521ee69": "not pushed",
   "ddd3d3555e0097ad": "Draft",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "024442645216465d": "The initiative was closed before every branch merged",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Could not open the page",
   "6fcb1d116697a388": "No preview is available in this thread.",
   "f6cbffb19f8b1ae0": "This is not an iter8 page address.",
@@ -24426,6 +24436,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "Merged",
+  "13ce6c0e941af539": "Gate failed",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "Planned",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Note ", ["id"]],
   "1ac78e4c8e36d066": "Push",
   "0818d9b33318930d": "Pushing",
@@ -24452,6 +24516,7 @@
   "9ddb289647a7ac78": ["step ", ["current"], " of ", ["total"]],
   "89c0dfa999c2369d": ["step ", ["current"]],
   "ac27691990dae05b": "Waiting",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Live check",
   "94c42625e67e608e": ["Checking ", ["target"]],
   "f43e4d5376054714": "Could not read reviewdesk",
@@ -24541,7 +24606,6 @@
   "88331679d036b1aa": "Spend",
   "4cb2157c0816268b": ["Wave ", ["current"], " of ", ["total"]],
   "9ed5417cdc5e0496": "None",
-  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
   "9c67c83e6e009e33": "Agents",
   "3bd9d52f46f07044": "Agents working right now",
   "fdfb9198e4f60a48": "Decisions",
@@ -24747,7 +24811,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Open merge request",
   "7b0aa21dde485b57": "Open",
-  "d60b6b409d88cae5": "Merged",
   "e8fcf70960200c95": "Allowed to fail",
   "8b442b36e4dd2d70": ["Open the ", ["job"], " log"],
   "4fe33dcf7d2554b8": "Open log",
@@ -25757,6 +25820,115 @@
   "6961a35efe006f21": "Waiting for the next wave to open.",
   "4473c03320b419f0": ["Waiting to start ", ["part"], "."],
   "a2621f7b31adc16c": "Every part is settled.",
+  "e8136595a7195393": "Hide approach",
+  "8da4ce92982cbe07": "Show approach",
+  "e610cbffc6bcd78b": "Unnamed task",
+  "09aa37b5d965fc2e": "High risk",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " file"],
+        "other": [["files"], " files"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Done when",
+  "7fad0856c5752e42": "Files this task owns",
+  "3b599db736884bc5": "Verify",
+  "a0a521cf9915686d": "Copy verify commands",
+  "24ee39ebbe0c731c": "Objective",
+  "903ff34c7a4f7d3f": "Approach",
+  "941ebaade5cf62ef": "Steps in the plan",
+  "25bf1b9d11a3216d": "Contracts",
+  "d87e7a2bb3c542f4": "Testing",
+  "1333f4304fea1b4b": "Person-only steps",
+  "b10705a45ea7c02a": "Out of scope",
+  "7a3ecdbd47bd6023": "Stale",
+  "ed4a6c28d6722d2c": "Jump to section",
+  "80205590439560e4": "Could not open plan file",
+  "c7ba969887c5e337": "An error occurred while opening the plan file.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " task"],
+        "other": [["tasksCount"], " tasks"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " step"],
+        "other": [["stepsCount"], " steps"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Open file · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " line"],
+        "other": [["lines"], " lines"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Open file · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " line"],
+        "other": [["lines"], " lines"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Copy plan as Markdown",
+  "d7bb213488cb02ac": "No tasks in this plan",
+  "5dfd596e461a357a": [
+    "Step ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " of ",
+    ["count"],
+    " done"
+  ],
+  "1815636a04e9dda4": [
+    "Step ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["Drop ", ["title"], "?"],
   "82e64e23dc2561d9": ["Close ", ["title"], "?"],
   "6c4164f24180e0ec": ["On ", ["environment"]],
@@ -25779,6 +25951,7 @@
   "bf0261edfdd4d676": "The board refreshes when the server reconnects.",
   "42ed18a3253c14b6": "The server didn't return this initiative's board.",
   "6ea2085f126c9e85": "All initiatives",
+  "0c5b23622c52df93": "No branches yet",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -25846,27 +26019,40 @@
   "bb551bd43b8051b9": ["Continuing with ", ["option"]],
   "c8e76b1d902e4465": "Asks for confirmation in its chat",
   "c47cc159805a484d": "Answer it where it was asked",
-  "a9aa3cec035efa0b": "Planned",
   "b76dfd80cb2d7746": "Briefed",
-  "82dcafa9eb74c97c": "Spec written",
-  "ec45aa4c7ab36bd5": [
-    "Spec written · ",
+  "7d5edb3074f2071c": [
+    "Plan written · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " phase"],
-        "other": [["count"], " phases"]
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
       }
     ]
   ],
   "453a001b3505691b": "Up next",
-  "529149678d8c2d3e": ["Phase ", ["index"], " of ", ["total"]],
-  "24bad8e6465ac31d": ["Phase ", ["index"], " of ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " failed"],
-  "6ed3751cdb8207fe": [["where"], " · phase ", ["failed"], " failed"],
+  "ea3f678911f0361e": [
+    "Running · step ",
+    ["current"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
+  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
+  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "2da3ee47f31aaf38": [
+    "Running · task ",
+    ["index"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
   "5c7d127ad8ba5fe5": "Running the gate",
-  "13ce6c0e941af539": "Gate failed",
   "57570ad89a399a3b": [
     [
       "count",
@@ -25883,45 +26069,79 @@
   "4c11a723493a6c91": "MR after gate",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Open details"],
-  "bb260b414d34fe40": [["done"], " of ", ["total"], " phases done"],
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Stale",
-  "69f51cd8de1c5a3c": ["Phases · ", ["done"], " of ", ["total"], " done"],
+  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
   "5eb8c8980296dbfb": "Next",
+  "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · attempt ", ["attempt"]],
   "9c1eef8d76737d7d": ["Gate · ", ["state"]],
   "7071813d688702e4": ["Gate · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "No check details yet",
-  "952011964368fd9c": ["Wave ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Created when the part starts",
-  "b61f298d226b0ff1": "Opens after the gate passes",
+  "995271a766e668bf": "Branch and merge request come when the work starts",
   "d9e1765307098ba6": "Started",
   "fd0a7c2b18ce228b": "Not started",
   "d1dd092aa7be747d": "No activity yet",
   "a6d75dea6219c522": "Nothing spent yet",
-  "67fed16ba0d6a03e": "Copy branch",
+  "de7e392d7b7d2113": [
+    "The plan for this branch in the initiative is drafted while Stage ",
+    ["previous"],
+    " finishes"
+  ],
+  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "44ce529153eec145": [
+    "Stage ",
+    ["number"],
+    " plans · ",
+    ["written"],
+    " of ",
+    ["total"],
+    " written"
+  ],
+  "c9746203ebe859a9": "Backlog entry",
+  "dc458f82c2532d35": "No outcome recorded",
+  "931ceeb630e6fe9e": "Depends on",
+  "f41af2885e3db279": "No dependencies",
+  "bcdedbef18cbf7fc": "Could not open plan folder",
+  "be02709045b54bb9": "An error occurred while opening the plan folder.",
+  "b3ce911ccc3716df": "The plan for this branch can't be read",
+  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
+  "4a2bad8c7cc9ecbd": "Open folder",
+  "ea97d8f901ea8d5e": "Loading the plan",
+  "0515863fbd84d463": "Branch details",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Stage ",
+    ["number"],
+    " of the initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
   "0e9520e0800933ef": "Open MR",
   "5c8dfb4143b0f7a2": ["Reopened ", ["title"]],
   "7361415dbddb0076": ["Reopen ", ["title"], "?"],
   "d6dc7906c924ab8d": "RuCode couldn't confirm the reopen. Check the Board before trying again.",
   "8ed6d8ff6dd26275": "Reopen initiative",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " and ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " more part"],
-        "other": [["count"], " more parts"]
+        "one": [["count"], " more branch"],
+        "other": [["count"], " more branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "in progress",
   "0322b1988e813dfd": ["waits on ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " of ", ["total"], " settled"],
-  "8ea80056903bae35": ["Wave ", ["number"], " of ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Parked",
   "0652a3683a341a9d": "Later",
   "5bd04ca785a1f391": "Next",
@@ -25930,6 +26150,8 @@
   "2389a341f7962b64": "This initiative's checkout changed while the dialog was open, so the command above is out of date. Close this and review the refreshed card.",
   "0de7fe488e7bb021": "RuCode could not confirm whether dispatch closed it. The card moves only when dispatch records the close.",
   "e4a8231595b1df3b": "Evidence",
+  "13d2f7b27eaf3dc6": "The plan request timed out.",
+  "3865af300f625e31": "The plan request failed.",
   "836b74819b1ee5ce": "Dispatch summary",
   "c7f5b5951c634a57": ["Updated ", ["age"]],
   "5a5ab073eb54a544": ["Cached copy from ", ["environment"]],

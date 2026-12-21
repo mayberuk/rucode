@@ -24490,6 +24490,16 @@
   "d9c568382521ee69": "inte pushad",
   "ddd3d3555e0097ad": "Utkast",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Öppna planen för ”", ["title"], "”"],
+  "c14b607e164a5c24": "Öppna planen",
+  "86a5a25af11e746c": "Öppna information om grinden",
+  "38660e96f35d643a": ["Grenar i steg ", ["number"], " i initiativet"],
+  "f26a6d1557aef643": "Läser in initiativet",
+  "f073326fb5a58901": "Initiativets detaljer kan inte läsas just nu",
+  "dfeec23604b16c93": "Initiativet har inga grenar än",
+  "024442645216465d": "Initiativet stängdes innan alla grenar hade slagits samman",
+  "13564d3156c941db": "Initiativets enda steg har slagits samman",
+  "7613ede245e360c5": ["Alla ", ["total"], " steg i initiativet har slagits samman"],
   "ab2f698eb696e0b2": "Det gick inte att öppna sidan",
   "6fcb1d116697a388": "Ingen förhandsvisning är tillgänglig i den här tråden.",
   "f6cbffb19f8b1ae0": "Adressen går inte till en iter8-sida.",
@@ -24582,6 +24592,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Planen tas fram",
+  "0f9084f8ae91e792": "Planen skriven",
+  "d60b6b409d88cae5": "Sammanslagen",
+  "13ce6c0e941af539": "Grinden misslyckades",
+  "567b7e680b2e530f": ["Pågår · steg ", ["current"], " av ", ["total"]],
+  "a9aa3cec035efa0b": "Planerad",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " uppgift"],
+        "other": [["tasks"], " uppgifter"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " steg"],
+        "other": [["steps"], " steg"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": ["Med risk: ", ["risky"]],
+  "8d6c7105cc042170": ["Försök ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · försök ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " gren"],
+        "other": [["total"], " grenar"]
+      }
+    ],
+    " · planerna godkända av samordnaren"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " gren"],
+        "other": [["total"], " grenar"]
+      }
+    ],
+    " · planerna tas fram"
+  ],
+  "1054a8a8caac7e71": [["merged"], " av ", ["total"], " sammanslagna"],
+  "caa800da9b756014": ["Steg ", ["number"], " i initiativet"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Anteckning ", ["id"]],
   "1ac78e4c8e36d066": "Pusha",
   "0818d9b33318930d": "Pushar",
@@ -24608,6 +24672,7 @@
   "9ddb289647a7ac78": ["steg ", ["current"], " av ", ["total"]],
   "89c0dfa999c2369d": ["steg ", ["current"]],
   "ac27691990dae05b": "Väntar",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Livekontroll",
   "94c42625e67e608e": ["Kontrollerar ", ["target"]],
   "f43e4d5376054714": "Det gick inte att läsa reviewdesk",
@@ -24698,7 +24763,6 @@
   "88331679d036b1aa": "Utgifter",
   "4cb2157c0816268b": ["Våg ", ["current"], " av ", ["total"]],
   "9ed5417cdc5e0496": "Ingen",
-  "1054a8a8caac7e71": [["merged"], " av ", ["total"], " sammanslagna"],
   "9c67c83e6e009e33": "Agenter",
   "3bd9d52f46f07044": "Agenter som arbetar just nu",
   "fdfb9198e4f60a48": "Beslut",
@@ -24904,7 +24968,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Öppna merge request",
   "7b0aa21dde485b57": "Öppna",
-  "d60b6b409d88cae5": "Sammanslagen",
   "e8fcf70960200c95": "Får misslyckas",
   "8b442b36e4dd2d70": ["Öppna loggen för ", ["job"]],
   "4fe33dcf7d2554b8": "Öppna logg",
@@ -25921,6 +25984,115 @@
   "6961a35efe006f21": "Väntar på att nästa våg ska öppnas.",
   "4473c03320b419f0": ["Väntar på att starta ", ["part"], "."],
   "a2621f7b31adc16c": "Varje del är avslutad.",
+  "e8136595a7195393": "Dölj tillvägagångssättet",
+  "8da4ce92982cbe07": "Visa tillvägagångssättet",
+  "e610cbffc6bcd78b": "Namnlös uppgift",
+  "09aa37b5d965fc2e": "Hög risk",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fil"],
+        "other": [["files"], " filer"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Villkor för slutförande",
+  "7fad0856c5752e42": "Filer som hör till uppgiften",
+  "3b599db736884bc5": "Verifiera",
+  "a0a521cf9915686d": "Kopiera verifieringskommandon",
+  "24ee39ebbe0c731c": "Mål",
+  "903ff34c7a4f7d3f": "Tillvägagångssätt",
+  "941ebaade5cf62ef": "Steg i planen",
+  "25bf1b9d11a3216d": "Överenskommelser",
+  "d87e7a2bb3c542f4": "Testning",
+  "1333f4304fea1b4b": "Steg som en person måste utföra",
+  "b10705a45ea7c02a": "Utanför planens omfattning",
+  "7a3ecdbd47bd6023": "Inaktuell",
+  "ed4a6c28d6722d2c": "Hoppa till avsnitt",
+  "80205590439560e4": "Det gick inte att öppna planfilen",
+  "c7ba969887c5e337": "Ett fel uppstod när planfilen skulle öppnas.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " uppgift"],
+        "other": [["tasksCount"], " uppgifter"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " steg"],
+        "other": [["stepsCount"], " steg"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Öppna fil · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " rad"],
+        "other": [["lines"], " rader"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Öppna fil · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " rad"],
+        "other": [["lines"], " rader"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Kopiera planen som Markdown",
+  "d7bb213488cb02ac": "Det finns inga uppgifter i planen",
+  "5dfd596e461a357a": [
+    "Steg ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " av ",
+    ["count"],
+    " klara"
+  ],
+  "1815636a04e9dda4": [
+    "Steg ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["Avföra ", ["title"], "?"],
   "82e64e23dc2561d9": ["Stänga ", ["title"], "?"],
   "6c4164f24180e0ec": ["På ", ["environment"]],
@@ -25943,6 +26115,7 @@
   "bf0261edfdd4d676": "Tavlan uppdateras när servern ansluter igen.",
   "42ed18a3253c14b6": "Servern returnerade inte det här initiativets tavla.",
   "6ea2085f126c9e85": "Alla initiativ",
+  "0c5b23622c52df93": "Inga grenar än",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26010,27 +26183,40 @@
   "bb551bd43b8051b9": ["Fortsätter med ", ["option"]],
   "c8e76b1d902e4465": "Ber om bekräftelse i sin chatt",
   "c47cc159805a484d": "Svara där frågan ställdes",
-  "a9aa3cec035efa0b": "Planerad",
   "b76dfd80cb2d7746": "Genomgången",
-  "82dcafa9eb74c97c": "Specifikation skriven",
-  "ec45aa4c7ab36bd5": [
-    "Specifikation skriven · ",
+  "7d5edb3074f2071c": [
+    "Planen skriven · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " fas"],
-        "other": [["count"], " faser"]
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
       }
     ]
   ],
   "453a001b3505691b": "Näst på tur",
-  "529149678d8c2d3e": ["Fas ", ["index"], " av ", ["total"]],
-  "24bad8e6465ac31d": ["Fas ", ["index"], " av ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " misslyckades"],
-  "6ed3751cdb8207fe": [["where"], " · fas ", ["failed"], " misslyckades"],
+  "ea3f678911f0361e": [
+    "Pågår · steg ",
+    ["current"],
+    " av ",
+    ["total"],
+    " · uppgift ",
+    ["failed"],
+    " misslyckades"
+  ],
+  "596527d2f5cfb537": ["Pågår · uppgift ", ["index"], " av ", ["total"]],
+  "0c018e473f21cfff": ["Pågår · uppgift ", ["index"], " av ", ["total"], " misslyckades"],
+  "2da3ee47f31aaf38": [
+    "Pågår · uppgift ",
+    ["index"],
+    " av ",
+    ["total"],
+    " · uppgift ",
+    ["failed"],
+    " misslyckades"
+  ],
   "5c7d127ad8ba5fe5": "Kör grinden",
-  "13ce6c0e941af539": "Grinden misslyckades",
   "57570ad89a399a3b": [
     [
       "count",
@@ -26047,45 +26233,79 @@
   "4c11a723493a6c91": "MR efter grinden",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Öppna detaljer"],
-  "bb260b414d34fe40": [["done"], " av ", ["total"], " faser klara"],
+  "ec2635bc2b88b7ba": [["done"], " av ", ["total"], " uppgifter klara"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Inaktuell",
-  "69f51cd8de1c5a3c": ["Faser · ", ["done"], " av ", ["total"], " klara"],
+  "4aa0b311eebc57ec": ["Uppgifter · ", ["done"], " av ", ["total"], " klara"],
   "5eb8c8980296dbfb": "Nästa",
+  "09bd77fe55fb2a4d": ["Uppgift ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · försök ", ["attempt"]],
   "9c1eef8d76737d7d": ["Grind · ", ["state"]],
   "7071813d688702e4": ["Grind · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Inga kontrolldetaljer än",
-  "952011964368fd9c": ["Våg ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Skapas när delen startar",
-  "b61f298d226b0ff1": "Öppnas när grinden är godkänd",
+  "995271a766e668bf": "Grenen och sammanslagningsbegäran skapas när arbetet börjar",
   "d9e1765307098ba6": "Startad",
   "fd0a7c2b18ce228b": "Inte startad",
   "d1dd092aa7be747d": "Ingen aktivitet än",
   "a6d75dea6219c522": "Inget förbrukat än",
-  "67fed16ba0d6a03e": "Kopiera gren",
+  "de7e392d7b7d2113": [
+    "Planen för den här grenen tas fram medan steg ",
+    ["previous"],
+    " i initiativet avslutas"
+  ],
+  "fb53b58b958fa827": "Planen för den här grenen i initiativet tas fram",
+  "44ce529153eec145": [
+    "Planer för steg ",
+    ["number"],
+    " · ",
+    ["written"],
+    " av ",
+    ["total"],
+    " skrivna"
+  ],
+  "c9746203ebe859a9": "Post i arbetslistan",
+  "dc458f82c2532d35": "Inget utfall registrerat",
+  "931ceeb630e6fe9e": "Beror på",
+  "f41af2885e3db279": "Inga beroenden",
+  "bcdedbef18cbf7fc": "Det gick inte att öppna planens mapp",
+  "be02709045b54bb9": "Ett fel uppstod när planens mapp skulle öppnas.",
+  "b3ce911ccc3716df": "Planen för den här grenen kan inte läsas",
+  "27b9a112d9b6e47e": "Servern hittade ingen läsbar planfil.",
+  "4a2bad8c7cc9ecbd": "Öppna mapp",
+  "ea97d8f901ea8d5e": "Läser in planen",
+  "0515863fbd84d463": "Grendetaljer",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Gren i steg ",
+    ["number"],
+    " i initiativet · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Gren i steg ", ["number"], " i initiativet · ", ["status"]],
   "0e9520e0800933ef": "Öppna MR",
   "5c8dfb4143b0f7a2": [["title"], " öppnades igen"],
   "7361415dbddb0076": ["Öppna ", ["title"], " igen?"],
   "d6dc7906c924ab8d": "RuCode kunde inte bekräfta att initiativet öppnades igen. Kontrollera tavlan innan du försöker igen.",
   "8ed6d8ff6dd26275": "Öppna initiativet igen",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " och ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " del till"],
-        "other": [["count"], " delar till"]
+        "one": [["count"], " gren till"],
+        "other": [["count"], " grenar till"]
       }
     ]
   ],
   "6f61b499d44413cb": "pågår",
   "0322b1988e813dfd": ["väntar på ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " av ", ["total"], " avslutade"],
-  "8ea80056903bae35": ["Våg ", ["number"], " av ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Steg ", ["number"], " i initiativet · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Parkerade",
   "0652a3683a341a9d": "Senare",
   "5bd04ca785a1f391": "Nästa",
@@ -26094,6 +26314,8 @@
   "2389a341f7962b64": "Det här initiativets utcheckning ändrades medan dialogen var öppen, så kommandot ovan är inaktuellt. Stäng det här och granska det uppdaterade kortet.",
   "0de7fe488e7bb021": "RuCode kunde inte bekräfta om dispatch stängde det. Kortet flyttas först när dispatch registrerar stängningen.",
   "e4a8231595b1df3b": "Belägg",
+  "13d2f7b27eaf3dc6": "Tidsgränsen för att hämta planen överskreds.",
+  "3865af300f625e31": "Det gick inte att hämta planen.",
   "836b74819b1ee5ce": "Dispatch-översikt",
   "c7f5b5951c634a57": ["Uppdaterad ", ["age"]],
   "5a5ab073eb54a544": ["Cachad kopia från ", ["environment"]],

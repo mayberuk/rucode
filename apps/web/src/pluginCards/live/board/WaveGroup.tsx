@@ -9,13 +9,11 @@ import { PartRow } from "./PartRow";
 
 export function WaveGroup({
   wave,
-  total,
   previousName,
   now,
   onOpenPart,
 }: {
   readonly wave: PluginInitiativeWave;
-  readonly total: number;
   readonly previousName: string | null;
   readonly now: string;
   readonly onOpenPart: (partId: string) => void;
@@ -25,7 +23,7 @@ export function WaveGroup({
   const open = userOpen ?? wave.state === "active";
   const title =
     wave.moreParts > 0
-      ? gt`${{ name: wave.name }} and ${plural({ count: wave.moreParts }, { one: part`${{ count: wave.moreParts }} more part`, other: part`${{ count: wave.moreParts }} more parts` })}`
+      ? gt`${{ name: wave.name }} and ${plural({ count: wave.moreParts }, { one: part`${{ count: wave.moreParts }} more branch`, other: part`${{ count: wave.moreParts }} more branches` })}`
       : wave.name;
   const state =
     wave.state === "done"
@@ -52,10 +50,10 @@ export function WaveGroup({
           />
         }
       >
-        {title}{" "}
-        <span className="ms-1 font-normal text-muted-foreground">
-          {gt`Wave ${{ number: wave.number }} of ${{ total }} · ${{ state }}`}
-        </span>
+        {title
+          ? gt`Stage ${{ number: wave.number }} in the initiative · ${{ title }}`
+          : gt`Stage ${{ number: wave.number }} in the initiative`}{" "}
+        <span className="ms-1 font-normal text-muted-foreground">{gt`· ${{ state }}`}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col pt-1">

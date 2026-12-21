@@ -24643,6 +24643,16 @@
   "d9c568382521ee69": "sin push",
   "ddd3d3555e0097ad": "Borrador",
   "1d694421a246aa23": "Solicitud de fusión",
+  "f052734cb17b60f7": ["Abrir el plan de «", ["title"], "»"],
+  "c14b607e164a5c24": "Abrir el plan",
+  "86a5a25af11e746c": "Ver detalles de la validación",
+  "38660e96f35d643a": ["Ramas de la etapa ", ["number"], " de la iniciativa"],
+  "f26a6d1557aef643": "Cargando la iniciativa",
+  "f073326fb5a58901": "Por ahora no se pueden leer los detalles de la iniciativa",
+  "dfeec23604b16c93": "La iniciativa aún no tiene ramas",
+  "024442645216465d": "La iniciativa se cerró antes de que se fusionaran todas sus ramas",
+  "13564d3156c941db": "Se completó la fusión de la única etapa de la iniciativa",
+  "7613ede245e360c5": ["Se completó la fusión de las ", ["total"], " etapas de la iniciativa"],
   "ab2f698eb696e0b2": "No se pudo abrir la página",
   "6fcb1d116697a388": "No hay una vista previa disponible en este hilo.",
   "f6cbffb19f8b1ae0": "Esta no es una dirección de página de iter8.",
@@ -24735,6 +24745,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Redactando el plan",
+  "0f9084f8ae91e792": "Plan redactado",
+  "d60b6b409d88cae5": "Fusionada",
+  "13ce6c0e941af539": "Validación fallida",
+  "567b7e680b2e530f": ["En curso · paso ", ["current"], " de ", ["total"]],
+  "a9aa3cec035efa0b": "Planificada",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " tarea"],
+        "other": [["tasks"], " tareas"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " paso"],
+        "other": [["steps"], " pasos"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": ["Con riesgo: ", ["risky"]],
+  "8d6c7105cc042170": ["Intento ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · intento ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " rama"],
+        "other": [["total"], " ramas"]
+      }
+    ],
+    " · planes aprobados por el coordinador"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " rama"],
+        "other": [["total"], " ramas"]
+      }
+    ],
+    " · redactando los planes"
+  ],
+  "1054a8a8caac7e71": [["merged"], " de ", ["total"], " fusionadas"],
+  "caa800da9b756014": ["Etapa ", ["number"], " de la iniciativa"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Hacer push",
   "0818d9b33318930d": "Haciendo push",
@@ -24761,6 +24825,7 @@
   "9ddb289647a7ac78": ["paso ", ["current"], " de ", ["total"]],
   "89c0dfa999c2369d": ["paso ", ["current"]],
   "ac27691990dae05b": "En espera",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Comprobación en vivo",
   "94c42625e67e608e": ["Comprobando ", ["target"]],
   "f43e4d5376054714": "No se pudo leer reviewdesk",
@@ -24850,7 +24915,6 @@
   "88331679d036b1aa": "Gasto",
   "4cb2157c0816268b": ["Oleada ", ["current"], " de ", ["total"]],
   "9ed5417cdc5e0496": "Ninguna",
-  "1054a8a8caac7e71": [["merged"], " de ", ["total"], " fusionadas"],
   "9c67c83e6e009e33": "Agentes",
   "3bd9d52f46f07044": "Agentes trabajando ahora",
   "fdfb9198e4f60a48": "Decisiones",
@@ -25056,7 +25120,6 @@
   "d66931fd37a74223": ["Pipeline n.º ", ["id"]],
   "4bc361c630d97cea": "Abrir solicitud de fusión",
   "7b0aa21dde485b57": "Abierta",
-  "d60b6b409d88cae5": "Fusionada",
   "e8fcf70960200c95": "Puede fallar",
   "8b442b36e4dd2d70": ["Abrir el registro de ", ["job"]],
   "4fe33dcf7d2554b8": "Abrir registro",
@@ -26096,6 +26159,115 @@
   "6961a35efe006f21": "A la espera de la siguiente oleada.",
   "4473c03320b419f0": ["A la espera de que empiece ", ["part"], "."],
   "a2621f7b31adc16c": "Todas las partes están resueltas.",
+  "e8136595a7195393": "Ocultar el enfoque",
+  "8da4ce92982cbe07": "Mostrar el enfoque",
+  "e610cbffc6bcd78b": "Tarea sin nombre",
+  "09aa37b5d965fc2e": "Riesgo alto",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " archivo"],
+        "other": [["files"], " archivos"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Criterios de finalización",
+  "7fad0856c5752e42": "Archivos a cargo de esta tarea",
+  "3b599db736884bc5": "Verificar",
+  "a0a521cf9915686d": "Copiar los comandos de verificación",
+  "24ee39ebbe0c731c": "Objetivo",
+  "903ff34c7a4f7d3f": "Enfoque",
+  "941ebaade5cf62ef": "Pasos del plan",
+  "25bf1b9d11a3216d": "Contratos",
+  "d87e7a2bb3c542f4": "Pruebas",
+  "1333f4304fea1b4b": "Pasos que debe realizar una persona",
+  "b10705a45ea7c02a": "Fuera del alcance",
+  "7a3ecdbd47bd6023": "Desactualizada",
+  "ed4a6c28d6722d2c": "Ir a una sección",
+  "80205590439560e4": "No se pudo abrir el archivo del plan",
+  "c7ba969887c5e337": "Se produjo un error al abrir el archivo del plan.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " tarea"],
+        "other": [["tasksCount"], " tareas"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " paso"],
+        "other": [["stepsCount"], " pasos"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Abrir archivo · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " línea"],
+        "other": [["lines"], " líneas"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Abrir archivo · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " línea"],
+        "other": [["lines"], " líneas"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Copiar el plan como Markdown",
+  "d7bb213488cb02ac": "Este plan no tiene tareas",
+  "5dfd596e461a357a": [
+    "Paso ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarea"],
+        "other": [["count"], " tareas"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " de ",
+    ["count"],
+    " completadas"
+  ],
+  "1815636a04e9dda4": [
+    "Paso ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarea"],
+        "other": [["count"], " tareas"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["¿Descartar ", ["title"], "?"],
   "82e64e23dc2561d9": ["¿Cerrar ", ["title"], "?"],
   "6c4164f24180e0ec": ["En ", ["environment"]],
@@ -26118,6 +26290,7 @@
   "bf0261edfdd4d676": "El tablero se actualizará cuando el servidor vuelva a conectarse.",
   "42ed18a3253c14b6": "El servidor no devolvió el tablero de esta iniciativa.",
   "6ea2085f126c9e85": "Todas las iniciativas",
+  "0c5b23622c52df93": "Aún no hay ramas",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26188,27 +26361,38 @@
   "bb551bd43b8051b9": ["Continuando con ", ["option"]],
   "c8e76b1d902e4465": "Requiere confirmación en su chat",
   "c47cc159805a484d": "Responde donde se hizo la pregunta",
-  "a9aa3cec035efa0b": "Planificada",
   "b76dfd80cb2d7746": "Con instrucciones",
-  "82dcafa9eb74c97c": "Especificación lista",
-  "ec45aa4c7ab36bd5": [
-    "Especificación lista · ",
+  "7d5edb3074f2071c": [
+    "Plan redactado · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " fase"],
-        "other": [["count"], " fases"]
+        "one": [["count"], " tarea"],
+        "other": [["count"], " tareas"]
       }
     ]
   ],
   "453a001b3505691b": "A continuación",
-  "529149678d8c2d3e": ["Fase ", ["index"], " de ", ["total"]],
-  "24bad8e6465ac31d": ["Fase ", ["index"], " de ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " falló"],
-  "6ed3751cdb8207fe": [["where"], " · la fase ", ["failed"], " falló"],
+  "ea3f678911f0361e": [
+    "En curso · paso ",
+    ["current"],
+    " de ",
+    ["total"],
+    " · falló la tarea ",
+    ["failed"]
+  ],
+  "596527d2f5cfb537": ["En curso · tarea ", ["index"], " de ", ["total"]],
+  "0c018e473f21cfff": ["En curso · falló la tarea ", ["index"], " de ", ["total"]],
+  "2da3ee47f31aaf38": [
+    "En curso · tarea ",
+    ["index"],
+    " de ",
+    ["total"],
+    " · falló la tarea ",
+    ["failed"]
+  ],
   "5c7d127ad8ba5fe5": "Validando",
-  "13ce6c0e941af539": "Validación fallida",
   "57570ad89a399a3b": [
     [
       "count",
@@ -26225,45 +26409,79 @@
   "4c11a723493a6c91": "MR tras la validación",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Abrir detalles"],
-  "bb260b414d34fe40": ["Fases completadas: ", ["done"], " de ", ["total"]],
+  "ec2635bc2b88b7ba": [["done"], " de ", ["total"], " tareas completadas"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Desactualizada",
-  "69f51cd8de1c5a3c": ["Fases · ", ["done"], " de ", ["total"], " completadas"],
+  "4aa0b311eebc57ec": ["Tareas · ", ["done"], " de ", ["total"], " completadas"],
   "5eb8c8980296dbfb": "Siguiente",
+  "09bd77fe55fb2a4d": ["Tarea ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · intento ", ["attempt"]],
   "9c1eef8d76737d7d": ["Validación · ", ["state"]],
   "7071813d688702e4": ["Validación · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Aún no hay detalles de las comprobaciones",
-  "952011964368fd9c": ["Oleada ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Se crea al iniciar la parte",
-  "b61f298d226b0ff1": "Se abre al superar la validación",
+  "995271a766e668bf": "La rama y la solicitud de fusión se crean al empezar el trabajo",
   "d9e1765307098ba6": "Inicio",
   "fd0a7c2b18ce228b": "Sin iniciar",
   "d1dd092aa7be747d": "Aún no hay actividad",
   "a6d75dea6219c522": "Aún no hay gastos",
-  "67fed16ba0d6a03e": "Copiar rama",
+  "de7e392d7b7d2113": [
+    "El plan de esta rama se redacta mientras finaliza la etapa ",
+    ["previous"],
+    " de la iniciativa"
+  ],
+  "fb53b58b958fa827": "Se está redactando el plan de esta rama de la iniciativa",
+  "44ce529153eec145": [
+    "Planes de la etapa ",
+    ["number"],
+    " · ",
+    ["written"],
+    " de ",
+    ["total"],
+    " redactados"
+  ],
+  "c9746203ebe859a9": "Entrada en la lista de trabajo pendiente",
+  "dc458f82c2532d35": "No se ha registrado ningún resultado",
+  "931ceeb630e6fe9e": "Depende de",
+  "f41af2885e3db279": "Sin dependencias",
+  "bcdedbef18cbf7fc": "No se pudo abrir la carpeta del plan",
+  "be02709045b54bb9": "Se produjo un error al abrir la carpeta del plan.",
+  "b3ce911ccc3716df": "No se puede leer el plan de esta rama",
+  "27b9a112d9b6e47e": "El servidor no encontró ningún archivo del plan que pudiera leer.",
+  "4a2bad8c7cc9ecbd": "Abrir carpeta",
+  "ea97d8f901ea8d5e": "Cargando el plan",
+  "0515863fbd84d463": "Detalles de la rama",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Rama de la etapa ",
+    ["number"],
+    " de la iniciativa · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Rama de la etapa ", ["number"], " de la iniciativa · ", ["status"]],
   "0e9520e0800933ef": "Abrir MR",
   "5c8dfb4143b0f7a2": ["Se reabrió ", ["title"]],
   "7361415dbddb0076": ["¿Reabrir ", ["title"], "?"],
   "d6dc7906c924ab8d": "RuCode no pudo confirmar la reapertura. Consulta el tablero antes de volver a intentarlo.",
   "8ed6d8ff6dd26275": "Reabrir iniciativa",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " y ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " parte más"],
-        "other": [["count"], " partes más"]
+        "one": [["count"], " rama más"],
+        "other": [["count"], " ramas más"]
       }
     ]
   ],
   "6f61b499d44413cb": "en curso",
   "0322b1988e813dfd": ["a la espera de ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " de ", ["total"], " resueltas"],
-  "8ea80056903bae35": ["Oleada ", ["number"], " de ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Etapa ", ["number"], " de la iniciativa · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Aparcadas",
   "0652a3683a341a9d": "Más tarde",
   "5bd04ca785a1f391": "Siguiente",
@@ -26272,6 +26490,8 @@
   "2389a341f7962b64": "El checkout de esta iniciativa cambió mientras el diálogo estaba abierto, así que el comando de arriba está desactualizado. Cierra esto y revisa la tarjeta actualizada.",
   "0de7fe488e7bb021": "RuCode no pudo confirmar si dispatch la cerró. La tarjeta se mueve solo cuando dispatch registra el cierre.",
   "e4a8231595b1df3b": "Evidencia",
+  "13d2f7b27eaf3dc6": "Se agotó el tiempo de espera al solicitar el plan.",
+  "3865af300f625e31": "No se pudo obtener el plan.",
   "836b74819b1ee5ce": "Resumen de Dispatch",
   "c7f5b5951c634a57": ["Actualizado ", ["age"]],
   "5a5ab073eb54a544": ["Copia en caché de ", ["environment"]],

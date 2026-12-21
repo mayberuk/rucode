@@ -3309,6 +3309,7 @@ export const layerWsRpc = (
         [WS_METHODS.pluginCardsAnswerDecision]: (input) => pluginCards.answerDecision(input),
         [WS_METHODS.pluginCardsRunAction]: (input) => pluginCards.runAction(input),
         [WS_METHODS.pluginCardsReadAsset]: (input) => pluginCards.readAsset(input),
+        [WS_METHODS.pluginCardsReadBranchPlan]: (input) => pluginCards.readBranchPlan(input),
         [WS_METHODS.pluginCardsSendRunMessage]: (input) =>
           Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
             Effect.andThen(pluginCards.sendRunMessage(input)),
