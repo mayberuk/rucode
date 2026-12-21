@@ -566,7 +566,9 @@ function SignOutControls({
       input: { instanceId: signIn.instanceId },
     });
     setPending(false);
-    setFailure(failureOf(result));
+    const failed = failureOf(result);
+    if (failed) setFailure(failed);
+    else cancel();
   };
 
   if (!confirming) {
