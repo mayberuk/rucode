@@ -508,6 +508,19 @@ describe("machine boundary override", () => {
     expect(run(atConfirm(), { type: "overrideBoundary" }).boundaryOverride).toBe(false);
   });
 
+  it("takes the override back, blocking Add account again", () => {
+    const overridden = run(outside(), { type: "overrideBoundary" });
+    expect(overridden.boundaryOverride).toBe(true);
+    const cleared = run(overridden, { type: "clearBoundaryOverride" });
+    expect(cleared.boundaryOverride).toBe(false);
+    expect(confirmPlan(cleared)).toMatchObject({ canConfirm: false, overriding: false });
+  });
+
+  it("leaves the state unchanged when clearing an override that is not set", () => {
+    const state = outside();
+    expect(run(state, { type: "clearBoundaryOverride" })).toBe(state);
+  });
+
   it("settles a refused confirm on its message and allows another try", () => {
     const state = run(
       atConfirm(),
