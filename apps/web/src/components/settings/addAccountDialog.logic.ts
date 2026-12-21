@@ -43,7 +43,7 @@ export interface SignInRef {
   readonly instanceId: ProviderInstanceId;
 }
 
-export const sameSignIn = (left: SignInRef, right: SignInRef) =>
+const sameSignIn = (left: SignInRef, right: SignInRef) =>
   left.environmentId === right.environmentId && left.instanceId === right.instanceId;
 
 export interface PreparedSignIn extends SignInRef {
