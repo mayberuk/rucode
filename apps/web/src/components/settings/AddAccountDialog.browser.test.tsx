@@ -1426,6 +1426,29 @@ describe("AddAccountDialog", () => {
     );
   });
 
+  it("does not start another sign-in after an adopted flow succeeds", async () => {
+    using harness = setup();
+    const workInstance = "claudeAgent";
+    harness.setReadBack(workInstance, readBackFor(workInstance, workKey), macBook);
+    await harness.startElsewhere(workInstance, macBook);
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInAgain",
+          environmentId: macBook,
+          instanceId: ProviderInstanceId.make(workInstance),
+          accountKey: workKey,
+        }}
+      />,
+    );
+
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    expect(harness.calls("start")).toEqual([]);
+    await harness.succeed(workInstance, macBook);
+    await expect.element(dialog().getByText("Signed in again")).toBeVisible();
+    expect(harness.calls("start")).toEqual([]);
+  });
+
   it("never cancels a flow Sign in again did not start", async () => {
     using harness = setup();
     const workInstance = "claudeAgent";

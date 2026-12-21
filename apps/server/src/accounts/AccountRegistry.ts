@@ -119,6 +119,7 @@ const defaultAccountInstanceIds = new Set([
   defaultInstanceIdForDriver(ProviderDriverKind.make("codex")),
 ]);
 const codexHome = Schema.decodeUnknownOption(Schema.Struct({ homePath: Schema.String }));
+const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 // Provider sign-in flows time out well before this, leaving time to confirm a completed login.
 const PENDING_SIGN_IN_MAX_AGE = "1 hour";
@@ -303,6 +304,13 @@ const make = Effect.gen(function* () {
       const { providerInstances } = yield* settings.getSettings.pipe(
         Effect.mapError(settingsError),
       );
+      const driver = ProviderDriverKind.make(provider);
+      const defaultInstance = providerInstances[defaultInstanceIdForDriver(driver)];
+      const defaultConfig = defaultInstance?.config;
+      const binaryPath =
+        defaultInstance?.driver === driver && hasBinaryPath(defaultConfig)
+          ? defaultConfig.binaryPath
+          : undefined;
       const homes = path.join(stateDir, "accounts", "homes");
       const homeFailure = () =>
         new AccountRegistryError({
@@ -324,7 +332,7 @@ const make = Effect.gen(function* () {
           Effect.mapError(homeFailure),
         );
         if (!created) continue;
-        const shared = codexHome(providerInstances[ProviderInstanceId.make("codex")]?.config);
+        const shared = codexHome(defaultConfig);
         const config =
           provider === "claudeAgent"
             ? { homePath }
@@ -342,10 +350,10 @@ const make = Effect.gen(function* () {
             operation: "create",
             instanceId,
             instance: {
-              driver: ProviderDriverKind.make(provider),
+              driver,
               enabled: true,
               displayName: displayName(provider),
-              config,
+              config: binaryPath === undefined ? config : { ...config, binaryPath },
             },
           })
           .pipe(
@@ -378,13 +386,33 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (instance.displayName === name && instance.accentColor === entry.color) continue;
-      yield* settings
-        .updateProviderInstance({
-          operation: "upsert",
-          instanceId,
-          instance: { ...instance, displayName: name, accentColor: entry.color },
-        })
+      const mutation = { operation: "upsert" as const, instanceId, instance };
+      const updated = yield* settings
+        .updateProviderInstance(
+          mutation,
+          {},
+          {
+            onlyIf: (current) =>
+              Effect.sync(() => {
+                if (
+                  current === undefined ||
+                  current.driver !== instance.driver ||
+                  current.enabled !== instance.enabled ||
+                  !Equal.equals(current.config, instance.config)
+                )
+                  return false;
+                // The upsert reads this after the guard, under the same write lock.
+                mutation.instance = { ...current, displayName: name, accentColor: entry.color };
+                return true;
+              }),
+          },
+        )
         .pipe(Effect.mapError(settingsError));
+      if (
+        instanceId === requiredInstanceId &&
+        !Object.hasOwn(updated.providerInstances, instanceId)
+      )
+        return yield* failure("unknownInstance");
     }
   });
 

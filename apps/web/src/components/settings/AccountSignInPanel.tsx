@@ -183,7 +183,10 @@ export function AccountSignInPanel({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports a sign-in flow the machine finished, which arrives on its auth state stream
   useEffect(() => {
     if (phase === null) return;
-    if (active && flowId !== null && ownFlowId.current === null) ownFlowId.current = flowId;
+    if (active && flowId !== null && ownFlowId.current === null) {
+      ownFlowId.current = flowId;
+      autoStarted.current = true;
+    }
     if (phase === "succeeded" && (!requireFreshFlow || flowId === ownFlowId.current)) signedIn();
   }, [phase, flowId, active, requireFreshFlow, signedIn]);
 

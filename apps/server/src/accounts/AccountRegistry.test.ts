@@ -1,10 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import {
   AccountKey,
   AccountPoolKey,
   EnvironmentId,
   ProviderDriverKind,
+  ProviderInstanceEnvironmentVariableName,
   ProviderInstanceId,
   ProviderSetupError,
   type ProviderAuthState,
@@ -309,6 +310,28 @@ it.effect("prepares isolated homes, skips retained folders and never adopts a pe
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["claudeAgent", "codex"] as const)(
+  "prepares %s sign-in with the default instance's binary path",
+  (driver) =>
+    Effect.gen(function* () {
+      const defaultId = ProviderInstanceId.make(driver);
+      const binaryPath = `/opt/custom/bin/${driver}`;
+      const t = yield* start([], {
+        [defaultId]: {
+          driver: ProviderDriverKind.make(driver),
+          config: { binaryPath, homePath: "/default-home" },
+        },
+      });
+      const prepared = yield* t.registry.prepareSignIn({ provider: driver });
+      const { providerInstances } = yield* t.settings.getSettings;
+      expect(providerInstances[prepared.instanceId]?.config).toEqual(
+        driver === "claudeAgent"
+          ? { binaryPath, homePath: prepared.homePath }
+          : { binaryPath, homePath: "/default-home", shadowHomePath: prepared.homePath },
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "publishes the saved binding and pool once, mirrors edits and drops the last signed-out entry",
   () =>
@@ -589,6 +612,74 @@ it.effect("keeps a removed instance out of edits to a shared account", () =>
     });
     expect((yield* t.disk).accounts).toEqual({
       [accountKey]: { ...entry, label: "Work", color: "#4f7ee0" },
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["config change", "removal"] as const)(
+  "preserves a concurrent instance %s while mirroring an account edit",
+  (change) =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      const { providerInstances } = yield* t.settings.getSettings;
+      const config = { homePath: "/changed-home" };
+      const updateProviderInstance = t.settings.updateProviderInstance;
+      using _update = vi
+        .spyOn(t.settings, "updateProviderInstance")
+        .mockImplementationOnce((...args) =>
+          updateProviderInstance(
+            change === "removal"
+              ? { operation: "remove", instanceId }
+              : {
+                  operation: "upsert",
+                  instanceId,
+                  instance: { ...providerInstances[instanceId]!, config },
+                },
+          ).pipe(Effect.andThen(updateProviderInstance(...args))),
+        );
+
+      yield* t.registry.update({ accountKey, label: "Work", color: "#4f7ee0" });
+
+      const current = (yield* t.settings.getSettings).providerInstances[instanceId];
+      if (change === "removal") expect(current).toBeUndefined();
+      else expect(current?.config).toEqual(config);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("mirrors account appearance when the stored instance environment is redacted", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const { providerInstances } = yield* t.settings.getSettings;
+    const variable = {
+      name: ProviderInstanceEnvironmentVariableName.make("ACCOUNT_TEST_TOKEN"),
+      value: "materialized-test-value",
+      sensitive: true,
+      valueRedacted: true,
+    };
+    const instance = { ...providerInstances[instanceId]!, environment: [variable] };
+    const environment = [{ ...variable, value: "" }];
+    const updateProviderInstance = t.settings.updateProviderInstance;
+    yield* updateProviderInstance({ operation: "upsert", instanceId, instance });
+    using _update = vi
+      .spyOn(t.settings, "updateProviderInstance")
+      .mockImplementationOnce((...args) =>
+        updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: { ...instance, environment },
+        }).pipe(Effect.andThen(updateProviderInstance(...args))),
+      );
+
+    yield* t.registry.update({ accountKey, label: "Work", color: "#4f7ee0" });
+
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toMatchObject({
+      displayName: "Work",
+      accentColor: "#4f7ee0",
+      environment,
     });
   }).pipe(Effect.provide(layer)),
 );
