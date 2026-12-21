@@ -15,7 +15,7 @@ import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountR
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -997,6 +997,20 @@ describe("AddAccountDialog", () => {
         { environmentId: devboxBiruk, input: { instanceId: instance } },
       ]),
     );
+  });
+
+  it("keeps a prepared sign-in under React StrictMode's simulated unmount", async () => {
+    using harness = setup();
+    await using screen = await render(null, { router: false });
+    await screen.rerender(
+      <StrictMode>
+        <Owner mode={{ kind: "add" }} />
+      </StrictMode>,
+    );
+    await toSignIn();
+
+    expect(harness.calls("discard")).toEqual([]);
+    await expect.element(button("Open claude.ai")).toBeVisible();
   });
 
   it("judges a moved account's machines by its own plan, not its pool override", async () => {

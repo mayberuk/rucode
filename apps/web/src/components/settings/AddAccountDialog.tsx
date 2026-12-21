@@ -182,7 +182,6 @@ function AddAccountWizard({
   }
 
   const discardPending = useStableCallback(() => {
-    closed.current = true;
     for (const signIn of instancesToDiscard(state, connectedIds)) {
       void discard({
         environmentId: signIn.environmentId,
@@ -201,6 +200,7 @@ function AddAccountWizard({
   }, [discardPending]);
 
   function close() {
+    closed.current = true;
     discardPending();
     onOpenChange(false);
   }
