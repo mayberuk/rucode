@@ -108,7 +108,7 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
     onChanged: Effect.sync(() => {
       changed += 1;
     }),
-  }).pipe(Effect.provide(Layer.succeed(HttpClient.HttpClient, http)));
+  }).pipe(Effect.provideService(HttpClient.HttpClient, http));
   const phase = (phase: ProviderAuthState["phase"]) =>
     controller.subscribe("owner").pipe(
       Stream.filter((state) => state.phase === phase),
