@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPrContentPrompt, buildProjectActionsPrompt } from "./textGenerationPrompts.ts";
+import {
+  buildPrContentPrompt,
+  buildProjectActionsPrompt,
+  buildThreadRecapPrompt,
+} from "./textGenerationPrompts.ts";
 import { normalizeCliError } from "./textGenerationUtils.ts";
 
 describe("normalizeCliError", () => {
@@ -99,5 +103,21 @@ describe("buildProjectActionsPrompt", () => {
     expect(lines.filter((line) => line === `END ${delimiter}`)).toHaveLength(1);
     expect(lines.at(-1)).toBe(`END ${delimiter}`);
     expect(prompt.indexOf(injected)).toBeLessThan(prompt.indexOf(`\nEND ${delimiter}`));
+  });
+});
+
+describe("buildThreadRecapPrompt", () => {
+  it("forbids stating or implying work status", () => {
+    const { prompt } = buildThreadRecapPrompt({
+      context: "USER:\nAdd a recap",
+      includedMessageCount: 1,
+      totalMessageCount: 1,
+    });
+
+    const statusRule = prompt.match(/^Never state or imply\b.+$/m)?.[0];
+    expect(statusRule).toBeDefined();
+    for (const status of ["done", "passing", "merged", "deployed", "shipped"]) {
+      expect(statusRule).toMatch(new RegExp(`\\b${status}\\b`));
+    }
   });
 });

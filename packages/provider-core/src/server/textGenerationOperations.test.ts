@@ -38,6 +38,55 @@ it.effect("fails a thread title reply that is only the schema key", () =>
   }),
 );
 
+it.effect("sends the recap context and normalizes the runner's reply", () =>
+  Effect.gen(function* () {
+    const context = "USER:\nAdd a recap\n\nASSISTANT:\nWhere should it appear?";
+    const textGeneration = fromRunner("Stub", (request) => {
+      assert.strictEqual(request.operation, "generateThreadRecap");
+      assert.include(request.prompt, context);
+      return decodeJsonReply(
+        request,
+        "Stub",
+        JSON.stringify({
+          about: "  Add a thread recap.  ",
+          decided: [
+            "  Use plain language  ",
+            "  ",
+            "  Keep it short  ",
+            "  Include the latest ask  ",
+            "  Extra decision  ",
+          ],
+          open: [
+            "  Where to show it?  ",
+            "\t",
+            "  When to refresh it?  ",
+            "  Who can see it?  ",
+            "  Extra question  ",
+          ],
+          lastAsk: "  Add a recap.  ",
+          lastReply: "  Where should\nit appear?  ",
+        }),
+      );
+    });
+
+    const recap = yield* textGeneration.generateThreadRecap({
+      cwd: process.cwd(),
+      modelSelection: { instanceId: ProviderInstanceId.make("acme-provider"), model: "acme-model" },
+      context,
+      includedMessageCount: 2,
+      totalMessageCount: 2,
+    });
+
+    assert.deepEqual(recap, {
+      about: "Add a thread recap.",
+      decided: ["Use plain language", "Keep it short", "Include the latest ask"],
+      open: ["Where to show it?", "When to refresh it?", "Who can see it?"],
+      lastAsk: "Add a recap.",
+      lastReply: "Where should it appear?",
+    });
+  }),
+);
+
 const projectActionsInput = {
   cwd: "/home/user/acme/app",
   projectName: "acme-app",
