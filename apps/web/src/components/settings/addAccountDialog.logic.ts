@@ -73,13 +73,13 @@ export type MachineSignIn =
       readonly attempt: number;
     };
 
-export type ReauthPhase =
+type ReauthPhase =
   | { readonly phase: "signingIn" | "reading" | "confirming" | "resolving" }
   | { readonly phase: "signedInAgain" | "registeredAsNew" }
   | { readonly phase: "differentAccount" }
   | { readonly phase: "failed"; readonly message: string };
 
-export interface ConfirmedAccount {
+interface ConfirmedAccount {
   readonly entry: AccountRegistryEntry;
   readonly environmentId: EnvironmentId;
   readonly poolOverride: boolean;
@@ -257,7 +257,7 @@ export function needsReadBack(state: AddAccountState): boolean {
   return readBack.status === "idle" || readBack.status === "failed";
 }
 
-export interface ConfirmPlan {
+interface ConfirmPlan {
   readonly poolMismatch: boolean;
   readonly outsideMachine: boolean;
   /** An override the owner accepted is in effect, so the action reads as a warning. */
@@ -310,6 +310,26 @@ export function runningEnvironmentId(state: AddAccountState): EnvironmentId | nu
   if (state.kind === "signInAgain") return state.environmentId;
   if (state.kind === "add" && (state.step === 1 || state.step === 2)) return state.environmentId;
   return null;
+}
+
+/**
+ * The machine the wizard is waiting on that is no longer connected: the sign-in's own machine,
+ * or on the other-machines step a row still signing in.
+ */
+export function disconnectedMachine(
+  state: AddAccountState,
+  connected: ReadonlySet<EnvironmentId>,
+): EnvironmentId | null {
+  const running = runningEnvironmentId(state);
+  if (running !== null) return connected.has(running) ? null : running;
+  if (state.step !== ADD_ACCOUNT_STEPS.otherMachines) return null;
+  return (
+    state.prepared.find(
+      (signIn) =>
+        state.machines[signIn.environmentId]?.phase === "signingIn" &&
+        !connected.has(signIn.environmentId),
+    )?.environmentId ?? null
+  );
 }
 
 function withMachine(
@@ -710,7 +730,7 @@ export interface MachineChoice {
   readonly label: string;
 }
 
-export interface OtherMachines {
+interface OtherMachines {
   readonly signedIn: ReadonlyArray<MachineChoice>;
   readonly offered: ReadonlyArray<MachineChoice>;
   readonly outside: ReadonlyArray<MachineChoice>;

@@ -24,7 +24,7 @@ import {
   MonitorIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { useContext, useReducer, useState, type ReactNode } from "react";
+import { useContext, useReducer, useRef, useState, type ReactNode } from "react";
 
 import { m } from "../../i18n/messages";
 import { accountEnvironment, updateAccountOnMachines } from "../../state/accounts";
@@ -57,7 +57,7 @@ import {
   poolChoices,
   poolDisplayName,
   prepareStatus,
-  runningEnvironmentId,
+  disconnectedMachine,
   suggestedDraft,
   type AddAccountAction,
   type AddAccountMode,
@@ -157,6 +157,7 @@ function AddAccountWizard({
     initialAddAccountState,
   );
   const [fanOutFailed, setFanOutFailed] = useState<ReadonlyArray<EnvironmentId>>([]);
+  const closed = useRef(false);
 
   const commands = { reportFailure: false, reportDefect: false };
   const prepare = useAtomCommand(accountEnvironment.prepareSignIn, commands);
@@ -172,6 +173,7 @@ function AddAccountWizard({
   }
 
   function close() {
+    closed.current = true;
     for (const signIn of instancesToDiscard(state, connectedIds)) {
       void discard({
         environmentId: signIn.environmentId,
@@ -181,9 +183,19 @@ function AddAccountWizard({
     onOpenChange(false);
   }
 
+  // A prepare that resolves after close() belongs to no wizard state, so its instance is
+  // discarded here instead of being added to the state that close() already walked.
+  function discardLate(environmentId: EnvironmentId, instanceId: ProviderInstanceId) {
+    void discard({ environmentId, input: { instanceId } });
+  }
+
   async function prepareOn(provider: AccountProvider, environmentId: EnvironmentId) {
     const result = await prepare({ environmentId, input: { provider } });
     if (result._tag === "Success") {
+      if (closed.current) {
+        discardLate(environmentId, result.value.instanceId);
+        return;
+      }
       dispatch({ type: "prepared", signIn: { environmentId, provider, ...result.value } });
       return;
     }
@@ -275,6 +287,10 @@ function AddAccountWizard({
     dispatch({ type: "machineStarted", environmentId, boundaryOverride });
     const result = await prepare({ environmentId, input: { provider: stepFourEntry.provider } });
     if (result._tag === "Success") {
+      if (closed.current) {
+        discardLate(environmentId, result.value.instanceId);
+        return;
+      }
       dispatch({
         type: "machinePrepared",
         signIn: { environmentId, provider: stepFourEntry.provider, ...result.value },
@@ -374,8 +390,8 @@ function AddAccountWizard({
       });
   }
 
-  const runningOn = runningEnvironmentId(state);
-  const disconnected = runningOn !== null && !connectedIds.has(runningOn);
+  const runningOn = disconnectedMachine(state, connectedIds);
+  const disconnected = runningOn !== null;
   const accountLabel = (entry: AccountRegistryEntry | null) => {
     if (entry === null) return "";
     const known = fleetAccount(fleet, entry.key);
