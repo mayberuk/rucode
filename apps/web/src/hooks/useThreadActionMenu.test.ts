@@ -35,7 +35,7 @@ const state = vi.hoisted(() => ({
   commandCalls: [] as Array<{ command: string; value: unknown }>,
   commandResult: null as unknown,
   commandOptions: [] as unknown[],
-  latestVisibleMessage: { id: "message-2" } as { readonly id: string } | null,
+  latestUserMessageAt: "2026-12-20T10:00:00.000Z" as string | null,
   recapOpens: [] as unknown[],
   toasts: [] as Array<{ type: string; title: string; description?: string }>,
   show: vi.fn<
@@ -120,7 +120,9 @@ vi.mock("../state/entities", () => ({
     lineage: { relationshipToParent: null },
     runtime: null,
     latestRun: state.latestRun,
-    source: { latestVisibleMessage: state.latestVisibleMessage },
+    latestUserMessageAt: state.latestUserMessageAt,
+    // The server never fills this in shell rows; see ProjectionStore.
+    source: { latestVisibleMessage: null },
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
@@ -143,8 +145,8 @@ vi.mock("gt-react", async (importOriginal) => ({
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: "app-registry" }));
 vi.mock("../state/threadRecap", () => ({
-  openThreadRecap: (registry: unknown, threadRef: unknown, latestMessageId: unknown) => {
-    state.recapOpens.push({ registry, threadRef, latestMessageId });
+  openThreadRecap: (...args: unknown[]) => {
+    state.recapOpens.push(args);
     recordEffect("recap");
   },
 }));
@@ -281,7 +283,7 @@ beforeEach(() => {
   state.feedLookups = [];
   state.commandCalls = [];
   state.commandOptions = [];
-  state.latestVisibleMessage = { id: "message-2" };
+  state.latestUserMessageAt = "2026-12-20T10:00:00.000Z";
   state.recapOpens = [];
   state.commandResult = AsyncResult.success(undefined);
   state.toasts = [];
@@ -409,19 +411,17 @@ describe("thread menu Recap", () => {
     expect(recapItem()?.disabled).toBeFalsy();
 
     state.show.mockClear();
-    state.latestVisibleMessage = null;
+    state.latestUserMessageAt = null;
     createMenu().openMenu(position);
     expect(recapItem()?.disabled).toBe(true);
   });
 
-  it("opens the card for this thread, against its newest message", async () => {
+  it("opens the card for this thread", async () => {
     state.granted.add("secondary");
     state.show.mockResolvedValue("recap");
     createMenu().openMenu(position);
     await state.completed.promise;
-    expect(state.recapOpens).toStrictEqual([
-      { registry: "app-registry", threadRef: target, latestMessageId: "message-2" },
-    ]);
+    expect(state.recapOpens).toStrictEqual([["app-registry", target]]);
   });
 
   it("opens nothing when operate was revoked while the menu was open", async () => {

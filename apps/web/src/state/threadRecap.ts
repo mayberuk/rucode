@@ -7,7 +7,11 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ThreadRecapVcsStatus } from "@t3tools/client-runtime/state/thread-recap";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
+import {
+  newestRecapMessageId,
+  type ThreadRecapVcsStatus,
+} from "@t3tools/client-runtime/state/thread-recap";
 import {
   WS_METHODS,
   type ScopedThreadRef,
@@ -23,6 +27,7 @@ import { msg } from "gt-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { m } from "../i18n/messages";
+import { environmentThreadDetails } from "./threads";
 import { vcsEnvironment } from "./vcs";
 
 export const generateThreadRecap = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -53,14 +58,32 @@ export const threadRecapAtom = Atom.family((_threadKey: string) =>
   Atom.make(CLOSED).pipe(Atom.keepAlive),
 );
 
-/** The memo's recap, only while it still covers the thread's newest message. */
+/**
+ * The newest message a recap would cover, from the loaded thread detail; undefined until the
+ * detail loads. The shell's latestVisibleMessage cannot stand in: the server leaves it null.
+ */
+export const threadRecapNewestMessageIdAtom = Atom.family(
+  (thread: Atom.Atom<EnvironmentThreadStructure | null>) =>
+    Atom.map(thread, (value) =>
+      value === null ? undefined : newestRecapMessageId(value.projection.messages),
+    ),
+);
+
+/** The memo's recap while it still covers the newest message, or while messages are not loaded. */
 export function currentThreadRecap(
   memo: ThreadRecapMemo,
-  latestMessageId: string | null,
+  newestMessageId: string | null | undefined,
 ): ThreadRecap | null {
-  return memo.result !== null && memo.result.newestMessageId === latestMessageId
+  if (memo.result === null) return null;
+  return newestMessageId === undefined || memo.result.newestMessageId === newestMessageId
     ? memo.result
     : null;
+}
+
+function readNewestMessageId(registry: AtomRegistry.AtomRegistry, threadRef: ScopedThreadRef) {
+  return registry.get(
+    threadRecapNewestMessageIdAtom(environmentThreadDetails.quietThreadAtom(threadRef)),
+  );
 }
 
 function isThreadRecapError(error: unknown): error is ThreadRecapError {
@@ -125,11 +148,13 @@ export async function writeThreadRecap(
 export function openThreadRecap(
   registry: AtomRegistry.AtomRegistry,
   threadRef: ScopedThreadRef,
-  latestMessageId: string | null,
 ): void {
   const atom = threadRecapAtom(scopedThreadKey(threadRef));
   const memo = registry.get(atom);
-  if (memo.status === "loading" || currentThreadRecap(memo, latestMessageId) !== null) {
+  if (
+    memo.status === "loading" ||
+    currentThreadRecap(memo, readNewestMessageId(registry, threadRef)) !== null
+  ) {
     registry.set(atom, { ...memo, open: true });
     return;
   }

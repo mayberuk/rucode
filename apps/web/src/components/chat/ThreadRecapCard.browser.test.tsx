@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   EnvironmentId,
@@ -7,6 +8,7 @@ import {
   RunId,
   ThreadId,
   ThreadRecapError,
+  type OrchestrationV2ConversationMessage,
   type ThreadRecap,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -16,7 +18,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { generateThreadRecap } from "~/state/threadRecap";
-import { makeThreadFixture } from "~/test-fixtures";
+import { environmentThreadDetails } from "~/state/threads";
+import { makeThreadFixture, makeThreadProjectionFixture } from "~/test-fixtures";
 import { act, clickWithFakeTimers, fakeTimers, render, type Screen } from "../../../test/render";
 import { ThreadRecapCard } from "./ThreadRecapCard";
 
@@ -49,13 +52,8 @@ const threadRef = {
   threadId: ThreadId.make("recap-thread"),
 };
 
-function shell({
-  lastVisitedAt,
-  latestMessageId = "message-2",
-}: {
-  lastVisitedAt: string | null;
-  latestMessageId?: string;
-}): EnvironmentThreadShell {
+// Shell rows from the server carry no message bodies: latestVisibleMessage stays null.
+function shell({ lastVisitedAt }: { lastVisitedAt: string | null }): EnvironmentThreadShell {
   const base = makeThreadFixture({
     environmentId: threadRef.environmentId,
     id: threadRef.threadId,
@@ -64,6 +62,7 @@ function shell({
   return {
     ...base,
     lastVisitedAt,
+    latestUserMessageAt: before(3 * HOUR),
     latestRun: {
       runId: RunId.make("run-1"),
       status: "completed",
@@ -72,17 +71,43 @@ function shell({
       completedAt: before(2 * HOUR),
       assistantMessageId: null,
     },
-    source: {
-      ...base.source,
-      latestVisibleMessage: {
-        id: MessageId.make(latestMessageId),
-        role: "assistant",
-        text: "Added the server operation.",
-        updatedAt: DateTime.makeUnsafe(before(2 * HOUR)),
-      },
-    },
+    source: { ...base.source, latestVisibleMessage: null },
   };
 }
+
+function message(
+  id: string,
+  role: "user" | "assistant",
+  fields: Partial<OrchestrationV2ConversationMessage> = {},
+): OrchestrationV2ConversationMessage {
+  const at = DateTime.makeUnsafe(before(2 * HOUR));
+  return {
+    id: MessageId.make(id),
+    threadId: threadRef.threadId,
+    runId: RunId.make("run-1"),
+    nodeId: null,
+    role,
+    text: `${role} said something`,
+    attachments: [],
+    streaming: false,
+    createdBy: "user",
+    creationSource: "web",
+    createdAt: at,
+    updatedAt: at,
+    ...fields,
+  };
+}
+
+function detail(
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+): EnvironmentThreadStructure {
+  return {
+    environmentId: threadRef.environmentId,
+    projection: { ...makeThreadProjectionFixture(), messages },
+  };
+}
+
+const TWO_MESSAGES = [message("message-1", "user"), message("message-2", "assistant")];
 
 const recap: ThreadRecap = {
   about: "Adding a recap card above the composer.",
@@ -103,6 +128,8 @@ function setup(lastVisitedAt: string | null) {
   const stack = new DisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (value) => value.dispose());
   state.shellAtom = Atom.make(shell({ lastVisitedAt }));
+  const detailAtom = Atom.make<EnvironmentThreadStructure | null>(detail(TWO_MESSAGES));
+  stack.use(vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockReturnValue(detailAtom));
   stack.use(vi.spyOn(generateThreadRecap, "permissionAtom").mockReturnValue(Atom.make(true)));
   const calls: Array<PromiseWithResolvers<Reply>> = [];
   const run = stack.use(
@@ -113,6 +140,8 @@ function setup(lastVisitedAt: string | null) {
     }),
   );
   const setShell = (next: EnvironmentThreadShell) => act(() => registry.set(state.shellAtom, next));
+  const setDetail = (next: EnvironmentThreadStructure | null) =>
+    act(() => registry.set(detailAtom, next));
   const reply = (value: Reply) =>
     act(async () => {
       calls.at(-1)!.resolve(value);
@@ -123,7 +152,7 @@ function setup(lastVisitedAt: string | null) {
       <ThreadRecapCard threadRef={threadRef} gitCwd={null} />
     </RegistryContext.Provider>
   );
-  return { ui, run, setShell, reply, [Symbol.dispose]: () => stack.dispose() };
+  return { ui, run, setShell, setDetail, reply, [Symbol.dispose]: () => stack.dispose() };
 }
 
 const recapButton = (screen: Screen) => screen.getByRole("button", { name: "Recap", exact: true });
@@ -184,12 +213,40 @@ it("writes the recap once, showing the facts and a skeleton until it arrives, th
     .toBeVisible();
   expect(screen.container.textContent).not.toContain("Writing a recap…");
   expect(fixture.run).toHaveBeenCalledTimes(1);
+});
 
-  await fixture.setShell(shell({ lastVisitedAt: before(0), latestMessageId: "message-3" }));
+it("shows a recap written during a streaming reply as current, and stale once that reply lands", async () => {
+  using _clock = fakeTimers({ now: NOW });
+  using fixture = setup(before(3 * HOUR));
+  await using screen = await render(fixture.ui);
+  const reply = message("message-3", "assistant", { streaming: true });
+  await fixture.setDetail(detail([...TWO_MESSAGES, reply]));
+
+  await openRecap(screen);
+  await fixture.reply(Effect.succeed(recap));
+  await expect.element(screen.getByText(recap.about)).toBeVisible();
+
+  await fixture.setDetail(detail([...TWO_MESSAGES, { ...reply, streaming: false }]));
   await expect
     .element(screen.getByText("The thread has new messages since this recap."))
     .toBeVisible();
   expect(screen.container.textContent).not.toContain(recap.about);
+});
+
+it("shows the recap as current while the thread's messages have not loaded", async () => {
+  using _clock = fakeTimers({ now: NOW });
+  using fixture = setup(before(3 * HOUR));
+  await using screen = await render(fixture.ui);
+
+  await openRecap(screen);
+  await fixture.reply(Effect.succeed(recap));
+  await fixture.setDetail(null);
+  await expect.element(screen.getByText(recap.about)).toBeVisible();
+
+  await fixture.setDetail(detail([...TWO_MESSAGES, message("message-3", "user")]));
+  await expect
+    .element(screen.getByText("The thread has new messages since this recap."))
+    .toBeVisible();
 });
 
 it("keeps the facts and links to model settings when no text model is available", async () => {

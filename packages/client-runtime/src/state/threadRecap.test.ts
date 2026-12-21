@@ -1,13 +1,20 @@
 // @effect-diagnostics globalDate:off -- The rule under test reads ISO watermarks relative to a fixed epoch.
-import { ProviderInstanceId, RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import {
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadRunSummary, ThreadRuntimeSummary } from "./models.ts";
 import {
   deriveThreadRecapFacts,
+  newestRecapMessageId,
   recapAwayLabelInput,
   shouldOfferThreadRecap,
   type ThreadRecapFactsInput,
+  type ThreadRecapMessage,
   type ThreadRecapOfferInput,
 } from "./threadRecap.ts";
 
@@ -66,6 +73,44 @@ describe("recapAwayLabelInput", () => {
     expect(recapAwayLabelInput({ previousVisitAt: before(3 * HOUR), now: NOW })).toBe(3 * HOUR);
     expect(recapAwayLabelInput({ previousVisitAt: null, now: NOW })).toBeNull();
     expect(recapAwayLabelInput({ previousVisitAt: undefined, now: NOW })).toBeNull();
+  });
+});
+
+const message = (
+  id: string,
+  fields: Partial<Omit<ThreadRecapMessage, "id">> = {},
+): ThreadRecapMessage => ({
+  id: MessageId.make(id),
+  role: "assistant",
+  text: "Done.",
+  attachments: [],
+  streaming: false,
+  ...fields,
+});
+
+describe("newestRecapMessageId", () => {
+  it("is the newest finished user or assistant message with text or attachments", () => {
+    const image = {
+      type: "image",
+      id: "image-1",
+      name: "screen.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+    } as const;
+    expect(
+      newestRecapMessageId([
+        message("message-1", { role: "user" }),
+        message("message-2", { role: "user", text: "", attachments: [image] }),
+        message("message-3", { role: "system" }),
+        message("message-4", { text: "  " }),
+        message("message-5", { streaming: true }),
+      ]),
+    ).toBe("message-2");
+  });
+
+  it("is null when no message could be recapped", () => {
+    expect(newestRecapMessageId([])).toBeNull();
+    expect(newestRecapMessageId([message("message-1", { streaming: true })])).toBeNull();
   });
 });
 

@@ -771,9 +771,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (document.querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null) return false;
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
       if (event.repeat || !activeThreadShell || !activeThreadRef) return;
-      const latestMessageId = activeThreadShell.source.latestVisibleMessage?.id ?? null;
-      if (latestMessageId === null) return;
-      openThreadRecap(appAtomRegistry, activeThreadRef, latestMessageId);
+      if (activeThreadShell.latestUserMessageAt === null) return;
+      openThreadRecap(appAtomRegistry, activeThreadRef);
     },
   } satisfies ChatShortcutCommands;
   return {

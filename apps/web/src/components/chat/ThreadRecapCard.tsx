@@ -41,11 +41,13 @@ import {
   generateThreadRecap,
   openThreadRecap,
   threadRecapAtom,
+  threadRecapNewestMessageIdAtom,
   threadRecapVcsStatusAtom,
   writeThreadRecap,
   type ThreadRecapFailure,
   type ThreadRecapMemo,
 } from "~/state/threadRecap";
+import { environmentThreadDetails } from "~/state/threads";
 import { vcsEnvironment } from "~/state/vcs";
 import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/timestampFormat";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -78,7 +80,9 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
   const canGenerate = useAtomValue(generateThreadRecap.permissionAtom(threadRef.environmentId));
   const memo = useAtomValue(threadRecapAtom(threadKey));
   const opened = visit?.threadKey === threadKey ? visit : null;
-  const latestMessageId = shell?.source.latestVisibleMessage?.id ?? null;
+  const newestMessageId = useAtomValue(
+    threadRecapNewestMessageIdAtom(environmentThreadDetails.quietThreadAtom(threadRef)),
+  );
   const offered =
     shell !== null &&
     opened !== null &&
@@ -98,10 +102,10 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
     memo,
     nowMs,
     canGenerate,
-    latestMessageId,
+    newestMessageId,
     previousVisitAt: opened?.previousVisitAt,
     offered,
-    open: () => openThreadRecap(registry, threadRef, latestMessageId),
+    open: () => openThreadRecap(registry, threadRef),
     rewrite: () => void writeThreadRecap(registry, threadRef),
     dismiss,
     close: () => {
@@ -134,7 +138,7 @@ export const ThreadRecapCard = memo(function ThreadRecapCard({
         cwd={shell.worktreePath ?? gitCwd}
         nowMs={banner.nowMs}
         canGenerate={banner.canGenerate}
-        latestMessageId={banner.latestMessageId}
+        newestMessageId={banner.newestMessageId}
         onRewrite={banner.rewrite}
         onClose={banner.close}
       />
@@ -244,7 +248,7 @@ function RecapCard({
   cwd,
   nowMs,
   canGenerate,
-  latestMessageId,
+  newestMessageId,
   onRewrite,
   onClose,
 }: {
@@ -254,7 +258,7 @@ function RecapCard({
   cwd: string | null;
   nowMs: number;
   canGenerate: boolean;
-  latestMessageId: string | null;
+  newestMessageId: string | null | undefined;
   onRewrite: () => void;
   onClose: () => void;
 }) {
@@ -268,7 +272,7 @@ function RecapCard({
         ),
   );
   const facts = deriveThreadRecapFacts(shell, vcs);
-  const current = currentThreadRecap(memo, latestMessageId);
+  const current = currentThreadRecap(memo, newestMessageId);
   const loading = memo.status === "loading";
   const rewriteLabel = gt`Write it again`;
   const closeLabel = gt`Close the recap`;

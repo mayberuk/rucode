@@ -173,7 +173,6 @@ export function useThreadActionMenu(input: {
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
     const groups = joinableGroups([thread]);
-    const latestMessageId = thread.source.latestVisibleMessage?.id ?? null;
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
       pair:
@@ -189,7 +188,7 @@ export function useThreadActionMenu(input: {
           : coordinatorMenuState(coordinatorFeed, threadRef.threadId),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
-      canRecap: latestMessageId !== null,
+      canRecap: thread.latestUserMessageAt !== null,
       canRename: onStartRename !== undefined,
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
@@ -285,7 +284,7 @@ export function useThreadActionMenu(input: {
           onFind?.(threadRef);
           return;
         case "recap":
-          openThreadRecap(appAtomRegistry, threadRef, latestMessageId);
+          openThreadRecap(appAtomRegistry, threadRef);
           return;
         case "project-settings": {
           const project = projects.find(
