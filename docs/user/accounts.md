@@ -20,7 +20,7 @@ RuCode checks each login about every 15 minutes, and again when a sign-in finish
 
 Claude logins that expire within 72 hours show as **expiring**, so you can sign in before they lapse. If RuCode cannot check a login at all, the account shows **unknown** and RuCode tries again on its own.
 
-RuCode does not use an account that needs attention automatically.
+**Needs attention** lists the sign-ins that have expired, are about to expire, or could not be checked. Fix them from there.
 
 ## A different account
 
