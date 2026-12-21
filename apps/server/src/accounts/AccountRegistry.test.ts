@@ -9,6 +9,7 @@ import {
   ProviderSetupError,
   type ProviderAuthState,
   type ServerProvider,
+  type ServerSettings,
   type AccountRegistrySnapshot,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -102,7 +103,10 @@ const layer = ServerConfig.layerTest(process.cwd(), { prefix: "account-registry-
   Layer.provideMerge(NodeServices.layer),
 );
 
-const start = Effect.fn("test.start")(function* (initial: readonly ServerProvider[] = []) {
+const start = Effect.fn("test.start")(function* (
+  initial: readonly ServerProvider[] = [],
+  configuredInstances: ServerSettings["providerInstances"] = {},
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -141,6 +145,7 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
                 driver: ProviderDriverKind.make("codex"),
                 config: { homePath: "/shared" },
               },
+              ...configuredInstances,
             },
           }),
           Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -170,7 +175,7 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
               expect(results.has(target.instanceId)).toBe(true);
               if (owner === "client") {
                 expect(target).toEqual({ instanceId });
-                if (fail.has("subscribe")) return Stream.fail(subscriptionFailure);
+                calls.push("subscribe");
                 return Stream.succeed(authState("waiting"));
               }
               expect(owner).toBe("account-registry");
@@ -190,11 +195,13 @@ const start = Effect.fn("test.start")(function* (initial: readonly ServerProvide
             cancel: (input, owner) => {
               expect([input, owner]).toEqual([{ instanceId, flowId: "flow" }, "client"]);
               calls.push("cancel");
-              if (fail.has("cancel"))
-                return Effect.fail(
-                  new ProviderSetupError({ instanceId, operation: "cancel", detail: "Failed." }),
-                );
-              return Effect.succeed(authState("cancelled"));
+              return Effect.fail(
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "cancel",
+                  detail: "The sign-in flow has already settled.",
+                }),
+              );
             },
             logout: (input) => {
               expect(input).toEqual({ instanceId });
@@ -279,8 +286,8 @@ it.effect("prepares isolated homes, skips retained folders and never adopts a pe
       machineVerdict: "allowed",
     });
     expect((yield* t.snapshot()).accounts).toEqual([]);
-    yield* t.registry.discardSignIn({ instanceId }, "client");
-    expect(t.calls).toEqual(["cancel", "logout"]);
+    yield* t.registry.discardSignIn({ instanceId });
+    expect(t.calls).toEqual(["logout"]);
     expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
     expect((yield* t.disk).pending).toEqual({});
     expect(yield* t.fs.readDirectory(homePath)).toEqual([]);
@@ -794,11 +801,74 @@ it.effect("refuses discard after confirmation without cancelling or signing out"
     const t = yield* start();
     yield* t.prepare;
     yield* t.registry.confirm(confirm);
-    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }, "client"))).reason).toBe(
+    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }))).reason).toBe(
       "notPending",
     );
     expect(t.calls).toEqual([]);
     expect((yield* t.disk).bindings).toEqual({ [instanceId]: binding });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discards a pending sign-in even if the flow settles before cancellation", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+
+    yield* t.registry.discardSignIn({ instanceId });
+
+    expect(t.calls).toEqual(["logout"]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("cleans up expired pending sign-ins when the registry starts", () =>
+  Effect.gen(function* () {
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      pending: { [instanceId]: { provider: "claudeAgent", createdAt: now } },
+    });
+    yield* TestClock.setTime(3_600_001);
+    const t = yield* start([provider(codexId)], {
+      [instanceId]: { driver: ProviderDriverKind.make("claudeAgent"), enabled: true, config: {} },
+    });
+    yield* t.snapshot((s) => s.signIns.some((signIn) => signIn.instanceId === codexId));
+
+    expect(t.calls).toEqual(["logout"]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
+    expect((yield* t.disk).pending).toEqual({});
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("retries expired pending sign-ins on periodic checks and leaves younger ones alone", () =>
+  Effect.gen(function* () {
+    const t = yield* start([provider(codexId)]);
+    yield* t.snapshot((s) => s.signIns.some((signIn) => signIn.instanceId === codexId));
+    yield* t.prepare;
+    yield* TestClock.adjust("1 hour");
+    expect(t.calls).toEqual([]);
+    const younger = yield* t.prepare;
+    t.fail.add("logout");
+    const codexLogin = t.results.get(codexId)!;
+    t.results.set(codexId, { _tag: "signedOut" });
+
+    yield* TestClock.adjust("15 minutes");
+    yield* t.snapshot((s) => s.signIns.some((signIn) => signIn.status === "signedOut"));
+
+    expect(t.calls).toEqual(["logout"]);
+    expect(Object.keys((yield* t.disk).pending)).toEqual([instanceId, younger.instanceId]);
+    t.fail.delete("logout");
+    t.results.set(codexId, codexLogin);
+
+    yield* TestClock.adjust("15 minutes");
+    yield* t.snapshot((s) => s.signIns.some((signIn) => signIn.status === "signedIn"));
+
+    expect(t.calls).toEqual(["logout", "logout"]);
+    expect(Object.keys((yield* t.disk).pending)).toEqual([younger.instanceId]);
+    const { providerInstances } = yield* t.settings.getSettings;
+    expect(providerInstances[instanceId]).toBeUndefined();
+    expect(providerInstances[younger.instanceId]?.enabled).toBe(true);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -822,7 +892,7 @@ it.effect("refuses unknown targets before contacting a provider", () =>
     ).toBe("unknownInstance");
     expect(
       (yield* Effect.flip(
-        t.registry.discardSignIn({ instanceId: ProviderInstanceId.make("constructor") }, "client"),
+        t.registry.discardSignIn({ instanceId: ProviderInstanceId.make("constructor") }),
       )).reason,
     ).toBe("notPending");
     expect(t.calls).toEqual([]);
@@ -856,27 +926,21 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  { operation: "subscribe", expected: [] },
-  { operation: "cancel", expected: ["cancel"] },
-  { operation: "logout", expected: ["cancel", "logout"] },
-] as const)(
-  "keeps a pending instance available for retry after a failed $operation",
-  ({ operation, expected }) =>
-    Effect.gen(function* () {
-      const t = yield* start();
-      yield* t.prepare;
-      const before = yield* t.disk;
-      t.fail.add(operation);
-      expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }, "client"))).reason).toBe(
-        "probeFailed",
-      );
-      expect(t.calls).toEqual(expected);
-      expect(yield* t.disk).toEqual(before);
-      expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
-        "Claude account",
-      );
-    }).pipe(Effect.provide(layer)),
+it.effect("keeps a pending instance available for retry after a failed logout", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    const before = yield* t.disk;
+    t.fail.add("logout");
+    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }))).reason).toBe(
+      "probeFailed",
+    );
+    expect(t.calls).toEqual(["logout"]);
+    expect(yield* t.disk).toEqual(before);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
+      "Claude account",
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("refuses cross-provider pools and preserves the binding when provider logout fails", () =>
@@ -924,12 +988,12 @@ it.effect("discards a pending sign-in after its provider instance is removed fro
 
     expect((yield* Effect.flip(t.registry.confirm(confirm))).reason).toBe("unknownInstance");
     expect((yield* t.settings.getSettings).providerInstances[instanceId]).toBeUndefined();
-    yield* t.registry.discardSignIn({ instanceId }, "client");
+    yield* t.registry.discardSignIn({ instanceId });
 
     expect(t.calls).toEqual([]);
     expect((yield* t.disk).pending).toEqual({});
     expect(yield* t.snapshot()).toEqual(before);
-    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }, "client"))).reason).toBe(
+    expect((yield* Effect.flip(t.registry.discardSignIn({ instanceId }))).reason).toBe(
       "notPending",
     );
   }).pipe(Effect.provide(layer)),

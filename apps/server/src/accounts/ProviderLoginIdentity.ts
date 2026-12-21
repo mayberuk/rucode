@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 
 import { hasClaudeLaunch } from "../provider/ClaudeAuth.ts";
 import { hasCodexCliLaunch } from "../provider/CodexCliAuth.ts";
+import { codexRoutesSpendNativeQuota } from "../provider/CodexProvider.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 
 export type ProviderLoginProbe =
@@ -116,20 +117,23 @@ const readCodex = Effect.fn("ProviderLoginIdentity.readCodex")(
       return { _tag: "unsupported", reason: "managed" } as const;
     if (!hasCodexCliLaunch(auth)) return codexFailure;
     const client = yield* auth.openAppServerClient();
-    const { account, requiresOpenaiAuth } = yield* client.request("account/read", {
+    const accountResponse = yield* client.request("account/read", {
       refreshToken: false,
     });
+    const { account, requiresOpenaiAuth } = accountResponse;
     if (!account && requiresOpenaiAuth) return { _tag: "signedOut" } as const;
     if (account?.type !== "chatgpt") return { _tag: "unsupported", reason: "apiKey" } as const;
-    const { accountId } = yield* client.request("account/rateLimits/read", null);
+    const { config } = yield* client.request("config/read", { includeLayers: false });
+    const organizationId = codexRoutesSpendNativeQuota(accountResponse, config)
+      ? ((yield* client.request("account/rateLimits/read", null)).accountId ?? null)
+      : null;
     if (
       !account.email?.trim() ||
       !isPublicAccountField(account.planType) ||
-      (accountId != null && !isPublicAccountField(accountId))
+      (organizationId !== null && !isPublicAccountField(organizationId))
     ) {
       return codexFailure;
     }
-    const organizationId = accountId ?? null;
     return {
       _tag: "signedIn",
       provider: "codex",

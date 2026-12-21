@@ -2756,8 +2756,7 @@ export const layerWsRpc = (
         [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
         [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
         [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input),
-        [WS_METHODS.accountsDiscardSignIn]: (input) =>
-          accounts.discardSignIn(input, currentSessionId),
+        [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
         [WS_METHODS.accountsUpdate]: (input) => accounts.update(input),
         [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
         [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),

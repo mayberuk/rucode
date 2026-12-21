@@ -72,7 +72,7 @@ export class AccountRegistry extends Context.Service<
     ) => Operation<Target & { readonly homePath: string }>;
     readonly readBack: (input: Target) => Operation<AccountReadBack>;
     readonly confirm: (input: Input<"accountsConfirm">) => Operation<AccountRegistryEntry>;
-    readonly discardSignIn: (input: Target, ownerSessionId: string) => Operation;
+    readonly discardSignIn: (input: Target) => Operation;
     readonly update: (input: Input<"accountsUpdate">) => Operation<AccountRegistryEntry>;
     readonly renamePool: (input: Input<"accountsRenamePool">) => Operation;
     readonly setMachineScope: (input: Input<"accountsSetMachineScope">) => Operation;
@@ -115,6 +115,8 @@ const defaultAccountInstanceIds = new Set([
   defaultInstanceIdForDriver(ProviderDriverKind.make("codex")),
 ]);
 const codexHome = Schema.decodeUnknownOption(Schema.Struct({ homePath: Schema.String }));
+// Provider sign-in flows time out well before this, leaving time to confirm a completed login.
+const PENDING_SIGN_IN_MAX_AGE = "1 hour";
 
 function identityFor({
   provider,
@@ -560,22 +562,18 @@ const make = Effect.gen(function* () {
   );
 
   const discardSignIn = Effect.fn("AccountRegistry.discardSignIn")(
-    function* ({ instanceId }: Target, ownerSessionId: string) {
-      if (!Object.hasOwn(data.pending, instanceId)) return yield* failure("notPending");
+    function* ({ instanceId, expiredBefore }: Target & { readonly expiredBefore?: DateTime.Utc }) {
+      if (!Object.hasOwn(data.pending, instanceId)) {
+        if (expiredBefore === undefined) return yield* failure("notPending");
+        return;
+      }
+      if (
+        expiredBefore !== undefined &&
+        !DateTime.isLessThan(data.pending[instanceId]!.createdAt, expiredBefore)
+      )
+        return;
       yield* store.writable;
       if (yield* hasConfiguredProviderInstance(instanceId)) {
-        const state = yield* auth
-          .subscribe({ instanceId }, ownerSessionId)
-          .pipe(Stream.runHead, Effect.mapError(logoutError));
-        if (
-          Option.isSome(state) &&
-          state.value.flowId &&
-          ["waiting", "verifying", "starting"].includes(state.value.phase)
-        ) {
-          yield* auth
-            .cancel({ instanceId, flowId: state.value.flowId }, ownerSessionId)
-            .pipe(Effect.mapError(logoutError));
-        }
         yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
         yield* settings
           .updateProviderInstance({ operation: "remove", instanceId })
@@ -590,6 +588,23 @@ const make = Effect.gen(function* () {
     changes.withPermit,
     withInstance,
   );
+
+  const sweepPendingSignIns = Effect.fn("AccountRegistry.sweepPendingSignIns")(function* () {
+    const cutoff = DateTime.subtractDuration(yield* DateTime.now, PENDING_SIGN_IN_MAX_AGE);
+    yield* Effect.forEach(
+      Record.keys(data.pending),
+      (instanceId) =>
+        discardSignIn({ instanceId, expiredBefore: cutoff }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not discard an expired sign-in", {
+              reason: error.reason,
+              instanceId,
+            }),
+          ),
+        ),
+      { discard: true },
+    );
+  });
 
   const signOut = Effect.fn("AccountRegistry.signOut")(
     function* ({ instanceId }: Target) {
@@ -691,7 +706,8 @@ const make = Effect.gen(function* () {
     }),
     forkParked,
   );
-  yield* recheck({}).pipe(
+  yield* sweepPendingSignIns().pipe(
+    Effect.andThen(recheck({})),
     Effect.catch(report),
     Effect.repeat(Schedule.spaced("15 minutes")),
     forkParked,

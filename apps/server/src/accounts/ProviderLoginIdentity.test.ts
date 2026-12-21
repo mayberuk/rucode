@@ -246,6 +246,7 @@ process.exitCode = ${row.exitCode ?? 0};
   const codexCases: ReadonlyArray<{
     name: string;
     account?: object | null;
+    config?: object;
     limits?: object;
     requiresOpenaiAuth?: boolean;
     accountError?: string;
@@ -253,6 +254,22 @@ process.exitCode = ${row.exitCode ?? 0};
     exitError?: string;
     expected: ProviderLoginIdentity.ProviderLoginProbe;
   }> = [
+    {
+      name: "skips rate limits on a custom route and reports no organization",
+      account: chatgpt,
+      config: {
+        model_provider: "custom",
+        model_providers: { custom: { base_url: "https://gateway.example.invalid/v1" } },
+      },
+      expected: {
+        _tag: "signedIn",
+        provider: "codex",
+        accountKey: `codex:${hash}:none`,
+        organizationId: null,
+        plan: "plus",
+        loginExpiresAt: null,
+      },
+    },
     {
       name: "uses the rate-limits account id and account plan",
       account: chatgpt,
@@ -344,6 +361,7 @@ process.exitCode = ${row.exitCode ?? 0};
         "initialize",
         "initialized",
         "account/read",
+        ...(useLimits || row.config !== undefined ? ["config/read"] : []),
         ...(useLimits ? ["account/rateLimits/read"] : []),
       ];
       const account = {
@@ -361,8 +379,8 @@ const expected = ${JSON.stringify(expected)};
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
-  assert.equal(method, expected.shift());
   appendFileSync(process.env.REQUEST_LOG, method + "\\n");
+  assert.equal(method, expected.shift());
   const reply = (result) => send({ id, result });
   const fail = (message) => send({ id, error: { code: -32001, message } });
   switch (method) {
@@ -381,6 +399,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return;
       }
       return ${row.accountError ? `fail(${JSON.stringify(row.accountError)})` : `reply(${JSON.stringify(account)})`};
+    case "config/read":
+      assert.deepEqual(params, { includeLayers: false });
+      return reply({ config: ${JSON.stringify(row.config ?? {})}, origins: {} });
     case "account/rateLimits/read":
       assert.equal(params, null);
       return ${row.limitsError ? `fail(${JSON.stringify(row.limitsError)})` : `reply(${JSON.stringify(row.limits)})`};
