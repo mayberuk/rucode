@@ -12,6 +12,7 @@ import {
   ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   requiredScopesForServerSettingsPatch,
@@ -40,13 +41,14 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
-describe("ServerSettings thread groups, MCP sign-ins, and reviewdesk", () => {
+describe("server settings compatibility", () => {
   it("defaults missing settings and leaves them absent from an empty patch", () => {
     expect(decodeServerSettings({})).toMatchObject({
       threadGroupsEnabled: false,
       mcpGatewayEnabled: false,
       dismissedMcpSignIns: [],
       reviewdeskQueueCardEnabled: false,
+      threadRecapModelSelection: null,
     });
     expect(decodeServerSettingsPatch({})).toStrictEqual({});
   });
@@ -58,6 +60,8 @@ describe("ServerSettings thread groups, MCP sign-ins, and reviewdesk", () => {
     { mcpGatewayEnabled: true, reviewdeskQueueCardEnabled: false },
     { dismissedMcpSignIns: ["work", "personal", "work"] },
     { dismissedMcpSignIns: [] },
+    { threadRecapModelSelection: { instanceId: "codex", model: "gpt-6-luna" } },
+    { threadRecapModelSelection: null },
   ])("preserves the settings in %j and patches only the supplied keys", (input) => {
     const settings = decodeServerSettings(input);
     expect(settings).toMatchObject(input);
@@ -71,6 +75,7 @@ describe("ServerSettings thread groups, MCP sign-ins, and reviewdesk", () => {
     { reviewdeskQueueCardEnabled: null },
     { dismissedMcpSignIns: "work" },
     { dismissedMcpSignIns: ["work", 1] },
+    { threadRecapModelSelection: { model: "gpt-6-luna" } },
   ])("rejects malformed settings and patches %j", (input) => {
     expect(() => decodeServerSettings(input)).toThrow();
     expect(() => decodeServerSettingsPatch(input)).toThrow();
@@ -209,6 +214,26 @@ describe("ClientSettings sidebar layout", () => {
     const input = { boringSidebarEnabled: "false" };
     expect(() => decodeClientSettings(input)).toThrow();
     expect(() => decodeClientSettingsPatch(input)).toThrow();
+  });
+});
+
+describe("thread recap offer settings", () => {
+  it("defaults missing thresholds to one hour and leaves empty patches empty", () => {
+    expect(decodeClientSettings({}).threadRecapOfferAfter).toBe("1h");
+    expect(DEFAULT_CLIENT_SETTINGS.threadRecapOfferAfter).toBe("1h");
+    expect(decodeClientSettingsPatch({})).toStrictEqual({});
+  });
+
+  it.each(["off", "30m", "1h", "4h", "1d"])("preserves the threshold %s", (threshold) => {
+    const input = { threadRecapOfferAfter: threshold };
+    expect(decodeClientSettings(input).threadRecapOfferAfter).toBe(threshold);
+    expect(decodeClientSettingsPatch(input)).toStrictEqual(input);
+  });
+
+  it("rejects an unsupported threshold", () => {
+    const input = { threadRecapOfferAfter: "2h" };
+    expect(() => decodeClientSettings(input)).toThrow(/threadRecapOfferAfter/);
+    expect(() => decodeClientSettingsPatch(input)).toThrow(/threadRecapOfferAfter/);
   });
 });
 

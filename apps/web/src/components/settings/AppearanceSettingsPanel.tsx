@@ -76,6 +76,14 @@ function environmentIdentificationOptions(
   ];
 }
 
+const THREAD_RECAP_OFFER_OPTIONS = [
+  ["off", msg("Off")],
+  ["30m", msg("30 minutes")],
+  ["1h", msg("1 hour")],
+  ["4h", msg("4 hours")],
+  ["1d", msg("1 day")],
+] as const;
+
 const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
   wide: msg("Wide"),
@@ -400,6 +408,56 @@ export function AppearanceSettingsPanel() {
               }
               aria-label={gt`Render math`}
             />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("thread-recap-offer-after")}
+          description={gt`Show a one-click recap of a thread when you come back to it after this long away.`}
+          resetAction={
+            settings.threadRecapOfferAfter !== DEFAULT_UNIFIED_SETTINGS.threadRecapOfferAfter ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset recap offer to default`}
+                onClick={() =>
+                  updateSettings({
+                    threadRecapOfferAfter: DEFAULT_UNIFIED_SETTINGS.threadRecapOfferAfter,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.threadRecapOfferAfter}
+                onValueChange={(value) => {
+                  const option = THREAD_RECAP_OFFER_OPTIONS.find(
+                    ([candidate]) => candidate === value,
+                  );
+                  if (option) updateSettings({ threadRecapOfferAfter: option[0] });
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt`Offer a recap when you return after`}
+                >
+                  <SelectValue>
+                    {m(
+                      THREAD_RECAP_OFFER_OPTIONS.find(
+                        ([value]) => value === settings.threadRecapOfferAfter,
+                      )?.[1] ?? "",
+                    )}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {THREAD_RECAP_OFFER_OPTIONS.map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {m(label)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
           }
         />
         <AdvancedSettings

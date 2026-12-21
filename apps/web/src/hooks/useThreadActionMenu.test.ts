@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   commandCalls: [] as Array<{ command: string; value: unknown }>,
   commandResult: null as unknown,
   commandOptions: [] as unknown[],
+  latestUserMessageAt: "2026-12-20T10:00:00.000Z" as string | null,
+  recapOpens: [] as unknown[],
   toasts: [] as Array<{ type: string; title: string; description?: string }>,
   show: vi.fn<
     (
@@ -118,6 +120,9 @@ vi.mock("../state/entities", () => ({
     lineage: { relationshipToParent: null },
     runtime: null,
     latestRun: state.latestRun,
+    latestUserMessageAt: state.latestUserMessageAt,
+    // The server never fills this in shell rows; see ProjectionStore.
+    source: { latestVisibleMessage: null },
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
@@ -138,6 +143,13 @@ vi.mock("gt-react", async (importOriginal) => ({
   useGT: () => (text: string) => text,
 }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: "app-registry" }));
+vi.mock("../state/threadRecap", () => ({
+  openThreadRecap: (...args: unknown[]) => {
+    state.recapOpens.push(args);
+    recordEffect("recap");
+  },
+}));
 vi.mock("../components/coordinator/useCoordinator", () => ({
   useCoordinatorThreadIds: () => new Map(),
   useCoordinatorFeed: (environmentId: string | null) => {
@@ -271,6 +283,8 @@ beforeEach(() => {
   state.feedLookups = [];
   state.commandCalls = [];
   state.commandOptions = [];
+  state.latestUserMessageAt = "2026-12-20T10:00:00.000Z";
+  state.recapOpens = [];
   state.commandResult = AsyncResult.success(undefined);
   state.toasts = [];
   state.completed = deferred<void>();
@@ -384,6 +398,41 @@ describe("thread menu pair controls", () => {
     choice.resolve("pair-stop");
     await state.completed.promise;
     expect(state.pairRuns).toEqual([]);
+  });
+});
+
+describe("thread menu Recap", () => {
+  const recapItem = () => state.show.mock.calls[0]![0].find((item) => item.id === "recap") ?? null;
+
+  it("is enabled once the thread has a message and disabled before it has one", () => {
+    state.granted.add("secondary");
+    createMenu().openMenu(position);
+    expect(recapItem()).toMatchObject({ label: "Recap", icon: "scroll-text" });
+    expect(recapItem()?.disabled).toBeFalsy();
+
+    state.show.mockClear();
+    state.latestUserMessageAt = null;
+    createMenu().openMenu(position);
+    expect(recapItem()?.disabled).toBe(true);
+  });
+
+  it("opens the card for this thread", async () => {
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("recap");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.recapOpens).toStrictEqual([["app-registry", target]]);
+  });
+
+  it("opens nothing when operate was revoked while the menu was open", async () => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve("recap");
+    await state.completed.promise;
+    expect(state.recapOpens).toEqual([]);
   });
 });
 

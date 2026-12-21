@@ -33,6 +33,8 @@ export type {
   ProjectActionsGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
+  ThreadRecapGenerationInput,
+  ThreadRecapGenerationResult,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
   TranscriptionPostProcessingInput,
@@ -49,6 +51,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateProjectActions"
   | "generateThreadTitle"
+  | "generateThreadRecap"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
 
@@ -213,6 +216,22 @@ export const make = Effect.gen(function* () {
               operation: "generateProjectActions",
               detail:
                 "This model's provider cannot suggest project actions. Choose another model for generated text in Settings.",
+            }),
+          ),
+      );
+    }),
+    generateThreadRecap: Effect.fn("TextGeneration.generateThreadRecap")(function (input) {
+      return generate(
+        "generateThreadRecap",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) =>
+          service.generateThreadRecap?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateThreadRecap",
+              detail:
+                "This model's provider cannot write thread recaps. Choose another model for thread recaps in Settings.",
             }),
           ),
       );

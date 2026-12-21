@@ -325,6 +325,7 @@ import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ProjectActionSuggestions from "./projectActions/ProjectActionSuggestions.ts";
+import * as ThreadRecapService from "./orchestration-v2/ThreadRecapService.ts";
 import { listLinkedPullRequestThreads } from "./pullRequest/linkedThreads.ts";
 import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -2131,6 +2132,7 @@ export const layerWsRpc = (
       const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const projectActionSuggestions = yield* ProjectActionSuggestions.ProjectActionSuggestions;
+      const threadRecap = yield* ThreadRecapService.ThreadRecapService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
       const deviceHostContext =
@@ -4079,6 +4081,7 @@ export const layerWsRpc = (
                 (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
               ),
             ),
+        [WS_METHODS.threadRecapGenerate]: (input) => threadRecap.generate(input),
         [WS_METHODS.threadsMoveWorkspace]: (input) =>
           threadWorkspace
             .moveWorkspace(input)

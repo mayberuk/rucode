@@ -1,5 +1,5 @@
 import { EnvironmentId, ThreadId, type ContextMenuItem } from "@t3tools/contracts";
-import { OrbitIcon } from "lucide-react";
+import { OrbitIcon, ScrollTextIcon } from "lucide-react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -67,6 +67,23 @@ describe("palette rows for a pair's controls", () => {
     if (stop?.kind !== "action") throw new Error("expected an action row");
     void stop.run();
     expect(menu.run).toHaveBeenCalledExactlyOnceWith("pair-stop");
+  });
+});
+
+describe("palette row for Recap", () => {
+  it("lists Recap with its icon and the thread.recap shortcut, and runs it through the menu", () => {
+    menu.items = [{ id: "recap", label: "Recap", icon: "scroll-text" }];
+    menu.run.mockClear();
+    const [row] = rows();
+    if (row?.kind !== "action") throw new Error("expected an action row");
+    expect(row).toMatchObject({
+      value: "thread-action:recap",
+      title: "Recap",
+      shortcutCommand: "thread.recap",
+    });
+    expect((row.icon as ReactElement).type).toBe(ScrollTextIcon);
+    void row.run();
+    expect(menu.run).toHaveBeenCalledExactlyOnceWith("recap");
   });
 });
 

@@ -37,6 +37,12 @@ import { PeerLinksLinkInput, WS_METHODS, WsRpcGroup } from "./rpc.ts";
 const decodeSearchPeopleSuccess = Schema.decodeSync(
   WsRpcGroup.requests.get("reviewAsk.searchPeople")!.successSchema,
 );
+const threadRecapMethod = "thread.recap.generate";
+const threadRecapRpc = WsRpcGroup.requests.get(threadRecapMethod);
+if (threadRecapRpc === undefined) throw new Error(`${threadRecapMethod} is not registered`);
+const decodeThreadRecapPayload = Schema.decodeUnknownSync(threadRecapRpc.payloadSchema);
+const decodeThreadRecapSuccess = Schema.decodeSync(threadRecapRpc.successSchema);
+const decodeThreadRecapError = Schema.decodeUnknownSync(threadRecapRpc.errorSchema);
 
 describe("WebSocket RPC contracts", () => {
   describe("same-machine servers", () => {
@@ -191,6 +197,55 @@ describe("WebSocket RPC contracts", () => {
         expect(clientRpcRequiredScopes(method, undefined)).toStrictEqual(["orchestration:operate"]);
       },
     );
+  });
+
+  describe("thread recap", () => {
+    const request = { threadId: "thread-1" };
+
+    it("registers the recap method and decodes its recap payload and complete result", () => {
+      expect(WS_METHODS.threadRecapGenerate).toBe(threadRecapMethod);
+      expect(decodeThreadRecapPayload(request)).toStrictEqual(request);
+      const recap = {
+        about: "Add keyboard shortcuts",
+        decided: ["Keep the existing shortcuts"],
+        open: ["Choose a shortcut for search"],
+        lastAsk: "Can we reuse the palette?",
+        lastReply: "Yes, the palette already lists thread actions.",
+        newestMessageId: "message-3",
+        includedMessageCount: 2,
+        totalMessageCount: 3,
+        modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-5-5" },
+        generatedAt: "2026-07-27T00:00:00.000Z",
+      };
+      expect(decodeThreadRecapSuccess(recap)).toStrictEqual(recap);
+    });
+
+    it("rejects a request without a thread ID", () => {
+      expect(() => decodeThreadRecapPayload({})).toThrow(/threadId/);
+    });
+
+    it.each(["no-messages", "no-model", "failed"])("decodes the %s failure", (reason) => {
+      const error = { _tag: "ThreadRecapError", reason, detail: "Recap unavailable." };
+      const decoded = decodeThreadRecapError(error);
+      expect({ ...decoded }).toStrictEqual(error);
+    });
+
+    it("rejects an unsupported recap failure reason", () => {
+      const error = { _tag: "ThreadRecapError", reason: "disabled", detail: "Recap unavailable." };
+      expect(() => decodeThreadRecapError(error)).toThrow(/reason/);
+    });
+
+    it("requires the operate scope and decodes an authorization refusal", () => {
+      expect(clientRpcRequiredScopes(threadRecapMethod, request)).toStrictEqual([
+        "orchestration:operate",
+      ]);
+      const error = {
+        _tag: "EnvironmentAuthorizationError",
+        requiredScope: "orchestration:operate",
+        message: "Scope required.",
+      };
+      expect(decodeThreadRecapError(error)).toMatchObject(error);
+    });
   });
 
   it("only accepts asset and upload URLs on their own server routes", () => {

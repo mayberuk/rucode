@@ -280,6 +280,10 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const generateProjectActions: ProviderInstance["textGeneration"]["generateProjectActions"] =
     generateNativeProjectActions &&
     ((value) => protect("generateProjectActions", generateNativeProjectActions(value)));
+  const { generateThreadRecap: generateNativeThreadRecap } = nativeGeneration;
+  const generateThreadRecap: ProviderInstance["textGeneration"]["generateThreadRecap"] =
+    generateNativeThreadRecap &&
+    ((value) => protect("generateThreadRecap", generateNativeThreadRecap(value)));
   const textGeneration: ProviderInstance["textGeneration"] = {
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
@@ -288,6 +292,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     generateBranchName: (value) =>
       protect("generateBranchName", nativeGeneration.generateBranchName(value)),
     ...(generateProjectActions && { generateProjectActions }),
+    ...(generateThreadRecap && { generateThreadRecap }),
     generateThreadTitle: (value) =>
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),
     generateReviewGuide: (value) =>

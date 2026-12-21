@@ -95,6 +95,24 @@ export interface ThreadTitleGenerationResult {
   needsRefinement?: boolean | undefined;
 }
 
+export interface ThreadRecapGenerationInput {
+  cwd: string;
+  context: string;
+  includedMessageCount: number;
+  totalMessageCount: number;
+  projectTitle?: string | undefined;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface ThreadRecapGenerationResult {
+  about: string;
+  decided: ReadonlyArray<string>;
+  open: ReadonlyArray<string>;
+  lastAsk: string;
+  lastReply: string;
+}
+
 export interface ReviewGuideStackLayer {
   readonly number: number;
   readonly title: string | null;
@@ -158,6 +176,10 @@ export interface ProviderTextGeneration {
   readonly generateThreadTitle: (
     input: ThreadTitleGenerationInput,
   ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
+
+  readonly generateThreadRecap?: (
+    input: ThreadRecapGenerationInput,
+  ) => Effect.Effect<ThreadRecapGenerationResult, TextGenerationError>;
 
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,

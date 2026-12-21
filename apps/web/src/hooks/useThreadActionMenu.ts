@@ -60,6 +60,8 @@ import {
   useProjects,
 } from "../state/entities";
 import { overseeThread, releaseThread } from "../rpc/coordinator";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { openThreadRecap } from "../state/threadRecap";
 import { readEnvironmentProviders, usePrimaryEnvironmentId } from "../state/environments";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useGT } from "gt-react";
@@ -186,6 +188,7 @@ export function useThreadActionMenu(input: {
           : coordinatorMenuState(coordinatorFeed, threadRef.threadId),
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
+      canRecap: thread.latestUserMessageAt !== null,
       canRename: onStartRename !== undefined,
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
@@ -279,6 +282,9 @@ export function useThreadActionMenu(input: {
           return;
         case "find":
           onFind?.(threadRef);
+          return;
+        case "recap":
+          openThreadRecap(appAtomRegistry, threadRef);
           return;
         case "project-settings": {
           const project = projects.find(
