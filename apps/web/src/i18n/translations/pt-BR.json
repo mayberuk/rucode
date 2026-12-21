@@ -24554,15 +24554,15 @@
   "d9c568382521ee69": "sem push",
   "ddd3d3555e0097ad": "Rascunho",
   "1d694421a246aa23": "Solicitação de mesclagem",
-  "f052734cb17b60f7": ["Open plan for ", ["title"]],
-  "c14b607e164a5c24": "Open plan",
-  "86a5a25af11e746c": "Open gate details",
-  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
-  "f26a6d1557aef643": "Loading the initiative",
-  "f073326fb5a58901": "Initiative details can't be read right now",
-  "dfeec23604b16c93": "There are no branches in the initiative yet",
-  "13564d3156c941db": "The only stage in the initiative merged",
-  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
+  "f052734cb17b60f7": ["Abrir o plano de “", ["title"], "”"],
+  "c14b607e164a5c24": "Abrir o plano",
+  "86a5a25af11e746c": "Abrir detalhes da validação",
+  "38660e96f35d643a": ["Branches da etapa ", ["number"], " da iniciativa"],
+  "f26a6d1557aef643": "Carregando a iniciativa",
+  "f073326fb5a58901": "Não foi possível ler os detalhes da iniciativa no momento",
+  "dfeec23604b16c93": "A iniciativa ainda não tem branches",
+  "13564d3156c941db": "A única etapa da iniciativa foi mesclada",
+  "7613ede245e360c5": ["Todas as ", ["total"], " etapas da iniciativa foram mescladas"],
   "ab2f698eb696e0b2": "Não foi possível abrir a página",
   "6fcb1d116697a388": "Não há pré-visualização disponível nesta conversa.",
   "f6cbffb19f8b1ae0": "Este não é um endereço de página do iter8.",
@@ -24655,19 +24655,19 @@
       }
     ]
   ],
-  "042fe6e0fb51a6b0": "Plan drafting",
-  "0f9084f8ae91e792": "Plan written",
+  "042fe6e0fb51a6b0": "Plano em elaboração",
+  "0f9084f8ae91e792": "Plano elaborado",
   "d60b6b409d88cae5": "Mesclada",
   "13ce6c0e941af539": "Falha na validação",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "567b7e680b2e530f": ["Em andamento · etapa ", ["current"], " de ", ["total"]],
   "a9aa3cec035efa0b": "Planejada",
   "efd975aaf5beab3f": [
     [
       "tasks",
       "plural",
       {
-        "one": [["tasks"], " task"],
-        "other": [["tasks"], " tasks"]
+        "one": [["tasks"], " tarefa"],
+        "other": [["tasks"], " tarefas"]
       }
     ]
   ],
@@ -24676,14 +24676,14 @@
       "steps",
       "plural",
       {
-        "one": [["steps"], " step"],
-        "other": [["steps"], " steps"]
+        "one": [["steps"], " etapa"],
+        "other": [["steps"], " etapas"]
       }
     ]
   ],
-  "b0106f0c4af5da6a": [["risky"], " risky"],
-  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
-  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "b0106f0c4af5da6a": ["Com risco: ", ["risky"]],
+  "8d6c7105cc042170": ["Tentativa ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · tentativa ", ["attempt"]],
   "0416aaa34927c726": [
     [
       "total",
@@ -24693,7 +24693,7 @@
         "other": [["total"], " branches"]
       }
     ],
-    " · plans approved by the coordinator"
+    " · planos aprovados pelo coordenador"
   ],
   "3cc356872f4f0700": [
     [
@@ -24704,10 +24704,10 @@
         "other": [["total"], " branches"]
       }
     ],
-    " · plans drafting"
+    " · planos em elaboração"
   ],
   "1054a8a8caac7e71": [["merged"], " de ", ["total"], " mescladas"],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "caa800da9b756014": ["Etapa ", ["number"], " da iniciativa"],
   "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Nota ", ["id"]],
   "1ac78e4c8e36d066": "Fazer push",
@@ -26070,42 +26070,42 @@
   "6961a35efe006f21": "Aguardando a próxima onda começar.",
   "4473c03320b419f0": ["Aguardando o início de ", ["part"], "."],
   "a2621f7b31adc16c": "Todas as partes estão concluídas.",
-  "e8136595a7195393": "Hide approach",
-  "8da4ce92982cbe07": "Show approach",
-  "e610cbffc6bcd78b": "Unnamed task",
-  "09aa37b5d965fc2e": "High risk",
+  "e8136595a7195393": "Ocultar a abordagem",
+  "8da4ce92982cbe07": "Mostrar a abordagem",
+  "e610cbffc6bcd78b": "Tarefa sem nome",
+  "09aa37b5d965fc2e": "Alto risco",
   "3d7c31730036b724": [
     [
       "files",
       "plural",
       {
-        "one": [["files"], " file"],
-        "other": [["files"], " files"]
+        "one": [["files"], " arquivo"],
+        "other": [["files"], " arquivos"]
       }
     ]
   ],
-  "916d651290c896fc": "Done when",
-  "7fad0856c5752e42": "Files this task owns",
-  "3b599db736884bc5": "Verify",
-  "a0a521cf9915686d": "Copy verify commands",
-  "24ee39ebbe0c731c": "Objective",
-  "903ff34c7a4f7d3f": "Approach",
-  "941ebaade5cf62ef": "Steps in the plan",
-  "25bf1b9d11a3216d": "Contracts",
-  "d87e7a2bb3c542f4": "Testing",
-  "1333f4304fea1b4b": "Person-only steps",
-  "b10705a45ea7c02a": "Out of scope",
+  "916d651290c896fc": "Critérios de conclusão",
+  "7fad0856c5752e42": "Arquivos sob responsabilidade desta tarefa",
+  "3b599db736884bc5": "Verificar",
+  "a0a521cf9915686d": "Copiar comandos de verificação",
+  "24ee39ebbe0c731c": "Objetivo",
+  "903ff34c7a4f7d3f": "Abordagem",
+  "941ebaade5cf62ef": "Etapas do plano",
+  "25bf1b9d11a3216d": "Contratos",
+  "d87e7a2bb3c542f4": "Testes",
+  "1333f4304fea1b4b": "Etapas que uma pessoa deve executar",
+  "b10705a45ea7c02a": "Fora do escopo",
   "7a3ecdbd47bd6023": "Desatualizada",
-  "ed4a6c28d6722d2c": "Jump to section",
-  "80205590439560e4": "Could not open plan file",
-  "c7ba969887c5e337": "An error occurred while opening the plan file.",
+  "ed4a6c28d6722d2c": "Ir para uma seção",
+  "80205590439560e4": "Não foi possível abrir o arquivo do plano",
+  "c7ba969887c5e337": "Ocorreu um erro ao abrir o arquivo do plano.",
   "bb4e3497576ec5b3": [
     [
       "tasksCount",
       "plural",
       {
-        "one": [["tasksCount"], " task"],
-        "other": [["tasksCount"], " tasks"]
+        "one": [["tasksCount"], " tarefa"],
+        "other": [["tasksCount"], " tarefas"]
       }
     ],
     " · ",
@@ -26113,69 +26113,69 @@
       "stepsCount",
       "plural",
       {
-        "one": [["stepsCount"], " step"],
-        "other": [["stepsCount"], " steps"]
+        "one": [["stepsCount"], " etapa"],
+        "other": [["stepsCount"], " etapas"]
       }
     ]
   ],
   "caed938b3b5aea24": [
-    "Open file · ",
+    "Abrir arquivo · ",
     ["path"],
     " · ",
     [
       "lines",
       "plural",
       {
-        "one": [["lines"], " line"],
-        "other": [["lines"], " lines"]
+        "one": [["lines"], " linha"],
+        "other": [["lines"], " linhas"]
       }
     ]
   ],
   "134239623ee29259": [
-    "Open file · ",
+    "Abrir arquivo · ",
     ["path"],
     " · ",
     [
       "lines",
       "plural",
       {
-        "one": [["lines"], " line"],
-        "other": [["lines"], " lines"]
+        "one": [["lines"], " linha"],
+        "other": [["lines"], " linhas"]
       }
     ],
     " · ",
     ["costTotal"]
   ],
-  "54c5e0bf78cb5a18": "Copy plan as Markdown",
-  "d7bb213488cb02ac": "No tasks in this plan",
+  "54c5e0bf78cb5a18": "Copiar plano como Markdown",
+  "d7bb213488cb02ac": "Este plano não tem tarefas",
   "5dfd596e461a357a": [
-    "Step ",
+    "Etapa ",
     ["number"],
     " · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " tarefa"],
+        "other": [["count"], " tarefas"]
       }
     ],
     " · ",
     ["done"],
-    " of ",
+    " de ",
     ["count"],
-    " done"
+    " concluídas"
   ],
   "1815636a04e9dda4": [
-    "Step ",
+    "Etapa ",
     ["number"],
     " · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " tarefa"],
+        "other": [["count"], " tarefas"]
       }
     ]
   ],
@@ -26201,7 +26201,7 @@
   "bf0261edfdd4d676": "O quadro será atualizado quando o servidor se reconectar.",
   "42ed18a3253c14b6": "O servidor não retornou o quadro desta iniciativa.",
   "6ea2085f126c9e85": "Todas as iniciativas",
-  "0c5b23622c52df93": "No branches yet",
+  "0c5b23622c52df93": "Ainda não há branches",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -26275,36 +26275,34 @@
   "c47cc159805a484d": "Responda onde a pergunta foi feita",
   "b76dfd80cb2d7746": "Instruções prontas",
   "7d5edb3074f2071c": [
-    "Plan written · ",
+    "Plano elaborado · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " tarefa"],
+        "other": [["count"], " tarefas"]
       }
     ]
   ],
   "453a001b3505691b": "A seguir",
   "ea3f678911f0361e": [
-    "Running · step ",
+    "Em andamento · etapa ",
     ["current"],
-    " of ",
+    " de ",
     ["total"],
-    " · task ",
-    ["failed"],
-    " failed"
+    " · falha na tarefa ",
+    ["failed"]
   ],
-  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
-  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "596527d2f5cfb537": ["Em andamento · tarefa ", ["index"], " de ", ["total"]],
+  "0c018e473f21cfff": ["Em andamento · falha na tarefa ", ["index"], " de ", ["total"]],
   "2da3ee47f31aaf38": [
-    "Running · task ",
+    "Em andamento · tarefa ",
     ["index"],
-    " of ",
+    " de ",
     ["total"],
-    " · task ",
-    ["failed"],
-    " failed"
+    " · falha na tarefa ",
+    ["failed"]
   ],
   "5c7d127ad8ba5fe5": "Validação em andamento",
   "57570ad89a399a3b": [
@@ -26324,57 +26322,57 @@
   "4c11a723493a6c91": "MR após o gate",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Abrir detalhes"],
-  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
+  "ec2635bc2b88b7ba": [["done"], " de ", ["total"], " tarefas concluídas"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
+  "4aa0b311eebc57ec": ["Tarefas · ", ["done"], " de ", ["total"], " concluídas"],
   "5eb8c8980296dbfb": "Próxima",
-  "09bd77fe55fb2a4d": ["Task ", ["number"]],
+  "09bd77fe55fb2a4d": ["Tarefa ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · tentativa ", ["attempt"]],
   "9c1eef8d76737d7d": ["Validação · ", ["state"]],
   "7071813d688702e4": ["Validação · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Ainda não há detalhes das verificações",
-  "995271a766e668bf": "Branch and merge request come when the work starts",
+  "995271a766e668bf": "O branch e a solicitação de mesclagem serão criados quando o trabalho começar",
   "d9e1765307098ba6": "Início",
   "fd0a7c2b18ce228b": "Não iniciada",
   "d1dd092aa7be747d": "Nenhuma atividade ainda",
   "a6d75dea6219c522": "Nenhum gasto ainda",
   "de7e392d7b7d2113": [
-    "The plan for this branch in the initiative is drafted while Stage ",
+    "O plano deste branch é elaborado enquanto a etapa ",
     ["previous"],
-    " finishes"
+    " da iniciativa é concluída"
   ],
-  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "fb53b58b958fa827": "O plano deste branch da iniciativa está em elaboração",
   "44ce529153eec145": [
-    "Stage ",
+    "Planos da etapa ",
     ["number"],
-    " plans · ",
+    " · ",
     ["written"],
-    " of ",
+    " de ",
     ["total"],
-    " written"
+    " elaborados"
   ],
-  "c9746203ebe859a9": "Backlog entry",
-  "dc458f82c2532d35": "No outcome recorded",
-  "931ceeb630e6fe9e": "Depends on",
-  "f41af2885e3db279": "No dependencies",
-  "bcdedbef18cbf7fc": "Could not open plan folder",
-  "be02709045b54bb9": "An error occurred while opening the plan folder.",
-  "b3ce911ccc3716df": "The plan for this branch can't be read",
-  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
-  "4a2bad8c7cc9ecbd": "Open folder",
-  "ea97d8f901ea8d5e": "Loading the plan",
-  "0515863fbd84d463": "Branch details",
-  "f1e1dc74eb233c16": "Plan",
+  "c9746203ebe859a9": "Item do backlog",
+  "dc458f82c2532d35": "Nenhum resultado registrado",
+  "931ceeb630e6fe9e": "Depende de",
+  "f41af2885e3db279": "Sem dependências",
+  "bcdedbef18cbf7fc": "Não foi possível abrir a pasta do plano",
+  "be02709045b54bb9": "Ocorreu um erro ao abrir a pasta do plano.",
+  "b3ce911ccc3716df": "Não foi possível ler o plano deste branch",
+  "27b9a112d9b6e47e": "O servidor não encontrou um arquivo de plano que pudesse ler.",
+  "4a2bad8c7cc9ecbd": "Abrir pasta",
+  "ea97d8f901ea8d5e": "Carregando o plano",
+  "0515863fbd84d463": "Detalhes do branch",
+  "f1e1dc74eb233c16": "Plano",
   "7a25c78ab42579d2": [
-    "Branch in Stage ",
+    "Branch da etapa ",
     ["number"],
-    " of the initiative · ",
+    " da iniciativa · ",
     ["repo"],
     " · ",
     ["status"]
   ],
-  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
+  "3a9c375627fd71c5": ["Branch da etapa ", ["number"], " da iniciativa · ", ["status"]],
   "0e9520e0800933ef": "Abrir MR",
   "5c8dfb4143b0f7a2": [["title"], " foi reaberta"],
   "7361415dbddb0076": ["Reabrir ", ["title"], "?"],
@@ -26382,20 +26380,20 @@
   "8ed6d8ff6dd26275": "Reabrir iniciativa",
   "fc67e6a2bd5cfcdc": [
     ["name"],
-    " and ",
+    " e ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " more branch"],
-        "other": [["count"], " more branches"]
+        "one": ["mais ", ["count"], " branch"],
+        "other": ["mais ", ["count"], " branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "em andamento",
   "0322b1988e813dfd": ["aguardando ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " de ", ["total"], " concluídas"],
-  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "646074373e5e7682": ["Etapa ", ["number"], " da iniciativa · ", ["title"]],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Em espera",
   "0652a3683a341a9d": "Depois",
@@ -26405,8 +26403,8 @@
   "2389a341f7962b64": "O checkout desta iniciativa mudou enquanto a caixa de diálogo estava aberta, então o comando acima está desatualizado. Feche esta janela e revise o card atualizado.",
   "0de7fe488e7bb021": "O RuCode não conseguiu confirmar se o dispatch a fechou. O card só se move quando o dispatch registra o fechamento.",
   "e4a8231595b1df3b": "Evidência",
-  "13d2f7b27eaf3dc6": "The plan request timed out.",
-  "3865af300f625e31": "The plan request failed.",
+  "13d2f7b27eaf3dc6": "A solicitação do plano excedeu o tempo limite.",
+  "3865af300f625e31": "Não foi possível obter o plano.",
   "836b74819b1ee5ce": "Resumo do Dispatch",
   "c7f5b5951c634a57": ["Atualizado ", ["age"]],
   "5a5ab073eb54a544": ["Cópia em cache de ", ["environment"]],

@@ -22894,15 +22894,15 @@
   "d9c568382521ee69": "未推送",
   "ddd3d3555e0097ad": "草稿",
   "1d694421a246aa23": "合并请求",
-  "f052734cb17b60f7": ["Open plan for ", ["title"]],
-  "c14b607e164a5c24": "Open plan",
-  "86a5a25af11e746c": "Open gate details",
-  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
-  "f26a6d1557aef643": "Loading the initiative",
-  "f073326fb5a58901": "Initiative details can't be read right now",
-  "dfeec23604b16c93": "There are no branches in the initiative yet",
-  "13564d3156c941db": "The only stage in the initiative merged",
-  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
+  "f052734cb17b60f7": ["打开“", ["title"], "”的计划"],
+  "c14b607e164a5c24": "打开计划",
+  "86a5a25af11e746c": "打开验证详情",
+  "38660e96f35d643a": ["举措第 ", ["number"], " 阶段的分支"],
+  "f26a6d1557aef643": "正在加载举措",
+  "f073326fb5a58901": "暂时无法读取举措详情",
+  "dfeec23604b16c93": "此举措暂无分支",
+  "13564d3156c941db": "举措的唯一阶段已合并",
+  "7613ede245e360c5": ["举措的全部 ", ["total"], " 个阶段均已合并"],
   "ab2f698eb696e0b2": "无法打开该页面",
   "6fcb1d116697a388": "此会话中没有可用的预览。",
   "f6cbffb19f8b1ae0": "此地址不是 iter8 页面地址。",
@@ -22990,19 +22990,19 @@
       }
     ]
   ],
-  "042fe6e0fb51a6b0": "Plan drafting",
-  "0f9084f8ae91e792": "Plan written",
+  "042fe6e0fb51a6b0": "正在起草计划",
+  "0f9084f8ae91e792": "计划已起草",
   "d60b6b409d88cae5": "已合并",
   "13ce6c0e941af539": "验证失败",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "567b7e680b2e530f": ["运行中 · 第 ", ["current"], " 步，共 ", ["total"], " 步"],
   "a9aa3cec035efa0b": "已规划",
   "efd975aaf5beab3f": [
     [
       "tasks",
       "plural",
       {
-        "one": [["tasks"], " task"],
-        "other": [["tasks"], " tasks"]
+        "one": [["tasks"], " 项任务"],
+        "other": [["tasks"], " 项任务"]
       }
     ]
   ],
@@ -23011,38 +23011,38 @@
       "steps",
       "plural",
       {
-        "one": [["steps"], " step"],
-        "other": [["steps"], " steps"]
+        "one": [["steps"], " 个步骤"],
+        "other": [["steps"], " 个步骤"]
       }
     ]
   ],
-  "b0106f0c4af5da6a": [["risky"], " risky"],
-  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
-  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "b0106f0c4af5da6a": [["risky"], " 项有风险"],
+  "8d6c7105cc042170": ["第 ", ["attempt"], " 次尝试"],
+  "e4bc57de8573e8f6": [["summary"], " · 第 ", ["attempt"], " 次尝试"],
   "0416aaa34927c726": [
     [
       "total",
       "plural",
       {
-        "one": [["total"], " branch"],
-        "other": [["total"], " branches"]
+        "one": [["total"], " 个分支"],
+        "other": [["total"], " 个分支"]
       }
     ],
-    " · plans approved by the coordinator"
+    " · 协调器已批准计划"
   ],
   "3cc356872f4f0700": [
     [
       "total",
       "plural",
       {
-        "one": [["total"], " branch"],
-        "other": [["total"], " branches"]
+        "one": [["total"], " 个分支"],
+        "other": [["total"], " 个分支"]
       }
     ],
-    " · plans drafting"
+    " · 正在起草计划"
   ],
   "1054a8a8caac7e71": ["已合并 ", ["merged"], "/", ["total"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "caa800da9b756014": ["举措的第 ", ["number"], " 阶段"],
   "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["备注 ", ["id"]],
   "1ac78e4c8e36d066": "推送",
@@ -24298,42 +24298,42 @@
   "6961a35efe006f21": "正在等待下一批开始。",
   "4473c03320b419f0": ["正在等待 ", ["part"], " 开始。"],
   "a2621f7b31adc16c": "所有部分均已完成。",
-  "e8136595a7195393": "Hide approach",
-  "8da4ce92982cbe07": "Show approach",
-  "e610cbffc6bcd78b": "Unnamed task",
-  "09aa37b5d965fc2e": "High risk",
+  "e8136595a7195393": "隐藏实施思路",
+  "8da4ce92982cbe07": "显示实施思路",
+  "e610cbffc6bcd78b": "未命名任务",
+  "09aa37b5d965fc2e": "高风险",
   "3d7c31730036b724": [
     [
       "files",
       "plural",
       {
-        "one": [["files"], " file"],
-        "other": [["files"], " files"]
+        "one": [["files"], " 个文件"],
+        "other": [["files"], " 个文件"]
       }
     ]
   ],
-  "916d651290c896fc": "Done when",
-  "7fad0856c5752e42": "Files this task owns",
-  "3b599db736884bc5": "Verify",
-  "a0a521cf9915686d": "Copy verify commands",
-  "24ee39ebbe0c731c": "Objective",
-  "903ff34c7a4f7d3f": "Approach",
-  "941ebaade5cf62ef": "Steps in the plan",
-  "25bf1b9d11a3216d": "Contracts",
-  "d87e7a2bb3c542f4": "Testing",
-  "1333f4304fea1b4b": "Person-only steps",
-  "b10705a45ea7c02a": "Out of scope",
+  "916d651290c896fc": "完成条件",
+  "7fad0856c5752e42": "此任务负责的文件",
+  "3b599db736884bc5": "检查",
+  "a0a521cf9915686d": "复制检查命令",
+  "24ee39ebbe0c731c": "目标",
+  "903ff34c7a4f7d3f": "实施思路",
+  "941ebaade5cf62ef": "计划步骤",
+  "25bf1b9d11a3216d": "约定",
+  "d87e7a2bb3c542f4": "测试",
+  "1333f4304fea1b4b": "需人工执行的步骤",
+  "b10705a45ea7c02a": "不在范围内",
   "7a3ecdbd47bd6023": "已过时",
-  "ed4a6c28d6722d2c": "Jump to section",
-  "80205590439560e4": "Could not open plan file",
-  "c7ba969887c5e337": "An error occurred while opening the plan file.",
+  "ed4a6c28d6722d2c": "跳转到章节",
+  "80205590439560e4": "无法打开计划文件",
+  "c7ba969887c5e337": "打开计划文件时出错。",
   "bb4e3497576ec5b3": [
     [
       "tasksCount",
       "plural",
       {
-        "one": [["tasksCount"], " task"],
-        "other": [["tasksCount"], " tasks"]
+        "one": [["tasksCount"], " 项任务"],
+        "other": [["tasksCount"], " 项任务"]
       }
     ],
     " · ",
@@ -24341,69 +24341,69 @@
       "stepsCount",
       "plural",
       {
-        "one": [["stepsCount"], " step"],
-        "other": [["stepsCount"], " steps"]
+        "one": [["stepsCount"], " 个步骤"],
+        "other": [["stepsCount"], " 个步骤"]
       }
     ]
   ],
   "caed938b3b5aea24": [
-    "Open file · ",
+    "打开文件 · ",
     ["path"],
     " · ",
     [
       "lines",
       "plural",
       {
-        "one": [["lines"], " line"],
-        "other": [["lines"], " lines"]
+        "one": [["lines"], " 行"],
+        "other": [["lines"], " 行"]
       }
     ]
   ],
   "134239623ee29259": [
-    "Open file · ",
+    "打开文件 · ",
     ["path"],
     " · ",
     [
       "lines",
       "plural",
       {
-        "one": [["lines"], " line"],
-        "other": [["lines"], " lines"]
+        "one": [["lines"], " 行"],
+        "other": [["lines"], " 行"]
       }
     ],
     " · ",
     ["costTotal"]
   ],
-  "54c5e0bf78cb5a18": "Copy plan as Markdown",
-  "d7bb213488cb02ac": "No tasks in this plan",
+  "54c5e0bf78cb5a18": "将计划复制为 Markdown",
+  "d7bb213488cb02ac": "此计划没有任务",
   "5dfd596e461a357a": [
-    "Step ",
+    "第 ",
     ["number"],
-    " · ",
+    " 步 · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " 项任务"],
+        "other": [["count"], " 项任务"]
       }
     ],
-    " · ",
+    " · 已完成 ",
     ["done"],
-    " of ",
+    "/",
     ["count"],
-    " done"
+    " 项"
   ],
   "1815636a04e9dda4": [
-    "Step ",
+    "第 ",
     ["number"],
-    " · ",
+    " 步 · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " 项任务"],
+        "other": [["count"], " 项任务"]
       }
     ]
   ],
@@ -24429,7 +24429,7 @@
   "bf0261edfdd4d676": "服务器重新连接后，看板会自动刷新。",
   "42ed18a3253c14b6": "服务器没有返回此举措的看板。",
   "6ea2085f126c9e85": "所有计划",
-  "0c5b23622c52df93": "No branches yet",
+  "0c5b23622c52df93": "暂无分支",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -24496,36 +24496,36 @@
   "c47cc159805a484d": "请在提问处答复",
   "b76dfd80cb2d7746": "任务说明已准备",
   "7d5edb3074f2071c": [
-    "Plan written · ",
+    "计划已起草 · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "one": [["count"], " 项任务"],
+        "other": [["count"], " 项任务"]
       }
     ]
   ],
   "453a001b3505691b": "即将开始",
   "ea3f678911f0361e": [
-    "Running · step ",
+    "运行中 · 第 ",
     ["current"],
-    " of ",
+    " 步，共 ",
     ["total"],
-    " · task ",
+    " 步 · 任务 ",
     ["failed"],
-    " failed"
+    " 失败"
   ],
-  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
-  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "596527d2f5cfb537": ["运行中 · 任务 ", ["index"], "/", ["total"]],
+  "0c018e473f21cfff": ["运行中 · 任务 ", ["index"], "/", ["total"], " 失败"],
   "2da3ee47f31aaf38": [
-    "Running · task ",
+    "运行中 · 任务 ",
     ["index"],
-    " of ",
+    "/",
     ["total"],
-    " · task ",
+    " · 任务 ",
     ["failed"],
-    " failed"
+    " 失败"
   ],
   "5c7d127ad8ba5fe5": "正在验证",
   "57570ad89a399a3b": [
@@ -24544,57 +24544,46 @@
   "4c11a723493a6c91": "关卡之后的 MR",
   "0921f28641c3b4f6": [["part"], "，", ["status"]],
   "adf57d9f524c3dc4": [["title"], "，", ["status"], "。打开详情"],
-  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
+  "ec2635bc2b88b7ba": ["已完成 ", ["done"], "/", ["total"], " 项任务"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
+  "4aa0b311eebc57ec": ["任务 · 已完成 ", ["done"], "/", ["total"], " 项"],
   "5eb8c8980296dbfb": "下一项",
-  "09bd77fe55fb2a4d": ["Task ", ["number"]],
+  "09bd77fe55fb2a4d": ["任务 ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · 第 ", ["attempt"], " 次尝试"],
   "9c1eef8d76737d7d": ["验证 · ", ["state"]],
   "7071813d688702e4": ["验证 · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "暂无检查详情",
-  "995271a766e668bf": "Branch and merge request come when the work starts",
+  "995271a766e668bf": "工作开始后将创建分支和合并请求",
   "d9e1765307098ba6": "开始时间",
   "fd0a7c2b18ce228b": "尚未开始",
   "d1dd092aa7be747d": "暂无活动",
   "a6d75dea6219c522": "尚无支出",
-  "de7e392d7b7d2113": [
-    "The plan for this branch in the initiative is drafted while Stage ",
-    ["previous"],
-    " finishes"
-  ],
-  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "de7e392d7b7d2113": ["举措的第 ", ["previous"], " 阶段收尾期间，将起草此分支的计划"],
+  "fb53b58b958fa827": "正在起草此举措分支的计划",
   "44ce529153eec145": [
-    "Stage ",
+    "第 ",
     ["number"],
-    " plans · ",
+    " 阶段的计划 · 已起草 ",
     ["written"],
-    " of ",
+    "/",
     ["total"],
-    " written"
+    " 份"
   ],
-  "c9746203ebe859a9": "Backlog entry",
-  "dc458f82c2532d35": "No outcome recorded",
-  "931ceeb630e6fe9e": "Depends on",
-  "f41af2885e3db279": "No dependencies",
-  "bcdedbef18cbf7fc": "Could not open plan folder",
-  "be02709045b54bb9": "An error occurred while opening the plan folder.",
-  "b3ce911ccc3716df": "The plan for this branch can't be read",
-  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
-  "4a2bad8c7cc9ecbd": "Open folder",
-  "ea97d8f901ea8d5e": "Loading the plan",
-  "0515863fbd84d463": "Branch details",
-  "f1e1dc74eb233c16": "Plan",
-  "7a25c78ab42579d2": [
-    "Branch in Stage ",
-    ["number"],
-    " of the initiative · ",
-    ["repo"],
-    " · ",
-    ["status"]
-  ],
-  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
+  "c9746203ebe859a9": "待办事项",
+  "dc458f82c2532d35": "未记录结果",
+  "931ceeb630e6fe9e": "依赖",
+  "f41af2885e3db279": "无依赖",
+  "bcdedbef18cbf7fc": "无法打开计划文件夹",
+  "be02709045b54bb9": "打开计划文件夹时出错。",
+  "b3ce911ccc3716df": "无法读取此分支的计划",
+  "27b9a112d9b6e47e": "服务器找不到可读取的计划文件。",
+  "4a2bad8c7cc9ecbd": "打开文件夹",
+  "ea97d8f901ea8d5e": "正在加载计划",
+  "0515863fbd84d463": "分支详情",
+  "f1e1dc74eb233c16": "计划",
+  "7a25c78ab42579d2": ["举措第 ", ["number"], " 阶段的分支 · ", ["repo"], " · ", ["status"]],
+  "3a9c375627fd71c5": ["举措第 ", ["number"], " 阶段的分支 · ", ["status"]],
   "0e9520e0800933ef": "打开 MR",
   "5c8dfb4143b0f7a2": ["已重新打开「", ["title"], "」"],
   "7361415dbddb0076": ["重新打开「", ["title"], "」？"],
@@ -24602,20 +24591,20 @@
   "8ed6d8ff6dd26275": "重新打开举措",
   "fc67e6a2bd5cfcdc": [
     ["name"],
-    " and ",
+    "及",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " more branch"],
-        "other": [["count"], " more branches"]
+        "one": ["另外 ", ["count"], " 个分支"],
+        "other": ["另外 ", ["count"], " 个分支"]
       }
     ]
   ],
   "6f61b499d44413cb": "进行中",
   "0322b1988e813dfd": ["等待 ", ["name"], " 完成"],
   "18e3948d7b68a0e3": ["已完成 ", ["settled"], "/", ["total"]],
-  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "646074373e5e7682": ["举措的第 ", ["number"], " 阶段 · ", ["title"]],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "搁置",
   "0652a3683a341a9d": "以后",
@@ -24625,8 +24614,8 @@
   "2389a341f7962b64": "对话框打开期间，此举措的检出已发生变化，因此上面的命令已过时。请关闭此对话框并查看刷新后的卡片。",
   "0de7fe488e7bb021": "RuCode 无法确认 dispatch 是否已将其关闭。只有 dispatch 记录了关闭，卡片才会移动。",
   "e4a8231595b1df3b": "证据",
-  "13d2f7b27eaf3dc6": "The plan request timed out.",
-  "3865af300f625e31": "The plan request failed.",
+  "13d2f7b27eaf3dc6": "请求计划超时。",
+  "3865af300f625e31": "获取计划失败。",
   "836b74819b1ee5ce": "Dispatch 摘要",
   "c7f5b5951c634a57": [["age"], "更新"],
   "5a5ab073eb54a544": ["来自 ", ["environment"], " 的缓存副本"],

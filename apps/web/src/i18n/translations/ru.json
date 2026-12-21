@@ -26077,15 +26077,15 @@
   "d9c568382521ee69": "не отправлено",
   "ddd3d3555e0097ad": "Черновик",
   "1d694421a246aa23": "Запрос на слияние",
-  "f052734cb17b60f7": ["Open plan for ", ["title"]],
-  "c14b607e164a5c24": "Open plan",
-  "86a5a25af11e746c": "Open gate details",
-  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
-  "f26a6d1557aef643": "Loading the initiative",
-  "f073326fb5a58901": "Initiative details can't be read right now",
-  "dfeec23604b16c93": "There are no branches in the initiative yet",
-  "13564d3156c941db": "The only stage in the initiative merged",
-  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
+  "f052734cb17b60f7": ["Открыть план для «", ["title"], "»"],
+  "c14b607e164a5c24": "Открыть план",
+  "86a5a25af11e746c": "Открыть сведения о проверке",
+  "38660e96f35d643a": ["Ветки этапа ", ["number"], " инициативы"],
+  "f26a6d1557aef643": "Загрузка инициативы",
+  "f073326fb5a58901": "Сейчас не удаётся прочитать сведения об инициативе",
+  "dfeec23604b16c93": "В инициативе пока нет веток",
+  "13564d3156c941db": "Единственный этап инициативы объединён",
+  "7613ede245e360c5": ["Все этапы инициативы объединены (всего ", ["total"], ")"],
   "ab2f698eb696e0b2": "Не удалось открыть страницу",
   "6fcb1d116697a388": "В этом треде предпросмотр недоступен.",
   "f6cbffb19f8b1ae0": "Это не адрес страницы iter8.",
@@ -26188,19 +26188,21 @@
       }
     ]
   ],
-  "042fe6e0fb51a6b0": "Plan drafting",
-  "0f9084f8ae91e792": "Plan written",
+  "042fe6e0fb51a6b0": "План составляется",
+  "0f9084f8ae91e792": "План составлен",
   "d60b6b409d88cae5": "Слияние выполнено",
   "13ce6c0e941af539": "Проверка не пройдена",
-  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "567b7e680b2e530f": ["Выполняется · шаг ", ["current"], " из ", ["total"]],
   "a9aa3cec035efa0b": "Запланирована",
   "efd975aaf5beab3f": [
     [
       "tasks",
       "plural",
       {
-        "one": [["tasks"], " task"],
-        "other": [["tasks"], " tasks"]
+        "few": [["tasks"], " задачи"],
+        "many": [["tasks"], " задач"],
+        "one": [["tasks"], " задача"],
+        "other": [["tasks"], " задачи"]
       }
     ]
   ],
@@ -26209,38 +26211,44 @@
       "steps",
       "plural",
       {
-        "one": [["steps"], " step"],
-        "other": [["steps"], " steps"]
+        "few": [["steps"], " шага"],
+        "many": [["steps"], " шагов"],
+        "one": [["steps"], " шаг"],
+        "other": [["steps"], " шага"]
       }
     ]
   ],
-  "b0106f0c4af5da6a": [["risky"], " risky"],
-  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
-  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "b0106f0c4af5da6a": ["С риском: ", ["risky"]],
+  "8d6c7105cc042170": ["Попытка ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · попытка ", ["attempt"]],
   "0416aaa34927c726": [
     [
       "total",
       "plural",
       {
-        "one": [["total"], " branch"],
-        "other": [["total"], " branches"]
+        "few": [["total"], " ветки"],
+        "many": [["total"], " веток"],
+        "one": [["total"], " ветка"],
+        "other": [["total"], " ветки"]
       }
     ],
-    " · plans approved by the coordinator"
+    " · планы одобрены координатором"
   ],
   "3cc356872f4f0700": [
     [
       "total",
       "plural",
       {
-        "one": [["total"], " branch"],
-        "other": [["total"], " branches"]
+        "few": [["total"], " ветки"],
+        "many": [["total"], " веток"],
+        "one": [["total"], " ветка"],
+        "other": [["total"], " ветки"]
       }
     ],
-    " · plans drafting"
+    " · планы составляются"
   ],
   "1054a8a8caac7e71": ["Слито ", ["merged"], " из ", ["total"]],
-  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "caa800da9b756014": ["Этап ", ["number"], " инициативы"],
   "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Заметка ", ["id"]],
   "1ac78e4c8e36d066": "Отправить",
@@ -27693,42 +27701,46 @@
   "6961a35efe006f21": "Ожидание начала следующей волны.",
   "4473c03320b419f0": ["Ожидание запуска части ", ["part"], "."],
   "a2621f7b31adc16c": "Все части завершены.",
-  "e8136595a7195393": "Hide approach",
-  "8da4ce92982cbe07": "Show approach",
-  "e610cbffc6bcd78b": "Unnamed task",
-  "09aa37b5d965fc2e": "High risk",
+  "e8136595a7195393": "Скрыть подход",
+  "8da4ce92982cbe07": "Показать подход",
+  "e610cbffc6bcd78b": "Задача без названия",
+  "09aa37b5d965fc2e": "Высокий риск",
   "3d7c31730036b724": [
     [
       "files",
       "plural",
       {
-        "one": [["files"], " file"],
-        "other": [["files"], " files"]
+        "few": [["files"], " файла"],
+        "many": [["files"], " файлов"],
+        "one": [["files"], " файл"],
+        "other": [["files"], " файла"]
       }
     ]
   ],
-  "916d651290c896fc": "Done when",
-  "7fad0856c5752e42": "Files this task owns",
-  "3b599db736884bc5": "Verify",
-  "a0a521cf9915686d": "Copy verify commands",
-  "24ee39ebbe0c731c": "Objective",
-  "903ff34c7a4f7d3f": "Approach",
-  "941ebaade5cf62ef": "Steps in the plan",
-  "25bf1b9d11a3216d": "Contracts",
-  "d87e7a2bb3c542f4": "Testing",
-  "1333f4304fea1b4b": "Person-only steps",
-  "b10705a45ea7c02a": "Out of scope",
+  "916d651290c896fc": "Критерии завершения",
+  "7fad0856c5752e42": "Файлы в ведении этой задачи",
+  "3b599db736884bc5": "Проверить",
+  "a0a521cf9915686d": "Копировать команды проверки",
+  "24ee39ebbe0c731c": "Цель",
+  "903ff34c7a4f7d3f": "Подход",
+  "941ebaade5cf62ef": "Шаги плана",
+  "25bf1b9d11a3216d": "Контракты",
+  "d87e7a2bb3c542f4": "Тестирование",
+  "1333f4304fea1b4b": "Шаги, которые выполняет человек",
+  "b10705a45ea7c02a": "Вне рамок плана",
   "7a3ecdbd47bd6023": "Устарело",
-  "ed4a6c28d6722d2c": "Jump to section",
-  "80205590439560e4": "Could not open plan file",
-  "c7ba969887c5e337": "An error occurred while opening the plan file.",
+  "ed4a6c28d6722d2c": "Перейти к разделу",
+  "80205590439560e4": "Не удалось открыть файл плана",
+  "c7ba969887c5e337": "При открытии файла плана произошла ошибка.",
   "bb4e3497576ec5b3": [
     [
       "tasksCount",
       "plural",
       {
-        "one": [["tasksCount"], " task"],
-        "other": [["tasksCount"], " tasks"]
+        "few": [["tasksCount"], " задачи"],
+        "many": [["tasksCount"], " задач"],
+        "one": [["tasksCount"], " задача"],
+        "other": [["tasksCount"], " задачи"]
       }
     ],
     " · ",
@@ -27736,69 +27748,78 @@
       "stepsCount",
       "plural",
       {
-        "one": [["stepsCount"], " step"],
-        "other": [["stepsCount"], " steps"]
+        "few": [["stepsCount"], " шага"],
+        "many": [["stepsCount"], " шагов"],
+        "one": [["stepsCount"], " шаг"],
+        "other": [["stepsCount"], " шага"]
       }
     ]
   ],
   "caed938b3b5aea24": [
-    "Open file · ",
+    "Открыть файл · ",
     ["path"],
     " · ",
     [
       "lines",
       "plural",
       {
-        "one": [["lines"], " line"],
-        "other": [["lines"], " lines"]
+        "few": [["lines"], " строки"],
+        "many": [["lines"], " строк"],
+        "one": [["lines"], " строка"],
+        "other": [["lines"], " строки"]
       }
     ]
   ],
   "134239623ee29259": [
-    "Open file · ",
+    "Открыть файл · ",
     ["path"],
     " · ",
     [
       "lines",
       "plural",
       {
-        "one": [["lines"], " line"],
-        "other": [["lines"], " lines"]
+        "few": [["lines"], " строки"],
+        "many": [["lines"], " строк"],
+        "one": [["lines"], " строка"],
+        "other": [["lines"], " строки"]
       }
     ],
     " · ",
     ["costTotal"]
   ],
-  "54c5e0bf78cb5a18": "Copy plan as Markdown",
-  "d7bb213488cb02ac": "No tasks in this plan",
+  "54c5e0bf78cb5a18": "Копировать план в формате Markdown",
+  "d7bb213488cb02ac": "В этом плане нет задач",
   "5dfd596e461a357a": [
-    "Step ",
+    "Шаг ",
     ["number"],
     " · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "few": [["count"], " задачи"],
+        "many": [["count"], " задач"],
+        "one": [["count"], " задача"],
+        "other": [["count"], " задачи"]
       }
     ],
-    " · ",
+    " · выполнено ",
     ["done"],
-    " of ",
-    ["count"],
-    " done"
+    " из ",
+    ["count"]
   ],
   "1815636a04e9dda4": [
-    "Step ",
+    "Шаг ",
     ["number"],
     " · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "few": [["count"], " задачи"],
+        "many": [["count"], " задач"],
+        "one": [["count"], " задача"],
+        "other": [["count"], " задачи"]
       }
     ]
   ],
@@ -27824,7 +27845,7 @@
   "bf0261edfdd4d676": "Доска обновится, когда сервер снова подключится.",
   "42ed18a3253c14b6": "Сервер не вернул доску этой инициативы.",
   "6ea2085f126c9e85": "Все инициативы",
-  "0c5b23622c52df93": "No branches yet",
+  "0c5b23622c52df93": "Веток пока нет",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -27903,36 +27924,36 @@
   "c47cc159805a484d": "Ответьте там, где задан вопрос",
   "b76dfd80cb2d7746": "Инструкции готовы",
   "7d5edb3074f2071c": [
-    "Plan written · ",
+    "План составлен · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " task"],
-        "other": [["count"], " tasks"]
+        "few": [["count"], " задачи"],
+        "many": [["count"], " задач"],
+        "one": [["count"], " задача"],
+        "other": [["count"], " задачи"]
       }
     ]
   ],
   "453a001b3505691b": "На очереди",
   "ea3f678911f0361e": [
-    "Running · step ",
+    "Выполняется · шаг ",
     ["current"],
-    " of ",
+    " из ",
     ["total"],
-    " · task ",
-    ["failed"],
-    " failed"
+    " · сбой в задаче ",
+    ["failed"]
   ],
-  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
-  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "596527d2f5cfb537": ["Выполняется · задача ", ["index"], " из ", ["total"]],
+  "0c018e473f21cfff": ["Выполняется · сбой в задаче ", ["index"], " из ", ["total"]],
   "2da3ee47f31aaf38": [
-    "Running · task ",
+    "Выполняется · задача ",
     ["index"],
-    " of ",
+    " из ",
     ["total"],
-    " · task ",
-    ["failed"],
-    " failed"
+    " · сбой в задаче ",
+    ["failed"]
   ],
   "5c7d127ad8ba5fe5": "Идёт проверка",
   "57570ad89a399a3b": [
@@ -27954,57 +27975,49 @@
   "4c11a723493a6c91": "MR после проверки",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Открыть подробности"],
-  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
+  "ec2635bc2b88b7ba": ["Выполнено задач: ", ["done"], " из ", ["total"]],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
+  "4aa0b311eebc57ec": ["Задачи · выполнено ", ["done"], " из ", ["total"]],
   "5eb8c8980296dbfb": "Следующий",
-  "09bd77fe55fb2a4d": ["Task ", ["number"]],
+  "09bd77fe55fb2a4d": ["Задача ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · попытка ", ["attempt"]],
   "9c1eef8d76737d7d": ["Проверка · ", ["state"]],
   "7071813d688702e4": ["Проверка · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Подробностей проверки пока нет",
-  "995271a766e668bf": "Branch and merge request come when the work starts",
+  "995271a766e668bf": "Ветка и запрос на слияние появятся с началом работы",
   "d9e1765307098ba6": "Запуск",
   "fd0a7c2b18ce228b": "Не запущена",
   "d1dd092aa7be747d": "Активности пока не было",
   "a6d75dea6219c522": "Расходов пока нет",
   "de7e392d7b7d2113": [
-    "The plan for this branch in the initiative is drafted while Stage ",
+    "План этой ветки составляется, пока завершается этап ",
     ["previous"],
-    " finishes"
+    " инициативы"
   ],
-  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "fb53b58b958fa827": "Составляется план этой ветки инициативы",
   "44ce529153eec145": [
-    "Stage ",
+    "Планы этапа ",
     ["number"],
-    " plans · ",
+    " · составлено ",
     ["written"],
-    " of ",
-    ["total"],
-    " written"
+    " из ",
+    ["total"]
   ],
-  "c9746203ebe859a9": "Backlog entry",
-  "dc458f82c2532d35": "No outcome recorded",
-  "931ceeb630e6fe9e": "Depends on",
-  "f41af2885e3db279": "No dependencies",
-  "bcdedbef18cbf7fc": "Could not open plan folder",
-  "be02709045b54bb9": "An error occurred while opening the plan folder.",
-  "b3ce911ccc3716df": "The plan for this branch can't be read",
-  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
-  "4a2bad8c7cc9ecbd": "Open folder",
-  "ea97d8f901ea8d5e": "Loading the plan",
-  "0515863fbd84d463": "Branch details",
-  "f1e1dc74eb233c16": "Plan",
-  "7a25c78ab42579d2": [
-    "Branch in Stage ",
-    ["number"],
-    " of the initiative · ",
-    ["repo"],
-    " · ",
-    ["status"]
-  ],
-  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
+  "c9746203ebe859a9": "Запись в бэклоге",
+  "dc458f82c2532d35": "Результат не зафиксирован",
+  "931ceeb630e6fe9e": "Зависит от",
+  "f41af2885e3db279": "Нет зависимостей",
+  "bcdedbef18cbf7fc": "Не удалось открыть папку плана",
+  "be02709045b54bb9": "При открытии папки плана произошла ошибка.",
+  "b3ce911ccc3716df": "Не удалось прочитать план этой ветки",
+  "27b9a112d9b6e47e": "Сервер не нашёл файл плана, доступный для чтения.",
+  "4a2bad8c7cc9ecbd": "Открыть папку",
+  "ea97d8f901ea8d5e": "Загрузка плана",
+  "0515863fbd84d463": "Сведения о ветке",
+  "f1e1dc74eb233c16": "План",
+  "7a25c78ab42579d2": ["Ветка этапа ", ["number"], " инициативы · ", ["repo"], " · ", ["status"]],
+  "3a9c375627fd71c5": ["Ветка этапа ", ["number"], " инициативы · ", ["status"]],
   "0e9520e0800933ef": "Открыть MR",
   "5c8dfb4143b0f7a2": ["Инициатива «", ["title"], "» снова открыта"],
   "7361415dbddb0076": ["Снова открыть «", ["title"], "»?"],
@@ -28012,20 +28025,22 @@
   "8ed6d8ff6dd26275": "Открыть инициативу снова",
   "fc67e6a2bd5cfcdc": [
     ["name"],
-    " and ",
+    " и ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " more branch"],
-        "other": [["count"], " more branches"]
+        "few": ["ещё ", ["count"], " ветки"],
+        "many": ["ещё ", ["count"], " веток"],
+        "one": ["ещё ", ["count"], " ветка"],
+        "other": ["ещё ", ["count"], " ветки"]
       }
     ]
   ],
   "6f61b499d44413cb": "выполняется",
   "0322b1988e813dfd": ["ожидает завершения «", ["name"], "»"],
   "18e3948d7b68a0e3": ["Завершено: ", ["settled"], " из ", ["total"]],
-  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "646074373e5e7682": ["Этап ", ["number"], " инициативы · ", ["title"]],
   "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Отложено",
   "0652a3683a341a9d": "Позже",
@@ -28035,8 +28050,8 @@
   "2389a341f7962b64": "Пока диалог был открыт, чекаут этой инициативы изменился, поэтому команда выше устарела. Закройте диалог и проверьте обновлённую карточку.",
   "0de7fe488e7bb021": "RuCode не смог подтвердить, закрыл ли её dispatch. Карточка переместится, только когда dispatch запишет закрытие.",
   "e4a8231595b1df3b": "Подтверждение",
-  "13d2f7b27eaf3dc6": "The plan request timed out.",
-  "3865af300f625e31": "The plan request failed.",
+  "13d2f7b27eaf3dc6": "Время ожидания плана истекло.",
+  "3865af300f625e31": "Не удалось получить план.",
   "836b74819b1ee5ce": "Сводка Dispatch",
   "c7f5b5951c634a57": ["Обновлено ", ["age"]],
   "5a5ab073eb54a544": ["Копия из кеша среды ", ["environment"]],
