@@ -2,8 +2,9 @@
 
 **Settings → Accounts** lists every Claude and Codex sign-in on every machine connected to RuCode. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. RuCode shows each account's plan and where it is signed in. It does not show your email address or your organization's name.
 
-- **List** shows every account.
-- **Needs attention** shows only the logins that need you, most urgent first: a different account, expired, signed out, unknown, then expiring soon.
+- **Needs attention** appears only when a login needs you. It lists those logins, most urgent first: a different account, expired, signed out, unknown, then expiring soon.
+- **Machines** shows each connected machine, how many accounts it has, and which accounts it allows.
+- **Pools** each get their own section listing the accounts in that pool.
 
 ## Add an account
 
