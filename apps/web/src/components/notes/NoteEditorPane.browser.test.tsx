@@ -588,6 +588,7 @@ describe("NoteEditorPane metadata", () => {
     await using screen = await pane.render();
 
     await screen.getByRole("combobox", { name: "State: Done" }).click();
+    await expect.element(page.getByRole("option", { name: "Reopen" })).toBeVisible();
     const glyphOf = (name: string) =>
       [...page.getByRole("option", { name }).element().querySelector("svg")!.classList].filter(
         (token) => token.startsWith("lucide-"),
