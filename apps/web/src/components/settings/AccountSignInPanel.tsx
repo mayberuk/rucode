@@ -90,6 +90,7 @@ export function AccountSignInPanel({
   const [startError, setStartError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const autoStarted = useRef(false);
+  const mounted = useRef(false);
   const ownFlowId = useRef<string | null>(null);
   const reservedTab = useRef<{ readonly tab: Window | null } | null>(null);
   const signedIn = useStableCallback(onSignedIn);
@@ -114,6 +115,12 @@ export function AccountSignInPanel({
     return null;
   }
 
+  function adoptStartedFlow(startedFlowId: string | null) {
+    ownFlowId.current = startedFlowId;
+    if (!mounted.current && startedFlowId !== null)
+      void cancel({ environmentId, input: { instanceId, flowId: startedFlowId } });
+  }
+
   function begin(callbackMode: "server" | "client") {
     setDraft("");
     setSentCallback(null);
@@ -121,7 +128,7 @@ export function AccountSignInPanel({
     setStartError(null);
     return run(() =>
       start({ environmentId, input: { instanceId, callbackMode } }).then((result) => {
-        if (result._tag === "Success") ownFlowId.current = result.value.flowId;
+        if (result._tag === "Success") adoptStartedFlow(result.value.flowId);
         return result;
       }),
     );
@@ -133,7 +140,7 @@ export function AccountSignInPanel({
       environmentId,
       input: { instanceId, callbackMode: readProviderAuthCallbackMode(environmentId) },
     }).then((result) => {
-      if (result._tag === "Success") ownFlowId.current = result.value.flowId;
+      if (result._tag === "Success") adoptStartedFlow(result.value.flowId);
       else if (!isAtomCommandInterrupted(result))
         setStartError(
           thrownErrorMessage(squashAtomCommandFailure(result), m) ??
@@ -141,6 +148,22 @@ export function AccountSignInPanel({
         );
     });
   });
+
+  const cancelRunningFlow = useStableCallback(() => {
+    if (active && flowId !== null) void cancel({ environmentId, input: { instanceId, flowId } });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the machine's running CLI sign-in when the panel unmounts, such as when Sign in again is closed mid-flow
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // StrictMode's simulated unmount remounts synchronously; only a real unmount stays unmounted here.
+      queueMicrotask(() => {
+        if (!mounted.current) cancelRunningFlow();
+      });
+    };
+  }, [cancelRunningFlow]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports a sign-in flow the machine finished, which arrives on its auth state stream
   useEffect(() => {

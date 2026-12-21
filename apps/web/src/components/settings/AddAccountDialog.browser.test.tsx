@@ -309,8 +309,13 @@ function setup(
   const counters = new Map<EnvironmentId, number>();
   const flows = new Map<string, { flowId: string; provider: string }>();
   const touched = new Set<string>();
-  const gates = { prepare: [] as Array<Promise<void>>, readBack: [] as Array<Promise<void>> };
+  const gates = {
+    prepare: [] as Array<Promise<void>>,
+    readBack: [] as Array<Promise<void>>,
+    start: [] as Array<Promise<void>>,
+  };
   const prepareFailures: string[] = [];
+  const expired = new Set<string>();
   let flowCounter = 0;
   const opened: boolean[] = [];
   const known = (key: string) =>
@@ -358,7 +363,10 @@ function setup(
     "environment-data:accounts.readBack": async (call) => {
       record("readBack", call);
       await gates.readBack.shift();
-      const back = readBacks.get(refKey(call.environmentId, call.input.instanceId as string));
+      const key = refKey(call.environmentId, call.input.instanceId as string);
+      if (expired.has(key))
+        return failure("unknownInstance", "The provider instance is unavailable.");
+      const back = readBacks.get(key);
       return back ? success(back) : failure("notSignedIn", "This login is not signed in.");
     },
     "environment-data:accounts.confirm": async (call) => {
@@ -400,6 +408,7 @@ function setup(
     "environment-data:accounts.renamePool": async () => failure("unknownPool", "Unused."),
     "environment-data:provider:auth-start": async (call) => {
       record("start", call);
+      await gates.start.shift();
       const instanceId = call.input.instanceId as string;
       const key = refKey(call.environmentId, instanceId);
       if (!known(key)) return failure("unknownInstance", "Unknown instance.");
@@ -464,9 +473,16 @@ function setup(
       environmentId: EnvironmentId = devboxBiruk,
     ) => readBacks.set(refKey(environmentId, instanceId), back),
     prepareFailures,
+    expire: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) =>
+      expired.add(refKey(environmentId, instanceId)),
     holdPrepare: () => {
       const held = gate();
       gates.prepare.push(held.opened);
+      return held.open;
+    },
+    holdStart: () => {
+      const held = gate();
+      gates.start.push(held.opened);
       return held.open;
     },
     holdReadBack: () => {
@@ -831,6 +847,32 @@ describe("AddAccountDialog", () => {
     expect(harness.calls("readBack")).toHaveLength(2);
   });
 
+  it("prepares a fresh sign-in when the machine no longer has the instance being read back", async () => {
+    using harness = setup();
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await toSignIn();
+    await harness.succeed(instance);
+    harness.expire(instance);
+    await userEvent.click(button("Next"));
+    await expect.element(dialog().getByText("The provider instance is unavailable.")).toBeVisible();
+    expect(harness.calls("prepare")).toHaveLength(1);
+
+    harness.setReadBack(
+      "claudeAgent_account_3",
+      readBackFor("claudeAgent_account_3", newPersonalKey),
+    );
+    await userEvent.click(button("Try again"));
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    expect(harness.calls("prepare")).toHaveLength(2);
+    await harness.succeed("claudeAgent_account_3");
+    await userEvent.click(button("Next"));
+    await expect.element(dialog().getByLabelText("Label")).toBeVisible();
+    expect(harness.calls("readBack").map((call) => call.input)).toEqual([
+      { instanceId: instance },
+      { instanceId: "claudeAgent_account_3" },
+    ]);
+  });
+
   it("adds a work account on a personal machine only after Sign in anyway, then signs in elsewhere", async () => {
     using harness = setup();
     await using _screen = await render(<Owner mode={{ kind: "add" }} />);
@@ -1135,6 +1177,87 @@ describe("AddAccountDialog", () => {
     expect(harness.opened).toEqual([false]);
     expect(harness.calls("discard")).toEqual([]);
     await expectNothingPrivate();
+  });
+
+  it("cancels the running sign-in once when Sign in again is closed mid-flow", async () => {
+    using harness = setup();
+    const workInstance = "claudeAgent";
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInAgain",
+          environmentId: macBook,
+          instanceId: ProviderInstanceId.make(workInstance),
+          accountKey: workKey,
+        }}
+      />,
+    );
+
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    const flowId = harness.flowOf(workInstance, macBook);
+    expect(flowId).not.toBeNull();
+    expect(harness.calls("cancel")).toEqual([]);
+    await userEvent.click(dialog().getByRole("button", { name: "Close" }));
+    await vi.waitFor(() =>
+      expect(harness.calls("cancel")).toEqual([
+        { environmentId: macBook, input: { instanceId: workInstance, flowId } },
+      ]),
+    );
+  });
+
+  it("cancels a flow whose start finishes after Sign in again was closed", async () => {
+    using harness = setup();
+    const workInstance = "claudeAgent";
+    const releaseStart = harness.holdStart();
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInAgain",
+          environmentId: macBook,
+          instanceId: ProviderInstanceId.make(workInstance),
+          accountKey: workKey,
+        }}
+      />,
+    );
+
+    await vi.waitFor(() => expect(harness.calls("start")).toHaveLength(1));
+    await userEvent.click(dialog().getByRole("button", { name: "Close" }));
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(harness.calls("cancel")).toEqual([]);
+    releaseStart();
+    await vi.waitFor(() =>
+      expect(harness.calls("cancel")).toEqual([
+        {
+          environmentId: macBook,
+          input: { instanceId: workInstance, flowId: harness.flowOf(workInstance, macBook) },
+        },
+      ]),
+    );
+    expect(harness.flowOf(workInstance, macBook)).not.toBeNull();
+  });
+
+  it("leaves Sign in again's flow running under React StrictMode's simulated unmount", async () => {
+    using harness = setup();
+    const workInstance = "claudeAgent";
+    harness.setReadBack(workInstance, readBackFor(workInstance, workKey), macBook);
+    await using screen = await render(null, { router: false });
+    await screen.rerender(
+      <StrictMode>
+        <Owner
+          mode={{
+            kind: "signInAgain",
+            environmentId: macBook,
+            instanceId: ProviderInstanceId.make(workInstance),
+            accountKey: workKey,
+          }}
+        />
+      </StrictMode>,
+    );
+
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    await harness.succeed(workInstance, macBook);
+    await expect.element(dialog().getByText("Signed in again")).toBeVisible();
+    expect(harness.calls("cancel")).toEqual([]);
   });
 
   it("offers Use as a new account when Sign in again reads back a different account", async () => {

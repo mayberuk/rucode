@@ -7,6 +7,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AccountRegistryError,
   AuthProvidersManageScope,
   ProviderDriverKind,
   type AccountPoolKey,
@@ -29,6 +30,7 @@ import {
   MonitorIcon,
   TriangleAlertIcon,
 } from "lucide-react";
+import * as Schema from "effect/Schema";
 import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 
 import { m } from "../../i18n/messages";
@@ -100,6 +102,8 @@ function StatusLine({
 
 const waitingIcon = <HourglassIcon aria-hidden className="size-3.5 shrink-0" />;
 const doneIcon = <CircleCheckIcon aria-hidden className="size-3.5 shrink-0" />;
+
+const isAccountRegistryError = Schema.is(AccountRegistryError);
 
 function Failure({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
@@ -181,6 +185,12 @@ function AddAccountWizard({
     return thrownErrorMessage(failure, m) ?? gt`Something went wrong. Try again.`;
   }
 
+  function instanceIsGone(result: AtomCommandResult<unknown, unknown>) {
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return false;
+    const failure = squashAtomCommandFailure(result);
+    return isAccountRegistryError(failure) && failure.reason === "unknownInstance";
+  }
+
   const discardPending = useStableCallback(() => {
     for (const signIn of instancesToDiscard(state, connectedIds)) {
       void discard({
@@ -231,7 +241,14 @@ function AddAccountWizard({
       return;
     }
     const message = failureMessage(result);
-    if (message !== null) dispatch({ type: "readBackFailed", environmentId, instanceId, message });
+    if (message !== null)
+      dispatch({
+        type: "readBackFailed",
+        environmentId,
+        instanceId,
+        message,
+        instanceGone: instanceIsGone(result),
+      });
   }
 
   function next() {
@@ -335,6 +352,7 @@ function AddAccountWizard({
         type: "machineFailed",
         environmentId,
         message: failureMessage(result) ?? gt`Something went wrong. Try again.`,
+        instanceGone: instanceIsGone(result),
       });
     const back = await readBack({ environmentId, input: { instanceId } });
     if (back._tag !== "Success") return fail(back);

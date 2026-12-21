@@ -329,6 +329,31 @@ describe("add account steps", () => {
     expect(currentReadBack(run(failed, { type: "retryReadBack" }))).toEqual({ status: "running" });
   });
 
+  it("drops a sign-in the machine no longer has and prepares a fresh one on Try again", () => {
+    const gone = run(
+      signedIn(),
+      { type: "next" },
+      {
+        type: "readBackFailed",
+        environmentId: devboxBiruk,
+        instanceId: prepared.instanceId,
+        message: "The provider instance is unavailable.",
+        instanceGone: true,
+      },
+    );
+    expect(gone.step).toBe(1);
+    expect(currentSignIn(gone)).toBeNull();
+    expect(isSignedIn(gone, ref(prepared))).toBe(false);
+    expect(prepareStatus(gone)).toEqual({
+      status: "failed",
+      message: "The provider instance is unavailable.",
+    });
+    const retrying = run(gone, { type: "retryPrepare" });
+    expect(prepareStatus(retrying)).toEqual({ status: "running" });
+    const fresh = { ...prepared, instanceId: ProviderInstanceId.make("claudeAgent_account_3") };
+    expect(currentSignIn(run(retrying, { type: "prepared", signIn: fresh }))).toEqual(fresh);
+  });
+
   it.each([
     { name: "step 2 to step 1", state: atSignIn, to: 0 },
     { name: "step 3 to step 2", state: () => atConfirm(), to: 1 },
@@ -713,6 +738,19 @@ describe("sign in on other machines", () => {
     );
   });
 
+  it("prepares a fresh sign-in on Try again when the machine dropped the instance", () => {
+    const gone = run(reading(), {
+      type: "machineFailed",
+      environmentId: macBook,
+      message: "The provider instance is unavailable.",
+      instanceGone: true,
+    });
+    expect(gone.machines[macBook]).toMatchObject({ phase: "failed", instanceId: null });
+    expect(run(gone, { type: "machineRetry", environmentId: macBook }).machines[macBook]).toBe(
+      undefined,
+    );
+  });
+
   it("reveals the machines outside the boundary on Sign in there anyway", () => {
     expect(atOtherMachines().othersRevealed).toBe(false);
     expect(run(atOtherMachines(), { type: "revealOtherMachines" }).othersRevealed).toBe(true);
@@ -849,6 +887,22 @@ describe("other machines", () => {
       signedIn: [machines[0]],
       offered: [],
       outside: [machines[1], machines[2]],
+    });
+  });
+
+  it("keeps a machine the fleet has no snapshot for outside the boundary", () => {
+    const unknown = { environmentId: EnvironmentId.make("env-unknown"), label: "Unknown" };
+    expect(
+      otherMachines({
+        fleet,
+        accountKey: workKey,
+        scope: "work",
+        machines: [...machines, unknown],
+      }),
+    ).toEqual({
+      signedIn: [machines[1]],
+      offered: [machines[2]],
+      outside: [machines[0], unknown],
     });
   });
 });
