@@ -51,13 +51,49 @@ it("does not treat a pure assignment as a command", () => {
   expect(wordsOf(`RUN_DIR="$(bash x.sh)"`)).toEqual([]);
 });
 
-it("drops leading assignments and a bash, sh or env wrapper so the program is first", () => {
+it("drops leading assignments and shell or env wrappers so the program is first", () => {
+  expect(wordsOf("bash /p/scripts/push-state.sh read")).toEqual([
+    ["/p/scripts/push-state.sh", "read"],
+  ]);
   expect(wordsOf("FOO=1 bash /p/scripts/push-state.sh read")).toEqual([
     ["/p/scripts/push-state.sh", "read"],
   ]);
   expect(wordsOf("/bin/sh run.sh")).toEqual([["run.sh"]]);
+  expect(wordsOf("zsh -l")).toEqual([["-l"]]);
   expect(wordsOf("env A=1 B=2 dp spec lint x.md")).toEqual([["dp", "spec", "lint", "x.md"]]);
   expect(wordsOf("A=1 dp x")).toEqual([["dp", "x"]]);
+});
+
+it.each([
+  "/usr/bin/zsh -lc 'dp delivery map card-states-fixture'",
+  "A=1 /usr/bin/env B=2 /bin/sh -ec 'dp delivery map card-states-fixture'",
+  "bash -lic 'dp delivery map card-states-fixture'",
+  `bash -c "bash -c 'dp delivery map card-states-fixture'"`,
+])("parses the script in a shell command: %s", (command) => {
+  expect(wordsOf(command)).toEqual([["dp", "delivery", "map", "card-states-fixture"]]);
+});
+
+it("resolves cd inside a shell script against its starting directory", () => {
+  expect(
+    segments('cd sub && bash -c "cd /x && dp initiative approve s --stage=2" && dp after'),
+  ).toEqual([
+    { words: ["cd", "sub"], cwd: "/start", assignments: new Map() },
+    { words: ["cd", "/x"], cwd: "/start/sub", assignments: new Map() },
+    {
+      words: ["dp", "initiative", "approve", "s", "--stage=2"],
+      cwd: "/x",
+      assignments: new Map(),
+    },
+    { words: ["dp", "after"], cwd: "/start/sub", assignments: new Map() },
+  ]);
+});
+
+it("stops unwrapping deeply nested shell scripts and still reads later segments", () => {
+  let command = "dp inside";
+  for (let depth = 0; depth < 8; depth += 1) {
+    command = `bash -c '${command.replaceAll("'", "'\\''")}'`;
+  }
+  expect(wordsOf(`${command} && dp after`)).toEqual([["dp", "after"]]);
 });
 
 it("exposes the leading assignments of a segment", () => {

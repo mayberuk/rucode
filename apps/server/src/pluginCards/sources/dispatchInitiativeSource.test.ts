@@ -143,6 +143,7 @@ const setup = Effect.fnUntraced(function* (initial: Reply = output(show())) {
 it.layer(NodeServices.layer)("dispatch initiative source", (it) => {
   it.effect.each([
     ["delivery map", "dp delivery map widgets"],
+    ["zsh-wrapped delivery map", "/usr/bin/zsh -lc 'dp delivery map widgets'"],
     ["delivery lint", "dp delivery lint widgets"],
     ["initiative approve", "dp initiative approve widgets"],
     ["boolean flags around the slug", "dp delivery lint --json widgets --json"],

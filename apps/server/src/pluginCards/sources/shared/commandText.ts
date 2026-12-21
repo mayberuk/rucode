@@ -9,7 +9,9 @@ export interface CommandSegment {
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WRAPPERS = new Set(["bash", "sh", "env"]);
+const SHELL_WRAPPERS = new Set(["bash", "sh", "zsh"]);
+const SHELL_COMMAND_OPTION = /^-[A-Za-z]*c[A-Za-z]*$/;
+const MAX_SHELL_DEPTH = 4;
 
 export function resolvePath(cwd: string, path: string): string {
   const joined = NodePathPosix.isAbsolute(path)
@@ -148,29 +150,44 @@ function programWords(raw: ReadonlyArray<string>) {
   };
   let start = takeAssignments(0);
   const first = raw[start];
-  if (first !== undefined && WRAPPERS.has(basename(first))) {
-    start += 1;
-    if (basename(first) === "env") start = takeAssignments(start);
-  }
-  return { words: raw.slice(start), assignments };
+  if (first !== undefined && basename(first) === "env") start = takeAssignments(start + 1);
+  const program = raw[start];
+  const shell = program !== undefined && SHELL_WRAPPERS.has(basename(program));
+  if (shell) start += 1;
+  return { words: raw.slice(start), assignments, shell };
 }
 
 /** A `cd` target that can be resolved without a shell: no `~`, `$`, `-` or backtick. */
 const isResolvableDirectory = (target: string) =>
   target !== "-" && !target.startsWith("~") && !/[$`]/.test(target);
 
-export function commandSegments(command: string, cwd: string): ReadonlyArray<CommandSegment> {
-  const segments: Array<CommandSegment> = [];
+function appendCommandSegments(
+  command: string,
+  cwd: string,
+  segments: Array<CommandSegment>,
+  shellDepth: number,
+) {
   let current = cwd;
   for (const raw of tokenize(command)) {
-    const { words, assignments } = programWords(raw);
-    if (words.length === 0) continue;
+    const { words, assignments, shell } = programWords(raw);
+    const [program, target] = words;
+    if (program === undefined) continue;
+    if (shell && target !== undefined && SHELL_COMMAND_OPTION.test(program)) {
+      if (shellDepth < MAX_SHELL_DEPTH) {
+        appendCommandSegments(target, current, segments, shellDepth + 1);
+      }
+      continue;
+    }
     segments.push({ words, cwd: current, assignments });
-    const target = words[1];
-    if (words[0] === "cd" && target !== undefined && isResolvableDirectory(target)) {
+    if (program === "cd" && target !== undefined && isResolvableDirectory(target)) {
       current = resolvePath(current, target);
     }
   }
+}
+
+export function commandSegments(command: string, cwd: string): ReadonlyArray<CommandSegment> {
+  const segments: Array<CommandSegment> = [];
+  appendCommandSegments(command, cwd, segments, 0);
   return segments;
 }
 
