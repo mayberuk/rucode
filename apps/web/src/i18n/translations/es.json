@@ -8835,6 +8835,7 @@
   "f5abe37d221769d7": "Nuevo grupo…",
   "78b96e6088c4cb45": "Quitar del grupo",
   "4764ea56fa675e1b": "Buscar en el hilo",
+  "48ff2049dfba0f4e": "Resumen",
   "4e4aef4304d3d46b": "Volver a la ventana principal",
   "fdce7a834dd0dc4e": "Abrir en ventana independiente",
   "b0ee53f27b5d15c8": ["Nuevo hilo en ", ["branch"]],
@@ -9551,6 +9552,7 @@
   "19002185afc9bed1": "Publicando el repositorio",
   "a77f3a8c8a54e566": "Preparando el hilo de la pull request",
   "516ba3b741c07f77": "Datos de inicio de terminal no válidos",
+  "463c593d253f26fb": "El modelo no respondió a tiempo.",
   "49413c094f376c9d": "Este entorno no pudo informar del uso.",
   "78a3c5c5e2ef4710": "Esta conexión no puede cambiar hilos ni proyectos.",
   "6299380f954608f7": "No se pudo acceder a este entorno. Vuelve a intentarlo.",
@@ -11469,6 +11471,96 @@
   ],
   "14172f88d51d8511": "Falló",
   "2a61b633ec5035a5": "Aún no hay agentes",
+  "23a96e7ad66a8477": "Aún no has leído este hilo",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estuviste fuera ", ["count"], " minuto"],
+        "other": ["Estuviste fuera ", ["count"], " minutos"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estuviste fuera ", ["count"], " hora"],
+        "other": ["Estuviste fuera ", ["count"], " horas"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estuviste fuera ", ["count"], " día"],
+        "other": ["Estuviste fuera ", ["count"], " días"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Ahora no",
+  "8d5ef40f11556e4c": "Resumen del hilo",
+  "4063f6adcbf2dd66": "ha terminado una ejecución desde entonces",
+  "634eb93a5118e176": "Escribirlo de nuevo",
+  "43f4c9d9aa5c8aa8": "Cerrar el resumen",
+  "394cbd505b1672f6": "Resumen",
+  "37c043761e678270": "Estado actual del hilo",
+  "a9f8856a80cad2be": "El hilo tiene mensajes nuevos desde este resumen.",
+  "67d2a63f7e9cb961": "En ejecución",
+  "88fce8f2c6539650": ["En ejecución · ", ["duration"]],
+  "896813f56d959f03": ["La última ejecución falló ", ["age"]],
+  "3d2c428af660d91d": ["La última ejecución se detuvo ", ["age"]],
+  "792a4e76c6b92e51": ["La última ejecución terminó ", ["age"]],
+  "ef5edd2b47698b04": "Esperando tu respuesta",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin confirmar"],
+        "other": [["count"], " archivos sin confirmar"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Fusionada",
+  "bcdbd67c1aa33eca": "Cerrada",
+  "5fff69737b24d87d": "Borrador",
+  "5c1d2b6a4c2adc66": "Comprobaciones superadas",
+  "157fff4c984665e4": "Comprobaciones fallidas",
+  "e4069c27c3532b77": "Comprobaciones en curso",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ayudante sigue en ejecución"],
+        "other": [["count"], " ayudantes siguen en ejecución"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Escribiendo un resumen…",
+  "01179d2aa5c52a02": "Todavía no hay nada que resumir.",
+  "de3ee7c848cfbe16": "No se pudo escribir un resumen: no hay ningún modelo de texto disponible.",
+  "c8346b2f2a799251": "No se pudo escribir un resumen.",
+  "cf7fc396a3345959": "Elegir un modelo en Ajustes",
+  "850caedf0da1b88a": "Decidido",
+  "6211d05a4af6b790": "Abierto",
+  "daae57d051e8c38a": "Preguntaste",
+  "86176b65bc5c3501": "El agente respondió",
+  "df44ae2b22f99531": [
+    "Escrito por ",
+    ["model"],
+    " a partir del primer mensaje y los últimos ",
+    ["count"],
+    " de ",
+    ["total"],
+    ". Se omitieron los mensajes anteriores."
+  ],
+  "c9a25a2d13104a90": ["Escrito por ", ["model"], " a partir de todo el hilo."],
   "46a1f59b084a6fbe": "Iniciando",
   "9d5919ee08628e3e": "En ejecución",
   "e5a415ec6e6134ad": "En cola",
@@ -12750,7 +12842,6 @@
   "981cd824de3bcc4f": "El coordinador está respondiendo…",
   "ac9ef65379bd3f1c": "Preguntar por esta decisión",
   "8b78112ac757c7c0": "Enviar pregunta",
-  "9145a516edab8a43": "Ahora no",
   "116a20e288273e2d": "Revertir",
   "5e258cadc58568b4": "Por qué",
   "298141e4bd07819b": "Preguntar por qué",
@@ -16616,9 +16707,6 @@
     "."
   ],
   "c25af012d8b60677": "Abierta",
-  "5fff69737b24d87d": "Borrador",
-  "bcdbd67c1aa33eca": "Cerrada",
-  "a47b852425d1385a": "Fusionada",
   "1b604ba15b1939c0": "Abrir en el host",
   "90affb45e8855742": ["Abrir en ", ["host"]],
   "3e8600bbd366d3b6": "Copiar enlace",
@@ -17109,6 +17197,11 @@
   "e1ade8e1d15f6e0d": "Ilustración de Nightly",
   "e37677a15b1dc4dc": "Ilustración de Dev",
   "83e9890e28774019": "Etiqueta de versión",
+  "30744965b7824336": "Desactivado",
+  "40eb267f079ffd5e": "30 minutos",
+  "51bc0e376d49308f": "1 hora",
+  "2d48e20fc158d905": "4 horas",
+  "e2eda3619661f16f": "1 día",
   "fa19d6dfe885a810": "Cómodo",
   "82489df317cb56f7": "Ancho",
   "238e97d628be7d44": "Completo",
@@ -17142,6 +17235,9 @@
   "b39959839820cb3f": "Compone matemáticas LaTeX, como $x^2$ o \\[x^2\\], en los mensajes y las vistas previas de Markdown. El cuadro de mensaje mantiene editable el código TeX.",
   "fbf55f7b88a7ed01": "Restablecer el renderizado matemático al valor predeterminado",
   "742e09370bcf1022": "Renderizar matemáticas",
+  "25328c456908f6cb": "Muestra un resumen de un clic de un hilo cuando vuelves a él tras estar fuera este tiempo.",
+  "3756b89992f4f03a": "Restablecer la oferta de resumen al valor predeterminado",
+  "92f61f319d86bcf1": "Ofrecer un resumen al volver tras",
   "d63c0bde4186681f": "Define la rapidez con la que se abren y cierran los paneles.",
   "a7bf434e6b31c8fd": "Duración de la animación de los paneles",
   "2d88cd7fbd517a40": "Restablecer las animaciones de paneles al valor predeterminado",
@@ -18769,6 +18865,7 @@
   "f3d8f81de0f3f663": "Hilo: resolver",
   "81af34b9e2bb4ed7": "Hilo: fijar",
   "8298dd9ebe225f36": "Hilo: regenerar título",
+  "4a12f847ee422885": "Hilo: resumen",
   "e1fd2948276c18e3": "Hilo: deshacer",
   "a3bcedcc70a86ee9": "Uso: coste",
   "b8816b28178657f0": "Uso: tokens",
@@ -18838,7 +18935,6 @@
   "d3866ead082d14e5": "Añadir atajo de teclado",
   "d4345c90894a3220": "Abrir keybindings.json",
   "e56a8d51219efaa0": "Ningún atajo de teclado coincide con tu búsqueda.",
-  "30744965b7824336": "Desactivado",
   "67b629d0f2dcabdb": "Cuando lo pida",
   "7649181bd2173f19": "Automático",
   "a0027242afc82925": "Los agentes no envían comentarios al equipo de T3.",
@@ -20636,6 +20732,7 @@
   "ce96b983f10b7034": "Confirmación al cerrar terminales",
   "e339939e626a458a": "Confirmación al eliminar",
   "37332cedde655a07": "Atajo para salir",
+  "33aa8dc75812eeec": "Modelo del resumen",
   "80689a0dc7d82e6c": "Instrucciones para los títulos de hilos",
   "3536e53c8aeccfaa": "¿Restaurar los ajustes predeterminados?",
   "921adb918d97c345": ["Se restablecerá: ", ["settings"], "."],
@@ -21834,6 +21931,8 @@
   "797a847b60405422": "Añade una API de modelos para escribir títulos de hilos, mensajes de commit y otros textos breves sin iniciar un agente de código.",
   "6cd8b646b9e46f4f": "Desactivado · ",
   "9f06f839d33cb550": ["Más acciones para ", ["name"]],
+  "3ef27822b0c7e3a2": "De forma predeterminada, los resúmenes usan Haiku 5.5 cuando Claude está configurado; si no, tu modelo de generación de texto.",
+  "2cd16062b9d698f0": "Usar un modelo de resumen aparte",
   "0faf99576edf98ea": "Añadir un generador de texto",
   "cb48e98d00817f82": "Escribe títulos de hilos, mensajes de commit y otros textos breves sin iniciar un agente de código. Tu clave de API se guarda en este entorno.",
   "cb36fd455e309749": "Servicio",
@@ -22609,6 +22708,7 @@
   "b6ed2aab885b4c44": "transparente transparencia sólido menús diálogos cuadro mensaje compositor",
   "621bd3cfb98d4ac9": "rojo verde azul naranja adiciones eliminaciones cambios recuentos paleta daltonismo",
   "a85e5014889a9732": "ancho ancho completo columna diseño mensajes cuadro mensaje compositor monitor",
+  "80ac2e6a3fe96b84": "hilo resumen recap ponerse al día ausente inactivo volver minutos hora día desactivado",
   "43641551d79f7e37": "ancho ancho completo en línea página renderizar gráfico panel artefacto centrado",
   "817c75fd131771b6": "personalizar mostrar ocultar panel tarjeta entorno editor scripts rama pull request git cambios servidores automatizaciones linaje uso límites 5 horas semanal cuota tokens ventana de contexto",
   "b5c67211f1634ede": "personalizar diseño barra lateral hilo fila tarjeta línea rama worktree entorno máquina proyecto pull request incidencias terminales agentes ocultar mover",
@@ -22732,6 +22832,7 @@
   "5adabd515ad931c3": "fuentes de uso CLIProxyAPI proxy de CLI hub cuota suscripción límites gestión clave añadir quitar",
   "9064800223f7e641": "Generadores de texto",
   "4789486105d5b4aa": "modelo api clave de api openai openrouter anthropic ollama lm studio endpoint personalizado url base títulos de hilos mensajes de commit",
+  "ff4fa236a31d46fc": "hilo resumen recap ponerse al día modelo haiku generación de texto",
   "ba742ef27be1950e": "Intervalo de comprobación de estado",
   "17705d2a5c2f4986": "actualizar disponibilidad versiones estado de autenticación modelos sondeos en segundo plano segundos desactivado",
   "d0a704131bf21945": "herramientas tools mcp servidor añadir editar quitar iniciar sesión cerrar sesión oauth gateway conector token revocar",
@@ -26035,7 +26136,6 @@
   "a548384d56f61512": [["role"], " en ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "No hay nada en ejecución",
-  "67d2a63f7e9cb961": "En ejecución",
   "68527a6ca93cab76": "Ejecuciones de agentes hasta ahora",
   "eabbd4ed213a2269": [
     [

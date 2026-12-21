@@ -8,6 +8,7 @@
     "mcp-tool-use:regrade": "node mcp-tool-use/regrade.ts",
     "mcp-tool-use:compare": "node mcp-tool-use/compare-arms.ts",
     "thread-titles": "node --env-file-if-exists=../.env thread-titles/run.ts",
+    "thread-recap": "node --env-file-if-exists=../.env thread-recap/run.ts",
     "pr-content": "node --env-file-if-exists=../.env pr-content/run.ts",
     "project-actions": "node --env-file-if-exists=../.env project-actions/run.ts",
     "voice-cleanup": "node --env-file-if-exists=../.env voice-cleanup/run.ts",

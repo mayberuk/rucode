@@ -8678,6 +8678,7 @@
   "f5abe37d221769d7": "New group…",
   "78b96e6088c4cb45": "Remove from group",
   "4764ea56fa675e1b": "Find in thread",
+  "48ff2049dfba0f4e": "Recap",
   "4e4aef4304d3d46b": "Return to main window",
   "fdce7a834dd0dc4e": "Pop out into window",
   "b0ee53f27b5d15c8": ["New thread on ", ["branch"]],
@@ -9403,6 +9404,7 @@
   "19002185afc9bed1": "Publishing repository",
   "a77f3a8c8a54e566": "Preparing pull request thread",
   "516ba3b741c07f77": "Invalid terminal launch input",
+  "463c593d253f26fb": "The model didn't answer in time.",
   "49413c094f376c9d": "This environment could not report usage.",
   "78a3c5c5e2ef4710": "This connection cannot change threads or projects.",
   "6299380f954608f7": "Could not reach this environment. Try again.",
@@ -11301,6 +11303,96 @@
   ],
   "14172f88d51d8511": "Failed",
   "2a61b633ec5035a5": "No agents yet",
+  "23a96e7ad66a8477": "You haven't read this thread yet",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You were away ", ["count"], " minute"],
+        "other": ["You were away ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You were away ", ["count"], " hour"],
+        "other": ["You were away ", ["count"], " hours"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You were away ", ["count"], " day"],
+        "other": ["You were away ", ["count"], " days"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Not now",
+  "8d5ef40f11556e4c": "Thread recap",
+  "4063f6adcbf2dd66": "a run finished since",
+  "634eb93a5118e176": "Write it again",
+  "43f4c9d9aa5c8aa8": "Close the recap",
+  "394cbd505b1672f6": "Recap",
+  "37c043761e678270": "Thread state now",
+  "a9f8856a80cad2be": "The thread has new messages since this recap.",
+  "67d2a63f7e9cb961": "Running now",
+  "88fce8f2c6539650": ["Running now · ", ["duration"]],
+  "896813f56d959f03": ["Last run failed ", ["age"]],
+  "3d2c428af660d91d": ["Last run stopped ", ["age"]],
+  "792a4e76c6b92e51": ["Last run finished ", ["age"]],
+  "ef5edd2b47698b04": "Waiting for your answer",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file not committed"],
+        "other": [["count"], " files not committed"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Merged",
+  "bcdbd67c1aa33eca": "Closed",
+  "5fff69737b24d87d": "Draft",
+  "5c1d2b6a4c2adc66": "Checks passing",
+  "157fff4c984665e4": "Checks failing",
+  "e4069c27c3532b77": "Checks running",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " helper still running"],
+        "other": [["count"], " helpers still running"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Writing a recap…",
+  "01179d2aa5c52a02": "There's nothing to recap yet.",
+  "de3ee7c848cfbe16": "Couldn't write a recap: no text model is available.",
+  "c8346b2f2a799251": "Couldn't write a recap.",
+  "cf7fc396a3345959": "Choose a model in Settings",
+  "850caedf0da1b88a": "Decided",
+  "6211d05a4af6b790": "Open",
+  "daae57d051e8c38a": "You asked",
+  "86176b65bc5c3501": "Agent replied",
+  "df44ae2b22f99531": [
+    "Written by ",
+    ["model"],
+    " from the first message and the last ",
+    ["count"],
+    " of ",
+    ["total"],
+    ". Earlier messages skipped."
+  ],
+  "c9a25a2d13104a90": ["Written by ", ["model"], " from the whole thread."],
   "46a1f59b084a6fbe": "Starting",
   "9d5919ee08628e3e": "Running",
   "e5a415ec6e6134ad": "Queued",
@@ -12557,7 +12649,6 @@
   "981cd824de3bcc4f": "Coordinator is answering…",
   "ac9ef65379bd3f1c": "Ask about this call",
   "8b78112ac757c7c0": "Send question",
-  "9145a516edab8a43": "Not now",
   "116a20e288273e2d": "Reverse",
   "5e258cadc58568b4": "Why",
   "298141e4bd07819b": "Ask why",
@@ -16411,9 +16502,6 @@
     "."
   ],
   "c25af012d8b60677": "Open",
-  "5fff69737b24d87d": "Draft",
-  "bcdbd67c1aa33eca": "Closed",
-  "a47b852425d1385a": "Merged",
   "1b604ba15b1939c0": "Open on host",
   "90affb45e8855742": ["Open on ", ["host"]],
   "3e8600bbd366d3b6": "Copy link",
@@ -16897,6 +16985,11 @@
   "e1ade8e1d15f6e0d": "Nightly artwork",
   "e37677a15b1dc4dc": "Dev artwork",
   "83e9890e28774019": "Version pill",
+  "30744965b7824336": "Off",
+  "40eb267f079ffd5e": "30 minutes",
+  "51bc0e376d49308f": "1 hour",
+  "2d48e20fc158d905": "4 hours",
+  "e2eda3619661f16f": "1 day",
   "fa19d6dfe885a810": "Comfortable",
   "82489df317cb56f7": "Wide",
   "238e97d628be7d44": "Full",
@@ -16930,6 +17023,9 @@
   "b39959839820cb3f": "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.",
   "fbf55f7b88a7ed01": "Reset math rendering to default",
   "742e09370bcf1022": "Render math",
+  "25328c456908f6cb": "Show a one-click recap of a thread when you come back to it after this long away.",
+  "3756b89992f4f03a": "Reset recap offer to default",
+  "92f61f319d86bcf1": "Offer a recap when you return after",
   "d63c0bde4186681f": "Set how fast panels open and close.",
   "a7bf434e6b31c8fd": "Panel animation duration",
   "2d88cd7fbd517a40": "Reset panel animations to default",
@@ -18552,6 +18648,7 @@
   "f3d8f81de0f3f663": "Thread: Settle",
   "81af34b9e2bb4ed7": "Thread: Pin",
   "8298dd9ebe225f36": "Thread: Regenerate Title",
+  "4a12f847ee422885": "Thread: Recap",
   "e1fd2948276c18e3": "Thread: Undo",
   "a3bcedcc70a86ee9": "Usage: Cost",
   "b8816b28178657f0": "Usage: Tokens",
@@ -18621,7 +18718,6 @@
   "d3866ead082d14e5": "Add keybinding",
   "d4345c90894a3220": "Open keybindings.json",
   "e56a8d51219efaa0": "No keybindings match your search.",
-  "30744965b7824336": "Off",
   "67b629d0f2dcabdb": "When I ask",
   "7649181bd2173f19": "Automatic",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",
@@ -20395,6 +20491,7 @@
   "ce96b983f10b7034": "Terminal close confirmation",
   "e339939e626a458a": "Delete confirmation",
   "37332cedde655a07": "Quit shortcut",
+  "33aa8dc75812eeec": "Recap model",
   "80689a0dc7d82e6c": "Thread title instructions",
   "3536e53c8aeccfaa": "Restore default settings?",
   "921adb918d97c345": ["This will reset: ", ["settings"], "."],
@@ -21589,6 +21686,8 @@
   "797a847b60405422": "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.",
   "6cd8b646b9e46f4f": "Off · ",
   "9f06f839d33cb550": ["More actions for ", ["name"]],
+  "3ef27822b0c7e3a2": "By default recaps use Haiku 5.5 when Claude is set up, otherwise your text generation model.",
+  "2cd16062b9d698f0": "Use a separate recap model",
   "0faf99576edf98ea": "Add a text generator",
   "cb48e98d00817f82": "Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.",
   "cb36fd455e309749": "Service",
@@ -22346,6 +22445,7 @@
   "b6ed2aab885b4c44": "transparent transparency solid menus dialogs composer",
   "621bd3cfb98d4ac9": "red green blue orange additions deletions changes counts palette colorblind",
   "a85e5014889a9732": "wide full width column layout messages composer monitor",
+  "80ac2e6a3fe96b84": "thread recap summary catch up away idle return minutes hour day off",
   "43641551d79f7e37": "wide full width inline page render chart dashboard artifact centered",
   "817c75fd131771b6": "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
   "b5c67211f1634ede": "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
@@ -22469,6 +22569,7 @@
   "5adabd515ad931c3": "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
   "9064800223f7e641": "Text generators",
   "4789486105d5b4aa": "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
+  "ff4fa236a31d46fc": "thread recap summary catch up model haiku text generation",
   "ba742ef27be1950e": "Health check interval",
   "17705d2a5c2f4986": "refresh availability versions auth state models background probes seconds off",
   "d0a704131bf21945": "tools mcp server add edit remove sign in sign out oauth gateway connector token revoke",
@@ -25695,7 +25796,6 @@
   "a548384d56f61512": [["role"], " on ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Nothing running now",
-  "67d2a63f7e9cb961": "Running now",
   "68527a6ca93cab76": "Agent runs so far",
   "eabbd4ed213a2269": [
     [

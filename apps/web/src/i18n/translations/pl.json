@@ -9744,6 +9744,7 @@
   "f5abe37d221769d7": "Nowa grupa…",
   "78b96e6088c4cb45": "Usuń z grupy",
   "4764ea56fa675e1b": "Znajdź w wątku",
+  "48ff2049dfba0f4e": "Podsumowanie",
   "4e4aef4304d3d46b": "Wróć do głównego okna",
   "fdce7a834dd0dc4e": "Otwórz w osobnym oknie",
   "b0ee53f27b5d15c8": ["Nowy wątek na ", ["branch"]],
@@ -10527,6 +10528,7 @@
   "19002185afc9bed1": "Publikowanie repozytorium",
   "a77f3a8c8a54e566": "Przygotowywanie wątku pull requesta",
   "516ba3b741c07f77": "Nieprawidłowe dane wejściowe uruchomienia terminala",
+  "463c593d253f26fb": "Model nie odpowiedział na czas.",
   "49413c094f376c9d": "To środowisko nie mogło zgłosić użycia.",
   "78a3c5c5e2ef4710": "To połączenie nie może zmieniać wątków ani projektów.",
   "6299380f954608f7": "Nie udało się dotrzeć do tego środowiska. Spróbuj ponownie.",
@@ -12499,6 +12501,106 @@
   ],
   "14172f88d51d8511": "Niepowodzenie",
   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
+  "23a96e7ad66a8477": "Nie przeczytano jeszcze tego wątku",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cię nie było ", ["count"], " minutę"],
+        "few": ["Cię nie było ", ["count"], " minuty"],
+        "many": ["Cię nie było ", ["count"], " minut"],
+        "other": ["Cię nie było ", ["count"], " minuty"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cię nie było ", ["count"], " godzinę"],
+        "few": ["Cię nie było ", ["count"], " godziny"],
+        "many": ["Cię nie było ", ["count"], " godzin"],
+        "other": ["Cię nie było ", ["count"], " godziny"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cię nie było ", ["count"], " dzień"],
+        "few": ["Cię nie było ", ["count"], " dni"],
+        "many": ["Cię nie było ", ["count"], " dni"],
+        "other": ["Cię nie było ", ["count"], " dnia"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Nie teraz",
+  "8d5ef40f11556e4c": "Podsumowanie wątku",
+  "4063f6adcbf2dd66": "od tego czasu zakończył się przebieg",
+  "634eb93a5118e176": "Napisz ponownie",
+  "43f4c9d9aa5c8aa8": "Zamknij podsumowanie",
+  "394cbd505b1672f6": "Podsumowanie",
+  "37c043761e678270": "Aktualny stan wątku",
+  "a9f8856a80cad2be": "W wątku są nowe wiadomości od tego podsumowania.",
+  "67d2a63f7e9cb961": "Działa teraz",
+  "88fce8f2c6539650": ["Trwa teraz · ", ["duration"]],
+  "896813f56d959f03": ["Ostatni przebieg zakończył się błędem ", ["age"]],
+  "3d2c428af660d91d": ["Ostatni przebieg zatrzymano ", ["age"]],
+  "792a4e76c6b92e51": ["Ostatni przebieg zakończył się ", ["age"]],
+  "ef5edd2b47698b04": "Czeka na Twoją odpowiedź",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik bez commita"],
+        "few": [["count"], " pliki bez commita"],
+        "many": [["count"], " plików bez commita"],
+        "other": [["count"], " pliku bez commita"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Scalone",
+  "bcdbd67c1aa33eca": "Zamknięte",
+  "5fff69737b24d87d": "Wersja robocza",
+  "5c1d2b6a4c2adc66": "Sprawdzenia zaliczone",
+  "157fff4c984665e4": "Sprawdzenia nieudane",
+  "e4069c27c3532b77": "Sprawdzenia trwają",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pomocnik nadal działa"],
+        "few": [["count"], " pomocników nadal działa"],
+        "many": [["count"], " pomocników nadal działa"],
+        "other": [["count"], " pomocnika nadal działa"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Piszę podsumowanie…",
+  "01179d2aa5c52a02": "Nie ma jeszcze czego podsumowywać.",
+  "de3ee7c848cfbe16": "Nie udało się napisać podsumowania: brak dostępnego modelu tekstowego.",
+  "c8346b2f2a799251": "Nie udało się napisać podsumowania.",
+  "cf7fc396a3345959": "Wybierz model w Ustawieniach",
+  "850caedf0da1b88a": "Ustalone",
+  "6211d05a4af6b790": "Otwarte",
+  "daae57d051e8c38a": "Twoja prośba",
+  "86176b65bc5c3501": "Odpowiedź agenta",
+  "df44ae2b22f99531": [
+    "Napisane przez ",
+    ["model"],
+    " na podstawie pierwszej wiadomości i ostatnich ",
+    ["count"],
+    " z ",
+    ["total"],
+    ". Wcześniejsze wiadomości pominięto."
+  ],
+  "c9a25a2d13104a90": ["Napisane przez ", ["model"], " na podstawie całego wątku."],
   "46a1f59b084a6fbe": "Rozpoczynanie",
   "9d5919ee08628e3e": "W toku",
   "e5a415ec6e6134ad": "W kolejce",
@@ -13850,7 +13952,6 @@
   "981cd824de3bcc4f": "Koordynator odpowiada…",
   "ac9ef65379bd3f1c": "Zapytaj o tę decyzję",
   "8b78112ac757c7c0": "Wyślij pytanie",
-  "9145a516edab8a43": "Nie teraz",
   "116a20e288273e2d": "Cofnij",
   "5e258cadc58568b4": "Dlaczego",
   "298141e4bd07819b": "Zapytaj dlaczego",
@@ -17982,9 +18083,6 @@
     "."
   ],
   "c25af012d8b60677": "Otwarte",
-  "5fff69737b24d87d": "Wersja robocza",
-  "bcdbd67c1aa33eca": "Zamknięte",
-  "a47b852425d1385a": "Scalone",
   "1b604ba15b1939c0": "Otwórz na hoście",
   "90affb45e8855742": ["Otwórz na ", ["host"]],
   "3e8600bbd366d3b6": "Kopiuj link",
@@ -18505,6 +18603,11 @@
   "e1ade8e1d15f6e0d": "Grafika Nightly",
   "e37677a15b1dc4dc": "Grafika deweloperska",
   "83e9890e28774019": "Plakietka wersji",
+  "30744965b7824336": "Wyłączone",
+  "40eb267f079ffd5e": "30 minut",
+  "51bc0e376d49308f": "1 godzina",
+  "2d48e20fc158d905": "4 godziny",
+  "e2eda3619661f16f": "1 dzień",
   "fa19d6dfe885a810": "Komfortowe",
   "82489df317cb56f7": "Szerokie",
   "238e97d628be7d44": "Pełne",
@@ -18538,6 +18641,9 @@
   "b39959839820cb3f": "Składaj matematykę LaTeX, taką jak $x^2$ albo \\[x^2\\], w wiadomościach i podglądach Markdown. Edytor zachowuje edytowalne źródło TeX.",
   "fbf55f7b88a7ed01": "Przywróć domyślne renderowanie matematyki",
   "742e09370bcf1022": "Renderowanie matematyki",
+  "25328c456908f6cb": "Pokaż podsumowanie jednym kliknięciem, gdy wracasz do wątku po takiej nieobecności.",
+  "3756b89992f4f03a": "Przywróć domyślną propozycję podsumowania",
+  "92f61f319d86bcf1": "Proponuj podsumowanie po powrocie po",
   "d63c0bde4186681f": "Ustaw, jak szybko panele się otwierają i zamykają.",
   "a7bf434e6b31c8fd": "Czas trwania animacji paneli",
   "2d88cd7fbd517a40": "Przywróć domyślne animacje paneli",
@@ -20244,6 +20350,7 @@
   "f3d8f81de0f3f663": "Wątek: Dokończ",
   "81af34b9e2bb4ed7": "Wątek: Przypnij",
   "8298dd9ebe225f36": "Wątek: Wygeneruj ponownie tytuł",
+  "4a12f847ee422885": "Wątek: Podsumowanie",
   "e1fd2948276c18e3": "Wątek: Cofnij",
   "a3bcedcc70a86ee9": "Użycie: Koszt",
   "b8816b28178657f0": "Użycie: Tokeny",
@@ -20313,7 +20420,6 @@
   "d3866ead082d14e5": "Dodaj skrót klawiszowy",
   "d4345c90894a3220": "Otwórz keybindings.json",
   "e56a8d51219efaa0": "Żaden skrót nie pasuje do Twojego wyszukiwania.",
-  "30744965b7824336": "Wyłączone",
   "67b629d0f2dcabdb": "Kiedy o to poproszę",
   "7649181bd2173f19": "Automatyczne",
   "a0027242afc82925": "Agenci nie wysyłają zespołowi T3 żadnych informacji zwrotnych.",
@@ -22129,6 +22235,7 @@
   "ce96b983f10b7034": "Potwierdzenie zamknięcia terminala",
   "e339939e626a458a": "Potwierdzenie usunięcia",
   "37332cedde655a07": "Skrót wyjścia",
+  "33aa8dc75812eeec": "Model podsumowań",
   "80689a0dc7d82e6c": "Instrukcje tytułów wątków",
   "3536e53c8aeccfaa": "Przywrócić ustawienia domyślne?",
   "921adb918d97c345": ["To zresetuje: ", ["settings"], "."],
@@ -23355,6 +23462,8 @@
   "797a847b60405422": "Dodaj API modelu, aby pisać tytuły wątków, komunikaty commitów i inne krótkie teksty bez uruchamiania agenta kodującego.",
   "6cd8b646b9e46f4f": "Wył. · ",
   "9f06f839d33cb550": ["Więcej akcji dla ", ["name"]],
+  "3ef27822b0c7e3a2": "Domyślnie podsumowania używają Haiku 5.5, gdy Claude jest skonfigurowany, a w przeciwnym razie Twojego modelu generowania tekstu.",
+  "2cd16062b9d698f0": "Użyj osobnego modelu podsumowań",
   "0faf99576edf98ea": "Dodaj generator tekstu",
   "cb48e98d00817f82": "Pisze tytuły wątków, komunikaty commitów i inne krótkie teksty bez uruchamiania agenta kodującego. Twój klucz API jest przechowywany w tym środowisku.",
   "cb36fd455e309749": "Usługa",
@@ -24173,6 +24282,7 @@
   "b6ed2aab885b4c44": "przezroczystość przezroczyste pełne menu dialogi composer",
   "621bd3cfb98d4ac9": "czerwony zielony niebieski pomarańczowy dodania usunięcia zmiany liczby paleta daltonizm",
   "a85e5014889a9732": "szeroki pełna szerokość kolumnowy układ wiadomości composer monitor",
+  "80ac2e6a3fe96b84": "wątek podsumowanie recap nadrobić nieobecność bezczynność powrót minuty godzina dzień wyłączone",
   "43641551d79f7e37": "szeroko pełna szerokość w linii strona renderowanie wykres kokpit artefakt wyśrodkowany",
   "817c75fd131771b6": "dostosuj pokaż ukryj panel karta środowisko edytor skrypty gałąź pull request zmiany gita serwery automatyzacje pochodzenie limity użycia 5 godzin tygodniowy limit tokeny okno kontekstowe",
   "b5c67211f1634ede": "dostosuj układ pasek boczny wątek wiersz karta linia gałąź worktree środowisko maszyna projekt pull request zgłoszenia terminale agenci ukryj przenieś",
@@ -24296,6 +24406,7 @@
   "5adabd515ad931c3": "użycie źródła CLIProxyAPI CLI proxy hub limit subskrypcja limity zarządzanie klucz dodaj usuń",
   "9064800223f7e641": "Generatory tekstu",
   "4789486105d5b4aa": "model api klucz api openai openrouter anthropic ollama lm studio własny punkt końcowy bazowy url tytuły wątków komunikaty commitów",
+  "ff4fa236a31d46fc": "wątek podsumowanie recap nadrobić model haiku generowanie tekstu",
   "ba742ef27be1950e": "Interwał sprawdzania stanu",
   "17705d2a5c2f4986": "odśwież dostępność wersje stan uwierzytelniania modele sondy w tle sekundy wyłączone",
   "d0a704131bf21945": "narzędzia tools mcp serwer dodaj edytuj usuń zaloguj wyloguj oauth brama konektor token unieważnij",
@@ -27824,7 +27935,6 @@
   "a548384d56f61512": [["role"], " przy ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Nic teraz nie działa",
-  "67d2a63f7e9cb961": "Działa teraz",
   "68527a6ca93cab76": "Dotychczasowe uruchomienia agentów",
   "eabbd4ed213a2269": [
     [

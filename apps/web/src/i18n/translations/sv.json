@@ -8773,6 +8773,7 @@
   "f5abe37d221769d7": "Ny grupp…",
   "78b96e6088c4cb45": "Ta bort från grupp",
   "4764ea56fa675e1b": "Sök i tråden",
+  "48ff2049dfba0f4e": "Sammanfattning",
   "4e4aef4304d3d46b": "Återgå till huvudfönstret",
   "fdce7a834dd0dc4e": "Öppna i eget fönster",
   "b0ee53f27b5d15c8": ["Ny tråd på ", ["branch"]],
@@ -9500,6 +9501,7 @@
   "19002185afc9bed1": "Publicerar repo",
   "a77f3a8c8a54e566": "Förbereder pull request-tråd",
   "516ba3b741c07f77": "Ogiltig indata för terminalstart",
+  "463c593d253f26fb": "Modellen svarade inte i tid.",
   "49413c094f376c9d": "Den här miljön kunde inte rapportera användning.",
   "78a3c5c5e2ef4710": "Den här anslutningen kan inte ändra trådar eller projekt.",
   "6299380f954608f7": "Kunde inte nå den här miljön. Försök igen.",
@@ -11423,6 +11425,96 @@
   ],
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
+  "23a96e7ad66a8477": "Du har inte läst den här tråden än",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du var borta i ", ["count"], " minut"],
+        "other": ["Du var borta i ", ["count"], " minuter"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du var borta i ", ["count"], " timme"],
+        "other": ["Du var borta i ", ["count"], " timmar"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du var borta i ", ["count"], " dag"],
+        "other": ["Du var borta i ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Inte nu",
+  "8d5ef40f11556e4c": "Trådsammanfattning",
+  "4063f6adcbf2dd66": "en körning har avslutats sedan dess",
+  "634eb93a5118e176": "Skriv om",
+  "43f4c9d9aa5c8aa8": "Stäng sammanfattningen",
+  "394cbd505b1672f6": "Sammanfattning",
+  "37c043761e678270": "Trådens nuvarande läge",
+  "a9f8856a80cad2be": "Tråden har nya meddelanden sedan den här sammanfattningen.",
+  "67d2a63f7e9cb961": "Körs just nu",
+  "88fce8f2c6539650": ["Körs nu · ", ["duration"]],
+  "896813f56d959f03": ["Senaste körningen misslyckades ", ["age"]],
+  "3d2c428af660d91d": ["Senaste körningen stoppades ", ["age"]],
+  "792a4e76c6b92e51": ["Senaste körningen avslutades ", ["age"]],
+  "ef5edd2b47698b04": "Väntar på ditt svar",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil som inte är committad"],
+        "other": [["count"], " filer som inte är committade"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Mergad",
+  "bcdbd67c1aa33eca": "Stängd",
+  "5fff69737b24d87d": "Utkast",
+  "5c1d2b6a4c2adc66": "Kontroller godkända",
+  "157fff4c984665e4": "Kontroller misslyckades",
+  "e4069c27c3532b77": "Kontroller pågår",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hjälpare körs fortfarande"],
+        "other": [["count"], " hjälpare körs fortfarande"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Skriver en sammanfattning…",
+  "01179d2aa5c52a02": "Det finns inget att sammanfatta än.",
+  "de3ee7c848cfbe16": "Kunde inte skriva en sammanfattning: ingen textmodell är tillgänglig.",
+  "c8346b2f2a799251": "Kunde inte skriva en sammanfattning.",
+  "cf7fc396a3345959": "Välj en modell i Inställningar",
+  "850caedf0da1b88a": "Beslutat",
+  "6211d05a4af6b790": "Öppet",
+  "daae57d051e8c38a": "Du frågade",
+  "86176b65bc5c3501": "Agenten svarade",
+  "df44ae2b22f99531": [
+    "Skriven av ",
+    ["model"],
+    " utifrån det första meddelandet och de sista ",
+    ["count"],
+    " av ",
+    ["total"],
+    ". Tidigare meddelanden hoppades över."
+  ],
+  "c9a25a2d13104a90": ["Skriven av ", ["model"], " utifrån hela tråden."],
   "46a1f59b084a6fbe": "Startar",
   "9d5919ee08628e3e": "Körs",
   "e5a415ec6e6134ad": "I kö",
@@ -12699,7 +12791,6 @@
   "981cd824de3bcc4f": "Koordinatorn svarar…",
   "ac9ef65379bd3f1c": "Fråga om det här beslutet",
   "8b78112ac757c7c0": "Skicka fråga",
-  "9145a516edab8a43": "Inte nu",
   "116a20e288273e2d": "Återställ",
   "5e258cadc58568b4": "Varför",
   "298141e4bd07819b": "Fråga varför",
@@ -16544,9 +16635,6 @@
     "."
   ],
   "c25af012d8b60677": "Öppen",
-  "5fff69737b24d87d": "Utkast",
-  "bcdbd67c1aa33eca": "Stängd",
-  "a47b852425d1385a": "Mergad",
   "1b604ba15b1939c0": "Öppna på värden",
   "90affb45e8855742": ["Öppna på ", ["host"]],
   "3e8600bbd366d3b6": "Kopiera länk",
@@ -17026,6 +17114,11 @@
   "e1ade8e1d15f6e0d": "Nightly-grafik",
   "e37677a15b1dc4dc": "Dev-grafik",
   "83e9890e28774019": "Versionsetikett",
+  "30744965b7824336": "Av",
+  "40eb267f079ffd5e": "30 minuter",
+  "51bc0e376d49308f": "1 timme",
+  "2d48e20fc158d905": "4 timmar",
+  "e2eda3619661f16f": "1 dag",
   "fa19d6dfe885a810": "Bekväm",
   "82489df317cb56f7": "Bred",
   "238e97d628be7d44": "Full bredd",
@@ -17059,6 +17152,9 @@
   "b39959839820cb3f": "Typsätt LaTeX-matematik, till exempel $x^2$ eller \\[x^2\\], i meddelanden och Markdown-förhandsvisningar. Inmatningsfältet behåller TeX-källan redigerbar.",
   "fbf55f7b88a7ed01": "Återställ matematikrendering till standard",
   "742e09370bcf1022": "Rendera matematik",
+  "25328c456908f6cb": "Visa en sammanfattning med ett klick när du kommer tillbaka till en tråd efter så här lång frånvaro.",
+  "3756b89992f4f03a": "Återställ erbjudandet om sammanfattning till standard",
+  "92f61f319d86bcf1": "Erbjud en sammanfattning när du kommer tillbaka efter",
   "d63c0bde4186681f": "Ange hur snabbt paneler öppnas och stängs.",
   "a7bf434e6b31c8fd": "Animationstid för paneler",
   "2d88cd7fbd517a40": "Återställ panelanimationer till standard",
@@ -18676,6 +18772,7 @@
   "f3d8f81de0f3f663": "Tråd: markera som klar",
   "81af34b9e2bb4ed7": "Tråd: fäst",
   "8298dd9ebe225f36": "Tråd: generera om titel",
+  "4a12f847ee422885": "Tråd: sammanfattning",
   "e1fd2948276c18e3": "Tråd: ångra",
   "a3bcedcc70a86ee9": "Användning: kostnad",
   "b8816b28178657f0": "Användning: token",
@@ -18745,7 +18842,6 @@
   "d3866ead082d14e5": "Lägg till kortkommando",
   "d4345c90894a3220": "Öppna keybindings.json",
   "e56a8d51219efaa0": "Inga kortkommandon matchar sökningen.",
-  "30744965b7824336": "Av",
   "67b629d0f2dcabdb": "När jag ber om det",
   "7649181bd2173f19": "Automatisk",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
@@ -20518,6 +20614,7 @@
   "ce96b983f10b7034": "Bekräftelse när terminaler stängs",
   "e339939e626a458a": "Bekräftelse vid borttagning",
   "37332cedde655a07": "Kortkommando för att avsluta",
+  "33aa8dc75812eeec": "Modell för sammanfattning",
   "80689a0dc7d82e6c": "Instruktioner för trådtitlar",
   "3536e53c8aeccfaa": "Återställa standardinställningarna?",
   "921adb918d97c345": ["Följande återställs: ", ["settings"], "."],
@@ -21719,6 +21816,8 @@
   "797a847b60405422": "Lägg till ett modell-API för att skriva trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent.",
   "6cd8b646b9e46f4f": "Av · ",
   "9f06f839d33cb550": ["Fler åtgärder för ", ["name"]],
+  "3ef27822b0c7e3a2": "Som standard använder sammanfattningar Haiku 5.5 när Claude är konfigurerad, annars din textgenereringsmodell.",
+  "2cd16062b9d698f0": "Använd en separat modell för sammanfattningar",
   "0faf99576edf98ea": "Lägg till en textgenerator",
   "cb48e98d00817f82": "Skriver trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent. Din API-nyckel lagras i den här miljön.",
   "cb36fd455e309749": "Tjänst",
@@ -22505,6 +22604,7 @@
   "b6ed2aab885b4c44": "transparent genomskinlighet solid menyer dialoger inmatningsfält",
   "621bd3cfb98d4ac9": "röd grön blå orange tillägg borttagningar ändringar antal palett färgblind",
   "a85e5014889a9732": "bred full bredd kolumn layout meddelanden inmatningsfält skärm",
+  "80ac2e6a3fe96b84": "tråd sammanfattning recap hänga med borta inaktiv tillbaka minuter timme dag av",
   "43641551d79f7e37": "bred full bredd inbäddad sida rendera diagram instrumentpanel artefakt centrerad",
   "817c75fd131771b6": "anpassa visa dölj panel kort miljö redigerare skript gren pull request git ändringar servrar automatiseringar härkomst användning gränser 5 timmar vecka kvot token kontextfönster",
   "b5c67211f1634ede": "anpassa layout sidofält tråd rad kort gren worktree miljö dator projekt pull request ärenden terminaler agenter dölj flytta",
@@ -22628,6 +22728,7 @@
   "5adabd515ad931c3": "användningskällor CLIProxyAPI CLI-proxy hubb kvot prenumeration gränser hanteringsnyckel lägg till ta bort",
   "9064800223f7e641": "Textgeneratorer",
   "4789486105d5b4aa": "modell api api-nyckel openai openrouter anthropic ollama lm studio anpassad slutpunkt bas-url trådtitlar commit-meddelanden",
+  "ff4fa236a31d46fc": "tråd sammanfattning recap hänga med modell haiku textgenerering",
   "ba742ef27be1950e": "Intervall för hälsokontroll",
   "17705d2a5c2f4986": "uppdatera tillgänglighet versioner autentiseringsstatus modeller bakgrundskontroller sekunder av",
   "d0a704131bf21945": "verktyg tools mcp server lägg till redigera ta bort logga in logga ut oauth gateway koppling token återkalla",
@@ -25859,7 +25960,6 @@
   "a548384d56f61512": [["role"], " på ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Inget körs just nu",
-  "67d2a63f7e9cb961": "Körs just nu",
   "68527a6ca93cab76": "Agentkörningar hittills",
   "eabbd4ed213a2269": [
     [
