@@ -196,10 +196,8 @@ const RETRY_AFTER_FAILURE = Duration.seconds(30);
 /** How often a batch held for want of a coordinator thread looks for one. */
 const NO_COORDINATOR_RECHECK = Duration.seconds(60);
 const ASSUMED_WINDOW: CacheWindow = { windowSeconds: 300, lastModelCallAt: null, lapsesAt: null };
-/** Wakes wait until the person has been quiet in the coordinator chat this long, so they never land mid-conversation. */
+/** Items queued after the person's message wait until the coordinator chat has been quiet this long. */
 const PERSON_QUIET = Duration.minutes(5);
-/** A long conversation still lets an urgent batch through after this long. */
-const URGENT_HOLD_MAX = Duration.minutes(10);
 
 const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
@@ -277,6 +275,12 @@ const make = Effect.gen(function* () {
       now: yield* DateTime.nowAsDate,
     });
     if (at === null) return;
+    const spokeAt = yield* activity.lastMessageAt(coordinator);
+    // A message from the person takes along what was queued before it, or asking after an item would delay it.
+    if (spokeAt !== null && pendingSince !== null && Date.parse(pendingSince) <= spokeAt) {
+      nextAt = Math.max(yield* Clock.currentTimeMillis, retryAt ?? 0);
+      return;
+    }
     nextAt = Math.max(at.getTime(), retryAt ?? 0);
     // Snoozed or panel messages can ride along with another wake, but cannot trigger one themselves.
     if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
@@ -289,15 +293,8 @@ const make = Effect.gen(function* () {
       else if (rule?.body.snoozedUntil != null)
         nextAt = Math.max(nextAt, Date.parse(rule.body.snoozedUntil));
     }
-    const spokeAt = yield* activity.lastMessageAt(coordinator);
-    if (nextAt !== null && spokeAt !== null) {
-      const quietAt = spokeAt + Duration.toMillis(PERSON_QUIET);
-      const holdUntil =
-        urgent && pendingSince !== null
-          ? Math.min(quietAt, Date.parse(pendingSince) + Duration.toMillis(URGENT_HOLD_MAX))
-          : quietAt;
-      nextAt = Math.max(nextAt, holdUntil);
-    }
+    if (nextAt !== null && spokeAt !== null)
+      nextAt = Math.max(nextAt, spokeAt + Duration.toMillis(PERSON_QUIET));
   });
 
   const flush = Effect.gen(function* () {
