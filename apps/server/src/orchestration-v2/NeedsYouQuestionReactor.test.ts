@@ -50,27 +50,28 @@ const runScenario = (name: string, commands: ReadonlyArray<OrchestrationV2Comman
 const readThread = (name: string) =>
   runScenario(name).pipe(Effect.map((result) => result.projections.get(threadId)!.thread));
 
-const setup = Effect.gen(function* () {
-  yield* runScenario("create the thread", [
-    {
-      type: "thread.create",
-      commandId: CommandId.make("create:needs-you-questions"),
-      threadId,
-      projectId: ProjectId.make("project:needs-you-questions"),
-      title: "Release planning",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
-    },
-  ]);
-  yield* NeedsYouQuestionReactor.NeedsYouQuestionReactor.use((reactor) => reactor.start()).pipe(
-    Effect.provide(NeedsYouQuestionReactor.layer),
-  );
-});
+const createThread = runScenario("create the thread", [
+  {
+    type: "thread.create",
+    commandId: CommandId.make("create:needs-you-questions"),
+    threadId,
+    projectId: ProjectId.make("project:needs-you-questions"),
+    title: "Release planning",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  },
+]);
+
+const startReactor = NeedsYouQuestionReactor.NeedsYouQuestionReactor.use((reactor) =>
+  reactor.start(),
+).pipe(Effect.provide(NeedsYouQuestionReactor.layer));
+
+const setup = Effect.andThen(createThread, startReactor);
 
 const completion = (ordinal: number) => ({
   id: RunId.make(`run:needs-you-questions:${ordinal}`),
@@ -169,19 +170,21 @@ const writeRun = Effect.fnUntraced(function* (
   });
 });
 
-const completeRun = Effect.fnUntraced(function* (
-  ordinal: number,
-  text: string,
-  prompt?: Parameters<typeof writeRun>[3],
+const untilRecorded = Effect.fnUntraced(function* <E, R>(
+  label: string,
+  trigger: Effect.Effect<void, E, R>,
 ) {
   const eventSink = yield* EventSink.EventSinkV2;
   const afterSequence = yield* eventSink.latestSequence({ threadId });
-  yield* writeRun(ordinal, text, "completed", prompt);
+  yield* trigger;
   yield* eventSink
     .stream({ threadId, afterSequence, eventType: "thread.metadata-updated" })
     .pipe(Stream.runHead);
-  return yield* readThread(`read questions after run ${ordinal}`);
+  return yield* readThread(`read questions after ${label}`);
 });
+
+const completeRun = (ordinal: number, text: string, prompt?: Parameters<typeof writeRun>[3]) =>
+  untilRecorded(`run ${ordinal}`, writeRun(ordinal, text, "completed", prompt));
 
 it.effect("records both question formats with the run's completion time", () =>
   Effect.gen(function* () {
@@ -434,5 +437,77 @@ it.effect("rejects dismissal of an unknown key without changing the thread", () 
     });
     expect(yield* eventSink.latestSequence({ threadId })).toBe(sequence);
     expect(yield* readThread("read after a rejected dismissal")).toEqual(before);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("records at startup the question of a run that ended just before the last stop", () =>
+  Effect.gen(function* () {
+    yield* createThread;
+    yield* writeRun(1, decision);
+    const asked = yield* untilRecorded("the start", startReactor);
+    expect(asked.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
+
+    yield* runScenario("dismiss the question", [
+      {
+        type: "thread.question.dismiss",
+        commandId: CommandId.make("dismiss:before-restart"),
+        threadId,
+        questionKey: asked.openQuestions![0]!.key,
+      },
+    ]);
+    yield* startReactor;
+    const later = yield* completeRun(2, confirmation, { createdBy: "agent" });
+    expect(later.openQuestions?.map(({ text }) => text)).toEqual(["Ship this on Friday?"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("leaves a settled thread's last question alone at startup", () =>
+  Effect.gen(function* () {
+    yield* createThread;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const settledId = ThreadId.make("thread:needs-you-questions:settled");
+    const settledAt = completion(1).completedAt;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("create:settled"),
+          type: "thread.created",
+          threadId: settledId,
+          occurredAt: completion(0).completedAt,
+          payload: {
+            ...(yield* readThread("read the source")),
+            id: settledId,
+            settledOverride: "settled",
+            settledAt,
+          },
+        },
+      ],
+    });
+    yield* writeRun(1, decision, "completed", undefined, settledId);
+    // The settled thread's reaction starts before this one, whose record ends the wait.
+    yield* writeRun(2, confirmation);
+    yield* untilRecorded("the start", startReactor);
+
+    const { thread } = yield* projections.getThreadRecords(settledId, []);
+    expect(thread.settledOverride).toBe("settled");
+    expect(thread.openQuestions).toBeUndefined();
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.live("records a question whose first attempt was rejected", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const { id, completedAt } = completion(1);
+    yield* eventSink.commitRejectedCommand({
+      commandId: CommandId.make(`server:record-questions:${id}:${DateTime.formatIso(completedAt)}`),
+      threadId,
+      commandType: "thread.questions.record",
+      rejectedAt: completedAt,
+      error: "database is locked",
+    });
+    const thread = yield* completeRun(1, decision);
+    expect(thread.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
   }).pipe(Effect.provide(layerTest)),
 );
