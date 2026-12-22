@@ -155,6 +155,14 @@ describe("stageFromDispatch", () => {
     },
   );
 
+  it("lets only a decision raised in the run's own folder block it", () => {
+    const decision = { id: "d4", kind: "scope", personOnly: null, needsPerson: true };
+    const stageWith = (dir: string) =>
+      stageFromDispatch(runView({ openDecisions: [{ ...decision, dir }] }))?.stage;
+    expect(stageWith("/repo/wt")).toBe("blocked");
+    expect(stageWith("/repo/other")).toBe("building");
+  });
+
   it("ignores an open decision that neither needs a person nor is person-only", () => {
     expect(
       stageFromDispatch(
