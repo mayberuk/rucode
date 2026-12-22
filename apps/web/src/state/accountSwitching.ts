@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthDiagnosticsReadScope,
+  EnvironmentId,
   isJarvisThread,
   type AccountSwitchingSettings,
-  type EnvironmentId,
   type ProviderInstanceId,
   type ScopedThreadRef,
   type ServerSettings,
@@ -78,6 +78,9 @@ const READINGS_REFRESH_INTERVAL_MS = 2 * 60_000;
  * the page is hidden. The banner decides from these percentages, so a one-shot read goes stale
  * under a chat that stays open.
  */
+// Effects key on the joined ids: a fresh array each render would restart the interval before it fires.
+const idsOfKey = (key: string) => key.split("\n").map((id) => EnvironmentId.make(id));
+
 function useAccountReadingsRefresh(
   environmentIds: ReadonlyArray<EnvironmentId>,
   enabled: boolean,
@@ -90,17 +93,17 @@ function useAccountReadingsRefresh(
     const changed = ended.current !== lastRunEndedAt;
     ended.current = lastRunEndedAt;
     if (changed && enabled && lastRunEndedAt !== null && environmentKey !== "") {
-      refreshUsageRead(environmentIds, { _tag: "accounts" });
+      refreshUsageRead(idsOfKey(environmentKey), { _tag: "accounts" });
     }
-  }, [enabled, environmentIds, environmentKey, lastRunEndedAt]);
+  }, [enabled, environmentKey, lastRunEndedAt]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer against machines that change without telling this client
   useEffect(() => {
     if (!enabled || environmentKey === "") return;
     const timer = setInterval(() => {
-      if (!document.hidden) refreshUsageRead(environmentIds, { _tag: "accounts" });
+      if (!document.hidden) refreshUsageRead(idsOfKey(environmentKey), { _tag: "accounts" });
     }, READINGS_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [enabled, environmentIds, environmentKey]);
+  }, [enabled, environmentKey]);
 }
 
 export type AccountChipTarget =

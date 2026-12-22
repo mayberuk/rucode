@@ -61,9 +61,7 @@ export function accountChipView(
         null;
       const showWeekly =
         weeklyLeft !== null &&
-        (announcedWeekly ||
-          sessionLeft === null ||
-          weeklyLeft < sessionLeft);
+        (announcedWeekly || sessionLeft === null || weeklyLeft < sessionLeft);
       return {
         ...option,
         leftWindow: showWeekly ? "weekly" : "session",

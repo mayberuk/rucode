@@ -389,10 +389,7 @@ describe("accountMenu", () => {
       ),
     });
     expect(chip.options.map((option) => option.leftPercent)).toEqual([40, 88]);
-    expect(pinRows(chip).map((row) => row.detail)).toEqual([
-      "40% left in 5 h",
-      "88% left in 5 h",
-    ]);
+    expect(pinRows(chip).map((row) => row.detail)).toEqual(["40% left in 5 h", "88% left in 5 h"]);
   });
 
   it("names the window both the pin row and the banner measure", () => {

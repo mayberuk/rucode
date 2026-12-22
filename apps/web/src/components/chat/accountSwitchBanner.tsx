@@ -39,7 +39,8 @@ export function accountSwitchBannerItem(
     unverified ??
     (chip === null
       ? null
-      : (accountPinUnavailableNotice(chip, isDraft, resolve) ?? accountSwitchNotice(chip, resolve)));
+      : (accountPinUnavailableNotice(chip, isDraft, resolve) ??
+        accountSwitchNotice(chip, resolve)));
   if (notice === null || notice.dismissKey === dismissedKey) return null;
   return {
     id: "account-switch",
