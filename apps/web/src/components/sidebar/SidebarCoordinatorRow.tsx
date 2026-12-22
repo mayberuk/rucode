@@ -31,7 +31,7 @@ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
-  callsToReview,
+  callsNeedingYou,
   coordinatedMark,
   coordinatedRecord,
   coordinatorRowLabel,
@@ -103,7 +103,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
   const shell = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
   const working =
     feed.kind === "live" && shell !== null && resolveSidebarThreadStatus(shell) === "working";
-  const calls = feed.kind === "live" ? callsToReview(feed) : null;
+  const calls = feed.kind === "live" ? callsNeedingYou(feed) : null;
   const localLastVisitedAt = useUiStateStore(
     (state) =>
       state.threadLastVisitedAtById[scopedThreadKey(scopeThreadRef(environmentId, threadId))],
@@ -137,7 +137,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
   } else if (feed.kind !== "live") state = { kind: "loading" };
   else if (overseenCount(feed) === 0) state = { kind: "empty" };
   else {
-    state = { kind: "runs", summary: runMarkSummary(feed, now), calls: calls?.count ?? null };
+    state = { kind: "runs", summary: runMarkSummary(feed, now), calls };
   }
 
   const openCoordinator = () =>
@@ -215,9 +215,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
             </span>
           )}
           {state.kind === "runs" && flag === null ? <RunMarks summary={state.summary} /> : null}
-          {calls === null || state.kind !== "runs" ? null : (
-            <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
-          )}
+          {calls === null || state.kind !== "runs" ? null : <CoordinatorCallsBadge count={calls} />}
         </PreviewCardTrigger>
         <PreviewCardPopup side="right" align="start" sideOffset={12}>
           <SidebarCoordinatorCard

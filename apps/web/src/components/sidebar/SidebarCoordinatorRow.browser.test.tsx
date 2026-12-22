@@ -311,13 +311,13 @@ describe("SidebarCoordinatorRow", () => {
     expect(marks(screen)).toEqual([]);
   });
 
-  it("pins the coordinator with a mark per run, the run count and a warning calls badge", async () => {
+  it("pins the coordinator with a mark per run, the run count and the calls that need the person", async () => {
     arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     const row = coordinatorRow(screen);
 
     expect(row.getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review",
+      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 1 call needs you",
     );
     expect(row.tabIndex).toBe(0);
     expect(row.textContent).toContain("Coordinator");
@@ -334,9 +334,7 @@ describe("SidebarCoordinatorRow", () => {
     ]);
     expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("9");
     expect(screen.container.querySelector("[data-run-overflow]")).toBeNull();
-    const badge = screen.container.querySelector<HTMLElement>("[data-calls-badge]");
-    expect(badge?.textContent).toBe("2");
-    expect(badge?.dataset.callsBadge).toBe("warning");
+    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
     expect(getComputedStyle(document.querySelector("ul[data-coordinator-pinned]")!).position).toBe(
       "sticky",
     );
@@ -368,25 +366,24 @@ describe("SidebarCoordinatorRow", () => {
       .toBeVisible();
   });
 
-  it("tints the badge only while a call waits for the person, and hides it at zero", async () => {
-    arrange(live(snapshot(NINE, { waitsForYou: 0, toReview: 3 })));
+  it("says the badge's calls need the person, and shows no badge for calls to review", async () => {
+    arrange(live(snapshot(NINE, { waitsForYou: 2, toReview: 3 })));
     await using screen = await render(<SidebarCoordinatorRow />);
     const badge = screen.container.querySelector<HTMLElement>("[data-calls-badge]");
-    expect(badge?.textContent).toBe("3");
-    expect(badge?.dataset.callsBadge).toBe("normal");
+    expect(badge?.textContent).toBe("2");
     await userEvent.hover(badge!);
     await expect
-      .element(page.getByText("3 of the coordinator's calls to review", { exact: true }))
+      .element(page.getByText("2 of the coordinator's calls need you", { exact: true }))
       .toBeVisible();
 
     await act(() =>
       publish(() => {
-        state.home = homeOf(live(snapshot(NINE, { waitsForYou: 0, toReview: 0 })));
+        state.home = homeOf(live(snapshot(NINE, { waitsForYou: 0, toReview: 3 })));
       }),
     );
     expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
     expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 0 calls to review",
+      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 0 calls need you",
     );
   });
 
@@ -485,7 +482,7 @@ describe("SidebarCoordinatorRow", () => {
     arrange(live({ ...snapshot(NINE), profile }));
     await using screen = await render(<SidebarCoordinatorRow />);
     expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
-      "Work, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review",
+      "Work, pinned, 9 runs, 1 needs you, 1 stale, 1 call needs you",
     );
     await userEvent.click(coordinatorRow(screen));
     await vi.waitFor(() =>
@@ -612,7 +609,7 @@ describe("SidebarCoordinatorCard", () => {
     const { setTab } = arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     await openCard(screen);
-    expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("2");
+    expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("1");
 
     await page.getByRole("button", { name: "Review", exact: true }).click();
     expect(setTab).not.toHaveBeenCalled();

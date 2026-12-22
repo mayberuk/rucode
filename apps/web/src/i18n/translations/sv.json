@@ -17266,6 +17266,7 @@
   "89ae21822aa2dc7e": "Inloggad nyss",
   "0bc312b763816730": "Inloggad på ett annat konto",
   "858dcecbe8550cec": "Startar inloggning…",
+  "370cfb8d75267631": "Kontopolicyn har inte lästs in än",
   "38d3565cfd312db9": [
     "tillagt i ",
     {
@@ -17274,7 +17275,6 @@
     }
   ],
   "6361c7149878aaf8": "Varje dator loggar in på egen hand, i sin egen mapp. Trådar flyttar bara till det här kontot på datorer där det är inloggat.",
-  "370cfb8d75267631": "Kontopolicyn har inte lästs in än",
   "708155e7eec379a1": "Logga in där ändå…",
   "5d5b877ee4f1691e": "Lägger till det nya kontot…",
   "75d46c20a6b05255": "Inloggad igen",
@@ -23647,26 +23647,26 @@
   ],
   "809e875b6292fcef": [["count"], " inaktuella"],
   "bfe23aa1c53a03d3": [["count"], " pausade"],
-  "8647483564166521": [
+  "b932aa269fc194b0": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " av koordinatorns beslut att granska"],
-        "other": [["count"], " av koordinatorns beslut att granska"]
+        "one": [["count"], " av koordinatorns beslut behöver dig"],
+        "other": [["count"], " av koordinatorns beslut behöver dig"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", fäst"],
   "48226f66b6defdeb": [["name"], ", okänt sedan ", ["time"]],
   "2ddb2ef9dd9de5de": "inget att övervaka",
-  "3e18f92afab956f1": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " beslut att granska"],
-        "other": [["count"], " beslut att granska"]
+        "one": [["count"], " beslut behöver dig"],
+        "other": [["count"], " beslut behöver dig"]
       }
     ]
   ],
@@ -25131,6 +25131,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Slår upp ", ["command"]],
+  "1d4dd864aa1cb12d": ["Slog upp ", ["command"]],
   "4093bd424482c0c3": "Anropar gatewayen…",
   "f6d1f3079070417c": "Anropade gatewayen",
   "6e332e76fd320060": ["Frågar ", ["services"], "…"],
@@ -25145,8 +25147,6 @@
   "c147c6eb2c1206ce": ["kördes som ", ["user"]],
   "2cdf29189c4c73cc": ["utdata filtrerades med ", ["filter"]],
   "359ba545c57e988e": ["avslutskod ", ["code"]],
-  "ddc12e37a4aab4fe": ["Slår upp ", ["command"]],
-  "1d4dd864aa1cb12d": ["Slog upp ", ["command"]],
   "41e22664a7902fd5": ["Kunde inte slå upp ", ["command"]],
   "34db35b6e76c229b": [
     [

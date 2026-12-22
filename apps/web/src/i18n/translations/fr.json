@@ -17439,6 +17439,7 @@
   "89ae21822aa2dc7e": "Connecté à l’instant",
   "0bc312b763816730": "Connecté à un autre compte",
   "858dcecbe8550cec": "Démarrage de la connexion…",
+  "370cfb8d75267631": "La politique des comptes n’est pas encore chargée",
   "38d3565cfd312db9": [
     "ajouté à ",
     {
@@ -17447,7 +17448,6 @@
     }
   ],
   "6361c7149878aaf8": "Chaque machine se connecte de son côté, dans son propre dossier. Les fils ne passent sur ce compte que sur les machines où il est connecté.",
-  "370cfb8d75267631": "La politique des comptes n’est pas encore chargée",
   "708155e7eec379a1": "S’y connecter quand même…",
   "5d5b877ee4f1691e": "Ajout du nouveau compte…",
   "75d46c20a6b05255": "Reconnecté",
@@ -23900,26 +23900,26 @@
   ],
   "809e875b6292fcef": [["count"], " périmé(s)"],
   "bfe23aa1c53a03d3": [["count"], " en pause"],
-  "8647483564166521": [
+  "b932aa269fc194b0": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " des décisions du coordinateur à examiner"],
-        "other": [["count"], " des décisions du coordinateur à examiner"]
+        "one": [["count"], " des décisions du coordinateur vous attend"],
+        "other": [["count"], " des décisions du coordinateur vous attendent"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", épinglé"],
   "48226f66b6defdeb": [["name"], ", inconnu depuis ", ["time"]],
   "2ddb2ef9dd9de5de": "rien à superviser",
-  "3e18f92afab956f1": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " décision à examiner"],
-        "other": [["count"], " décisions à examiner"]
+        "one": [["count"], " décision vous attend"],
+        "other": [["count"], " décisions vous attendent"]
       }
     ]
   ],
@@ -25413,6 +25413,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Recherche de ", ["command"], " en cours"],
+  "1d4dd864aa1cb12d": [["command"], " consulté"],
   "4093bd424482c0c3": "Appel de la passerelle…",
   "f6d1f3079070417c": "Passerelle appelée",
   "6e332e76fd320060": ["Consultation de ", ["services"], "…"],
@@ -25427,8 +25429,6 @@
   "c147c6eb2c1206ce": ["exécuté en tant que ", ["user"]],
   "2cdf29189c4c73cc": ["sortie filtrée par ", ["filter"]],
   "359ba545c57e988e": ["code de sortie ", ["code"]],
-  "ddc12e37a4aab4fe": ["Recherche de ", ["command"], " en cours"],
-  "1d4dd864aa1cb12d": [["command"], " consulté"],
   "41e22664a7902fd5": ["Impossible de consulter ", ["command"]],
   "34db35b6e76c229b": [
     [

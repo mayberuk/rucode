@@ -84,10 +84,8 @@ const staleText = (count: number, resolve: MessageResolver) =>
 const pausedText = (count: number, resolve: MessageResolver) =>
   resolve(msg({ context: "coordinated runs on hold" })`${{ count }} paused`);
 
-export const callsToReview = (feed: SettledFeed) => {
-  const { waitsForYou, toReview } = feed.snapshot.calls.counts;
-  return { count: waitsForYou + toReview, waitsForYou };
-};
+export const callsNeedingYou = (feed: SettledFeed): number =>
+  feed.snapshot.calls.counts.waitsForYou;
 
 /** "9 runs · 1 needs you · 1 stale · 1 paused", leaving out the kinds with none. */
 export function runMarksTooltip(summary: RunMarkSummary, resolve: MessageResolver = m): string {
@@ -106,8 +104,8 @@ export function callsBadgeTooltip(count: number, resolve: MessageResolver = m): 
     msg`${plural(
       { count },
       {
-        one: part`${{ count }} of the coordinator's calls to review`,
-        other: part`${{ count }} of the coordinator's calls to review`,
+        one: part`${{ count }} of the coordinator's calls needs you`,
+        other: part`${{ count }} of the coordinator's calls need you`,
       },
     )}`,
   );
@@ -146,8 +144,8 @@ export function coordinatorRowLabel(
             msg`${plural(
               { count: calls },
               {
-                one: part`${{ count: calls }} call to review`,
-                other: part`${{ count: calls }} calls to review`,
+                one: part`${{ count: calls }} call needs you`,
+                other: part`${{ count: calls }} calls need you`,
               },
             )}`,
           ),

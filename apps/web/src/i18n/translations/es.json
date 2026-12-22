@@ -17358,6 +17358,7 @@
   "89ae21822aa2dc7e": "Sesión iniciada ahora mismo",
   "0bc312b763816730": "Sesión iniciada con otra cuenta",
   "858dcecbe8550cec": "Iniciando sesión…",
+  "370cfb8d75267631": "La política de cuentas aún no se ha cargado",
   "38d3565cfd312db9": [
     "añadida a ",
     {
@@ -17366,7 +17367,6 @@
     }
   ],
   "6361c7149878aaf8": "Cada máquina inicia sesión por su cuenta, en su propia carpeta. Los hilos solo pasan a esta cuenta en las máquinas donde tiene la sesión iniciada.",
-  "370cfb8d75267631": "La política de cuentas aún no se ha cargado",
   "708155e7eec379a1": "Iniciar sesión allí de todos modos…",
   "5d5b877ee4f1691e": "Añadiendo la cuenta nueva…",
   "75d46c20a6b05255": "Sesión iniciada de nuevo",
@@ -23777,26 +23777,26 @@
   ],
   "809e875b6292fcef": [["count"], " desactualizados"],
   "bfe23aa1c53a03d3": [["count"], " en pausa"],
-  "8647483564166521": [
+  "b932aa269fc194b0": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " de las decisiones del coordinador por revisar"],
-        "other": [["count"], " de las decisiones del coordinador por revisar"]
+        "one": [["count"], " de las decisiones del coordinador te necesita"],
+        "other": [["count"], " de las decisiones del coordinador te necesitan"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", fijado"],
   "48226f66b6defdeb": [["name"], ", desconocido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada que supervisar",
-  "3e18f92afab956f1": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " decisión por revisar"],
-        "other": [["count"], " decisiones por revisar"]
+        "one": [["count"], " decisión te necesita"],
+        "other": [["count"], " decisiones te necesitan"]
       }
     ]
   ],
@@ -25292,6 +25292,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Buscando ", ["command"]],
+  "1d4dd864aa1cb12d": ["Se consultó ", ["command"]],
   "4093bd424482c0c3": "Llamando al gateway…",
   "f6d1f3079070417c": "Gateway llamado",
   "6e332e76fd320060": ["Consultando ", ["services"], "…"],
@@ -25306,8 +25308,6 @@
   "c147c6eb2c1206ce": ["ejecutado como ", ["user"]],
   "2cdf29189c4c73cc": ["salida filtrada por ", ["filter"]],
   "359ba545c57e988e": ["salida ", ["code"]],
-  "ddc12e37a4aab4fe": ["Buscando ", ["command"]],
-  "1d4dd864aa1cb12d": ["Se consultó ", ["command"]],
   "41e22664a7902fd5": ["No se pudo consultar ", ["command"]],
   "34db35b6e76c229b": [
     [

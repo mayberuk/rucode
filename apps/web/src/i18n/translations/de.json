@@ -17425,6 +17425,7 @@
   "89ae21822aa2dc7e": "Gerade angemeldet",
   "0bc312b763816730": "Bei einem anderen Konto angemeldet",
   "858dcecbe8550cec": "Anmeldung wird gestartet…",
+  "370cfb8d75267631": "Kontorichtlinie noch nicht geladen",
   "38d3565cfd312db9": [
     "zu ",
     {
@@ -17434,7 +17435,6 @@
     " hinzugefügt"
   ],
   "6361c7149878aaf8": "Jeder Rechner meldet sich selbst an, in seinem eigenen Ordner. Threads wechseln nur auf Rechnern zu diesem Konto, auf denen es angemeldet ist.",
-  "370cfb8d75267631": "Kontorichtlinie noch nicht geladen",
   "708155e7eec379a1": "Trotzdem dort anmelden…",
   "5d5b877ee4f1691e": "Neues Konto wird hinzugefügt…",
   "75d46c20a6b05255": "Erneut angemeldet",
@@ -23865,26 +23865,26 @@
   ],
   "809e875b6292fcef": [["count"], " veraltet"],
   "bfe23aa1c53a03d3": [["count"], " pausiert"],
-  "8647483564166521": [
+  "b932aa269fc194b0": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " der Entscheidungen des Koordinators zur Prüfung"],
-        "other": [["count"], " der Entscheidungen des Koordinators zur Prüfung"]
+        "one": [["count"], " der Entscheidungen des Koordinators braucht dich"],
+        "other": [["count"], " der Entscheidungen des Koordinators brauchen dich"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", angeheftet"],
   "48226f66b6defdeb": [["name"], ", unbekannt seit ", ["time"]],
   "2ddb2ef9dd9de5de": "nichts zu beaufsichtigen",
-  "3e18f92afab956f1": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " Entscheidung zur Prüfung"],
-        "other": [["count"], " Entscheidungen zur Prüfung"]
+        "one": [["count"], " Entscheidung braucht dich"],
+        "other": [["count"], " Entscheidungen brauchen dich"]
       }
     ]
   ],
@@ -25376,6 +25376,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": [["command"], " wird nachgeschlagen"],
+  "1d4dd864aa1cb12d": [["command"], " nachgeschlagen"],
   "4093bd424482c0c3": "Gateway wird aufgerufen…",
   "f6d1f3079070417c": "Gateway aufgerufen",
   "6e332e76fd320060": [["services"], " wird abgefragt…"],
@@ -25390,8 +25392,6 @@
   "c147c6eb2c1206ce": ["ausgeführt als ", ["user"]],
   "2cdf29189c4c73cc": ["Ausgabe gefiltert durch ", ["filter"]],
   "359ba545c57e988e": ["Exit ", ["code"]],
-  "ddc12e37a4aab4fe": [["command"], " wird nachgeschlagen"],
-  "1d4dd864aa1cb12d": [["command"], " nachgeschlagen"],
   "41e22664a7902fd5": [["command"], " konnte nicht nachgeschlagen werden"],
   "34db35b6e76c229b": [
     [

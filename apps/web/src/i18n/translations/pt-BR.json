@@ -17385,6 +17385,7 @@
   "89ae21822aa2dc7e": "Conectado agora mesmo",
   "0bc312b763816730": "Conectado a outra conta",
   "858dcecbe8550cec": "Iniciando login…",
+  "370cfb8d75267631": "A política de contas ainda não foi carregada",
   "38d3565cfd312db9": [
     "adicionada a ",
     {
@@ -17393,7 +17394,6 @@
     }
   ],
   "6361c7149878aaf8": "Cada máquina faz login por conta própria, na sua própria pasta. As threads só passam para esta conta nas máquinas em que ela está conectada.",
-  "370cfb8d75267631": "A política de contas ainda não foi carregada",
   "708155e7eec379a1": "Entrar lá mesmo assim…",
   "5d5b877ee4f1691e": "Adicionando a nova conta…",
   "75d46c20a6b05255": "Conectado novamente",
@@ -23794,26 +23794,26 @@
   ],
   "809e875b6292fcef": [["count"], " desatualizados"],
   "bfe23aa1c53a03d3": [["count"], " pausados"],
-  "8647483564166521": [
+  "b932aa269fc194b0": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " das decisões do coordenador para revisar"],
-        "other": [["count"], " das decisões do coordenador para revisar"]
+        "one": [["count"], " das decisões do coordenador precisa de você"],
+        "other": [["count"], " das decisões do coordenador precisam de você"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", fixado"],
   "48226f66b6defdeb": [["name"], ", desconhecido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada para supervisionar",
-  "3e18f92afab956f1": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " decisão para revisar"],
-        "other": [["count"], " decisões para revisar"]
+        "one": [["count"], " decisão precisa de você"],
+        "other": [["count"], " decisões precisam de você"]
       }
     ]
   ],
@@ -25304,6 +25304,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Consultando ", ["command"]],
+  "1d4dd864aa1cb12d": [["command"], " consultado"],
   "4093bd424482c0c3": "Chamando o gateway…",
   "f6d1f3079070417c": "Gateway chamado",
   "6e332e76fd320060": ["Consultando ", ["services"], "…"],
@@ -25318,8 +25320,6 @@
   "c147c6eb2c1206ce": ["executado como ", ["user"]],
   "2cdf29189c4c73cc": ["saída filtrada por ", ["filter"]],
   "359ba545c57e988e": ["saída ", ["code"]],
-  "ddc12e37a4aab4fe": ["Consultando ", ["command"]],
-  "1d4dd864aa1cb12d": [["command"], " consultado"],
   "41e22664a7902fd5": ["Não foi possível consultar ", ["command"]],
   "34db35b6e76c229b": [
     [
