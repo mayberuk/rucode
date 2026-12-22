@@ -76,6 +76,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -144,6 +145,7 @@ export class CoordinatorInputs extends Context.Service<
   CoordinatorInputs,
   {
     readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
+    readonly openQuestions: WakeInputs["Service"]["openQuestions"];
     readonly machine: Effect.Effect<Measured<HostView>>;
     /** Null while no flags file can be found or read. */
     readonly flags: (input: {
@@ -178,6 +180,7 @@ class CoordinatorReads extends Context.Service<
     /** Health of the sources the cached readings came from. */
     readonly sources: Effect.Effect<ReadonlyArray<SourceHealth>>;
     readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
+    readonly openQuestions: WakeInputs["Service"]["openQuestions"];
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorReads") {}
 
@@ -759,6 +762,7 @@ const makeReads = Effect.gen(function* () {
     refreshSlow,
     sources,
     thread: inputs.thread,
+    openQuestions: inputs.openQuestions,
   });
 });
 
@@ -777,6 +781,7 @@ export const wakeInputsLayer = Layer.effect(
       );
     return WakeInputs.of({
       thread: reads.thread,
+      openQuestions: reads.openQuestions,
       machine: known(reads.machine),
       flags: reads.flags,
       modelMix: known(reads.modelMix),
@@ -2030,6 +2035,19 @@ export const inputsLayer = Layer.effect(
               worktreePath: thread.worktreePath,
             };
       }),
+      openQuestions: Effect.fn("CoordinatorInputs.openQuestions")(
+        function* (threadId: ThreadId, coordinatorThreadId: ThreadId) {
+          const thread = yield* projections.findThread(threadId);
+          if (thread?.overseenByThreadId !== coordinatorThreadId) return [];
+          const asked = (thread.openQuestions ?? []).flatMap(({ runId, text }) =>
+            runId === undefined ? [] : [{ runId, text }],
+          );
+          if (asked.length === 0) return [];
+          const request = (yield* projections.getThreadShell(threadId))?.pendingRuntimeRequest;
+          return request != null && questionKeyOfRequest(request.id) !== null ? asked : [];
+        },
+        Effect.orElseSucceed(() => []),
+      ),
       machine: withSampledAccounts(
         provide(sampleMachine),
         sampleAccountUsage.pipe(

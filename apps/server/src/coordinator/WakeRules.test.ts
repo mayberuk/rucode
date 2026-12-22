@@ -42,7 +42,12 @@ import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
-import { WakeInputs, WakeRules, layer as rulesLayer } from "./WakeRules.ts";
+import {
+  WakeInputs,
+  WakeRules,
+  layer as rulesLayer,
+  type OpenThreadQuestion,
+} from "./WakeRules.ts";
 import {
   CacheWindowSource,
   WakeDelivery,
@@ -163,6 +168,7 @@ class Rig extends Context.Service<
     readonly openCalls: Ref.Ref<ReadonlyArray<CoordinatorCall>>;
     readonly superseded: Queue.Queue<readonly [string, string, string | null]>;
     readonly runs: Ref.Ref<ReadonlyArray<DispatchRunView>>;
+    readonly workerAsks: Ref.Ref<ReadonlyArray<OpenThreadQuestion>>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
     readonly machine: Ref.Ref<HostView | null>;
     readonly flags: Ref.Ref<ReadonlyArray<FrictionFlag> | null>;
@@ -186,6 +192,7 @@ const rigLayer = Layer.effect(
       openCalls: yield* Ref.make<ReadonlyArray<CoordinatorCall>>([]),
       superseded: yield* Queue.unbounded<readonly [string, string, string | null]>(),
       runs: yield* Ref.make<ReadonlyArray<DispatchRunView>>([]),
+      workerAsks: yield* Ref.make<ReadonlyArray<OpenThreadQuestion>>([]),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
       machine: yield* Ref.make<HostView | null>(null),
       flags: yield* Ref.make<ReadonlyArray<FrictionFlag> | null>(null),
@@ -272,6 +279,10 @@ const doubles = Layer.unwrap(
         WakeInputs,
         WakeInputs.of({
           thread: (threadId) => Effect.succeed(threads.get(threadId) ?? null),
+          openQuestions: (threadId, coordinatorThreadId) =>
+            threadId === worker && coordinatorThreadId === coordinator
+              ? Ref.get(rig.workerAsks)
+              : Effect.succeed([]),
           machine: Effect.flatMap(Ref.get(rig.machine), (value) =>
             observedNow(value, "referee", 30),
           ),
@@ -505,6 +516,45 @@ describe("holds, snoozes and effects", () => {
       assert.deepStrictEqual(byRule.get("pause-reached-end"), [
         { at: at(0), threadId: worker, summary: "Fix the sidebar: its pause was lifted" },
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("what a thread still asks when its hold ends wakes the coordinator once", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const setHold = (hold: CoordinatorThreadRecord["hold"]) =>
+        Ref.update(rig.records, (records) =>
+          new Map(records).set(worker, record(worker, { hold })),
+        );
+      const asks = Effect.fnUntraced(function* (runId: string, text: string) {
+        const asked = { runId: RunId.make(runId), text };
+        yield* Ref.set(rig.workerAsks, [asked]);
+        yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
+      });
+      const hold = { until: at(3600), reason: "waiting on review", setBy: "person" } as const;
+
+      yield* setHold(hold);
+      yield* asks("run:lifted", "Keep the old name?");
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+      yield* setHold(null);
+      yield* publish({ kind: "hold-ended", threadId: worker });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+      ]);
+
+      yield* setHold({ ...hold, until: at(45) });
+      yield* asks("run:expired", "Drop the flag?");
+      yield* ticks(2);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: asks: Drop the flag? [thread-asks-question; rucode-events at 10:31Z]",
+      ]);
+
+      yield* setHold(null);
+      yield* publish({ kind: "hold-ended", threadId: worker });
+      yield* ticks(2);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:32")]);
     }).pipe(Effect.provide(testLayer)),
   );
 

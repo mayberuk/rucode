@@ -236,6 +236,7 @@ const inputs = Layer.effect(
     return CoordinatorInputs.of({
       thread: (threadId) =>
         Effect.succeed({ title: `Title of ${threadId}`, parentThreadId: null, worktreePath: null }),
+      openQuestions: () => Effect.succeed([]),
       machine: Effect.succeed({
         value: null,
         source: "referee" as const,

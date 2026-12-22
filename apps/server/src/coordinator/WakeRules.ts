@@ -15,6 +15,7 @@ import {
   type MessageId,
   type ModelMix,
   type RuleEffect,
+  type RunId,
   ThreadId,
   type RemoteThread,
   type PeerReportResult,
@@ -53,6 +54,11 @@ interface WakeThread {
   readonly worktreePath: string | null;
 }
 
+export interface OpenThreadQuestion {
+  readonly runId: RunId;
+  readonly text: string;
+}
+
 /**
  * What the rules observe beyond the coordinator's own services. The snapshot reads the same host,
  * flags and model mix, so whoever builds it supplies these instead of sampling twice.
@@ -61,6 +67,11 @@ export class WakeInputs extends Context.Service<
   WakeInputs,
   {
     readonly thread: (threadId: ThreadId) => Effect.Effect<WakeThread | null>;
+    /** What the thread's messages still ask, oldest first; empty unless this coordinator runs it. */
+    readonly openQuestions: (
+      threadId: ThreadId,
+      coordinatorThreadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<OpenThreadQuestion>>;
     readonly machine: Effect.Effect<Fact<HostView>>;
     /** Null while the flags file is unreadable. */
     readonly flags: Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
@@ -427,6 +438,40 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const onThreadAsks = Effect.fnUntraced(function* (
+    change: Extract<RegistryChange, { kind: "thread-needs-input" }>,
+  ) {
+    yield* fire({
+      ruleId: "thread-asks-question",
+      threadId: change.threadId,
+      threadTitle: yield* titleOf(change.threadId),
+      kind: "question",
+      text:
+        change.asked === undefined
+          ? "is waiting for an answer to its question"
+          : `asks: ${change.asked.text}`,
+      source: "rucode-events",
+      observedAt: yield* nowIso,
+      ...(change.asked === undefined
+        ? {}
+        : { onceKey: `${change.threadId}:${change.asked.runId}` }),
+    });
+  });
+
+  /** The hold dropped the wake for what the thread asked meanwhile, and nothing asks again. */
+  const askAfterHold = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const coordinator = yield* registry.coordinatorThreadId;
+    if (coordinator === null) return;
+    const open = yield* inputs.openQuestions(threadId, coordinator);
+    const newest = open.at(-1);
+    if (newest === undefined) return;
+    yield* onThreadAsks({
+      kind: "thread-needs-input",
+      threadId,
+      asked: { runId: newest.runId, text: open.map(({ text }) => text).join(" / ") },
+    });
+  });
+
   const lastChecks = new Map<string, string>();
 
   const onRegistryChange = Effect.fn("WakeRules.onRegistryChange")(function* (
@@ -436,21 +481,7 @@ const make = Effect.gen(function* () {
       case "thread-run-failed":
         return yield* onThreadFailed(change);
       case "thread-needs-input":
-        return yield* fire({
-          ruleId: "thread-asks-question",
-          threadId: change.threadId,
-          threadTitle: yield* titleOf(change.threadId),
-          kind: "question",
-          text:
-            change.asked === undefined
-              ? "is waiting for an answer to its question"
-              : `asks: ${change.asked.text}`,
-          source: "rucode-events",
-          observedAt: yield* nowIso,
-          ...(change.asked === undefined
-            ? {}
-            : { onceKey: `${change.threadId}:${change.asked.runId}` }),
-        });
+        return yield* onThreadAsks(change);
       case "coordinator-addressed":
         return yield* scheduler.replan;
       case "status-reported": {
@@ -512,7 +543,7 @@ const make = Effect.gen(function* () {
         });
       }
       case "hold-ended":
-        return yield* fire({
+        yield* fire({
           ruleId: "pause-reached-end",
           threadId: change.threadId,
           threadTitle: yield* titleOf(change.threadId),
@@ -521,6 +552,7 @@ const make = Effect.gen(function* () {
           source: "coordinator",
           observedAt: yield* nowIso,
         });
+        return yield* askAfterHold(change.threadId);
       case "thread-idle": {
         const record = yield* recordOf(change.threadId);
         if (record === null || record.stage.value?.stage === "done") return;
@@ -934,6 +966,7 @@ const make = Effect.gen(function* () {
           observedAt: record.hold.until,
           onceKey: `${record.threadId}:${record.hold.until}`,
         });
+        yield* askAfterHold(record.threadId);
       }
     }
   });
