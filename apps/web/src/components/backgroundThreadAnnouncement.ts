@@ -12,6 +12,7 @@ import {
   runOutcomeText,
   THREAD_STATUS_TEXT,
 } from "@t3tools/client-runtime/state/thread-activity-announcement";
+import { isRecordedQuestion } from "@t3tools/client-runtime/state/threads";
 
 export interface BackgroundThreadSnapshot {
   readonly key: string;
@@ -23,8 +24,8 @@ export interface BackgroundThreadSnapshot {
   readonly runStatus: OrchestrationV2RunStatus | null;
   /** The run doing work now, which can be older than a queued run cancelled while it ran. */
   readonly activeRunId: RunId | null;
-  /** A snoozed thread stays hidden until its timer, so it stays quiet too. */
-  readonly snoozed: boolean;
+  /** A thread the lists leave out, snoozed or left to its coordinator, stays quiet too. */
+  readonly quiet: boolean;
 }
 
 /** The request and its id come from the same source, so a subagent's request never takes the parent's id. */
@@ -36,7 +37,10 @@ export function resolveBackgroundThreadRequest(
     readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
   },
 ): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
-  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
+  const ownRequest = thread.source.pendingRuntimeRequest;
+  // A recorded question asked again in the same words keeps its id, so the time tells them apart.
+  const ownRequestId =
+    ownRequest === null ? null : `${ownRequest.id}:${ownRequest.createdAt.epochMilliseconds}`;
   if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
   if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
@@ -68,9 +72,13 @@ export function resolveBackgroundThreadRunStatus(thread: {
 interface BackgroundThreadMemoryEntry {
   readonly request: BackgroundThreadSnapshot["request"];
   readonly requestId: string | null;
+  /** Recorded questions already seen: a run hides an open one while it works, then shows it again. */
+  readonly questionIds: ReadonlySet<string>;
   /** The last run whose ending is known, so each run's ending is announced once. */
   readonly settledRunId: RunId | null;
 }
+
+const NO_QUESTION_IDS: ReadonlySet<string> = new Set();
 
 export type BackgroundThreadMemory = ReadonlyMap<string, BackgroundThreadMemoryEntry>;
 
@@ -90,14 +98,21 @@ export function nextBackgroundThreadAnnouncement(
     const before = previous.get(thread.key);
     const outcome = runOutcomeText(thread.runStatus, resolve);
     const settled = outcome !== null || thread.runStatus === "rolled_back";
+    const questionIds = before?.questionIds ?? NO_QUESTION_IDS;
+    const seenBefore = thread.requestId !== null && questionIds.has(thread.requestId);
     memory.set(thread.key, {
       request: thread.request,
       requestId: thread.requestId,
+      questionIds:
+        !seenBefore && isRecordedQuestion(thread.requestId)
+          ? new Set([...questionIds, thread.requestId])
+          : questionIds,
       settledRunId: settled ? thread.runId : (before?.settledRunId ?? null),
     });
-    if (before === undefined || thread.key === openThreadKey || thread.snoozed) continue;
+    if (before === undefined || thread.key === openThreadKey || thread.quiet) continue;
     if (
       thread.request !== null &&
+      !seenBefore &&
       (thread.request !== before.request || thread.requestId !== before.requestId)
     ) {
       announcements.push(

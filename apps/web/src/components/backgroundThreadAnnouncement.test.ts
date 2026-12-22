@@ -23,7 +23,7 @@ function thread(
     runId: firstRun,
     runStatus: "running",
     activeRunId: null,
-    snoozed: false,
+    quiet: false,
     ...state,
   };
 }
@@ -67,6 +67,20 @@ describe("nextBackgroundThreadAnnouncement", () => {
       "Failed: Fix login redirect",
       "Stopped: Fix login redirect",
     ]);
+  });
+
+  it("announces a recorded question once, though each wake hides it and shows it again", () => {
+    const asking = (requestId: string) => login({ request: "input", requestId });
+    expect(
+      speak([
+        { threads: [login()] },
+        { threads: [asking("question:older")] },
+        { threads: [login()] },
+        { threads: [asking("question:older")] },
+        { threads: [asking("question:newer")] },
+        { threads: [asking("question:older")] },
+      ]),
+    ).toEqual(["Needs your input: Fix login redirect", "Needs your input: Fix login redirect"]);
   });
 
   it("announces each run's ending once", () => {

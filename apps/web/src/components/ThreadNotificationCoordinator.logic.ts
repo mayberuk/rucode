@@ -2,6 +2,7 @@ import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { isRecordedQuestion } from "@t3tools/client-runtime/state/threads";
 
 export type ThreadNotificationKind = "input" | "completion";
 
@@ -63,6 +64,8 @@ export function createThreadNotificationGate<Key>(
   };
   // Attention keys with a request id seen since the thread last stopped needing attention.
   const attended = new Map<Key, Set<string>>();
+  // Recorded questions stay seen: a run hides an open one while it works, then shows it again.
+  const questions = new Map<Key, Set<string>>();
   const attend = (
     key: Key,
     prior: ThreadNotificationObservation | undefined,
@@ -73,10 +76,11 @@ export function createThreadNotificationGate<Key>(
       return false;
     }
     if (next.requestId === null) return next.attention !== prior?.attention;
-    const seen = attended.get(key);
+    const seenByKey = isRecordedQuestion(next.requestId) ? questions : attended;
+    const seen = seenByKey.get(key);
     if (seen?.has(next.attention)) return false;
     if (seen) seen.add(next.attention);
-    else attended.set(key, new Set([next.attention]));
+    else seenByKey.set(key, new Set([next.attention]));
     return true;
   };
   return {
@@ -84,20 +88,20 @@ export function createThreadNotificationGate<Key>(
       key: Key,
       prior: ThreadNotificationObservation | undefined,
       next: ThreadNotificationObservation,
-      options: { readonly archived: boolean; readonly quiet: boolean; readonly snoozed: boolean },
+      options: { readonly unlisted: boolean; readonly quiet: boolean; readonly snoozed: boolean },
     ): void {
       // The grace survives updates that keep the wake's completion; anything else cancels it.
       const pending = releases.get(key);
-      const silenced = options.archived || options.quiet || options.snoozed;
+      const silenced = options.unlisted || options.quiet || options.snoozed;
       if (pending?.at === next.completedAt && !silenced) {
         if (pending.timer === undefined) release(key, pending.at);
         return;
       }
       cancel(key);
-      // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
+      // The first sighting, unlisted or snoozed threads, and stopped or silent runs never notify completion.
       if (!prior || silenced) skip(key, next.completedAt);
       const fresh = attend(key, prior, next);
-      if (!prior || options.archived) return;
+      if (!prior || options.unlisted) return;
       if (fresh) {
         notify(key, "input");
         return;
@@ -123,11 +127,13 @@ export function createThreadNotificationGate<Key>(
       for (const key of handled.keys()) if (!keys.has(key)) handled.delete(key);
       for (const key of releases.keys()) if (!keys.has(key)) cancel(key);
       for (const key of attended.keys()) if (!keys.has(key)) attended.delete(key);
+      for (const key of questions.keys()) if (!keys.has(key)) questions.delete(key);
     },
     clear(): void {
       for (const key of releases.keys()) cancel(key);
       handled.clear();
       attended.clear();
+      questions.clear();
     },
   };
 }

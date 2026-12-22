@@ -5,14 +5,19 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import { isLeftToCoordinator, isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -23,9 +28,12 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { readThreadRouteRef, subscribeThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { isWindowsPlatform } from "../lib/utils";
+import { useRightPanelStore } from "../rightPanelStore";
+import { coordinatorSnapshotAtomFamily } from "../rpc/coordinator";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
+import { resolveCoordinatorThreadId } from "../threadRoutes";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -154,6 +162,26 @@ export function startThreadNotifications(
     setNotificationBadge(0);
   };
 
+  const openThread = (threadRef: ScopedThreadRef) => {
+    const { environmentId, threadId } = threadRef;
+    const snapshot = registry.get(coordinatorSnapshotAtomFamily({ environmentId, input: {} }));
+    if (
+      !AsyncResult.isSuccess(snapshot) ||
+      resolveCoordinatorThreadId(snapshot.value) !== threadId
+    ) {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId },
+      });
+      return;
+    }
+    // A narrow window shows the desk, where the cards are, only as a popover.
+    if (snapshot.value.calls.counts.waitsForYou > 0) {
+      useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", true);
+    }
+    void router.navigate({ to: "/coordinator/$environmentId", params: { environmentId } });
+  };
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
@@ -223,10 +251,7 @@ export function startThreadNotifications(
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
+            openThread(threadRef);
           },
         },
       });
@@ -258,10 +283,7 @@ export function startThreadNotifications(
         if (revealThreadPopout(threadRef)) return;
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        openThread(threadRef);
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
@@ -305,7 +327,8 @@ export function startThreadNotifications(
       let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
-        status === "input" ||
+        // Left unrecorded, a question still open when the coordinator lets go is announced then.
+        (status === "input" && !isLeftToCoordinator(thread)) ||
         status === "request" ||
         status === "approval" ||
         status === "failed" ||
@@ -343,7 +366,7 @@ export function startThreadNotifications(
     const now = Date.now();
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
-        archived: state.thread.archivedAt !== null,
+        unlisted: state.thread.archivedAt !== null || isLeftToCoordinator(state.thread),
         quiet: state.raw.latestRunStopRequested === true,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });

@@ -26,7 +26,7 @@ const woke = (at: number): ThreadNotificationObservation => ({
   ...completed(at),
   backgroundWake: true,
 });
-const visible = { archived: false, quiet: false, snoozed: false };
+const visible = { unlisted: false, quiet: false, snoozed: false };
 const snoozed = { ...visible, snoozed: true };
 
 function fakeTimers(): Disposable {
@@ -112,6 +112,21 @@ describe("createThreadNotificationGate", () => {
     ]);
   });
 
+  it("notifies a recorded question once, though each wake hides it and shows it again", () => {
+    const { notify, observe } = harness();
+    const question = (id: string) => ({ ...working, attention: `input:${id}`, requestId: id });
+    observe(working);
+    observe(question("question:older"));
+    observe(working);
+    observe(question("question:older"));
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+    observe(question("question:newer"));
+    expect(notify).toHaveBeenCalledTimes(2);
+    observe(working);
+    observe(question("question:older"));
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
   it("never notifies existing, archived or stopped completions, including when unarchived", () => {
     const { notify, observe } = harness();
     observe(completed(1));
@@ -119,7 +134,7 @@ describe("createThreadNotificationGate", () => {
     observe(completed(2), { ...visible, quiet: true });
     observe(completed(2));
     observe(working);
-    observe(completed(3), { ...visible, archived: true });
+    observe(completed(3), { ...visible, unlisted: true });
     observe(completed(3));
     expect(notify).not.toHaveBeenCalled();
     observe(working);

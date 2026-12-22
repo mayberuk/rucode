@@ -1,11 +1,12 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
+import { selectThreadPanelOpen, useRightPanelStore } from "../rightPanelStore";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
@@ -67,6 +68,11 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../rpc/coordinator"), async (original) => ({
+  ...(await original()),
+  coordinatorSnapshotAtomFamily: ((target: { environmentId: string }) =>
+    coordinatorAtom(target.environmentId)) as never,
+}));
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -89,6 +95,9 @@ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
+const coordinatorAtom = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<unknown>>(AsyncResult.initial()),
+);
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
@@ -119,6 +128,7 @@ const thread = {
   pendingRequestId: "request-1",
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
+  overseenByThreadId: null as string | null,
 };
 let focused = false;
 let visibility = "visible";
@@ -176,6 +186,7 @@ function toV2ThreadShell(input: typeof thread) {
     settledAt: null,
     lastVisitedAt: null,
     deletedAt: null,
+    overseenByThreadId: input.overseenByThreadId,
   };
 }
 
@@ -389,6 +400,63 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
+
+it("stays quiet about a thread a coordinator runs, except for a request only the person can answer", async () => {
+  await using app = setup();
+  app.start();
+  const ended = (turnId: string, turnState: string, completedAt: string) => ({
+    latestTurn: { turnId, state: turnState, completedAt },
+  });
+  const driver = (overrides: Partial<typeof thread> = {}) =>
+    state.shells.set("one", shell({ overseenByThreadId: "coordinator", ...overrides }));
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+  const question = { hasPendingUserInput: true, pendingRequestId: "question:3f2a" };
+
+  driver();
+  driver(ended("turn", "completed", "2026-09-13T07:01:00.000Z"));
+  driver(ended("turn-2", "error", "2026-09-13T07:02:00.000Z"));
+  driver(question);
+  expect(titles()).toEqual([]);
+
+  driver({ hasPendingApprovals: true });
+  expect(titles()).toEqual(["Approval needed"]);
+
+  // Released: what ended meanwhile stays quiet, a question still open now waits for the person.
+  const failed = ended("turn-3", "error", "2026-09-13T07:03:00.000Z");
+  driver(failed);
+  driver({ ...failed, overseenByThreadId: null });
+  expect(titles()).toEqual(["Approval needed"]);
+  driver(question);
+  driver({ ...question, overseenByThreadId: null });
+  expect(titles()).toEqual(["Approval needed", "Input needed"]);
+});
+
+it("opens the coordinator's page with its desk from the coordinator's notification", async () => {
+  await using app = setup();
+  registry.set(
+    coordinatorAtom("one"),
+    AsyncResult.success({
+      coordinatorThreadId: "thread",
+      profile: {},
+      calls: { counts: { waitsForYou: 1, toReview: 0 } },
+    }),
+  );
+  app.start();
+  state.shells.set("one", shell({ hasPendingUserInput: true, pendingRequestId: "question:card" }));
+  TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith({
+    to: "/coordinator/$environmentId",
+    params: { environmentId: EnvironmentId.make("one") },
+  });
+  expect(
+    selectThreadPanelOpen(
+      useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+      { environmentId: EnvironmentId.make("one"), threadId: ThreadId.make("thread") },
+      "popover",
+    ),
+  ).toBe(true);
+});
 
 it("closes a completion notification once the thread is read on another client", async () => {
   await using app = setup();
