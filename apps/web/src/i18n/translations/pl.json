@@ -8874,6 +8874,7 @@
   "fda0450ccea561e4": "To trwale czyści historię konwersacji tych wątków.",
   "2f1902bea5d4da3c": "Nie udało się usunąć wątków",
   "d8110806b37e275e": "Nie udało się utworzyć wątku",
+  "744ca4e4ed63b3f1": "Nie udało się odrzucić pytania",
   "d83ad0e030e11756": "Projekt utworzony",
   "34a59f5a86403a52": "Nie udało się przekształcić wątku w projekt",
   "47ceb9578c6420dc": "Nie udało się zaktualizować automatycznego dokańczania",
@@ -9754,6 +9755,18 @@
   "62430a10261a50af": "Dokończ wątek",
   "b4ed06cfd051c3f4": "Wybudź wątek",
   "05c1a270adf3cba8": "Uśpij",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Odrzuć pytanie",
+        "few": "Odrzuć pytania",
+        "many": "Odrzuć pytania",
+        "other": "Odrzuć pytania"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Zmień nazwę wątku",
   "3c857a9759c68dc6": "Ponowne generowanie…",
   "a63790d180d14271": "Wygeneruj ponownie tytuł",

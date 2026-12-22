@@ -21,7 +21,11 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
-import { childThreadInputsTitle, createEnvironmentThreadShellAtoms } from "./threadShell.ts";
+import {
+  childThreadInputsTitle,
+  createEnvironmentThreadShellAtoms,
+  dismissibleQuestionKeys,
+} from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
 const remoteEnvironmentId = EnvironmentId.make("remote-environment-v2");
@@ -904,6 +908,32 @@ describe("v2 thread shell lists", () => {
       harness.registry.dispose();
     }
   });
+});
+
+it("offers recorded questions for dismissal, never beside a request a provider waits on", () => {
+  const openQuestions = ["date", "footer"].map((key) => ({
+    key,
+    summary: key,
+    kind: "needs-your-call" as const,
+    firstAskedAt: v2Now,
+  }));
+  const keys = (id: string | null) =>
+    dismissibleQuestionKeys({
+      openQuestions,
+      pendingRuntimeRequest:
+        id === null
+          ? null
+          : {
+              id: RuntimeRequestId.make(id),
+              kind: "user_input",
+              createdAt: v2Now,
+              blocking: false,
+            },
+    });
+
+  expect(keys("question:footer:1782000000000")).toEqual(["date", "footer"]);
+  expect(keys("provider-request-1")).toEqual([]);
+  expect(keys(null)).toEqual([]);
 });
 
 describe("a coordinator's open call card", () => {

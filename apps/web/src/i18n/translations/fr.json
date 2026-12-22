@@ -8134,6 +8134,7 @@
   "fda0450ccea561e4": "Cela efface définitivement l’historique de conversation de ces fils.",
   "2f1902bea5d4da3c": "Échec de la suppression des fils",
   "d8110806b37e275e": "Impossible de créer le fil",
+  "744ca4e4ed63b3f1": "Impossible d’ignorer la question",
   "d83ad0e030e11756": "Projet créé",
   "34a59f5a86403a52": "Impossible de transformer le fil en projet",
   "47ceb9578c6420dc": "Échec de la mise à jour de la clôture automatique",
@@ -8883,6 +8884,17 @@
   "62430a10261a50af": "Clore le fil",
   "b4ed06cfd051c3f4": "Réveiller le fil",
   "05c1a270adf3cba8": "Reporter",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Ignorer la question",
+        "many": "Ignorer les questions",
+        "other": "Ignorer les questions"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Renommer le fil",
   "3c857a9759c68dc6": "Régénération…",
   "a63790d180d14271": "Régénérer le titre",

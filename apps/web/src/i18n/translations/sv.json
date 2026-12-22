@@ -8026,6 +8026,7 @@
   "fda0450ccea561e4": "Det här rensar konversationshistoriken för de här trådarna permanent.",
   "2f1902bea5d4da3c": "Det gick inte att ta bort trådarna",
   "d8110806b37e275e": "Kunde inte skapa tråd",
+  "744ca4e4ed63b3f1": "Det gick inte att stänga frågan",
   "d83ad0e030e11756": "Projektet skapades",
   "34a59f5a86403a52": "Kunde inte göra om tråden till ett projekt",
   "47ceb9578c6420dc": "Det gick inte att uppdatera automatisk markering som klar",
@@ -8783,6 +8784,16 @@
   "62430a10261a50af": "Markera tråden som klar",
   "b4ed06cfd051c3f4": "Väck tråd",
   "05c1a270adf3cba8": "Snooza",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Stäng frågan",
+        "other": "Stäng frågorna"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Byt namn på tråd",
   "3c857a9759c68dc6": "Genererar om…",
   "a63790d180d14271": "Generera om titel",

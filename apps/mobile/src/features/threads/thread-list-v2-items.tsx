@@ -34,6 +34,7 @@ import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contra
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -94,6 +95,7 @@ import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
+import { dismissThreadQuestions } from "./dismissThreadQuestions";
 import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import {
@@ -1581,6 +1583,7 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
       isRegeneratingTitle,
     ],
   );
+  const dismissibleQuestionCount = dismissibleQuestionKeys(thread.source).length;
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
     const localized = (action: UnresolvedMenuAction): MenuAction => ({
@@ -1630,6 +1633,18 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
               // The server refuses a move while a turn runs.
               attributes: { disabled: !threadCanArchive(thread.runtime) },
             } satisfies MenuAction,
+          ]
+        : []),
+      ...(dismissibleQuestionCount > 0
+        ? [
+            {
+              id: "dismiss-question",
+              title: gt`${plural(
+                { count: dismissibleQuestionCount },
+                { one: "Dismiss question", other: "Dismiss questions" },
+              )}`,
+              image: "questionmark.bubble",
+            },
           ]
         : []),
     ];
@@ -1714,6 +1729,7 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
     canShareWithGuest,
     canContinueElsewhere,
     canMoveWorkspace,
+    dismissibleQuestionCount,
     onStartMultiSelect,
     thread.runtime,
     canUnsettle,
@@ -1738,6 +1754,7 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
+      if (nativeEvent.event === "dismiss-question") void dismissThreadQuestions(thread);
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event === "unpin") handleUnpin();
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);

@@ -266,6 +266,11 @@ export interface DismissThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
 }
 
+export interface DismissThreadQuestionsInput {
+  readonly threadId: ThreadId;
+  readonly questionKeys: ReadonlyArray<string>;
+}
+
 export interface RevertThreadCheckpointInput extends ThreadCommandInput {
   readonly restoreFiles?: boolean;
   readonly checkpointId?: string;
@@ -1140,6 +1145,19 @@ export const dismissThreadUserInput = Effect.fn("EnvironmentCommands.dismissThre
       threadId: input.threadId,
       requestId: input.requestId,
     });
+  },
+);
+
+export const dismissThreadQuestions = Effect.fn("EnvironmentCommands.dismissThreadQuestions")(
+  function* (input: DismissThreadQuestionsInput) {
+    for (const questionKey of input.questionKeys) {
+      yield* dispatch({
+        type: "thread.question.dismiss",
+        commandId: yield* allocateCommandId({}),
+        threadId: input.threadId,
+        questionKey,
+      });
+    }
   },
 );
 

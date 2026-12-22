@@ -11,6 +11,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -375,6 +376,9 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
+  const dismissQuestionsMutation = useOrchestrationCommand(threadEnvironment.dismissQuestions, {
+    reportFailure: false,
+  });
   const unsnoozeThreadMutation = useOrchestrationCommand(
     threadEnvironment.unsnooze,
     { reportFailure: false },
@@ -1115,6 +1119,17 @@ export function useThreadActions() {
     return result;
   };
 
+  const dismissThreadQuestions = async (target: ScopedThreadRef) => {
+    const source = resolveThreadTarget(target)?.thread.source;
+    return dismissQuestionsMutation({
+      environmentId: target.environmentId,
+      input: {
+        threadId: target.threadId,
+        questionKeys: source ? dismissibleQuestionKeys(source) : [],
+      },
+    });
+  };
+
   const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) => {
     let cancelledOnDevice = false;
     return ThreadUndo.executeThreadUndo(
@@ -1189,6 +1204,7 @@ export function useThreadActions() {
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    dismissThreadQuestions,
     pinThread,
     unpinThread,
     confirmAndUnpinThread,

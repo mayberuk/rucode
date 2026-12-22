@@ -8088,6 +8088,7 @@
   "fda0450ccea561e4": "Isso apaga permanentemente o histórico de conversa dessas threads.",
   "2f1902bea5d4da3c": "Falha ao excluir as threads",
   "d8110806b37e275e": "Não foi possível criar a thread",
+  "744ca4e4ed63b3f1": "Não foi possível dispensar a pergunta",
   "d83ad0e030e11756": "Projeto criado",
   "34a59f5a86403a52": "Não foi possível transformar a thread em projeto",
   "47ceb9578c6420dc": "Falha ao atualizar a conclusão automática",
@@ -8865,6 +8866,17 @@
   "62430a10261a50af": "Concluir thread",
   "b4ed06cfd051c3f4": "Despertar thread",
   "05c1a270adf3cba8": "Adiar",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Dispensar pergunta",
+        "many": "Dispensar perguntas",
+        "other": "Dispensar perguntas"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Renomear thread",
   "3c857a9759c68dc6": "Gerando novamente…",
   "a63790d180d14271": "Gerar título novamente",

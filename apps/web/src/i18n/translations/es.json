@@ -8096,6 +8096,7 @@
   "fda0450ccea561e4": "Esto borra de forma permanente el historial de conversación de estos hilos.",
   "2f1902bea5d4da3c": "No se pudieron eliminar los hilos",
   "d8110806b37e275e": "No se pudo crear el hilo",
+  "744ca4e4ed63b3f1": "No se pudo descartar la pregunta",
   "d83ad0e030e11756": "Proyecto creado",
   "34a59f5a86403a52": "No se pudo convertir el hilo en un proyecto",
   "47ceb9578c6420dc": "No se pudo actualizar la resolución automática",
@@ -8845,6 +8846,17 @@
   "62430a10261a50af": "Resolver hilo",
   "b4ed06cfd051c3f4": "Reactivar hilo",
   "05c1a270adf3cba8": "Posponer",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Descartar pregunta",
+        "many": "Descartar preguntas",
+        "other": "Descartar preguntas"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Cambiar nombre del hilo",
   "3c857a9759c68dc6": "Regenerando…",
   "a63790d180d14271": "Regenerar título",

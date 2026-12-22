@@ -163,6 +163,14 @@ const waitsOnUser = (thread: Partial<Pick<OrchestrationV2ThreadShell, "pendingBa
 export const isRecordedQuestion = (requestId: string | null): requestId is string =>
   requestId !== null && requestId.startsWith("question:");
 
+/** Keys of the recorded questions the thread waits on now, which are the ones a person can dismiss. */
+export const dismissibleQuestionKeys = (
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "openQuestions">,
+): ReadonlyArray<string> =>
+  isRecordedQuestion(thread.pendingRuntimeRequest?.id ?? null)
+    ? (thread.openQuestions ?? []).map(({ key }) => key)
+    : [];
+
 export interface CoordinatedThreadFields {
   readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
     Partial<

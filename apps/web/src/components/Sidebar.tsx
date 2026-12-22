@@ -79,6 +79,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import {
+  dismissibleQuestionKeys,
   resolveListedAncestorThreadRef,
   unloadedOlderSettledCount,
 } from "@t3tools/client-runtime/state/threads";
@@ -1296,6 +1297,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    dismissThreadQuestions,
     pinThread,
     unpinThread,
     confirmAndUnpinThread,
@@ -3508,6 +3510,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               autoSettleEnabled: thread.autoSettleDisabledAt == null,
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+              dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
               isRegeneratingTitle,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
@@ -3625,6 +3628,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unsnooze":
             attemptUnsnooze(threadRef);
             return;
+          case "dismiss-question": {
+            const result = await dismissThreadQuestions(threadRef);
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              const error = squashAtomCommandFailure(result);
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Failed to dismiss question`,
+                  description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+                }),
+              );
+            }
+            return;
+          }
           case "pin":
             attemptPin(threadRef);
             return;
