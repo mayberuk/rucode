@@ -273,14 +273,19 @@ const controlsProps: Omit<
 function Composer({
   onModeChange,
   iconOnlyBlockCount = 0,
+  threadId = threadRef.threadId,
 }: {
   readonly onModeChange: (mode: ThreadAccountMode) => void;
   readonly iconOnlyBlockCount?: number;
+  readonly threadId?: ThreadId;
 }) {
   const [, confirm] = useReducer((count: number) => count + 1, 0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
-  const chip = useThreadAccountChip({ kind: "thread", threadRef });
+  const chip = useThreadAccountChip({
+    kind: "thread",
+    threadRef: { environmentId: DEVBOX, threadId },
+  });
   const changeMode = (mode: ThreadAccountMode) => {
     onModeChange(mode);
     state.shell = { ...(state.shell as object), accountMode: mode };
@@ -461,6 +466,75 @@ describe("while the machine's connection is down", () => {
     dropConnection();
     state.shell = { ...(state.shell as object), accountMode: { _tag: "automatic" } };
     await screen.rerender(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main", exact: true }))
+      .toBeVisible();
+  });
+
+  it("keeps the chip when the composer mounts again while the connection is down", async () => {
+    const threadId = ThreadId.make("remounted-thread");
+    setup({ mode: { _tag: "pinned", accountKey: MAIN } });
+    const first = await render(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+    dropConnection();
+    await first.rerender(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await first[Symbol.asyncDispose]();
+
+    await using _second = await render(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+  });
+
+  it("shows no chip for a thread never seen while down, and the first one again on return", async () => {
+    const seen = ThreadId.make("seen-thread");
+    const unseen = ThreadId.make("unseen-thread");
+    setup({ mode: { _tag: "pinned", accountKey: MAIN } });
+    const first = await render(<Composer onModeChange={() => {}} threadId={seen} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+    dropConnection();
+    await first.rerender(<Composer onModeChange={() => {}} threadId={seen} />);
+    await first[Symbol.asyncDispose]();
+
+    const other = await render(<Composer onModeChange={() => {}} threadId={unseen} />);
+    await expect.element(chipButton()).not.toBeInTheDocument();
+    await other[Symbol.asyncDispose]();
+
+    await using _back = await render(<Composer onModeChange={() => {}} threadId={seen} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+  });
+
+  it("drops the kept chip once the machine re-syncs and shows the settled mode", async () => {
+    const threadId = ThreadId.make("resynced-thread");
+    setup({ mode: { _tag: "pinned", accountKey: MAIN } });
+    const first = await render(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+    dropConnection();
+    await first.rerender(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await first[Symbol.asyncDispose]();
+
+    await using screen = await render(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+    state.connected = true;
+    state.fleet = mergeAccountFleet([]);
+    state.accounts = { value: [], pending: false };
+    await screen.rerender(<Composer onModeChange={() => {}} threadId={threadId} />);
+    await expect.element(chipButton()).not.toBeInTheDocument();
+
+    state.fleet = fleet();
+    state.accounts = { value: readings(40), pending: false };
+    state.shell = { ...(state.shell as object), accountMode: { _tag: "automatic" } };
+    await screen.rerender(<Composer onModeChange={() => {}} threadId={threadId} />);
     await expect
       .element(page.getByRole("button", { name: "Account: Main", exact: true }))
       .toBeVisible();

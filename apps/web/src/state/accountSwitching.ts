@@ -11,10 +11,9 @@ import {
 } from "@t3tools/contracts";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import * as Equal from "effect/Equal";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { accountChipView, type AccountChip } from "../components/chat/composerAccountChip.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
@@ -195,28 +194,36 @@ export function useThreadAccountChip(target: AccountChipTarget | null): AccountC
       ? null
       : `${environmentId}:${subject.instanceId}:${target.kind === "thread" ? target.threadRef.threadId : "draft"}`;
   const settled = environmentId !== null && settledEnvironmentIds.includes(environmentId);
-  const [kept, setKept] = useState<{ readonly key: string; readonly chip: AccountChip } | null>(
-    null,
-  );
   // While the machine is not connected, or its accounts are being read again, its sign-ins leave
   // the fleet. The thread's own mode still arrives from the shell, so only the pool is carried over.
+  const kept = keptKey === null || settled ? undefined : keptChips.get(keptKey);
   const shown =
     chip ??
-    (settled || subject === null || kept?.key !== keptKey
+    (subject === null || kept === undefined
       ? null
-      : { ...kept.chip, mode: subject.mode ?? AUTOMATIC_MODE, announcement: null });
-  if (
-    chip !== null &&
-    keptKey !== null &&
-    (kept?.key !== keptKey || !Equal.equals(kept.chip, chip))
-  ) {
-    setKept({ key: keptKey, chip });
-  }
+      : { ...kept, mode: subject.mode ?? AUTOMATIC_MODE, announcement: null });
+  if (keptKey !== null) rememberChip(keptKey, settled ? chip : (chip ?? kept ?? null));
   useAccountReadingsRefresh(environmentIds, shown !== null, subject?.lastRunEndedAt ?? null);
   return shown;
 }
 
 const AUTOMATIC_MODE: ThreadAccountMode = { _tag: "automatic" };
+
+const KEPT_CHIP_LIMIT = 50;
+
+// Module-level so a composer that mounts again, or another thread opened meanwhile, still finds the
+// last chip a disconnected machine confirmed. Insertion order is recency.
+const keptChips = new Map<string, AccountChip>();
+
+function rememberChip(key: string, chip: AccountChip | null) {
+  keptChips.delete(key);
+  if (chip === null) return;
+  keptChips.set(key, chip);
+  if (keptChips.size > KEPT_CHIP_LIMIT) {
+    const oldest = keptChips.keys().next();
+    if (!oldest.done) keptChips.delete(oldest.value);
+  }
+}
 
 function settledChip(
   input: Parameters<typeof accountChipView>[0],
