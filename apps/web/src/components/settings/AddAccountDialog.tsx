@@ -67,6 +67,7 @@ import {
   poolDisplayName,
   prepareStatus,
   runningEnvironmentId,
+  signInNeedsOverride,
   suggestedDraft,
   type AddAccountAction,
   type AddAccountMode,
@@ -1072,10 +1073,11 @@ function OtherMachinesStep({
   const personal = scope === "personal";
 
   const row = (machine: MachineChoice, policy: "offered" | "outside" | "unknown") => {
-    const signIn: MachineSignIn | undefined = state.machines[machine.environmentId];
+    const outside = policy === "outside";
+    const running: MachineSignIn | undefined = state.machines[machine.environmentId];
+    const signIn = signInNeedsOverride(running, outside) ? undefined : running;
     const reachable = connectedIds.has(machine.environmentId);
     const policyKnown = policy !== "unknown";
-    const outside = policy === "outside";
     const retry =
       policyKnown && (signIn?.phase === "failed" || signIn?.phase === "differentAccount") ? (
         <Button

@@ -639,30 +639,29 @@ const make = Effect.gen(function* () {
       );
       if (Object.hasOwn(providerInstances, instanceId)) {
         const home = yield* realHome(path.resolve(stateDir, "accounts", "homes", instanceId));
-        if (!(yield* isPreparedSignIn(providerInstances[instanceId], provider, home))) {
-          return yield* Effect.logWarning(
-            "Skipped pending sign-in cleanup because the provider binding changed",
-            {
-              instanceId,
-            },
+        if (yield* isPreparedSignIn(providerInstances[instanceId], provider, home)) {
+          yield* auth
+            .logout(
+              { instanceId },
+              {
+                owner: "provider",
+                key: provider === "claudeAgent" ? `claude:home:${home}` : `codex:${home}`,
+              },
+            )
+            .pipe(Effect.mapError(logoutError));
+          yield* settings
+            .updateProviderInstance(
+              { operation: "remove", instanceId },
+              {},
+              { onlyIf: (instance) => isPreparedSignIn(instance, provider, home) },
+            )
+            .pipe(Effect.mapError(settingsError));
+        } else {
+          yield* Effect.logWarning(
+            "Left a replaced provider instance alone and retired its pending sign-in",
+            { instanceId },
           );
         }
-        yield* auth
-          .logout(
-            { instanceId },
-            {
-              owner: "provider",
-              key: provider === "claudeAgent" ? `claude:home:${home}` : `codex:${home}`,
-            },
-          )
-          .pipe(Effect.mapError(logoutError));
-        yield* settings
-          .updateProviderInstance(
-            { operation: "remove", instanceId },
-            {},
-            { onlyIf: (instance) => isPreparedSignIn(instance, provider, home) },
-          )
-          .pipe(Effect.mapError(settingsError));
       }
       const pending = { ...data.pending };
       delete pending[instanceId];

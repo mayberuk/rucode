@@ -29,6 +29,7 @@ import {
   poolDisplayName,
   prepareStatus,
   runningEnvironmentId,
+  signInNeedsOverride,
   suggestedDraft,
   type AccountDraft,
   type AddAccountAction,
@@ -818,6 +819,23 @@ describe("sign in on other machines", () => {
       boundaryOverride: false,
       attempt: 1,
     });
+  });
+
+  it("starts over from the override prompt when a running sign-in's machine is now outside the boundary", () => {
+    const running = run(
+      atOtherMachines(),
+      { type: "machineStarted", environmentId: macBook, boundaryOverride: false },
+      { type: "machinePrepared", signIn: onMacBook },
+    );
+    expect(signInNeedsOverride(running.machines[macBook], true)).toBe(true);
+    expect(signInNeedsOverride(running.machines[macBook], false)).toBe(false);
+    const overridden = run(running, {
+      type: "machineStarted",
+      environmentId: macBook,
+      boundaryOverride: true,
+    });
+    expect(overridden.machines[macBook]).toEqual({ phase: "preparing", boundaryOverride: true });
+    expect(signInNeedsOverride(overridden.machines[macBook], true)).toBe(false);
   });
 
   it("returns to the Sign in row when preparing that machine fails", () => {

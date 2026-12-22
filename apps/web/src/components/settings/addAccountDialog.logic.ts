@@ -341,6 +341,11 @@ const sameRef = ({ environmentId, instanceId }: SignInRef): SignInRef => ({
   instanceId,
 });
 
+/** A sign-in begun inside the boundary must not keep running once its machine is outside it. */
+export function signInNeedsOverride(signIn: MachineSignIn | undefined, outside: boolean) {
+  return outside && signIn?.phase === "signingIn" && !signIn.boundaryOverride;
+}
+
 function withMachine(
   state: AddAccountState,
   environmentId: EnvironmentId,
@@ -558,7 +563,12 @@ export function addAccountReducer(
       return { ...state, othersRevealed: true };
     case "machineStarted": {
       const current = state.machines[action.environmentId];
-      if (current !== undefined && current.phase !== "failed") return state;
+      if (
+        current !== undefined &&
+        current.phase !== "failed" &&
+        !(action.boundaryOverride && signInNeedsOverride(current, true))
+      )
+        return state;
       return withMachine(state, action.environmentId, {
         phase: "preparing",
         boundaryOverride: action.boundaryOverride,

@@ -1165,6 +1165,33 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByText("The sign-in did not finish.")).toBeVisible();
   });
 
+  it("returns a running sign-in to the override prompt when its machine moves outside the boundary", async () => {
+    using harness = setup({ claudeRedirect: "none" });
+    const mode = { kind: "signInElsewhere", accountKey: workKey } as const;
+    const macBookNowPersonal: AccountFleet = {
+      ...fleet,
+      machines: fleet.machines.map((machine) =>
+        machine.environmentId === macBook
+          ? { ...machine, machineScope: "personal" as const }
+          : machine,
+      ),
+    };
+    await using screen = await render(<Owner mode={mode} />);
+
+    await userEvent.click(button("Sign in on MacBook"));
+    await expect
+      .element(button("Browser ended on localhost? Paste the address instead"))
+      .toBeVisible();
+    await screen.rerender(<Owner mode={mode} fleet={macBookNowPersonal} />);
+    await userEvent.click(button("Sign in there anyway…"));
+
+    await expect.element(button("Sign in on MacBook anyway")).toBeVisible();
+    await expect
+      .element(button("Browser ended on localhost? Paste the address instead"))
+      .not.toBeInTheDocument();
+    expect(harness.calls("start")).toHaveLength(1);
+  });
+
   it("gives two machines their own sign-in when both name it claudeAgent_account_2", async () => {
     using harness = setup();
     await using _screen = await render(<Owner mode={{ kind: "add" }} />);

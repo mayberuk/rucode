@@ -940,9 +940,7 @@ it.effect("leaves a replacement instance with another home alone when sweeping a
 
     expect(t.calls).toEqual([]);
     expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(replacement);
-    expect((yield* t.disk).pending).toEqual({
-      [instanceId]: { provider: "claudeAgent", createdAt: now },
-    });
+    expect((yield* t.disk).pending).toEqual({});
   }).pipe(Effect.provide(layer)),
 );
 
@@ -982,10 +980,36 @@ it.effect.each(preparedHomes)(
 
       expect(t.calls).toEqual([]);
       expect((yield* t.settings.getSettings).providerInstances[row.id]).toEqual(replacement);
-      expect((yield* t.disk).pending).toEqual({
-        [row.id]: { provider: row.provider, createdAt: now },
-      });
+      expect((yield* t.disk).pending).toEqual({});
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("discard retires the pending record so a replacement instance is observed", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    const replacement = {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      config: { homePath: "/elsewhere" },
+    };
+    yield* t.settings.updateProviderInstance({
+      operation: "upsert",
+      instanceId,
+      instance: replacement,
+    });
+
+    yield* t.registry.discardSignIn({ instanceId });
+    yield* t.publish([provider(instanceId)]);
+    yield* t.registry.recheck({ instanceId });
+
+    expect(t.calls).toEqual([]);
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(replacement);
+    expect((yield* t.disk).pending).toEqual({});
+    expect(
+      (yield* t.snapshot()).signIns.map((signIn) => [signIn.instanceId, signIn.origin]),
+    ).toEqual([[instanceId, "adopted"]]);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(preparedHomes)("discard cleans up a $provider sign-in through a home alias", (row) =>
@@ -1033,9 +1057,7 @@ it.effect("discard leaves an instance of another driver alone", () =>
 
     expect(t.calls).toEqual([]);
     expect((yield* t.settings.getSettings).providerInstances[instanceId]?.driver).toBe("codex");
-    expect((yield* t.disk).pending).toEqual({
-      [instanceId]: { provider: "claudeAgent", createdAt: now },
-    });
+    expect((yield* t.disk).pending).toEqual({});
   }).pipe(Effect.provide(layer)),
 );
 
