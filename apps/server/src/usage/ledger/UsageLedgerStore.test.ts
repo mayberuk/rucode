@@ -1048,6 +1048,35 @@ ledgerTest("re-pricing changes only modelPriced and unpriced rows of the named m
   }),
 );
 
+ledgerTest("re-pricing a multi-call record with unchanged rates keeps the first price tier", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const usage = tokens({ input: 150_000, output: 1000 });
+    const turn = record("turn", {
+      model: "tiered",
+      tokens: usage,
+      costUsd: 0.154,
+      modelCalls: 2,
+    });
+    yield* store.insertRecords([turn]);
+    yield* store.insertRecords([{ ...turn, modelCalls: 1 }]);
+    yield* store.insertRecords([
+      record("turn", { model: "tiered", tokens: usage, costUsd: 0.154 }),
+    ]);
+    const rates = parseRateTable({
+      tiered: {
+        input_cost_per_token: 1e-6,
+        output_cost_per_token: 4e-6,
+        input_cost_per_token_above_100k_tokens: 2e-6,
+        output_cost_per_token_above_100k_tokens: 8e-6,
+      },
+    });
+    assert.strictEqual(yield* store.repriceModels({ models: ["tiered"], rates }), 0);
+    // 75k per call stays under the 100k tier: 150k input at $1/M plus 1k output at $4/M.
+    assert.closeTo((yield* readRecords)[0]?.cost_usd ?? 0, 0.154, 1e-12);
+  }),
+);
+
 ledgerTest("pruning keeps rows inside the retention window", () =>
   Effect.gen(function* () {
     const store = yield* openStore;

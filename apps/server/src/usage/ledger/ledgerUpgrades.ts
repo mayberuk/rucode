@@ -42,6 +42,7 @@ export const USAGE_LEDGER_UPGRADES: ReadonlyArray<UsageLedgerUpgrade> = [
             reasoning_tokens INTEGER NOT NULL,
             cost_usd REAL NOT NULL,
             cost_source TEXT NOT NULL,
+            model_calls INTEGER,
             PRIMARY KEY (provider, request_id)
           )
         `;

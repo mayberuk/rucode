@@ -1016,6 +1016,81 @@ describe("model-scoped weekly windows", () => {
   });
 });
 
+describe("windows spent only past the plan windows", () => {
+  const primary = (percent: number, resetsAt = "16:20") =>
+    window(percent, { id: "primary", resetsAt });
+  const secondary = (percent: number) =>
+    window(percent, { id: "secondary", kind: "weekly", resetsAt: "24 08:00" });
+  const credit = (percent: number) =>
+    window(percent, { id: "individual", kind: "monthly", resetsAt: "24 08:00" });
+  const spend = (percent: number) => window(percent, { id: "monthly_spend", kind: "monthly" });
+  const codexAccounts = fleet(fleetAccount(pro));
+  const codexPool = pool(codexPoolKey);
+  const claudeAccounts = fleet(fleetAccount(main));
+  const claudePool = pool(personalPoolKey);
+  const limitedUntil = (windows: ReadonlyArray<UsageWindowForecast>) =>
+    format(
+      mergeAccountReadings([
+        answer(devbox, "12:00", { _tag: "accounts", result: [reading(pro, windows, 1)] }),
+      ])[0]!.limitedUntil,
+    );
+  const headroom = (
+    accounts: AccountFleet,
+    target: AccountFleetPool,
+    windows: ReadonlyArray<UsageWindowForecast>,
+  ) => format(headroomAt(target, accounts, [reading(accounts.accounts[0]!.key, windows)], 20, now));
+
+  it("do not limit an account whose plan windows have room", () => {
+    expect(limitedUntil([primary(40), secondary(30), credit(100)])).toBeNull();
+    expect(
+      limitedUntilFor(
+        {
+          checkedAt: iso("11:55"),
+          windows: [
+            providerWindow(40, "16:20", { id: "primary" }),
+            providerWindow(100, "24 08:00", { id: "individual", kind: "monthly" }),
+          ],
+        },
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it("limit through an exhausted plan window or an account with only the credit window", () => {
+    expect(limitedUntil([primary(100), secondary(30), credit(100)])).toBe(iso("16:20"));
+    expect(limitedUntil([credit(100)])).toBe(iso("24 08:00"));
+  });
+
+  it("do not make an account wait", () => {
+    const readings = [reading(pro, [primary(40), secondary(30), credit(100)], 1)];
+    const coverage = forecastPoolCoverage(codexPool, codexAccounts, readings, now);
+    expect([coverage.gap, coverage.waiting]).toEqual([null, []]);
+    const [lane] = poolLanes(codexPool, codexAccounts, readings, now, 2);
+    expect(lane!.segments.map((s) => [s.kind, format(s.start), format(s.end)])).toEqual([
+      ["run", iso("12:00"), iso("14:00")],
+    ]);
+  });
+
+  it("do not delay headroom while plan windows have room", () => {
+    expect(headroom(codexAccounts, codexPool, [primary(10), secondary(10), credit(100)])).toBe(
+      iso("12:00"),
+    );
+    const plan = [window(0), window(0, { kind: "weekly" })];
+    expect(headroom(claudeAccounts, claudePool, [...plan, spend(85)])).toBe(iso("12:00"));
+  });
+
+  it("delay headroom through an exhausted plan window or an account with no plan window", () => {
+    expect(headroom(codexAccounts, codexPool, [primary(100), secondary(30), credit(100)])).toBe(
+      iso("16:20"),
+    );
+    const exhausted = window(100, { resetsAt: "16:20" });
+    expect(headroom(claudeAccounts, claudePool, [exhausted, spend(100)])).toBe(iso("16:20"));
+    expect(headroom(codexAccounts, codexPool, [credit(100)])).toBe(iso("24 08:00"));
+    expect(headroom(claudeAccounts, claudePool, [spend(85)])).toBeNull();
+    expect(headroom(claudeAccounts, claudePool, [spend(50)])).toBe(iso("12:00"));
+  });
+});
+
 describe("stackTopGroups", () => {
   // Costs fall from a to g while tokens rise, so each metric ranks them the other way round.
   const seven = ledger(

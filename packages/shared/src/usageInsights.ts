@@ -60,9 +60,20 @@ function groupBy<T>(items: Iterable<T>, key: (item: T) => string): Map<string, T
 
 const SCOPED_WINDOW_PREFIX = "seven_day_";
 
+// Codex `individual` and Claude `monthly_spend` are spent only past the plan windows, so they
+// block an account only when it has no plan window (mirrors exhaustedUsageWindow in usageLimits.ts).
+const PAST_PLAN_WINDOW_IDS: ReadonlySet<string> = new Set(["individual", "monthly_spend"]);
+
 // Mirrors windowLimitsModel in the server's claudeUsageLimits.ts: an account-wide view has no
 // model, so a model-scoped weekly window blocks nothing here.
-const limitsAccount = (windowId: string) => !windowId.startsWith(SCOPED_WINDOW_PREFIX);
+function blockingWindows<T extends { readonly windowId: string }>(
+  windows: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  const accountWide = windows.filter(({ windowId }) => !windowId.startsWith(SCOPED_WINDOW_PREFIX));
+  return accountWide.some(({ windowId }) => !PAST_PLAN_WINDOW_IDS.has(windowId))
+    ? accountWide.filter(({ windowId }) => !PAST_PLAN_WINDOW_IDS.has(windowId))
+    : accountWide;
+}
 
 // Probes and stream events can report one reset with different sub-second precision; no two
 // resets fall within a minute of each other, so the minute names the reset period.
@@ -77,11 +88,8 @@ function latestExhaustedReset(
   }>,
   now: DateTime.Utc,
 ): DateTime.Utc | null {
-  const resets = windows.flatMap(({ windowId, usedPercent, resetsAt }) =>
-    limitsAccount(windowId) &&
-    usedPercent >= 100 &&
-    resetsAt !== null &&
-    millis(resetsAt) > millis(now)
+  const resets = blockingWindows(windows).flatMap(({ usedPercent, resetsAt }) =>
+    usedPercent >= 100 && resetsAt !== null && millis(resetsAt) > millis(now)
       ? [millis(resetsAt)]
       : [],
   );
@@ -470,10 +478,8 @@ function mergeIntervals(intervals: ReadonlyArray<Interval>): ReadonlyArray<Inter
   return merged;
 }
 
-const windowLimitsAccount = (window: UsageWindowForecast) => limitsAccount(window.windowId);
-
 function exhaustedSpans(reading: UsageAccountReading, now: number): ReadonlyArray<Interval> {
-  return reading.windows.filter(windowLimitsAccount).flatMap((window) => {
+  return blockingWindows(reading.windows).flatMap((window) => {
     const end = millisOrNull(window.resetsAt);
     // A full window needs no pace to be known as run out.
     const runsOut = window.usedPercent >= 100 ? now : millisOrNull(window.runsOutAt);
@@ -601,7 +607,7 @@ export function headroomAt(
   const times = poolAccounts(pool, fleet).flatMap((account) => {
     if (!account.signIns.some((signIn) => signIn.eligibleForAutomatic)) return [];
     const reading = readings.find((entry) => entry.accountKey === account.key);
-    const windows = reading?.windows.filter(windowLimitsAccount) ?? [];
+    const windows = blockingWindows(reading?.windows ?? []);
     if (windows.length === 0) return [];
     const readyAt = Math.max(
       ...windows.map((window) => {

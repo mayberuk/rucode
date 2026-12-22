@@ -85,6 +85,7 @@ export type UsageLedgerAvailability =
 export interface LedgerRecord extends UsageRecord {
   readonly rateModel: string | null;
   readonly speed: UsageSpeed;
+  readonly modelCalls?: number;
 }
 
 /**
@@ -422,6 +423,7 @@ const make = Effect.gen(function* () {
                 cache_read_tokens = max(cache_read_tokens, excluded.cache_read_tokens),
                 output_tokens = max(output_tokens, excluded.output_tokens),
                 reasoning_tokens = max(reasoning_tokens, excluded.reasoning_tokens),
+                model_calls = coalesce(max(model_calls, excluded.model_calls), model_calls, excluded.model_calls),
                 cost_source = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_source ELSE cost_source END,
                 cost_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_usd ELSE cost_usd END
             `;
@@ -769,7 +771,7 @@ const make = Effect.gen(function* () {
             const rows = yield* sql<RepriceRow>`
               SELECT provider, request_id, model, rate_model, speed, input_tokens,
                 cache_write_5m_tokens, cache_write_1h_tokens, cache_read_tokens, output_tokens,
-                reasoning_tokens, cost_usd, cost_source
+                reasoning_tokens, cost_usd, cost_source, model_calls
               FROM usage_records
               WHERE model = ${model} AND cost_source IN ('modelPriced', 'unpriced')
             `;
@@ -903,6 +905,7 @@ const recordRow = (record: LedgerRecord) => ({
   reasoning_tokens: record.tokens.reasoning,
   cost_usd: record.costUsd,
   cost_source: record.costSource,
+  model_calls: record.modelCalls ?? null,
 });
 
 interface RepriceRow {
@@ -919,6 +922,7 @@ interface RepriceRow {
   readonly reasoning_tokens: number;
   readonly cost_usd: number;
   readonly cost_source: UsageCostSource;
+  readonly model_calls: number | null;
 }
 
 const pricedRecord = (row: RepriceRow) => ({
@@ -933,6 +937,7 @@ const pricedRecord = (row: RepriceRow) => ({
   },
   cacheCreation1hTokens: row.cache_write_1h_tokens,
   speed: row.speed,
+  ...(row.model_calls === null ? {} : { modelCalls: row.model_calls }),
   reportedCostUsd: null,
 });
 
