@@ -24211,8 +24211,8 @@
   "d1a51b55866968e2": "Previsión no disponible: no hay historial de uso que leer.",
   "a0716f722a35f4e1": "Previsión no disponible",
   "627e4c11b918fbb4": "Candidato a pausar",
-  "f4f14ed7a12059bd": "No se pudieron leer tus cuentas.",
   "ce8542c45e9755ed": "Ninguna máquina respondió en 30 segundos.",
+  "f4f14ed7a12059bd": "No se pudieron leer tus cuentas.",
   "06a908c5a35c6f84": "No se pudo leer el uso.",
   "8f096e5f87d59e9e": "Cuenta desconocida",
   "f6765fba335da2f8": ["Sin actualizar · lecturas de las ", ["time"]],
@@ -24496,6 +24496,7 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " de ", ["total"], " máquinas informan"],
+  "10f8c0146d6b1962": "Leyendo tu historial…",
   "1970dd579f8318a4": "Tokens procesados",
   "30337227be32fc13": "Entrada en caché",
   "75c9bfc379dc7215": "Entrada sin caché",

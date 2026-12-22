@@ -25961,8 +25961,8 @@
   "d1a51b55866968e2": "Prognoza niedostępna: brak historii użycia do odczytu.",
   "a0716f722a35f4e1": "Prognoza niedostępna",
   "627e4c11b918fbb4": "Kandydat do wstrzymania",
-  "f4f14ed7a12059bd": "Nie udało się odczytać kont.",
   "ce8542c45e9755ed": "Żadna maszyna nie odpowiedziała w ciągu 30 sekund.",
+  "f4f14ed7a12059bd": "Nie udało się odczytać kont.",
   "06a908c5a35c6f84": "Nie udało się odczytać użycia.",
   "8f096e5f87d59e9e": "Nieznane konto",
   "f6765fba335da2f8": ["Nie odświeżono · odczyty z ", ["time"]],
@@ -26247,6 +26247,7 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " z ", ["total"], " maszyn raportuje"],
+  "10f8c0146d6b1962": "Wczytywanie historii…",
   "1970dd579f8318a4": "Przetworzone tokeny",
   "30337227be32fc13": "Wejście z cache",
   "75c9bfc379dc7215": "Wejście bez cache",

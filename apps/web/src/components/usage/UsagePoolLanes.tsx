@@ -73,7 +73,8 @@ export function UsagePoolLanes({
             {ticks.map((tick) => (
               <span
                 key={DateTime.toEpochMillis(tick)}
-                className="absolute top-0 -translate-x-1/2"
+                data-lane-tick
+                className="absolute top-0 -translate-x-1/2 whitespace-nowrap"
                 style={{ left: at(tick) }}
               >
                 {clockText(tick, context)}

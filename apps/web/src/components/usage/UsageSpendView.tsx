@@ -23,7 +23,6 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { refreshUsageRead, useUsageLedger, type UsageFleetView } from "../../state/usageInsights";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
-import { planDisplayName } from "../settings/addAccountDialog.logic";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -53,6 +52,7 @@ import {
   type UsageItemRef,
   type UsageSearch,
 } from "./usageSearch";
+import { usagePlanName } from "./usageAccounts.logic";
 import { UsageShareBar, type ShareSegment } from "./UsageShareBar";
 import {
   bandColor,
@@ -381,6 +381,11 @@ export function SpendReadGate({
             </Button>
           </p>
         ) : null}
+        {read.backfilling ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {gt`Reading your history…`}
+          </p>
+        ) : null}
         <MachinesReporting read={read} frame={frame} onRetry={timedOut ? null : retry} />
         <div className={cn("flex flex-col gap-6", figureClass(kept))}>{children(read.value)}</div>
       </div>
@@ -543,7 +548,7 @@ export function Headline({
 /** A row's identity: the account's swatch and plan, or the item's name. */
 export function GroupName({ presentation }: { readonly presentation: GroupPresentation }) {
   const account = presentation.account;
-  const plan = account === null ? null : planDisplayName(account.provider, account.plan);
+  const plan = account === null ? null : usagePlanName(account);
   return (
     <>
       {account === null ? null : <AccountSwatch icon={account.icon} color={account.color} />}
@@ -683,11 +688,12 @@ function BreakdownTable({
   const m = useMessages();
   const locale = useLocale();
   const search = useUsageSearch();
-  const ranked = rankGroups(result.groups, metric);
+  const ranked = rankGroups(result.groups, metric, group);
   const { rows, rest } = topRows(ranked, TABLE_ROWS);
   const total = metricValue(result.totals, metric);
   const peak = rows.reduce((max, row) => Math.max(max, metricValue(row.totals, metric)), 0);
   const threads = group === "thread";
+  const byDay = group === "day";
   const sortedHeader = (label: ReactNode) => (
     <span className="inline-flex items-center gap-1 text-foreground">
       {label}
@@ -700,21 +706,26 @@ function BreakdownTable({
         <thead>
           <tr className="border-b border-border text-right text-xs whitespace-nowrap text-muted-foreground">
             <th className="py-2 pr-3 pl-2 text-left font-normal">#</th>
-            <th className="w-full py-2 text-left font-normal">{m(GROUP_BY_LABELS[group])}</th>
+            <th
+              className="w-full py-2 text-left font-normal"
+              aria-sort={byDay ? "descending" : undefined}
+            >
+              {byDay ? sortedHeader(m(GROUP_BY_LABELS[group])) : m(GROUP_BY_LABELS[group])}
+            </th>
             <th
               className="py-2 pl-6 font-normal"
-              aria-sort={metric === "cost" ? "descending" : undefined}
+              aria-sort={metric === "cost" && !byDay ? "descending" : undefined}
             >
-              {metric === "cost" ? sortedHeader(<T>Cost</T>) : <T>Cost</T>}
+              {metric === "cost" && !byDay ? sortedHeader(<T>Cost</T>) : <T>Cost</T>}
             </th>
             <th className="hidden py-2 pl-6 font-normal sm:table-cell">
               <T context="column heading, percentage share">Share</T>
             </th>
             <th
               className="py-2 pl-6 font-normal"
-              aria-sort={metric === "tokens" ? "descending" : undefined}
+              aria-sort={metric === "tokens" && !byDay ? "descending" : undefined}
             >
-              {metric === "tokens" ? sortedHeader(<T>Tokens</T>) : <T>Tokens</T>}
+              {metric === "tokens" && !byDay ? sortedHeader(<T>Tokens</T>) : <T>Tokens</T>}
             </th>
             {threads ? (
               <>
@@ -964,7 +975,9 @@ export function UsageSpendView({ frame }: { readonly frame: SpendFrame }) {
       >
         {(result) =>
           result.totals.requests === 0 && result.groups.length === 0 ? (
-            <EmptyPeriod window={window} />
+            shown.backfilling ? null : (
+              <EmptyPeriod window={window} />
+            )
           ) : (
             <>
               <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">

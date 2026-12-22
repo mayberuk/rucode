@@ -70,6 +70,8 @@ export interface UsageFleetView<A> {
   readonly unavailable: ReadonlyArray<UnavailableMachine>;
   /** True when machines answered and every one of them has no ledger to read. */
   readonly allUnavailable: boolean;
+  /** True while any machine whose ledger is readable is still reading its first scan of history. */
+  readonly backfilling: boolean;
   /** Selected environments whose own read failed, so not even their peers are known. */
   readonly failedEnvironments: ReadonlyArray<EnvironmentId>;
 }
@@ -103,6 +105,7 @@ export function fleetView<A>(
     missingMachines: machines.filter((machine) => machine.state !== "answered"),
     unavailable,
     allUnavailable: answers.length > 0 && usable.length === 0,
+    backfilling: usable.some((answer) => answer.status.state === "backfilling"),
     failedEnvironments,
   };
 }

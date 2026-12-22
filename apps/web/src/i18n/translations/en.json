@@ -23906,8 +23906,8 @@
   "d1a51b55866968e2": "Forecast unavailable: no usage history to read.",
   "a0716f722a35f4e1": "Forecast unavailable",
   "627e4c11b918fbb4": "Pause candidate",
-  "f4f14ed7a12059bd": "Your accounts could not be read.",
   "ce8542c45e9755ed": "No machine answered within 30 seconds.",
+  "f4f14ed7a12059bd": "Your accounts could not be read.",
   "06a908c5a35c6f84": "Usage could not be read.",
   "8f096e5f87d59e9e": "Unknown account",
   "f6765fba335da2f8": ["Not refreshed · readings from ", ["time"]],
@@ -24178,6 +24178,7 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " of ", ["total"], " machines reporting"],
+  "10f8c0146d6b1962": "Reading your history…",
   "1970dd579f8318a4": "Processed tokens",
   "30337227be32fc13": "Cached input",
   "75c9bfc379dc7215": "Uncached input",

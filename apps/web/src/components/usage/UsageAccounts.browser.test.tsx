@@ -397,6 +397,7 @@ function fleetView<A>(value: A | null, patch: Partial<UsageFleetView<A>> = {}): 
     missingMachines: [],
     unavailable: [],
     allUnavailable: false,
+    backfilling: false,
     failedEnvironments: [],
     ...patch,
   };
@@ -515,6 +516,13 @@ const frame: AccountsFrame = {
 
 const renderView = (patch: Partial<AccountsFrame> = {}) =>
   render(<UsageAccountsView frame={{ ...frame, ...patch }} />, { router: "/usage" });
+
+const narrowContainer = () => {
+  const container = document.createElement("div");
+  container.style.width = "420px";
+  document.body.append(container);
+  return container;
+};
 
 const textOf = (element: Element | null) => element?.textContent?.trim() ?? "";
 const warningTexts = (container: HTMLElement) =>
@@ -660,6 +668,75 @@ describe("UsageAccountsView", () => {
       ),
     ).toEqual(["run", "gap", "run"]);
     expect(lane?.querySelectorAll("[data-reset]").length).toBe(1);
+  });
+
+  it("keeps the next-six-hours tick labels on one line", async () => {
+    setup();
+    await using screen = await renderView({ hour12: true });
+    const work = screen.getByRole("region", { name: "Work Claude" });
+    await work.getByRole("button", { name: "Next 6 hours" }).click();
+    await expect.element(work.getByRole("img", { name: /^Work:/ })).toBeVisible();
+    const ticks = Array.from(screen.container.querySelectorAll("[data-lane-tick]"));
+    expect(ticks.length).toBeGreaterThan(0);
+    for (const tick of ticks) {
+      expect(tick.getBoundingClientRect().height).toBeLessThan(
+        parseFloat(getComputedStyle(tick).lineHeight) * 1.5,
+      );
+    }
+  });
+
+  it("writes a provider's snake_case plan as words and keeps the name whole beside it", async () => {
+    const base = fleetWith();
+    setup({
+      fleet: {
+        ...base,
+        accounts: base.accounts.map((entry) =>
+          entry.key === "acct-pro"
+            ? {
+                ...entry,
+                label: "Research account" as typeof entry.label,
+                plan: "self_serve_business_prolite",
+              }
+            : entry,
+        ),
+      },
+    });
+    await page.viewport(700, 900);
+    try {
+      await using screen = await render(<UsageAccountsView frame={{ ...frame, hour12: true }} />, {
+        router: "/usage",
+        container: narrowContainer(),
+      });
+      const row = accountRow(screen.container, "acct-pro");
+      const button = row.querySelector("button[aria-expanded]");
+      const [name, plan] = Array.from(button?.querySelectorAll("span.truncate") ?? []);
+      expect(textOf(plan ?? null)).toBe("ChatGPT Self Serve Business Prolite");
+      expect(name?.scrollWidth).toBeLessThanOrEqual((name?.clientWidth ?? 0) + 1);
+    } finally {
+      await page.viewport(1280, 800);
+    }
+  });
+
+  it("wraps the meter text rather than cutting it when the page is narrow", async () => {
+    await page.viewport(700, 900);
+    try {
+      setup();
+      await using screen = await render(<UsageAccountsView frame={{ ...frame, hour12: true }} />, {
+        router: "/usage",
+        container: narrowContainer(),
+      });
+      await expect.element(screen.getByRole("heading", { name: "Work Claude" })).toBeVisible();
+      const meter = accountRow(screen.container, "acct-spare").querySelector(
+        "button[aria-label^='What used']",
+      );
+      expect(meter).not.toBeNull();
+      for (const part of Array.from(meter?.querySelectorAll("span") ?? [])) {
+        expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
+      }
+      expect(textOf(meter)).toContain("62% left");
+    } finally {
+      await page.viewport(1280, 800);
+    }
   });
 
   it("draws no run for an account with no reading and a wait for one whose live limit is full", async () => {

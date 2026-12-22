@@ -227,6 +227,25 @@ describe("ranking", () => {
     expect(ranked.map((entry) => entry.key)).toEqual(["cheap", "dear", "other"]);
   });
 
+  it("lists days newest first whatever they cost, with Other last", () => {
+    const ranked = rankGroups(
+      [
+        group("2026-12-15", 90, 10),
+        group("2026-12-17", 1, 10),
+        group("other", 500, 10),
+        group("2026-12-16", 40, 10),
+      ],
+      "cost",
+      "day",
+    );
+    expect(ranked.map((entry) => entry.key)).toEqual([
+      "2026-12-17",
+      "2026-12-16",
+      "2026-12-15",
+      "other",
+    ]);
+  });
+
   it("sums the rows past the limit into one row", () => {
     expect(topRows([group("a", 3, 30), group("b", 2, 20), group("c", 1, 10)], 1).rest).toEqual({
       count: 2,

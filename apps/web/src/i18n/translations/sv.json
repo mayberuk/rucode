@@ -24077,8 +24077,8 @@
   "d1a51b55866968e2": "Prognos saknas: ingen användningshistorik att läsa.",
   "a0716f722a35f4e1": "Prognos saknas",
   "627e4c11b918fbb4": "Kandidat för paus",
-  "f4f14ed7a12059bd": "Dina konton kunde inte läsas.",
   "ce8542c45e9755ed": "Ingen dator svarade inom 30 sekunder.",
+  "f4f14ed7a12059bd": "Dina konton kunde inte läsas.",
   "06a908c5a35c6f84": "Användningen kunde inte läsas.",
   "8f096e5f87d59e9e": "Okänt konto",
   "f6765fba335da2f8": ["Inte uppdaterad · avläsningar från ", ["time"]],
@@ -24356,6 +24356,7 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " av ", ["total"], " datorer rapporterar"],
+  "10f8c0146d6b1962": "Läser din historik…",
   "1970dd579f8318a4": "Bearbetade token",
   "30337227be32fc13": "Cachad indata",
   "75c9bfc379dc7215": "Ej cachad indata",

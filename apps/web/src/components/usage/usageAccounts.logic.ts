@@ -35,6 +35,7 @@ import * as DateTime from "effect/DateTime";
 import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import { planDisplayName } from "../settings/addAccountDialog.logic";
 import type { FleetLoad, PoolGroup } from "../settings/accountsSettings.logic";
 
 const DAY_MS = 86_400_000;
@@ -74,6 +75,15 @@ function dayOptions(
   const days =
     (Date.parse(dayOf(millis(at), context)) - Date.parse(dayOf(millis(now), context))) / DAY_MS;
   return Math.abs(days) < 7 ? { weekday: "short" } : { month: "short", day: "numeric" };
+}
+
+/** Providers report some plans as snake_case slugs, such as `self_serve_business_prolite`. */
+export function usagePlanName(account: Pick<AccountFleetAccount, "provider" | "plan">) {
+  const words = (account.plan ?? "")
+    .split(/[_\s-]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1));
+  return planDisplayName(account.provider, words.length === 0 ? null : words.join(" "));
 }
 
 /** The time alone when it falls today, else with its day, such as "Fri 09:00". */

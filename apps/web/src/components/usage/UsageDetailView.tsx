@@ -562,7 +562,9 @@ export function UsageDetailView({
       >
         {(result) =>
           result.totals.requests === 0 ? (
-            <EmptyPeriod window={window} />
+            shown.backfilling ? null : (
+              <EmptyPeriod window={window} />
+            )
           ) : (
             <>
               <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">

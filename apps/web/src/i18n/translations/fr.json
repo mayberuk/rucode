@@ -24337,8 +24337,8 @@
   "d1a51b55866968e2": "Prévision indisponible : aucun historique d’utilisation à lire.",
   "a0716f722a35f4e1": "Prévision indisponible",
   "627e4c11b918fbb4": "Candidat à la pause",
-  "f4f14ed7a12059bd": "Impossible de lire vos comptes.",
   "ce8542c45e9755ed": "Aucune machine n’a répondu en 30 secondes.",
+  "f4f14ed7a12059bd": "Impossible de lire vos comptes.",
   "06a908c5a35c6f84": "Impossible de lire l’utilisation.",
   "8f096e5f87d59e9e": "Compte inconnu",
   "f6765fba335da2f8": ["Non actualisé · relevés de ", ["time"]],
@@ -24616,6 +24616,7 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " machines sur ", ["total"], " répondent"],
+  "10f8c0146d6b1962": "Lecture de votre historique…",
   "1970dd579f8318a4": "Tokens traités",
   "30337227be32fc13": "Entrée en cache",
   "75c9bfc379dc7215": "Entrée hors cache",

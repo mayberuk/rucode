@@ -83,6 +83,7 @@ describe("fleetView", () => {
       missingMachines: [],
       unavailable: [],
       allUnavailable: false,
+      backfilling: false,
       failedEnvironments: [],
     });
   });
@@ -152,6 +153,29 @@ describe("fleetView", () => {
     expect(view.value).toBeNull();
     expect(view.allUnavailable).toBe(true);
     expect(view.unavailable.map((entry) => entry.reason)).toEqual(["openFailed", "newerFormat"]);
+  });
+
+  it("says the history is still being read while any usable machine is backfilling", () => {
+    const view = (...states: ReadonlyArray<UsageLedgerStatus["state"]>) =>
+      fleetView(
+        {
+          read: read(
+            [
+              machine(devbox, "devbox · biruk", "answered"),
+              machine(work, "devbox · work", "answered"),
+            ],
+            [answer(devbox, 1, status(states[0]!)), answer(work, 2, status(states[1]!))],
+          ),
+          pending: false,
+          failedEnvironments: [],
+        },
+        mergeLedgerAnswers,
+      );
+    expect(view("ready", "backfilling").backfilling).toBe(true);
+    expect(view("backfilling", "backfilling").backfilling).toBe(true);
+    expect(view("ready", "ready").backfilling).toBe(false);
+    expect(view("backfilling", "unavailable").backfilling).toBe(true);
+    expect(view("unavailable", "unavailable").backfilling).toBe(false);
   });
 
   it("passes on the environments whose read failed", () => {

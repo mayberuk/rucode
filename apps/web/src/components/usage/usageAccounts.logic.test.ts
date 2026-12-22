@@ -39,6 +39,7 @@ import {
   redactAddresses,
   selectedLoad,
   windowMovementText,
+  usagePlanName,
   withLiveReadings,
 } from "./usageAccounts.logic";
 
@@ -312,6 +313,21 @@ describe("readingStatusText", () => {
     expect(readingStatusText(stale, now, clock, true)).toBe("Last 58% used, yesterday");
     const today = { ...stale, window: { ...stale.window, observedAt: at("2026-12-17T11:30:00Z") } };
     expect(readingStatusText(today, now, clock, false)).toBe("Last 42% left, 11:30");
+  });
+});
+
+describe("usagePlanName", () => {
+  it.each([
+    {
+      provider: "codex" as const,
+      plan: "self_serve_business_prolite",
+      expected: "ChatGPT Self Serve Business Prolite",
+    },
+    { provider: "codex" as const, plan: "plus", expected: "ChatGPT Plus" },
+    { provider: "claudeAgent" as const, plan: "max", expected: "Max" },
+    { provider: "claudeAgent" as const, plan: null, expected: null },
+  ])("names the $provider plan $plan", ({ provider, plan, expected }) => {
+    expect(usagePlanName({ provider, plan })).toBe(expected);
   });
 });
 

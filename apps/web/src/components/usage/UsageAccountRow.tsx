@@ -27,7 +27,6 @@ import { cn } from "../../lib/utils";
 import { accountEnvironment } from "../../state/accounts";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
 import { accountRowStatus } from "../settings/accountsSettings.logic";
-import { planDisplayName } from "../settings/addAccountDialog.logic";
 import { Button } from "../ui/button";
 import { LimitWindows, ResetCredits } from "./UsageLimits";
 import { ExternalUsageLinks, LimitNotices } from "./UsageLimitsPooled";
@@ -35,6 +34,7 @@ import {
   dayClockText,
   readingStatusText,
   toServerWindow,
+  usagePlanName,
   type AccountResetCredits,
   type AccountRowState,
   type ClockContext,
@@ -154,7 +154,7 @@ export function UsageAccountRow({
   const detailId = useId();
   const clock = { ...context.clock, locale };
   const nowMs = DateTime.toEpochMillis(context.now);
-  const plan = planDisplayName(account.provider, account.plan);
+  const plan = usagePlanName(account);
   const meterWindow = "window" in state ? state.window : null;
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
@@ -180,8 +180,8 @@ export function UsageAccountRow({
           />
         }
       >
-        <span className="flex items-baseline justify-between gap-2 text-xs">
-          <span className="truncate">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+          <span>
             <span className="text-muted-foreground">{meterWindow.label} · </span>
             <span className="font-medium text-foreground tabular-nums">
               {percentText(meterWindow, showUsed, gt)}
@@ -256,7 +256,7 @@ export function UsageAccountRow({
 
   return (
     <div data-account-row={account.key}>
-      <div className="relative grid min-h-12 grid-cols-[minmax(0,15rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-8 rounded-lg px-2 hover:bg-muted/50 has-focus-visible:bg-muted/50 max-md:grid-cols-[minmax(0,1fr)_minmax(0,10rem)] max-md:gap-x-4 max-md:py-1.5">
+      <div className="relative grid min-h-12 grid-cols-[minmax(0,15rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-8 rounded-lg px-2 hover:bg-muted/50 has-focus-visible:bg-muted/50 max-md:grid-cols-[minmax(0,1fr)_minmax(0,12rem)] max-md:gap-x-4 max-md:py-1.5">
         <button
           type="button"
           aria-expanded={open}
@@ -272,7 +272,7 @@ export function UsageAccountRow({
             )}
           />
           <AccountSwatch icon={account.icon} color={account.color} />
-          <span className="truncate text-sm text-foreground">{name}</span>
+          <span className="max-w-full shrink-0 truncate text-sm text-foreground">{name}</span>
           {plan === null ? null : (
             <span className="truncate text-xs text-muted-foreground">{plan}</span>
           )}

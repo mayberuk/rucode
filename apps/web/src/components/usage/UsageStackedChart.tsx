@@ -197,18 +197,21 @@ export function UsageStackedChart({
           </svg>
         </div>
         {showBandNames ? (
-          <div aria-hidden className="relative h-56 w-28 shrink-0">
+          <div aria-hidden data-band-names className="relative h-56 w-40 shrink-0">
             {placedNames.map((band) => (
               <span
                 key={band.key}
-                className="absolute left-0 line-clamp-2 -translate-y-1/2 text-3xs leading-tight text-muted-foreground"
+                className="absolute left-0 flex w-full -translate-y-1/2 items-baseline gap-1.5 text-3xs leading-tight text-muted-foreground"
                 style={{ top: `${Math.max(4, band.y)}%` }}
               >
                 <span
-                  className="me-1 inline-block h-0.5 w-2 align-middle"
+                  className="inline-block h-0.5 w-2 shrink-0 self-center"
                   style={{ backgroundColor: band.color }}
                 />
-                {labelOf(band.key)}
+                <span className="min-w-0 flex-1 truncate">{labelOf(band.key)}</span>
+                <span className="shrink-0 tabular-nums">
+                  {formatMetric(metric, band.total, locale)}
+                </span>
               </span>
             ))}
           </div>
@@ -218,7 +221,7 @@ export function UsageStackedChart({
         aria-hidden
         className={
           showBandNames
-            ? "flex justify-between ps-16 pe-30 text-3xs text-muted-foreground uppercase"
+            ? "flex justify-between ps-16 pe-42 text-3xs text-muted-foreground uppercase"
             : "flex justify-between ps-16 text-3xs text-muted-foreground uppercase"
         }
       >

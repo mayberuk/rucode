@@ -41,6 +41,7 @@ vi.mock(import("../../state/usageInsights"), async (original) => {
     missingMachines: [],
     unavailable: [],
     allUnavailable: false,
+    backfilling: false,
     failedEnvironments: [],
   };
   return {
@@ -206,6 +207,7 @@ const view = (
   missingMachines: [],
   unavailable: [],
   allUnavailable: false,
+  backfilling: false,
   failedEnvironments: [],
   ...patch,
 });
@@ -355,6 +357,20 @@ it("stacks one band per account and ranks the table by cost", async () => {
   );
 });
 
+it("prints each band's total beside its name in the chart legend", async () => {
+  setup(fullFleet);
+  await using screen = await render(<UsageContent />, { router: "/usage?view=cost" });
+  await expect.element(screen.getByRole("link", { name: "Open Main's insights" })).toBeVisible();
+  const names = screen.container.querySelector("[data-band-names]");
+  expect(Array.from(names?.children ?? [], (entry) => entry.textContent).toSorted()).toEqual([
+    "Main$120.00",
+    "Plus$20.00",
+    "Pro$40.00",
+    "Spare$80.00",
+    "Work$60.00",
+  ]);
+});
+
 const costByType = { input: 10, cacheRead: 20.25, cacheWrite: 30, output: 37.25, other: 2.5 };
 const splitCost = (query: UsageLedgerQuery) => {
   const answer = fullFleet(query);
@@ -409,6 +425,29 @@ it("redraws the chart and table when Group by changes to Initiative", async () =
   expect(rowNames(screen.container)).toEqual([
     "Open insights for payments-rework",
     "Open insights for usage-insights",
+  ]);
+});
+
+it("lists days newest first under Group by Day, not by cost", async () => {
+  setup((query) =>
+    query.groupBy === "day"
+      ? view(
+          result([
+            group("2026-12-15", 90, 10),
+            group("2026-12-17", 1, 10),
+            group("2026-12-16", 40, 10),
+          ]),
+        )
+      : fullFleet(query),
+  );
+  await using screen = await render(<UsageContent />, { router: "/usage?view=cost&group=day" });
+  await expect
+    .element(screen.getByRole("link", { name: "Open insights for Dec 17" }))
+    .toBeVisible();
+  expect(rowNames(screen.container)).toEqual([
+    "Open insights for Dec 17",
+    "Open insights for Dec 16",
+    "Open insights for Dec 15",
   ]);
 });
 
@@ -470,6 +509,20 @@ it("names the period when it has no usage", async () => {
   setup(() => view(result([])));
   await using screen = await render(<UsageContent />, { router: "/usage" });
   await expect.element(screen.getByText("No usage in the past 7 days.")).toBeVisible();
+});
+
+it("says the history is being read, never that there is no usage, while backfilling", async () => {
+  setup(() => view(result([]), { backfilling: true }));
+  await using screen = await render(<UsageContent />, { router: "/usage" });
+  await expect.element(screen.getByText("Reading your history…")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("No usage in the past");
+});
+
+it("puts the reading line above figures that are still growing", async () => {
+  setup((query) => ({ ...fullFleet(query), backfilling: true }));
+  await using screen = await render(<UsageContent />, { router: "/usage" });
+  await expect.element(screen.getByText("Reading your history…")).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Open Main's insights" })).toBeVisible();
 });
 
 it("says usage history is unavailable, with the reason, when no machine has a ledger", async () => {

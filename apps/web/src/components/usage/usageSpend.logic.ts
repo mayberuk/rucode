@@ -258,15 +258,18 @@ export function previousChange(
   return before === 0 ? null : (metricValue(current, metric) - before) / before;
 }
 
-/** Ranked by the view's metric; "Other" always last because it is not one item. */
+/** Ranked by the view's metric, days newest first; "Other" always last because it is not one item. */
 export function rankGroups(
   groups: ReadonlyArray<UsageLedgerGroup>,
   metric: SpendMetric,
+  groupBy?: UsageGroupByOption,
 ): ReadonlyArray<UsageLedgerGroup> {
   return groups.toSorted(
     (left, right) =>
       Number(left.key === USAGE_GROUP_OTHER) - Number(right.key === USAGE_GROUP_OTHER) ||
-      metricValue(right.totals, metric) - metricValue(left.totals, metric),
+      (groupBy === "day"
+        ? right.key.localeCompare(left.key)
+        : metricValue(right.totals, metric) - metricValue(left.totals, metric)),
   );
 }
 

@@ -24307,8 +24307,8 @@
   "d1a51b55866968e2": "Keine Prognose: kein Nutzungsverlauf lesbar.",
   "a0716f722a35f4e1": "Keine Prognose",
   "627e4c11b918fbb4": "Pausierkandidat",
-  "f4f14ed7a12059bd": "Deine Konten konnten nicht gelesen werden.",
   "ce8542c45e9755ed": "Kein Rechner hat innerhalb von 30 Sekunden geantwortet.",
+  "f4f14ed7a12059bd": "Deine Konten konnten nicht gelesen werden.",
   "06a908c5a35c6f84": "Die Nutzung konnte nicht gelesen werden.",
   "8f096e5f87d59e9e": "Unbekanntes Konto",
   "f6765fba335da2f8": ["Nicht aktualisiert · Messwerte von ", ["time"]],
@@ -24586,6 +24586,7 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " von ", ["total"], " Rechnern melden"],
+  "10f8c0146d6b1962": "Dein Verlauf wird gelesen…",
   "1970dd579f8318a4": "Verarbeitete Tokens",
   "30337227be32fc13": "Gecachte Eingabe",
   "75c9bfc379dc7215": "Nicht gecachte Eingabe",
