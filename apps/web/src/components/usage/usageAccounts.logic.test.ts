@@ -573,6 +573,19 @@ describe("activityRows", () => {
     ]);
     expect(rest.map((row) => row.consumer?.key ?? "folded")).toEqual(["folded", "unknown", "work"]);
   });
+
+  it("shows the folded threads row at the top when it is the only row", () => {
+    const { top, rest } = activityRows(
+      {
+        windows: [],
+        rows: activity.rows.filter((row) => row.consumer.kind === "thread"),
+      },
+      windows,
+    );
+    expect(top.map((row) => row.consumer?.key ?? "folded")).toEqual(["folded"]);
+    expect(top[0]!.foldedThreads).toBe(4);
+    expect(rest).toEqual([]);
+  });
 });
 
 describe("contributorRows", () => {

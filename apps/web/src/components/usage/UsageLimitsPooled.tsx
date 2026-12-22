@@ -754,7 +754,10 @@ export function UsageLimitsPooled({
   const notices = [
     ...new Set(collectLimitNotices(presentations, m).map((notice) => redactAddresses(notice, m))),
   ];
-  const externalLinks = collectExternalUsageLinks(presentations, m);
+  const externalLinks = collectExternalUsageLinks(presentations, m).map((link) => ({
+    ...link,
+    accounts: link.accounts.map((name) => redactAddresses(name, m)),
+  }));
   return (
     <div className="flex flex-col gap-8">
       {pools.length === 0 &&

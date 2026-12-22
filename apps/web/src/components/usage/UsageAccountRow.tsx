@@ -33,6 +33,7 @@ import { ExternalUsageLinks, LimitNotices } from "./UsageLimitsPooled";
 import {
   dayClockText,
   readingStatusText,
+  redactAddresses,
   toServerWindow,
   usagePlanName,
   type AccountResetCredits,
@@ -350,8 +351,17 @@ function AccountDetail({
             now={nowMs}
           />
         )}
-        <LimitNotices notices={collectLimitNotices(limits, m)} />
-        <ExternalUsageLinks links={collectExternalUsageLinks(limits, m)} />
+        <LimitNotices
+          notices={[
+            ...new Set(collectLimitNotices(limits, m).map((notice) => redactAddresses(notice, m))),
+          ]}
+        />
+        <ExternalUsageLinks
+          links={collectExternalUsageLinks(limits, m).map((link) => ({
+            ...link,
+            accounts: link.accounts.map((name) => redactAddresses(name, m)),
+          }))}
+        />
         {context.forecastsUnavailable ? (
           <p className="text-xs text-muted-foreground">
             <T>Forecast unavailable: no usage history to read.</T>
