@@ -10,6 +10,7 @@ import {
 const working: ThreadNotificationObservation = {
   attention: null,
   requestId: null,
+  card: null,
   settled: false,
   completedAt: null,
   backgroundWake: false,
@@ -17,6 +18,7 @@ const working: ThreadNotificationObservation = {
 const completed = (at: number): ThreadNotificationObservation => ({
   attention: null,
   requestId: null,
+  card: null,
   settled: true,
   completedAt: at,
   backgroundWake: false,
@@ -125,6 +127,23 @@ describe("createThreadNotificationGate", () => {
     observe(working);
     observe(question("question:older"));
     expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("notifies a call card once and never in place of how a run beside it ended", () => {
+    const { notify, observe } = harness();
+    const card = "input:question:call-1";
+    observe(working);
+    observe({ ...completed(1), card });
+    expect(notify.mock.calls).toEqual([
+      ["thread", "card"],
+      ["thread", "completion"],
+    ]);
+    observe({ ...working, card });
+    observe({ ...working, attention: "run-2:failed", card });
+    expect(notify.mock.calls.slice(2)).toEqual([["thread", "input"]]);
+    observe({ ...working, attention: "run-2:failed" });
+    observe({ ...working, attention: "run-2:failed", card });
+    expect(notify).toHaveBeenCalledTimes(3);
   });
 
   it("never notifies existing, archived or stopped completions, including when unarchived", () => {

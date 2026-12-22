@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { withoutCallCards } from "@t3tools/client-runtime/state/threads";
 import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -102,7 +103,9 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
   const now = useCoordinatorNow(environmentId);
   const shell = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
   const working =
-    feed.kind === "live" && shell !== null && resolveSidebarThreadStatus(shell) === "working";
+    feed.kind === "live" &&
+    shell !== null &&
+    resolveSidebarThreadStatus(withoutCallCards(shell) ?? shell) === "working";
   const calls = feed.kind === "live" ? callsNeedingYou(feed) : null;
   const localLastVisitedAt = useUiStateStore(
     (state) =>
@@ -135,7 +138,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
       since: formatDayAwareTimestamp(lostAt, timestampFormat, now.getTime(), undefined, m),
     };
   } else if (feed.kind !== "live") state = { kind: "loading" };
-  else if (overseenCount(feed) === 0) state = { kind: "empty" };
+  else if (overseenCount(feed) === 0) state = { kind: "empty", calls };
   else {
     state = { kind: "runs", summary: runMarkSummary(feed, now), calls };
   }
@@ -215,7 +218,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
             </span>
           )}
           {state.kind === "runs" && flag === null ? <RunMarks summary={state.summary} /> : null}
-          {calls === null || state.kind !== "runs" ? null : <CoordinatorCallsBadge count={calls} />}
+          {calls === null ? null : <CoordinatorCallsBadge count={calls} />}
         </PreviewCardTrigger>
         <PreviewCardPopup side="right" align="start" sideOffset={12}>
           <SidebarCoordinatorCard

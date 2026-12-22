@@ -20,7 +20,7 @@ import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
-import { resolveThreadListStatus } from "./threadStatus.ts";
+import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
 import { childThreadInputsTitle, createEnvironmentThreadShellAtoms } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
@@ -903,6 +903,45 @@ describe("v2 thread shell lists", () => {
       for (const unmount of dispose) unmount();
       harness.registry.dispose();
     }
+  });
+});
+
+describe("a coordinator's open call card", () => {
+  const failedAt = DateTime.makeUnsafe("2026-12-07T11:30:00.000Z");
+  const shown = (overrides: Partial<OrchestrationV2ThreadShell>, callCardsOnly = true) => {
+    const thread = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestRunId: RunId.make("run-coordinator"),
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("question:call-1:1"),
+        kind: "user_input",
+        createdAt: v2Now,
+        blocking: false,
+        ...(callCardsOnly ? { callCardsOnly } : {}),
+      },
+      ...overrides,
+    });
+    return [resolveThreadListStatus(thread), resolveThreadListRowStatus(thread)];
+  };
+  const failed = { status: "failed" as const, latestRunCompletedAt: failedAt };
+
+  it("shows until a run of the coordinator fails or hits a usage limit", () => {
+    expect(shown({ status: "completed" })).toEqual(["input", "input"]);
+    expect(shown(failed)).toEqual(["failed", "failed"]);
+    expect(shown({ ...failed, lastErrorClass: "usage_limit" })).toEqual(["limited", "limited"]);
+  });
+
+  it("shows again once the failure was read", () => {
+    const lastVisitedAt = DateTime.add(failedAt, { minutes: 1 });
+    expect(shown({ ...failed, lastVisitedAt })).toEqual(["failed", "input"]);
+    expect(shown({ ...failed, lastVisitedAt, pendingRuntimeRequest: null })).toEqual([
+      "failed",
+      "ready",
+    ]);
+  });
+
+  it("differs from a written question, which stays the thread's state over a failure", () => {
+    expect(shown(failed, false)).toEqual(["input", "input"]);
   });
 });
 

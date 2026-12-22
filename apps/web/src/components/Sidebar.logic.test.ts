@@ -50,7 +50,14 @@ import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
@@ -229,6 +236,22 @@ describe("resolveThreadStatusPill", () => {
       label: "Failed",
       pulse: false,
     });
+    // A call card can stay open for days, so it does not hide the failure; a question does.
+    const asking = (callCardsOnly: boolean) => ({
+      ...failed,
+      hasPendingUserInput: true,
+      source: {
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("question:call-1:1"),
+          kind: "user_input" as const,
+          createdAt: DateTime.makeUnsafe("2026-03-09T10:03:00.000Z"),
+          callCardsOnly,
+        },
+        pendingBackgroundTasks: [],
+      },
+    });
+    expect(resolveThreadStatusPill({ thread: asking(true) })?.label).toBe("Failed");
+    expect(resolveThreadStatusPill({ thread: asking(false) })?.label).toBe("Awaiting Input");
     // The failure sends the thread to the inbox, so its pill must not say it is still waiting.
     const watching = {
       ...failed,

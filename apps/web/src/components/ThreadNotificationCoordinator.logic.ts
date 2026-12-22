@@ -4,13 +4,16 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import { isRecordedQuestion } from "@t3tools/client-runtime/state/threads";
 
-export type ThreadNotificationKind = "input" | "completion";
+/** `card` is a coordinator's call card, announced apart from the state of the runs it outlives. */
+export type ThreadNotificationKind = "input" | "completion" | "card";
 
 export interface ThreadNotificationObservation {
   /** Status and request key, or status and run without a request, while the thread needs attention. */
   readonly attention: string | null;
   /** The pending request's id, when it has one; null whenever attention is. */
   readonly requestId: string | null;
+  /** Attention key of the open call cards, when nothing else is the thread's pending request. */
+  readonly card: string | null;
   /** The thread is idle and its latest run completed. */
   readonly settled: boolean;
   /** When the latest run completed, if it did. */
@@ -66,6 +69,13 @@ export function createThreadNotificationGate<Key>(
   const attended = new Map<Key, Set<string>>();
   // Recorded questions stay seen: the run answering the person hides them and can ask one again.
   const questions = new Map<Key, Set<string>>();
+  const isFirstSighting = (seenByKey: Map<Key, Set<string>>, key: Key, attention: string) => {
+    const seen = seenByKey.get(key);
+    if (seen?.has(attention)) return false;
+    if (seen) seen.add(attention);
+    else seenByKey.set(key, new Set([attention]));
+    return true;
+  };
   const attend = (
     key: Key,
     prior: ThreadNotificationObservation | undefined,
@@ -77,11 +87,7 @@ export function createThreadNotificationGate<Key>(
     }
     if (next.requestId === null) return next.attention !== prior?.attention;
     const seenByKey = isRecordedQuestion(next.requestId) ? questions : attended;
-    const seen = seenByKey.get(key);
-    if (seen?.has(next.attention)) return false;
-    if (seen) seen.add(next.attention);
-    else seenByKey.set(key, new Set([next.attention]));
-    return true;
+    return isFirstSighting(seenByKey, key, next.attention);
   };
   return {
     observe(
@@ -90,6 +96,14 @@ export function createThreadNotificationGate<Key>(
       next: ThreadNotificationObservation,
       options: { readonly unlisted: boolean; readonly quiet: boolean; readonly snoozed: boolean },
     ): void {
+      if (
+        next.card !== null &&
+        isFirstSighting(questions, key, next.card) &&
+        prior &&
+        !options.unlisted
+      ) {
+        notify(key, "card");
+      }
       // The grace survives updates that keep the wake's completion; anything else cancels it.
       const pending = releases.get(key);
       const silenced = options.unlisted || options.quiet || options.snoozed;

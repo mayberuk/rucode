@@ -200,6 +200,26 @@ export function isHeldForInput(
   return (request?.kind === "user_input" && !isRecordedQuestion(request.id)) || waitsOnUser(thread);
 }
 
+/**
+ * The thread as it reads without its open call cards, or null while anything else is its pending
+ * request. Cards outlive a coordinator's runs, so they must not hide how one of those ended.
+ */
+export function withoutCallCards<
+  T extends {
+    readonly hasPendingUserInput: boolean;
+    readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
+      Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>;
+  },
+>(thread: T): T | null {
+  const { source } = thread;
+  if (source?.pendingRuntimeRequest?.callCardsOnly !== true) return null;
+  return {
+    ...thread,
+    hasPendingUserInput: waitsOnUser(source),
+    source: { ...source, pendingRuntimeRequest: null },
+  };
+}
+
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 export function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {

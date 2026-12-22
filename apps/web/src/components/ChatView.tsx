@@ -70,6 +70,7 @@ import { isHeldForInput, subagentRequest } from "@t3tools/client-runtime/state/t
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
+import { runFollowsCards } from "@t3tools/shared/agentAwareness";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
@@ -4150,7 +4151,8 @@ export default function ChatView(props: ChatViewProps) {
                         // A secret request has no runtime request; the shell carries it.
                         (activeThreadShell && isHeldForInput(activeThreadShell.source))
                       ? "input"
-                      : activeThreadShell?.hasPendingUserInput === true
+                      : activeThreadShell?.hasPendingUserInput === true &&
+                          !runFollowsCards(activeThreadShell.source)
                         ? "question"
                         : null
                 }

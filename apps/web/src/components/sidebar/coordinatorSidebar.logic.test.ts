@@ -234,10 +234,11 @@ describe("run summaries", () => {
   });
 
   it.each([
-    ["loading", "Personal, pinned"],
-    ["empty", "Personal, pinned, nothing to oversee"],
-  ] as const)("labels the %s row", (kind, label) => {
-    expect(coordinatorRowLabel("Personal", { kind })).toBe(label);
+    [{ kind: "loading" }, "Personal, pinned"],
+    [{ kind: "empty", calls: 0 }, "Personal, pinned, nothing to oversee"],
+    [{ kind: "empty", calls: 1 }, "Personal, pinned, nothing to oversee, 1 call needs you"],
+  ] as const)("labels the row for %o", (state, label) => {
+    expect(coordinatorRowLabel("Personal", state)).toBe(label);
   });
 
   it("names the loss time on an unknown row", () => {

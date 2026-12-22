@@ -84,6 +84,14 @@ const staleText = (count: number, resolve: MessageResolver) =>
 const pausedText = (count: number, resolve: MessageResolver) =>
   resolve(msg({ context: "coordinated runs on hold" })`${{ count }} paused`);
 
+const callsNeedYouText = (count: number, resolve: MessageResolver) =>
+  resolve(
+    msg`${plural(
+      { count },
+      { one: part`${{ count }} call needs you`, other: part`${{ count }} calls need you` },
+    )}`,
+  );
+
 export const callsNeedingYou = (feed: SettledFeed): number =>
   feed.snapshot.calls.counts.waitsForYou;
 
@@ -114,7 +122,7 @@ export function callsBadgeTooltip(count: number, resolve: MessageResolver = m): 
 export type CoordinatorRowState =
   | { readonly kind: "loading" }
   | { readonly kind: "lost"; readonly since: string }
-  | { readonly kind: "empty" }
+  | { readonly kind: "empty"; readonly calls: number | null }
   | { readonly kind: "runs"; readonly summary: RunMarkSummary; readonly calls: number | null };
 
 export function coordinatorRowLabel(
@@ -129,7 +137,11 @@ export function coordinatorRowLabel(
     case "lost":
       return resolve(msg`${{ name }}, unknown since ${{ time: state.since }}`);
     case "empty":
-      return `${name}, ${resolve(msg("nothing to oversee"))}`;
+      return [
+        name,
+        resolve(msg("nothing to oversee")),
+        ...((state.calls ?? 0) > 0 ? [callsNeedYouText(state.calls ?? 0, resolve)] : []),
+      ].join(", ");
     case "runs": {
       const { summary, calls } = state;
       const parts = [
@@ -139,17 +151,7 @@ export function coordinatorRowLabel(
         staleText(summary.stale, resolve),
       ];
       if (calls !== null) {
-        parts.push(
-          resolve(
-            msg`${plural(
-              { count: calls },
-              {
-                one: part`${{ count: calls }} call needs you`,
-                other: part`${{ count: calls }} calls need you`,
-              },
-            )}`,
-          ),
-        );
+        parts.push(callsNeedYouText(calls, resolve));
       }
       return parts.join(", ");
     }

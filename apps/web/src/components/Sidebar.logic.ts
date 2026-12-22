@@ -7,6 +7,7 @@ import {
 import {
   isLeftToCoordinator,
   isShownUnderParent,
+  withoutCallCards,
   type CoordinatedThreadFields,
 } from "@t3tools/client-runtime/state/threads";
 import {
@@ -910,11 +911,12 @@ type ThreadStatusInput = Pick<
   | "runtime"
   | "connectionPhase"
   | "remoteWorking"
-> & {
-  lastVisitedAt?: string | null | undefined;
-  pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
-  blockedOnThreadWait?: boolean | undefined;
-};
+> &
+  Pick<ThreadListStatusInput, "source"> & {
+    lastVisitedAt?: string | null | undefined;
+    pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
+    blockedOnThreadWait?: boolean | undefined;
+  };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
 export function threadShortcutContext(routeThreadRef: ScopedThreadRef | null) {
@@ -1474,6 +1476,8 @@ export function resolveThreadStatusPill(input: {
   }
 
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+    const run = withoutCallCards(thread);
+    if (run !== null && hasUnseenRunFailure(run)) return resolveThreadStatusPill({ thread: run });
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",

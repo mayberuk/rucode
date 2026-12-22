@@ -127,6 +127,7 @@ const thread = {
   hasPendingUserInput: false,
   pendingRequestId: "request-1",
   pendingRequestAt: "2026-09-13T07:00:00.000Z",
+  callCardsOnly: false,
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
   overseenByThreadId: null as string | null,
@@ -170,6 +171,7 @@ function toV2ThreadShell(input: typeof thread) {
           id: input.pendingRequestId,
           kind: "user_input",
           createdAt: DateTime.makeUnsafe(input.pendingRequestAt),
+          ...(input.callCardsOnly ? { callCardsOnly: true } : {}),
         }
       : input.hasPendingApprovals
         ? { id: input.pendingRequestId, kind: "command", createdAt: SHELL_NOW }
@@ -452,6 +454,37 @@ it("stays quiet about a thread a coordinator runs, except for a request only the
   expect(titles()).toEqual(["Approval needed", "Input needed"]);
 });
 
+it("announces a call card once and still announces how the runs beside it end", async () => {
+  await using app = setup();
+  app.start();
+  const card = {
+    hasPendingUserInput: true,
+    pendingRequestId: "question:call-1",
+    callCardsOnly: true,
+  };
+  const show = (turnId: string, turnState: string, completedAt: string | null, asks = card) =>
+    state.shells.set(
+      "one",
+      shell({ ...asks, latestTurn: { turnId, state: turnState, completedAt } }),
+    );
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+
+  show("turn", "running", null);
+  expect(titles()).toEqual(["Input needed"]);
+  show("turn", "completed", "2026-09-13T07:01:00.000Z");
+  expect(titles()).toEqual(["Input needed", "Thread completed"]);
+  expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+  expect(TestNotification.sent[1]!.tag).not.toBe(TestNotification.sent[0]!.tag);
+  show("turn-2", "running", null);
+  show("turn-2", "error", "2026-09-13T07:02:00.000Z");
+  expect(titles()).toEqual(["Input needed", "Thread completed", "Thread failed"]);
+  show("turn-2", "error", "2026-09-13T07:02:00.000Z", {
+    ...card,
+    pendingRequestId: "question:call-2",
+  });
+  expect(titles().slice(3)).toEqual(["Input needed"]);
+});
+
 it("opens the coordinator's page with its desk from the coordinator's notification", async () => {
   await using app = setup();
   registry.set(
@@ -463,7 +496,14 @@ it("opens the coordinator's page with its desk from the coordinator's notificati
     }),
   );
   app.start();
-  state.shells.set("one", shell({ hasPendingUserInput: true, pendingRequestId: "question:card" }));
+  state.shells.set(
+    "one",
+    shell({
+      hasPendingUserInput: true,
+      pendingRequestId: "question:call-1",
+      callCardsOnly: true,
+    }),
+  );
   TestNotification.sent[0]!.dispatchEvent(new Event("click"));
 
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith({
