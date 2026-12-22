@@ -177,6 +177,8 @@ export class WakeScheduler extends Context.Service<
       recordFire: Effect.Effect<"batch" | "now" | "queued", CoordinatorError>,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly replan: Effect.Effect<void>;
+    /** Forgets the pending batch, once a delivery already under way has ended. */
+    readonly dropPending: Effect.Effect<void, CoordinatorError>;
     readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
     readonly nextBatchAt: Effect.Effect<IsoDateTime | null>;
     /** The window last read for planning, null until a batch was planned. */
@@ -426,6 +428,18 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const dropPending = lock.withPermit(
+    Effect.gen(function* () {
+      yield* persistPending([], null, false).pipe(Effect.mapError(storeFailed));
+      pending = [];
+      pendingSince = null;
+      urgent = false;
+      urgentAt = null;
+      retryAt = null;
+      nextAt = null;
+    }).pipe(Effect.uninterruptible),
+  );
+
   return WakeScheduler.of({
     start: Effect.fn("WakeScheduler.start")(function* () {
       yield* Effect.forkScoped(loop, { startImmediately: true });
@@ -435,6 +449,7 @@ const make = Effect.gen(function* () {
     ),
     enqueueByRule,
     replan: Queue.offer(signal, undefined).pipe(Effect.asVoid),
+    dropPending,
     pending: Effect.sync(() => pending),
     nextBatchAt: Effect.sync(() => (nextAt === null ? null : isoOf(nextAt))),
     cacheWindow: Effect.sync(() => window),

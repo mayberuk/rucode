@@ -571,6 +571,30 @@ describe("delivering a digest", () => {
     }).pipe(Effect.provide(infra)),
   );
 
+  it.effect("a dropped batch is not sent, not even after a restart", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const rig = yield* Rig;
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        yield* scheduler.enqueue(deadline, false);
+        yield* scheduler.enqueue(failed, true);
+        yield* scheduler.dropPending;
+        assert.deepStrictEqual(yield* scheduler.pending, []);
+        assert.strictEqual(yield* scheduler.nextBatchAt, null);
+        yield* TestClock.adjust("2 hours");
+      }).pipe(Effect.scoped, Effect.provide(schedulerLayer));
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        assert.deepStrictEqual(yield* scheduler.pending, []);
+        yield* TestClock.adjust("2 hours");
+      }).pipe(Effect.scoped, Effect.provide(schedulerLayer));
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+    }).pipe(Effect.provide(infra)),
+  );
+
   it.effect("a restart inside the 5 s an urgent fire waits still sends its wake, once", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(START);

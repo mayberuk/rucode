@@ -489,7 +489,7 @@ const fitDetail = (text: string) =>
 const OPEN_CALL_CAP = 50;
 const LATEST_FLAGS = 5;
 const DEFAULT_DAILY_BUDGET_USD = 50;
-const INTERRUPT_TIMEOUT_MS = 30_000;
+const STOP_TIMEOUT_MS = 30_000;
 const FLAGS_BUDGET_SECONDS = 600;
 const SPEND_BUDGET_SECONDS = 600;
 const MIX_BUDGET_SECONDS = 600;
@@ -1295,18 +1295,52 @@ const make = Effect.gen(function* () {
     yield* refreshRegistration;
   });
 
-  const finishRemoval = Effect.fn("CoordinatorService.finishRemoval")(function* (
-    removal: PendingRemoval,
+  const stopRemovedThread = Effect.fn("CoordinatorService.stopRemovedThread")(function* (
+    threadId: ThreadId,
   ) {
-    const { threadId, commandId, released, supersededCalls } = removal;
-    const thread = yield* threads
-      .getThreadShell(threadId)
-      .pipe(sourceFailure("Cannot read the coordinator thread."));
-    if (thread !== null && thread.archivedAt === null) {
-      yield* threads
-        .settleThread({ threadId, commandId, byOwnAgent: false })
-        .pipe(sourceFailure("Cannot settle the coordinator thread."));
-    }
+    const thread = yield* threads.getThreadShell(threadId);
+    if (thread === null || thread.activeRunId === null) return;
+    // Stop holds the queue; after a plain interrupt the next queued wake starts in its place.
+    yield* threads.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make(`coordinator-stop:${yield* randomUuidV4}`),
+      threadId,
+      stopDelegatedTasks: false,
+    });
+    const stopping = yield* threads.getThreadShell(threadId);
+    if (stopping === null || stopping.activeRunId === null) return;
+    yield* threads.waitForThread({
+      threadId,
+      projectId: thread.projectId,
+      runId: stopping.activeRunId,
+      timeoutMs: STOP_TIMEOUT_MS,
+    });
+  });
+
+  const settleRemovedThread = Effect.fn("CoordinatorService.settleRemovedThread")(function* ({
+    threadId,
+    commandId,
+  }: PendingRemoval) {
+    const thread = yield* threads.getThreadShell(threadId);
+    if (thread === null || thread.archivedAt !== null) return;
+    yield* threads.settleThread({
+      threadId,
+      // A refusal is stored under its command id and would answer every later attempt.
+      commandId: CommandId.make(`${commandId}:${yield* randomUuidV4}`),
+      byOwnAgent: false,
+    });
+  });
+
+  /** A thread that cannot be put away stays open in the sidebar; it never holds up the removal. */
+  const finishRemoval = Effect.fn("CoordinatorService.finishRemoval")(function* <E>(
+    { threadId, released, supersededCalls }: PendingRemoval,
+    putAway: Effect.Effect<void, E>,
+  ) {
+    yield* putAway.pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("a removed coordinator's thread stays open", { threadId, cause }),
+      ),
+    );
     yield* store
       .putSetting("coordinatorRemoval", null, yield* nowIso)
       .pipe(Effect.mapError(storeFailed));
@@ -1315,7 +1349,10 @@ const make = Effect.gen(function* () {
 
   const resumeRemoval = Effect.fn("CoordinatorService.resumeRemoval")(function* () {
     const removal = yield* pendingRemoval;
-    return removal === null ? null : yield* finishRemoval(removal);
+    if (removal === null) return null;
+    yield* scheduler.dropPending;
+    // Never stops a turn: the person may have gone back to the thread since.
+    return yield* finishRemoval(removal, settleRemovedThread(removal));
   });
 
   const create = Effect.fn("CoordinatorService.create")(
@@ -1448,35 +1485,8 @@ const make = Effect.gen(function* () {
       yield* personOnly(caller, "Removing a coordinator");
       const resumed = yield* resumeRemoval();
       if (resumed !== null) return resumed;
-      const { threadId, thread } = yield* coordinatorThread();
-      if (thread !== null && thread.activeRunId !== null) {
-        const { projectId, activeRunId } = thread;
-        const interrupted = yield* threads
-          .interruptThread({
-            threadId,
-            projectId,
-            runId: activeRunId,
-            followRestart: true,
-            commandId: CommandId.make(`coordinator-interrupt:${yield* randomUuidV4}`),
-          })
-          .pipe(sourceFailure("Cannot interrupt the coordinator run."));
-        if (interrupted.type === "interrupt_requested") {
-          const { timedOut } = yield* threads
-            .waitForThread({
-              threadId,
-              projectId,
-              runId: interrupted.run.id,
-              timeoutMs: INTERRUPT_TIMEOUT_MS,
-            })
-            .pipe(sourceFailure("Cannot wait for the coordinator run."));
-          if (timedOut) {
-            return yield* new CoordinatorError({
-              reason: "source_unreadable",
-              detail: "The coordinator run is still active.",
-            });
-          }
-        }
-      }
+      const threadId = yield* registry.coordinatorThreadId;
+      if (threadId === null) return yield* notConfigured();
       const commandId = CommandId.make(`coordinator-settle:${yield* randomUuidV4}`);
       const removal = yield* registry.removeCoordinator((released) =>
         Effect.gen(function* () {
@@ -1495,9 +1505,17 @@ const make = Effect.gen(function* () {
           return removal;
         }).pipe(Effect.mapError(storeFailed)),
       );
+      yield* scheduler.dropPending;
       yield* refreshRegistration;
       yield* touch;
-      return yield* finishRemoval(removal);
+      return yield* finishRemoval(
+        removal,
+        stopRemovedThread(threadId).pipe(
+          Effect.andThen(settleRemovedThread(removal)),
+          // A queued wake can start between an idle reading and the settle.
+          Effect.retry({ times: 1 }),
+        ),
+      );
     },
     lifecycle.withPermit,
     mutating,
