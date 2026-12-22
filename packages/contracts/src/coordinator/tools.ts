@@ -143,7 +143,7 @@ export type RaiseCallResult = typeof RaiseCallResult.Type;
 export const CompleteCallParameters = Schema.Union([
   Schema.Struct({
     callId: CoordinatorCallId,
-    done: Schema.Literals(["reversed", "applied", "answered-in-chat"]),
+    done: Schema.Literals(["reversed", "applied", "answered-in-chat", "withdrawn"]),
     optionId: Schema.optionalKey(CallOption.fields.key),
     note: CoordinatorCall.fields.note,
   }).check(
@@ -151,7 +151,7 @@ export const CompleteCallParameters = Schema.Union([
       (input) =>
         input.done === "answered-in-chat" ||
         input.note !== undefined ||
-        "A note is required after applying or reversing a call.",
+        "A note is required after applying, reversing or withdrawing a call.",
     ),
   ),
   Schema.Struct({ callId: CoordinatorCallId, answerWhy: Text(1000) }),

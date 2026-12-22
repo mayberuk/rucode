@@ -533,6 +533,7 @@ export const CallSummary = Schema.Struct({
   status: CallStatus,
   at: IsoDateTime,
   threadId: Schema.NullOr(ThreadId),
+  note: CoordinatorCall.fields.note,
 });
 export type CallSummary = typeof CallSummary.Type;
 
