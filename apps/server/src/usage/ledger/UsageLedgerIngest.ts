@@ -523,6 +523,7 @@ const make = Effect.gen(function* () {
           },
           costUsd: priced.costUsd,
           costSource: priced.costSource,
+          categoryCostUsd: priced.costSource === "modelPriced" ? priced.categoryCostUsd : null,
         });
         if (record.sessionId.length > 0) {
           const key = `${record.provider}\0${record.sessionId}`;

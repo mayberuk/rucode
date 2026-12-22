@@ -77,6 +77,28 @@ it.effect("indexes the record columns the grouped queries filter on", () =>
   }).pipe(Effect.provide(memory)),
 );
 
+it.effect("records carry nullable per-category cost columns", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* applyLedgerUpgrades(sql);
+    const columns = yield* sql<{
+      readonly name: string;
+      readonly type: string;
+      readonly notnull: number;
+    }>`
+      SELECT name, type, "notnull" FROM pragma_table_info('usage_records')
+      WHERE name IN ('cost_input_usd', 'cost_cache_read_usd', 'cost_cache_write_usd', 'cost_output_usd')
+      ORDER BY name
+    `;
+    assert.deepStrictEqual(columns, [
+      { name: "cost_cache_read_usd", type: "REAL", notnull: 0 },
+      { name: "cost_cache_write_usd", type: "REAL", notnull: 0 },
+      { name: "cost_input_usd", type: "REAL", notnull: 0 },
+      { name: "cost_output_usd", type: "REAL", notnull: 0 },
+    ]);
+  }).pipe(Effect.provide(memory)),
+);
+
 it.effect("leaves a database stamped with a newer format untouched", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

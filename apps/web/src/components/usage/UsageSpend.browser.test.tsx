@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
+import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -228,6 +229,27 @@ function UsageContent() {
   );
 }
 
+function RefreshableContent() {
+  const [shown, setShown] = useState({ windowDays: 7, window });
+  const move = (windowDays: number) =>
+    setShown({ windowDays, window: ledgerWindow(windowDays, Date.parse("2026-12-17T12:05:00Z")) });
+  const frame: SpendFrame = {
+    view: "cost",
+    windowDays: shown.windowDays,
+    window: shown.window,
+    environmentIds: [biruk],
+    timeZone: "UTC",
+    hour12: false,
+  };
+  return (
+    <>
+      <button type="button" data-move="7" onClick={() => move(7)} />
+      <button type="button" data-move="30" onClick={() => move(30)} />
+      <UsageSpendView frame={frame} />
+    </>
+  );
+}
+
 const rowNames = (container: HTMLElement) =>
   Array.from(container.querySelectorAll("tbody a[aria-label]"), (link) =>
     link.getAttribute("aria-label"),
@@ -262,6 +284,48 @@ it("stacks one band per account and ranks the table by cost", async () => {
   expect(screen.container.querySelector("[data-usage-view]")?.getAttribute("data-usage-view")).toBe(
     "cost",
   );
+});
+
+const costByType = { input: 10, cacheRead: 20.25, cacheWrite: 30, output: 37.25, other: 2.5 };
+const splitCost = (query: UsageLedgerQuery) => {
+  const answer = fullFleet(query);
+  return answer.value === null
+    ? answer
+    : { ...answer, value: { ...answer.value, totals: { ...answer.value.totals, costByType } } };
+};
+
+it("shows Cost by type as bars with their amounts when the totals carry the split", async () => {
+  setup(splitCost);
+  await using screen = await render(<UsageContent />, { router: "/usage?view=cost" });
+  await expect.element(screen.getByRole("list", { name: "Cost by type" })).toBeVisible();
+  const legend = screen.container.querySelector('ul[aria-label="Cost by type"]');
+  expect(Array.from(legend?.querySelectorAll("li") ?? [], (item) => item.textContent)).toEqual([
+    "Input $10.00, 10.0%",
+    "Cache read $20.25, 20.3%",
+    "Cache write $30.00, 30.0%",
+    "Output $37.25, 37.3%",
+    "Other $2.50, 2.5%",
+  ]);
+  const bar = legend?.previousElementSibling;
+  expect(
+    Array.from(bar?.children ?? [], (segment) => Number((segment as HTMLElement).style.flexGrow)),
+  ).toEqual([10, 20.25, 30, 37.25, 2.5]);
+  expect(screen.container.querySelector('ul[aria-label="Tokens by type"]')).not.toBeNull();
+});
+
+it("hides Cost by type for totals from a peer that predates the split", async () => {
+  setup(fullFleet);
+  await using screen = await render(<UsageContent />, { router: "/usage?view=cost" });
+  await expect.element(screen.getByRole("link", { name: "Open Main's insights" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Cost by type");
+  expect(screen.container.querySelector('ul[aria-label="Tokens by type"]')).not.toBeNull();
+});
+
+it("keeps Cost by type out of the Tokens view", async () => {
+  setup(splitCost);
+  await using screen = await render(<UsageContent />, { router: "/usage?view=tokens" });
+  await expect.element(screen.getByRole("list", { name: "Tokens by type" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Cost by type");
 });
 
 it("redraws the chart and table when Group by changes to Initiative", async () => {
@@ -372,6 +436,35 @@ it("offers Try again when a read neither answers nor fails within 30 seconds", a
   expect(screen.container.textContent).toContain("No machine answered within 30 seconds.");
   expect(screen.container.querySelector("button")?.textContent).toBe("Try again");
 });
+
+const answersOnlyFirstWindow = (query: UsageLedgerQuery) =>
+  DateTime.toEpochMillis(query.end) === DateTime.toEpochMillis(window.end)
+    ? fullFleet(query)
+    : view(null, { pending: true });
+
+it.each([
+  ["a refresh that starts a new window", 7],
+  ["a period change", 30],
+])(
+  "keeps the last figures, says they are not refreshed and offers Try again when %s never answers",
+  async (_name, windowDays) => {
+    setup(answersOnlyFirstWindow);
+    using _timers = fakeTimers();
+    await using screen = await render(<RefreshableContent />, {
+      router: "/usage?view=cost",
+    });
+    await expect.element(screen.getByRole("link", { name: "Open Main's insights" })).toBeVisible();
+    await act(() =>
+      screen.container.querySelector<HTMLElement>(`[data-move="${windowDays}"]`)?.click(),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(29_999));
+    expect(screen.container.textContent).not.toContain("Not refreshed");
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(rowNames(screen.container)).toContain("Open Main's insights");
+    expect(screen.container.textContent).toContain("Not refreshed · figures from 12:00");
+    await expect.element(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  },
+);
 
 it("prints no email address or organization name in the list or a detail", async () => {
   setup(fullFleet);

@@ -1,9 +1,16 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { UsageFleetRead, UsageReadRequest, UsageRecord, UsageToolAnswer } from "./index.ts";
+import {
+  UsageFleetRead,
+  UsageReadRequest,
+  UsageRecord,
+  UsageToolAnswer,
+  UsageTotals,
+} from "./index.ts";
 
 const fleetReadJson = Schema.toCodecJson(UsageFleetRead);
+const totalsJson = Schema.toCodecJson(UsageTotals);
 const requestJson = Schema.toCodecJson(UsageReadRequest);
 const recordJson = Schema.toCodecJson(UsageRecord);
 const toolAnswerJson = Schema.toCodecJson(UsageToolAnswer);
@@ -284,6 +291,27 @@ describe("UsageRecord", () => {
   ])("rejects %s", (_name, override) => {
     expect(() => decode({ ...record, ...override })).toThrow(Object.keys(override)[0]);
   });
+});
+
+describe("UsageTotals costByType", () => {
+  const decode = Schema.decodeUnknownSync(totalsJson);
+  const costByType = { input: 0.25, cacheRead: 0, cacheWrite: 0.5, output: 0.5, other: 0 };
+
+  it("round-trips a split", () => {
+    const withSplit = { ...totals, costByType };
+    expect(Schema.encodeSync(totalsJson)(decode(withSplit))).toStrictEqual(withSplit);
+  });
+
+  it("still decodes totals from a peer that omits it", () => {
+    expect(decode(totals).costByType).toBeUndefined();
+  });
+
+  it.each(["input", "cacheRead", "cacheWrite", "output", "other"])(
+    "rejects a negative %s",
+    (key) => {
+      expect(() => decode({ ...totals, costByType: { ...costByType, [key]: -0.01 } })).toThrow(key);
+    },
+  );
 });
 
 describe("UsageReadRequest", () => {

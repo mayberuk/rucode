@@ -7,6 +7,7 @@ import {
   USAGE_LEDGER_GROUP_LIMIT,
   USAGE_LEDGER_SERIES_LIMIT,
   type ProviderInstanceId,
+  type UsageCategoryCost,
   type UsageCostSource,
   type UsageGroupBy,
   type UsageLedgerFilter,
@@ -86,6 +87,8 @@ export interface LedgerRecord extends UsageRecord {
   readonly rateModel: string | null;
   readonly speed: UsageSpeed;
   readonly modelCalls?: number;
+  /** `priceUsage(...).categoryCostUsd`; absent or null for a cost with no per-category split. */
+  readonly categoryCostUsd?: UsageCategoryCost | null;
 }
 
 /**
@@ -425,7 +428,11 @@ const make = Effect.gen(function* () {
                 reasoning_tokens = max(reasoning_tokens, excluded.reasoning_tokens),
                 model_calls = coalesce(max(model_calls, excluded.model_calls), model_calls, excluded.model_calls),
                 cost_source = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_source ELSE cost_source END,
-                cost_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_usd ELSE cost_usd END
+                cost_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_usd ELSE cost_usd END,
+                cost_input_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_input_usd ELSE cost_input_usd END,
+                cost_cache_read_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_cache_read_usd ELSE cost_cache_read_usd END,
+                cost_cache_write_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_cache_write_usd ELSE cost_cache_write_usd END,
+                cost_output_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_output_usd ELSE cost_output_usd END
             `;
           }
           return { inserted, merged };
@@ -771,28 +778,38 @@ const make = Effect.gen(function* () {
             const rows = yield* sql<RepriceRow>`
               SELECT provider, request_id, model, rate_model, speed, input_tokens,
                 cache_write_5m_tokens, cache_write_1h_tokens, cache_read_tokens, output_tokens,
-                reasoning_tokens, cost_usd, cost_source, model_calls
+                reasoning_tokens, cost_usd, cost_source, model_calls, cost_input_usd,
+                cost_cache_read_usd, cost_cache_write_usd, cost_output_usd
               FROM usage_records
               WHERE model = ${model} AND cost_source IN ('modelPriced', 'unpriced')
             `;
             const updates = rows.flatMap((row) => {
               const priced = priceUsage(input.rates, pricedRecord(row), input.overrides);
-              return priced.costUsd === row.cost_usd && priced.costSource === row.cost_source
+              return priced.costUsd === row.cost_usd &&
+                priced.costSource === row.cost_source &&
+                sameSplit(row, priced.categoryCostUsd)
                 ? []
                 : [{ row, priced }];
             });
             for (const chunk of chunks(updates)) {
-              const values = chunk.map(
-                ({ row, priced }) =>
-                  sql`(${row.provider}, ${row.request_id}, ${priced.costUsd}, ${priced.costSource})`,
-              );
+              const values = chunk.map(({ row, priced }) => {
+                const split = priced.categoryCostUsd;
+                return sql`(${row.provider}, ${row.request_id}, ${priced.costUsd}, ${priced.costSource}, ${split?.input ?? null}, ${split?.cacheRead ?? null}, ${split?.cacheWrite ?? null}, ${split?.output ?? null})`;
+              });
               yield* sql`
-                WITH repriced (provider, request_id, cost_usd, cost_source) AS (
+                WITH repriced (
+                  provider, request_id, cost_usd, cost_source,
+                  cost_input_usd, cost_cache_read_usd, cost_cache_write_usd, cost_output_usd
+                ) AS (
                   VALUES ${sql.csv(values)}
                 )
                 UPDATE usage_records SET
                   cost_usd = repriced.cost_usd,
-                  cost_source = repriced.cost_source
+                  cost_source = repriced.cost_source,
+                  cost_input_usd = repriced.cost_input_usd,
+                  cost_cache_read_usd = repriced.cost_cache_read_usd,
+                  cost_cache_write_usd = repriced.cost_cache_write_usd,
+                  cost_output_usd = repriced.cost_output_usd
                 FROM repriced
                 WHERE usage_records.provider = repriced.provider
                   AND usage_records.request_id = repriced.request_id
@@ -905,6 +922,10 @@ const recordRow = (record: LedgerRecord) => ({
   reasoning_tokens: record.tokens.reasoning,
   cost_usd: record.costUsd,
   cost_source: record.costSource,
+  cost_input_usd: record.categoryCostUsd?.input ?? null,
+  cost_cache_read_usd: record.categoryCostUsd?.cacheRead ?? null,
+  cost_cache_write_usd: record.categoryCostUsd?.cacheWrite ?? null,
+  cost_output_usd: record.categoryCostUsd?.output ?? null,
   model_calls: record.modelCalls ?? null,
 });
 
@@ -923,7 +944,17 @@ interface RepriceRow {
   readonly cost_usd: number;
   readonly cost_source: UsageCostSource;
   readonly model_calls: number | null;
+  readonly cost_input_usd: number | null;
+  readonly cost_cache_read_usd: number | null;
+  readonly cost_cache_write_usd: number | null;
+  readonly cost_output_usd: number | null;
 }
+
+const sameSplit = (row: RepriceRow, split: UsageCategoryCost | null) =>
+  row.cost_input_usd === (split?.input ?? null) &&
+  row.cost_cache_read_usd === (split?.cacheRead ?? null) &&
+  row.cost_cache_write_usd === (split?.cacheWrite ?? null) &&
+  row.cost_output_usd === (split?.output ?? null);
 
 const pricedRecord = (row: RepriceRow) => ({
   model: row.model,
@@ -974,6 +1005,10 @@ interface AggregateRow {
   readonly output: number;
   readonly reasoning: number;
   readonly cost: number;
+  readonly cost_input: number;
+  readonly cost_cache_read: number;
+  readonly cost_cache_write: number;
+  readonly cost_output: number;
   readonly requests: number;
   readonly unpriced: number;
   readonly folder_group: number;
@@ -986,6 +1021,7 @@ interface AggregateRow {
 const EMPTY_TOTALS: UsageTotals = {
   tokens: { input: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 0, reasoning: 0 },
   costUsd: 0,
+  costByType: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, other: 0 },
   requests: 0,
   unpricedRequests: 0,
   sessions: 0,
@@ -1005,6 +1041,20 @@ const totalsOf = (row: AggregateRow | undefined): UsageTotals =>
           reasoning: row.reasoning,
         },
         costUsd: row.cost,
+        costByType: {
+          input: row.cost_input,
+          cacheRead: row.cost_cache_read,
+          cacheWrite: row.cost_cache_write,
+          output: row.cost_output,
+          other: Math.max(
+            0,
+            row.cost -
+              row.cost_input -
+              row.cost_cache_read -
+              row.cost_cache_write -
+              row.cost_output,
+          ),
+        },
         requests: row.requests,
         unpricedRequests: row.unpriced,
         sessions: row.sessions,
@@ -1055,6 +1105,10 @@ const runQuery = Effect.fn("UsageLedgerStore.runQuery")(function* (
           sum(output_tokens) AS output,
           sum(reasoning_tokens) AS reasoning,
           sum(cost_usd) AS cost,
+          coalesce(sum(cost_input_usd), 0) AS cost_input,
+          coalesce(sum(cost_cache_read_usd), 0) AS cost_cache_read,
+          coalesce(sum(cost_cache_write_usd), 0) AS cost_cache_write,
+          coalesce(sum(cost_output_usd), 0) AS cost_output,
           count(*) AS requests,
           sum(cost_source = 'unpriced') AS unpriced,
           max(project_id IS NULL AND folder IS NOT NULL) AS folder_group

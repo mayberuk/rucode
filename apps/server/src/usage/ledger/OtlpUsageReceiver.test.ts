@@ -440,6 +440,10 @@ describe("OtlpUsageReceiver requests", () => {
         reasoning_tokens: 0,
         cost_usd: 0.125,
         cost_source: "providerReported",
+        cost_input_usd: null,
+        cost_cache_read_usd: null,
+        cost_cache_write_usd: null,
+        cost_output_usd: null,
       });
     }),
   );

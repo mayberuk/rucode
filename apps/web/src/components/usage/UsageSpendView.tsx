@@ -1,6 +1,7 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import type {
   EnvironmentId,
+  UsageCostByType,
   UsageLedgerGroup,
   UsageLedgerResult,
   UsageTotals,
@@ -11,9 +12,10 @@ import {
   formatDateTimeShort,
   formatPercent,
   formatTokens,
+  formatUsd,
 } from "@t3tools/shared/usageFormat";
 import * as DateTime from "effect/DateTime";
-import { T, part, plural, useGT, useLocale, useMessages, Var } from "gt-react";
+import { T, msg, part, plural, useGT, useLocale, useMessages, Var } from "gt-react";
 import { ArrowDownIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 
@@ -36,6 +38,8 @@ import { Skeleton } from "../ui/skeleton";
 import {
   formatClock,
   formatMetric,
+  TOKEN_TYPE_LABELS,
+  tokenTypeColor,
   tokenTypeSegments,
   useUsageLabelContext,
 } from "./usageBreakdown";
@@ -48,7 +52,7 @@ import {
   type UsageItemRef,
   type UsageSearch,
 } from "./usageSearch";
-import { UsageShareBar } from "./UsageShareBar";
+import { UsageShareBar, type ShareSegment } from "./UsageShareBar";
 import {
   bandColor,
   GROUP_BY_LABELS,
@@ -56,6 +60,7 @@ import {
   itemSelection,
   ledgerQuery,
   metricValue,
+  neutralInk,
   previousChange,
   processedTokens,
   rankGroups,
@@ -122,7 +127,7 @@ export function useShownLedger(
     setKept({ shape, asOf, view: current });
   }
   const useKept = current.value === null && current.pending && kept?.shape === shape;
-  return { shown: useKept ? kept.view : current, kept: useKept };
+  return { shown: useKept ? { ...kept.view, pending: current.pending } : current, kept: useKept };
 }
 
 /** The name of one grouped item, from a read of that item alone so its label is the server's. */
@@ -715,6 +720,57 @@ export function EmptyPeriod({ windowDays }: { readonly windowDays: number }) {
 }
 
 /** The Cost and Tokens views: totals, a chart and a ranked table, both by the Group by value. */
+const COST_OTHER_LABEL = msg("Other");
+
+function costTypeSegments(cost: UsageCostByType): readonly ShareSegment[] {
+  const order = ["input", "cacheRead", "cacheWrite", "output"] as const;
+  return [
+    ...order.map((type) => ({
+      label: TOKEN_TYPE_LABELS[type],
+      value: cost[type],
+      color: tokenTypeColor(type),
+    })),
+    // Under half a cent is float residue from the split, not a category.
+    {
+      label: COST_OTHER_LABEL,
+      value: cost.other >= 0.005 ? cost.other : 0,
+      color: neutralInk(44),
+    },
+  ];
+}
+
+function TypeShares({
+  totals,
+  metric,
+}: {
+  readonly totals: UsageTotals;
+  readonly metric: SpendMetric;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const costByType = metric === "cost" ? totals.costByType : undefined;
+  const hasTokens = processedTokens(totals.tokens) > 0;
+  if (costByType === undefined && !hasTokens) return null;
+  return (
+    <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+      {costByType === undefined ? null : (
+        <UsageShareBar
+          label={gt`Cost by type`}
+          segments={costTypeSegments(costByType)}
+          format={(value) => formatUsd(value, locale)}
+        />
+      )}
+      {hasTokens ? (
+        <UsageShareBar
+          label={gt`Tokens by type`}
+          segments={tokenTypeSegments(totals.tokens)}
+          format={(value) => formatTokens(value, locale)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 export function UsageSpendView({ frame }: { readonly frame: SpendFrame }) {
   const gt = useGT();
   const search = useUsageSearch();
@@ -782,15 +838,7 @@ export function UsageSpendView({ frame }: { readonly frame: SpendFrame }) {
                 </div>
               </section>
               <TotalsSection totals={result.totals} />
-              {processedTokens(result.totals.tokens) > 0 ? (
-                <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
-                  <UsageShareBar
-                    label={gt`Tokens by type`}
-                    segments={tokenTypeSegments(result.totals.tokens)}
-                    format={(value) => formatTokens(value, labels.locale)}
-                  />
-                </section>
-              ) : null}
+              <TypeShares totals={result.totals} metric={metric} />
               <section className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-sm font-medium text-foreground">

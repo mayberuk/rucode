@@ -531,6 +531,7 @@ describe("mergeLedgerAnswers", () => {
     const summed = (costUsd: number, input: number) => ({
       tokens: { input, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 0, reasoning: 0 },
       costUsd,
+      costByType: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, other: costUsd },
       requests: 2,
       unpricedRequests: 0,
       sessions: 2,
@@ -548,6 +549,28 @@ describe("mergeLedgerAnswers", () => {
       },
     ]);
     expect(format(merged.oldestRecordAt)).toBe(iso("01 08:00"));
+  });
+
+  it("sums costByType across machines, counting a peer that omits it as all other", () => {
+    const split = { input: 1, cacheRead: 0.5, cacheWrite: 0.25, output: 2, other: 0.25 };
+    const withSplit = (costUsd: number, costByType: UsageTotals["costByType"]) => ({
+      ...totals(costUsd),
+      costByType,
+    });
+    const merged = mergeLedgerAnswers([
+      onDevbox(
+        ledger([group("t1", 4, { totals: withSplit(4, split) })], {
+          totals: withSplit(4, split),
+          previousTotals: withSplit(4, split),
+        }),
+      ),
+      onMacBook(ledger([group("t1", 3)], { totals: totals(3), previousTotals: totals(3) })),
+    ]);
+    const expected = { input: 1, cacheRead: 0.5, cacheWrite: 0.25, output: 2, other: 3.25 };
+    expect(merged.totals.costByType).toEqual(expected);
+    expect(merged.previousTotals?.costByType).toEqual(expected);
+    expect(merged.groups[0]?.totals.costByType).toEqual(expected);
+    expect(merged.totals.costUsd).toBe(7);
   });
 
   it("sums the series per bucket in time order", () => {

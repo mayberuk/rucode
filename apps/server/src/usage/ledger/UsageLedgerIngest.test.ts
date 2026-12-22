@@ -106,6 +106,7 @@ const requestLine = (input: {
   readonly cwd: string;
   readonly sidechain?: boolean;
   readonly inputTokens?: number;
+  readonly costUsd?: number;
   readonly iterations?: ReadonlyArray<unknown>;
 }) =>
   json({
@@ -115,6 +116,7 @@ const requestLine = (input: {
     sessionId: input.sessionId,
     cwd: input.cwd,
     isSidechain: input.sidechain ?? false,
+    ...(input.costUsd === undefined ? {} : { costUSD: input.costUsd }),
     message: {
       id: `msg-${input.requestId ?? "none"}`,
       model: MODEL,
@@ -181,10 +183,31 @@ const instance = (
   config,
 });
 
+const recordingStore = (inserted: Array<UsageLedgerStore.LedgerRecord> | undefined) =>
+  inserted === undefined
+    ? UsageLedgerStore.layer
+    : Layer.effect(
+        UsageLedgerStore.UsageLedgerStore,
+        Effect.gen(function* () {
+          const store = Context.get(
+            yield* Layer.build(UsageLedgerStore.layer),
+            UsageLedgerStore.UsageLedgerStore,
+          );
+          return {
+            ...store,
+            insertRecords: (records) => {
+              inserted.push(...records);
+              return store.insertRecords(records);
+            },
+          };
+        }),
+      );
+
 const makeWorld = (options: {
   readonly signIns?: ReadonlyArray<AccountSignIn>;
   readonly deniedInstances?: ReadonlyArray<ProviderInstanceId>;
   readonly ratesGate?: Deferred.Deferred<void>;
+  readonly inserted?: Array<UsageLedgerStore.LedgerRecord>;
 }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(T0);
@@ -283,7 +306,7 @@ const makeWorld = (options: {
     );
     const context = yield* Layer.build(
       UsageLedgerIngest.layer.pipe(
-        Layer.provideMerge(UsageLedgerStore.layer),
+        Layer.provideMerge(recordingStore(options.inserted)),
         Layer.provideMerge(UsageService.layer),
         Layer.provideMerge(dependencies),
       ),
@@ -1196,6 +1219,10 @@ describe("UsageLedgerIngest", () => {
             reasoning_tokens: 0,
             cost_usd: REQUEST_COST,
             cost_source: "modelPriced",
+            cost_input_usd: 10 * 3e-6,
+            cost_cache_read_usd: 0,
+            cost_cache_write_usd: 0,
+            cost_output_usd: 5 * 1.5e-5,
             model_calls: null,
           },
         ]);
@@ -1218,6 +1245,50 @@ describe("UsageLedgerIngest", () => {
             `the ledger holds ${secret}`,
           );
         }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "hands the store a category split for a rate-priced request and none for a reported one",
+    () =>
+      Effect.gen(function* () {
+        const inserted: Array<UsageLedgerStore.LedgerRecord> = [];
+        const world = yield* makeWorld({ inserted });
+        const cwd = NodePath.join(world.home, "dev", "rucode");
+        yield* world.write(
+          "claude-main/projects/rucode/s-split.jsonl",
+          requestLine({ requestId: "req-s1", atMs: T0 + MINUTE, sessionId: "s-split", cwd }) +
+            requestLine({
+              requestId: "req-s2",
+              atMs: T0 + 2 * MINUTE,
+              sessionId: "s-split",
+              cwd,
+              costUsd: 0.5,
+            }),
+        );
+        yield* world.ingest.ingestNow();
+        const byRequest = (id: string) => inserted.find((record) => record.requestId === id);
+        const priced = byRequest("req-s1");
+        assert.strictEqual(priced?.costSource, "modelPriced");
+        assert.deepStrictEqual(priced?.categoryCostUsd, {
+          input: 10 * 3e-6,
+          cacheRead: 0,
+          cacheWrite: 0,
+          output: 5 * 1.5e-5,
+        });
+        const split = priced?.categoryCostUsd;
+        assert.closeTo(
+          (split?.input ?? NaN) +
+            (split?.cacheRead ?? NaN) +
+            (split?.cacheWrite ?? NaN) +
+            (split?.output ?? NaN),
+          priced?.costUsd ?? NaN,
+          1e-12,
+        );
+        const reported = byRequest("req-s2");
+        assert.strictEqual(reported?.costSource, "providerReported");
+        assert.strictEqual(reported?.costUsd, 0.5);
+        assert.isNull(reported?.categoryCostUsd ?? null);
       }).pipe(Effect.scoped),
   );
 

@@ -9,6 +9,7 @@ import {
   type UsageActivityResult,
   type UsageActivityRow,
   type UsageConsumer,
+  type UsageCostByType,
   type UsageFleetRead,
   type UsageLedgerGroup,
   type UsageLedgerResult,
@@ -241,6 +242,11 @@ function resultsOf<Tag extends UsageReadBody["_tag"]>(
 
 function sumTotals(items: ReadonlyArray<UsageTotals>): UsageTotals {
   const tokens = (key: keyof UsageTokenSplit) => sum(items, (item) => item.tokens[key]);
+  const byType = (key: keyof UsageCostByType) =>
+    sum(items, (item) => {
+      if (item.costByType !== undefined) return item.costByType[key];
+      return key === "other" ? item.costUsd : 0;
+    });
   return {
     tokens: {
       input: tokens("input"),
@@ -251,6 +257,13 @@ function sumTotals(items: ReadonlyArray<UsageTotals>): UsageTotals {
       reasoning: tokens("reasoning"),
     },
     costUsd: sum(items, (item) => item.costUsd),
+    costByType: {
+      input: byType("input"),
+      cacheRead: byType("cacheRead"),
+      cacheWrite: byType("cacheWrite"),
+      output: byType("output"),
+      other: byType("other"),
+    },
     requests: sum(items, (item) => item.requests),
     unpricedRequests: sum(items, (item) => item.unpricedRequests),
     sessions: sum(items, (item) => item.sessions),

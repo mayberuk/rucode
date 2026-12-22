@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as ServerConfig from "../../config.ts";
-import { parseRateTable } from "../usagePricing.ts";
+import { parseRateTable, priceUsage } from "../usagePricing.ts";
 import * as UsageLedgerStore from "./UsageLedgerStore.ts";
 
 const HOUR = 3_600_000;
@@ -107,6 +107,7 @@ const record = (
 const totals = (fields: Partial<UsageTotals> & { readonly tokens?: UsageTokenSplit }) => ({
   tokens: tokens(),
   costUsd: 0,
+  costByType: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, other: fields.costUsd ?? 0 },
   requests: 0,
   unpricedRequests: 0,
   sessions: 0,
@@ -1048,21 +1049,181 @@ ledgerTest("re-pricing changes only modelPriced and unpriced rows of the named m
   }),
 );
 
+const sonnetRates = parseRateTable({
+  "model-a": {
+    input_cost_per_token: 3e-6,
+    output_cost_per_token: 1.5e-5,
+    cache_read_input_token_cost: 3e-7,
+    cache_creation_input_token_cost: 3.75e-6,
+    cache_creation_input_token_cost_above_1hr: 6e-6,
+  },
+});
+const splitUsage = tokens({
+  input: 1000,
+  cacheRead: 10_000,
+  cacheWrite5m: 2000,
+  cacheWrite1h: 1000,
+  output: 200,
+});
+// 1000 input at $3/M, 10000 cache reads at $0.30/M, 2000 five-minute writes at $3.75/M plus
+// 1000 one-hour writes at $6/M, and 200 output at $15/M.
+const SPLIT_COST = { input: 0.003, cacheRead: 0.003, cacheWrite: 0.0135, output: 0.003, other: 0 };
+const pricedSplit = (split: UsageTokenSplit = splitUsage) => {
+  const priced = priceUsage(sonnetRates, {
+    model: "model-a",
+    totals: {
+      uncachedInputTokens: split.input,
+      cachedInputTokens: split.cacheRead,
+      cacheCreationTokens: split.cacheWrite5m + split.cacheWrite1h,
+      outputTokens: split.output,
+      reasoningTokens: split.reasoning,
+    },
+    cacheCreation1hTokens: split.cacheWrite1h,
+    speed: "standard",
+    reportedCostUsd: null,
+  });
+  return { costUsd: priced.costUsd, categoryCostUsd: priced.categoryCostUsd };
+};
+const assertSplit = (
+  actual: UsageTotals["costByType"],
+  expected: NonNullable<UsageTotals["costByType"]>,
+) => {
+  assert.isDefined(actual);
+  for (const key of ["input", "cacheRead", "cacheWrite", "output", "other"] as const) {
+    assert.closeTo(actual?.[key] ?? Number.NaN, expected[key], 1e-12, key);
+  }
+};
+
+ledgerTest("a priced record's cost splits by type and the five parts sum to its cost", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    yield* store.insertRecords([
+      record("priced", { model: "model-a", tokens: splitUsage, ...pricedSplit() }),
+    ]);
+    const result = yield* store.query(query());
+    assert.closeTo(result.totals.costUsd, 0.0225, 1e-12);
+    assertSplit(result.totals.costByType, SPLIT_COST);
+    const parts = Object.values(result.totals.costByType ?? {});
+    assert.closeTo(
+      parts.reduce((total, part) => total + part, 0),
+      result.totals.costUsd,
+      1e-12,
+    );
+  }),
+);
+
+ledgerTest("a provider-reported record with no split lands entirely in other", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    yield* store.insertRecords([
+      record("reported", {
+        model: "model-a",
+        tokens: splitUsage,
+        costUsd: 0.7,
+        costSource: "providerReported",
+      }),
+      record("unpriced", { model: "model-z", costUsd: 0, costSource: "unpriced" }),
+    ]);
+    const result = yield* store.query(query());
+    assert.deepStrictEqual(result.totals.costByType, {
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      other: 0.7,
+    });
+  }),
+);
+
+ledgerTest("a group's cost by type sums its split and unsplit rows", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    yield* store.insertRecords([
+      record("a1", { accountKey: main, model: "model-a", tokens: splitUsage, ...pricedSplit() }),
+      record("a2", { accountKey: main, model: "model-a", tokens: splitUsage, ...pricedSplit() }),
+      record("a3", { accountKey: main, costUsd: 0.5, costSource: "providerReported" }),
+      record("b1", { accountKey: spare, costUsd: 1 }),
+    ]);
+    const result = yield* store.query(query());
+    const mainGroup = result.groups.find((group) => group.key === "acct-main");
+    assertSplit(mainGroup?.totals.costByType, {
+      input: 0.006,
+      cacheRead: 0.006,
+      cacheWrite: 0.027,
+      output: 0.006,
+      other: 0.5,
+    });
+    assertSplit(result.totals.costByType, {
+      input: 0.006,
+      cacheRead: 0.006,
+      cacheWrite: 0.027,
+      output: 0.006,
+      other: 1.5,
+    });
+  }),
+);
+
+ledgerTest("a merged request's split follows the cost that wins", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const estimate = record("req", { model: "model-a", tokens: splitUsage, ...pricedSplit() });
+    const reported = record("req", { costUsd: 0.4, costSource: "providerReported" });
+    yield* store.insertRecords([estimate, record("other", { costUsd: 0, costSource: "unpriced" })]);
+    yield* store.insertRecords([{ ...estimate, costUsd: 0.001, categoryCostUsd: null }]);
+    assertSplit((yield* store.query(query())).totals.costByType, SPLIT_COST);
+
+    yield* store.insertRecords([reported]);
+    assert.deepStrictEqual((yield* store.query(query())).totals.costByType, {
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      other: 0.4,
+    });
+    const columns = yield* readLedger(
+      (sql) =>
+        sql<{ readonly cost_input_usd: number | null }>`
+          SELECT cost_input_usd FROM usage_records WHERE request_id = 'req'
+        `,
+    );
+    assert.strictEqual(columns[0]?.cost_input_usd, null);
+  }),
+);
+
+ledgerTest("re-pricing fills the split, and a row whose cost is unchanged still gains it", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    yield* store.insertRecords([
+      record("stale", { model: "model-a", tokens: splitUsage, costUsd: 0.5 }),
+      record("same-cost", {
+        model: "model-a",
+        tokens: splitUsage,
+        costUsd: pricedSplit().costUsd,
+      }),
+    ]);
+    assert.closeTo(
+      (yield* store.query(query())).totals.costByType?.other ?? Number.NaN,
+      0.5225,
+      1e-12,
+    );
+    assert.strictEqual(yield* store.repriceModels({ models: ["model-a"], rates: sonnetRates }), 2);
+    const result = yield* store.query(query());
+    assertSplit(result.totals.costByType, {
+      input: 0.006,
+      cacheRead: 0.006,
+      cacheWrite: 0.027,
+      output: 0.006,
+      other: 0,
+    });
+    assert.closeTo(result.totals.costUsd, 0.045, 1e-12);
+    assert.strictEqual(yield* store.repriceModels({ models: ["model-a"], rates: sonnetRates }), 0);
+  }),
+);
+
 ledgerTest("re-pricing a multi-call record with unchanged rates keeps the first price tier", () =>
   Effect.gen(function* () {
     const store = yield* openStore;
     const usage = tokens({ input: 150_000, output: 1000 });
-    const turn = record("turn", {
-      model: "tiered",
-      tokens: usage,
-      costUsd: 0.154,
-      modelCalls: 2,
-    });
-    yield* store.insertRecords([turn]);
-    yield* store.insertRecords([{ ...turn, modelCalls: 1 }]);
-    yield* store.insertRecords([
-      record("turn", { model: "tiered", tokens: usage, costUsd: 0.154 }),
-    ]);
     const rates = parseRateTable({
       tiered: {
         input_cost_per_token: 1e-6,
@@ -1071,6 +1232,31 @@ ledgerTest("re-pricing a multi-call record with unchanged rates keeps the first 
         output_cost_per_token_above_100k_tokens: 8e-6,
       },
     });
+    const { categoryCostUsd } = priceUsage(rates, {
+      model: "tiered",
+      totals: {
+        uncachedInputTokens: 150_000,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 1000,
+        reasoningTokens: 0,
+      },
+      speed: "standard",
+      modelCalls: 2,
+      reportedCostUsd: null,
+    });
+    const turn = record("turn", {
+      model: "tiered",
+      tokens: usage,
+      costUsd: 0.154,
+      categoryCostUsd,
+      modelCalls: 2,
+    });
+    yield* store.insertRecords([turn]);
+    yield* store.insertRecords([{ ...turn, modelCalls: 1 }]);
+    yield* store.insertRecords([
+      record("turn", { model: "tiered", tokens: usage, costUsd: 0.154, categoryCostUsd }),
+    ]);
     assert.strictEqual(yield* store.repriceModels({ models: ["tiered"], rates }), 0);
     // 75k per call stays under the 100k tier: 150k input at $1/M plus 1k output at $4/M.
     assert.closeTo((yield* readRecords)[0]?.cost_usd ?? 0, 0.154, 1e-12);

@@ -42,8 +42,8 @@ const make = Effect.gen(function* () {
       // Not in priceTokens' input type, but it spreads its input into the priced record.
       cacheCreation1hTokens: cacheWrite1h,
     };
-    const { costUsd, costSource } = yield* usage.priceTokens(request);
-    return { costUsd, costSource };
+    const { costUsd, costSource, categoryCostUsd } = yield* usage.priceTokens(request);
+    return { costUsd, costSource, categoryCostUsd };
   });
 
   const recordNoFileRun = Effect.fn("UsageLedgerRecorder.recordNoFileRun")(

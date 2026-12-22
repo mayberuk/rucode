@@ -55,7 +55,12 @@ const start = Effect.fn("start")(function* (
                 return {
                   costUsd: 0.25,
                   costSource: "modelPriced" as const,
-                  categoryCostUsd: null,
+                  categoryCostUsd: {
+                    input: 0.0625,
+                    cacheRead: 0.03125,
+                    cacheWrite: 0.09375,
+                    output: 0.0625,
+                  },
                   speedPremiumUsd: 0,
                 };
               }),
@@ -152,6 +157,10 @@ it.effect("records a run with a reported cost under the account bound at its tim
       reasoning_tokens: 5,
       cost_usd: 0.0125,
       cost_source: "providerReported",
+      cost_input_usd: null,
+      cost_cache_read_usd: null,
+      cost_cache_write_usd: null,
+      cost_output_usd: null,
       model_calls: null,
     });
     assert.deepStrictEqual(priced, []);
@@ -180,6 +189,18 @@ it.effect("prices a run without a reported cost and leaves an unbound one withou
       ],
     );
     assert.notStrictEqual(written[0]?.request_id, written[1]?.request_id);
+    assert.deepStrictEqual(
+      written.map((row) => [
+        row.cost_input_usd,
+        row.cost_cache_read_usd,
+        row.cost_cache_write_usd,
+        row.cost_output_usd,
+      ]),
+      [
+        [0.0625, 0.03125, 0.09375, 0.0625],
+        [0.0625, 0.03125, 0.09375, 0.0625],
+      ],
+    );
     const totals = {
       uncachedInputTokens: 11,
       cachedInputTokens: 44,

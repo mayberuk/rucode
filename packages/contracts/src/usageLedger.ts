@@ -118,9 +118,23 @@ export const UsageLedgerQuery = Schema.Struct({
 });
 export type UsageLedgerQuery = typeof UsageLedgerQuery.Type;
 
+const NonNegativeUsd = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
+
+/** The five sum to `UsageTotals.costUsd`; `other` is the part with no per-category split. */
+export const UsageCostByType = Schema.Struct({
+  input: NonNegativeUsd,
+  cacheRead: NonNegativeUsd,
+  cacheWrite: NonNegativeUsd,
+  output: NonNegativeUsd,
+  other: NonNegativeUsd,
+});
+export type UsageCostByType = typeof UsageCostByType.Type;
+
 export const UsageTotals = Schema.Struct({
   tokens: UsageTokenSplit,
   costUsd: Schema.Number,
+  /** Absent from a peer that predates the split. */
+  costByType: Schema.optional(UsageCostByType),
   requests: NonNegativeInt,
   unpricedRequests: NonNegativeInt,
   sessions: NonNegativeInt,
