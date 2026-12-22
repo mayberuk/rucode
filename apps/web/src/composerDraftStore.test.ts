@@ -8,6 +8,7 @@ import {
   type EnvironmentShellStatus,
 } from "@t3tools/client-runtime/state/shell";
 import { makeThreadProjectionFixture } from "./test-fixtures";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
@@ -18,6 +19,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import {
+  AccountKey,
   defaultInstanceIdForDriver,
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
@@ -2053,5 +2055,67 @@ describe("composerDraftStore checkout pull request", () => {
     liveBranchSync("main");
 
     expect(toLink()).toBeNull();
+  });
+});
+
+describe("composerDraftStore account mode", () => {
+  const projectRef = scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-accounts"));
+  const otherProjectRef = scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("project-other"));
+  const remoteProjectRef = scopeProjectRef(
+    OTHER_TEST_ENVIRONMENT_ID,
+    ProjectId.make("project-accounts"),
+  );
+  const draftId = DraftId.make("draft-accounts");
+  const spare = AccountKey.make("claudeAgent:spare");
+  const pinSpare = { _tag: "pinned", accountKey: spare } as const;
+
+  beforeEach(() => {
+    resetComposerDraftStore();
+  });
+
+  const store = () => useComposerDraftStore.getState();
+  const reloaded = () =>
+    useComposerDraftStore.persist.getOptions().merge!(
+      JSON.parse(JSON.stringify(partializeComposerDraftStoreState(store()))),
+      useComposerDraftStore.getInitialState(),
+    ).draftThreadsByThreadKey[draftId];
+
+  it("keeps a pin through workspace edits and a reload, and drops it on Automatic", () => {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-pin") });
+    expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();
+
+    store().setDraftAccountMode(draftId, pinSpare);
+    store().setDraftThreadContext(draftId, { branch: "feature/pin", worktreePath: null });
+    store().setDraftThreadContext(draftId, { projectRef: otherProjectRef });
+    expect(store().getDraftSession(draftId)?.accountMode).toEqual(pinSpare);
+    expect(reloaded()?.accountMode).toEqual(pinSpare);
+
+    store().setDraftAccountMode(draftId, { _tag: "automatic" });
+    expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();
+    expect(reloaded()?.accountMode).toBeUndefined();
+  });
+
+  it("never stores a return, which only a thread that moved can have", () => {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-return") });
+    store().setDraftAccountMode(draftId, pinSpare);
+    store().setDraftAccountMode(draftId, {
+      _tag: "returnAtReset",
+      accountKey: spare,
+      at: DateTime.makeUnsafe("2026-12-17T15:40:00.000Z"),
+    });
+    expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();
+  });
+
+  it("drops the pin when the draft moves to another machine, where that sign-in is not", () => {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-move") });
+    store().setDraftAccountMode(draftId, pinSpare);
+    store().setDraftThreadContext(draftId, { projectRef: remoteProjectRef });
+    expect(store().getDraftSession(draftId)?.environmentId).toBe(OTHER_TEST_ENVIRONMENT_ID);
+    expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();
+
+    store().setDraftAccountMode(draftId, pinSpare);
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-move") });
+    expect(store().getDraftSession(draftId)?.environmentId).toBe(TEST_ENVIRONMENT_ID);
+    expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();
   });
 });

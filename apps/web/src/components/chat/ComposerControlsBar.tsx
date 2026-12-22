@@ -5,6 +5,7 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { ComposerAccountChip, type ComposerAccount } from "./ComposerAccountChip";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -90,6 +91,8 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  /** The thread's or draft's account; null when its instance is not bound to a pooled account. */
+  account?: ComposerAccount | null;
 }) {
   const {
     environmentId,
@@ -138,16 +141,18 @@ export function ComposerControlsBar(props: {
   } = props;
   const isJarvis = isJarvisThread({ tags: useThreadShell(routeThreadRef)?.source.tags });
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
+  const account = props.account ?? null;
   const {
     accessDisplay,
-    showModeBlock,
-    hiddenBlockCount: restingHiddenBlockCount,
+    blockIds,
     hiddenBlockIds: hiddenRestingBlockIds,
     overflowShowsPermissions,
+    overflowShowsAccount,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
     matchesDefault: isJarvis || accessMatchesDefault || props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
+    hasAccountBlock: account !== null,
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
@@ -176,13 +181,24 @@ export function ComposerControlsBar(props: {
       runtimeMode={compatibleRuntimeMode}
       runtimeModeOptions={compatibleRuntimeModeOptions}
       size={controlSize}
-      hidden={composerControlsHidden || restingHiddenBlockCount > 0}
+      hidden={composerControlsHidden || overflowShowsPermissions}
       accessDisplay={accessDisplay}
       emphasized={!accessMatchesDefault}
       onRuntimeModeChange={handleRuntimeModeChange}
     />
   );
-  const restingBlockDefs = showModeBlock ? [{ id: "mode", content: modeControl }] : [];
+  const accountControl =
+    account === null ? null : (
+      <ComposerAccountChip
+        account={account}
+        size={controlSize}
+        hidden={composerControlsHidden || overflowShowsAccount}
+      />
+    );
+  const restingBlockDefs = blockIds.map((id) => ({
+    id,
+    content: id === "account" ? accountControl : modeControl,
+  }));
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -268,6 +284,31 @@ export function ComposerControlsBar(props: {
     composerModelPicker
   );
 
+  const restingBlocks = restingBlockDefs.map((def, index) => {
+    const hidden = index >= restingBlockDefs.length - hiddenRestingBlockIds.length;
+    const iconOnly = index >= restingBlockDefs.length - iconOnlyBlockCount;
+    return {
+      id: def.id,
+      node: (
+        <div
+          key={def.id}
+          data-resting-block={def.id}
+          data-composer-block-icon-only={iconOnly ? "true" : "false"}
+          aria-hidden={hidden || undefined}
+          inert={hidden || undefined}
+          className={cn(
+            "flex w-max min-w-max shrink-0 items-center gap-1",
+            hidden && "pointer-events-none invisible absolute",
+            iconOnly &&
+              "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
+          )}
+        >
+          {def.content}
+        </div>
+      ),
+    };
+  });
+
   return showProviderUnavailable || isJarvis ? (
     <>
       {modelControl}
@@ -275,30 +316,12 @@ export function ComposerControlsBar(props: {
     </>
   ) : (
     <>
+      {/* Blocks hide from the end, and measurement reads them in DOM order, so the account block
+          leads both: it sits left of the picker and overflows last. */}
+      {restingBlocks.filter((block) => block.id === "account").map((block) => block.node)}
       {modelControl}
       <>
-        {restingBlockDefs.map((def, index) => {
-          const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;
-          return (
-            <div
-              key={def.id}
-              data-resting-block={def.id}
-              data-composer-block-icon-only={
-                index >= restingBlockDefs.length - iconOnlyBlockCount ? "true" : "false"
-              }
-              aria-hidden={hidden || undefined}
-              inert={hidden || undefined}
-              className={cn(
-                "flex w-max min-w-max shrink-0 items-center gap-1",
-                hidden && "pointer-events-none invisible absolute",
-                index >= restingBlockDefs.length - iconOnlyBlockCount &&
-                  "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
-              )}
-            >
-              {def.content}
-            </div>
-          );
-        })}
+        {restingBlocks.filter((block) => block.id !== "account").map((block) => block.node)}
         <div
           data-resting-controls-overflow
           aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
@@ -315,6 +338,7 @@ export function ComposerControlsBar(props: {
             hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
+            account={overflowShowsAccount ? account : null}
             onRuntimeModeChange={handleRuntimeModeChange}
           />
         </div>

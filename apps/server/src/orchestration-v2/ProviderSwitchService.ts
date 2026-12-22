@@ -40,6 +40,8 @@ export interface ProviderSwitchServiceV2Shape {
       "thread" | "providerSessions" | "providerThreads"
     >;
     readonly targetModelSelection: ModelSelection;
+    /** Plans the move as if the target held a different continuation key. */
+    readonly forceHandoff?: boolean;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;
 }
 
@@ -62,7 +64,7 @@ export const layer: Layer.Layer<
     const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
     return ProviderSwitchServiceV2.of({
       plan: Effect.fn("ProviderSwitchService.plan")(
-        function* ({ projection, targetModelSelection }) {
+        function* ({ projection, targetModelSelection, forceHandoff }) {
           const current = projection.thread.modelSelection;
           const instanceChanged = current.instanceId !== targetModelSelection.instanceId;
           const getMetadata = (instanceId: typeof current.instanceId) =>
@@ -143,7 +145,10 @@ export const layer: Layer.Layer<
                     driver: targetInstance.value.driver,
                     continuationIdentity: {
                       driverKind: targetInstance.value.driver,
-                      continuationKey: targetInstance.value.continuationKey,
+                      continuationKey:
+                        forceHandoff === true
+                          ? `forced-handoff:${targetInstance.value.continuationKey}`
+                          : targetInstance.value.continuationKey,
                     },
                     modelSelection: targetModelSelection,
                     runtimeMode: projection.thread.runtimeMode,

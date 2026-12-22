@@ -1,0 +1,582 @@
+import { assert, it } from "@effect/vitest";
+import {
+  AccountKey,
+  AccountPoolKey,
+  type AccountSwitchRecord,
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  type ModelSelection,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+  type ThreadAccountMode,
+} from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import {
+  AccountSwitchRefusedError,
+  type AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+  type TurnStartDecision,
+  type TurnStartInput,
+} from "../accounts/switching/AccountTurnPlanner.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+
+const projectId = ProjectId.make("project:account-switching");
+const mainInstanceId = ProviderInstanceId.make("codex");
+const spareInstanceId = ProviderInstanceId.make("codex_account_1");
+const makeAdapter = (instanceId: ProviderInstanceId) =>
+  ({
+    instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: () => Effect.die("The effect worker is off, so no provider session opens"),
+  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+const layerDatabase = SqlitePersistence.layerMemory;
+const layerTest = Layer.mergeAll(
+  layerDatabase,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+  EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "account-switching" },
+    ProviderAdapterRegistry.layerFromAdapters([
+      makeAdapter(mainInstanceId),
+      makeAdapter(spareInstanceId),
+    ]),
+    { databaseLayer: layerDatabase, runEffectWorker: false },
+  ),
+);
+
+const threadId = ThreadId.make("thread:account-switching");
+const mainKey = AccountKey.make("account:main");
+const spareKey = AccountKey.make("account:spare");
+const workKey = AccountKey.make("account:work");
+const mainSelection: ModelSelection = { instanceId: mainInstanceId, model: "gpt-5.1-codex" };
+const spareSelection: ModelSelection = { instanceId: spareInstanceId, model: "gpt-5.1-codex" };
+const dueReturn: ThreadAccountMode = {
+  _tag: "returnAtReset",
+  accountKey: mainKey,
+  at: DateTime.makeUnsafe("1970-01-01T00:00:00.000Z"),
+};
+
+const switchRecord: AccountSwitchRecord = {
+  switchId: "switch:planned",
+  threadId,
+  environmentId: EnvironmentId.make("environment:devbox"),
+  runId: null,
+  threadTitle: "New thread",
+  provider: "codex",
+  poolKey: AccountPoolKey.make("pool:codex"),
+  fromAccountKey: mainKey,
+  toAccountKey: spareKey,
+  fromInstanceId: mainInstanceId,
+  toInstanceId: spareInstanceId,
+  at: DateTime.makeUnsafe("1970-01-01T00:00:00.000Z"),
+  reason: "returnAtReset",
+  trigger: null,
+  method: "nativeResume",
+  contextTokens: 120_000,
+  compactedFromTokens: null,
+  savedMinutes: null,
+  firstTurnCacheWriteTokens: null,
+  settledAt: null,
+};
+
+const moveToSpare: TurnStartDecision = {
+  _tag: "move",
+  modelSelection: spareSelection,
+  record: switchRecord,
+  clearsMode: true,
+};
+
+interface StubPlanner {
+  readonly service: AccountTurnPlanner["Service"];
+  readonly turnStarts: Array<TurnStartInput>;
+  readonly validated: Array<{ readonly modelSelection: ModelSelection; mode: ThreadAccountMode }>;
+}
+
+const stubPlanner = (options: {
+  readonly turnStarts?: ReadonlyArray<TurnStartDecision>;
+  readonly create?: Effect.Effect<ModelSelection, AccountSwitchRefusedError>;
+  readonly validate?: Effect.Effect<void, AccountSwitchRefusedError>;
+}): StubPlanner => {
+  const turnStarts: Array<TurnStartInput> = [];
+  const validated: StubPlanner["validated"] = [];
+  return {
+    turnStarts,
+    validated,
+    service: {
+      planThreadCreate: (input) =>
+        (options.create ?? Effect.succeed(input.modelSelection)).pipe(
+          Effect.map((modelSelection) => ({ modelSelection, accountMode: input.accountMode })),
+        ),
+      planTurnStart: (input) =>
+        Effect.sync(() => {
+          turnStarts.push(input);
+          return options.turnStarts?.[turnStarts.length - 1] ?? { _tag: "stay" };
+        }),
+      validateAccountMode: (thread, mode) =>
+        Effect.suspend(() => {
+          validated.push({ modelSelection: thread.modelSelection, mode });
+          return options.validate ?? Effect.void;
+        }),
+    },
+  };
+};
+
+const withPlanner =
+  (planner: StubPlanner) =>
+  <A, E>(
+    effect: Effect.Effect<
+      A,
+      E,
+      Orchestrator.OrchestratorV2 | ProjectionStore.ProjectionStoreV2 | EffectOutbox.EffectOutboxV2
+    >,
+  ) =>
+    effect.pipe(
+      Effect.provide(layerTest),
+      Effect.provideService(AccountTurnPlannerSlot, { current: planner.service }),
+    );
+
+const create = (accountMode?: ThreadAccountMode) =>
+  ({
+    type: "thread.create",
+    commandId: CommandId.make(`create:${threadId}`),
+    threadId,
+    projectId,
+    title: "New thread",
+    modelSelection: mainSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    ...(accountMode === undefined ? {} : { accountMode }),
+    createdBy: "user",
+    creationSource: "web",
+  }) as const;
+
+const sendCommandId = CommandId.make("send:account-switching");
+const send = {
+  type: "message.dispatch",
+  commandId: sendCommandId,
+  threadId,
+  messageId: MessageId.make("message:account-switching"),
+  text: "Keep going",
+  attachments: [],
+  dispatchMode: { type: "start_immediately" },
+  createdBy: "user",
+  creationSource: "web",
+} as const;
+
+const readThread = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const projection = yield* projections.getThreadProjection(threadId);
+  const effects = yield* outbox.listByCommandId(sendCommandId);
+  return {
+    projection,
+    turnStartRunIds: effects.flatMap((effect) =>
+      effect.request.type === "provider-turn.start" ? [effect.request.runId] : [],
+    ),
+  };
+});
+
+it.effect(
+  "a move switches the thread to the destination, starts the run there and records the switch first",
+  () => {
+    const planner = stubPlanner({ turnStarts: [moveToSpare] });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch(create(dueReturn));
+      const result = yield* orchestrator.dispatch(send);
+
+      const switched = result.storedEvents.filter(
+        ({ event }) => event.type === "thread.provider-switched",
+      );
+      assert.lengthOf(switched, 1);
+      assert.strictEqual(switched[0]!.event.providerInstanceId, spareInstanceId);
+
+      const { projection, turnStartRunIds } = yield* readThread;
+      assert.lengthOf(projection.runs, 1);
+      const run = projection.runs[0]!;
+      assert.strictEqual(run.status, "starting");
+      assert.strictEqual(run.providerInstanceId, spareInstanceId);
+      assert.deepEqual(turnStartRunIds, [run.id]);
+      assert.deepEqual(projection.thread.modelSelection, spareSelection);
+      assert.deepEqual(projection.thread.accountMode, { _tag: "automatic" });
+
+      assert.lengthOf(planner.turnStarts, 1);
+      assert.strictEqual(planner.turnStarts[0]!.run.id, run.id);
+      assert.deepEqual(planner.turnStarts[0]!.run.modelSelection, mainSelection);
+
+      const runItems = projection.turnItems
+        .filter((item) => item.runId === run.id)
+        .toSorted((left, right) => left.ordinal - right.ordinal);
+      const switchItems = runItems.filter((item) => item.type === "account_switch");
+      assert.lengthOf(switchItems, 1);
+      assert.strictEqual(runItems[0]!.type, "account_switch");
+      assert.deepEqual(switchItems[0]!.type === "account_switch" && switchItems[0]!.switch, {
+        ...switchRecord,
+        runId: run.id,
+      });
+      assert.strictEqual(runItems[1]!.type, "user_message");
+    }).pipe(withPlanner(planner));
+  },
+);
+
+it.effect("an immediate send that moves a live session writes the switch, the handoff, then the prompt", () => {
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* orchestrator.dispatch(create(dueReturn));
+    yield* orchestrator.dispatch(send);
+    const [first] = (yield* projections.getThreadProjection(threadId)).runs;
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt:first"),
+      threadId,
+      runId: first!.id,
+    });
+    yield* orchestrator.dispatch({
+      ...send,
+      commandId: CommandId.make("send:second"),
+      messageId: MessageId.make("message:second"),
+      text: "And now this",
+    });
+
+    const projection = yield* projections.getThreadProjection(threadId);
+    const second = projection.runs.find((run) => run.id !== first!.id)!;
+    assert.strictEqual(second.providerInstanceId, spareInstanceId);
+    assert.lengthOf(planner.turnStarts, 2);
+    const runItems = projection.turnItems
+      .filter((item) => item.runId === second.id)
+      .toSorted((left, right) => left.ordinal - right.ordinal);
+    assert.deepEqual(
+      runItems.map((item) => item.type),
+      ["account_switch", "handoff", "user_message"],
+    );
+    const switchItem = runItems[0]!;
+    assert.deepEqual(switchItem.type === "account_switch" && switchItem.switch, {
+      ...switchRecord,
+      runId: second.id,
+      method: "summaryHandoff",
+    });
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a stay starts the run on the thread's own instance without a switch item", () => {
+  const planner = stubPlanner({});
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    const result = yield* orchestrator.dispatch(send);
+
+    assert.isFalse(
+      result.storedEvents.some(({ event }) => event.type === "thread.provider-switched"),
+    );
+    const { projection, turnStartRunIds } = yield* readThread;
+    const run = projection.runs[0]!;
+    assert.strictEqual(run.providerInstanceId, mainInstanceId);
+    assert.deepEqual(turnStartRunIds, [run.id]);
+    assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
+    assert.strictEqual(planner.turnStarts[0]!.run.id, run.id);
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a refusal fails the run with the planner's message and starts no provider turn", () => {
+  const planner = stubPlanner({
+    turnStarts: [
+      {
+        _tag: "refuse",
+        error: new AccountSwitchRefusedError({
+          reason: "signInMismatch",
+          accountLabel: "Spare",
+          provider: "codex",
+        }),
+      },
+    ],
+  });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    const result = yield* orchestrator.dispatch(send);
+
+    assert.isFalse(
+      result.storedEvents.some(({ event }) => event.type === "thread.provider-switched"),
+    );
+    const { projection, turnStartRunIds } = yield* readThread;
+    assert.lengthOf(projection.runs, 1);
+    const run = projection.runs[0]!;
+    assert.strictEqual(run.status, "failed");
+    assert.isNotNull(run.completedAt);
+    assert.deepEqual(turnStartRunIds, []);
+    const errors = projection.turnItems.filter(
+      (item) => item.runId === run.id && item.type === "error",
+    );
+    assert.lengthOf(errors, 1);
+    const error = errors[0]!;
+    assert.strictEqual(error.title, "Turn failed to start");
+    assert.strictEqual(
+      error.type === "error" ? error.failure.message : null,
+      "Spare is signed in as a different account on this machine. Sign in to Spare again in Settings → Accounts.",
+    );
+    assert.isFalse(
+      projection.turnItems.some(
+        (item) => item.runId === run.id && (item.status === "running" || item.status === "pending"),
+      ),
+    );
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a refused deferred start is rejected with the message and leaves no run to release", () => {
+  const planner = stubPlanner({
+    turnStarts: [
+      {
+        _tag: "refuse",
+        error: new AccountSwitchRefusedError({
+          reason: "signInMismatch",
+          accountLabel: "Spare",
+          provider: "codex",
+        }),
+      },
+    ],
+  });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    const error = yield* Effect.flip(
+      orchestrator.dispatch({ ...send, dispatchMode: { type: "defer_start" } }),
+    );
+    assert.strictEqual(error._tag, "OrchestratorDispatchError");
+    assert.strictEqual(
+      error._tag === "OrchestratorDispatchError" ? error.cause : null,
+      "Spare is signed in as a different account on this machine. Sign in to Spare again in Settings → Accounts.",
+    );
+    const { projection, turnStartRunIds } = yield* readThread;
+    assert.lengthOf(projection.runs, 0);
+    assert.deepEqual(turnStartRunIds, []);
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a new thread starts on the instance the planner picks", () => {
+  const planner = stubPlanner({ create: Effect.succeed(spareSelection) });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create({ _tag: "automatic" }));
+    const shell = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(shell?.modelSelection, spareSelection);
+    assert.deepEqual(shell?.accountMode, { _tag: "automatic" });
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a refused new thread is not created", () => {
+  const planner = stubPlanner({
+    create: Effect.fail(
+      new AccountSwitchRefusedError({
+        reason: "notSignedInHere",
+        accountLabel: "Work",
+        provider: "codex",
+      }),
+    ),
+  });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const error = yield* Effect.flip(
+      orchestrator.dispatch(create({ _tag: "pinned", accountKey: workKey })),
+    );
+    assert.strictEqual(error._tag, "OrchestratorDispatchError");
+    assert.strictEqual(
+      error._tag === "OrchestratorDispatchError" ? error.cause : null,
+      "Work is not signed in on this machine.",
+    );
+    assert.isNull(yield* orchestrator.getThreadShell(threadId));
+  }).pipe(withPlanner(planner));
+});
+
+const setMode = (accountMode: ThreadAccountMode) =>
+  ({
+    type: "thread.account-mode.set",
+    commandId: CommandId.make(`account-mode:${accountMode._tag}`),
+    threadId,
+    accountMode,
+  }) as const;
+
+it.effect("a pin outside the pool is rejected and the previous mode is kept", () => {
+  const planner = stubPlanner({
+    validate: Effect.fail(
+      new AccountSwitchRefusedError({
+        reason: "outsidePool",
+        accountLabel: "Work",
+        provider: "codex",
+      }),
+    ),
+  });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create(dueReturn));
+    const pin: ThreadAccountMode = { _tag: "pinned", accountKey: workKey };
+    const error = yield* Effect.flip(orchestrator.dispatch(setMode(pin)));
+    assert.strictEqual(error._tag, "OrchestratorDispatchError");
+    assert.strictEqual(
+      error._tag === "OrchestratorDispatchError" ? error.cause : null,
+      "Work is not in this thread's pool.",
+    );
+    assert.deepEqual(planner.validated, [{ modelSelection: mainSelection, mode: pin }]);
+    assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountMode, dueReturn);
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a pin the planner accepts is recorded", () => {
+  const planner = stubPlanner({});
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    const pin: ThreadAccountMode = { _tag: "pinned", accountKey: spareKey };
+    yield* orchestrator.dispatch(setMode(pin));
+    assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountMode, pin);
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a queued run decides its account when it leaves the queue", () => {
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    yield* orchestrator.dispatch(create(dueReturn));
+    yield* orchestrator.dispatch(send);
+    yield* orchestrator.dispatch({
+      ...send,
+      commandId: CommandId.make("send:queued"),
+      messageId: MessageId.make("message:queued"),
+      text: "Then this",
+      dispatchMode: { type: "queue_after_active" },
+    });
+    assert.lengthOf(planner.turnStarts, 1);
+    const [active, queued] = (yield* projections.getThreadProjection(threadId)).runs;
+    assert.strictEqual(queued!.status, "queued");
+
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt:active"),
+      threadId,
+      runId: active!.id,
+    });
+    yield* orchestrator.dispatch({
+      type: "queued-run.start",
+      commandId: CommandId.make("start:queued"),
+      threadId,
+      runId: queued!.id,
+    });
+
+    const projection = yield* projections.getThreadProjection(threadId);
+    const started = projection.runs.find((run) => run.id === queued!.id)!;
+    assert.strictEqual(started.providerInstanceId, spareInstanceId);
+    assert.lengthOf(planner.turnStarts, 2);
+    assert.strictEqual(planner.turnStarts[1]!.run.id, queued!.id);
+    assert.deepEqual(
+      (yield* outbox.listByCommandId(
+        CommandId.make(`command:system:start-queued:${queued!.id}`),
+      )).flatMap((effect) =>
+        effect.request.type === "provider-turn.start" ? [effect.request.runId] : [],
+      ),
+      [queued!.id],
+    );
+    assert.deepEqual(projection.thread.accountMode, { _tag: "automatic" });
+    const runItems = projection.turnItems
+      .filter((item) => item.runId === queued!.id)
+      .toSorted((left, right) => left.ordinal - right.ordinal);
+    assert.deepEqual(
+      runItems.map((item) => item.type),
+      ["account_switch", "handoff", "user_message"],
+    );
+    const switchItem = runItems[0]!;
+    assert.deepEqual(switchItem.type === "account_switch" && switchItem.switch, {
+      ...switchRecord,
+      runId: queued!.id,
+      method: "summaryHandoff",
+    });
+  }).pipe(withPlanner(planner));
+});
+
+it.effect(
+  "a queued run the planner refuses fails with its message and starts no provider turn",
+  () => {
+    const planner = stubPlanner({
+      turnStarts: [
+        { _tag: "stay" },
+        {
+          _tag: "refuse",
+          error: new AccountSwitchRefusedError({
+            reason: "signInMismatch",
+            accountLabel: null,
+            provider: "codex",
+          }),
+        },
+      ],
+    });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      yield* orchestrator.dispatch(create());
+      yield* orchestrator.dispatch(send);
+      yield* orchestrator.dispatch({
+        ...send,
+        commandId: CommandId.make("send:queued"),
+        messageId: MessageId.make("message:queued"),
+        text: "Then this",
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const [active, queued] = (yield* projections.getThreadProjection(threadId)).runs;
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt:active"),
+        threadId,
+        runId: active!.id,
+      });
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make("start:queued"),
+        threadId,
+        runId: queued!.id,
+      });
+
+      const projection = yield* projections.getThreadProjection(threadId);
+      const failed = projection.runs.find((run) => run.id === queued!.id)!;
+      assert.strictEqual(failed.status, "failed");
+      assert.strictEqual(failed.providerInstanceId, mainInstanceId);
+      assert.deepEqual(
+        yield* outbox.listByCommandId(CommandId.make(`command:system:start-queued:${queued!.id}`)),
+        [],
+      );
+      const errors = projection.turnItems.flatMap((item) =>
+        item.runId === queued!.id && item.type === "error" ? [item] : [],
+      );
+      assert.deepEqual(
+        errors.map((item) => [item.title, item.failure.message]),
+        [
+          [
+            "Turn failed to start",
+            "this Codex account is signed in as a different account on this machine. Sign in to this Codex account again in Settings → Accounts.",
+          ],
+        ],
+      );
+      assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
+    }).pipe(withPlanner(planner));
+  },
+);

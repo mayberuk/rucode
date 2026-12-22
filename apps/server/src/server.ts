@@ -73,6 +73,9 @@ import * as IssueService from "./issue/IssueService.ts";
 import * as SlackLayer from "./slack/SlackLayer.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
+import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
+import * as AccountTurnPlanner from "./accounts/switching/AccountTurnPlanner.ts";
+import * as ClaudeTranscriptOverlay from "./accounts/switching/ClaudeTranscriptOverlay.ts";
 import * as ProviderLoginIdentity from "./accounts/ProviderLoginIdentity.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
@@ -1004,7 +1007,15 @@ const layerUsageLedger = Layer.mergeAll(
   UsageInsights.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
 ).pipe(Layer.provideMerge(layerRuntimeCoreDependenciesBase));
 
-const layerRuntimeCoreDependencies = layerUsageLedger.pipe(
+// Over the ledger: the orchestration runtime below reaches the planner through its slot.
+const layerAccountSwitching = AccountTurnPlanner.layer.pipe(
+  Layer.provideMerge(
+    AccountSwitchingState.layer.pipe(Layer.provide(ClaudeTranscriptOverlay.layer)),
+  ),
+  Layer.provideMerge(layerUsageLedger),
+);
+
+const layerRuntimeCoreDependencies = layerAccountSwitching.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(

@@ -293,6 +293,36 @@ it.effect("distinguishes compatible and incompatible instances of the same drive
   ),
 );
 
+it.effect("a forced handoff hands off between instances sharing a continuation key", () =>
+  Effect.gen(function* () {
+    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+    const spareId = ProviderInstanceId.make("codex_spare");
+    const forced = yield* service.plan({
+      projection: projection(),
+      targetModelSelection: { instanceId: spareId, model: "gpt-5.1-codex" },
+      forceHandoff: true,
+    });
+    const unforced = yield* service.plan({
+      projection: projection(),
+      targetModelSelection: { instanceId: spareId, model: "gpt-5.1-codex" },
+      forceHandoff: false,
+    });
+    assert.deepEqual(forced, {
+      instanceChanged: true,
+      releaseProviderSessionIds: [currentSessionId],
+      transition: { type: "create_with_handoff" },
+    });
+    assert.equal(unforced.transition.type, "restart_and_resume");
+  }).pipe(
+    Effect.provide(
+      layerTest({
+        [currentInstanceId]: { continuationKey: "codex:account:primary" },
+        codex_spare: { continuationKey: "codex:account:primary" },
+      }),
+    ),
+  ),
+);
+
 it.effect(
   "applies a next-turn selection change when a shared session's cwd is another thread's",
   () =>

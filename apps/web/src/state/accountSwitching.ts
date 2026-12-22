@@ -1,0 +1,214 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthDiagnosticsReadScope,
+  type AccountSwitchingSettings,
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type ScopedThreadRef,
+  type ServerSettings,
+  type ThreadAccountMode,
+} from "@t3tools/contracts";
+import type { AccountFleet } from "@t3tools/shared/accountRegistry";
+import {
+  threadAccountChipData,
+  type ThreadAccountChipData,
+} from "@t3tools/shared/accountSwitching";
+import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
+import { useEffect, useRef } from "react";
+
+import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
+import { useNowMinute } from "../hooks/useNowMinute";
+import { usePrimarySettings, useUpdatePrimarySettings } from "../hooks/useSettings";
+import type { DraftAccountMode } from "../composerDraftStore";
+import type { MessageResolver } from "../i18n/messages";
+import { useAccountFleet } from "./accounts";
+import { useQuietThreadShell } from "./entities";
+import { serverEnvironment } from "./server";
+import { useEnvironmentsWithScope } from "./session";
+import { refreshUsageRead, useUsageAccounts } from "./usageInsights";
+
+/** @public */
+export function useAccountSwitchingSettings(): AccountSwitchingSettings {
+  return usePrimarySettings((settings) => settings.accountSwitching);
+}
+
+/**
+ * A shared setting, so the write reaches every connected environment.
+ * @public
+ */
+export function useUpdateAccountSwitchingSettings(): (next: AccountSwitchingSettings) => void {
+  const update = useUpdatePrimarySettings();
+  return (next) => update({ accountSwitching: next });
+}
+
+/**
+ * The merged fleet and every readable environment's account readings; readings are empty until read.
+ * @public
+ */
+export function useAccountFleetWithReadings() {
+  const { connected, fleet } = useAccountFleet();
+  // usage.read needs diagnostics:read; asking without it fails instead of reading.
+  const readable = useEnvironmentsWithScope(connected, AuthDiagnosticsReadScope);
+  const environmentIds = connected
+    .map((environment) => environment.environmentId)
+    .filter((environmentId) => readable.has(environmentId));
+  const accounts = useUsageAccounts(environmentIds);
+  return { fleet, readings: accounts.value ?? [], pending: accounts.pending, environmentIds };
+}
+
+// Well past the 30 s a live read stays fresh: each read asks every machine, and a chat can stay open
+// all day.
+const READINGS_REFRESH_INTERVAL_MS = 2 * 60_000;
+
+/**
+ * Reads the accounts again while `enabled`: when a run ends and on an interval that pauses while
+ * the page is hidden. The banner decides from these percentages, so a one-shot read goes stale
+ * under a chat that stays open.
+ */
+function useAccountReadingsRefresh(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+  enabled: boolean,
+  lastRunEndedAt: string | null,
+) {
+  const environmentKey = environmentIds.join("\n");
+  const ended = useRef(lastRunEndedAt);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks machines again when a run ends, which only the server knows
+  useEffect(() => {
+    const changed = ended.current !== lastRunEndedAt;
+    ended.current = lastRunEndedAt;
+    if (changed && enabled && lastRunEndedAt !== null && environmentKey !== "") {
+      refreshUsageRead(environmentIds, { _tag: "accounts" });
+    }
+  }, [enabled, environmentIds, environmentKey, lastRunEndedAt]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer against machines that change without telling this client
+  useEffect(() => {
+    if (!enabled || environmentKey === "") return;
+    const timer = setInterval(() => {
+      if (!document.hidden) refreshUsageRead(environmentIds, { _tag: "accounts" });
+    }, READINGS_REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [enabled, environmentIds, environmentKey]);
+}
+
+export type AccountChipTarget =
+  | { readonly kind: "thread"; readonly threadRef: ScopedThreadRef }
+  | {
+      readonly kind: "draft";
+      readonly environmentId: EnvironmentId;
+      /** The instance the draft's model selection runs on. */
+      readonly instanceId: ProviderInstanceId | null;
+      readonly accountMode: ThreadAccountMode | undefined;
+    };
+
+const NO_SETTINGS = Atom.make<ServerSettings | null>(null);
+
+function withDisplayLabels(
+  chip: ThreadAccountChipData,
+  fleet: AccountFleet,
+  resolve: MessageResolver,
+): ThreadAccountChipData {
+  const labelOf = (accountKey: string, label: string | null) => {
+    if (label !== null) return label;
+    const account = fleet.accounts.find((entry) => entry.key === accountKey);
+    return account ? accountDisplayLabel(account, fleet, resolve) : null;
+  };
+  return {
+    ...chip,
+    label: labelOf(chip.accountKey, chip.label),
+    options: chip.options.map((option) => ({
+      ...option,
+      label: labelOf(option.accountKey, option.label),
+    })),
+  };
+}
+
+/**
+ * What the account chip and its banner show for a thread or a new-thread draft, or null when its
+ * instance is not bound to a registered Claude or Codex account. Unnamed accounts get their
+ * translated default label.
+ */
+export function useThreadAccountChip(
+  target: AccountChipTarget | null,
+): ThreadAccountChipData | null {
+  const messages = useMessages();
+  const shell = useQuietThreadShell(target?.kind === "thread" ? target.threadRef : null);
+  const environmentId =
+    target === null
+      ? null
+      : target.kind === "thread"
+        ? target.threadRef.environmentId
+        : target.environmentId;
+  const { fleet, readings, environmentIds } = useAccountFleetWithReadings();
+  // Each machine applies its own copy of the shared rules to its own threads.
+  const environmentSettings = useAtomValue(
+    environmentId === null ? NO_SETTINGS : serverEnvironment.settingsValueAtom(environmentId),
+  );
+  const primarySettings = useAccountSwitchingSettings();
+  const minute = useNowMinute();
+  const subject =
+    target === null
+      ? null
+      : target.kind === "thread"
+        ? shell && {
+            instanceId: shell.providerInstanceId,
+            mode: shell.accountMode,
+            lastRunEndedAt: shell.latestRun?.completedAt ?? null,
+          }
+        : { instanceId: target.instanceId, mode: target.accountMode, lastRunEndedAt: null };
+  const chip =
+    target === null || environmentId === null || !subject
+      ? null
+      : settledChip(
+          {
+            environmentId,
+            instanceId: subject.instanceId,
+            isDraft: target.kind === "draft",
+            mode: subject.mode,
+            lastRunEndedAt:
+              subject.lastRunEndedAt === null ? null : DateTime.makeUnsafe(subject.lastRunEndedAt),
+            fleet,
+            readings,
+            settings: environmentSettings?.accountSwitching ?? primarySettings,
+            now: DateTime.makeUnsafe(`${minute}:00.000Z`),
+          },
+          messages,
+        );
+  useAccountReadingsRefresh(
+    environmentIds,
+    chip !== null,
+    subject?.lastRunEndedAt ?? null,
+  );
+  return chip;
+}
+
+function settledChip(
+  input: Parameters<typeof threadAccountChipData>[0],
+  resolve: MessageResolver,
+): ThreadAccountChipData | null {
+  const chip = threadAccountChipData(input);
+  if (chip === null) return null;
+  const pinnedKey = chip.mode._tag === "automatic" ? null : chip.mode.accountKey;
+  // A draft pinned before its model moved to another pool is automatic in the new one.
+  const strayDraftPin =
+    input.isDraft &&
+    pinnedKey !== null &&
+    !chip.options.some((option) => option.accountKey === pinnedKey);
+  const settled = strayDraftPin ? threadAccountChipData({ ...input, mode: undefined }) : chip;
+  return settled === null ? null : withDisplayLabels(settled, input.fleet, resolve);
+}
+
+/**
+ * The pin a draft launches with. A pin its machine cannot run still goes, so the server refuses it
+ * where the chip's banner has already said so, rather than starting on another account unannounced.
+ * Before the accounts have loaded the chip is absent, so the stored pin goes as it is.
+ */
+export function useDraftLaunchAccountMode(
+  chip: ThreadAccountChipData | null,
+  storedMode: DraftAccountMode | undefined,
+): ThreadAccountMode | undefined {
+  const { load } = useAccountFleet();
+  if (chip !== null) return chip.mode._tag === "pinned" ? chip.mode : undefined;
+  return load.loading.length > 0 ? storedMode : undefined;
+}

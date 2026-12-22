@@ -36,6 +36,7 @@ import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as UsageFederation from "../../../usage/ledger/UsageFederation.ts";
 import { usageToolAnswer } from "./usageToolAnswer.ts";
 
@@ -284,6 +285,7 @@ interface World {
   readonly remoteChildren?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly live?: Stream.Stream<PluginLiveState, PluginCardError>;
+  readonly settings?: ReturnType<typeof ServerSettings.layerTest>;
 }
 
 const summaryLive = (
@@ -304,6 +306,8 @@ const unexpected = (what: string) => Effect.die(new Error(`unexpected ${what}`))
 
 const world = (input: World) =>
   Layer.mergeAll(
+    // A test layer that cannot build is a broken test, not an answer under test.
+    Layer.orDie(input.settings ?? ServerSettings.layerTest()),
     Layer.mock(UsageFederation.UsageFederation)({
       read: ({ request, reach }: { request: UsageReadRequest; reach: string }) => {
         if (reach !== "fleet") return unexpected(`reach ${reach}`);
@@ -436,6 +440,52 @@ describe("usageToolAnswer pools", () => {
         spend: null,
       });
       assert.notMatch(JSON.stringify(result), /[\w.+-]+@[\w-]+\.\w+/);
+    }),
+  );
+
+  // Main burns 30 points an hour with 35 left: out at 15:10, back at 15:40. Spare has room.
+  const runningOut = [
+    window("session", 65, "2026-10-03T15:40:00Z", {
+      pointsPerHour: 30,
+      runsOutAt: at("2026-10-03T15:10:00Z"),
+    }),
+    window("weekly", 60, "2026-10-05T00:00:00Z"),
+  ];
+  it.effect.each([
+    { name: "on", automatic: true, coveredUntil: at("2026-10-04T12:00:00Z"), gap: null },
+    {
+      name: "off",
+      automatic: false,
+      coveredUntil: null,
+      gap: { start: at("2026-10-03T15:10:00Z"), end: at("2026-10-03T15:40:00Z") },
+    },
+  ])("covers a running pool with switching $name", ({ automatic, coveredUntil, gap }) =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { pool: PERSONAL_POOL },
+        {
+          settings: ServerSettings.layerTest({ accountSwitching: { automatic } }),
+          accounts: accountsRead([reading(MAIN, runningOut, 1), reading(SPARE, spareWindows)], []),
+        },
+      );
+      assert.deepStrictEqual(
+        [result.pools[0]!.coveredUntil, result.pools[0]!.gap],
+        [coveredUntil, gap],
+      );
+    }),
+  );
+
+  it.effect("refuses when the switching rules cannot be read", () =>
+    Effect.gen(function* () {
+      const failure = yield* ask(
+        {},
+        {
+          settings: Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.fail({ _tag: "ServerSettingsError" } as never),
+          }),
+        },
+      ).pipe(Effect.flip);
+      assert.strictEqual(failure.code, "orchestration_error");
     }),
   );
 
@@ -716,7 +766,7 @@ const askThread = (stubs: World) =>
   );
 
 describe("usageToolAnswer thread", () => {
-  it.effect("returns a limited thread's account and reset, and never that it can switch", () =>
+  it.effect("returns a limited thread's account and reset; a one-account pool cannot switch", () =>
     Effect.gen(function* () {
       const result = yield* askThread({});
       assert.deepStrictEqual(result.thread, {
@@ -727,6 +777,47 @@ describe("usageToolAnswer thread", () => {
         recoveryState: "waitingForReset",
       });
     }),
+  );
+
+  it.effect.each<{
+    name: string;
+    canSwitch: boolean;
+    shell?: Partial<OrchestrationV2ThreadShell>;
+    automatic?: boolean;
+    spare?: AccountSignInStatus;
+    spareUsed?: number;
+  }>([
+    { name: "another eligible account", canSwitch: true },
+    {
+      name: "a pinned thread",
+      canSwitch: false,
+      shell: { accountMode: { _tag: "pinned", accountKey: MAIN } },
+    },
+    { name: "switching off", canSwitch: false, automatic: false },
+    { name: "the other sign-in expired", canSwitch: false, spare: "expired" },
+    { name: "the other account limited", canSwitch: false, spareUsed: 100 },
+  ])(
+    "reports canSwitch $canSwitch with $name",
+    ({ canSwitch, shell: overrides, automatic = true, spare = "signedIn", spareUsed = 10 }) =>
+      Effect.gen(function* () {
+        const onMain = shell({
+          providerInstanceId: ProviderInstanceId.make("claude_main"),
+          ...overrides,
+        });
+        const result = yield* askThread({
+          shell: () => Effect.succeed(onMain),
+          settings: ServerSettings.layerTest({ accountSwitching: { automatic } }),
+          registry: {
+            ...registry,
+            signIns: [signIn(MAIN, "claude_main"), signIn(SPARE, "claude_spare", spare)],
+          },
+          accounts: accountsRead(
+            [reading(SPARE, [window("session", spareUsed, "2026-10-03T17:00:00Z")])],
+            [],
+          ),
+        });
+        assert.strictEqual(result.thread!.canSwitch, canSwitch);
+      }),
   );
 
   it.effect("names the account the instance is actually signed into", () =>

@@ -41,6 +41,12 @@ import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
+import { accountSwitchBannerItem } from "./chat/accountSwitchBanner";
+import {
+  useDraftLaunchAccountMode,
+  useThreadAccountChip,
+  type AccountChipTarget,
+} from "../state/accountSwitching";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
@@ -121,6 +127,7 @@ import {
   type ServerProvider,
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
+  type ThreadAccountMode,
   type ThreadId,
   ProviderInteractionMode,
   resolveIdleCompaction,
@@ -1665,6 +1672,36 @@ export default function ChatView(props: ChatViewProps) {
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
+  const accountChipTarget: AccountChipTarget | null = isServerThread
+    ? { kind: "thread", threadRef: routeThreadRef }
+    : draftThread !== null && multipleModelSelections === null
+      ? {
+          kind: "draft",
+          environmentId,
+          instanceId: activeProviderInstanceId,
+          accountMode: draftThread.accountMode,
+        }
+      : null;
+  const accountChip = useThreadAccountChip(accountChipTarget);
+  const draftLaunchAccountMode = useDraftLaunchAccountMode(accountChip, draftThread?.accountMode);
+  const setThreadAccountMode = useOrchestrationCommand(
+    threadEnvironment.setAccountMode,
+    "account mode update",
+  );
+  const setDraftAccountMode = useComposerDraftStore((store) => store.setDraftAccountMode);
+  // No optimistic update: until the server confirms, the chip keeps the mode it last confirmed.
+  const changeAccountMode = (accountMode: ThreadAccountMode) => {
+    if (isServerThread) {
+      void setThreadAccountMode({ environmentId, input: { threadId, accountMode } });
+      return;
+    }
+    setDraftAccountMode(draftId ?? routeThreadRef, accountMode);
+  };
+  const changeAccountModeStable = useStableCallback(changeAccountMode);
+  const [dismissedAccountSwitch, setDismissedAccountSwitch] = useState<{
+    readonly threadKey: string;
+    readonly dismissKey: string;
+  } | null>(null);
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const activeUsageModel =
     [
@@ -3097,8 +3134,10 @@ export default function ChatView(props: ChatViewProps) {
         settings,
         draftThread?.projectId ?? null,
       );
+    // A pooled account is reassigned at launch instead of falling back to another model.
     const fallback =
       !isServerThread &&
+      accountChip === null &&
       multipleModelSelections === null &&
       !composerModelSelectionExplicit &&
       draftFallback?.fallback &&
@@ -3143,6 +3182,21 @@ export default function ChatView(props: ChatViewProps) {
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
+    const accountSwitchItem = accountSwitchBannerItem(
+      {
+        chip: accountChip,
+        isDraft: !isServerThread,
+        dismissedKey:
+          dismissedAccountSwitch?.threadKey === routeThreadKey
+            ? dismissedAccountSwitch.dismissKey
+            : null,
+        onPin: changeAccountModeStable,
+        onDismiss: (dismissKey) =>
+          setDismissedAccountSwitch({ threadKey: routeThreadKey, dismissKey }),
+      },
+      messages,
+    );
+    const accountSwitchItems = accountSwitchItem === null ? [] : [accountSwitchItem];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =
@@ -3175,6 +3229,7 @@ export default function ChatView(props: ChatViewProps) {
         ...fallbackItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
+        ...accountSwitchItems,
         ...usageLimitsItems,
         ...projectCloneItems,
         ...freshSessionItems,
@@ -3189,6 +3244,7 @@ export default function ChatView(props: ChatViewProps) {
       ...fallbackItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
+      ...accountSwitchItems,
       ...usageLimitsItems,
       ...projectCloneItems,
       ...freshSessionItems,
@@ -3500,6 +3556,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
+    draftAccountMode: isServerThread ? undefined : draftLaunchAccountMode,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -4456,6 +4513,15 @@ export default function ChatView(props: ChatViewProps) {
                               threadPullRequests={(activeThreadShell ?? activeThread)?.pullRequests}
                               onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
                               permissionsShownInStrip={showComposerContextStrip && !isServerThread}
+                              account={
+                                accountChip === null
+                                  ? null
+                                  : {
+                                      chip: accountChip,
+                                      isDraft: !isServerThread,
+                                      onModeChange: changeAccountModeStable,
+                                    }
+                              }
                               promptRef={promptRef}
                               composerImagesRef={composerImagesRef}
                               composerFilesRef={composerFilesRef}

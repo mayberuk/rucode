@@ -496,6 +496,7 @@ it.effect("serves usage_read as a read-only tool and sends its times as ISO stri
             Layer.mock(AccountRegistry.AccountRegistry)({ subscribe: () => Stream.empty }),
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(PluginCards.PluginCards)({}),
+            ServerSettings.layerTest(),
           ),
         ),
       ),

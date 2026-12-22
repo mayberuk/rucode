@@ -88,12 +88,14 @@ import {
   ThreadLinkedPullRequest,
   ThreadId,
   TurnItemId,
+  type AccountSwitchRecord,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { CODEX_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -215,6 +217,13 @@ import {
   type OlderSettledThreadsQuery,
   type ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
+import {
+  AccountTurnPlannerSlot,
+  isAccountSwitchRefusedError,
+  type AccountSwitchRefusedError,
+  type TurnStartInput,
+  type TurnStartDecision,
+} from "../accounts/switching/AccountTurnPlanner.ts";
 import { CoordinatorThread } from "./IdleCompaction.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -223,6 +232,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
+import type { ProviderSessionTransition } from "./ProviderSessionTransitionPolicy.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -1225,6 +1235,26 @@ function followsCurrentConversation(
   );
 }
 
+interface AccountRefusalHolder {
+  current: { readonly runId: RunId; readonly error: AccountSwitchRefusedError } | null;
+}
+
+function forcesAccountHandoff(decision: TurnStartDecision | null): boolean {
+  return (
+    decision?._tag === "move" &&
+    decision.record.provider === "codex" &&
+    !CODEX_ACCOUNT_SWITCH_NATIVE
+  );
+}
+
+function accountRefusalFailure(error: AccountSwitchRefusedError) {
+  return makeProviderFailure({
+    message: error.message,
+    code: `account_${error.reason}`,
+    class: "permission_error",
+  });
+}
+
 function queuedRunModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
   run: OrchestrationV2Run,
@@ -1878,6 +1908,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
   const coordinatorThread = yield* CoordinatorThread;
+  const accountPlanner = yield* AccountTurnPlannerSlot;
   // Removing the coordinator clears this id before it settles the thread, so only Remove can put it away.
   const refuseCoordinatorThread = Effect.fnUntraced(function* (
     command: Extract<
@@ -2636,11 +2667,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       "cause" in cause
         ? cause.cause
         : cause;
-    const failure = makeProviderFailure({
-      cause: failureCause,
-      code: handoffUnsupported ? "context_handoff_unsupported" : "queued_start_failed",
-      class: handoffUnsupported ? "validation_error" : "unknown",
-    });
+    const failure = isAccountSwitchRefusedError(cause)
+      ? accountRefusalFailure(cause)
+      : makeProviderFailure({
+          cause: failureCause,
+          code: handoffUnsupported ? "context_handoff_unsupported" : "queued_start_failed",
+          class: handoffUnsupported ? "validation_error" : "unknown",
+        });
     yield* writeSystemEvents([
       ...retainedUserItems.map((item) => ({
         type: "turn-item.updated" as const,
@@ -2701,7 +2734,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 parentItemId: null,
                 ordinal: yield* nextTurnItemOrdinal(projection),
                 status: "failed" as const,
-                title: "Queued provider could not start",
+                title: isAccountSwitchRefusedError(cause)
+                  ? "Turn failed to start"
+                  : "Queued provider could not start",
                 startedAt: now,
                 completedAt: now,
                 updatedAt: now,
@@ -2878,7 +2913,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const resolvedSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      // Before the limit check, which would otherwise hold the queue on the account being left.
+      const accountDecision = yield* planAccountTurn(projection, {
+        id: storedQueuedRun.id,
+        modelSelection: resolvedSelection,
+        usageLimitContinuationOfRunId: storedQueuedRun.usageLimitContinuationOfRunId,
+        message: queuedMessage ?? { text: "" },
+      });
+      if (accountDecision._tag === "refuse") return yield* accountDecision.error;
+      const accountSwitch = accountDecision._tag === "move" ? accountDecision : null;
+      const modelSelection = accountSwitch?.modelSelection ?? resolvedSelection;
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -3115,6 +3160,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     }
                   : projection,
                 targetModelSelection: queuedRun.modelSelection,
+                forceHandoff: forcesAccountHandoff(accountSwitch),
               })
               .pipe(
                 Effect.mapError(
@@ -3582,6 +3628,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 },
               ]
             : []),
+          ...(accountSwitch?.clearsMode === true
+            ? [
+                {
+                  type: "thread.account-mode-updated" as const,
+                  threadId,
+                  providerInstanceId: queuedRun.providerInstanceId,
+                  occurredAt: now,
+                  payload: {
+                    ...projection.thread,
+                    providerInstanceId: queuedRun.providerInstanceId,
+                    modelSelection: queuedRun.modelSelection,
+                    accountMode: { _tag: "automatic" as const },
+                    updatedAt: now,
+                  },
+                },
+              ]
+            : []),
+          ...(accountSwitch === null
+            ? []
+            : [
+                {
+                  type: "turn-item.updated" as const,
+                  threadId,
+                  runId: queuedRun.id,
+                  nodeId: rootNodeId,
+                  providerInstanceId: queuedRun.providerInstanceId,
+                  occurredAt: now,
+                  payload: accountSwitchTurnItem(accountSwitch.record, {
+                    threadId,
+                    runId: queuedRun.id,
+                    nodeId: rootNodeId,
+                    providerThreadId: queuedProviderThread.id,
+                    ordinal: ordinal * 100 - 2,
+                    transition: switchPlan?.transition,
+                    now,
+                  }),
+                },
+              ]),
           ...(handoff === null || transferId === null || latestHandoffRun === undefined
             ? []
             : [
@@ -4481,6 +4565,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
+    const planner = accountPlanner.current;
+    // A native import resumes a conversation stored in the named instance's home.
+    const modelSelection =
+      planner === null || command.importedNativeThread !== undefined
+        ? command.modelSelection
+        : (yield* planner
+            .planThreadCreate({
+              modelSelection: command.modelSelection,
+              accountMode: command.accountMode,
+            })
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new OrchestratorDispatchError({
+                    commandId: command.commandId,
+                    commandType: command.type,
+                    cause: error.message,
+                  }),
+              ),
+            )).modelSelection;
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -4496,8 +4600,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projectId: command.projectId,
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
-      providerInstanceId: command.modelSelection.instanceId,
-      modelSelection: command.modelSelection,
+      providerInstanceId: modelSelection.instanceId,
+      modelSelection,
       runtimeMode: command.runtimeMode,
       interactionMode: command.interactionMode,
       branch: command.branch,
@@ -4535,7 +4639,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* emitEvent({
       type: "thread.created",
       threadId: command.threadId,
-      providerInstanceId: command.modelSelection.instanceId,
+      providerInstanceId: modelSelection.instanceId,
       occurredAt: now,
       payload: thread,
     });
@@ -4581,6 +4685,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
+    return modelSelection;
   });
 
   const dispatchThreadVisit = Effect.fn("orchestrationV2.dispatch.threadVisit")(function* (
@@ -8086,10 +8191,225 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
+  const planAccountTurn = Effect.fn("Orchestrator.planAccountTurn")(function* (
+    projection: OrchestrationV2ThreadProjection,
+    run: TurnStartInput["run"],
+  ) {
+    const planner = accountPlanner.current;
+    if (planner === null) return { _tag: "stay" } as const;
+    // Command reads load only prompts and errors; the planner also reads the switch that started
+    // the limited run and the compaction that ended the latest one.
+    const runIds = [
+      latestExecutedRun(projection.runs)?.id,
+      run.usageLimitContinuationOfRunId,
+    ].flatMap((runId) => (runId === undefined ? [] : [runId]));
+    const { turnItems } =
+      runIds.length === 0
+        ? { turnItems: [] }
+        : yield* projectionStore
+            .getThreadRecords(projection.thread.id, ["turnItems"], {
+              turnItemTypes: ["account_switch", "compaction"],
+              turnItemRunIds: runIds,
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestratorProjectionError({ threadId: projection.thread.id, cause }),
+              ),
+            );
+    return yield* planner.planTurnStart({
+      thread: { ...projection, turnItems: [...projection.turnItems, ...turnItems] },
+      run,
+    });
+  });
+
+  const accountSwitchTurnItem = (
+    record: AccountSwitchRecord,
+    input: {
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+      readonly nodeId: NodeId;
+      readonly providerThreadId: ProviderThreadId;
+      readonly ordinal: number;
+      readonly transition: ProviderSessionTransition | undefined;
+      readonly now: DateTime.Utc;
+    },
+  ): OrchestrationV2TurnItem => ({
+    id: idAllocator.derive.runSignalTurnItem({ runId: input.runId, signal: "account-switch" }),
+    threadId: input.threadId,
+    runId: input.runId,
+    nodeId: input.nodeId,
+    providerThreadId: input.providerThreadId,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: input.ordinal,
+    status: "completed",
+    title: null,
+    startedAt: input.now,
+    completedAt: input.now,
+    updatedAt: input.now,
+    type: "account_switch",
+    switch: {
+      ...record,
+      runId: input.runId,
+      method:
+        input.transition?.type === "restart_and_resume"
+          ? "nativeResume"
+          : input.transition?.type === "create_with_handoff"
+            ? "summaryHandoff"
+            : record.method,
+    },
+  });
+
+  // A refused run is created like any other, so it fails where its prompt shows.
+  const failRefusedRun = Effect.fn("Orchestrator.failRefusedRun")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    refusal: { readonly runId: RunId; readonly error: AccountSwitchRefusedError },
+  ) {
+    const pending = (yield* Ref.get(events)).filter((event) => event.threadId === command.threadId);
+    let run: OrchestrationV2Run | undefined;
+    for (const event of pending) {
+      if (event.type === "run.created" && event.payload.id === refusal.runId) run = event.payload;
+    }
+    if (run === undefined) return;
+    let attempt: OrchestrationV2RunAttempt | undefined;
+    let rootNode: OrchestrationV2ExecutionNode | undefined;
+    for (const event of pending) {
+      if (event.type === "run-attempt.created" && event.payload.id === run.activeAttemptId) {
+        attempt = event.payload;
+      }
+      if (event.type === "node.updated" && event.payload.id === run.rootNodeId) {
+        rootNode = event.payload;
+      }
+    }
+    const openItems = new Map<TurnItemId, OrchestrationV2TurnItem>();
+    for (const event of pending) {
+      if (event.type !== "turn-item.updated" || event.payload.runId !== run.id) continue;
+      if (event.payload.status === "running" || event.payload.status === "pending") {
+        openItems.set(event.payload.id, event.payload);
+      } else {
+        openItems.delete(event.payload.id);
+      }
+    }
+    yield* Ref.update(effects, (existing) =>
+      existing.filter(
+        (effect) =>
+          effect.request.type !== "provider-turn.start" || effect.request.runId !== run.id,
+      ),
+    );
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    const nodeId = run.rootNodeId ?? undefined;
+    for (const item of openItems.values()) {
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        ...(nodeId === undefined ? {} : { nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...item, status: "failed", completedAt: now, updatedAt: now },
+      });
+    }
+    if (attempt !== undefined) {
+      yield* emitEvent({
+        type: "run-attempt.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        ...(nodeId === undefined ? {} : { nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...attempt, status: "failed", completedAt: now },
+      });
+    }
+    if (rootNode !== undefined) {
+      yield* emitEvent({
+        type: "node.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        nodeId: rootNode.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...rootNode, status: "failed", completedAt: now },
+      });
+    }
+    if (run.providerThreadId !== null) {
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        ...(nodeId === undefined ? {} : { nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: idAllocator.derive.runSignalTurnItem({ runId: run.id, signal: "account-refusal" }),
+          threadId: command.threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal:
+            Math.max(
+              0,
+              ...pending.flatMap((event) =>
+                event.type === "turn-item.updated" && event.payload.runId === run.id
+                  ? [event.payload.ordinal]
+                  : [],
+              ),
+            ) + 1,
+          status: "failed",
+          title: "Turn failed to start",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "error",
+          failure: accountRefusalFailure(refusal.error),
+        },
+      });
+    }
+    yield* emitEvent({
+      type: "run.updated",
+      threadId: command.threadId,
+      runId: run.id,
+      ...(nodeId === undefined ? {} : { nodeId }),
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: { ...run, status: "failed", queuePosition: null, completedAt: now },
+    });
+  });
+
+  const dispatchMessage = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const accountRefusal: AccountRefusalHolder = { current: null };
+    const result = yield* dispatchMessageRun(command, events, effects, accountRefusal);
+    if (accountRefusal.current !== null) {
+      // A deferred run is released after its workspace is prepared, by which time a failed run
+      // cannot be released, so the caller hears the refusal now instead.
+      if (command.dispatchMode.type === "defer_start") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: accountRefusal.current.error.message,
+        });
+      }
+      yield* failRefusedRun(command, events, effects, accountRefusal.current);
+    }
+    return result;
+  });
+
+  const dispatchMessageRun = Effect.fn("Orchestrator.dispatchMessage")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    accountRefusal: AccountRefusalHolder,
   ) {
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
@@ -8931,6 +9251,69 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       modelSelection = queueTailModelSelection(projection);
     }
+    // A queued run decides its account when it leaves the queue.
+    let accountSwitch: Extract<TurnStartDecision, { readonly _tag: "move" }> | null = null;
+    if (!shouldQueue && startsOrQueuesRun) {
+      const runId = idAllocator.derive.run({
+        threadId: command.threadId,
+        ordinal: nextRunOrdinal(projection),
+      });
+      const decision = yield* planAccountTurn(projection, {
+        id: runId,
+        modelSelection,
+        usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
+        message: command,
+      });
+      if (decision._tag === "refuse") {
+        accountRefusal.current = { runId, error: decision.error };
+      } else if (decision._tag === "move") {
+        accountSwitch = decision;
+        modelSelection = decision.modelSelection;
+        // The destination is handed what ran since it last saw the thread.
+        if (activeProviderInstanceId !== undefined) {
+          projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+        }
+        if (decision.clearsMode) {
+          const now = yield* DateTime.now;
+          const event = yield* emit(
+            events,
+            command,
+          )({
+            type: "thread.account-mode-updated",
+            threadId: command.threadId,
+            providerInstanceId: projection.thread.providerInstanceId,
+            occurredAt: now,
+            payload: { ...projection.thread, accountMode: { _tag: "automatic" }, updatedAt: now },
+          });
+          projection = applyToProjection(projection, event);
+        }
+      }
+    }
+    const emitAccountSwitch = (input: {
+      readonly runId: RunId;
+      readonly nodeId: NodeId;
+      readonly providerThreadId: ProviderThreadId;
+      readonly ordinal: number;
+      readonly transition: ProviderSessionTransition | undefined;
+      readonly now: DateTime.Utc;
+    }) =>
+      accountSwitch === null
+        ? Effect.void
+        : emit(
+            events,
+            command,
+          )({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            runId: input.runId,
+            nodeId: input.nodeId,
+            providerInstanceId: accountSwitch.modelSelection.instanceId,
+            occurredAt: input.now,
+            payload: accountSwitchTurnItem(accountSwitch.record, {
+              threadId: command.threadId,
+              ...input,
+            }),
+          });
     yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
     // Client messages resume held queues; server continuations and scheduled tasks do not.
     // Provider failure or usage limits re-hold the queue.
@@ -9401,6 +9784,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               },
             },
             targetModelSelection: modelSelection,
+            forceHandoff: forcesAccountHandoff(accountSwitch),
           })
           .pipe(mapDispatchError(command))
       : null;
@@ -9713,6 +10097,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: run,
+      });
+      // The event sink orders a run's items by write order, so this goes before the prompt.
+      yield* emitAccountSwitch({
+        runId,
+        nodeId: rootNodeId,
+        providerThreadId,
+        ordinal: turnItem.ordinal - 1,
+        transition: providerSwitchPlan?.transition,
+        now,
       });
       yield* completeSourcePlan(now);
       const supersededForkTransfer = supersedesForkTransfer
@@ -10814,6 +11207,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: modelSelection.instanceId,
       occurredAt: now,
       payload: checkpointScope,
+    });
+    yield* emitAccountSwitch({
+      runId,
+      nodeId: rootNodeId,
+      providerThreadId: providerThread.id,
+      ordinal: ordinal * 100 - 2,
+      transition: providerSwitchPlan?.transition,
+      now,
     });
     if (handoffTurnItem !== null) {
       yield* emitEvent({
@@ -17771,8 +18172,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let updateDelegatedCompletionOnlyRunId: RunId | undefined;
     switch (command.type) {
       case "thread.create": {
-        yield* dispatchThreadCreate(command, events);
-        const initialMessage = threadCreateInitialMessage(command);
+        const modelSelection = yield* dispatchThreadCreate(command, events);
+        const initialMessage = threadCreateInitialMessage({ ...command, modelSelection });
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
             withoutGuestAttribution(initialMessage),
@@ -17948,7 +18349,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tag.set":
       case "thread.group.set":
       case "thread.tool-overrides.set":
-      case "thread.account-mode.set":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
@@ -17965,6 +18365,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "provider.switch":
         yield* dispatchThreadMutation(command, events, effects);
         break;
+      case "thread.account-mode.set": {
+        const planner = accountPlanner.current;
+        const thread = planner === null ? null : yield* findThread(command.threadId);
+        // A missing or deleted thread fails in the mutation with its usual error.
+        if (planner !== null && thread !== null && thread.deletedAt === null) {
+          yield* planner.validateAccountMode(thread, command.accountMode).pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause: error.message,
+                }),
+            ),
+          );
+        }
+        yield* dispatchThreadMutation(command, events, effects);
+        break;
+      }
       case "thread.metadata.update": {
         const continuation = metadataUpdateContinuation(command);
         if (continuation !== undefined) {
