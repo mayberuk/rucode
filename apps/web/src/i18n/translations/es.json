@@ -17241,6 +17241,41 @@
   "26880aa2e980d51a": "Color de la cuenta",
   "14f378d42dca1e75": [["color"], ", en uso por ", ["account"]],
   "31a728cab4d3dc13": ["En uso por ", ["account"]],
+  "113e20645a210a3e": ["Abrir ", ["account"], " en la página de uso"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% restante"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% restante · se restablece ", ["time"]],
+  "0d2caea9e7668292": ["Acciones para ", ["account"], " en ", ["machine"]],
+  "0c98d3155293914c": ["Iniciar sesión en ", ["account"], " en"],
+  "fc540a9dce858292": [
+    "¿Iniciar sesión con ",
+    ["account"],
+    " en ",
+    ["machine"],
+    " de todos modos?"
+  ],
+  "3b6fa321347d14f2": [
+    "Su sesión quedaría en una máquina de trabajo, donde las herramientas de trabajo pueden leerla. Los hilos de trabajo seguirán sin usar ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Su sesión quedaría en una máquina personal. Los hilos personales seguirán sin usar ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], " no aplicó el cambio."],
+  "1a8cf7a054ea7c82": "Aún no hay lectura de uso",
+  "ef35149595066a71": "Abrir en Uso",
+  "89e8c3be7fa5627a": "Sin sesión iniciada en ninguna máquina",
+  "32111e0efc4c768e": "Volver a iniciar sesión",
+  "78a1a02732fc74e8": "Cerrar sesión",
+  "30acc772bd65b287": "Vincular a una máquina…",
+  "bbbb1d67ba13c56f": "Ninguna máquina conectada",
+  "28c9510ff8e94893": "Iniciar sesión de todos modos",
+  "622a159ad0eabdcb": "En ejecución",
+  "b67dfd6af7548dc9": "Fijado",
+  "12213bee093a9859": "Etiqueta",
+  "88ece39da5270cc6": "Eliminar cuenta",
   "2ff57f87e8109ebd": "Falló el inicio de sesión del proveedor. Inténtalo de nuevo.",
   "445d87468187ff0e": "Este enlace de inicio de sesión no es una dirección web, así que no se abrió.",
   "73395c448cbb9d95": "No se pudo copiar al portapapeles.",
@@ -17375,31 +17410,18 @@
   "d822e0a1cc449631": ["5 horas: queda ", ["percent"], " % · se restablece ", ["time"]],
   "253d6feac8b8221c": ["Iniciar sesión con ", ["account"], " en otra máquina"],
   "289f9e106b00e160": [["account"], " no puede iniciar sesión en ", ["machine"]],
-  "fc540a9dce858292": [
-    "¿Iniciar sesión con ",
-    ["account"],
-    " en ",
-    ["machine"],
-    " de todos modos?"
-  ],
   "91b6e44a06862db8": ["¿Volver a iniciar sesión con ", ["account"], " en ", ["machine"], "?"],
-  "3b6fa321347d14f2": [
-    "Su sesión quedaría en una máquina de trabajo, donde las herramientas de trabajo pueden leerla. Los hilos de trabajo seguirán sin usar ",
-    ["account"],
-    "."
-  ],
-  "03029b80dd09a636": [
-    "Su sesión quedaría en una máquina personal. Los hilos personales seguirán sin usar ",
-    ["account"],
-    "."
-  ],
   "f37445c93f099886": "Restablecer diseño",
   "7227fa8bd55c5c1e": "Nuevos hilos",
   "ee30eb1ca80a2245": "Iniciar sesión de todos modos…",
-  "28c9510ff8e94893": "Iniciar sesión de todos modos",
-  "32111e0efc4c768e": "Volver a iniciar sesión",
+  "707751a55102e02d": [["account"], " en ", ["machine"]],
+  "41472813772e2baa": ["en ", ["machine"]],
+  "7943cecdc68ea462": ["Inicio de sesión · ", ["plan"]],
+  "d0e591f300bfefff": "Inicio de sesión",
+  "2bfe5134101b5279": ["Los hilos de allí no pueden usar ", ["account"], "."],
+  "d87f14c8d9a1e099": "General",
+  "57886ae9c159ba86": "Requiere atención",
   "d2e3935596086f7e": "No se cambió en todas las máquinas",
-  "080f091b98fdb3b0": [["machines"], " no aplicó el cambio."],
   "eba58f63e54a4b26": "Mostrar cuentas como",
   "99dc2bc33b72657d": "Cuentas",
   "23dcf9b0aeab1d6b": "Cargando cuentas",
@@ -17407,16 +17429,6 @@
   "367280f294c12f25": "Conecta una máquina para ver sus cuentas de Claude y Codex.",
   "969c6dfdfacd5f51": "Requiere atención",
   "ca4c9a2f87404e30": "Máquinas",
-  "2bfe5134101b5279": ["Los hilos de allí no pueden usar ", ["account"], "."],
-  "d87f14c8d9a1e099": "General",
-  "11ab8e23fbe0596a": [
-    "Cambiar al quedar ",
-    ["percent"],
-    " % · compactar por encima de ",
-    ["tokens"],
-    "k"
-  ],
-  "7b5089e12166ee61": "El cambio automático está desactivado",
   "b60cc938ddd3c388": "Cualquier cuenta",
   "b0cee0ecb3b88d96": ["No se pudieron cargar las cuentas: ", ["reason"]],
   "891c403933a23309": [
@@ -17444,29 +17456,13 @@
   "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Añadir cuenta",
   "795b4237872c1386": "Aún no hay cuentas",
-  "bbbb1d67ba13c56f": "Ninguna máquina conectada",
   "42a1cdfded79dbd2": "Nada cambia hasta que un grupo tenga una segunda cuenta.",
-  "57886ae9c159ba86": "Requiere atención",
   "e39a57514be028e9": "Revisar",
   "ce29e376510a40f0": "Registrada",
   "2f1374c97bc95825": "Sesión actual",
   "65f0cf7f5bb6f35d": "Otra organización",
   "34f92dad67eaa32c": "Otra cuenta",
   "f868e5b3d0a59111": "Usar como cuenta nueva",
-  "78a1a02732fc74e8": "Cerrar sesión",
-  "d1fc9b0696400c3a": [
-    "¿Cerrar sesión de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " en ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Los agentes que la usan allí se detienen."
-  ],
   "f4c9ed38c1d2b868": "Cargando cuentas…",
   "1bffb4298d6653cb": "Cuentas permitidas aquí",
   "1874bdb4f9e4ea01": "Cambiar nombre del grupo",
@@ -17476,7 +17472,6 @@
   "5d7213b6f0205d15": "Iniciar sesión en otra máquina…",
   "09f1dfae9e766719": "Esta es una cuenta personal",
   "fc7acaa1ee7156a7": "Esta es una cuenta de trabajo",
-  "12213bee093a9859": "Etiqueta",
   "9b43664a04147b5d": "No se pudo preparar el ACP.",
   "c1700d02d01e7577": "Buscar en el ACP Registry",
   "63d9d513f86087ec": "Buscar agentes…",
@@ -19776,6 +19771,9 @@
   "e9be5e698b7d57ed": "RuCode se reiniciará y volverá a ejecutar un servidor en este equipo.",
   "ad4c0dc7cb149010": "Reiniciar y desactivar",
   "6cf55bab5d92fa90": "Reiniciar y activar",
+  "4b9afe99117b1be2": ["Revisar la cuenta en ", ["machine"]],
+  "32082c645a3e6577": "Sin cuentas",
+  "062fd011b893cd11": "Iniciar sesión en una cuenta…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -19946,6 +19944,10 @@
   "dfabc4c20ab78d41": "Ninguna licencia coincide con esa búsqueda.",
   "a6f0345697704afa": "Cargando avisos de código abierto…",
   "b52370a0dcac31a2": "Repetir la vista previa de la animación del panel",
+  "e7b371abd7ee2328": ["Abrir la previsión de ", ["pool"], " en la página de uso"],
+  "05985cca3a53d804": "Cambio",
+  "8fb8602602fa51a3": "Previsión en Uso",
+  "1c8845254ed8c4e1": "RuCode agrupa las cuentas en grupos por organización.",
   "1ecf552066a9867c": ["Enviar ", ["signal"]],
   "7048eb1a797cac72": [
     "Enviar ",
@@ -21727,6 +21729,19 @@
   "fa7abddc6635a0c7": "Vista previa",
   "25432b92f63341de": "Aleatorio",
   "819b8358f449c6c2": "Altura de fila",
+  "d1fc9b0696400c3a": [
+    "¿Cerrar sesión de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Los agentes que la usan allí se detienen."
+  ],
   "c29d5f2a4c4e6870": "Añadir host de Simlock",
   "7e36fa960692e061": "Editar host de Simlock",
   "f605747d4ffbc063": "El servidor de cada entorno seleccionado alquila dispositivos de tu gateway de Simlock con su propio token de agente y los libera cuando se cierran.",
@@ -23165,6 +23180,84 @@
   "e15cd61017247408": "Otra organización",
   "ebd138034bbee6f9": "Otra cuenta",
   "da240aea90636e95": "No se pudo comprobar",
+  "d0dc9743595c7b5d": "5 horas",
+  "b3f11f03195b5d6b": "Semanal",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["En uso · ", ["count"], " agente."],
+        "other": ["En uso · ", ["count"], " agentes."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Los hilos nuevos empiezan aquí.",
+  "5541f6d19dbfde0b": ["Pasa a ", ["account"], " al quedar el ", ["percent"], "%."],
+  "ccdecffb4bbad8f2": [
+    "Pasa a ",
+    ["account"],
+    " al quedar el ",
+    ["percent"],
+    "%, hacia las ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Se recarga a las ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Se agota hacia las ", ["start"], ". Hueco hasta las ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Recibe los agentes de ", ["account"], " al quedar el ", ["percent"], "%."],
+  "20a7e8b449a8e8cf": ["Recibe los agentes de ", ["account"], " hacia las ", ["time"], "."],
+  "11ab8e23fbe0596a": [
+    "Cambiar al quedar ",
+    ["percent"],
+    " % · compactar por encima de ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "El cambio automático está desactivado",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Válido ", ["count"], " día"],
+        "other": ["Válido ", ["count"], " días"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Caducó ", ["when"]],
+  "cec6d08ea16f47a4": "Iniciar sesión aquí",
+  "0170ef76bdec88bb": "Sesión iniciada · volver a iniciar sesión",
+  "3eb81024eedea605": "Máquina de trabajo · Iniciar sesión de todos modos…",
+  "5e794ed1f23b42cc": "Máquina personal · Iniciar sesión de todos modos…",
+  "7aa4a9842d0cee53": [
+    "¿Eliminar ",
+    ["account"],
+    " de RuCode? Se cerrará su sesión en todas las máquinas."
+  ],
+  "9591fc64b77c6c24": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "¿Eliminar ",
+          ["account"],
+          " de RuCode? Se cerrará su sesión en todas las máquinas y se detendrá su ",
+          ["count"],
+          " agente en ejecución."
+        ],
+        "other": [
+          "¿Eliminar ",
+          ["account"],
+          " de RuCode? Se cerrará su sesión en todas las máquinas y se detendrán sus ",
+          ["count"],
+          " agentes en ejecución."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " no cerró sesión. Inténtalo de nuevo."],
   "9052ec822facbcc8": "Sesión caducada",
   "c0805785fc913f83": "Sin sesión en ninguna máquina",
   "cf69e6aa254d5e70": [

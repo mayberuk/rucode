@@ -1,12 +1,6 @@
 import { RegistryContext, useAtom, useAtomRefresh } from "@effect/atom-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AccountFleetCommands, renamePoolEverywhere } from "@t3tools/client-runtime/state/accounts";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   type AccountColor,
   type AccountKey,
@@ -32,12 +26,9 @@ import {
   poolSwitchingState,
 } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
-import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useLocale, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
   ClockIcon,
   EllipsisIcon,
   HourglassIcon,
@@ -51,8 +42,6 @@ import { useContext, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { m } from "../../i18n/messages";
-import { cn } from "../../lib/utils";
 import { accountEnvironment, updateAccountOnMachines, useAccountFleet } from "../../state/accounts";
 import { useQuietThreadShells } from "../../state/entities";
 import { useAccountFleetWithReadings } from "../../state/accountSwitching";
@@ -117,36 +106,13 @@ import {
   useSwitchingRulesSource,
 } from "./accountsSettingsView";
 import { AccountsCanvas, type CanvasMachine } from "./AccountsCanvas";
-import type { CanvasFocus } from "./accountsCanvas.logic";
+import { AccountsInspector } from "./AccountsInspector";
+import { canvasFocusOf, type InspectorSelection } from "./accountsInspector.logic";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { SwitchingRulesPanel } from "./SwitchingRulesPanel";
-
-function renamePoolOnMachines(
-  registry: AtomRegistry.AtomRegistry,
-  input: Parameters<typeof renamePoolEverywhere>[0],
-) {
-  return Effect.runPromise(
-    renamePoolEverywhere(input).pipe(
-      Effect.provideService(AccountFleetCommands, {
-        update: accountEnvironment.update,
-        renamePool: accountEnvironment.renamePool,
-      }),
-      Effect.provideService(AtomRegistry.AtomRegistry, registry),
-    ),
-  );
-}
-
-function useCommandFailure() {
-  const gt = useGT();
-  return (result: AtomCommandResult<unknown, unknown>) => {
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
-    return (
-      thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-      gt`Something went wrong. Try again.`
-    );
-  };
-}
+import { renamePoolOnMachines } from "./PoolInspectorPanel";
+import { SignOutControls, useCommandFailure } from "./SignInInspectorPanel";
 
 /** Reports a fan-out edit that some machines did not take, naming them in one message. */
 function useFanOutReport(labelOf: (environmentId: EnvironmentId) => string) {
@@ -231,7 +197,7 @@ export function AccountsSettings() {
   const groups = poolGroups(fleet, resolve);
   const [rulesOpen, setRulesOpen] = useAtom(switchingRulesOpenAtom);
   const rules = useSwitchingRulesSource().settings;
-  const { readings } = useAccountFleetWithReadings();
+  const { readings, environmentIds: readingEnvironmentIds } = useAccountFleetWithReadings();
   const when = (at: DateTime.Utc) =>
     formatDayAwareTimestamp(
       DateTime.formatIso(at),
@@ -242,7 +208,7 @@ export function AccountsSettings() {
     );
   const { view } = useAccountsView();
   const { expanded, setExpanded } = useAccountsExpanded(ACCOUNTS_PATH);
-  const [selection, setSelection] = useState<CanvasFocus | null>(null);
+  const [selection, setSelection] = useState<InspectorSelection | null>(null);
   const shells = useQuietThreadShells();
   const dialogElement = (
     <AddAccountDialog
@@ -298,7 +264,7 @@ export function AccountsSettings() {
           rules={rules}
           now={now}
           when={when}
-          selection={selection}
+          selection={canvasFocusOf(selection)}
           onSelect={setSelection}
           rulesOpen={rulesOpen}
           onOpenRules={() => setRulesOpen(true)}
@@ -310,15 +276,23 @@ export function AccountsSettings() {
             rulesOpen ? (
               <SwitchingRulesPanel onClose={() => setRulesOpen(false)} />
             ) : (
-              <CanvasOverview
-                attention={accountAttention}
+              <AccountsInspector
+                selection={selection}
+                onSelect={setSelection}
                 fleet={fleet}
+                groups={groups}
+                snapshots={load.snapshots}
+                machines={machines}
+                manageable={manageable}
+                labelOf={labelOf}
+                readings={readings}
+                readingEnvironmentIds={readingEnvironmentIds}
+                rules={rules}
+                attention={accountAttention}
                 now={now}
                 when={when}
-                labelOf={labelOf}
-                rules={rules}
-                onSelect={setSelection}
                 onOpenRules={() => setRulesOpen(true)}
+                onOpenDialog={openDialog}
               />
             )
           }
@@ -464,119 +438,6 @@ function CanvasSkeleton() {
         <Skeleton className="h-4 w-32" />
       </aside>
     </div>
-  );
-}
-
-const overviewRow =
-  "flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset dark:hover:bg-white/[0.08]";
-
-function CanvasOverview({
-  attention,
-  fleet,
-  now,
-  when,
-  labelOf,
-  rules,
-  onSelect,
-  onOpenRules,
-}: {
-  readonly attention: ReadonlyArray<AccountAttentionItem>;
-  readonly fleet: AccountFleet;
-  readonly now: DateTime.Utc;
-  readonly when: (at: DateTime.Utc) => string;
-  readonly labelOf: (environmentId: EnvironmentId) => string;
-  readonly rules: AccountSwitchingSettings | null;
-  readonly onSelect: (focus: CanvasFocus) => void;
-  readonly onOpenRules: () => void;
-}) {
-  const gt = useGT();
-  const resolve = useMessages();
-  const items = attention.flatMap((item) => {
-    const account = fleet.accounts.find((candidate) => candidate.key === item.accountKey);
-    if (account === undefined) return [];
-    const label = accountDisplayLabel(account, fleet, resolve);
-    const machine = labelOf(item.environmentId);
-    const mismatchKind =
-      account.signIns.find(
-        (signIn) =>
-          signIn.environmentId === item.environmentId && signIn.instanceId === item.instanceId,
-      )?.mismatchKind ?? null;
-    const copy = attentionCopy(item, { account: label, machine, mismatchKind, now, when }, resolve);
-    return [
-      {
-        item,
-        title: copy.title,
-        detail:
-          item.kind === "mismatch" ? gt`Threads there can't use ${{ account: label }}.` : machine,
-      },
-    ];
-  });
-  return (
-    <aside
-      aria-label={gt`Overview`}
-      className="flex w-80 shrink-0 flex-col overflow-y-auto overscroll-contain border-s bg-background text-xs"
-    >
-      {items.length > 0 ? (
-        <section className="px-4 pt-3.5 pb-3">
-          <h4 className="mb-1.5 flex items-center gap-1.5 font-medium text-muted-foreground">
-            <T>Needs attention</T>{" "}
-            <span className="font-normal tabular-nums">· {items.length}</span>
-          </h4>
-          <div className="-mx-2.5 flex flex-col">
-            {items.map(({ item, title, detail }) => (
-              <button
-                key={`${item.environmentId}:${item.instanceId}`}
-                type="button"
-                className={overviewRow}
-                onClick={() =>
-                  onSelect(
-                    item.kind === "mismatch"
-                      ? { kind: "machine", environmentId: item.environmentId }
-                      : { kind: "account", accountKey: item.accountKey },
-                  )
-                }
-              >
-                {item.kind === "expiring" ? (
-                  <ClockIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
-                ) : (
-                  <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-foreground/90">
-                    {title}
-                  </span>
-                  <span className="block truncate text-muted-foreground">{detail}</span>
-                </span>
-                <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              </button>
-            ))}
-          </div>
-        </section>
-      ) : null}
-      <div className={cn("px-4 py-1.5", items.length > 0 && "border-t border-border/60")}>
-        <div className="-mx-2.5">
-          <button type="button" className={overviewRow} onClick={onOpenRules}>
-            <SlidersHorizontalIcon
-              aria-hidden
-              className="size-3.5 shrink-0 text-muted-foreground"
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-foreground/90">
-                <T>Switching rules</T>
-              </span>
-              {rules === null ? null : (
-                <span className="block truncate text-muted-foreground">
-                  {rules.automatic
-                    ? gt`Move at ${{ percent: rules.moveAtFiveHourLeftPercent }}% left · compact over ${{ tokens: Math.round(rules.compactOverTokens / 1000) }}k`
-                    : gt`Automatic switching is off`}
-                </span>
-              )}
-            </span>
-            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          </button>
-        </div>
-      </div>
-    </aside>
   );
 }
 
@@ -775,92 +636,6 @@ function AttentionRow({
         </div>
       ) : null}
     </SettingsRow>
-  );
-}
-
-/** Sign out, which asks inline first because agents running on that sign-in stop. */
-function SignOutControls({
-  account,
-  machine,
-  signIn,
-  canManage,
-  leading,
-  confirming: confirmingFromParent,
-  onCancel,
-}: {
-  readonly account: string;
-  readonly machine: string;
-  readonly signIn: AccountFleetSignIn;
-  readonly canManage: boolean;
-  readonly leading?: ReactNode;
-  readonly confirming?: boolean;
-  readonly onCancel?: () => void;
-}) {
-  const failureOf = useCommandFailure();
-  const signOut = useAtomCommand(accountEnvironment.signOut, { reportFailure: false });
-  const [asking, setAsking] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const confirming = confirmingFromParent ?? asking;
-  const cancel = () => {
-    setAsking(false);
-    setFailure(null);
-    onCancel?.();
-  };
-  const confirm = async () => {
-    setPending(true);
-    setFailure(null);
-    const result = await signOut({
-      environmentId: signIn.environmentId,
-      input: { instanceId: signIn.instanceId },
-    });
-    setPending(false);
-    const failed = failureOf(result);
-    if (failed) setFailure(failed);
-    else cancel();
-  };
-
-  if (!confirming) {
-    return (
-      <div className="flex flex-wrap gap-2">
-        {leading}
-        <Button
-          size="xs"
-          variant="ghost-destructive"
-          disabled={!canManage}
-          onClick={() => setAsking(true)}
-        >
-          <T>Sign out</T>
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <div role="group" className="grid gap-2">
-      <p className="text-sm">
-        <T>
-          Sign out of <Var>{account}</Var> on <Var>{machine}</Var>? Agents running on it there stop.
-        </T>
-      </p>
-      {failure ? (
-        <p role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">
-          {failure}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button size="xs" variant="ghost" onClick={cancel}>
-          <T>Cancel</T>
-        </Button>
-        <Button
-          size="xs"
-          variant="destructive"
-          disabled={!canManage || pending}
-          onClick={() => void confirm()}
-        >
-          <T>Sign out</T>
-        </Button>
-      </div>
-    </div>
   );
 }
 

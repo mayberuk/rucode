@@ -18652,6 +18652,35 @@
   "26880aa2e980d51a": "Kolor konta",
   "14f378d42dca1e75": [["color"], ", używany przez ", ["account"]],
   "31a728cab4d3dc13": ["Używany przez ", ["account"]],
+  "113e20645a210a3e": ["Otwórz ", ["account"], " na stronie użycia"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% zostało"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% zostało · reset ", ["time"]],
+  "0d2caea9e7668292": ["Działania dla ", ["account"], " na ", ["machine"]],
+  "0c98d3155293914c": ["Zaloguj ", ["account"], " na"],
+  "fc540a9dce858292": ["Mimo to zalogować ", ["account"], " na ", ["machine"], "?"],
+  "3b6fa321347d14f2": [
+    "Jego logowanie trafi na komputer służbowy, gdzie narzędzia służbowe mogą je odczytać. Wątki służbowe nadal nigdy nie użyją ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Jego logowanie trafi na komputer prywatny. Wątki prywatne nadal nigdy nie użyją ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], ": zmiana nie została zastosowana."],
+  "1a8cf7a054ea7c82": "Brak jeszcze odczytu użycia",
+  "ef35149595066a71": "Otwórz w Użyciu",
+  "89e8c3be7fa5627a": "Niezalogowano na żadnej maszynie",
+  "32111e0efc4c768e": "Zaloguj się ponownie",
+  "78a1a02732fc74e8": "Wyloguj się",
+  "30acc772bd65b287": "Połącz z maszyną…",
+  "bbbb1d67ba13c56f": "Brak połączonego komputera",
+  "28c9510ff8e94893": "Mimo to zaloguj się",
+  "622a159ad0eabdcb": "Działa",
+  "b67dfd6af7548dc9": "Przypięty",
+  "12213bee093a9859": "Etykieta",
+  "88ece39da5270cc6": "Usuń konto",
   "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
   "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
   "73395c448cbb9d95": "Nie udało się skopiować do schowka.",
@@ -18789,25 +18818,18 @@
   "d822e0a1cc449631": ["5 godzin: zostało ", ["percent"], "% · reset ", ["time"]],
   "253d6feac8b8221c": ["Zaloguj ", ["account"], " na innym komputerze"],
   "289f9e106b00e160": [["account"], " nie może się zalogować na ", ["machine"]],
-  "fc540a9dce858292": ["Mimo to zalogować ", ["account"], " na ", ["machine"], "?"],
   "91b6e44a06862db8": ["Zalogować ponownie ", ["account"], " na ", ["machine"], "?"],
-  "3b6fa321347d14f2": [
-    "Jego logowanie trafi na komputer służbowy, gdzie narzędzia służbowe mogą je odczytać. Wątki służbowe nadal nigdy nie użyją ",
-    ["account"],
-    "."
-  ],
-  "03029b80dd09a636": [
-    "Jego logowanie trafi na komputer prywatny. Wątki prywatne nadal nigdy nie użyją ",
-    ["account"],
-    "."
-  ],
   "f37445c93f099886": "Resetuj układ",
   "7227fa8bd55c5c1e": "Nowe wątki",
   "ee30eb1ca80a2245": "Mimo to zaloguj się…",
-  "28c9510ff8e94893": "Mimo to zaloguj się",
-  "32111e0efc4c768e": "Zaloguj się ponownie",
+  "707751a55102e02d": [["account"], " na ", ["machine"]],
+  "41472813772e2baa": ["na ", ["machine"]],
+  "7943cecdc68ea462": ["Logowanie · ", ["plan"]],
+  "d0e591f300bfefff": "Logowanie",
+  "2bfe5134101b5279": ["Wątki na nim nie mogą używać ", ["account"], "."],
+  "d87f14c8d9a1e099": "Przegląd",
+  "57886ae9c159ba86": "Wymaga uwagi",
   "d2e3935596086f7e": "Nie zmieniono na wszystkich komputerach",
-  "080f091b98fdb3b0": [["machines"], ": zmiana nie została zastosowana."],
   "eba58f63e54a4b26": "Pokaż konta jako",
   "99dc2bc33b72657d": "Konta",
   "23dcf9b0aeab1d6b": "Wczytywanie kont",
@@ -18815,16 +18837,6 @@
   "367280f294c12f25": "Połącz komputer, aby zobaczyć jego konta Claude i Codex.",
   "969c6dfdfacd5f51": "Wymaga uwagi",
   "ca4c9a2f87404e30": "Komputery",
-  "2bfe5134101b5279": ["Wątki na nim nie mogą używać ", ["account"], "."],
-  "d87f14c8d9a1e099": "Przegląd",
-  "11ab8e23fbe0596a": [
-    "Przełącz przy ",
-    ["percent"],
-    "% pozostałych · kompaktuj powyżej ",
-    ["tokens"],
-    "k"
-  ],
-  "7b5089e12166ee61": "Automatyczne przełączanie jest wyłączone",
   "b60cc938ddd3c388": "Dowolne konto",
   "b0cee0ecb3b88d96": ["Nie udało się wczytać kont: ", ["reason"]],
   "891c403933a23309": [
@@ -18854,29 +18866,13 @@
   "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Dodaj konto",
   "795b4237872c1386": "Nie ma jeszcze kont",
-  "bbbb1d67ba13c56f": "Brak połączonego komputera",
   "42a1cdfded79dbd2": "Nic się nie przełączy, dopóki pula nie ma drugiego konta.",
-  "57886ae9c159ba86": "Wymaga uwagi",
   "e39a57514be028e9": "Przegląd",
   "ce29e376510a40f0": "Zarejestrowane",
   "2f1374c97bc95825": "Teraz zalogowane",
   "65f0cf7f5bb6f35d": "Inna organizacja",
   "34f92dad67eaa32c": "Inne konto",
   "f868e5b3d0a59111": "Użyj jako nowego konta",
-  "78a1a02732fc74e8": "Wyloguj się",
-  "d1fc9b0696400c3a": [
-    "Wylogować ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " na ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Agenci, którzy tam z niego korzystają, zostaną zatrzymani."
-  ],
   "f4c9ed38c1d2b868": "Wczytywanie kont…",
   "1bffb4298d6653cb": "Dozwolone tu konta",
   "1874bdb4f9e4ea01": "Zmień nazwę puli",
@@ -18886,7 +18882,6 @@
   "5d7213b6f0205d15": "Zaloguj się na innym komputerze…",
   "09f1dfae9e766719": "To jest konto prywatne",
   "fc7acaa1ee7156a7": "To jest konto służbowe",
-  "12213bee093a9859": "Etykieta",
   "9b43664a04147b5d": "Nie udało się przygotować ACP.",
   "c1700d02d01e7577": "Szukaj w rejestrze ACP",
   "63d9d513f86087ec": "Szukaj agentów…",
@@ -21300,6 +21295,9 @@
   "e9be5e698b7d57ed": "RuCode uruchomi się ponownie i zacznie znowu prowadzić serwer na tym komputerze.",
   "ad4c0dc7cb149010": "Uruchom ponownie i wyłącz",
   "6cf55bab5d92fa90": "Uruchom ponownie i włącz",
+  "4b9afe99117b1be2": ["Przejrzyj konto na ", ["machine"]],
+  "32082c645a3e6577": "Brak kont",
+  "062fd011b893cd11": "Zaloguj konto…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -21470,6 +21468,10 @@
   "dfabc4c20ab78d41": "Żadna licencja nie pasuje do tego wyszukiwania.",
   "a6f0345697704afa": "Wczytywanie uwag open source…",
   "b52370a0dcac31a2": "Podgląd animacji panelu powtórek",
+  "e7b371abd7ee2328": ["Otwórz prognozę ", ["pool"], " na stronie użycia"],
+  "05985cca3a53d804": "Przełączanie",
+  "8fb8602602fa51a3": "Prognoza w Użyciu",
+  "1c8845254ed8c4e1": "RuCode grupuje konta w pule według organizacji.",
   "1ecf552066a9867c": ["Wyślij ", ["signal"]],
   "7048eb1a797cac72": [
     "Wyślij ",
@@ -23266,6 +23268,19 @@
   "fa7abddc6635a0c7": "Podgląd",
   "25432b92f63341de": "Losuj",
   "819b8358f449c6c2": "Wysokość wiersza",
+  "d1fc9b0696400c3a": [
+    "Wylogować ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agenci, którzy tam z niego korzystają, zostaną zatrzymani."
+  ],
   "c29d5f2a4c4e6870": "Dodaj hosta Simlock",
   "7e36fa960692e061": "Edytuj hosta Simlock",
   "f605747d4ffbc063": "Serwer każdego wybranego środowiska dzierżawi urządzenia z Twojej bramy Simlock na własny token agenta i zwalnia je po ich zamknięciu.",
@@ -24766,6 +24781,102 @@
   "e15cd61017247408": "Inna organizacja",
   "ebd138034bbee6f9": "Inne konto",
   "da240aea90636e95": "Nie udało się sprawdzić",
+  "d0dc9743595c7b5d": "5 godzin",
+  "b3f11f03195b5d6b": "Tygodniowy",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["W użyciu · ", ["count"], " agent."],
+        "other": ["W użyciu · ", ["count"], " agenta."],
+        "few": ["W użyciu · ", ["count"], " agenty."],
+        "many": ["W użyciu · ", ["count"], " agentów."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Nowe wątki zaczynają się tutaj.",
+  "5541f6d19dbfde0b": ["Przekazuje do ", ["account"], " przy ", ["percent"], "% pozostałych."],
+  "ccdecffb4bbad8f2": [
+    "Przekazuje do ",
+    ["account"],
+    " przy ",
+    ["percent"],
+    "% pozostałych, około ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Odnawia się o ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Wyczerpie się około ", ["start"], ". Przerwa do ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Przejmuje agentów ", ["account"], " przy ", ["percent"], "% pozostałych."],
+  "20a7e8b449a8e8cf": ["Przejmuje agentów ", ["account"], " około ", ["time"], "."],
+  "11ab8e23fbe0596a": [
+    "Przełącz przy ",
+    ["percent"],
+    "% pozostałych · kompaktuj powyżej ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "Automatyczne przełączanie jest wyłączone",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ważne przez ", ["count"], " dzień"],
+        "other": ["Ważne przez ", ["count"], " dni"],
+        "few": ["Ważne przez ", ["count"], " dni"],
+        "many": ["Ważne przez ", ["count"], " dni"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Wygasło ", ["when"]],
+  "cec6d08ea16f47a4": "Zaloguj się tutaj",
+  "0170ef76bdec88bb": "Zalogowano · zaloguj się ponownie",
+  "3eb81024eedea605": "Maszyna służbowa · Mimo to zaloguj się…",
+  "5e794ed1f23b42cc": "Maszyna prywatna · Mimo to zaloguj się…",
+  "7aa4a9842d0cee53": [
+    "Usunąć ",
+    ["account"],
+    " z RuCode? Zostanie wylogowane na każdej maszynie."
+  ],
+  "9591fc64b77c6c24": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          ["count"],
+          " działający agent się zatrzyma."
+        ],
+        "other": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          ["count"],
+          " działającego agenta się zatrzyma."
+        ],
+        "few": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          ["count"],
+          " działające agenty się zatrzymają."
+        ],
+        "many": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          ["count"],
+          " działających agentów się zatrzyma."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " nie wylogowało się. Spróbuj ponownie."],
   "9052ec822facbcc8": "Logowanie wygasło",
   "c0805785fc913f83": "Niezalogowane na żadnym komputerze",
   "cf69e6aa254d5e70": [

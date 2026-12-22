@@ -17008,6 +17008,35 @@
   "26880aa2e980d51a": "Color for the account",
   "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
   "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "113e20645a210a3e": ["Open ", ["account"], " on the Usage page"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% left · resets ", ["time"]],
+  "0d2caea9e7668292": ["Actions for ", ["account"], " on ", ["machine"]],
+  "0c98d3155293914c": ["Sign in to ", ["account"], " on"],
+  "fc540a9dce858292": ["Sign in to ", ["account"], " on ", ["machine"], " anyway?"],
+  "3b6fa321347d14f2": [
+    "Its login would sit on a work machine, where work tools can read it. Work threads still never use ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Its login would sit on a personal machine. Personal threads still never use ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], " did not take the change."],
+  "1a8cf7a054ea7c82": "No usage reading yet",
+  "ef35149595066a71": "Open in Usage",
+  "89e8c3be7fa5627a": "Not signed in on any machine",
+  "32111e0efc4c768e": "Sign in again",
+  "78a1a02732fc74e8": "Sign out",
+  "30acc772bd65b287": "Link to machine…",
+  "bbbb1d67ba13c56f": "No machine connected",
+  "28c9510ff8e94893": "Sign in anyway",
+  "622a159ad0eabdcb": "Running",
+  "b67dfd6af7548dc9": "Pinned",
+  "12213bee093a9859": "Label",
+  "88ece39da5270cc6": "Remove account",
   "2ff57f87e8109ebd": "Provider sign-in failed. Try again.",
   "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
   "73395c448cbb9d95": "Could not copy to the clipboard.",
@@ -17136,25 +17165,18 @@
   "d822e0a1cc449631": ["5-hour: ", ["percent"], "% left · resets ", ["time"]],
   "253d6feac8b8221c": ["Sign in to ", ["account"], " on another machine"],
   "289f9e106b00e160": [["account"], " can't sign in on ", ["machine"]],
-  "fc540a9dce858292": ["Sign in to ", ["account"], " on ", ["machine"], " anyway?"],
   "91b6e44a06862db8": ["Sign in to ", ["account"], " again on ", ["machine"], "?"],
-  "3b6fa321347d14f2": [
-    "Its login would sit on a work machine, where work tools can read it. Work threads still never use ",
-    ["account"],
-    "."
-  ],
-  "03029b80dd09a636": [
-    "Its login would sit on a personal machine. Personal threads still never use ",
-    ["account"],
-    "."
-  ],
   "f37445c93f099886": "Reset layout",
   "7227fa8bd55c5c1e": "New threads",
   "ee30eb1ca80a2245": "Sign in anyway…",
-  "28c9510ff8e94893": "Sign in anyway",
-  "32111e0efc4c768e": "Sign in again",
+  "707751a55102e02d": [["account"], " on ", ["machine"]],
+  "41472813772e2baa": ["on ", ["machine"]],
+  "7943cecdc68ea462": ["Sign-in · ", ["plan"]],
+  "d0e591f300bfefff": "Sign-in",
+  "2bfe5134101b5279": ["Threads there can't use ", ["account"], "."],
+  "d87f14c8d9a1e099": "Overview",
+  "57886ae9c159ba86": "Needs attention",
   "d2e3935596086f7e": "Not changed on every machine",
-  "080f091b98fdb3b0": [["machines"], " did not take the change."],
   "eba58f63e54a4b26": "Show accounts as",
   "99dc2bc33b72657d": "Accounts",
   "23dcf9b0aeab1d6b": "Loading accounts",
@@ -17162,10 +17184,6 @@
   "367280f294c12f25": "Connect a machine to see its Claude and Codex accounts.",
   "969c6dfdfacd5f51": "Needs attention",
   "ca4c9a2f87404e30": "Machines",
-  "2bfe5134101b5279": ["Threads there can't use ", ["account"], "."],
-  "d87f14c8d9a1e099": "Overview",
-  "11ab8e23fbe0596a": ["Move at ", ["percent"], "% left · compact over ", ["tokens"], "k"],
-  "7b5089e12166ee61": "Automatic switching is off",
   "b60cc938ddd3c388": "Any account",
   "b0cee0ecb3b88d96": ["Couldn't load accounts: ", ["reason"]],
   "891c403933a23309": [
@@ -17193,29 +17211,13 @@
   "dc6de46021f4f9ec": "List",
   "6d8e4ebc889bace9": "Add account",
   "795b4237872c1386": "No accounts yet",
-  "bbbb1d67ba13c56f": "No machine connected",
   "42a1cdfded79dbd2": "Nothing switches until a pool has a second account.",
-  "57886ae9c159ba86": "Needs attention",
   "e39a57514be028e9": "Review",
   "ce29e376510a40f0": "Registered",
   "2f1374c97bc95825": "Signed in now",
   "65f0cf7f5bb6f35d": "A different organization",
   "34f92dad67eaa32c": "A different account",
   "f868e5b3d0a59111": "Use as a new account",
-  "78a1a02732fc74e8": "Sign out",
-  "d1fc9b0696400c3a": [
-    "Sign out of ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " on ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Agents running on it there stop."
-  ],
   "f4c9ed38c1d2b868": "Loading accounts…",
   "1bffb4298d6653cb": "Accounts allowed here",
   "1874bdb4f9e4ea01": "Rename pool",
@@ -17225,7 +17227,6 @@
   "5d7213b6f0205d15": "Sign in on another machine…",
   "09f1dfae9e766719": "This is a personal account",
   "fc7acaa1ee7156a7": "This is a work account",
-  "12213bee093a9859": "Label",
   "9b43664a04147b5d": "The ACP could not be prepared.",
   "c1700d02d01e7577": "Search ACP Registry",
   "63d9d513f86087ec": "Search agents…",
@@ -19497,6 +19498,9 @@
   "e9be5e698b7d57ed": "RuCode will restart and start running a server on this computer again.",
   "ad4c0dc7cb149010": "Restart and turn off",
   "6cf55bab5d92fa90": "Restart and turn on",
+  "4b9afe99117b1be2": ["Review the account on ", ["machine"]],
+  "32082c645a3e6577": "No accounts",
+  "062fd011b893cd11": "Sign in an account…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -19663,6 +19667,10 @@
   "dfabc4c20ab78d41": "No licenses match that search.",
   "a6f0345697704afa": "Loading open-source notices…",
   "b52370a0dcac31a2": "Replay panel animation preview",
+  "e7b371abd7ee2328": ["Open the ", ["pool"], " forecast on the Usage page"],
+  "05985cca3a53d804": "Switching",
+  "8fb8602602fa51a3": "Forecast in Usage",
+  "1c8845254ed8c4e1": "RuCode groups accounts into pools by organization.",
   "1ecf552066a9867c": ["Send ", ["signal"]],
   "7048eb1a797cac72": [
     "Send ",
@@ -21436,6 +21444,19 @@
   "fa7abddc6635a0c7": "Preview",
   "25432b92f63341de": "Randomize",
   "819b8358f449c6c2": "Row height",
+  "d1fc9b0696400c3a": [
+    "Sign out of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agents running on it there stop."
+  ],
   "c29d5f2a4c4e6870": "Add Simlock host",
   "7e36fa960692e061": "Edit Simlock host",
   "f605747d4ffbc063": "Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.",
@@ -22858,6 +22879,74 @@
   "e15cd61017247408": "Different organization",
   "ebd138034bbee6f9": "Different account",
   "da240aea90636e95": "Couldn't check",
+  "d0dc9743595c7b5d": "5-hour",
+  "b3f11f03195b5d6b": "Weekly",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["In use · ", ["count"], " agent."],
+        "other": ["In use · ", ["count"], " agents."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "New threads start here.",
+  "5541f6d19dbfde0b": ["Hands off to ", ["account"], " at ", ["percent"], "% left."],
+  "ccdecffb4bbad8f2": [
+    "Hands off to ",
+    ["account"],
+    " at ",
+    ["percent"],
+    "% left, about ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Refills ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Runs out about ", ["start"], ". Gap until ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Takes ", ["account"], "'s agents at ", ["percent"], "% left."],
+  "20a7e8b449a8e8cf": ["Takes ", ["account"], "'s agents about ", ["time"], "."],
+  "11ab8e23fbe0596a": ["Move at ", ["percent"], "% left · compact over ", ["tokens"], "k"],
+  "7b5089e12166ee61": "Automatic switching is off",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Good for ", ["count"], " day"],
+        "other": ["Good for ", ["count"], " days"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Expired ", ["when"]],
+  "cec6d08ea16f47a4": "Sign in here",
+  "0170ef76bdec88bb": "Signed in · sign in again",
+  "3eb81024eedea605": "Work machine · Sign in anyway…",
+  "5e794ed1f23b42cc": "Personal machine · Sign in anyway…",
+  "7aa4a9842d0cee53": ["Remove ", ["account"], " from RuCode? It signs out on every machine."],
+  "9591fc64b77c6c24": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Remove ",
+          ["account"],
+          " from RuCode? It signs out on every machine and its ",
+          ["count"],
+          " running agent stops."
+        ],
+        "other": [
+          "Remove ",
+          ["account"],
+          " from RuCode? It signs out on every machine and its ",
+          ["count"],
+          " running agents stop."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " did not sign out. Try again."],
   "9052ec822facbcc8": "Sign-in expired",
   "c0805785fc913f83": "Not signed in on any machine",
   "cf69e6aa254d5e70": [

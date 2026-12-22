@@ -95,6 +95,18 @@ and permission claims match what the protocol can enforce.
   account key already set is never relabelled. The hashed account id read from a
   transcript only matches a request to an account already registered; it never registers one.
   Prompts, tool output and raw provider account ids are never stored.
+- **Account switching.** Claude account homes in one pool share a `projects` folder by symlink
+  (`ClaudeTranscriptOverlay`). The continuation key is the real path of `projects`, which now matches
+  across the pool, while the credential key is the real path of the config folder, which still differs.
+  So the existing transition policy picks a native resume only where transcripts are shared, and a
+  summary handoff everywhere else. Linking rather than copying keeps one transcript per conversation.
+  Nothing reads, moves or copies a credential or transcript file; the only filesystem change is that
+  symlink, made where a home's `projects` entry is missing or an empty folder. Switching decisions
+  live in `@t3tools/shared/accountSwitching`. Only the server's turn planner acts on `planTurnAccount`;
+  the chip, banner, Usage forecasts and Canvas call other functions of that module, so a rule changes
+  in one place. `AUTOMATIC_SWITCHING_PROVIDERS` limits automatic moves to Codex, while pins and Return
+  at a time work for every provider. Account modes and switch items ride thread events, so the feature
+  adds no migration.
 
 ## Model manifest
 

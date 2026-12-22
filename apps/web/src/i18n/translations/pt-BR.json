@@ -17257,6 +17257,35 @@
   "26880aa2e980d51a": "Cor da conta",
   "14f378d42dca1e75": [["color"], ", usada por ", ["account"]],
   "31a728cab4d3dc13": ["Usada por ", ["account"]],
+  "113e20645a210a3e": ["Abrir ", ["account"], " na página de uso"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% restante"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% restante · redefine ", ["time"]],
+  "0d2caea9e7668292": ["Ações para ", ["account"], " em ", ["machine"]],
+  "0c98d3155293914c": ["Entrar em ", ["account"], " em"],
+  "fc540a9dce858292": ["Entrar com ", ["account"], " em ", ["machine"], " mesmo assim?"],
+  "3b6fa321347d14f2": [
+    "O login ficaria em uma máquina de trabalho, onde ferramentas de trabalho podem lê-lo. Conversas de trabalho continuam nunca usando ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "O login ficaria em uma máquina pessoal. Conversas pessoais continuam nunca usando ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], " não aplicou a alteração."],
+  "1a8cf7a054ea7c82": "Ainda sem leitura de uso",
+  "ef35149595066a71": "Abrir em Uso",
+  "89e8c3be7fa5627a": "Não conectado em nenhuma máquina",
+  "32111e0efc4c768e": "Entrar novamente",
+  "78a1a02732fc74e8": "Sair",
+  "30acc772bd65b287": "Vincular a uma máquina…",
+  "bbbb1d67ba13c56f": "Nenhuma máquina conectada",
+  "28c9510ff8e94893": "Entrar mesmo assim",
+  "622a159ad0eabdcb": "Em execução",
+  "b67dfd6af7548dc9": "Fixado",
+  "12213bee093a9859": "Rótulo",
+  "88ece39da5270cc6": "Remover conta",
   "2ff57f87e8109ebd": "O login no provedor falhou. Tente novamente.",
   "445d87468187ff0e": "Este link de login não é um endereço web, então não foi aberto.",
   "73395c448cbb9d95": "Não foi possível copiar para a área de transferência.",
@@ -17391,25 +17420,18 @@
   "d822e0a1cc449631": ["5 horas: ", ["percent"], "% restantes · reinicia ", ["time"]],
   "253d6feac8b8221c": ["Entrar com ", ["account"], " em outra máquina"],
   "289f9e106b00e160": [["account"], " não pode entrar em ", ["machine"]],
-  "fc540a9dce858292": ["Entrar com ", ["account"], " em ", ["machine"], " mesmo assim?"],
   "91b6e44a06862db8": ["Entrar novamente com ", ["account"], " em ", ["machine"], "?"],
-  "3b6fa321347d14f2": [
-    "O login ficaria em uma máquina de trabalho, onde ferramentas de trabalho podem lê-lo. Conversas de trabalho continuam nunca usando ",
-    ["account"],
-    "."
-  ],
-  "03029b80dd09a636": [
-    "O login ficaria em uma máquina pessoal. Conversas pessoais continuam nunca usando ",
-    ["account"],
-    "."
-  ],
   "f37445c93f099886": "Redefinir layout",
   "7227fa8bd55c5c1e": "Novas threads",
   "ee30eb1ca80a2245": "Entrar mesmo assim…",
-  "28c9510ff8e94893": "Entrar mesmo assim",
-  "32111e0efc4c768e": "Entrar novamente",
+  "707751a55102e02d": [["account"], " em ", ["machine"]],
+  "41472813772e2baa": ["em ", ["machine"]],
+  "7943cecdc68ea462": ["Login · ", ["plan"]],
+  "d0e591f300bfefff": "Login",
+  "2bfe5134101b5279": ["As threads de lá não podem usar ", ["account"], "."],
+  "d87f14c8d9a1e099": "Visão geral",
+  "57886ae9c159ba86": "Precisa de atenção",
   "d2e3935596086f7e": "Não alterado em todas as máquinas",
-  "080f091b98fdb3b0": [["machines"], " não aplicou a alteração."],
   "eba58f63e54a4b26": "Mostrar contas como",
   "99dc2bc33b72657d": "Contas",
   "23dcf9b0aeab1d6b": "Carregando contas",
@@ -17417,16 +17439,6 @@
   "367280f294c12f25": "Conecte uma máquina para ver as contas do Claude e do Codex dela.",
   "969c6dfdfacd5f51": "Precisa de atenção",
   "ca4c9a2f87404e30": "Máquinas",
-  "2bfe5134101b5279": ["As threads de lá não podem usar ", ["account"], "."],
-  "d87f14c8d9a1e099": "Visão geral",
-  "11ab8e23fbe0596a": [
-    "Trocar com ",
-    ["percent"],
-    "% restantes · compactar acima de ",
-    ["tokens"],
-    "k"
-  ],
-  "7b5089e12166ee61": "A troca automática está desativada",
   "b60cc938ddd3c388": "Qualquer conta",
   "b0cee0ecb3b88d96": ["Não foi possível carregar as contas: ", ["reason"]],
   "891c403933a23309": [
@@ -17454,29 +17466,13 @@
   "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Adicionar conta",
   "795b4237872c1386": "Nenhuma conta ainda",
-  "bbbb1d67ba13c56f": "Nenhuma máquina conectada",
   "42a1cdfded79dbd2": "Nada é trocado até um grupo ter uma segunda conta.",
-  "57886ae9c159ba86": "Precisa de atenção",
   "e39a57514be028e9": "Revisar",
   "ce29e376510a40f0": "Registrada",
   "2f1374c97bc95825": "Conectada agora",
   "65f0cf7f5bb6f35d": "Outra organização",
   "34f92dad67eaa32c": "Outra conta",
   "f868e5b3d0a59111": "Usar como nova conta",
-  "78a1a02732fc74e8": "Sair",
-  "d1fc9b0696400c3a": [
-    "Sair de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " em ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Os agentes que a usam lá param."
-  ],
   "f4c9ed38c1d2b868": "Carregando contas…",
   "1bffb4298d6653cb": "Contas permitidas aqui",
   "1874bdb4f9e4ea01": "Renomear grupo",
@@ -17486,7 +17482,6 @@
   "5d7213b6f0205d15": "Entrar em outra máquina…",
   "09f1dfae9e766719": "Esta é uma conta pessoal",
   "fc7acaa1ee7156a7": "Esta é uma conta de trabalho",
-  "12213bee093a9859": "Rótulo",
   "9b43664a04147b5d": "Não foi possível preparar o ACP.",
   "c1700d02d01e7577": "Pesquisar no ACP Registry",
   "63d9d513f86087ec": "Pesquisar agentes…",
@@ -19784,6 +19779,9 @@
   "e9be5e698b7d57ed": "O RuCode vai reiniciar e voltar a executar um servidor neste computador.",
   "ad4c0dc7cb149010": "Reiniciar e desativar",
   "6cf55bab5d92fa90": "Reiniciar e ativar",
+  "4b9afe99117b1be2": ["Revisar a conta em ", ["machine"]],
+  "32082c645a3e6577": "Nenhuma conta",
+  "062fd011b893cd11": "Entrar em uma conta…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -19954,6 +19952,10 @@
   "dfabc4c20ab78d41": "Nenhuma licença corresponde a essa pesquisa.",
   "a6f0345697704afa": "Carregando avisos de código aberto…",
   "b52370a0dcac31a2": "Repetir a pré-visualização da animação do painel",
+  "e7b371abd7ee2328": ["Abrir a previsão de ", ["pool"], " na página de uso"],
+  "05985cca3a53d804": "Troca",
+  "8fb8602602fa51a3": "Previsão em Uso",
+  "1c8845254ed8c4e1": "O RuCode agrupa as contas em grupos por organização.",
   "1ecf552066a9867c": ["Enviar ", ["signal"]],
   "7048eb1a797cac72": [
     "Enviar ",
@@ -21724,6 +21726,19 @@
   "fa7abddc6635a0c7": "Pré-visualização",
   "25432b92f63341de": "Aleatório",
   "819b8358f449c6c2": "Altura da linha",
+  "d1fc9b0696400c3a": [
+    "Sair de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " em ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Os agentes que a usam lá param."
+  ],
   "c29d5f2a4c4e6870": "Adicionar host Simlock",
   "7e36fa960692e061": "Editar host Simlock",
   "f605747d4ffbc063": "O servidor de cada ambiente selecionado reserva dispositivos do seu gateway Simlock com o próprio token de agente e os libera quando são fechados.",
@@ -23169,6 +23184,80 @@
   "e15cd61017247408": "Outra organização",
   "ebd138034bbee6f9": "Outra conta",
   "da240aea90636e95": "Não foi possível verificar",
+  "d0dc9743595c7b5d": "5 horas",
+  "b3f11f03195b5d6b": "Semanal",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Em uso · ", ["count"], " agente."],
+        "other": ["Em uso · ", ["count"], " agentes."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Novas threads começam aqui.",
+  "5541f6d19dbfde0b": ["Passa para ", ["account"], " com ", ["percent"], "% restante."],
+  "ccdecffb4bbad8f2": [
+    "Passa para ",
+    ["account"],
+    " com ",
+    ["percent"],
+    "% restante, por volta de ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Recarrega às ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Esgota por volta de ", ["start"], ". Intervalo até ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Assume os agentes de ", ["account"], " com ", ["percent"], "% restante."],
+  "20a7e8b449a8e8cf": ["Assume os agentes de ", ["account"], " por volta de ", ["time"], "."],
+  "11ab8e23fbe0596a": [
+    "Trocar com ",
+    ["percent"],
+    "% restantes · compactar acima de ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "A troca automática está desativada",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Válido por ", ["count"], " dia"],
+        "other": ["Válido por ", ["count"], " dias"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Expirou ", ["when"]],
+  "cec6d08ea16f47a4": "Entrar aqui",
+  "0170ef76bdec88bb": "Conectado · entrar novamente",
+  "3eb81024eedea605": "Máquina de trabalho · Entrar mesmo assim…",
+  "5e794ed1f23b42cc": "Máquina pessoal · Entrar mesmo assim…",
+  "7aa4a9842d0cee53": ["Remover ", ["account"], " do RuCode? Ela sai de todas as máquinas."],
+  "9591fc64b77c6c24": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Remover ",
+          ["account"],
+          " do RuCode? Ela sai de todas as máquinas e seu ",
+          ["count"],
+          " agente em execução para."
+        ],
+        "other": [
+          "Remover ",
+          ["account"],
+          " do RuCode? Ela sai de todas as máquinas e seus ",
+          ["count"],
+          " agentes em execução param."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " não saiu. Tente novamente."],
   "9052ec822facbcc8": "Login expirado",
   "c0805785fc913f83": "Sem login em nenhuma máquina",
   "cf69e6aa254d5e70": [

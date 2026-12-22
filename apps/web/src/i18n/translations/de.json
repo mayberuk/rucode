@@ -17318,6 +17318,35 @@
   "26880aa2e980d51a": "Farbe für das Konto",
   "14f378d42dca1e75": [["color"], ", verwendet von ", ["account"]],
   "31a728cab4d3dc13": ["Verwendet von ", ["account"]],
+  "113e20645a210a3e": [["account"], " auf der Nutzungsseite öffnen"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% übrig"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% übrig · setzt zurück um ", ["time"]],
+  "0d2caea9e7668292": ["Aktionen für ", ["account"], " auf ", ["machine"]],
+  "0c98d3155293914c": [["account"], " anmelden auf"],
+  "fc540a9dce858292": [["account"], " trotzdem auf ", ["machine"], " anmelden?"],
+  "3b6fa321347d14f2": [
+    "Die Anmeldung läge auf einem Arbeitsrechner, wo Arbeitstools sie lesen können. Arbeitsthreads nutzen ",
+    ["account"],
+    " trotzdem nie."
+  ],
+  "03029b80dd09a636": [
+    "Die Anmeldung läge auf einem persönlichen Rechner. Persönliche Threads nutzen ",
+    ["account"],
+    " trotzdem nie."
+  ],
+  "080f091b98fdb3b0": [["machines"], " hat die Änderung nicht übernommen."],
+  "1a8cf7a054ea7c82": "Noch keine Nutzungsdaten",
+  "ef35149595066a71": "In Nutzung öffnen",
+  "89e8c3be7fa5627a": "Auf keiner Maschine angemeldet",
+  "32111e0efc4c768e": "Erneut anmelden",
+  "78a1a02732fc74e8": "Abmelden",
+  "30acc772bd65b287": "Mit Maschine verknüpfen…",
+  "bbbb1d67ba13c56f": "Kein Rechner verbunden",
+  "28c9510ff8e94893": "Trotzdem anmelden",
+  "622a159ad0eabdcb": "Läuft",
+  "b67dfd6af7548dc9": "Angeheftet",
+  "12213bee093a9859": "Bezeichnung",
+  "88ece39da5270cc6": "Konto entfernen",
   "2ff57f87e8109ebd": "Anmeldung beim Anbieter fehlgeschlagen. Versuch es erneut.",
   "445d87468187ff0e": "Dieser Anmeldelink ist keine Webadresse und wurde daher nicht geöffnet.",
   "73395c448cbb9d95": "Kopieren in die Zwischenablage fehlgeschlagen.",
@@ -17453,25 +17482,18 @@
   "d822e0a1cc449631": ["5 Stunden: ", ["percent"], " % übrig · Reset ", ["time"]],
   "253d6feac8b8221c": [["account"], " auf einem anderen Rechner anmelden"],
   "289f9e106b00e160": [["account"], " kann sich auf ", ["machine"], " nicht anmelden"],
-  "fc540a9dce858292": [["account"], " trotzdem auf ", ["machine"], " anmelden?"],
   "91b6e44a06862db8": [["account"], " auf ", ["machine"], " erneut anmelden?"],
-  "3b6fa321347d14f2": [
-    "Die Anmeldung läge auf einem Arbeitsrechner, wo Arbeitstools sie lesen können. Arbeitsthreads nutzen ",
-    ["account"],
-    " trotzdem nie."
-  ],
-  "03029b80dd09a636": [
-    "Die Anmeldung läge auf einem persönlichen Rechner. Persönliche Threads nutzen ",
-    ["account"],
-    " trotzdem nie."
-  ],
   "f37445c93f099886": "Layout zurücksetzen",
   "7227fa8bd55c5c1e": "Neue Threads",
   "ee30eb1ca80a2245": "Trotzdem anmelden…",
-  "28c9510ff8e94893": "Trotzdem anmelden",
-  "32111e0efc4c768e": "Erneut anmelden",
+  "707751a55102e02d": [["account"], " auf ", ["machine"]],
+  "41472813772e2baa": ["auf ", ["machine"]],
+  "7943cecdc68ea462": ["Anmeldung · ", ["plan"]],
+  "d0e591f300bfefff": "Anmeldung",
+  "2bfe5134101b5279": ["Threads dort können ", ["account"], " nicht verwenden."],
+  "d87f14c8d9a1e099": "Übersicht",
+  "57886ae9c159ba86": "Erfordert Aufmerksamkeit",
   "d2e3935596086f7e": "Nicht auf jedem Rechner geändert",
-  "080f091b98fdb3b0": [["machines"], " hat die Änderung nicht übernommen."],
   "eba58f63e54a4b26": "Konten anzeigen als",
   "99dc2bc33b72657d": "Konten",
   "23dcf9b0aeab1d6b": "Konten werden geladen",
@@ -17479,16 +17501,6 @@
   "367280f294c12f25": "Verbinde einen Rechner, um seine Claude- und Codex-Konten zu sehen.",
   "969c6dfdfacd5f51": "Erfordert Aufmerksamkeit",
   "ca4c9a2f87404e30": "Rechner",
-  "2bfe5134101b5279": ["Threads dort können ", ["account"], " nicht verwenden."],
-  "d87f14c8d9a1e099": "Übersicht",
-  "11ab8e23fbe0596a": [
-    "Wechsel bei ",
-    ["percent"],
-    " % übrig · komprimieren über ",
-    ["tokens"],
-    "k"
-  ],
-  "7b5089e12166ee61": "Automatischer Wechsel ist aus",
   "b60cc938ddd3c388": "Jedes Konto",
   "b0cee0ecb3b88d96": ["Konten konnten nicht geladen werden: ", ["reason"]],
   "891c403933a23309": [
@@ -17516,28 +17528,13 @@
   "dc6de46021f4f9ec": "Liste",
   "6d8e4ebc889bace9": "Konto hinzufügen",
   "795b4237872c1386": "Noch keine Konten",
-  "bbbb1d67ba13c56f": "Kein Rechner verbunden",
   "42a1cdfded79dbd2": "Nichts wird gewechselt, bis ein Pool ein zweites Konto hat.",
-  "57886ae9c159ba86": "Erfordert Aufmerksamkeit",
   "e39a57514be028e9": "Review",
   "ce29e376510a40f0": "Registriert",
   "2f1374c97bc95825": "Jetzt angemeldet",
   "65f0cf7f5bb6f35d": "Eine andere Organisation",
   "34f92dad67eaa32c": "Ein anderes Konto",
   "f868e5b3d0a59111": "Als neues Konto verwenden",
-  "78a1a02732fc74e8": "Abmelden",
-  "d1fc9b0696400c3a": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " auf ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " abmelden? Agenten, die dort damit laufen, werden beendet."
-  ],
   "f4c9ed38c1d2b868": "Konten werden geladen…",
   "1bffb4298d6653cb": "Hier erlaubte Konten",
   "1874bdb4f9e4ea01": "Pool umbenennen",
@@ -17547,7 +17544,6 @@
   "5d7213b6f0205d15": "Auf einem anderen Rechner anmelden…",
   "09f1dfae9e766719": "Das ist ein persönliches Konto",
   "fc7acaa1ee7156a7": "Das ist ein Arbeitskonto",
-  "12213bee093a9859": "Bezeichnung",
   "9b43664a04147b5d": "Der ACP konnte nicht vorbereitet werden.",
   "c1700d02d01e7577": "ACP Registry durchsuchen",
   "63d9d513f86087ec": "Agenten durchsuchen…",
@@ -19868,6 +19864,9 @@
   "e9be5e698b7d57ed": "RuCode startet neu und führt wieder einen Server auf diesem Computer aus.",
   "ad4c0dc7cb149010": "Neu starten und ausschalten",
   "6cf55bab5d92fa90": "Neu starten und einschalten",
+  "4b9afe99117b1be2": ["Konto auf ", ["machine"], " prüfen"],
+  "32082c645a3e6577": "Keine Konten",
+  "062fd011b893cd11": "Konto anmelden…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -20038,6 +20037,10 @@
   "dfabc4c20ab78d41": "Keine Lizenzen entsprechen dieser Suche.",
   "a6f0345697704afa": "Open-Source-Hinweise werden geladen…",
   "b52370a0dcac31a2": "Vorschau der Panel-Animation erneut abspielen",
+  "e7b371abd7ee2328": ["Prognose für ", ["pool"], " auf der Nutzungsseite öffnen"],
+  "05985cca3a53d804": "Wechsel",
+  "8fb8602602fa51a3": "Prognose in Nutzung",
+  "1c8845254ed8c4e1": "RuCode gruppiert Konten nach Organisation in Pools.",
   "1ecf552066a9867c": [["signal"], " senden"],
   "7048eb1a797cac72": [
     {
@@ -21802,6 +21805,18 @@
   "fa7abddc6635a0c7": "Vorschau",
   "25432b92f63341de": "Zufällig",
   "819b8358f449c6c2": "Zeilenhöhe",
+  "d1fc9b0696400c3a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " auf ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " abmelden? Agenten, die dort damit laufen, werden beendet."
+  ],
   "c29d5f2a4c4e6870": "Simlock-Host hinzufügen",
   "7e36fa960692e061": "Simlock-Host bearbeiten",
   "f605747d4ffbc063": "Der Server jeder ausgewählten Umgebung leiht Geräte mit seinem eigenen Agent-Token von deinem Simlock-Gateway und gibt sie beim Schließen frei.",
@@ -23262,6 +23277,81 @@
   "e15cd61017247408": "Andere Organisation",
   "ebd138034bbee6f9": "Anderes Konto",
   "da240aea90636e95": "Prüfung fehlgeschlagen",
+  "d0dc9743595c7b5d": "5 Stunden",
+  "b3f11f03195b5d6b": "Wöchentlich",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["In Nutzung · ", ["count"], " Agent."],
+        "other": ["In Nutzung · ", ["count"], " Agenten."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Neue Threads starten hier.",
+  "5541f6d19dbfde0b": ["Übergibt bei ", ["percent"], "% Rest an ", ["account"], "."],
+  "ccdecffb4bbad8f2": [
+    "Übergibt bei ",
+    ["percent"],
+    "% Rest an ",
+    ["account"],
+    ", etwa um ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Füllt sich um ", ["time"], " wieder auf."],
+  "16c6f0dbc3dc4e96": ["Ist etwa um ", ["start"], " aufgebraucht. Lücke bis ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Übernimmt die Agenten von ", ["account"], " bei ", ["percent"], "% Rest."],
+  "20a7e8b449a8e8cf": ["Übernimmt die Agenten von ", ["account"], " etwa um ", ["time"], "."],
+  "11ab8e23fbe0596a": [
+    "Wechsel bei ",
+    ["percent"],
+    " % übrig · komprimieren über ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "Automatischer Wechsel ist aus",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gültig für ", ["count"], " Tag"],
+        "other": ["Gültig für ", ["count"], " Tage"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Abgelaufen ", ["when"]],
+  "cec6d08ea16f47a4": "Hier anmelden",
+  "0170ef76bdec88bb": "Angemeldet · erneut anmelden",
+  "3eb81024eedea605": "Arbeitsmaschine · Trotzdem anmelden…",
+  "5e794ed1f23b42cc": "Persönliche Maschine · Trotzdem anmelden…",
+  "7aa4a9842d0cee53": [
+    ["account"],
+    " aus RuCode entfernen? Es wird auf jeder Maschine abgemeldet."
+  ],
+  "9591fc64b77c6c24": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["account"],
+          " aus RuCode entfernen? Es wird auf jeder Maschine abgemeldet und sein ",
+          ["count"],
+          " laufender Agent stoppt."
+        ],
+        "other": [
+          ["account"],
+          " aus RuCode entfernen? Es wird auf jeder Maschine abgemeldet und seine ",
+          ["count"],
+          " laufenden Agenten stoppen."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " wurde nicht abgemeldet. Versuche es erneut."],
   "9052ec822facbcc8": "Anmeldung abgelaufen",
   "c0805785fc913f83": "Auf keinem Rechner angemeldet",
   "cf69e6aa254d5e70": [
