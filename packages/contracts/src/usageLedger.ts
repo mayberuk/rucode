@@ -71,11 +71,13 @@ export const UsageRecord = Schema.Struct({
 });
 export type UsageRecord = typeof UsageRecord.Type;
 
-/** Group key for a null value, such as no account or no initiative. */
+/** @public Group key for a null value, such as no account or no initiative. */
 export const USAGE_GROUP_NONE = "none";
-/** Group key for the sum of the groups beyond a limit. */
+/** @public Group key for the sum of the groups beyond a limit. */
 export const USAGE_GROUP_OTHER = "other";
+/** @public */
 export const USAGE_LEDGER_GROUP_LIMIT = 200;
+/** @public */
 export const USAGE_LEDGER_SERIES_LIMIT = 20;
 
 /** `session` serves detail views only; the Group by control offers the others. */
@@ -327,6 +329,7 @@ export const UsageFleetRead = Schema.Struct({
 });
 export type UsageFleetRead = typeof UsageFleetRead.Type;
 
+/** @public */
 export const USAGE_TOOL_NAME = "usage_read";
 
 export const UsageToolRange = Schema.Literals(["5h", "24h", "7d", "30d"]);
