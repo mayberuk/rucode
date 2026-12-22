@@ -57,6 +57,8 @@ interface WakeThread {
 
 interface ThreadState {
   readonly turnRunning: boolean;
+  /** Its own background tasks still run, so it is due another turn. */
+  readonly backgroundTasks: boolean;
   readonly settled: boolean;
 }
 
@@ -897,7 +899,10 @@ const make = Effect.gen(function* () {
       const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
       if (open || mark === undefined || allPartsMerged(work)) continue;
       if (driver.stage.value?.stage === "done") continue;
-      if ((yield* inputs.threadState(driver.threadId))?.turnRunning !== false) continue;
+      const state = yield* inputs.threadState(driver.threadId);
+      if (state?.turnRunning !== false) continue;
+      // A finished task starts the driver's next turn; one that outlasts the next mark may be stuck.
+      if (state.backgroundTasks && mark === STANDSTILL_MARKS_MS[0]) continue;
       const waiting = openDecisionsOf(work, nowMs).toSorted((left, right) =>
         left.raisedAt < right.raisedAt ? -1 : 1,
       );

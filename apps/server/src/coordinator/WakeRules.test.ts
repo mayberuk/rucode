@@ -159,6 +159,9 @@ const host = (overrides: Partial<HostView> = {}): HostView => ({
   ...overrides,
 });
 
+type ThreadState = NonNullable<Effect.Success<ReturnType<WakeInputs["Service"]["threadState"]>>>;
+const quiet: ThreadState = { turnRunning: false, backgroundTasks: false, settled: false };
+
 class Rig extends Context.Service<
   Rig,
   {
@@ -171,9 +174,7 @@ class Rig extends Context.Service<
     readonly superseded: Queue.Queue<readonly [string, string, string | null]>;
     readonly onRefresh: Ref.Ref<Effect.Effect<void>>;
     readonly feedState: Ref.Ref<SourceHealth["state"]>;
-    readonly threadStates: Ref.Ref<
-      ReadonlyMap<ThreadId, { readonly turnRunning: boolean; readonly settled: boolean }>
-    >;
+    readonly threadStates: Ref.Ref<ReadonlyMap<ThreadId, ThreadState>>;
     readonly workerAsks: Ref.Ref<ReadonlyArray<OpenThreadQuestion>>;
     readonly workerRequest: Ref.Ref<RuntimeRequestId | null>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
@@ -202,9 +203,7 @@ const rigLayer = Layer.effect(
       superseded: yield* Queue.unbounded<readonly [string, string, string | null]>(),
       onRefresh: yield* Ref.make<Effect.Effect<void>>(Effect.void),
       feedState: yield* Ref.make<SourceHealth["state"]>("live"),
-      threadStates: yield* Ref.make<
-        ReadonlyMap<ThreadId, { readonly turnRunning: boolean; readonly settled: boolean }>
-      >(new Map()),
+      threadStates: yield* Ref.make<ReadonlyMap<ThreadId, ThreadState>>(new Map()),
       workerAsks: yield* Ref.make<ReadonlyArray<OpenThreadQuestion>>([]),
       workerRequest: yield* Ref.make<RuntimeRequestId | null>(null),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
@@ -306,10 +305,7 @@ const doubles = Layer.unwrap(
           pendingInputRequest: (threadId) =>
             threadId === worker ? Ref.get(rig.workerRequest) : Effect.succeed(null),
           threadState: (threadId) =>
-            Effect.map(
-              Ref.get(rig.threadStates),
-              (states) => states.get(threadId) ?? { turnRunning: false, settled: false },
-            ),
+            Effect.map(Ref.get(rig.threadStates), (states) => states.get(threadId) ?? quiet),
           machine: Effect.flatMap(Ref.get(rig.machine), (value) =>
             observedNow(value, "referee", 30),
           ),
@@ -1288,9 +1284,11 @@ describe("dispatch runs", () => {
         new Map(records).set(threadId, record(threadId, overrides)),
       ),
     );
-  const setState = (threadId: ThreadId, state: { turnRunning: boolean; settled: boolean }) =>
+  const setState = (threadId: ThreadId, state: Partial<ThreadState>) =>
     Effect.flatMap(Rig, (rig) =>
-      Ref.update(rig.threadStates, (states) => new Map(states).set(threadId, state)),
+      Ref.update(rig.threadStates, (states) =>
+        new Map(states).set(threadId, { ...quiet, ...state }),
+      ),
     );
   const nextLines = Effect.map(nextMessage, ({ text }) => linesOf(text));
 
@@ -1406,7 +1404,7 @@ describe("dispatch runs", () => {
   it.effect.each([
     ["paused", setRecord(worker, { hold: { until: at(9000), reason: "CI", setBy: "person" } })],
     ["done", setRecord(worker, done("status-tool"))],
-    ["settled", setState(worker, { turnRunning: false, settled: true })],
+    ["settled", setState(worker, { settled: true })],
     [
       "no longer overseen",
       Effect.flatMap(Rig, ({ records }) =>
@@ -1434,7 +1432,7 @@ describe("dispatch runs", () => {
 
   it.effect.each([
     ["done, as dispatch says once a part merges", setRecord(worker, done("dispatch"))],
-    ["in the middle of a turn", setState(worker, { turnRunning: true, settled: false })],
+    ["in the middle of a turn", setState(worker, { turnRunning: true })],
     [
       "waiting for another driver's gate in the same initiative",
       put(gate(-60, "passed", [], { part: "part-3", threadId: parent, state: "open" })),
@@ -1461,14 +1459,28 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a driver waiting on its own background task is reported once 2 hours pass", () =>
+    Effect.gen(function* () {
+      const { rig, scheduler } = yield* begin;
+      yield* setState(worker, { backgroundTasks: true });
+      yield* put(gate(0, "failed", ["coverage"]));
+      yield* ticks(239);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      yield* sentinel;
+      assert.include((yield* nextLines)[0], "Fix the sidebar: no run or gate for 2 h;");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a driver still at a standstill when its turn or pause ends is reported then", () =>
     Effect.gen(function* () {
       yield* begin;
       yield* put(gate(0, "passed"), gate(0, "passed", [], { initiative: "b", threadId: parent }));
-      yield* setState(worker, { turnRunning: true, settled: false });
+      yield* setState(worker, { turnRunning: true });
       yield* setRecord(parent, { hold: { until: at(9015), reason: "CI", setBy: "person" } });
       yield* ticks(80);
-      yield* setState(worker, { turnRunning: false, settled: false });
+      yield* setState(worker, {});
       yield* ticks(1);
       yield* sentinel;
       assert.include((yield* nextLines)[0], "Fix the sidebar: no run or gate for 40 min;");
