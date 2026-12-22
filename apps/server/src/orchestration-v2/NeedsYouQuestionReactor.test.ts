@@ -246,6 +246,21 @@ it.effect("keeps the person's questions through an agent's run, until the overse
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps a question waiting when the person's next run ends without a reply", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* completeRun(1, decision);
+    const before = yield* projections.getThreadShell(threadId);
+    expect(before?.pendingRuntimeRequest).toMatchObject({ kind: "user_input" });
+
+    const thread = yield* completeRun(2, "");
+    expect(thread.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
+    const after = yield* projections.getThreadShell(threadId);
+    expect(after?.pendingRuntimeRequest).toEqual(before?.pendingRuntimeRequest);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("ignores question lines inside a fenced code block", () =>
   Effect.gen(function* () {
     yield* setup;

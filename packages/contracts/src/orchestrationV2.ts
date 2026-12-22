@@ -4463,6 +4463,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
       }),
     ),
     possibleQuestion: Schema.Boolean,
+    /** The run ended without a reply, such as a compaction, so it settles no earlier question. */
+    noReply: Schema.optional(Schema.Boolean),
   }),
   /** Brings a thread in line with its oversight link and the cards its coordinator has open. */
   Schema.Struct({

@@ -142,6 +142,16 @@ export function recordAsks(
   };
 }
 
+/** Takes the questions over into a run that ended without a reply, or they would count as answered by it. */
+export function carryQuestions(previous: QuestionState, runId: RunId): QuestionState {
+  return {
+    ...previous,
+    openQuestions: previous.openQuestions.map((question) =>
+      isCallKey(question.key) ? question : { ...question, runId },
+    ),
+  };
+}
+
 export function callQuestion(call: {
   readonly id: CoordinatorCallId;
   readonly question: string;

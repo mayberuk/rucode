@@ -98,6 +98,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
+  carryQuestions,
   dismissQuestion,
   nextQuestionAlertId,
   questionKeyOfRequest,
@@ -13380,18 +13381,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       const previous = threadQuestionState(thread);
-      const next = recordAsks(previous, command, {
-        runId: command.runId,
-        completedAt: completedAt.value,
-        // A coordinator answers for the person on the threads it runs.
-        answered: messages.some(
-          (message) =>
-            message.scheduledTaskId === undefined &&
-            (message.createdBy === "user" ||
-              (thread.overseenByThreadId != null &&
-                message.senderThreadId === thread.overseenByThreadId)),
-        ),
-      });
+      // A coordinator answers for the person on the threads it runs.
+      const answered = messages.some(
+        (message) =>
+          message.scheduledTaskId === undefined &&
+          (message.createdBy === "user" ||
+            (thread.overseenByThreadId != null &&
+              message.senderThreadId === thread.overseenByThreadId)),
+      );
+      if (command.noReply === true && !answered) return;
+      const next =
+        command.noReply === true
+          ? carryQuestions(previous, command.runId)
+          : recordAsks(previous, command, {
+              runId: command.runId,
+              completedAt: completedAt.value,
+              answered,
+            });
       if (questionStatesEqual(previous, next)) return;
       yield* emitQuestions(command, thread, next, events);
     },

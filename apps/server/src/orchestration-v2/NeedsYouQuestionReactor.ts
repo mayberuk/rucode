@@ -41,6 +41,7 @@ const make = Effect.gen(function* () {
         runId: run.id,
         completedAt: completionTime,
         ...detectAsks(answer?.text ?? ""),
+        noReply: !answer?.text.trim(),
       });
     },
     (effect, run) =>
