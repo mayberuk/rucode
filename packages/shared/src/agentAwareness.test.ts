@@ -225,7 +225,10 @@ describe("projectThreadAwarenessV2", () => {
         | "activityRunStatus"
         | "latestRunBackgroundWake"
         | "latestRunCompletedAt"
+        | "latestRunRequestedAt"
+        | "latestRunStartedAt"
         | "latestRunStopRequested"
+        | "latestUserAuthoredMessageAt"
         | "overseenByThreadId"
         | "status"
         | "pendingBackgroundTasks"
@@ -489,42 +492,51 @@ describe("projectThreadAwarenessV2", () => {
   });
 
   it.each([
-    ["the run that raised it works on", { activityRunStatus: "running" }, "waiting_for_input"],
-    ["that run finished", { status: "completed", latestRunCompletedAt: 1 }, "completed"],
-    ["that run failed", { status: "failed", latestRunCompletedAt: 1 }, "failed"],
-    ["the last run ended before it", { latestRunCompletedAt: -1 }, "waiting_for_input"],
-    ["a next run works", { activityRunStatus: "running", activityRunStartedAt: 1 }, "running"],
-  ] as const)("while a call card is open and %s", (_case, state, phase) => {
-    const minutesAfterCard = (minutes: number) => DateTime.add(updatedAt, { minutes });
-    const { activityRunStartedAt, latestRunCompletedAt, ...run } = {
-      activityRunStartedAt: -5,
-      latestRunCompletedAt: null,
-      ...state,
-    };
-    const input = { environmentId: "env-1" as EnvironmentId, project };
-    const request = {
-      id: RuntimeRequestId.make("question:call-1:1"),
-      kind: "user_input" as const,
-      createdAt: updatedAt,
-      blocking: false,
-    };
-    const thread = v2Thread({
-      status: "completed",
-      ...run,
-      activityRunStartedAt: minutesAfterCard(activityRunStartedAt),
-      latestRunCompletedAt:
-        latestRunCompletedAt === null ? null : minutesAfterCard(latestRunCompletedAt),
-      pendingRuntimeRequest: { ...request, callCardsOnly: true },
-    });
-    expect(projectThreadAwarenessV2({ ...input, thread })?.phase).toBe(phase);
-    // A question from a final message waits on the person's reply, whatever the runs did since.
-    expect(
-      projectThreadAwarenessV2({
-        ...input,
-        thread: { ...thread, pendingRuntimeRequest: request },
-      })?.phase,
-    ).toBe("waiting_for_input");
-  });
+    ["person", -5, "running", "waiting_for_input"],
+    ["person", -5, "completed", "waiting_for_input"],
+    ["person", -5, "failed", "failed"],
+    ["person", -15, "failed", "waiting_for_input"],
+    ["person", 1, "running", "running"],
+    ["person", 1, "completed", "completed"],
+    ["person", 1, "interrupted", "waiting_for_input"],
+    ["wake", 1, "running", "waiting_for_input"],
+    ["wake", 1, "completed", "waiting_for_input"],
+    ["wake", 1, "failed", "failed"],
+    ["agent", 1, "completed", "waiting_for_input"],
+  ] as const)(
+    "beside an open call card, a 10 min run by the %s from minute %i that is %s",
+    (...row) => {
+      const [startedBy, startedAt, status, phase] = row;
+      const minutesAfterCard = (minutes: number) => DateTime.add(updatedAt, { minutes });
+      const input = { environmentId: "env-1" as EnvironmentId, project };
+      const request = {
+        id: RuntimeRequestId.make("question:call-1:1"),
+        kind: "user_input" as const,
+        createdAt: updatedAt,
+        blocking: false,
+      };
+      const working = status === "running";
+      const thread = v2Thread({
+        status,
+        activityRunStatus: working ? status : null,
+        activityRunStartedAt: working ? minutesAfterCard(startedAt) : null,
+        latestRunRequestedAt: minutesAfterCard(startedAt),
+        latestRunStartedAt: minutesAfterCard(startedAt),
+        latestRunCompletedAt: working ? null : minutesAfterCard(startedAt + 10),
+        latestRunBackgroundWake: startedBy === "wake",
+        latestUserAuthoredMessageAt: minutesAfterCard(startedBy === "person" ? startedAt : -20),
+        pendingRuntimeRequest: { ...request, callCardsOnly: true },
+      });
+      expect(projectThreadAwarenessV2({ ...input, thread })?.phase).toBe(phase);
+      // A question from a final message waits on the person's reply, whatever the runs did since.
+      expect(
+        projectThreadAwarenessV2({
+          ...input,
+          thread: { ...thread, pendingRuntimeRequest: request },
+        })?.phase,
+      ).toBe("waiting_for_input");
+    },
+  );
 
   it("does not present authentication refreshes as user approvals", () => {
     expect(

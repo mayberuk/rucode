@@ -170,7 +170,10 @@ export interface ProjectThreadAwarenessV2Input {
     | "lineage"
     | "latestRunBackgroundWake"
     | "latestRunCompletedAt"
+    | "latestRunRequestedAt"
+    | "latestRunStartedAt"
     | "latestRunStopRequested"
+    | "latestUserAuthoredMessageAt"
     | "modelSelection"
     | "overseenByThreadId"
     | "pendingBackgroundTasks"
@@ -195,21 +198,54 @@ function waitsForPerson(thread: ProjectThreadAwarenessV2Input["thread"]): boolea
   );
 }
 
+/** Whether the latest run took up the person's own message, not a wake's or another agent's. */
+function startedByPerson(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "latestRunBackgroundWake" | "latestRunRequestedAt" | "latestUserAuthoredMessageAt"
+  >,
+): boolean {
+  return (
+    thread.latestRunBackgroundWake !== true &&
+    thread.latestRunRequestedAt != null &&
+    thread.latestUserAuthoredMessageAt != null &&
+    !DateTime.isGreaterThan(thread.latestRunRequestedAt, thread.latestUserAuthoredMessageAt)
+  );
+}
+
 /**
- * Whether a run started or ended after the newest open call card. The card had its turn as the
- * thread's state then; it can stay open for days, so the run's own state counts again.
+ * Whether the latest run speaks for the thread although a call card is open. A phone shows one
+ * state per thread, so only a later failure or a later run of the person's may hide the card.
  */
 export function runFollowsCards(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStartedAt" | "activityRunStatus" | "latestRunCompletedAt" | "pendingRuntimeRequest"
+    | "activityRunStartedAt"
+    | "activityRunStatus"
+    | "latestRunBackgroundWake"
+    | "latestRunCompletedAt"
+    | "latestRunRequestedAt"
+    | "latestRunStartedAt"
+    | "latestRunStopRequested"
+    | "latestUserAuthoredMessageAt"
+    | "pendingRuntimeRequest"
+    | "status"
   >,
 ): boolean {
   const request = thread.pendingRuntimeRequest;
   if (request?.callCardsOnly !== true) return false;
-  const changedAt =
-    thread.activityRunStatus == null ? thread.latestRunCompletedAt : thread.activityRunStartedAt;
-  return changedAt != null && DateTime.isGreaterThan(changedAt, request.createdAt);
+  const afterCard = (at: DateTime.Utc | null | undefined) =>
+    at != null && DateTime.isGreaterThan(at, request.createdAt);
+  if (thread.activityRunStatus != null) {
+    return startedByPerson(thread) && afterCard(thread.activityRunStartedAt);
+  }
+  if (thread.status === "failed") return afterCard(thread.latestRunCompletedAt);
+  return (
+    thread.status === "completed" &&
+    thread.latestRunStopRequested !== true &&
+    startedByPerson(thread) &&
+    afterCard(thread.latestRunStartedAt)
+  );
 }
 
 export function projectThreadAwarenessV2(

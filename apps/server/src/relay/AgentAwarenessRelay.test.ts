@@ -1228,53 +1228,128 @@ describe("AgentAwarenessRelay", () => {
       }),
   );
 
-  it.effect("alerts once for a call card and still reports how the runs behind it end", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(NOW));
-      const { relay, currentShell, publications } = yield* makeTestRelay();
-      const later = (seconds: number) => DateTime.add(DateTime.makeUnsafe(NOW), { seconds });
-      const card = (id: string, raisedAt: number) => ({
+  describe("a coordinator's open call card", () => {
+    const later = (seconds: number) => DateTime.add(DateTime.makeUnsafe(NOW), { seconds });
+    const card = (id: string, raisedAt: number) => ({
+      pendingRuntimeRequest: {
         id: RuntimeRequestId.make(`question:call-${id}`),
         kind: "user_input" as const,
         createdAt: later(raisedAt),
         blocking: false,
         callCardsOnly: true,
-      });
-      const running = (startedAt: number) => ({
-        activityRunStatus: "running" as const,
-        activityRunStartedAt: later(startedAt),
-      });
-      const ended = (status: "completed" | "failed", endedAt: number) => ({
-        status,
-        latestRunCompletedAt: later(endedAt),
-      });
-      const phasesAfter = Effect.fnUntraced(function* (
-        overrides: Partial<OrchestrationV2ThreadShell>,
-      ) {
-        const before = publications.length;
-        yield* Ref.set(currentShell, shell(overrides));
+      },
+    });
+    const run = (startedBy: "person" | "wake", startedAt: number) => ({
+      latestRunRequestedAt: later(startedAt),
+      latestRunStartedAt: later(startedAt),
+      latestRunBackgroundWake: startedBy === "wake",
+      latestUserAuthoredMessageAt: later(startedBy === "person" ? startedAt : 0),
+    });
+    const working = (startedBy: "person" | "wake", startedAt: number) => ({
+      ...run(startedBy, startedAt),
+      activityRunStatus: "running" as const,
+      activityRunStartedAt: later(startedAt),
+      updatedAt: later(startedAt),
+    });
+    const ended = (
+      startedBy: "person" | "wake",
+      status: "completed" | "failed",
+      startedAt: number,
+      endedAt: number,
+    ) => ({
+      ...run(startedBy, startedAt),
+      status,
+      latestRunCompletedAt: later(endedAt),
+      updatedAt: later(endedAt),
+    });
+    const first = card("first", 10);
+
+    it.effect("stays on the phone until the person's own run or a failure follows it", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const { relay, currentShell, publications } = yield* makeTestRelay();
+        // The relay keeps one state per thread, so the last one published is what the phone shows.
+        const phone = Effect.fnUntraced(function* (overrides: Partial<OrchestrationV2ThreadShell>) {
+          const before = publications.length;
+          yield* Ref.set(currentShell, shell(overrides));
+          yield* relay.publishThread(THREAD_ID);
+          yield* TestClock.adjust("5 seconds");
+          yield* relay.drain;
+          return {
+            sent: publications.length - before,
+            shows: publications.at(-1)?.state?.phase,
+          };
+        });
+        const input = (sent: number) => ({ sent, shows: "waiting_for_input" as const });
+
+        yield* phone(working("person", 1));
+        assert.deepEqual(yield* phone({ ...working("person", 1), ...first }), input(1));
+        const raisedAndOver = { ...ended("person", "completed", 1, 13), ...first };
+        assert.deepEqual(yield* phone(raisedAndOver), input(0));
+        for (const at of [100, 200, 300]) {
+          assert.deepEqual(yield* phone({ ...working("wake", at), ...first }), input(0));
+          const over = { ...ended("wake", "completed", at, at + 5), ...first };
+          assert.deepEqual(yield* phone(over), input(0));
+        }
+
+        const answering = { ...working("person", 400), ...first };
+        assert.deepEqual(yield* phone(answering), { sent: 1, shows: "running" });
+        const answered = { ...ended("person", "completed", 400, 410), ...first };
+        assert.deepEqual(yield* phone(answered), { sent: 1, shows: "completed" });
+        assert.deepEqual(yield* phone({ ...working("wake", 500), ...first }), input(1));
+        const broken = ended("wake", "failed", 500, 510);
+        assert.deepEqual(yield* phone({ ...broken, ...first }), { sent: 1, shows: "failed" });
+        assert.deepEqual(yield* phone({ ...broken, ...card("second", 520) }), input(1));
+      }),
+    );
+
+    it.effect.each([
+      ["the relay reads the thread only once its run is over", false],
+      ["the first publish fails and the run ends before the retry", true],
+    ] as const)("reaches the phone although %s", ([, publishFails]) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          respond: (attempt) =>
+            publishFails && attempt === 2
+              ? new Response("unavailable", { status: 503 })
+              : Response.json({ ok: true, deliveries: [] }),
+        });
+        yield* Ref.set(currentShell, shell(working("person", 1)));
         yield* relay.publishThread(THREAD_ID);
+        if (publishFails) {
+          yield* Ref.set(currentShell, shell({ ...working("person", 1), ...first }));
+          yield* relay.publishThread(THREAD_ID);
+        }
+        yield* Ref.set(currentShell, shell({ ...ended("person", "completed", 1, 13), ...first }));
+        if (publishFails) yield* TestClock.adjust("1 second");
+        else yield* relay.publishThread(THREAD_ID);
+        yield* relay.drain;
         yield* TestClock.adjust("5 seconds");
         yield* relay.drain;
-        return publications.slice(before).map(({ state }) => state?.phase);
-      });
-      const first = { pendingRuntimeRequest: card("first", 2) };
+        assert.equal(publications.length, publishFails ? 3 : 2);
+        assert.equal(publications.at(-1)?.state?.phase, "waiting_for_input");
+      }),
+    );
 
-      assert.deepEqual(yield* phasesAfter({ ...running(1), ...first }), ["waiting_for_input"]);
-      assert.deepEqual(yield* phasesAfter({ ...running(1), ...first }), []);
-      assert.deepEqual(yield* phasesAfter({ ...ended("completed", 10), ...first }), ["completed"]);
-      assert.deepEqual(yield* phasesAfter({ ...running(20), ...first }), ["running"]);
-      assert.deepEqual(yield* phasesAfter({ ...ended("failed", 30), ...first }), ["failed"]);
-      assert.deepEqual(yield* phasesAfter(ended("failed", 30)), []);
-      assert.deepEqual(
-        yield* phasesAfter({
-          ...ended("failed", 30),
-          pendingRuntimeRequest: card("second", 40),
-        }),
-        ["waiting_for_input"],
-      );
-    }),
-  );
+    it.effect("reaches the phone again after a server restart", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(DateTime.toEpochMillis(later(60)));
+        const waiting = shell({ ...ended("person", "completed", 1, 13), ...first });
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          catchUpThreads: [waiting],
+        });
+        yield* Ref.set(currentShell, waiting);
+        yield* relay.start();
+        yield* TestClock.adjust("1 second");
+        yield* relay.drain;
+        assert.deepEqual(
+          publications.map(({ state }) => state?.phase),
+          ["waiting_for_input"],
+        );
+      }),
+    );
+  });
 
   it.effect("stays quiet about a run a coordinator oversaw, also once it lets the thread go", () =>
     Effect.gen(function* () {
