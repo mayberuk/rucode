@@ -1306,8 +1306,9 @@ describe("DispatchFeedIngest decisions", () => {
           opened(4, run("other", "/work/c", 13, { initiative: "init-two" })),
         );
         yield* h.refreshAt(5);
-        assert.deepStrictEqual(kinds(yield* h.take(3)), [
+        assert.deepStrictEqual(kinds(yield* h.take(4)), [
           "run-changed",
+          "decision-opened",
           "run-changed",
           "run-changed",
         ]);
@@ -1354,13 +1355,46 @@ describe("DispatchFeedIngest decisions", () => {
         const stored = (yield* h.store.listDispatchRuns()).map(({ view }) => view);
         assert.deepStrictEqual(
           stored.flatMap((view) => view.openDecisions.map((decision) => decision.id)).toSorted(),
-          ["no-such-part", "same-folder"],
+          ["before-any-run", "no-such-part", "same-folder"],
         );
         assert.deepStrictEqual(
           stored
             .find((view) => view.part === "a")
             ?.resolvedDecisions.map(({ id, dir }) => [id, dir]),
           [["same-part", "/work/main"]],
+        );
+      }),
+    ),
+  );
+
+  it.effect("a decision raised before any related run waits for one, also across a restart", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const day = 86_400;
+        const main = { dir: "/work/main", initiative: "init-one", needs_person: true };
+        const run = { run: "r-a", part: "a", dir: "/work/a", pid: 11 };
+        yield* h.append(
+          raised(0, "day-old", main),
+          raised(20, "answered", main),
+          raised(30, "waiting", main),
+          resolved(40, "answered", main),
+        );
+        yield* h.refreshAt(41);
+
+        const restarted = yield* h.build;
+        yield* h.append(
+          opened(50, { ...run, run: "r-unrelated", part: "z", dir: "/work/z", pid: 12 }),
+          opened(day + 10, { ...run, initiative: "init-one" }),
+          gateOpened(day + 20, { ...run, run: "r-gate", pid: 13, initiative: "init-one", wave: 2 }),
+        );
+        yield* h.at(day + 21);
+        yield* restarted.refresh;
+        const stored = yield* h.store.listDispatchRuns();
+        assert.deepStrictEqual(
+          stored.flatMap(({ view }) =>
+            view.openDecisions.map(({ id, dir, raisedAt }) => [view.run, id, dir, raisedAt]),
+          ),
+          [["r-a", "waiting", "/work/main", stamp(30)]],
         );
       }),
     ),

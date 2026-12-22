@@ -23,7 +23,11 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { CoordinatorStore, type CoordinatorStoreError } from "../persistence/CoordinatorStore.ts";
+import {
+  CoordinatorStore,
+  type CoordinatorStoreError,
+  type UnlinkedDecision,
+} from "../persistence/CoordinatorStore.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWatcher.ts";
@@ -64,6 +68,8 @@ const RESOLVED_KEPT = 10;
 const LABEL_MAX = 120;
 /** Process ids are reused, so an older row's id may already belong to another thread's process. */
 const PROCESS_LOOKUP_MS = 120_000;
+/** No wake rule reports a decision older than this. */
+const UNLINKED_KEPT_MS = 24 * 60 * 60_000;
 
 interface Launch {
   readonly pid: number;
@@ -92,6 +98,8 @@ interface Folded {
   readonly dirs: ReadonlyMap<string, string>;
   readonly durations: ReadonlyArray<PhaseDuration>;
   readonly changes: ReadonlyArray<DispatchFeedChange>;
+  /** Open decisions with no related run yet. */
+  readonly unlinked: ReadonlyArray<UnlinkedDecision>;
 }
 
 type Confirmation = NonNullable<DispatchRunView["silenceConfirmed"]>;
@@ -148,7 +156,9 @@ function foldRows(
   launches: Launches,
   rows: ReadonlyArray<RunFeedRow>,
   threads: ReadonlyMap<string, ThreadId>,
+  stillUnlinked: ReadonlyArray<UnlinkedDecision>,
 ): Folded {
+  let unlinked = stillUnlinked;
   const next = new Map(launches);
   const touched = new Set<string>();
   const dirs = new Map<string, string>();
@@ -189,10 +199,10 @@ function foldRows(
     return threadId === undefined ? {} : { threadId };
   };
 
-  const holding = (row: RowOf<"decision-raised" | "decision-resolved">) =>
+  const holding = (row: { readonly id: string; readonly dir: string }) =>
     [...next].filter(([, { view }]) => view.openDecisions.some(isDecision(view, row)));
   /** The newest run of the decision's initiative, or else of its folder, same part first. */
-  const relatedRun = (row: RowOf<"decision-raised">) => {
+  const relatedRun = (row: UnlinkedDecision) => {
     const { initiative } = row;
     const sameInitiative = [...next].filter(
       ([, { view }]) => initiative !== undefined && view.initiative === initiative,
@@ -209,11 +219,50 @@ function foldRows(
     const newest = newestOf(from.map(([, launch]) => launch));
     return from.filter(([, launch]) => launch === newest);
   };
+  const recentUnlinked = (nowMs: number) =>
+    unlinked.filter(({ ts }) => nowMs - Date.parse(ts) <= UNLINKED_KEPT_MS);
+
+  const raise = (row: UnlinkedDecision) => {
+    const at = iso(Date.parse(row.ts));
+    const held = holding(row);
+    const own = group(row.dir, row.part, count(row.wave));
+    const members = held.length > 0 ? held : own.length > 0 ? own : relatedRun(row);
+    if (members.length === 0) {
+      const kept = recentUnlinked(Date.parse(row.ts));
+      const known = kept.some(({ id, dir }) => id === row.id && dir === row.dir);
+      unlinked = known ? kept : [...kept, row];
+      return;
+    }
+    const updated = members.map(([key, launch]) => {
+      const isRaised = isDecision(launch.view, row);
+      const opened = {
+        id: row.id,
+        kind: row.kind,
+        personOnly: personOnlyOf(row.person_only),
+        needsPerson: row.needs_person ?? false,
+        dir: row.dir,
+        raisedAt: launch.view.openDecisions.find(isRaised)?.raisedAt ?? at,
+      };
+      const raised = withView(launch, {
+        openDecisions: [
+          ...launch.view.openDecisions.filter((decision) => !isRaised(decision)),
+          opened,
+        ],
+      });
+      save(key, raised, at);
+      return raised;
+    });
+    const newest = newestOf(updated);
+    if (newest !== null && held.length === 0) {
+      changes.push({ kind: "decision-opened", run: newest.view });
+    }
+  };
 
   for (const row of rows) {
     const parsed = Date.parse(row.ts);
     if (!Number.isFinite(parsed)) continue;
     const at = iso(parsed);
+    const launchesBefore = next.size;
 
     switch (row.event) {
       case "run-opened": {
@@ -419,32 +468,7 @@ function foldRows(
         break;
       }
       case "decision-raised": {
-        const held = holding(row);
-        const own = group(row.dir, row.part, count(row.wave));
-        const members = held.length > 0 ? held : own.length > 0 ? own : relatedRun(row);
-        const updated = members.map(([key, launch]) => {
-          const isRaised = isDecision(launch.view, row);
-          const opened = {
-            id: row.id,
-            kind: row.kind,
-            personOnly: personOnlyOf(row.person_only),
-            needsPerson: row.needs_person ?? false,
-            dir: row.dir,
-            raisedAt: launch.view.openDecisions.find(isRaised)?.raisedAt ?? at,
-          };
-          const raised = withView(launch, {
-            openDecisions: [
-              ...launch.view.openDecisions.filter((decision) => !isRaised(decision)),
-              opened,
-            ],
-          });
-          save(key, raised, at);
-          return raised;
-        });
-        const newest = newestOf(updated);
-        if (newest !== null && held.length === 0) {
-          changes.push({ kind: "decision-opened", run: newest.view });
-        }
+        raise(row);
         break;
       }
       case "decision-resolved": {
@@ -454,6 +478,7 @@ function foldRows(
           decisionId: row.id,
           choice: row.choice ?? null,
         });
+        unlinked = unlinked.filter(({ id, dir }) => id !== row.id || dir !== row.dir);
         const members = new Map([...group(row.dir, row.part, count(row.wave)), ...holding(row)]);
         const resolved = {
           id: row.id,
@@ -510,9 +535,14 @@ function foldRows(
       case "decision-applied":
         break;
     }
+    if (next.size > launchesBefore && unlinked.length > 0) {
+      const waiting = recentUnlinked(parsed);
+      unlinked = [];
+      for (const decision of waiting) raise(decision);
+    }
   }
 
-  return { launches: next, touched, dirs, durations, changes };
+  return { launches: next, touched, dirs, durations, changes, unlinked };
 }
 
 /** Nearest-rank 80th percentile. */
@@ -613,6 +643,7 @@ const make = Effect.gen(function* () {
   });
 
   let committed: Launches | null = null;
+  let unlinked: ReadonlyArray<UnlinkedDecision> = [];
   let started = false;
   let health: SourceHealth = {
     source: "dispatch-feed",
@@ -633,6 +664,7 @@ const make = Effect.gen(function* () {
 
   const load = Effect.gen(function* () {
     const stored = yield* store.listDispatchRuns();
+    unlinked = Option.getOrElse(yield* store.getSetting("unlinkedDecisions"), () => []);
     return new Map(
       stored.map((entry): [string, Launch] => [
         launchKey(entry.view.run, entry.view.wave, entry.pid),
@@ -862,6 +894,7 @@ const make = Effect.gen(function* () {
         committed,
         read.rows,
         yield* threadsOfFreshLaunches(read.rows, nowMs),
+        unlinked,
       );
       // With no saved position every row is history: keep what still runs and announce none of it.
       const first = bookmark === null;
@@ -872,6 +905,7 @@ const make = Effect.gen(function* () {
             ),
           )
         : folded.launches;
+      const waiting = first ? unlinked : folded.unlinked;
       yield* store.inTransaction(
         Effect.gen(function* () {
           for (const key of folded.touched) {
@@ -885,12 +919,16 @@ const make = Effect.gen(function* () {
           }
           for (const duration of folded.durations) yield* store.appendPhaseDuration(duration);
           yield* writeThreadFacts(folded.dirs, launches);
+          if (waiting !== unlinked) {
+            yield* store.putSetting("unlinkedDecisions", waiting, iso(nowMs));
+          }
           if (read.bookmark !== null) {
             yield* store.putCursor("run-feed", toCursor(read.bookmark), iso(nowMs));
           }
         }),
       );
       committed = launches;
+      unlinked = waiting;
       if (!first) for (const change of folded.changes) yield* PubSub.publish(changes, change);
     }
     if (read.gap === null) setHealth("live", iso(nowMs));
