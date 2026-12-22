@@ -1463,6 +1463,7 @@ type ShellThreadRow = {
   readonly latest_run_completed_at: string | null;
   readonly latest_run_stop_requested: number;
   readonly latest_run_background_wake: number;
+  readonly latest_run_quiet_wake: number | null;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly active_run_requested_at: string | null;
@@ -2259,6 +2260,7 @@ export function threadShellFromProjection(
       ),
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
+    latestRunQuietWake: latestRun != null && isQuietWakeRunForShell(latestRun, projection),
     activeRunId: activeRun?.id ?? null,
     blockedOnThreadWait: deriveBlockedOnThreadWait({ activeRun, turnItems: projection.turnItems }),
     activityRunStatus: activityRun?.status ?? null,
@@ -2389,6 +2391,27 @@ function isBackgroundWakeRunForShell(
   );
 }
 
+/** A wake queued behind another run is the latest run when that one ends, so it announces both. */
+function isQuietWakeRunForShell(
+  run: OrchestrationV2ThreadProjection["runs"][number],
+  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "turnItems">,
+): boolean {
+  return (
+    run.status === "completed" &&
+    isCoordinatorWakeMessageId(run.userMessageId) &&
+    isBackgroundWakeRunForShell(run, projection) &&
+    !projection.runs.some(
+      (earlier) =>
+        earlier.ordinal < run.ordinal &&
+        (earlier.status === "completed" || earlier.status === "failed") &&
+        earlier.completedAt !== null &&
+        DateTime.isGreaterThan(earlier.completedAt, run.requestedAt) &&
+        !isSilentRunForShell(earlier, projection) &&
+        !isBackgroundWakeRunForShell(earlier, projection),
+    )
+  );
+}
+
 function isInterruptibleRunForShell(run: OrchestrationV2ThreadProjection["runs"][number]): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
 }
@@ -2412,6 +2435,7 @@ type ShellThreadState = {
   readonly latestRunCompletedAt: DateTime.Utc | null;
   readonly latestRunStopRequested: boolean;
   readonly latestRunBackgroundWake: boolean;
+  readonly latestRunQuietWake: boolean;
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
@@ -2607,6 +2631,7 @@ function shellFromState(input: {
     latestRunCompletedAt: input.state.latestRunCompletedAt,
     latestRunStopRequested: input.state.latestRunStopRequested,
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
+    latestRunQuietWake: input.state.latestRunQuietWake,
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     activityRunStatus: input.state.activityRunStatus,
@@ -10540,6 +10565,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
+    // Mirrors isQuietWakeRunForShell.
+    const isQuietWakeShellRun = (alias: string) => {
+      const run = sql.literal(alias);
+      return sql`(
+        ${run}.status = 'completed'
+        AND json_extract(${run}.payload_json, '$.userMessageId')
+          LIKE ${`${COORDINATOR_WAKE_MESSAGE_ID_PREFIX}%`}
+        AND ${isBackgroundWakeShellRun(alias)}
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs earlier
+          WHERE earlier.thread_id = ${run}.thread_id
+            AND earlier.ordinal < ${run}.ordinal
+            AND earlier.status IN ('completed', 'failed')
+            AND julianday(earlier.completed_at) > julianday(${run}.requested_at)
+            AND NOT ${isSilentShellRun("earlier")}
+            AND NOT (${isBackgroundWakeShellRun("earlier")})
+        )
+      )`;
+    };
+
     const selectShellThreadRows = (
       threadId?: ThreadId,
       {
@@ -10582,6 +10627,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND stop_request.type = 'run_interrupt_request' AND stop_request.status <> 'cancelled'
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
+              ${isQuietWakeShellRun("presented")} AS latest_run_quiet_wake,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               active.requested_at AS active_run_requested_at,
@@ -11441,6 +11487,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             : DateTime.makeUnsafe(row.latest_run_completed_at);
         let latestRunStopRequested = row.latest_run_stop_requested === 1;
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
+        let latestRunQuietWake = row.latest_run_quiet_wake === 1;
         if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
           const blockingFailure = yield* decodeTurnItemPayload(
             row.blocking_failure_payload_json,
@@ -11455,6 +11502,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             latestRunId = RunId.make(row.blocking_run_id);
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
+            latestRunQuietWake = false;
             latestRunStatus = "failed";
             latestRunRequestedAt =
               row.blocking_run_requested_at === null
@@ -11505,6 +11553,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunCompletedAt,
           latestRunStopRequested,
           latestRunBackgroundWake,
+          latestRunQuietWake,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:
@@ -11961,6 +12010,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               latestRunCompletedAt: state.latestRunCompletedAt,
               latestRunStopRequested: state.latestRunStopRequested,
               latestRunBackgroundWake: state.latestRunBackgroundWake,
+              latestRunQuietWake: state.latestRunQuietWake,
               latestUserAuthoredMessageAt: state.latestUserAuthoredMessageAt,
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,

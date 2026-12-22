@@ -170,6 +170,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "lineage"
     | "latestRunBackgroundWake"
     | "latestRunCompletedAt"
+    | "latestRunQuietWake"
     | "latestRunRequestedAt"
     | "latestRunStartedAt"
     | "latestRunStopRequested"
@@ -261,7 +262,12 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
-  if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  if (
+    phase === "completed" &&
+    (thread.latestRunStopRequested === true || thread.latestRunQuietWake === true)
+  ) {
+    return null;
+  }
   // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
   if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
     return null;

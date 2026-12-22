@@ -377,6 +377,38 @@ it.each([false])(
   },
 );
 
+it("stays quiet when a coordinator's automatic wake succeeds, but not when one fails", async () => {
+  await using app = setup();
+  using _timers = fakeTimers();
+  app.start();
+  const wake = (turnId: string, turnState: string, completedAt: string | null) =>
+    state.shells.set("one", {
+      status: "live",
+      snapshot: Option.some({
+        threads: [
+          {
+            ...toV2ThreadShell({
+              ...thread,
+              latestTurn: { turnId, state: turnState, completedAt },
+            }),
+            latestRunBackgroundWake: true,
+            latestRunQuietWake: turnState === "completed",
+          },
+        ],
+      }),
+    });
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+
+  wake("wake", "running", null);
+  wake("wake", "completed", "2026-09-13T07:00:01.000Z");
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  expect(titles()).toEqual([]);
+
+  wake("wake-2", "running", null);
+  wake("wake-2", "error", "2026-09-13T07:00:09.000Z");
+  expect(titles()).toEqual(["Thread failed"]);
+});
+
 it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   "notifies for offline completion and %s once across reconnects",
   async (flag) => {

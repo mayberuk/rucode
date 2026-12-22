@@ -5,6 +5,7 @@ import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
   nextBackgroundThreadAnnouncement,
+  resolveBackgroundThreadRunStatus,
 } from "./backgroundThreadAnnouncement";
 
 const firstRun = RunId.make("run-1");
@@ -81,6 +82,21 @@ describe("nextBackgroundThreadAnnouncement", () => {
         { threads: [asking("question:older")] },
       ]),
     ).toEqual(["Needs your input: Fix login redirect", "Needs your input: Fix login redirect"]);
+  });
+
+  it("leaves out a coordinator's automatic wake that succeeded, but not one that failed", () => {
+    const wake = (status: "completed" | "failed") =>
+      resolveBackgroundThreadRunStatus({
+        latestRun: { status },
+        pendingBackgroundTasks: [],
+        source: {
+          latestRunBackgroundWake: true,
+          latestRunQuietWake: status === "completed",
+          pendingBackgroundTasks: [],
+        },
+      });
+    expect(wake("completed")).toBeNull();
+    expect(wake("failed")).toBe("failed");
   });
 
   it("announces each run's ending once", () => {

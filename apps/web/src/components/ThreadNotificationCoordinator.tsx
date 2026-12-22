@@ -380,7 +380,7 @@ export function startThreadNotifications(
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
         unlisted: state.thread.archivedAt !== null || isLeftToCoordinator(state.thread),
-        quiet: state.raw.latestRunStopRequested === true,
+        quiet: state.raw.latestRunStopRequested === true || state.raw.latestRunQuietWake === true,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

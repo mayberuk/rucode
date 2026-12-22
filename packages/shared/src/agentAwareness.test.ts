@@ -225,6 +225,7 @@ describe("projectThreadAwarenessV2", () => {
         | "activityRunStatus"
         | "latestRunBackgroundWake"
         | "latestRunCompletedAt"
+        | "latestRunQuietWake"
         | "latestRunRequestedAt"
         | "latestRunStartedAt"
         | "latestRunStopRequested"
@@ -270,6 +271,23 @@ describe("projectThreadAwarenessV2", () => {
           status: "completed",
           latestRunBackgroundWake,
           pendingBackgroundTasks: [...tasks],
+        }),
+      })?.phase,
+    ).toBe(phase);
+  });
+
+  it.each([
+    ["completed", undefined],
+    ["failed", "failed"],
+  ] as const)("a coordinator's automatic wake that %s publishes %s", (status, phase) => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status,
+          latestRunBackgroundWake: true,
+          latestRunQuietWake: status === "completed",
         }),
       })?.phase,
     ).toBe(phase);

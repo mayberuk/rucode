@@ -1691,6 +1691,79 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a coordinator's successful wake is quiet unless another run ended while it queued", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    for (const [name, requestedAt, status, steered, quiet] of [
+      ["after-the-run", 3, "completed", false, true],
+      ["queued-behind-the-run", 1, "completed", false, false],
+      ["steered-by-the-person", 3, "completed", true, false],
+      ["failed", 3, "failed", false, false],
+    ] as const) {
+      const threadId = yield* addRolledBackRecoveryCandidate(name);
+      const original = (yield* store.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      const at = (minutes: number) => DateTime.add(original.requestedAt, { minutes });
+      const wakeRunId = RunId.make(`run:${name}:wake`);
+      const wakeMessageId = MessageId.make(`message:coordinator-wake:${name}`);
+      const message = (id: MessageId, createdBy: "agent" | "user", runId: RunId | null) =>
+        store.apply({
+          id: EventId.make(`event:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at(3),
+          payload: {
+            id,
+            threadId,
+            runId,
+            nodeId: null,
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "server",
+            role: "user",
+            text: "Wake",
+            attachments: [],
+            streaming: false,
+            createdAt: at(3),
+            updatedAt: at(3),
+          },
+        });
+      yield* store.apply({
+        id: EventId.make(`event:${name}:run-ended`),
+        type: "run.updated",
+        threadId,
+        occurredAt: at(2),
+        payload: { ...original, status: "completed", completedAt: at(2) },
+      });
+      yield* message(wakeMessageId, "agent", null);
+      yield* store.apply({
+        id: EventId.make(`event:${name}:wake`),
+        type: "run.created",
+        threadId,
+        runId: wakeRunId,
+        occurredAt: at(4),
+        payload: {
+          ...original,
+          id: wakeRunId,
+          ordinal: original.ordinal + 1,
+          userMessageId: wakeMessageId,
+          status,
+          requestedAt: at(requestedAt),
+          startedAt: at(3),
+          completedAt: at(4),
+        },
+      });
+      if (steered) yield* message(MessageId.make(`message:${name}:steer`), "user", wakeRunId);
+
+      const shell = (yield* store.getShellSnapshot()).threads.find(({ id }) => id === threadId);
+      assert.equal(shell?.latestRunId, wakeRunId);
+      assert.equal(shell?.latestRunQuietWake, quiet, name);
+      const projection = yield* store.getThreadProjection(threadId);
+      const memoryShell = ProjectionStore.threadShellFromProjection(projection);
+      assert.equal(memoryShell.latestRunQuietWake, quiet, name);
+    }
+    yield* assertShellIndexCoversShells();
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL queue readiness skips held runs without bypassing active work", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
