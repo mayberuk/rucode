@@ -13,7 +13,7 @@ export interface ForkSchemaObject {
   readonly columns?: ReadonlyArray<string>;
 }
 
-export const forkSchemaObjects: ReadonlyArray<ForkSchemaObject> = [
+const forkSchemaObjects: ReadonlyArray<ForkSchemaObject> = [
   ...slackLocalCopySchema,
   ...coordinatorSchema,
 ];
@@ -29,42 +29,43 @@ const existingObjectNames = Effect.fn("existingObjectNames")(function* () {
 const isPresent = (existing: ReadonlySet<string>, object: ForkSchemaObject) =>
   existing.has(`${object.kind}:${object.name}`);
 
-export const missingForkSchemaObjects = Effect.fn("missingForkSchemaObjects")(function* (
-  objects: ReadonlyArray<ForkSchemaObject>,
-) {
+export const missingForkSchemaObjects = Effect.fn("missingForkSchemaObjects")(function* () {
   const existing = yield* existingObjectNames();
-  return objects.filter((object) => !isPresent(existing, object)).map((object) => object.name);
+  return forkSchemaObjects
+    .filter((object) => !isPresent(existing, object))
+    .map((object) => object.name);
 });
 
-const assertExistingTablesHaveTheirColumns = Effect.fn("assertExistingTablesHaveTheirColumns")(
-  function* (existing: ReadonlySet<string>) {
-    const sql = yield* SqlClient.SqlClient;
-    for (const object of forkSchemaObjects) {
-      if (object.kind !== "table" || !isPresent(existing, object)) continue;
-      const present = new Set(
-        (yield* sql<{ readonly name: string }>`
+/** Run before anything writes: the refusal tells the reader the database was not changed. */
+export const assertExistingForkTablesHaveTheirColumns = Effect.fn(
+  "assertExistingForkTablesHaveTheirColumns",
+)(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const existing = yield* existingObjectNames();
+  for (const object of forkSchemaObjects) {
+    if (object.kind !== "table" || !isPresent(existing, object)) continue;
+    const present = new Set(
+      (yield* sql<{ readonly name: string }>`
           SELECT name FROM pragma_table_info(${object.name})
         `).map((row) => row.name),
-      );
-      const absent = (object.columns ?? []).filter((column) => !present.has(column));
-      if (absent.length === 0) continue;
-      return yield* new Migrator.MigrationError({
-        kind: "BadState",
-        message: `The database table ${object.name} is missing the column${absent.length === 1 ? "" : "s"} ${absent.join(", ")} that this build needs. The database was not changed. It was probably written by a different build: restore the backup taken before the update, or start the build that wrote the database.`,
-      });
-    }
-  },
-);
+    );
+    const absent = (object.columns ?? []).filter((column) => !present.has(column));
+    if (absent.length === 0) continue;
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: `The database table ${object.name} is missing the column${absent.length === 1 ? "" : "s"} ${absent.join(", ")} that this build needs. The database was not changed. It was probably written by a different build: restore the backup taken before the update, or start the build that wrote the database.`,
+    });
+  }
+});
 
 /** Returns the names it created; creates nothing, and opens no transaction, when every object exists. */
 export const ensureForkSchema = Effect.fn("ensureForkSchema")(function* (): Effect.fn.Return<
   ReadonlyArray<string>,
-  Migrator.MigrationError | SqlError.SqlError,
+  SqlError.SqlError,
   SqlClient.SqlClient
 > {
   const sql = yield* SqlClient.SqlClient;
   const existing = yield* existingObjectNames();
-  yield* assertExistingTablesHaveTheirColumns(existing);
   const missing = forkSchemaObjects.filter((object) => !isPresent(existing, object));
   if (missing.length === 0) return [];
   yield* sql.withTransaction(

@@ -10,10 +10,14 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
-import { FORK_LEDGER_ROWS, reconcileForkMigrations } from "./reconcileForkMigrations.ts";
 import {
+  assertForkLedgerIsRepairable,
+  FORK_LEDGER_ROWS,
+  reconcileForkMigrations,
+} from "./reconcileForkMigrations.ts";
+import {
+  assertExistingForkTablesHaveTheirColumns,
   ensureForkSchema,
-  forkSchemaObjects,
   missingForkSchemaObjects,
 } from "./ForkSchema/ensureForkSchema.ts";
 
@@ -307,7 +311,7 @@ export function skippedV2Migrations(
 ): string[] {
   const latestRecordedId = Math.max(0, ...recorded.map((row) => row.id));
   const recordedNames = new Map(recorded.map((row) => [row.id, row.name]));
-  const skipped = migrationManifest.flatMap(([id, name]) => {
+  return migrationManifest.flatMap(([id, name]) => {
     if (
       id < FIRST_V2_MIGRATION_ID ||
       id > latestRecordedId ||
@@ -317,13 +321,6 @@ export function skippedV2Migrations(
     const recordedName = recordedNames.get(id);
     return recordedName === name ? [] : [`${id}_${name} (recorded: ${recordedName ?? "nothing"})`];
   });
-  const forkNames = FORK_LEDGER_ROWS.map((row) => row.name);
-  const forkRows = recorded
-    .filter((row) => forkNames.includes(row.name))
-    .map(
-      (row) => `${row.id}_${row.name} (fork schema entry the startup repair does not recognise)`,
-    );
-  return [...skipped, ...forkRows];
 }
 
 // Migrators skip ids up to the highest recorded; reject collisions that would skip V2 schema.
@@ -378,7 +375,7 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
     (row?.forkRows ?? 0) > 0
   )
     return true;
-  return (yield* missingForkSchemaObjects(forkSchemaObjects)).length > 0;
+  return (yield* missingForkSchemaObjects()).length > 0;
 });
 
 const run = Migrator.make({});
@@ -396,6 +393,8 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
+  yield* assertExistingForkTablesHaveTheirColumns();
+  yield* assertForkLedgerIsRepairable();
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
   const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
   const forkLedgerRowsRemoved = hasPending ? yield* reconcileForkMigrations() : [];

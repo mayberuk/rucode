@@ -132,14 +132,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
         const sql = yield* SqlClient.SqlClient;
         return yield* sql<{ readonly migration_id: number; readonly name: string }>`
           SELECT migration_id, name FROM effect_sql_migrations
-          WHERE name IN ('SlackLocalCopy', 'Coordinator') ORDER BY migration_id
+          WHERE name IN ('SlackLocalCopy', 'Coordinator', 'CoordinatorCallInlineWorkOutput')
+          ORDER BY migration_id
         `;
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`
           INSERT INTO effect_sql_migrations (migration_id, name)
-          VALUES (134, 'SlackLocalCopy'), (135, 'Coordinator')
+          VALUES (134, 'SlackLocalCopy'), (135, 'Coordinator'),
+            (136, 'CoordinatorCallInlineWorkOutput')
         `;
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
       yield* ownT3Home();
@@ -156,6 +158,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       assert.deepStrictEqual(yield* forkRows, [
         { migration_id: 134, name: "SlackLocalCopy" },
         { migration_id: 135, name: "Coordinator" },
+        { migration_id: 136, name: "CoordinatorCallInlineWorkOutput" },
       ]);
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );

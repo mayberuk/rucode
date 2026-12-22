@@ -332,14 +332,15 @@ describe("ensureForkSchema", () => {
     ({ table, dropped }) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* runMigrations({ toMigrationInclusive: 133 });
+        yield* runMigrations({ toMigrationInclusive: 132 });
         const kept = FORK_TABLES[table as keyof typeof FORK_TABLES].filter(
           (column) => !dropped.includes(column),
         );
         yield* sql.unsafe(`CREATE TABLE ${table} (${kept.join(", ")})`);
         const schemaBefore = yield* schemaRows;
+        const ledgerBefore = yield* ledger;
 
-        const failure = yield* Effect.flip(ensureForkSchema());
+        const failure = yield* Effect.flip(runMigrations());
 
         assert.strictEqual(failure._tag, "MigrationError");
         assert.strictEqual("kind" in failure ? failure.kind : undefined, "BadState");
@@ -347,6 +348,7 @@ describe("ensureForkSchema", () => {
         for (const column of dropped) assert.include(failure.message, column);
         for (const column of kept) assert.notMatch(failure.message, new RegExp(`\\b${column}\\b`));
         assert.deepEqual(yield* schemaRows, schemaBefore);
+        assert.deepEqual(yield* ledger, ledgerBefore);
       }).pipe(Effect.provide(database())),
   );
 

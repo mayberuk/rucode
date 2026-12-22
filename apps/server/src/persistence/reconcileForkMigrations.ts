@@ -23,6 +23,9 @@ const isForkNamed = (row: MigrationRow) => FORK_NAMES.includes(row.name);
 const isForkRow = (row: MigrationRow) =>
   FORK_LEDGER_ROWS.some((fork) => fork.id === row.id && fork.name === row.name);
 const label = (row: MigrationRow) => `${row.id}_${row.name}`;
+const LAST_UPSTREAM_ID = FIRST_FORK_ID - 1;
+const hasLastUpstreamRow = (history: ReadonlyArray<MigrationRow>) =>
+  history.some((row) => row.id === LAST_UPSTREAM_ID);
 
 /** The history as startup's fork repair leaves it: unchanged without fork-named rows, minus the
  * fork rows for a shape the repair accepts, and null for a shape startup refuses. */
@@ -36,6 +39,7 @@ export function reconciledForkHistory(
   if (!leadingRows.every((fork) => forkNamed.some((row) => row.id === fork.id))) return null;
   const remaining = history.filter((row) => !isForkNamed(row));
   if (remaining.some((row) => row.id >= FIRST_FORK_ID)) return null;
+  if (!hasLastUpstreamRow(remaining)) return null;
   return skippedV2Migrations(remaining).length === 0 ? remaining : null;
 }
 
@@ -44,8 +48,47 @@ const unrecognisedRows = (history: ReadonlyArray<MigrationRow>) => {
   return [
     ...history.filter((row) => isForkNamed(row) || row.id >= FIRST_FORK_ID).map(label),
     ...skippedV2Migrations(remaining),
+    ...(hasLastUpstreamRow(remaining) ? [] : [`nothing recorded at ${LAST_UPSTREAM_ID}`]),
   ];
 };
+
+/** Why startup refuses this history, or null when the repair accepts it. */
+export const forkHistoryRefusal = (history: ReadonlyArray<MigrationRow>): string | null =>
+  reconciledForkHistory(history) === null
+    ? `This database's migration history has RuCode fork entries in a shape this build does not recognise: ${unrecognisedRows(history).join(", ")}. The database was not changed. Restore the backup taken before the update, or start the build that wrote the database.`
+    : null;
+
+const readHistory = Effect.fn("readHistory")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
+    SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
+  `;
+  return rows.map((row) => ({ id: Number(row.migration_id), name: row.name }));
+});
+
+const hasForkRows = Effect.fn("hasForkRows")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+  `;
+  if (tables.length === 0) return false;
+  const found = yield* sql`
+    SELECT migration_id FROM effect_sql_migrations WHERE name IN ${sql.in(FORK_NAMES)}
+  `;
+  return found.length > 0;
+});
+
+const readRepairableHistory = Effect.fn("readRepairableHistory")(function* () {
+  const history = yield* readHistory();
+  const message = forkHistoryRefusal(history);
+  if (message !== null) return yield* new Migrator.MigrationError({ kind: "BadState", message });
+  return history;
+});
+
+/** Reads only, so startup can refuse before the V2 preview reconciliation writes. */
+export const assertForkLedgerIsRepairable = Effect.fn("assertForkLedgerIsRepairable")(function* () {
+  if (yield* hasForkRows()) yield* readRepairableHistory();
+});
 
 const sameHistory = (a: ReadonlyArray<MigrationRow>, b: ReadonlyArray<MigrationRow>) =>
   a.length === b.length && a.every((row, index) => label(row) === label(b[index]!));
@@ -71,40 +114,21 @@ export const reconcileForkMigrations = Effect.fn("reconcileForkMigrations")(
     SqlClient.SqlClient
   > {
     const sql = yield* SqlClient.SqlClient;
-    const tables = yield* sql`
-      SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
-    `;
-    if (tables.length === 0) return [];
     // Read before locking: a database without fork rows must not take the write lock.
-    const found = yield* sql`
-      SELECT migration_id FROM effect_sql_migrations WHERE name IN ${sql.in(FORK_NAMES)}
-    `;
-    if (found.length === 0) return [];
-
-    const readHistory = sql<{ readonly migration_id: number; readonly name: string }>`
-      SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
-    `.pipe(
-      Effect.map((rows) => rows.map((row) => ({ id: Number(row.migration_id), name: row.name }))),
-    );
+    if (!(yield* hasForkRows())) return [];
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const history = yield* readHistory;
-        const reconciled = reconciledForkHistory(history);
-        if (reconciled === null) {
-          return yield* new Migrator.MigrationError({
-            kind: "BadState",
-            message: `This database's migration history has RuCode fork entries in a shape this build does not recognise: ${unrecognisedRows(history).join(", ")}. The database was not changed. Restore the backup taken before the update, or start the build that wrote the database.`,
-          });
-        }
+        const history = yield* readRepairableHistory();
+        const expected = history.filter((row) => !isForkRow(row));
         const removed = history.filter(isForkRow);
         for (const row of removed) {
           yield* sql`
             DELETE FROM effect_sql_migrations WHERE migration_id = ${row.id} AND name = ${row.name}
           `;
         }
-        const after = yield* readHistory;
-        if (!sameHistory(after, reconciled)) {
+        const after = yield* readHistory();
+        if (!sameHistory(after, expected)) {
           return yield* new Migrator.MigrationError({
             kind: "BadState",
             message: `Removing the RuCode fork entries ${removed.map(label).join(", ")} from this database's migration history left an unexpected history, so the change was rolled back. The database was not changed. Restore the backup taken before the update, or start the build that wrote the database.`,
