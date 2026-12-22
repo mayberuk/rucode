@@ -10,6 +10,8 @@ import {
   type UsageLedgerResult,
   type UsageAccountReading,
   type UsageActivityResult,
+  type UsageLedgerStatus,
+  type UsageMachine,
   type UsageTokenSplit,
   type UsageTotals,
 } from "@t3tools/contracts";
@@ -29,6 +31,7 @@ import * as DateTime from "effect/DateTime";
 import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { UsageFleetView } from "../../state/usageInsights";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import type { UsageGroupByOption, UsageItemRef } from "./usageSearch";
 
@@ -60,6 +63,8 @@ export interface LedgerWindow {
   readonly start: DateTime.Utc;
   readonly end: DateTime.Utc;
   readonly bucket: UsageLedgerQuery["bucket"];
+  /** How many days it looks back from now, or "day" for one calendar day. */
+  readonly span: number | "day";
 }
 
 /**
@@ -72,12 +77,14 @@ export function ledgerWindow(days: number, end: number): LedgerWindow {
       start: DateTime.makeUnsafe(Math.floor((end - DAY_MS) / HOUR_MS) * HOUR_MS),
       end: DateTime.makeUnsafe(end),
       bucket: "hour",
+      span: 1,
     };
   }
   return {
     start: DateTime.makeUnsafe(Math.floor(end / DAY_MS) * DAY_MS - (days - 1) * DAY_MS),
     end: DateTime.makeUnsafe(end),
     bucket: "day",
+    span: days,
   };
 }
 
@@ -121,6 +128,7 @@ export function itemSelection(
           start: DateTime.makeUnsafe(start),
           end: DateTime.makeUnsafe(start + DAY_MS),
           bucket: "hour",
+          span: "day",
         },
       };
     }
@@ -140,6 +148,92 @@ export function ledgerQuery(
     filter,
     compareWithPrevious: true,
   };
+}
+
+/**
+ * The reads on screen whose window is a chosen day. Moving the page's period leaves their
+ * queries unchanged, so a refresh has to ask for them by name.
+ */
+export function fixedWindowQueries({
+  detail,
+  filter,
+  group,
+}: {
+  readonly detail: UsageItemRef | null;
+  readonly filter: UsageItemRef | null;
+  readonly group: UsageGroupByOption;
+}): ReadonlyArray<UsageLedgerQuery> {
+  const ref = detail ?? filter;
+  const selection = ref === null ? null : itemSelection(ref);
+  if (selection?.window === undefined) return [];
+  const { window, filter: ledgerFilter } = selection;
+  const groupings =
+    detail === null
+      ? [group]
+      : ([detail.groupBy, "model", detailSections(detail.groupBy).topListGroupBy] as const);
+  return groupings.map((groupBy) => ledgerQuery(window, groupBy, ledgerFilter));
+}
+
+export interface SelectedEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** Only a readable environment is asked for usage. `settling` is still connecting. */
+  readonly state: "readable" | "settling" | "unreadable" | "off";
+  /** Why it is not readable, in the page's language; null when it is. */
+  readonly problem: string | null;
+}
+
+export type MissingMachine = {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+} & (
+  | { readonly cause: "silent"; readonly lastSeenAt: UsageMachine["lastSeenAt"] }
+  | { readonly cause: "noLedger"; readonly reason: UsageLedgerStatus["reason"] }
+  | { readonly cause: "failed" }
+  | { readonly cause: "waiting" }
+  | {
+      readonly cause: "unreadable";
+      readonly state: SelectedEnvironment["state"];
+      readonly problem: string;
+    }
+);
+
+export interface MachineCoverage {
+  readonly reporting: number;
+  readonly total: number;
+  readonly missing: ReadonlyArray<MissingMachine>;
+}
+
+/**
+ * Which machines the figures count. A selected environment that was not read itself still counts
+ * as reporting when a linked machine passed its answer on.
+ */
+export function machineCoverage(
+  read: Pick<
+    UsageFleetView<unknown>,
+    "machines" | "missingMachines" | "unavailable" | "failedEnvironments"
+  >,
+  selected: ReadonlyArray<SelectedEnvironment>,
+): MachineCoverage {
+  const known = new Set(read.machines.map((machine) => machine.environmentId));
+  const unread = selected.filter((environment) => !known.has(environment.environmentId));
+  const missing: ReadonlyArray<MissingMachine> = [
+    ...read.missingMachines.map(({ environmentId, label, lastSeenAt }) => ({
+      environmentId,
+      label,
+      cause: "silent" as const,
+      lastSeenAt,
+    })),
+    ...read.unavailable.map((machine) => ({ ...machine, cause: "noLedger" as const })),
+    ...unread.map(({ environmentId, label, state, problem }): MissingMachine => {
+      if (problem !== null) return { environmentId, label, cause: "unreadable", state, problem };
+      return read.failedEnvironments.includes(environmentId)
+        ? { environmentId, label, cause: "failed" }
+        : { environmentId, label, cause: "waiting" };
+    }),
+  ];
+  const total = read.machines.length + unread.length;
+  return { reporting: total - missing.length, total, missing };
 }
 
 export function processedTokens(tokens: UsageTokenSplit): number {

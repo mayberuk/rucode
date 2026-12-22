@@ -57,8 +57,14 @@ export function formatClock(
   }).format(DateTime.toEpochMillis(at));
 }
 
-/** Labels for grouped rows, from the merged account fleet of every connected machine. */
-export function useUsageLabelContext(accountKeys: ReadonlyArray<string>): LabelContext & {
+/**
+ * Labels for grouped rows, from the merged account fleet of every connected machine. While
+ * `accountKeysLoading`, a removed account has no number yet and reads as loading.
+ */
+export function useUsageLabelContext(
+  accountKeys: ReadonlyArray<string>,
+  accountKeysLoading = false,
+): LabelContext & {
   readonly labelOfEnvironment: (environmentId: EnvironmentId) => string;
 } {
   const { fleet, load, labelOf } = useAccountFleet();
@@ -66,7 +72,10 @@ export function useUsageLabelContext(accountKeys: ReadonlyArray<string>): LabelC
   const locale = useLocale();
   return {
     fleet,
-    registry: { loading: load.loading.length > 0, failed: load.failed.length > 0 },
+    registry: {
+      loading: load.loading.length > 0 || accountKeysLoading,
+      failed: load.failed.length > 0,
+    },
     removedOrdinals: removedAccountOrdinals(accountKeys, fleet),
     locale,
     resolve,

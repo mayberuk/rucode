@@ -5,7 +5,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, UsageProviderKind } from "@t3tools/contracts";
-import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ChevronDownIcon, CircleAlertIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as DateTime from "effect/DateTime";
@@ -20,14 +20,19 @@ import {
   useSetEnvironmentPinned,
 } from "../../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
+import { environmentCatalog } from "../../connection/catalog";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
+import { cn } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import { environmentSession } from "../../state/session";
+import { refreshUsageRead } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeShort, formatDayShort, makeWindow } from "@t3tools/shared/usageFormat";
 import { Button, InlineButton } from "../ui/button";
@@ -58,8 +63,18 @@ import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { parseUsageItemRef, type UsageView } from "./usageSearch";
 import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
-import { ledgerWindow, type LedgerWindow } from "./usageSpend.logic";
-import { UsageSkeleton, UsageSpendView, useUsageSearch, type SpendFrame } from "./UsageSpendView";
+import {
+  fixedWindowQueries,
+  ledgerWindow,
+  type LedgerWindow,
+  type SelectedEnvironment,
+} from "./usageSpend.logic";
+import {
+  UnreadableEnvironments,
+  UsageSpendView,
+  useUsageSearch,
+  type SpendFrame,
+} from "./UsageSpendView";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import {
   readUsagePagePreferences,
@@ -138,6 +153,8 @@ export function UsagePage() {
     reportFailure: false,
   });
 
+  const reconnect = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
+
   const accessPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap((environment) =>
     environment.accessRequests.map((request) => ({
       environmentId: environment.environmentId,
@@ -147,17 +164,60 @@ export function UsagePage() {
     })),
   );
 
-  const readableEnvironmentIds = selectedEnvironments
-    .filter((environment) => environment.isConnected && environment.canReadDiagnostics)
+  const selectedStates = selectedEnvironments.map(
+    ({
+      environmentId,
+      label,
+      isConnected,
+      canReadDiagnostics,
+      isPending,
+      error,
+    }): SelectedEnvironment => {
+      const base = { environmentId, label };
+      if (isConnected && canReadDiagnostics) return { ...base, state: "readable", problem: null };
+      const presentation = presentations.get(environmentId);
+      if (presentation?.entry.enabled === false) {
+        return { ...base, state: "off", problem: gt`Switched off` };
+      }
+      const connection = presentation?.connection;
+      // A failed attempt keeps its error while the next one runs, so retries do not read as loading.
+      const connecting =
+        connection?.error === null &&
+        (connection.phase === "available" ||
+          connection.phase === "connecting" ||
+          connection.phase === "reconnecting");
+      if (isConnected ? isPending : connecting) {
+        return { ...base, state: "settling", problem: gt`Connecting…` };
+      }
+      return {
+        ...base,
+        state: "unreadable",
+        problem: (isConnected ? error : null) ?? gt`This environment is not connected.`,
+      };
+    },
+  );
+  const readableEnvironmentIds = selectedStates
+    .filter((environment) => environment.state === "readable")
     .map((environment) => environment.environmentId);
+  const retryEnvironments = () => {
+    for (const { environmentId, state } of selectedStates) {
+      if (state === "readable" || state === "off") continue;
+      if (presentations.get(environmentId)?.connection.phase === "connected") {
+        appAtomRegistry.refresh(environmentSession.sessionStateAtom(environmentId));
+      } else {
+        void reconnect(environmentId);
+      }
+    }
+  };
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const frame: SpendFrame | null = showingLimits
     ? null
     : {
         view,
-        windowDays,
         window,
         environmentIds: readableEnvironmentIds,
+        selected: selectedStates,
+        retryEnvironments,
         timeZone,
         hour12,
       };
@@ -167,10 +227,11 @@ export function UsagePage() {
     setPreferences(nextPreferences);
     saveUsagePagePreferences(nextPreferences);
   };
+  const endWindowNow = (days: number) => setWindow(ledgerWindow(days, Date.now()));
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
     updatePreferences({ windowDays: days });
-    setWindow(ledgerWindow(days, Date.now()));
+    endWindowNow(days);
   };
   const selectView = (nextView: UsageView) => {
     if (nextView === "accounts") setLimitsNow(Date.now());
@@ -236,7 +297,16 @@ export function UsagePage() {
   const refreshWindow = () => {
     if (!showingLimits) {
       // A window that ends now is a new read; the last figures stay up until it answers.
-      setWindow(ledgerWindow(windowDays, Date.now()));
+      endWindowNow(windowDays);
+      const fixed = fixedWindowQueries({
+        detail: detailRef,
+        filter: parseUsageItemRef(search.filter),
+        group: search.group ?? "account",
+      });
+      for (const query of fixed) {
+        refreshUsageRead(readableEnvironmentIds, { _tag: "ledger", query });
+      }
+      retryEnvironments();
       return;
     }
     if (refreshingRef.current) return;
@@ -280,7 +350,7 @@ export function UsagePage() {
       onClick={refreshWindow}
       aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
       aria-busy={isRefreshing}
-      disabled={isRefreshing || (!showingLimits && readableEnvironmentIds.length === 0)}
+      disabled={isRefreshing || (!showingLimits && selectedEnvironments.length === 0)}
       size="icon-sm"
       variant="ghost"
     >
@@ -305,6 +375,7 @@ export function UsagePage() {
               selectedEnvironments={selectedEnvironments}
               selectedEnvironmentIds={selectedEnvironmentIds}
               onSelectionChange={setSelectedEnvironmentIds}
+              states={showingLimits ? null : selectedStates}
               onOpenModelPrices={() => setPriceDialog({})}
             />
           </WorkspaceBreadcrumbItem>
@@ -454,19 +525,7 @@ export function UsagePage() {
                 />
               </div>
             ) : frame.environmentIds.length === 0 ? (
-              selectedEnvironments.some((environment) => !environment.isConnected) ? (
-                <UsageSkeleton />
-              ) : (
-                <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
-                  {selectedEnvironments.map((environment) => (
-                    <p key={environment.environmentId}>
-                      {selectedEnvironments.length > 1
-                        ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
-                        : environment.error}
-                    </p>
-                  ))}
-                </div>
-              )
+              <UnreadableEnvironments frame={frame} />
             ) : detailRef !== null ? (
               <UsageDetailView frame={frame} itemRef={detailRef} />
             ) : (
@@ -511,12 +570,15 @@ function UsageEnvironmentFilter({
   selectedEnvironments,
   selectedEnvironmentIds,
   onSelectionChange,
+  states,
   onOpenModelPrices,
 }: {
   readonly environments: readonly EnvironmentUsageStatus[];
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly onSelectionChange: (ids: ReadonlySet<EnvironmentId> | null) => void;
+  /** Whether each selected environment can be read; null where the view reports that itself. */
+  readonly states: ReadonlyArray<SelectedEnvironment> | null;
   readonly onOpenModelPrices: () => void;
 }) {
   const gt = useGT();
@@ -529,6 +591,8 @@ function UsageEnvironmentFilter({
     (environment) => environment.environmentId,
     menuOpen,
   );
+  const unread = (states ?? []).filter((environment) => environment.state !== "readable");
+  const hasIssue = unread.some((environment) => environment.state === "unreadable");
   const allSelected = selectedEnvironmentIds === null;
   const label = allSelected
     ? gt`All environments`
@@ -547,10 +611,17 @@ function UsageEnvironmentFilter({
       <MenuTrigger render={<InlineButton />} className="group/usage-environment min-w-0 max-w-full">
         <WorkspaceBreadcrumbText>{label}</WorkspaceBreadcrumbText>
         <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
-          <ChevronDownIcon
-            className="size-3.5 opacity-60 transition-opacity group-hover/usage-environment:opacity-100 group-focus-visible/usage-environment:opacity-100 group-data-popup-open/usage-environment:opacity-100"
-            aria-hidden
-          />
+          {hasIssue ? (
+            <CircleAlertIcon
+              className="size-3.5 text-warning-foreground"
+              aria-label={gt`Some environments could not report usage`}
+            />
+          ) : (
+            <ChevronDownIcon
+              className="size-3.5 opacity-60 transition-opacity group-hover/usage-environment:opacity-100 group-focus-visible/usage-environment:opacity-100 group-data-popup-open/usage-environment:opacity-100"
+              aria-hidden
+            />
+          )}
         </span>
       </MenuTrigger>
       <MenuPopup
@@ -582,6 +653,9 @@ function UsageEnvironmentFilter({
             index,
             (candidate) => candidate.pinned,
           );
+          const problem = unread.find(
+            (candidate) => candidate.environmentId === environment.environmentId,
+          );
           return (
             <Fragment key={environment.environmentId}>
               {showPinnedBreak ? <MenuSeparator /> : null}
@@ -598,6 +672,16 @@ function UsageEnvironmentFilter({
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                  {problem === undefined ? null : (
+                    <span
+                      className={cn(
+                        "shrink-0 text-xs text-muted-foreground",
+                        problem.state === "unreadable" && "text-destructive",
+                      )}
+                    >
+                      {problem.state === "unreadable" ? gt`Unavailable` : problem.problem}
+                    </span>
+                  )}
                   <ProjectPinButton
                     name={environment.label}
                     pinned={environment.pinned}
@@ -615,6 +699,17 @@ function UsageEnvironmentFilter({
           <p className="px-2 py-2 text-xs text-muted-foreground">
             <T>No environments connected.</T>
           </p>
+        ) : null}
+        {hasIssue ? (
+          <div className="flex flex-col gap-1 border-t border-border px-2 py-2 text-xs text-muted-foreground">
+            {unread
+              .filter((environment) => environment.state === "unreadable")
+              .map((environment) => (
+                <span key={environment.environmentId}>
+                  {gt`${{ environment: environment.label }}: ${{ error: environment.problem }}`}
+                </span>
+              ))}
+          </div>
         ) : null}
         <MenuSeparator />
         <MenuItem onClick={onOpenModelPrices}>

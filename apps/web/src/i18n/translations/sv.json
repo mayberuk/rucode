@@ -24072,6 +24072,8 @@
   "63a36c8063d4ce8e": "Alla andra trådar, terminaler och agenter",
   "219336a7c04a927b": "Alla andra agenter",
   "94718ace8a5662ee": "Alla andra sessioner",
+  "c987c151c1a0a7bf": "Inga agenter körs",
+  "a1e948a89c5e0013": [["cost"], " per timme totalt"],
   "7ef1e4ec46327381": "Kostnad per agenttimme",
   "50afe6811d267db9": [
     [
@@ -24087,8 +24089,6 @@
   "20b3394058e5af92": "Inte uppmätt",
   "2067839fcf39d25a": ["över ", ["hours"], " agenttimmar"],
   "c403e9f762b2ea60": "Just nu",
-  "c987c151c1a0a7bf": "Inga agenter körs",
-  "a1e948a89c5e0013": [["cost"], " per timme totalt"],
   "627e4c11b918fbb4": "Kandidat för paus",
   "06b710b053a79779": [["pool"], " tar slut ", ["time"]],
   "9e16691e3270dcf5": [["share"], " av all kostnad · ", ["tokens"], " tokens"],
@@ -24119,6 +24119,7 @@
     " ",
     "cacheträffar"
   ],
+  "735bd915686ee27a": "Agenter som körs kunde inte läsas.",
   "7c9ec5cf59c9dbda": "Före takten: förbrukar snabbare än fönstret löper",
   "5c8b7faca2aff2b3": "I takt med fönstret",
   "3ea87db0d6b77043": "Under takten: utrymme kvar för resten av fönstret",
@@ -24222,7 +24223,6 @@
   "7c77c69eb7aa0d05": "Anslut en miljö för att se användning.",
   "748868c96e771b99": "Välj en miljö för att se gränser.",
   "9f69134e21a5865e": "Välj en miljö för att se användning.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -24233,6 +24233,8 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Vissa miljöer kunde inte rapportera användning",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "Alla leverantörer",
   "8a34e6f68c332c58": "Inga leverantörer",
   "ad11c55af6f82c01": [
@@ -24295,20 +24297,6 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " av ", ["total"], " datorer rapporterar"],
-  "8c8b3648070b396f": [["machine"], " har inte rapporterat"],
-  "c46166fe801e3dcc": [["machine"], " rapporterade senast ", ["when"]],
-  "429f69b80b9c87dc": ["Inte uppdaterat · siffror från ", ["time"]],
-  "1c39b37998e033ca": [
-    "Användningshistoriken är inte tillgänglig på ",
-    ["machine"],
-    ". En nyare version av RuCode skrev den."
-  ],
-  "81dc28008f4f8d18": [
-    "Användningshistoriken är inte tillgänglig på ",
-    ["machine"],
-    ". Den kunde inte öppnas."
-  ],
-  "52bc382df35ad808": ["Användningshistoriken är inte tillgänglig på ", ["machine"], "."],
   "ce8542c45e9755ed": "Ingen dator svarade inom 30 sekunder.",
   "06a908c5a35c6f84": "Användningen kunde inte läsas.",
   "1970dd579f8318a4": "Bearbetade token",
@@ -24316,6 +24304,7 @@
   "75c9bfc379dc7215": "Ej cachad indata",
   "4d2f2a8680252882": "Utdata",
   "8a51da6d48b38844": "Cacheskrivning",
+  "87cd8b04b053d365": [["change"], " jämfört med föregående dag"],
   "df44ccc0eab406f1": [["change"], " jämfört med föregående 24 timmar"],
   "3e8d149e4083b4dd": [["change"], " jämfört med föregående ", ["days"], " dagar"],
   "fb8d1b27c581abb5": [
@@ -24346,10 +24335,35 @@
       }
     ]
   ],
+  "f616f2d3f50fa9ab": "Ingen användning den här dagen.",
   "5c7b778c245f9341": "Ingen användning de senaste 24 timmarna.",
   "d800db6a1b94f80c": ["Ingen användning de senaste ", ["days"], " dagarna."],
   "3a736de489f995bd": "Kostnad per typ",
   "9be2f7b6831b596e": "Token per typ",
+  "8c8b3648070b396f": [["machine"], " har inte rapporterat"],
+  "c46166fe801e3dcc": [["machine"], " rapporterade senast ", ["when"]],
+  "40fcad354e697e74": [["machine"], " kunde inte rapportera användning"],
+  "b1dc40d5344e99db": [["machine"], " har inte svarat än"],
+  "429f69b80b9c87dc": ["Inte uppdaterat · siffror från ", ["time"]],
+  "84e5416e08ab865c": ["Inte uppdaterat · siffror från ", ["time"], " för de senaste 24 timmarna"],
+  "dd3958ed1b3d3db8": [
+    "Inte uppdaterat · siffror från ",
+    ["time"],
+    " för de senaste ",
+    ["days"],
+    " dagarna"
+  ],
+  "1c39b37998e033ca": [
+    "Användningshistoriken är inte tillgänglig på ",
+    ["machine"],
+    ". En nyare version av RuCode skrev den."
+  ],
+  "81dc28008f4f8d18": [
+    "Användningshistoriken är inte tillgänglig på ",
+    ["machine"],
+    ". Den kunde inte öppnas."
+  ],
+  "52bc382df35ad808": ["Användningshistoriken är inte tillgänglig på ", ["machine"], "."],
   "b3481abb98960bd9": "Totalt",
   "8a86175b5560c0b4": "Fördelning",
   "735721dc1728e03f": [

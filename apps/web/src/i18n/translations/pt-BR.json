@@ -24220,6 +24220,8 @@
   "63a36c8063d4ce8e": "Todos os outros threads, terminais e agentes",
   "219336a7c04a927b": "Todos os outros agentes",
   "94718ace8a5662ee": "Todas as outras sessões",
+  "c987c151c1a0a7bf": "Nenhum agente em execução",
+  "a1e948a89c5e0013": [["cost"], " por hora no total"],
   "7ef1e4ec46327381": "Custo por hora de agente",
   "50afe6811d267db9": [
     [
@@ -24235,8 +24237,6 @@
   "20b3394058e5af92": "Não medido",
   "2067839fcf39d25a": ["em ", ["hours"], " horas de agente"],
   "c403e9f762b2ea60": "Agora",
-  "c987c151c1a0a7bf": "Nenhum agente em execução",
-  "a1e948a89c5e0013": [["cost"], " por hora no total"],
   "627e4c11b918fbb4": "Candidato a pausar",
   "06b710b053a79779": [["pool"], " se esgota às ", ["time"]],
   "9e16691e3270dcf5": [["share"], " do custo total · ", ["tokens"], " tokens"],
@@ -24267,6 +24267,7 @@
     " ",
     "de acertos de cache"
   ],
+  "735bd915686ee27a": "Não foi possível ler os agentes em execução.",
   "7c9ec5cf59c9dbda": "Acima do ritmo: consumindo mais rápido do que a janela passa",
   "5c8b7faca2aff2b3": "No ritmo da janela",
   "3ea87db0d6b77043": "Abaixo do ritmo: sobra margem para o resto da janela",
@@ -24370,7 +24371,6 @@
   "7c77c69eb7aa0d05": "Conecte um ambiente para ver o uso.",
   "748868c96e771b99": "Selecione um ambiente para ver os limites.",
   "9f69134e21a5865e": "Selecione um ambiente para ver o uso.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -24381,6 +24381,8 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Alguns ambientes não conseguiram informar o uso",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "Todos os provedores",
   "8a34e6f68c332c58": "Nenhum provedor",
   "ad11c55af6f82c01": [
@@ -24443,20 +24445,6 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " de ", ["total"], " máquinas informando"],
-  "8c8b3648070b396f": [["machine"], " não informou"],
-  "c46166fe801e3dcc": [["machine"], " informou pela última vez em ", ["when"]],
-  "429f69b80b9c87dc": ["Não atualizado · números de ", ["time"]],
-  "1c39b37998e033ca": [
-    "O histórico de uso não está disponível em ",
-    ["machine"],
-    ". Uma versão mais recente do RuCode o gravou."
-  ],
-  "81dc28008f4f8d18": [
-    "O histórico de uso não está disponível em ",
-    ["machine"],
-    ". Não foi possível abri-lo."
-  ],
-  "52bc382df35ad808": ["O histórico de uso não está disponível em ", ["machine"], "."],
   "ce8542c45e9755ed": "Nenhuma máquina respondeu em 30 segundos.",
   "06a908c5a35c6f84": "Não foi possível ler o uso.",
   "1970dd579f8318a4": "Tokens processados",
@@ -24464,6 +24452,7 @@
   "75c9bfc379dc7215": "Entrada sem cache",
   "4d2f2a8680252882": "Saída",
   "8a51da6d48b38844": "Gravação de cache",
+  "87cd8b04b053d365": [["change"], " em relação ao dia anterior"],
   "df44ccc0eab406f1": [["change"], " em relação às 24 horas anteriores"],
   "3e8d149e4083b4dd": [["change"], " em relação aos ", ["days"], " dias anteriores"],
   "fb8d1b27c581abb5": [
@@ -24494,10 +24483,35 @@
       }
     ]
   ],
+  "f616f2d3f50fa9ab": "Nenhum uso neste dia.",
   "5c7b778c245f9341": "Nenhum uso nas últimas 24 horas.",
   "d800db6a1b94f80c": ["Nenhum uso nos últimos ", ["days"], " dias."],
   "3a736de489f995bd": "Custo por tipo",
   "9be2f7b6831b596e": "Tokens por tipo",
+  "8c8b3648070b396f": [["machine"], " não informou"],
+  "c46166fe801e3dcc": [["machine"], " informou pela última vez em ", ["when"]],
+  "40fcad354e697e74": [["machine"], " não conseguiu informar o uso"],
+  "b1dc40d5344e99db": [["machine"], " ainda não respondeu"],
+  "429f69b80b9c87dc": ["Não atualizado · números de ", ["time"]],
+  "84e5416e08ab865c": ["Não atualizado · números de ", ["time"], " das últimas 24 horas"],
+  "dd3958ed1b3d3db8": [
+    "Não atualizado · números de ",
+    ["time"],
+    " dos últimos ",
+    ["days"],
+    " dias"
+  ],
+  "1c39b37998e033ca": [
+    "O histórico de uso não está disponível em ",
+    ["machine"],
+    ". Uma versão mais recente do RuCode o gravou."
+  ],
+  "81dc28008f4f8d18": [
+    "O histórico de uso não está disponível em ",
+    ["machine"],
+    ". Não foi possível abri-lo."
+  ],
+  "52bc382df35ad808": ["O histórico de uso não está disponível em ", ["machine"], "."],
   "b3481abb98960bd9": "Totais",
   "8a86175b5560c0b4": "Detalhamento",
   "735721dc1728e03f": [

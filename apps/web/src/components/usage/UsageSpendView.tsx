@@ -4,6 +4,7 @@ import type {
   UsageCostByType,
   UsageLedgerGroup,
   UsageLedgerResult,
+  UsageLedgerStatus,
   UsageTotals,
 } from "@t3tools/contracts";
 import { cacheHitRate } from "@t3tools/shared/usageInsights";
@@ -59,6 +60,7 @@ import {
   groupPresentation,
   itemSelection,
   ledgerQuery,
+  machineCoverage,
   metricValue,
   neutralInk,
   previousChange,
@@ -69,6 +71,8 @@ import {
   topRows,
   type GroupPresentation,
   type LedgerWindow,
+  type MissingMachine,
+  type SelectedEnvironment,
   type SpendMetric,
 } from "./usageSpend.logic";
 import { UsageStackedChart } from "./UsageStackedChart";
@@ -79,9 +83,12 @@ const TABLE_ROWS = 10;
 
 export interface SpendFrame {
   readonly view: SpendMetric;
-  readonly windowDays: number;
   readonly window: LedgerWindow;
+  /** The selected environments that can be read. */
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly selected: ReadonlyArray<SelectedEnvironment>;
+  /** Reconnects, or checks access again on, the selected environments that cannot be read. */
+  readonly retryEnvironments: () => void;
   readonly timeZone: string;
   readonly hour12: boolean;
 }
@@ -91,7 +98,7 @@ export function useUsageSearch(): UsageSearch {
 }
 
 /** True once a read has been pending for longer than the page waits before saying so. */
-function useReadTimedOut(pending: boolean): boolean {
+export function useReadTimedOut(pending: boolean): boolean {
   const [timedOut, setTimedOut] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer marks a read that neither answered nor failed within 30 seconds
   useEffect(() => {
@@ -107,27 +114,58 @@ function useReadTimedOut(pending: boolean): boolean {
 
 /**
  * The figures to show: the current read once it has an answer, else the last answer of the same
- * view while a new period or refresh loads, so a refresh never blanks the page.
+ * view while a new period or refresh loads, so a refresh never blanks the page. `window` is the
+ * one the shown figures were read for, which is the old period while its figures are kept.
  */
 export function useShownLedger(
   current: UsageFleetView<UsageLedgerResult>,
   shape: string,
-): { readonly shown: UsageFleetView<UsageLedgerResult>; readonly kept: boolean } {
+  window: LedgerWindow,
+): {
+  readonly shown: UsageFleetView<UsageLedgerResult>;
+  readonly kept: boolean;
+  readonly window: LedgerWindow;
+} {
   const [kept, setKept] = useState<{
     readonly shape: string;
-    readonly asOf: number;
+    readonly answer: string;
     readonly view: UsageFleetView<UsageLedgerResult>;
+    readonly window: LedgerWindow;
   } | null>(null);
-  const asOf = current.asOf === null ? null : DateTime.toEpochMillis(current.asOf);
-  if (
-    current.value !== null &&
-    asOf !== null &&
-    (kept === null || kept.shape !== shape || kept.asOf !== asOf)
-  ) {
-    setKept({ shape, asOf, view: current });
+  if (current.value !== null && current.asOf !== null) {
+    // The view is a new object on every render, and a machine that answers late can leave asOf
+    // as it was, so an answer is known by its window and by which machines are in it.
+    const answer = JSON.stringify([
+      DateTime.toEpochMillis(window.start),
+      DateTime.toEpochMillis(window.end),
+      DateTime.toEpochMillis(current.asOf),
+      current.machines.map((machine) => [machine.environmentId, machine.state]),
+      current.unavailable.map((machine) => machine.environmentId),
+      current.failedEnvironments,
+    ]);
+    if (kept === null || kept.shape !== shape || kept.answer !== answer) {
+      setKept({ shape, answer, view: current, window });
+    }
   }
-  const useKept = current.value === null && current.pending && kept?.shape === shape;
-  return { shown: useKept ? { ...kept.view, pending: current.pending } : current, kept: useKept };
+  return current.value === null && current.pending && kept?.shape === shape
+    ? { shown: { ...kept.view, pending: true }, kept: true, window: kept.window }
+    : { shown: current, kept: false, window };
+}
+
+/**
+ * Every account with usage in the page's period. Removed accounts are numbered among these, so
+ * one keeps its number in the list, its detail and a filter.
+ */
+function usePageAccounts(frame: SpendFrame, wanted: boolean) {
+  const read = useUsageLedger(
+    wanted ? frame.environmentIds : [],
+    ledgerQuery(frame.window, "account", {}),
+  );
+  const { shown } = useShownLedger(read, JSON.stringify(frame.environmentIds), frame.window);
+  return {
+    keys: shown.value?.groups.map((entry) => entry.key) ?? [],
+    loading: shown.value === null && shown.pending,
+  };
 }
 
 /** The name of one grouped item, from a read of that item alone so its label is the server's. */
@@ -137,7 +175,12 @@ export function useUsageItem(frame: SpendFrame, ref: UsageItemRef) {
     frame.environmentIds,
     ledgerQuery(selection?.window ?? frame.window, ref.groupBy, selection?.filter ?? {}),
   );
-  const labels = useUsageLabelContext(ref.groupBy === "account" ? [ref.key] : []);
+  const isAccount = ref.groupBy === "account";
+  const pageAccounts = usePageAccounts(frame, isAccount);
+  const labels = useUsageLabelContext(
+    isAccount ? [...pageAccounts.keys, ref.key] : [],
+    pageAccounts.loading,
+  );
   const group = item.value?.groups.find((entry) => entry.key === ref.key) ?? {
     key: ref.key,
     label: null,
@@ -149,39 +192,86 @@ function figureClass(loading: boolean) {
   return cn("transition-opacity", loading && "opacity-40 delay-150");
 }
 
-function MachinesReporting({
+function noLedgerText(
+  machine: { readonly label: string; readonly reason: UsageLedgerStatus["reason"] },
+  gt: ReturnType<typeof useGT>,
+): string {
+  return machine.reason === "newerFormat"
+    ? gt`Usage history is unavailable on ${{ machine: machine.label }}. A newer version of RuCode wrote it.`
+    : machine.reason === "openFailed"
+      ? gt`Usage history is unavailable on ${{ machine: machine.label }}. It could not be opened.`
+      : gt`Usage history is unavailable on ${{ machine: machine.label }}.`;
+}
+
+function missingMachineText(
+  machine: MissingMachine,
+  frame: SpendFrame,
+  locale: string,
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (machine.cause) {
+    case "silent":
+      return machine.lastSeenAt === null
+        ? gt`${{ machine: machine.label }} has not reported`
+        : gt`${{ machine: machine.label }} last reported ${{
+            when: formatDateTimeShort(
+              DateTime.formatIso(machine.lastSeenAt),
+              frame.timeZone,
+              frame.hour12,
+              locale,
+            ),
+          }}`;
+    case "noLedger":
+      return noLedgerText(machine, gt);
+    case "failed":
+      return gt`${{ machine: machine.label }} could not report usage`;
+    case "waiting":
+      return gt`${{ machine: machine.label }} has not answered yet`;
+    case "unreadable":
+      return gt`${{ environment: machine.label }}: ${{ error: machine.problem }}`;
+  }
+}
+
+const isLoading = (machine: MissingMachine) =>
+  machine.cause === "waiting" || (machine.cause === "unreadable" && machine.state === "settling");
+
+const canRetry = (machine: MissingMachine) =>
+  machine.cause === "silent" ||
+  machine.cause === "failed" ||
+  (machine.cause === "unreadable" && machine.state === "unreadable");
+
+/** Says which machines the figures leave out, and why. `onRetry` is null when a retry is offered nearby. */
+export function MachinesReporting({
   read,
   frame,
+  onRetry,
 }: {
   readonly read: UsageFleetView<unknown>;
   readonly frame: SpendFrame;
+  readonly onRetry: (() => void) | null;
 }) {
   const gt = useGT();
   const locale = useLocale();
-  if (read.missingMachines.length === 0) return null;
-  const answered = read.machines.length - read.missingMachines.length;
+  const { reporting, total, missing } = machineCoverage(read, frame.selected);
+  if (missing.length === 0) return null;
   return (
-    <p className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-      <TriangleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
-      <span>{gt`${{ answered }} of ${{ total: read.machines.length }} machines reporting`}</span>
-      {read.missingMachines.map((machine) => (
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+      {missing.every(isLoading) ? null : (
+        <TriangleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
+      )}
+      <span>{gt`${{ answered: reporting }} of ${{ total }} machines reporting`}</span>
+      {missing.map((machine) => (
         <Fragment key={machine.environmentId}>
           <span aria-hidden>·</span>
-          <span>
-            {machine.lastSeenAt === null
-              ? gt`${{ machine: machine.label }} has not reported`
-              : gt`${{ machine: machine.label }} last reported ${{
-                  when: formatDateTimeShort(
-                    DateTime.formatIso(machine.lastSeenAt),
-                    frame.timeZone,
-                    frame.hour12,
-                    locale,
-                  ),
-                }}`}
-          </span>
+          <span>{missingMachineText(machine, frame, locale, gt)}</span>
         </Fragment>
       ))}
-    </p>
+      {onRetry !== null && missing.some(canRetry) ? (
+        <Button size="xs" variant="outline" disabled={read.pending} onClick={onRetry}>
+          <T>Try again</T>
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -190,16 +280,58 @@ function ReadFailure({
   onRetry,
 }: {
   readonly children: ReactNode;
-  readonly onRetry: () => void;
+  readonly onRetry: (() => void) | null;
 }) {
   return (
     <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm">
       <div className="flex flex-col gap-1 text-muted-foreground">{children}</div>
-      <Button size="sm" variant="outline" onClick={onRetry}>
-        <T>Try again</T>
-      </Button>
+      {onRetry === null ? null : (
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          <T>Try again</T>
+        </Button>
+      )}
     </div>
   );
+}
+
+/** What the page shows when none of the selected environments can be read. */
+export function UnreadableEnvironments({ frame }: { readonly frame: SpendFrame }) {
+  const gt = useGT();
+  const settling = frame.selected.some((environment) => environment.state === "settling");
+  const timedOut = useReadTimedOut(settling);
+  if (settling && !timedOut) return <UsageSkeleton />;
+  return (
+    <ReadFailure
+      onRetry={
+        frame.selected.every((environment) => environment.state === "off")
+          ? null
+          : frame.retryEnvironments
+      }
+    >
+      {frame.selected.map((environment) => (
+        <p key={environment.environmentId}>
+          {frame.selected.length > 1
+            ? gt`${{ environment: environment.label }}: ${{ error: environment.problem }}`
+            : environment.problem}
+        </p>
+      ))}
+    </ReadFailure>
+  );
+}
+
+/** "Not refreshed", with the period the figures cover when it is not the one selected. */
+function notRefreshedText(
+  time: string,
+  window: LedgerWindow,
+  selected: LedgerWindow,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (window.span === "day" || window.span === selected.span) {
+    return gt`Not refreshed · figures from ${{ time }}`;
+  }
+  return window.span === 1
+    ? gt`Not refreshed · figures from ${{ time }} for the past 24 hours`
+    : gt`Not refreshed · figures from ${{ time }} for the past ${{ days: window.span }} days`;
 }
 
 /**
@@ -209,6 +341,7 @@ function ReadFailure({
 export function SpendReadGate({
   read,
   kept,
+  window,
   frame,
   onRetry,
   skeleton,
@@ -216,6 +349,8 @@ export function SpendReadGate({
 }: {
   readonly read: UsageFleetView<UsageLedgerResult>;
   readonly kept: boolean;
+  /** The window the shown figures were read for. */
+  readonly window: LedgerWindow;
   readonly frame: SpendFrame;
   readonly onRetry: () => void;
   readonly skeleton: ReactNode;
@@ -224,42 +359,53 @@ export function SpendReadGate({
   const gt = useGT();
   const locale = useLocale();
   const timedOut = useReadTimedOut(read.pending);
+  const retry = () => {
+    onRetry();
+    frame.retryEnvironments();
+  };
   if (read.value !== null) {
     return (
       <div aria-busy={read.pending} className="flex flex-col gap-6">
         {timedOut && read.asOf !== null ? (
           <p className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span>
-              {gt`Not refreshed · figures from ${{ time: formatClock(read.asOf, { ...frame, locale }) }}`}
+              {notRefreshedText(
+                formatClock(read.asOf, { ...frame, locale }),
+                window,
+                frame.window,
+                gt,
+              )}
             </span>
-            <Button size="xs" variant="outline" onClick={onRetry}>
+            <Button size="xs" variant="outline" onClick={retry}>
               <T>Try again</T>
             </Button>
           </p>
         ) : null}
-        <MachinesReporting read={read} frame={frame} />
+        <MachinesReporting read={read} frame={frame} onRetry={timedOut ? null : retry} />
         <div className={cn("flex flex-col gap-6", figureClass(kept))}>{children(read.value)}</div>
       </div>
     );
   }
   if (read.allUnavailable) {
+    const { missing } = machineCoverage(read, frame.selected);
     return (
-      <div className="flex flex-col gap-1 py-12 text-center text-sm text-muted-foreground">
-        {read.unavailable.map((machine) => (
-          <p key={machine.environmentId}>
-            {machine.reason === "newerFormat"
-              ? gt`Usage history is unavailable on ${{ machine: machine.label }}. A newer version of RuCode wrote it.`
-              : machine.reason === "openFailed"
-                ? gt`Usage history is unavailable on ${{ machine: machine.label }}. It could not be opened.`
-                : gt`Usage history is unavailable on ${{ machine: machine.label }}.`}
-          </p>
-        ))}
+      <div className="flex flex-col items-center gap-3 py-12 text-center text-sm">
+        <div className="flex flex-col gap-1 text-muted-foreground">
+          {missing.map((machine) => (
+            <p key={machine.environmentId}>{missingMachineText(machine, frame, locale, gt)}</p>
+          ))}
+        </div>
+        {missing.some(canRetry) ? (
+          <Button size="sm" variant="outline" disabled={read.pending} onClick={retry}>
+            <T>Try again</T>
+          </Button>
+        ) : null}
       </div>
     );
   }
   if (read.pending && !timedOut) return skeleton;
   return (
-    <ReadFailure onRetry={onRetry}>
+    <ReadFailure onRetry={retry}>
       {read.pending ? (
         <p>{gt`No machine answered within 30 seconds.`}</p>
       ) : (
@@ -320,13 +466,14 @@ export function Headline({
   totals,
   previous,
   metric,
-  windowDays,
+  window,
   children,
 }: {
   readonly totals: UsageTotals;
   readonly previous: UsageTotals | null;
   readonly metric: SpendMetric;
-  readonly windowDays: number;
+  /** The window the totals were read for; `previous` covers the equally long one before it. */
+  readonly window: LedgerWindow;
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
@@ -353,9 +500,11 @@ export function Headline({
       </p>
       {changeText === null ? null : (
         <p className="text-xs text-muted-foreground tabular-nums">
-          {windowDays === 1
-            ? gt`${{ change: changeText }} vs previous 24 hours`
-            : gt`${{ change: changeText }} vs previous ${{ days: windowDays }} days`}
+          {window.span === "day"
+            ? gt`${{ change: changeText }} vs previous day`
+            : window.span === 1
+              ? gt`${{ change: changeText }} vs previous 24 hours`
+              : gt`${{ change: changeText }} vs previous ${{ days: window.span }} days`}
         </p>
       )}
       {children}
@@ -708,13 +857,15 @@ export function chartCaption(
       : gt`Daily cost`;
 }
 
-export function EmptyPeriod({ windowDays }: { readonly windowDays: number }) {
+export function EmptyPeriod({ window }: { readonly window: LedgerWindow }) {
   const gt = useGT();
   return (
     <p className="py-12 text-center text-sm text-muted-foreground">
-      {windowDays === 1
-        ? gt`No usage in the past 24 hours.`
-        : gt`No usage in the past ${{ days: windowDays }} days.`}
+      {window.span === "day"
+        ? gt`No usage on this day.`
+        : window.span === 1
+          ? gt`No usage in the past 24 hours.`
+          : gt`No usage in the past ${{ days: window.span }} days.`}
     </p>
   );
 }
@@ -777,18 +928,20 @@ export function UsageSpendView({ frame }: { readonly frame: SpendFrame }) {
   const group = search.group ?? "account";
   const filterRef = parseUsageItemRef(search.filter);
   const filterSelection = filterRef === null ? null : itemSelection(filterRef);
-  const query = ledgerQuery(
-    filterSelection?.window ?? frame.window,
-    group,
-    filterSelection?.filter ?? {},
-  );
+  const currentWindow = filterSelection?.window ?? frame.window;
+  const query = ledgerQuery(currentWindow, group, filterSelection?.filter ?? {});
   const current = useUsageLedger(frame.environmentIds, query);
-  const { shown, kept } = useShownLedger(
+  const { shown, kept, window } = useShownLedger(
     current,
     JSON.stringify([group, search.filter ?? null, frame.environmentIds]),
+    currentWindow,
   );
+  const pageAccounts = usePageAccounts(frame, group === "account");
   const labels = useUsageLabelContext(
-    group === "account" ? (shown.value?.groups.map((entry) => entry.key) ?? []) : [],
+    group === "account"
+      ? [...pageAccounts.keys, ...(shown.value?.groups.map((entry) => entry.key) ?? [])]
+      : [],
+    pageAccounts.loading,
   );
   const metric = frame.view;
   const colorOf = (key: string, index: number) => bandColor(group, key, index, labels.fleet);
@@ -804,13 +957,14 @@ export function UsageSpendView({ frame }: { readonly frame: SpendFrame }) {
       <SpendReadGate
         read={shown}
         kept={kept}
+        window={window}
         frame={frame}
         onRetry={() => refreshUsageRead(frame.environmentIds, { _tag: "ledger", query })}
         skeleton={<UsageSkeleton />}
       >
         {(result) =>
           result.totals.requests === 0 && result.groups.length === 0 ? (
-            <EmptyPeriod windowDays={frame.windowDays} />
+            <EmptyPeriod window={window} />
           ) : (
             <>
               <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
@@ -818,21 +972,21 @@ export function UsageSpendView({ frame }: { readonly frame: SpendFrame }) {
                   totals={result.totals}
                   previous={result.previousTotals}
                   metric={metric}
-                  windowDays={frame.windowDays}
+                  window={window}
                 />
                 <div className="flex min-w-0 flex-col gap-3">
                   <h2 className="text-sm font-medium text-foreground">
-                    {chartCaption(metric, frame.window, gt)}
+                    {chartCaption(metric, window, gt)}
                   </h2>
                   <UsageStackedChart
-                    series={stackedSeries(result, metric, filterSelection?.window ?? frame.window)}
+                    series={stackedSeries(result, metric, window)}
                     colorOf={colorOf}
                     labelOf={labelOf}
                     metric={metric}
-                    window={filterSelection?.window ?? frame.window}
+                    window={window}
                     timeZone={frame.timeZone}
                     hour12={frame.hour12}
-                    caption={chartCaption(metric, frame.window, gt)}
+                    caption={chartCaption(metric, window, gt)}
                     showBandNames
                   />
                 </div>

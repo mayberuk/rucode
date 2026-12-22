@@ -1,8 +1,10 @@
 import {
   AccountKey,
+  EnvironmentId,
   type AccountColor,
   type UsageLedgerGroup,
   type UsageLedgerResult,
+  type UsageMachine,
   type UsageTotals,
 } from "@t3tools/contracts";
 import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountRegistry";
@@ -15,6 +17,7 @@ import {
   groupPresentation,
   itemSelection,
   ledgerWindow,
+  machineCoverage,
   previousChange,
   rankGroups,
   remainder,
@@ -23,6 +26,7 @@ import {
   stackedSeries,
   topRows,
   type LabelContext,
+  type SelectedEnvironment,
 } from "./usageSpend.logic";
 
 const created = DateTime.makeUnsafe("2026-11-01T00:00:00Z");
@@ -150,6 +154,7 @@ describe("row links", () => {
         start: DateTime.makeUnsafe("2026-12-17T00:00:00Z"),
         end: DateTime.makeUnsafe("2026-12-18T00:00:00Z"),
         bucket: "hour",
+        span: "day",
       },
     });
   });
@@ -181,6 +186,7 @@ describe("stacking", () => {
       start: day("2026-12-15"),
       end: DateTime.makeUnsafe("2026-12-17T14:05:00Z"),
       bucket: "day",
+      span: 3,
     });
   });
 
@@ -274,5 +280,58 @@ describe("detail sections", () => {
     ],
   ] as const)("%s", (groupBy, sections) => {
     expect(detailSections(groupBy)).toEqual(sections);
+  });
+});
+
+describe("machine coverage", () => {
+  const devbox = EnvironmentId.make("devbox");
+  const work = EnvironmentId.make("work");
+  const macbook = EnvironmentId.make("macbook");
+  const machine = (environmentId: EnvironmentId, state: UsageMachine["state"]): UsageMachine => ({
+    environmentId,
+    label: environmentId,
+    state,
+    lastSeenAt: null,
+  });
+  const readable = (environmentId: EnvironmentId): SelectedEnvironment => ({
+    environmentId,
+    label: environmentId,
+    state: "readable",
+    problem: null,
+  });
+  const offline: SelectedEnvironment = {
+    environmentId: macbook,
+    label: "macbook",
+    state: "unreadable",
+    problem: "This environment is not connected.",
+  };
+  const read = (machines: ReadonlyArray<UsageMachine>) => ({
+    machines,
+    missingMachines: machines.filter((entry) => entry.state !== "answered"),
+    unavailable: [],
+    failedEnvironments: [],
+  });
+
+  it("counts a selected environment that failed, cannot be read or has yet to answer", () => {
+    const coverage = machineCoverage(
+      { ...read([machine(devbox, "answered")]), failedEnvironments: [work] },
+      [readable(devbox), readable(work), offline, readable(EnvironmentId.make("slow"))],
+    );
+    expect(coverage).toMatchObject({ reporting: 1, total: 4 });
+    expect(coverage.missing.map(({ label, cause }) => [label, cause])).toEqual([
+      ["work", "failed"],
+      ["macbook", "unreadable"],
+      ["slow", "waiting"],
+    ]);
+  });
+
+  it("counts an environment this client cannot reach once, by what a linked machine says", () => {
+    const selected = [readable(devbox), offline];
+    expect(
+      machineCoverage(read([machine(devbox, "answered"), machine(macbook, "answered")]), selected),
+    ).toEqual({ reporting: 2, total: 2, missing: [] });
+    expect(
+      machineCoverage(read([machine(devbox, "answered"), machine(macbook, "offline")]), selected),
+    ).toMatchObject({ reporting: 1, total: 2, missing: [{ label: "macbook", cause: "silent" }] });
   });
 });

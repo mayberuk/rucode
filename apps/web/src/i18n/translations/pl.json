@@ -25956,6 +25956,8 @@
   "63a36c8063d4ce8e": "Wszystkie pozostałe wątki, terminale i agenci",
   "219336a7c04a927b": "Wszyscy pozostali agenci",
   "94718ace8a5662ee": "Wszystkie pozostałe sesje",
+  "c987c151c1a0a7bf": "Brak działających agentów",
+  "a1e948a89c5e0013": [["cost"], " na godzinę łącznie"],
   "7ef1e4ec46327381": "Koszt na godzinę agenta",
   "50afe6811d267db9": [
     [
@@ -25973,8 +25975,6 @@
   "20b3394058e5af92": "Nie zmierzono",
   "2067839fcf39d25a": ["w ", ["hours"], " godz. agentów"],
   "c403e9f762b2ea60": "Teraz",
-  "c987c151c1a0a7bf": "Brak działających agentów",
-  "a1e948a89c5e0013": [["cost"], " na godzinę łącznie"],
   "627e4c11b918fbb4": "Kandydat do wstrzymania",
   "06b710b053a79779": [["pool"], " wyczerpie się o ", ["time"]],
   "9e16691e3270dcf5": [["share"], " całego kosztu · ", ["tokens"], " tokenów"],
@@ -26005,6 +26005,7 @@
     " ",
     "trafień w cache"
   ],
+  "735bd915686ee27a": "Nie udało się odczytać działających agentów.",
   "7c9ec5cf59c9dbda": "Przed tempem: zużywanie szybciej niż mija okno",
   "5c8b7faca2aff2b3": "W tempie okna",
   "3ea87db0d6b77043": "Pod tempem: zapas na resztę okna",
@@ -26108,7 +26109,6 @@
   "7c77c69eb7aa0d05": "Połącz środowisko, aby zobaczyć użycie.",
   "748868c96e771b99": "Wybierz środowisko, aby zobaczyć limity.",
   "9f69134e21a5865e": "Wybierz środowisko, aby zobaczyć użycie.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -26121,6 +26121,8 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Niektóre środowiska nie mogły raportować użycia",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "Wszyscy dostawcy",
   "8a34e6f68c332c58": "Brak dostawców",
   "ad11c55af6f82c01": [
@@ -26185,20 +26187,6 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " z ", ["total"], " maszyn raportuje"],
-  "8c8b3648070b396f": [["machine"], " nie zaraportował"],
-  "c46166fe801e3dcc": [["machine"], " ostatnio raportował ", ["when"]],
-  "429f69b80b9c87dc": ["Nie odświeżono · dane z ", ["time"]],
-  "1c39b37998e033ca": [
-    "Historia użycia jest niedostępna na ",
-    ["machine"],
-    ". Zapisała ją nowsza wersja RuCode."
-  ],
-  "81dc28008f4f8d18": [
-    "Historia użycia jest niedostępna na ",
-    ["machine"],
-    ". Nie udało się jej otworzyć."
-  ],
-  "52bc382df35ad808": ["Historia użycia jest niedostępna na ", ["machine"], "."],
   "ce8542c45e9755ed": "Żadna maszyna nie odpowiedziała w ciągu 30 sekund.",
   "06a908c5a35c6f84": "Nie udało się odczytać użycia.",
   "1970dd579f8318a4": "Przetworzone tokeny",
@@ -26206,6 +26194,7 @@
   "75c9bfc379dc7215": "Wejście bez cache",
   "4d2f2a8680252882": "Wyjście",
   "8a51da6d48b38844": "Zapis cache",
+  "87cd8b04b053d365": [["change"], " wobec poprzedniego dnia"],
   "df44ccc0eab406f1": [["change"], " wobec poprzednich 24 godzin"],
   "3e8d149e4083b4dd": [["change"], " wobec poprzednich ", ["days"], " dni"],
   "fb8d1b27c581abb5": [
@@ -26240,10 +26229,29 @@
       }
     ]
   ],
+  "f616f2d3f50fa9ab": "Brak użycia w tym dniu.",
   "5c7b778c245f9341": "Brak użycia w ciągu ostatnich 24 godzin.",
   "d800db6a1b94f80c": ["Brak użycia w ciągu ostatnich ", ["days"], " dni."],
   "3a736de489f995bd": "Koszt według typu",
   "9be2f7b6831b596e": "Tokeny według typu",
+  "8c8b3648070b396f": [["machine"], " nie zaraportował"],
+  "c46166fe801e3dcc": [["machine"], " ostatnio raportował ", ["when"]],
+  "40fcad354e697e74": [["machine"], " – nie udało się zaraportować użycia"],
+  "b1dc40d5344e99db": [["machine"], " – jeszcze brak odpowiedzi"],
+  "429f69b80b9c87dc": ["Nie odświeżono · dane z ", ["time"]],
+  "84e5416e08ab865c": ["Nie odświeżono · dane z ", ["time"], " za ostatnie 24 godziny"],
+  "dd3958ed1b3d3db8": ["Nie odświeżono · dane z ", ["time"], " za ostatnie ", ["days"], " dni"],
+  "1c39b37998e033ca": [
+    "Historia użycia jest niedostępna na ",
+    ["machine"],
+    ". Zapisała ją nowsza wersja RuCode."
+  ],
+  "81dc28008f4f8d18": [
+    "Historia użycia jest niedostępna na ",
+    ["machine"],
+    ". Nie udało się jej otworzyć."
+  ],
+  "52bc382df35ad808": ["Historia użycia jest niedostępna na ", ["machine"], "."],
   "b3481abb98960bd9": "Sumy",
   "8a86175b5560c0b4": "Podział",
   "735721dc1728e03f": [

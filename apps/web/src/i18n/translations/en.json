@@ -23901,6 +23901,8 @@
   "63a36c8063d4ce8e": "All other threads, terminals and agents",
   "219336a7c04a927b": "All other agents",
   "94718ace8a5662ee": "All other sessions",
+  "c987c151c1a0a7bf": "No agents running",
+  "a1e948a89c5e0013": [["cost"], " per hour in all"],
   "7ef1e4ec46327381": "Cost per agent-hour",
   "50afe6811d267db9": [
     [
@@ -23916,8 +23918,6 @@
   "20b3394058e5af92": "Not measured",
   "2067839fcf39d25a": ["over ", ["hours"], " agent-hours"],
   "c403e9f762b2ea60": "Right now",
-  "c987c151c1a0a7bf": "No agents running",
-  "a1e948a89c5e0013": [["cost"], " per hour in all"],
   "627e4c11b918fbb4": "Pause candidate",
   "06b710b053a79779": [["pool"], " runs out at ", ["time"]],
   "9e16691e3270dcf5": [["share"], " of all cost · ", ["tokens"], " tokens"],
@@ -23948,6 +23948,7 @@
     " ",
     "cache hit"
   ],
+  "735bd915686ee27a": "Running agents could not be read.",
   "7c9ec5cf59c9dbda": "Ahead of pace: spending faster than the window elapses",
   "5c8b7faca2aff2b3": "On pace with the window",
   "3ea87db0d6b77043": "Under pace: headroom left for the rest of the window",
@@ -24044,7 +24045,6 @@
   "7c77c69eb7aa0d05": "Connect an environment to see usage.",
   "748868c96e771b99": "Select an environment to see limits.",
   "9f69134e21a5865e": "Select an environment to see usage.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -24055,6 +24055,8 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Some environments could not report usage",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "All providers",
   "8a34e6f68c332c58": "No providers",
   "ad11c55af6f82c01": [
@@ -24117,20 +24119,6 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " of ", ["total"], " machines reporting"],
-  "8c8b3648070b396f": [["machine"], " has not reported"],
-  "c46166fe801e3dcc": [["machine"], " last reported ", ["when"]],
-  "429f69b80b9c87dc": ["Not refreshed · figures from ", ["time"]],
-  "1c39b37998e033ca": [
-    "Usage history is unavailable on ",
-    ["machine"],
-    ". A newer version of RuCode wrote it."
-  ],
-  "81dc28008f4f8d18": [
-    "Usage history is unavailable on ",
-    ["machine"],
-    ". It could not be opened."
-  ],
-  "52bc382df35ad808": ["Usage history is unavailable on ", ["machine"], "."],
   "ce8542c45e9755ed": "No machine answered within 30 seconds.",
   "06a908c5a35c6f84": "Usage could not be read.",
   "1970dd579f8318a4": "Processed tokens",
@@ -24138,6 +24126,7 @@
   "75c9bfc379dc7215": "Uncached input",
   "4d2f2a8680252882": "Output",
   "8a51da6d48b38844": "Cache write",
+  "87cd8b04b053d365": [["change"], " vs previous day"],
   "df44ccc0eab406f1": [["change"], " vs previous 24 hours"],
   "3e8d149e4083b4dd": [["change"], " vs previous ", ["days"], " days"],
   "fb8d1b27c581abb5": [
@@ -24168,10 +24157,35 @@
       }
     ]
   ],
+  "f616f2d3f50fa9ab": "No usage on this day.",
   "5c7b778c245f9341": "No usage in the past 24 hours.",
   "d800db6a1b94f80c": ["No usage in the past ", ["days"], " days."],
   "3a736de489f995bd": "Cost by type",
   "9be2f7b6831b596e": "Tokens by type",
+  "8c8b3648070b396f": [["machine"], " has not reported"],
+  "c46166fe801e3dcc": [["machine"], " last reported ", ["when"]],
+  "40fcad354e697e74": [["machine"], " could not report usage"],
+  "b1dc40d5344e99db": [["machine"], " has not answered yet"],
+  "429f69b80b9c87dc": ["Not refreshed · figures from ", ["time"]],
+  "84e5416e08ab865c": ["Not refreshed · figures from ", ["time"], " for the past 24 hours"],
+  "dd3958ed1b3d3db8": [
+    "Not refreshed · figures from ",
+    ["time"],
+    " for the past ",
+    ["days"],
+    " days"
+  ],
+  "1c39b37998e033ca": [
+    "Usage history is unavailable on ",
+    ["machine"],
+    ". A newer version of RuCode wrote it."
+  ],
+  "81dc28008f4f8d18": [
+    "Usage history is unavailable on ",
+    ["machine"],
+    ". It could not be opened."
+  ],
+  "52bc382df35ad808": ["Usage history is unavailable on ", ["machine"], "."],
   "b3481abb98960bd9": "Totals",
   "8a86175b5560c0b4": "Breakdown",
   "735721dc1728e03f": [

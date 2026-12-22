@@ -24295,6 +24295,8 @@
   "63a36c8063d4ce8e": "Alle anderen Threads, Terminals und Agenten",
   "219336a7c04a927b": "Alle anderen Agenten",
   "94718ace8a5662ee": "Alle anderen Sitzungen",
+  "c987c151c1a0a7bf": "Keine Agenten aktiv",
+  "a1e948a89c5e0013": [["cost"], " pro Stunde insgesamt"],
   "7ef1e4ec46327381": "Kosten pro Agentenstunde",
   "50afe6811d267db9": [
     [
@@ -24310,8 +24312,6 @@
   "20b3394058e5af92": "Nicht gemessen",
   "2067839fcf39d25a": ["über ", ["hours"], " Agentenstunden"],
   "c403e9f762b2ea60": "Gerade jetzt",
-  "c987c151c1a0a7bf": "Keine Agenten aktiv",
-  "a1e948a89c5e0013": [["cost"], " pro Stunde insgesamt"],
   "627e4c11b918fbb4": "Pausierkandidat",
   "06b710b053a79779": [["pool"], " ist um ", ["time"], " aufgebraucht"],
   "9e16691e3270dcf5": [["share"], " aller Kosten · ", ["tokens"], " Tokens"],
@@ -24342,6 +24342,7 @@
     " ",
     "Cache-Treffer"
   ],
+  "735bd915686ee27a": "Aktive Agenten konnten nicht gelesen werden.",
   "7c9ec5cf59c9dbda": "Über dem Tempo: Verbrauch schneller als das Zeitfenster vergeht",
   "5c8b7faca2aff2b3": "Im Tempo des Zeitfensters",
   "3ea87db0d6b77043": "Unter dem Tempo: Spielraum für den Rest des Zeitfensters",
@@ -24445,7 +24446,6 @@
   "7c77c69eb7aa0d05": "Verbinde eine Umgebung, um die Nutzung zu sehen.",
   "748868c96e771b99": "Wähle eine Umgebung, um Limits zu sehen.",
   "9f69134e21a5865e": "Wähle eine Umgebung, um die Nutzung zu sehen.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -24456,6 +24456,8 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Einige Umgebungen konnten keine Nutzung melden",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "Alle Anbieter",
   "8a34e6f68c332c58": "Keine Anbieter",
   "ad11c55af6f82c01": [
@@ -24518,20 +24520,6 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " von ", ["total"], " Rechnern melden"],
-  "8c8b3648070b396f": [["machine"], " hat nicht gemeldet"],
-  "c46166fe801e3dcc": [["machine"], " hat zuletzt ", ["when"], " gemeldet"],
-  "429f69b80b9c87dc": ["Nicht aktualisiert · Zahlen von ", ["time"]],
-  "1c39b37998e033ca": [
-    "Der Nutzungsverlauf ist auf ",
-    ["machine"],
-    " nicht verfügbar. Eine neuere Version von RuCode hat ihn geschrieben."
-  ],
-  "81dc28008f4f8d18": [
-    "Der Nutzungsverlauf ist auf ",
-    ["machine"],
-    " nicht verfügbar. Er konnte nicht geöffnet werden."
-  ],
-  "52bc382df35ad808": ["Der Nutzungsverlauf ist auf ", ["machine"], " nicht verfügbar."],
   "ce8542c45e9755ed": "Kein Rechner hat innerhalb von 30 Sekunden geantwortet.",
   "06a908c5a35c6f84": "Die Nutzung konnte nicht gelesen werden.",
   "1970dd579f8318a4": "Verarbeitete Tokens",
@@ -24539,6 +24527,7 @@
   "75c9bfc379dc7215": "Nicht gecachte Eingabe",
   "4d2f2a8680252882": "Ausgabe",
   "8a51da6d48b38844": "Cache-Schreiben",
+  "87cd8b04b053d365": [["change"], " ggü. dem Vortag"],
   "df44ccc0eab406f1": [["change"], " ggü. den vorherigen 24 Stunden"],
   "3e8d149e4083b4dd": [["change"], " ggü. den vorherigen ", ["days"], " Tagen"],
   "fb8d1b27c581abb5": [
@@ -24569,10 +24558,35 @@
       }
     ]
   ],
+  "f616f2d3f50fa9ab": "Keine Nutzung an diesem Tag.",
   "5c7b778c245f9341": "Keine Nutzung in den letzten 24 Stunden.",
   "d800db6a1b94f80c": ["Keine Nutzung in den letzten ", ["days"], " Tagen."],
   "3a736de489f995bd": "Kosten nach Typ",
   "9be2f7b6831b596e": "Tokens nach Typ",
+  "8c8b3648070b396f": [["machine"], " hat nicht gemeldet"],
+  "c46166fe801e3dcc": [["machine"], " hat zuletzt ", ["when"], " gemeldet"],
+  "40fcad354e697e74": [["machine"], " konnte keine Nutzung melden"],
+  "b1dc40d5344e99db": [["machine"], " hat noch nicht geantwortet"],
+  "429f69b80b9c87dc": ["Nicht aktualisiert · Zahlen von ", ["time"]],
+  "84e5416e08ab865c": ["Nicht aktualisiert · Zahlen von ", ["time"], " für die letzten 24 Stunden"],
+  "dd3958ed1b3d3db8": [
+    "Nicht aktualisiert · Zahlen von ",
+    ["time"],
+    " für die letzten ",
+    ["days"],
+    " Tage"
+  ],
+  "1c39b37998e033ca": [
+    "Der Nutzungsverlauf ist auf ",
+    ["machine"],
+    " nicht verfügbar. Eine neuere Version von RuCode hat ihn geschrieben."
+  ],
+  "81dc28008f4f8d18": [
+    "Der Nutzungsverlauf ist auf ",
+    ["machine"],
+    " nicht verfügbar. Er konnte nicht geöffnet werden."
+  ],
+  "52bc382df35ad808": ["Der Nutzungsverlauf ist auf ", ["machine"], " nicht verfügbar."],
   "b3481abb98960bd9": "Summen",
   "8a86175b5560c0b4": "Aufschlüsselung",
   "735721dc1728e03f": [

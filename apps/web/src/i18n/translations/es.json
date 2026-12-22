@@ -24199,6 +24199,8 @@
   "63a36c8063d4ce8e": "Todos los demás hilos, terminales y agentes",
   "219336a7c04a927b": "Todos los demás agentes",
   "94718ace8a5662ee": "Todas las demás sesiones",
+  "c987c151c1a0a7bf": "Ningún agente en ejecución",
+  "a1e948a89c5e0013": [["cost"], " por hora en total"],
   "7ef1e4ec46327381": "Coste por hora de agente",
   "50afe6811d267db9": [
     [
@@ -24214,8 +24216,6 @@
   "20b3394058e5af92": "Sin medir",
   "2067839fcf39d25a": ["en ", ["hours"], " horas de agente"],
   "c403e9f762b2ea60": "Ahora mismo",
-  "c987c151c1a0a7bf": "Ningún agente en ejecución",
-  "a1e948a89c5e0013": [["cost"], " por hora en total"],
   "627e4c11b918fbb4": "Candidato a pausar",
   "06b710b053a79779": [["pool"], " se agota a las ", ["time"]],
   "9e16691e3270dcf5": [["share"], " del coste total · ", ["tokens"], " tokens"],
@@ -24246,6 +24246,7 @@
     " ",
     "de aciertos de caché"
   ],
+  "735bd915686ee27a": "No se pudieron leer los agentes en ejecución.",
   "7c9ec5cf59c9dbda": "Por encima del ritmo: gastas más rápido de lo que avanza la ventana",
   "5c8b7faca2aff2b3": "Al ritmo de la ventana",
   "3ea87db0d6b77043": "Por debajo del ritmo: queda margen para el resto de la ventana",
@@ -24355,7 +24356,6 @@
   "7c77c69eb7aa0d05": "Conecta un entorno para ver el uso.",
   "748868c96e771b99": "Selecciona un entorno para ver los límites.",
   "9f69134e21a5865e": "Selecciona un entorno para ver el uso.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -24366,6 +24366,8 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Algunos entornos no pudieron informar del uso",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "Todos los proveedores",
   "8a34e6f68c332c58": "No hay proveedores",
   "ad11c55af6f82c01": [
@@ -24428,20 +24430,6 @@
     }
   ],
   "bd59fd32435b3b09": [["answered"], " de ", ["total"], " máquinas informan"],
-  "8c8b3648070b396f": [["machine"], " no ha informado"],
-  "c46166fe801e3dcc": [["machine"], " informó por última vez el ", ["when"]],
-  "429f69b80b9c87dc": ["Sin actualizar · cifras de las ", ["time"]],
-  "1c39b37998e033ca": [
-    "El historial de uso no está disponible en ",
-    ["machine"],
-    ". Lo escribió una versión más reciente de RuCode."
-  ],
-  "81dc28008f4f8d18": [
-    "El historial de uso no está disponible en ",
-    ["machine"],
-    ". No se pudo abrir."
-  ],
-  "52bc382df35ad808": ["El historial de uso no está disponible en ", ["machine"], "."],
   "ce8542c45e9755ed": "Ninguna máquina respondió en 30 segundos.",
   "06a908c5a35c6f84": "No se pudo leer el uso.",
   "1970dd579f8318a4": "Tokens procesados",
@@ -24449,6 +24437,7 @@
   "75c9bfc379dc7215": "Entrada sin caché",
   "4d2f2a8680252882": "Salida",
   "8a51da6d48b38844": "Escritura de caché",
+  "87cd8b04b053d365": [["change"], " frente al día anterior"],
   "df44ccc0eab406f1": [["change"], " frente a las 24 horas anteriores"],
   "3e8d149e4083b4dd": [["change"], " frente a los ", ["days"], " días anteriores"],
   "fb8d1b27c581abb5": [
@@ -24479,10 +24468,35 @@
       }
     ]
   ],
+  "f616f2d3f50fa9ab": "Sin uso en este día.",
   "5c7b778c245f9341": "Sin uso en las últimas 24 horas.",
   "d800db6a1b94f80c": ["Sin uso en los últimos ", ["days"], " días."],
   "3a736de489f995bd": "Costo por tipo",
   "9be2f7b6831b596e": "Tokens por tipo",
+  "8c8b3648070b396f": [["machine"], " no ha informado"],
+  "c46166fe801e3dcc": [["machine"], " informó por última vez el ", ["when"]],
+  "40fcad354e697e74": [["machine"], " no pudo informar del uso"],
+  "b1dc40d5344e99db": [["machine"], " aún no ha respondido"],
+  "429f69b80b9c87dc": ["Sin actualizar · cifras de las ", ["time"]],
+  "84e5416e08ab865c": ["Sin actualizar · cifras de las ", ["time"], " de las últimas 24 horas"],
+  "dd3958ed1b3d3db8": [
+    "Sin actualizar · cifras de las ",
+    ["time"],
+    " de los últimos ",
+    ["days"],
+    " días"
+  ],
+  "1c39b37998e033ca": [
+    "El historial de uso no está disponible en ",
+    ["machine"],
+    ". Lo escribió una versión más reciente de RuCode."
+  ],
+  "81dc28008f4f8d18": [
+    "El historial de uso no está disponible en ",
+    ["machine"],
+    ". No se pudo abrir."
+  ],
+  "52bc382df35ad808": ["El historial de uso no está disponible en ", ["machine"], "."],
   "b3481abb98960bd9": "Totales",
   "8a86175b5560c0b4": "Desglose",
   "735721dc1728e03f": [

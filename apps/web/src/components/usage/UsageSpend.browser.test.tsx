@@ -2,6 +2,7 @@ import {
   AccountKey,
   EnvironmentId,
   type AccountColor,
+  type UsageActivityResult,
   type UsageLedgerGroup,
   type UsageLedgerQuery,
   type UsageLedgerResult,
@@ -10,8 +11,9 @@ import {
 } from "@t3tools/contracts";
 import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 import { useState } from "react";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -20,8 +22,12 @@ import type { UsageFleetView } from "../../state/usageInsights";
 
 const state = vi.hoisted(() => ({
   ledger: (() => null) as (query: UsageLedgerQuery) => unknown,
+  activity: null as unknown,
   refreshUsageRead: vi.fn(),
+  retryNow: vi.fn(),
   accountFleet: null as unknown,
+  environments: [] as ReadonlyArray<unknown>,
+  presentations: new Map<string, unknown>(),
 }));
 
 vi.mock(import("../../state/usageInsights"), async (original) => {
@@ -39,7 +45,7 @@ vi.mock(import("../../state/usageInsights"), async (original) => {
     ...(await original()),
     useUsageLedger: ((_ids: unknown, query: UsageLedgerQuery) => state.ledger(query)) as never,
     useUsageAccounts: (() => empty) as never,
-    useUsageActivity: (() => empty) as never,
+    useUsageActivity: (() => state.activity ?? empty) as never,
     refreshUsageRead: state.refreshUsageRead as never,
   };
 });
@@ -48,9 +54,38 @@ vi.mock(import("../../state/accounts"), async (original) => ({
   useAccountFleet: (() => state.accountFleet) as never,
 }));
 
+vi.mock(import("../../state/usage"), async (original) => ({
+  ...(await original()),
+  useUsage: (() => ({
+    environments: state.environments,
+    selectedEnvironments: state.environments,
+  })) as never,
+}));
+vi.mock(import("../../state/presentation"), async (original) => {
+  const actual = await original();
+  const presentationsAtom = Atom.make(() => state.presentations).pipe(Atom.setIdleTTL(0));
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationsAtom,
+      presentationsWithProvidersAtom: presentationsAtom,
+    } as never,
+  };
+});
+vi.mock(import("../../state/use-atom-command"), async (original) => {
+  const { environmentCatalog } = await import("../../connection/catalog");
+  return {
+    ...(await original()),
+    useAtomCommand: ((command: unknown) =>
+      command === environmentCatalog.retryNow ? state.retryNow : async () => undefined) as never,
+  };
+});
+
 import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
+import { UsagePage } from "./UsagePage";
 import { parseUsageItemRef } from "./usageSearch";
-import { ledgerWindow } from "./usageSpend.logic";
+import { ledgerWindow, type SelectedEnvironment } from "./usageSpend.logic";
 import { UsageSpendView, useUsageSearch, type SpendFrame } from "./UsageSpendView";
 
 const biruk = EnvironmentId.make("devbox-biruk");
@@ -200,7 +235,11 @@ function fullFleet(query: UsageLedgerQuery) {
 
 function setup(ledger: (query: UsageLedgerQuery) => UsageFleetView<UsageLedgerResult>) {
   state.ledger = ledger;
+  state.activity = null;
   state.refreshUsageRead.mockReset();
+  state.retryNow.mockReset();
+  state.environments = [];
+  state.presentations = new Map();
   state.accountFleet = {
     fleet,
     load: { snapshots: [], loading: [], failed: [] },
@@ -208,13 +247,28 @@ function setup(ledger: (query: UsageLedgerQuery) => UsageFleetView<UsageLedgerRe
   };
 }
 
-function UsageContent() {
+const readable = (environmentId: EnvironmentId, label: string): SelectedEnvironment => ({
+  environmentId,
+  label,
+  state: "readable",
+  problem: null,
+});
+const devbox = readable(biruk, "devbox · biruk");
+
+function UsageContent({
+  selected = [devbox],
+  retryEnvironments = () => {},
+}: {
+  readonly selected?: ReadonlyArray<SelectedEnvironment>;
+  readonly retryEnvironments?: () => void;
+}) {
   const search = useUsageSearch();
   const frame: SpendFrame = {
     view: search.view === "tokens" ? "tokens" : "cost",
-    windowDays: 7,
     window,
     environmentIds: [biruk],
+    selected,
+    retryEnvironments,
     timeZone: "UTC",
     hour12: false,
   };
@@ -230,14 +284,15 @@ function UsageContent() {
 }
 
 function RefreshableContent() {
-  const [shown, setShown] = useState({ windowDays: 7, window });
-  const move = (windowDays: number) =>
-    setShown({ windowDays, window: ledgerWindow(windowDays, Date.parse("2026-12-17T12:05:00Z")) });
+  const [shown, setShown] = useState(window);
+  const move = (days: number) => setShown(ledgerWindow(days, Date.parse("2026-12-17T12:05:00Z")));
+  const detail = parseUsageItemRef(useUsageSearch().detail);
   const frame: SpendFrame = {
     view: "cost",
-    windowDays: shown.windowDays,
-    window: shown.window,
+    window: shown,
     environmentIds: [biruk],
+    selected: [devbox],
+    retryEnvironments: () => {},
     timeZone: "UTC",
     hour12: false,
   };
@@ -245,7 +300,11 @@ function RefreshableContent() {
     <>
       <button type="button" data-move="7" onClick={() => move(7)} />
       <button type="button" data-move="30" onClick={() => move(30)} />
-      <UsageSpendView frame={frame} />
+      {detail === null ? (
+        <UsageSpendView frame={frame} />
+      ) : (
+        <UsageDetailView frame={frame} itemRef={detail} />
+      )}
     </>
   );
 }
@@ -478,4 +537,299 @@ it("prints no email address or organization name in the list or a detail", async
   });
   await expect.element(detail.getByRole("heading", { name: "By model" })).toBeVisible();
   expect(detail.container.textContent).not.toMatch(/@|Acme/);
+});
+
+describe("machines the figures leave out", () => {
+  it("counts a selected environment whose read failed and asks it again", async () => {
+    setup((query) => ({ ...fullFleet(query), failedEnvironments: [macbook] }));
+    const retryEnvironments = vi.fn();
+    await using screen = await render(
+      <UsageContent
+        selected={[devbox, readable(macbook, "MacBook")]}
+        retryEnvironments={retryEnvironments}
+      />,
+      { router: "/usage?view=cost" },
+    );
+    await expect.element(screen.getByText("1 of 2 machines reporting")).toBeVisible();
+    await expect.element(screen.getByText("MacBook could not report usage")).toBeVisible();
+    await screen.getByRole("button", { name: "Try again" }).click();
+    expect(state.refreshUsageRead).toHaveBeenCalledTimes(1);
+    expect(retryEnvironments).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["/usage?view=cost", "/usage?view=cost&detail=account%3Aacct-main"])(
+    "says why a selected environment was not read at %s",
+    async (router) => {
+      setup(fullFleet);
+      await using screen = await render(
+        <UsageContent
+          selected={[
+            devbox,
+            {
+              environmentId: macbook,
+              label: "MacBook",
+              state: "unreadable",
+              problem: "This environment is not connected.",
+            },
+          ]}
+        />,
+        { router },
+      );
+      await expect.element(screen.getByText("1 of 2 machines reporting")).toBeVisible();
+      await expect
+        .element(screen.getByText("MacBook: This environment is not connected."))
+        .toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    },
+  );
+
+  it("names a machine whose ledger is unavailable, with the reason", async () => {
+    setup((query) => ({
+      ...fullFleet(query),
+      machines: [answered("devbox · biruk", biruk), answered("MacBook", macbook)],
+      unavailable: [{ environmentId: macbook, label: "MacBook", reason: "newerFormat" }],
+    }));
+    await using screen = await render(<UsageContent />, { router: "/usage?view=cost" });
+    await expect.element(screen.getByText("1 of 2 machines reporting")).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(
+          "Usage history is unavailable on MacBook. A newer version of RuCode wrote it.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(screen.getByRole("link", { name: "Open Main's insights" })).toBeVisible();
+  });
+});
+
+describe("the period a comparison names", () => {
+  const comparedDay = () =>
+    view({ ...result([group("2026-12-16", 120, 400_000)]), previousTotals: totals(100, 400_000) });
+
+  it.each(["detail=day%3A2026-12-16", "filter=day%3A2026-12-16"])(
+    "compares one day with the previous day, by the hour, for %s",
+    async (item) => {
+      setup(comparedDay);
+      await using screen = await render(<UsageContent />, {
+        router: `/usage?view=cost&group=day&${item}`,
+      });
+      await expect.element(screen.getByText("+20% vs previous day")).toBeVisible();
+      await expect.element(screen.getByRole("heading", { name: "Hourly cost" })).toBeVisible();
+      expect(screen.container.textContent).not.toContain("Daily cost");
+    },
+  );
+
+  it("does not call a day without usage an empty period", async () => {
+    setup(() => view({ ...result([]), totals: { ...totals(0, 0), requests: 0 } }));
+    await using screen = await render(<UsageContent />, {
+      router: "/usage?view=cost&detail=day%3A2026-12-16",
+    });
+    await expect.element(screen.getByText("No usage on this day.")).toBeVisible();
+  });
+
+  const compared = (query: UsageLedgerQuery) => {
+    const answer = answersOnlyFirstWindow(query);
+    return answer.value === null
+      ? answer
+      : { ...answer, value: { ...answer.value, previousTotals: totals(100, 400_000) } };
+  };
+
+  it.each([
+    ["list", ""],
+    ["detail", "&detail=account%3Aacct-main"],
+  ])("keeps the old period on kept figures in the %s after a period change", async (_, item) => {
+    setup(compared);
+    using _timers = fakeTimers();
+    await using screen = await render(<RefreshableContent />, {
+      router: `/usage?view=cost${item}`,
+    });
+    await expect.element(screen.getByText(/vs previous 7 days/)).toBeVisible();
+    const days = () =>
+      Array.from(
+        screen.container.querySelectorAll(".sr-only tbody th"),
+        (header) => header.textContent,
+      );
+    const firstDays = days();
+    expect(firstDays).toHaveLength(7);
+    const byModelRows = rowNames(screen.container);
+    await act(() => screen.container.querySelector<HTMLElement>('[data-move="30"]')?.click());
+    expect(screen.container.textContent).toContain("vs previous 7 days");
+    expect(screen.container.textContent).not.toContain("30 days");
+    expect(days()).toEqual(firstDays);
+    expect(rowNames(screen.container)).toEqual(byModelRows);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.container.textContent).toContain(
+      "Not refreshed · figures from 12:00 for the past 7 days",
+    );
+  });
+});
+
+describe("an initiative's agents right now", () => {
+  const detail = { router: "/usage?view=cost&detail=initiative%3Apayments-rework" };
+  const activityView = (value: UsageActivityResult | null, pending = false) => ({
+    ...view(null),
+    value,
+    pending,
+  });
+
+  it("claims nothing while the activity read is loading", async () => {
+    setup(fullFleet);
+    state.activity = activityView(null, true);
+    await using screen = await render(<UsageContent />, detail);
+    await expect.element(screen.getByText("Right now")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No agents running");
+    expect(screen.container.textContent).not.toContain("per hour in all");
+  });
+
+  it("says the activity could not be read and reads it again", async () => {
+    setup(fullFleet);
+    state.activity = activityView(null);
+    await using screen = await render(<UsageContent />, detail);
+    await expect.element(screen.getByText("Running agents could not be read.")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("No agents running");
+    expect(screen.container.textContent).not.toContain("per hour in all");
+    await screen.getByRole("button", { name: "Try again" }).click();
+    expect(state.refreshUsageRead).toHaveBeenCalledWith([biruk], { _tag: "activity" });
+  });
+
+  it("says no agents are running once the read says so", async () => {
+    setup(fullFleet);
+    state.activity = activityView({ windows: [], rows: [] });
+    await using screen = await render(<UsageContent />, detail);
+    await expect.element(screen.getByText("No agents running")).toBeVisible();
+    await expect.element(screen.getByText("$0.00 per hour in all")).toBeVisible();
+  });
+
+  it("names a machine missing from the activity read alone", async () => {
+    const machines = [answered("devbox · biruk", biruk), answered("MacBook", macbook)];
+    setup((query) => ({ ...fullFleet(query), machines }));
+    state.activity = {
+      ...activityView({ windows: [], rows: [] }),
+      failedEnvironments: [macbook],
+    };
+    await using screen = await render(
+      <UsageContent selected={[devbox, readable(macbook, "MacBook")]} />,
+      detail,
+    );
+    await expect.element(screen.getByText("MacBook could not report usage")).toBeVisible();
+  });
+});
+
+it("numbers a removed account in its detail as the list does", async () => {
+  const removed = result([
+    group("acct-gone-a", 50, 100),
+    group("acct-gone-b", 40, 100),
+    group("acct-main", 30, 100),
+  ]);
+  setup((query) => {
+    const [key] = query.filter.accountKeys ?? [];
+    if (query.groupBy !== "account") return fullFleet(query);
+    return view(key === undefined ? removed : result([group(key, 40, 100)]));
+  });
+  await using screen = await render(<UsageContent />, { router: "/usage?view=cost" });
+  await screen.getByRole("link", { name: "Open Removed account 2's insights" }).click();
+  await expect
+    .element(screen.getByText("Cost on Removed account 2", { exact: true }))
+    .toBeVisible();
+  expect(screen.container.querySelector('li[aria-current="page"]:last-child')?.textContent).toBe(
+    "Removed account 2",
+  );
+});
+
+describe("the page's environments", () => {
+  const environment = (
+    environmentId: EnvironmentId,
+    label: string,
+    phase: string,
+    error: string | null = null,
+  ) => {
+    state.environments = [
+      ...state.environments,
+      {
+        environmentId,
+        label,
+        pinned: false,
+        isPending: false,
+        canReadDiagnostics: phase === "connected" && error === null,
+        accessRequests: [],
+        isConnected: phase === "connected",
+        error,
+        summary: null,
+      },
+    ];
+    state.presentations.set(environmentId, {
+      entry: { enabled: true },
+      connection: { phase, error: null, traceId: null },
+      serverConfig: null,
+      refusedRouteIds: [],
+    });
+  };
+
+  it("settles on why a disconnected environment has no figures and reconnects it", async () => {
+    setup(fullFleet);
+    environment(biruk, "devbox · biruk", "offline", "This environment is not connected.");
+    await using _screen = await render(<UsagePage />, { router: "/usage?view=cost" });
+    await expect.element(page.getByText("This environment is not connected.")).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    expect(state.retryNow).toHaveBeenCalledWith(biruk);
+    await page.getByRole("button", { name: "Refresh usage" }).click();
+    expect(state.retryNow).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops showing the skeleton when connecting takes longer than 30 seconds", async () => {
+    setup(fullFleet);
+    environment(biruk, "devbox · biruk", "connecting");
+    using _timers = fakeTimers();
+    await using _screen = await render(<UsagePage />, { router: "/usage?view=cost" });
+    await act(() => vi.advanceTimersByTimeAsync(29_999));
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(document.body.textContent).toContain("Try again");
+  });
+
+  it("marks an unread environment in the header and its menu", async () => {
+    setup(fullFleet);
+    environment(biruk, "devbox · biruk", "connected");
+    environment(
+      macbook,
+      "MacBook",
+      "connected",
+      "This connection does not have access to diagnostics and usage.",
+    );
+    await using _screen = await render(<UsagePage />, { router: "/usage?view=cost" });
+    await expect.element(page.getByText("1 of 2 machines reporting")).toBeVisible();
+    await expect
+      .element(page.getByLabelText("Some environments could not report usage"))
+      .toBeVisible();
+    await page.getByRole("button", { name: /^All environments/ }).click();
+    await expect
+      .element(page.getByRole("menuitemcheckbox", { name: /MacBook/ }))
+      .toHaveTextContent("MacBookUnavailable");
+    await expect
+      .element(
+        page
+          .getByRole("menu")
+          .getByText("MacBook: This connection does not have access to diagnostics and usage."),
+      )
+      .toBeVisible();
+  });
+
+  it.each([
+    ["an open day detail", "detail=day%3A2026-12-16", ["day", "model", "thread"]],
+    ["a day filter", "filter=day%3A2026-12-16", ["account"]],
+  ])("reads %s again on Refresh", async (_, item, groups) => {
+    setup(fullFleet);
+    environment(biruk, "devbox · biruk", "connected");
+    await using _screen = await render(<UsagePage />, { router: `/usage?view=cost&${item}` });
+    await page.getByRole("button", { name: "Refresh usage" }).click();
+    const queries = state.refreshUsageRead.mock.calls.map(
+      ([, request]) => (request as { readonly query: UsageLedgerQuery }).query,
+    );
+    expect(queries.map((query) => query.groupBy).toSorted()).toEqual(groups);
+    for (const query of queries) {
+      expect(DateTime.formatIso(query.start)).toBe("2026-12-16T00:00:00.000Z");
+      expect(DateTime.formatIso(query.end)).toBe("2026-12-17T00:00:00.000Z");
+    }
+  });
 });

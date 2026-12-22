@@ -1,5 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import type { UsageLedgerGroup, UsageLedgerResult, UsageTotals } from "@t3tools/contracts";
+import type {
+  UsageActivityResult,
+  UsageLedgerGroup,
+  UsageLedgerResult,
+  UsageTotals,
+} from "@t3tools/contracts";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { cacheHitRate } from "@t3tools/shared/usageInsights";
 import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
@@ -35,6 +40,7 @@ import {
   groupPresentation,
   itemSelection,
   ledgerQuery,
+  machineCoverage,
   metricValue,
   neutralInk,
   pauseCandidateFor,
@@ -45,6 +51,7 @@ import {
   totalSeries,
   type DetailTopList,
   type LabelContext,
+  type LedgerWindow,
 } from "./usageSpend.logic";
 import {
   chartCaption,
@@ -53,12 +60,14 @@ import {
   Headline,
   ItemRowLink,
   linkRowClass,
+  MachinesReporting,
   plainRowClass,
   RowBar,
   RowChevron,
   SpendReadGate,
   TotalsSection,
   UsageSkeleton,
+  useReadTimedOut,
   useShownLedger,
   useUsageItem,
   useUsageSearch,
@@ -352,15 +361,66 @@ function TopList({
   );
 }
 
+function RightNow({
+  frame,
+  activity,
+  running,
+  perHour,
+}: {
+  readonly frame: SpendFrame;
+  readonly activity: UsageFleetView<UsageActivityResult>;
+  readonly running: number;
+  readonly perHour: number;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const loading = activity.value === null && activity.pending;
+  const timedOut = useReadTimedOut(loading);
+  if (activity.value === null) {
+    return (
+      <dd>
+        {loading && !timedOut ? (
+          <Skeleton className="h-6 w-16" />
+        ) : (
+          <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>
+              <T>Running agents could not be read.</T>
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => refreshUsageRead(frame.environmentIds, { _tag: "activity" })}
+            >
+              <T>Try again</T>
+            </Button>
+          </span>
+        )}
+      </dd>
+    );
+  }
+  return (
+    <>
+      <dd className="text-base font-medium text-foreground tabular-nums">
+        {running === 0 ? gt`No agents running` : formatUsd(perHour / running, locale)}
+      </dd>
+      <dd className="text-xs text-muted-foreground tabular-nums">
+        {gt`${{ cost: formatUsd(perHour, locale) }} per hour in all`}
+      </dd>
+    </>
+  );
+}
+
 function InitiativeNow({
   frame,
   slug,
   totals,
+  ledger,
   fleet,
 }: {
   readonly frame: SpendFrame;
   readonly slug: string;
   readonly totals: UsageTotals;
+  readonly ledger: UsageFleetView<UsageLedgerResult>;
   readonly fleet: AccountFleet;
 }) {
   const gt = useGT();
@@ -375,6 +435,14 @@ function InitiativeNow({
   const perHour = row?.accounts.reduce((sum, account) => sum + account.costPerHourUsd, 0) ?? 0;
   const running = row?.activeSessions ?? 0;
   const thisPeriod = costPerAgentHour(totals);
+  const namedAbove = new Set(
+    machineCoverage(ledger, frame.selected).missing.map((machine) => machine.environmentId),
+  );
+  const missingHereOnly =
+    activity.value !== null &&
+    machineCoverage(activity, frame.selected).missing.some(
+      (machine) => !namedAbove.has(machine.environmentId),
+    );
   const pause =
     activity.value === null || accounts.value === null
       ? null
@@ -409,14 +477,16 @@ function InitiativeNow({
         </div>
         <div className="flex min-w-0 flex-col gap-0.5">
           <dt className="text-xs text-muted-foreground">{gt`Right now`}</dt>
-          <dd className="text-base font-medium text-foreground tabular-nums">
-            {running === 0 ? gt`No agents running` : formatUsd(perHour / running, locale)}
-          </dd>
-          <dd className="text-xs text-muted-foreground tabular-nums">
-            {gt`${{ cost: formatUsd(perHour, locale) }} per hour in all`}
-          </dd>
+          <RightNow frame={frame} activity={activity} running={running} perHour={perHour} />
         </div>
       </dl>
+      {missingHereOnly ? (
+        <MachinesReporting
+          read={activity}
+          frame={frame}
+          onRetry={() => refreshUsageRead(frame.environmentIds, { _tag: "activity" })}
+        />
+      ) : null}
       {pause === null ? null : (
         <p className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="outline">{gt`Pause candidate`}</Badge>
@@ -448,20 +518,24 @@ export function UsageDetailView({
   const locale = useLocale();
   const search = useUsageSearch();
   const selection = itemSelection(itemRef);
-  const window = selection?.window ?? frame.window;
+  const currentWindow = selection?.window ?? frame.window;
   const filter = selection?.filter ?? {};
   const sections = detailSections(itemRef.groupBy);
-  const itemQuery = ledgerQuery(window, itemRef.groupBy, filter);
-  const modelQuery = ledgerQuery(window, "model", filter);
-  const topQuery = ledgerQuery(window, sections.topListGroupBy, filter);
+  const itemQuery = ledgerQuery(currentWindow, itemRef.groupBy, filter);
+  const modelQueryFor = (of: LedgerWindow) => ledgerQuery(of, "model", filter);
+  const topQueryFor = (of: LedgerWindow) => ledgerQuery(of, sections.topListGroupBy, filter);
+  const allQueryFor = (of: LedgerWindow) => ledgerQuery(of, search.group ?? "account", {});
   const { item, labels, presentation } = useUsageItem(frame, itemRef);
-  const { shown, kept } = useShownLedger(item, JSON.stringify(itemRef));
-  const models = useUsageLedger(frame.environmentIds, modelQuery);
-  const top = useUsageLedger(frame.environmentIds, topQuery);
-  const all = useUsageLedger(
-    frame.environmentIds,
-    ledgerQuery(frame.window, search.group ?? "account", {}),
-  );
+  const { shown, kept, window } = useShownLedger(item, JSON.stringify(itemRef), currentWindow);
+  const pageWindow = selection?.window === undefined ? window : frame.window;
+  // The lists belong to the total above them, so they stay on its window while it is kept. The
+  // new period's lists are read alongside, so they are ready when its total is.
+  useUsageLedger(frame.environmentIds, modelQueryFor(currentWindow));
+  useUsageLedger(frame.environmentIds, topQueryFor(currentWindow));
+  useUsageLedger(frame.environmentIds, allQueryFor(frame.window));
+  const models = useUsageLedger(frame.environmentIds, modelQueryFor(window));
+  const top = useUsageLedger(frame.environmentIds, topQueryFor(window));
+  const all = useUsageLedger(frame.environmentIds, allQueryFor(pageWindow));
   const metric = frame.view;
   const color = presentation.account?.color ?? neutralInk(100);
   const refresh = (query: typeof itemQuery) =>
@@ -477,17 +551,18 @@ export function UsageDetailView({
       <SpendReadGate
         read={shown}
         kept={kept}
+        window={window}
         frame={frame}
         onRetry={() => {
           refresh(itemQuery);
-          refresh(modelQuery);
-          refresh(topQuery);
+          refresh(modelQueryFor(currentWindow));
+          refresh(topQueryFor(currentWindow));
         }}
         skeleton={<UsageSkeleton />}
       >
         {(result) =>
           result.totals.requests === 0 ? (
-            <EmptyPeriod windowDays={frame.windowDays} />
+            <EmptyPeriod window={window} />
           ) : (
             <>
               <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
@@ -501,7 +576,7 @@ export function UsageDetailView({
                     totals={result.totals}
                     previous={result.previousTotals}
                     metric={metric}
-                    windowDays={frame.windowDays}
+                    window={window}
                   >
                     {allTotal === null || allTotal === 0 ? null : (
                       <p className="text-xs text-muted-foreground tabular-nums">
@@ -533,7 +608,7 @@ export function UsageDetailView({
               <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
                 <section className="flex min-w-0 flex-col gap-2">
                   <SectionHeading title={gt`By model`} />
-                  <SubRead read={models} onRetry={() => refresh(modelQuery)}>
+                  <SubRead read={models} onRetry={() => refresh(modelQueryFor(window))}>
                     {(value) => <ByModel result={value} labels={labels} />}
                   </SubRead>
                 </section>
@@ -549,7 +624,7 @@ export function UsageDetailView({
                         : gt`Top threads`
                   }
                 />
-                <SubRead read={top} onRetry={() => refresh(topQuery)}>
+                <SubRead read={top} onRetry={() => refresh(topQueryFor(window))}>
                   {(value) => (
                     <TopList
                       kind={sections.topList}
@@ -570,6 +645,7 @@ export function UsageDetailView({
                   frame={frame}
                   slug={itemRef.key}
                   totals={result.totals}
+                  ledger={shown}
                   fleet={labels.fleet}
                 />
               ) : null}
