@@ -61,7 +61,7 @@ type WindowKind = ServerProviderUsageWindow["kind"];
 const millis = (at: DateTime.Utc) => DateTime.toEpochMillis(at);
 const utc = (ms: number): DateTime.Utc => DateTime.makeUnsafe(ms);
 const compareKeys = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
-const isSwitchingProvider = (provider: AccountProvider) =>
+export const isSwitchingProvider = (provider: AccountProvider) =>
   AUTOMATIC_SWITCHING_PROVIDERS.includes(provider);
 
 export type PoolSwitchingState = "automatic" | "oneAccount" | "off" | "providerNotSwitchable";

@@ -7,6 +7,7 @@ import {
   type OrchestrationV2Command,
   type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
+import { isSwitchingProvider } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -181,7 +182,7 @@ const makeSweep = Effect.gen(function* () {
         isInstanceDisabled: (instanceId) =>
           !resolveProjectProviderInstanceEnabled(preferences, records.thread.projectId, instanceId),
       });
-      return decision._tag === "move";
+      return decision._tag === "move" && isSwitchingProvider(decision.record.provider);
     },
   );
 
