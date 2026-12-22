@@ -248,9 +248,12 @@ it.effect("marks the agent-made threads a coordinator runs, and no others", () =
       yield* registry.oversee({ threadId, reason, createdBy: "coordinator" });
       return threadId;
     });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
     for (const reason of RUN_BY_COORDINATOR) {
       const threadId = yield* oversee(reason, "agent");
       assert.deepStrictEqual(yield* next, { threadId, overseenBy: coordinator, waiting: [] });
+      const push = yield* projections.getAgentAwarenessSnapshot(threadId);
+      assert.strictEqual(push.threads[0]?.overseenByThreadId, coordinator);
     }
     for (const reason of RUN_BY_COORDINATOR) yield* oversee(reason, "user");
     for (const reason of ["dispatch-pair", "marked-by-person", "evidence-helper"] as const)

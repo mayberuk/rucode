@@ -7,6 +7,7 @@ import {
   type PluginRun,
   type Project,
   type ProjectId,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
@@ -58,6 +59,7 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as PluginCards from "../pluginCards/core/PluginCards.ts";
@@ -180,17 +182,15 @@ export const makeAgentAwarenessPublishWorker = Effect.fnUntraced(function* <R>(
 
 function agentAwarenessPublishIdentity(
   state: RelayAgentActivityState | null,
-  subagentRequest: SubagentRequestAwareness | null = null,
+  waitId: string | null = null,
 ): string {
   if (state === null) {
     return "null";
   }
   const { updatedAt: _updatedAt, ...meaningfulState } = state;
-  // A child's next request reads the same as its last one, but it is a new
-  // wait and must reach the phone.
-  return JSON.stringify(
-    subagentRequest === null ? meaningfulState : [meaningfulState, subagentRequest.requestId],
-  );
+  // The next request of a child, or the next recorded question, reads the same as the last one,
+  // but it is a new wait and must reach the phone.
+  return JSON.stringify(waitId === null ? meaningfulState : [meaningfulState, waitId]);
 }
 
 const CLEARED_PUBLISH_IDENTITY = agentAwarenessPublishIdentity(null);
@@ -343,6 +343,11 @@ interface SubagentAlert {
 const waitingUser = (thread: AgentAwarenessThread | null) =>
   thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
 
+const recordedQuestionId = (thread: AgentAwarenessThread | null) => {
+  const id = thread?.pendingRuntimeRequest?.id;
+  return id !== undefined && questionKeyOfRequest(id) !== null ? id : null;
+};
+
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
   readonly thread: Option.Option<AgentAwarenessThread>;
@@ -468,6 +473,8 @@ export const make = Effect.gen(function* () {
   // its first alert time through parent renames, relinks and the parent's own requests.
   const childAlertByThread = new Map<ThreadId, SubagentAlert>();
   const subagentRequests = new Map<ThreadId, SubagentRequest>();
+  // The last run each thread had while a coordinator ran it, so a release does not announce its end.
+  const overseenRuns = new Map<ThreadId, RunId | null>();
 
   const readSecretString = (name: string) =>
     secrets
@@ -690,13 +697,26 @@ export const make = Effect.gen(function* () {
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
-    const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
+    const publishIdentity = agentAwarenessPublishIdentity(
+      snapshot.state,
+      snapshot.subagentWait?.requestId ?? recordedQuestionId(threadShell),
+    );
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
+    if (threadShell?.overseenByThreadId != null) {
+      overseenRuns.set(threadId, threadShell.latestRunId);
+      if (snapshot.state === null && !hasLivePublishedState(publishedStateByThread, threadId))
+        return;
+    }
     if (
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !hasLivePublishedState(publishedStateByThread, threadId)
     ) {
-      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
+      if (
+        Option.isNone(thread) ||
+        !terminalWorkSinceStart(thread.value, startedAt) ||
+        overseenRuns.get(threadId) === thread.value.latestRunId
+      )
+        return;
     }
     const heartbeatDue =
       heartbeatDueByWorkingThread.get(threadId) === true &&

@@ -13,6 +13,7 @@ import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  type AgentAwarenessPhase,
   projectRunAttentionAwareness,
   projectThreadAwarenessV2,
   runAttentionClearedSlugs,
@@ -223,6 +224,7 @@ describe("projectThreadAwarenessV2", () => {
         | "activityRunStatus"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
+        | "overseenByThreadId"
         | "status"
         | "pendingBackgroundTasks"
         | "pendingRuntimeRequest"
@@ -324,6 +326,51 @@ describe("projectThreadAwarenessV2", () => {
       }),
     ).toBeNull();
   });
+
+  const request = (
+    id: string,
+    kind: "command" | "user_input",
+    userOnly?: true,
+  ): Parameters<typeof v2Thread>[0] => ({
+    status: "completed",
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(id),
+      kind,
+      createdAt: updatedAt,
+      ...(userOnly === undefined ? {} : { userOnly }),
+    },
+  });
+  it.each([
+    ["work", { status: "running" }, null],
+    ["a completion", { status: "completed" }, null],
+    ["a failure", { status: "failed" }, null],
+    ["a recorded question", request("question:abc:1", "user_input"), null],
+    ["an approval", request("approve", "command"), "waiting_for_approval"],
+    ["a secret", request("secret:b", "user_input", true), "waiting_for_input"],
+    [
+      "a sign-in the user has to finish",
+      {
+        status: "completed",
+        pendingBackgroundTasks: [
+          { taskId: "login", kind: "command", awaited: true, needsUserAction: true },
+        ],
+      },
+      "waiting_for_input",
+    ],
+  ] as const satisfies ReadonlyArray<
+    readonly [string, Parameters<typeof v2Thread>[0], AgentAwarenessPhase | null]
+  >)(
+    "tells the phone about %s of a thread a coordinator runs only if it needs the person",
+    (_, overrides, phase) => {
+      expect(
+        projectThreadAwarenessV2({
+          environmentId: "env-1" as EnvironmentId,
+          project,
+          thread: v2Thread({ ...overrides, overseenByThreadId: "coordinator" as ThreadId }),
+        })?.phase ?? null,
+      ).toBe(phase);
+    },
+  );
 
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(

@@ -1195,6 +1195,68 @@ describe("AgentAwarenessRelay", () => {
       }),
   );
 
+  it.effect(
+    "alerts for a question asked while an older one waits, and not when it is answered",
+    () =>
+      Effect.gen(function* () {
+        const { relay, currentShell, publications } = yield* makeTestRelay();
+        const asks = (id: string, minute: number) =>
+          Ref.set(
+            currentShell,
+            shell({
+              status: "completed",
+              pendingRuntimeRequest: {
+                id: RuntimeRequestId.make(id),
+                kind: "user_input",
+                createdAt: DateTime.makeUnsafe(NOW),
+                blocking: false,
+              },
+              updatedAt: DateTime.add(DateTime.makeUnsafe(NOW), { minutes: minute }),
+            }),
+          ).pipe(Effect.andThen(relay.publishThread(THREAD_ID)));
+        yield* asks("question:first:1", 0);
+        yield* asks("question:second:2", 1);
+        assert.deepEqual(
+          publications.map(({ state }) => [state?.phase, state?.updatedAt]),
+          [
+            ["waiting_for_input", "2026-09-04T12:00:00.000Z"],
+            ["waiting_for_input", "2026-09-04T12:01:00.000Z"],
+          ],
+        );
+        yield* asks("question:second:2", 2);
+        assert.equal(publications.length, 2);
+      }),
+  );
+
+  it.effect("stays quiet about a run a coordinator oversaw, also once it lets the thread go", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const show = Effect.fnUntraced(function* (overrides: Partial<OrchestrationV2ThreadShell>) {
+        yield* Ref.set(currentShell, shell(overrides));
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+      });
+      const overseenByThreadId = ThreadId.make("coordinator");
+      const finished = (run: string) => ({
+        status: "completed" as const,
+        latestRunId: RunId.make(run),
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:05.000Z"),
+      });
+      yield* show({ overseenByThreadId, latestRunId: RunId.make("run-1") });
+      yield* show({ overseenByThreadId, ...finished("run-1") });
+      yield* show({ overseenByThreadId: null, ...finished("run-1") });
+      assert.deepEqual(publications, []);
+
+      yield* show({ overseenByThreadId: null, ...finished("run-2") });
+      assert.deepEqual(
+        publications.map(({ state }) => state?.phase),
+        ["completed"],
+      );
+    }),
+  );
+
   it.effect("holds a completion through a continuation gap, then publishes it once", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();

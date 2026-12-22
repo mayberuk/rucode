@@ -11941,6 +11941,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ...(state.thread.delegatedFrom == null
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),
+              ...(state.thread.overseenByThreadId == null
+                ? {}
+                : { overseenByThreadId: state.thread.overseenByThreadId }),
               ...(state.thread.handedOffFrom === undefined
                 ? {}
                 : { handedOffFrom: state.thread.handedOffFrom }),

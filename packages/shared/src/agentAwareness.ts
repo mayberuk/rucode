@@ -25,6 +25,9 @@ export type AgentAwarenessPhase =
   | "failed"
   | "stale";
 
+/** Starts the request id of a question recorded from a final message or a call card. */
+const RECORDED_QUESTION_PREFIX = "question:";
+
 export interface SubagentRequestAwareness {
   /** Stable for one wait, so each wait alerts once. */
   readonly requestId: string;
@@ -167,6 +170,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "latestRunBackgroundWake"
     | "latestRunStopRequested"
     | "modelSelection"
+    | "overseenByThreadId"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
     | "settledOverride"
@@ -178,12 +182,26 @@ export interface ProjectThreadAwarenessV2Input {
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
 }
 
+/** Whether the thread waits for the person, not only for a question its coordinator can answer. */
+function waitsForPerson(thread: ProjectThreadAwarenessV2Input["thread"]): boolean {
+  const request = thread.pendingRuntimeRequest;
+  return (
+    (request !== null &&
+      request.kind !== "auth_refresh" &&
+      !request.id.startsWith(RECORDED_QUESTION_PREFIX)) ||
+    backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])
+  );
+}
+
 export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
   if (!isListedThreadLineage(thread.lineage)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
+  if (thread.overseenByThreadId != null && subagentRequest === null && !waitsForPerson(thread)) {
+    return null;
+  }
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   if (phase === null) {
     return null;
