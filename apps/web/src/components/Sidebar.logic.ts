@@ -4,7 +4,11 @@ import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  isLeftToCoordinator,
+  isShownUnderParent,
+  type CoordinatedThreadFields,
+} from "@t3tools/client-runtime/state/threads";
 import {
   filterVisibleThreadListThreads,
   type ThreadListSection,
@@ -1581,6 +1585,7 @@ export function getFallbackThreadIdAfterDelete<
   > &
     ThreadSortInput &
     ThreadSnoozeShell &
+    CoordinatedThreadFields &
     Pick<Thread, "environmentId">,
 >(input: {
   threads: readonly T[];
@@ -1606,6 +1611,7 @@ export function getFallbackThreadIdAfterDelete<
           !deletedThreadIds?.has(thread.id) &&
           thread.settledOverride !== "settled" &&
           !effectiveSnoozed(thread, { now }) &&
+          !isLeftToCoordinator(thread) &&
           !isShownUnderParent(
             { environmentId: thread.environmentId, threadId: thread.id },
             thread.lineage,

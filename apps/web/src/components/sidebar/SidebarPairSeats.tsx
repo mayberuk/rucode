@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { dispatchPairForThread } from "@t3tools/client-runtime/state/dispatch-pair";
+import { isLeftToCoordinator } from "@t3tools/client-runtime/state/threads";
 import {
   formatWorkingDurationLabel,
   threadRuntimeIsActive,
@@ -241,7 +242,14 @@ export function SidebarPairSeats(props: {
   const views = pairSeatViews(pair, {
     driver: seatThreadState(driverShell),
     supervisor: seatThreadState(supervisorShell),
-  }).flatMap((view) => (view.threadId === null ? [] : [{ ...view, threadId: view.threadId }]));
+  }).flatMap((view) => {
+    if (view.threadId === null) return [];
+    const shell = view.role === "driver" ? driverShell : supervisorShell;
+    const open =
+      props.activeThreadKey === scopedThreadKey(scopeThreadRef(environmentId, view.threadId));
+    if (shell !== null && !open && isLeftToCoordinator(shell)) return [];
+    return [{ ...view, threadId: view.threadId, shell, open }];
+  });
   if (views.length === 0) return null;
 
   return (
@@ -252,11 +260,9 @@ export function SidebarPairSeats(props: {
           environmentId={environmentId}
           plannerKey={plannerKey}
           view={view}
-          request={seatRequest(view.role === "driver" ? driverShell : supervisorShell)}
+          request={seatRequest(view.shell)}
           machineLabel={props.machineLabel}
-          isActive={
-            props.activeThreadKey === scopedThreadKey(scopeThreadRef(environmentId, view.threadId))
-          }
+          isActive={view.open}
           onActivate={props.onActivate}
         />
       ))}

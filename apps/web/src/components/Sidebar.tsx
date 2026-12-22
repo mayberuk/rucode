@@ -41,11 +41,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   deriveThreadListShelves,
-  filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
   searchThreadList,
+  splitThreadListThreads,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -486,6 +486,7 @@ interface SidebarThreadPartitionInput {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly routeRowThreadKey: string | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -635,6 +636,7 @@ function useSidebarThreads(input: {
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
+    routeRowThreadKey,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -744,6 +746,7 @@ function useSidebarThreads(input: {
           scopes: olderSettledScopes,
           threads: [
             ...partition.visibleThreads,
+            ...partition.coordinatedThreads,
             ...input.coordinatorThreads,
             ...missingCoordinatorThreads,
           ],
@@ -824,6 +827,7 @@ function useSidebarThreads(input: {
       ...snoozedThreads,
       ...settledThreads,
       ...partition.nestedPairSeats,
+      ...(waitingFilterOn ? EMPTY_THREADS : partition.coordinatedThreads),
     ],
     settledVisibleCount,
     settledCount,
@@ -882,6 +886,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
+    routeRowThreadKey,
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
@@ -889,10 +894,15 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     pairSeatKeys,
   } = input;
   const preciseNow = new Date().toISOString();
-  const listed =
+  const split =
     pairSeatKeys.size > 0
-      ? filterVisibleThreadListThreads(threads, { scopedProjectKeys, delegatedUnderParent })
+      ? splitThreadListThreads(threads, {
+          scopedProjectKeys,
+          delegatedUnderParent,
+          openThreadKey: routeRowThreadKey,
+        })
       : null;
+  const listed = split?.visibleThreads ?? null;
   const visible = listed === null ? threads : withoutNestedPairSeats(listed, pairSeatKeys);
   const nestedPairSeats =
     listed === null
@@ -910,6 +920,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     now: preciseNow,
     scopedProjectKeys,
     delegatedUnderParent,
+    openThreadKey: routeRowThreadKey,
     snoozeEnvironmentIds: serverConfigs,
     settlementEnvironmentIds: serverConfigs,
     workingShelfEnabled,
@@ -978,6 +989,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
+    coordinatedThreads: split?.coordinatedThreads ?? partition.coordinatedThreads,
     nestedPairSeats,
     snoozeNow: preciseNow,
     earlierJarvisThreadKeys: earlierJarvis,

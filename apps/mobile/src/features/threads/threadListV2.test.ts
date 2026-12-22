@@ -1564,6 +1564,10 @@ describe("foldRunThreads", () => {
   });
   const at = (id: string, updatedAt: string, environment = environmentId) =>
     makeThread({ id: ThreadId.make(id), title: id, environmentId: environment, updatedAt });
+  const overseen = (thread: EnvironmentThreadShell): EnvironmentThreadShell => ({
+    ...thread,
+    source: { ...thread.source, overseenByThreadId: ThreadId.make("coordinator") },
+  });
   const idsOf = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
     threads.map((thread) => `${thread.environmentId}/${thread.id}`);
 
@@ -1614,6 +1618,15 @@ describe("foldRunThreads", () => {
       run: makeRun(roleState("driver", null, ["d1"]), roleState("supervisor", null, ["s1", "s2"])),
       threads: [at("s1", "2026-06-01T01:00:00.000Z"), at("s2", "2026-06-01T02:00:00.000Z")],
       kept: ["environment-1/s2"],
+    },
+    {
+      name: "a driver waiting on an approval is kept over a supervisor left to its coordinator",
+      run: makeRun(roleState("driver", "d1", ["d1"]), roleState("supervisor", "s1", ["s1"])),
+      threads: [
+        overseen(at("s1", NOW)),
+        { ...overseen(at("d1", NOW)), pendingSubagentRequest: "approval" as const },
+      ],
+      kept: ["environment-1/d1"],
     },
   ])("$name", ({ run, threads, kept }) => {
     expect(idsOf(foldRunThreads(threads, new Map([[environmentId, [run]]])))).toEqual(

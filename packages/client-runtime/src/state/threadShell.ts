@@ -156,8 +156,41 @@ const requestOf = (thread: OrchestrationV2ThreadShell): PendingSubagentRequest |
 };
 
 // A wait only the user can end has no card and outlives the child's run; its end wakes the child.
-const waitsOnUser = (thread: OrchestrationV2ThreadShell) =>
+const waitsOnUser = (thread: Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>) =>
   backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
+
+/** Whether a pending request is a question recorded from a final message, not one a run waits on. */
+export const isRecordedQuestion = (requestId: string | null): requestId is string =>
+  requestId !== null && requestId.startsWith("question:");
+
+export interface CoordinatedThreadFields {
+  readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
+    Partial<
+      Pick<
+        OrchestrationV2ThreadShell,
+        "overseenByThreadId" | "pendingBackgroundTasks" | "pendingGuestMessageCount"
+      >
+    >;
+  readonly pendingSubagentRequest?: PendingSubagentRequest | null;
+}
+
+/**
+ * Whether a coordinator runs this thread and nothing on it waits for the person, so thread lists
+ * leave it out and notifications stay quiet about it.
+ */
+export function isLeftToCoordinator(thread: CoordinatedThreadFields): boolean {
+  const { source } = thread;
+  if (source?.overseenByThreadId == null) return false;
+  const request = source.pendingRuntimeRequest;
+  const waitsForPerson =
+    request !== null && request.kind !== "auth_refresh" && !isRecordedQuestion(request.id);
+  return !(
+    waitsForPerson ||
+    thread.pendingSubagentRequest != null ||
+    (source.pendingGuestMessageCount ?? 0) > 0 ||
+    waitsOnUser(source)
+  );
+}
 
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
