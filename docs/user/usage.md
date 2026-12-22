@@ -64,8 +64,6 @@ t3 usage otel-env
 
 It prints the environment lines that send those runs' usage to this machine's RuCode server. Start the server first; the command says so if it has not started.
 
-This is not yet confirmed against a real Claude Code run. If **Usage** shows no rows from runs outside RuCode after you add the lines, those runs are not counted; runs started in RuCode are counted from their history only for an agent you have allowed under **Usage access**.
-
 ## Connect a CLIProxyAPI hub
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Accounts** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.

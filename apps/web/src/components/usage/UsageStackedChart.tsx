@@ -129,6 +129,17 @@ export function UsageStackedChart({
     return placed;
   }, []);
 
+  const tickLabel = (tick: number) =>
+    metric === "cost" && Number.isInteger(tick)
+      ? new Intl.NumberFormat(locale, {
+          style: "currency",
+          currency: "USD",
+          maximumFractionDigits: 0,
+        }).format(tick)
+      : tick === 0
+        ? "0"
+        : formatMetric(metric, tick, locale);
+
   const bucketLabel = (bucket: DateTime.Utc) => {
     const iso = DateTime.formatIso(bucket);
     return window.bucket === "hour"
@@ -151,7 +162,7 @@ export function UsageStackedChart({
               className="absolute right-0 -translate-y-1/2 text-3xs text-muted-foreground tabular-nums"
               style={{ top: `${(toY(tick) / VIEW_HEIGHT) * 100}%` }}
             >
-              {tick === 0 ? "0" : formatMetric(metric, tick, locale)}
+              {tickLabel(tick)}
             </span>
           ))}
         </div>

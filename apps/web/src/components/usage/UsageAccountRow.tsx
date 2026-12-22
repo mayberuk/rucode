@@ -177,7 +177,7 @@ export function UsageAccountRow({
           <button
             type="button"
             aria-label={gt`What used ${{ account: name }}'s ${{ window: meterWindow.label }} window? ${{ percent: percentText(meterWindow, showUsed, gt) }}`}
-            className="relative z-10 flex min-w-0 cursor-pointer flex-col rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="relative z-10 -m-1 flex min-w-0 cursor-pointer flex-col rounded-md p-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
@@ -235,7 +235,7 @@ export function UsageAccountRow({
           <Link
             to="/settings/accounts"
             aria-label={gt`Review ${{ account: name }} in Settings`}
-            className="relative z-10 inline-flex shrink-0 items-center gap-0.5 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="relative z-10 -mx-1 inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <T>Review</T>
             <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
