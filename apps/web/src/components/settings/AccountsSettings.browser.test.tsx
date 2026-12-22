@@ -897,6 +897,26 @@ describe("AccountsSettings", () => {
       }
     });
 
+    it("keeps the same Add account wizard mounted when the first account appears behind it", async () => {
+      await using _wide = await wideWindow();
+      setup({
+        [devboxBiruk]: AsyncResult.success(snapshot(devboxBiruk, "personal", emptyParts)),
+        [devboxWork]: AsyncResult.success(snapshot(devboxWork, "work", emptyParts)),
+        [macBook]: AsyncResult.success(snapshot(macBook, "work", emptyParts)),
+      });
+      await using _screen = await render(page_(), { router: "/settings/accounts" });
+      await expect.element(page.getByText("No accounts yet")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Add account" }));
+      const wizard = page.getByRole("dialog", { name: "Account dialog" });
+      await expect.element(wizard).toBeInTheDocument();
+      const before = wizard.element();
+
+      await act(() => setSnapshot(devboxBiruk, AsyncResult.success(biruk)));
+
+      await expect.element(machineNode("devbox · biruk")).toBeVisible();
+      expect(wizard.element()).toBe(before);
+    });
+
     it("shows the same accounts as rows on List, and remembers the choice", async () => {
       await using _wide = await wideWindow();
       setup();

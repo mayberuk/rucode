@@ -253,6 +253,14 @@ export function AccountsSettings() {
     />
   );
 
+  // Every branch renders the dialog in this one slot, so a branch change never remounts the wizard.
+  const withDialog = (content: ReactNode) => (
+    <>
+      {content}
+      {dialogElement}
+    </>
+  );
+
   if (view === "canvas" && state !== "empty" && state !== "noMachines") {
     const machines = enabled.map((environment): CanvasMachine => {
       const result =
@@ -277,52 +285,49 @@ export function AccountsSettings() {
       };
     });
     const accountAttention = collectAccountAttention(fleet, now);
-    return (
-      <>
-        {state === "loading" ? (
-          <CanvasSkeleton />
-        ) : (
-          <AccountsCanvas
-            fleet={fleet}
-            groups={groups}
-            machines={machines}
-            manageable={manageable}
-            readings={readings}
-            rules={rules}
-            now={now}
-            when={when}
-            selection={selection}
-            onSelect={setSelection}
-            rulesOpen={rulesOpen}
-            onOpenRules={() => setRulesOpen(true)}
-            onCloseRules={() => setRulesOpen(false)}
-            onOpenDialog={openDialog}
-            expanded={expanded}
-            onExpandedChange={setExpanded}
-            inspector={
-              rulesOpen ? (
-                <SwitchingRulesPanel onClose={() => setRulesOpen(false)} />
-              ) : (
-                <CanvasOverview
-                  attention={accountAttention}
-                  fleet={fleet}
-                  now={now}
-                  when={when}
-                  labelOf={labelOf}
-                  rules={rules}
-                  onSelect={setSelection}
-                  onOpenRules={() => setRulesOpen(true)}
-                />
-              )
-            }
-          />
-        )}
-        {dialogElement}
-      </>
+    return withDialog(
+      state === "loading" ? (
+        <CanvasSkeleton />
+      ) : (
+        <AccountsCanvas
+          fleet={fleet}
+          groups={groups}
+          machines={machines}
+          manageable={manageable}
+          readings={readings}
+          rules={rules}
+          now={now}
+          when={when}
+          selection={selection}
+          onSelect={setSelection}
+          rulesOpen={rulesOpen}
+          onOpenRules={() => setRulesOpen(true)}
+          onCloseRules={() => setRulesOpen(false)}
+          onOpenDialog={openDialog}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          inspector={
+            rulesOpen ? (
+              <SwitchingRulesPanel onClose={() => setRulesOpen(false)} />
+            ) : (
+              <CanvasOverview
+                attention={accountAttention}
+                fleet={fleet}
+                now={now}
+                when={when}
+                labelOf={labelOf}
+                rules={rules}
+                onSelect={setSelection}
+                onOpenRules={() => setRulesOpen(true)}
+              />
+            )
+          }
+        />
+      ),
     );
   }
 
-  return (
+  return withDialog(
     <div className="relative flex min-h-0 flex-1">
       <AccountsPageContainer>
         {state === "loading" ? (
@@ -417,10 +422,9 @@ export function AccountsSettings() {
               />
             ))
           : null}
-        {dialogElement}
       </AccountsPageContainer>
       {rulesOpen ? <SwitchingRulesPanel onClose={() => setRulesOpen(false)} /> : null}
-    </div>
+    </div>,
   );
 }
 

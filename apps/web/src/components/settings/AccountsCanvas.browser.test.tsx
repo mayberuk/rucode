@@ -433,6 +433,32 @@ describe("AccountsCanvas", () => {
     expect(JSON.parse(localStorage.getItem(CANVAS_POSITIONS_STORAGE_KEY)!)).toEqual({});
   });
 
+  it("selects on the next click after a drag that ended without one", async () => {
+    await page.viewport(1280, 800);
+    localStorage.removeItem(CANVAS_POSITIONS_STORAGE_KEY);
+    await using _screen = await render(<Harness />);
+    await expect.element(machineNode("MacBook")).toBeVisible();
+    const canvas = page.getByRole("group", { name: "Canvas of machines and accounts" }).element();
+
+    await userEvent.hover(page.elementLocator(frame(personalCodex).querySelector("button")!));
+    await commands.pointerDown();
+    try {
+      await userEvent.hover(machineNode("MacBook"));
+      // A cancelled drag whose release lands off the canvas produces no click.
+      canvas.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1, bubbles: true }));
+      canvas.releasePointerCapture(1);
+      await commands.resetPointer();
+    } finally {
+      await commands.pointerUp();
+    }
+    await expect.element(page.getByLabelText("Selection")).toHaveTextContent("null");
+
+    await machineNode("MacBook").click();
+    await expect
+      .element(page.getByLabelText("Selection"))
+      .toHaveTextContent(JSON.stringify({ kind: "machine", environmentId: macBook }));
+  });
+
   it("moves a focused card 8px per arrow key and 40px with Shift", async () => {
     await page.viewport(1280, 800);
     localStorage.removeItem(CANVAS_POSITIONS_STORAGE_KEY);

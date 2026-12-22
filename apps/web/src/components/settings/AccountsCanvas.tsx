@@ -422,6 +422,11 @@ export function AccountsCanvas({
       return;
     }
     swallowClick.current = true;
+    // The click that ends a drag fires in the same task as the release; a cancelled drag has none,
+    // and the flag would otherwise eat the next real click.
+    setTimeout(() => {
+      swallowClick.current = false;
+    }, 0);
     if (current.kind === "card") {
       const point = moving?.id === current.id ? moving.point : null;
       setMoving(null);
