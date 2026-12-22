@@ -11614,6 +11614,7 @@
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
   "f3b3a921185ccbeb": ["Wybudzony o ", ["time"], " · poprosił o decyzję"],
   "48a59c8f565a92a9": ["Wybudzony o ", ["time"], " · poprosił o decyzję: ", ["question"]],
+  "96083b0efb5d1c64": ["Wybudzony o ", ["time"], " · zadał ci pytanie"],
   "9049e73379158cf8": [
     [
       "count",
@@ -25491,6 +25492,18 @@
   ],
   "809e875b6292fcef": [["count"], " nieaktualne"],
   "bfe23aa1c53a03d3": [["count"], " wstrzymane"],
+  "fba9dbebad2bdc50": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " decyzja czeka na ciebie"],
+        "few": [["count"], " decyzje czekają na ciebie"],
+        "many": [["count"], " decyzji czeka na ciebie"],
+        "other": [["count"], " decyzji czeka na ciebie"]
+      }
+    ]
+  ],
   "b932aa269fc194b0": [
     [
       "count",
@@ -25506,18 +25519,6 @@
   "3180111372b93b0d": [["profileName"], ", przypięty"],
   "48226f66b6defdeb": [["name"], ", nieznane od ", ["time"]],
   "2ddb2ef9dd9de5de": "nic do nadzorowania",
-  "fba9dbebad2bdc50": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " decyzja czeka na ciebie"],
-        "few": [["count"], " decyzje czekają na ciebie"],
-        "many": [["count"], " decyzji czeka na ciebie"],
-        "other": [["count"], " decyzji czeka na ciebie"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agenci",
   "02f9e17806d85ea4": "Inne",
   "4d87f6eff49e8826": "Użyte",

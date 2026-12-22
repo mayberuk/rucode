@@ -33,6 +33,7 @@ import {
   type AssistantCitation,
   type EnvironmentId,
   type MessageId,
+  type OrchestrationV2OpenQuestion,
   type OrchestrationV2TurnItem,
   type PluginCard,
   type RunAttemptId,
@@ -306,6 +307,7 @@ interface MessagesTimelineProps {
   timelineEntries: ReadonlyArray<TimelineEntry>;
   /** Cards the thread's plugins drew, each with a renderer. */
   pluginCards?: ReadonlyArray<PluginCard> | undefined;
+  openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion> | undefined;
   latestRun: TimelineLatestRun | null;
   /** The run the screen reader announcer follows; see announcedRun. */
   announcedRun?: { readonly runId: RunId; readonly status: TimelineLatestRun["status"] } | null;
@@ -442,6 +444,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   listRef,
   timelineEntries,
   pluginCards,
+  openQuestions,
   findOpen = false,
   findExpanded = false,
   findQuery = "",
@@ -796,6 +799,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
     ...(pluginCards === undefined ? {} : { pluginCards }),
+    openQuestions,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
@@ -2304,27 +2308,30 @@ function CoordinatorWakesTimelineRow({
   const first = row.wakes[0]!;
   const count = row.wakes.length;
   const call = row.wakes.find((wake) => wake.call !== null)?.call ?? null;
+  const needsYou = call !== null || first.asked;
   const time = formatShortTimestamp(first.createdAt, ctx.timestampFormat);
   const label =
     call !== null
       ? call.question === null
         ? gt`Woke at ${{ time }} · raised a call`
         : gt`Woke at ${{ time }} · raised a call: ${{ question: call.question }}`
-      : row.working
-        ? gt`${plural(
-            { count },
-            {
-              "=1": part`Woke at ${{ time }} · working…`,
-              other: part`Woke ${{ count }} times since ${{ time }} · working…`,
-            },
-          )}`
-        : gt`${plural(
-            { count },
-            {
-              "=1": part`Woke at ${{ time }} · nothing needed you`,
-              other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
-            },
-          )}`;
+      : first.asked
+        ? gt`Woke at ${{ time }} · asked you a question`
+        : row.working
+          ? gt`${plural(
+              { count },
+              {
+                "=1": part`Woke at ${{ time }} · working…`,
+                other: part`Woke ${{ count }} times since ${{ time }} · working…`,
+              },
+            )}`
+          : gt`${plural(
+              { count },
+              {
+                "=1": part`Woke at ${{ time }} · nothing needed you`,
+                other: part`Woke ${{ count }} times since ${{ time }} · nothing needed you`,
+              },
+            )}`;
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
@@ -2336,12 +2343,10 @@ function CoordinatorWakesTimelineRow({
           onClick={() => setExpanded((value) => !value)}
           className={cn(
             "flex min-w-0 cursor-pointer select-none items-center gap-1.5 rounded-md px-1 text-left text-sm leading-relaxed tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-            call === null ? "text-muted-foreground" : "text-foreground",
+            needsYou ? "text-foreground" : "text-muted-foreground",
           )}
         >
-          {call !== null ? (
-            <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
-          ) : null}
+          {needsYou ? <CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" /> : null}
           <span className="min-w-0 truncate">{label}</span>
           {expanded ? (
             <ChevronDownIcon className="size-3.5 shrink-0" />

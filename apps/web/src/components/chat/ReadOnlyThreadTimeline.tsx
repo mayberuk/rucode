@@ -98,6 +98,7 @@ export function ReadOnlyThreadTimeline(props: {
           <MessagesTimeline
             listRef={listRef}
             timelineEntries={entries}
+            openQuestions={projection.thread.openQuestions}
             isWorking={isWorking}
             activeTurnStartedAt={workStartedAt}
             latestRun={activityRun}

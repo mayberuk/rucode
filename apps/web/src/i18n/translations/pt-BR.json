@@ -10637,6 +10637,7 @@
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
   "f3b3a921185ccbeb": ["Acordou às ", ["time"], " · levantou uma decisão"],
   "48a59c8f565a92a9": ["Acordou às ", ["time"], " · levantou uma decisão: ", ["question"]],
+  "96083b0efb5d1c64": ["Acordou às ", ["time"], " · fez uma pergunta a você"],
   "9049e73379158cf8": [
     [
       "count",
@@ -23794,6 +23795,16 @@
   ],
   "809e875b6292fcef": [["count"], " desatualizados"],
   "bfe23aa1c53a03d3": [["count"], " pausados"],
+  "fba9dbebad2bdc50": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " decisão precisa de você"],
+        "other": [["count"], " decisões precisam de você"]
+      }
+    ]
+  ],
   "b932aa269fc194b0": [
     [
       "count",
@@ -23807,16 +23818,6 @@
   "3180111372b93b0d": [["profileName"], ", fixado"],
   "48226f66b6defdeb": [["name"], ", desconhecido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada para supervisionar",
-  "fba9dbebad2bdc50": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " decisão precisa de você"],
-        "other": [["count"], " decisões precisam de você"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agentes",
   "02f9e17806d85ea4": "Outros",
   "4d87f6eff49e8826": "Usado",

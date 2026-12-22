@@ -10610,6 +10610,7 @@
   "af6bc7ae73374c91": "Cargando el historial de trabajo",
   "f3b3a921185ccbeb": ["Despertó a las ", ["time"], " · planteó una decisión"],
   "48a59c8f565a92a9": ["Despertó a las ", ["time"], " · planteó una decisión: ", ["question"]],
+  "96083b0efb5d1c64": ["Despertó a las ", ["time"], " · te hizo una pregunta"],
   "9049e73379158cf8": [
     [
       "count",
@@ -23777,6 +23778,16 @@
   ],
   "809e875b6292fcef": [["count"], " desactualizados"],
   "bfe23aa1c53a03d3": [["count"], " en pausa"],
+  "fba9dbebad2bdc50": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " decisión te necesita"],
+        "other": [["count"], " decisiones te necesitan"]
+      }
+    ]
+  ],
   "b932aa269fc194b0": [
     [
       "count",
@@ -23790,16 +23801,6 @@
   "3180111372b93b0d": [["profileName"], ", fijado"],
   "48226f66b6defdeb": [["name"], ", desconocido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada que supervisar",
-  "fba9dbebad2bdc50": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " decisión te necesita"],
-        "other": [["count"], " decisiones te necesitan"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agentes",
   "02f9e17806d85ea4": "Otros",
   "4d87f6eff49e8826": "Usado",

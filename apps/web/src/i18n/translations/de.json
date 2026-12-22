@@ -10702,6 +10702,7 @@
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
   "f3b3a921185ccbeb": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt"],
   "48a59c8f565a92a9": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt: ", ["question"]],
+  "96083b0efb5d1c64": ["Um ", ["time"], " aufgewacht · Frage an dich"],
   "9049e73379158cf8": [
     [
       "count",
@@ -23865,6 +23866,16 @@
   ],
   "809e875b6292fcef": [["count"], " veraltet"],
   "bfe23aa1c53a03d3": [["count"], " pausiert"],
+  "fba9dbebad2bdc50": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Entscheidung braucht dich"],
+        "other": [["count"], " Entscheidungen brauchen dich"]
+      }
+    ]
+  ],
   "b932aa269fc194b0": [
     [
       "count",
@@ -23878,16 +23889,6 @@
   "3180111372b93b0d": [["profileName"], ", angeheftet"],
   "48226f66b6defdeb": [["name"], ", unbekannt seit ", ["time"]],
   "2ddb2ef9dd9de5de": "nichts zu beaufsichtigen",
-  "fba9dbebad2bdc50": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Entscheidung braucht dich"],
-        "other": [["count"], " Entscheidungen brauchen dich"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agenten",
   "02f9e17806d85ea4": "Sonstiges",
   "4d87f6eff49e8826": "Genutzt",

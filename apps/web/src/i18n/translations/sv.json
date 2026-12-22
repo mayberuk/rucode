@@ -10564,6 +10564,7 @@
   "af6bc7ae73374c91": "Läser in arbetshistorik",
   "f3b3a921185ccbeb": ["Vaknade ", ["time"], " · tog upp ett beslut"],
   "48a59c8f565a92a9": ["Vaknade ", ["time"], " · tog upp ett beslut: ", ["question"]],
+  "96083b0efb5d1c64": ["Vaknade ", ["time"], " · ställde en fråga till dig"],
   "9049e73379158cf8": [
     [
       "count",
@@ -23647,6 +23648,16 @@
   ],
   "809e875b6292fcef": [["count"], " inaktuella"],
   "bfe23aa1c53a03d3": [["count"], " pausade"],
+  "fba9dbebad2bdc50": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " beslut behöver dig"],
+        "other": [["count"], " beslut behöver dig"]
+      }
+    ]
+  ],
   "b932aa269fc194b0": [
     [
       "count",
@@ -23660,16 +23671,6 @@
   "3180111372b93b0d": [["profileName"], ", fäst"],
   "48226f66b6defdeb": [["name"], ", okänt sedan ", ["time"]],
   "2ddb2ef9dd9de5de": "inget att övervaka",
-  "fba9dbebad2bdc50": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " beslut behöver dig"],
-        "other": [["count"], " beslut behöver dig"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agenter",
   "02f9e17806d85ea4": "Övrigt",
   "4d87f6eff49e8826": "Använt",
