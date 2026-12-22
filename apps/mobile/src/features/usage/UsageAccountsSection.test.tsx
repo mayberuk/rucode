@@ -439,6 +439,7 @@ interface Machine {
   readonly canWrite?: boolean;
   readonly managed?: boolean;
   readonly connected?: boolean;
+  readonly enabled?: boolean;
 }
 
 const snapshotSources = new Map<string, Atom.Writable<Result<AccountRegistrySnapshot>>>();
@@ -491,8 +492,8 @@ const registry = AtomRegistry.make();
 
 function presentation(environmentId: EnvironmentId, value: Machine) {
   return {
-    entry: { target: { label: LABELS[environmentId]! } },
-    connection: { phase: value.connected === false ? "disconnected" : "connected" },
+    entry: { enabled: value.enabled ?? true, target: { label: LABELS[environmentId]! } },
+    connection: { phase: value.connected === false ? "reconnecting" : "connected" },
     serverConfig: {
       settings: {
         ...DEFAULT_SERVER_SETTINGS,
@@ -1085,7 +1086,8 @@ describe("UsageAccountsSection", () => {
         connected,
       },
     });
-    using screen = render(fleet(on, false));
+    using screen = render(fleet(on, true));
+    screen.update(fleet(on, false));
     expect(fake.toggle).toMatchObject({ value: null, disabled: false });
     act(() => fake.toggle?.onValueChange(true));
     expect(fake.writes).toEqual([
@@ -1099,6 +1101,59 @@ describe("UsageAccountsSection", () => {
 
     screen.update(fleet(off, true));
     expect(fake.toggle?.value).toBe(false);
+  });
+
+  describe("a machine that is not connected leaves the switching settings alone", () => {
+    const handsOff = "Hands off to Spare ~14:42 · refills 15:40";
+    const withWorkbox = (extra: Pick<Machine, "connected" | "enabled">) => ({
+      [workbox]: {
+        snapshot: live(snapshot(workbox, [], [])),
+        read: ok(fleetRead(workbox, [])),
+        settings: off,
+        ...extra,
+      },
+      [devbox]: {
+        snapshot: live(switchableDevbox),
+        read: ok(fleetRead(devbox, [mainReading(codexMain), spareReading(codexSpare)])),
+        settings: on,
+      },
+    });
+    const forecasts = (screen: { readonly container: HTMLElement }) =>
+      sections(screen.container).flat();
+
+    it("ignores a machine that has not connected this session", () => {
+      using screen = render({ [devbox]: withWorkbox({})[devbox] });
+      screen.update(withWorkbox({ connected: false }));
+      expect(fake.toggle).toMatchObject({ value: true, disabled: false });
+      expect(forecasts(screen)).toContain(handsOff);
+    });
+
+    it("ignores a machine the owner disabled, even one that was connected a moment ago", () => {
+      using screen = render(withWorkbox({}));
+      expect(fake.toggle?.value).toBeNull();
+
+      screen.update(withWorkbox({ connected: false, enabled: false }));
+      expect(fake.toggle).toMatchObject({ value: true, disabled: false });
+      expect(forecasts(screen)).toContain(handsOff);
+
+      screen.update(withWorkbox({ connected: false }));
+      expect(fake.toggle?.value).toBe(true);
+    });
+
+    it("ignores a machine that was removed", () => {
+      using screen = render(withWorkbox({}));
+      expect(fake.toggle?.value).toBeNull();
+
+      screen.update({ [devbox]: withWorkbox({})[devbox] });
+      expect(fake.toggle?.value).toBe(true);
+      expect(forecasts(screen)).toContain(handsOff);
+    });
+
+    it("still counts a machine that dropped after connecting, for the toggle and the forecasts", () => {
+      using screen = render(withWorkbox({}));
+      screen.update(withWorkbox({ connected: false }));
+      expect(fake.toggle).toMatchObject({ value: null, disabled: false });
+    });
   });
 
   it("reloads the accounts and readings of every connected machine and no other", () => {

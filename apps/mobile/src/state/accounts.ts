@@ -26,6 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { use, useContext } from "react";
 
@@ -128,32 +129,58 @@ interface SwitchingTarget {
   readonly canWrite: boolean;
 }
 
-const switchingTargetsAtom = Atom.make((get): ReadonlyArray<SwitchingTarget> =>
-  [...get(environmentPresentations.presentationsAtom)].flatMap(([environmentId, presentation]) => {
-    const serverConfig = presentation.serverConfig;
-    if (serverConfig === null) return [];
-    // A dropped machine keeps its last synced value so the toggle does not flicker, but takes no write.
-    const canWrite =
-      presentation.connection.phase === "connected" &&
-      sessionHasScope(
-        get(environmentSession.sessionStateAtom(environmentId)),
-        AuthSettingsWriteScope,
-      ) &&
-      !isManagedSettingPath(serverConfig.managedPolicy, "accountSwitching");
-    return [
-      {
-        environmentId,
-        presentation: {
-          ...projectEnvironmentPresentation(environmentId, presentation),
-          serverConfig,
+// A cached server config can predate this session, so only a connection seen this session vouches
+// for it. Disabling a machine forgets it: its cached settings stay out once it is enabled again.
+const connectedThisSessionAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
+  const previous = Option.getOrElse(get.self<ReadonlySet<EnvironmentId>>(), () => new Set());
+  return new Set(
+    [...get(environmentPresentations.presentationsAtom)]
+      .filter(
+        ([environmentId, presentation]) =>
+          presentation.entry.enabled &&
+          (presentation.connection.phase === "connected" || previous.has(environmentId)),
+      )
+      .map(([environmentId]) => environmentId),
+  );
+}).pipe(Atom.keepAlive, Atom.withLabel("mobile-accounts:connected-this-session"));
+
+const switchingTargetsAtom = Atom.make((get): ReadonlyArray<SwitchingTarget> => {
+  const connectedThisSession = get(connectedThisSessionAtom);
+  return [...get(environmentPresentations.presentationsAtom)].flatMap(
+    ([environmentId, presentation]) => {
+      const serverConfig = presentation.serverConfig;
+      if (serverConfig === null) return [];
+      const phase = presentation.connection.phase;
+      // A machine that dropped keeps its last synced value so the toggle does not flicker, but takes
+      // no write. One that is disabled or has not connected this session contributes nothing.
+      if (
+        !connectedThisSession.has(environmentId) ||
+        (phase !== "connected" && phase !== "connecting" && phase !== "reconnecting")
+      ) {
+        return [];
+      }
+      const canWrite =
+        phase === "connected" &&
+        sessionHasScope(
+          get(environmentSession.sessionStateAtom(environmentId)),
+          AuthSettingsWriteScope,
+        ) &&
+        !isManagedSettingPath(serverConfig.managedPolicy, "accountSwitching");
+      return [
+        {
+          environmentId,
+          presentation: {
+            ...projectEnvironmentPresentation(environmentId, presentation),
+            serverConfig,
+          },
+          // An older server sends no switching settings, which means the defaults.
+          settings: serverConfig.settings.accountSwitching ?? DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+          canWrite,
         },
-        // An older server sends no switching settings, which means the defaults.
-        settings: serverConfig.settings.accountSwitching ?? DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-        canWrite,
-      },
-    ];
-  }),
-).pipe(Atom.withLabel("mobile-accounts:switching-targets"));
+      ];
+    },
+  );
+}).pipe(Atom.withLabel("mobile-accounts:switching-targets"));
 
 const labelsAtom = Atom.make(
   (get): ReadonlyMap<EnvironmentId, string> =>
