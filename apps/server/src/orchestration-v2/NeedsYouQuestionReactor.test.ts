@@ -5,6 +5,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   ProjectId,
   ProviderInstanceId,
@@ -80,6 +81,9 @@ const writeRun = Effect.fnUntraced(function* (
   ordinal: number,
   text: string,
   status: "completed" | "failed" | "interrupted" = "completed",
+  prompt: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId"> = {
+    createdBy: "user",
+  },
 ) {
   const eventSink = yield* EventSink.EventSinkV2;
   const { id: runId, completedAt } = completion(ordinal);
@@ -103,6 +107,27 @@ const writeRun = Effect.fnUntraced(function* (
   };
   yield* eventSink.write({
     events: [
+      {
+        id: EventId.make(`${runId}:prompt`),
+        type: "message.updated",
+        threadId,
+        runId,
+        occurredAt: startedAt,
+        payload: {
+          ...prompt,
+          creationSource: prompt.createdBy === "user" ? "web" : "mcp",
+          id: run.userMessageId,
+          threadId,
+          runId,
+          nodeId: null,
+          role: "user",
+          text: "Continue",
+          attachments: [],
+          streaming: false,
+          createdAt: startedAt,
+          updatedAt: startedAt,
+        },
+      },
       {
         id: EventId.make(`${runId}:answer`),
         type: "turn-item.updated",
@@ -143,10 +168,14 @@ const writeRun = Effect.fnUntraced(function* (
   });
 });
 
-const completeRun = Effect.fnUntraced(function* (ordinal: number, text: string) {
+const completeRun = Effect.fnUntraced(function* (
+  ordinal: number,
+  text: string,
+  prompt?: Parameters<typeof writeRun>[3],
+) {
   const eventSink = yield* EventSink.EventSinkV2;
   const afterSequence = yield* eventSink.latestSequence({ threadId });
-  yield* writeRun(ordinal, text);
+  yield* writeRun(ordinal, text, "completed", prompt);
   yield* eventSink
     .stream({ threadId, afterSequence, eventType: "thread.metadata-updated" })
     .pipe(Stream.runHead);
@@ -188,6 +217,32 @@ it.effect("keeps the first-asked time for a repeated question and clears an omit
         firstAskedAt: completion(1).completedAt,
       }),
     ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps the person's questions through an agent's run, until the overseer answers", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const coordinator = ThreadId.make("thread:coordinator");
+    yield* completeRun(1, decision);
+    const fromAgent = { createdBy: "agent" as const, senderThreadId: coordinator };
+    const woken = yield* completeRun(2, confirmation, fromAgent);
+    expect(woken.openQuestions?.map(({ text }) => text)).toEqual([
+      "Keep the existing name?",
+      "Ship this on Friday?",
+    ]);
+
+    yield* orchestrator.dispatch({
+      type: "thread.coordination.sync",
+      commandId: CommandId.make("oversee:needs-you-questions"),
+      threadId,
+      overseenByThreadId: coordinator,
+      waitingCalls: [],
+    });
+    const overseen = yield* completeRun(3, "Done.", fromAgent);
+    expect(overseen.overseenByThreadId).toBe(coordinator);
+    expect(overseen.openQuestions).toEqual([]);
   }).pipe(Effect.provide(layerTest)),
 );
 

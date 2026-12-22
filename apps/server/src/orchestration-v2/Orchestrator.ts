@@ -97,7 +97,14 @@ import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
-import { dismissQuestion, recordAsks } from "./needsYouQuestions.ts";
+import {
+  dismissQuestion,
+  nextQuestionAlertId,
+  questionKeyOfRequest,
+  type QuestionState,
+  recordAsks,
+  syncCalls,
+} from "./needsYouQuestions.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -837,6 +844,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.user-input.dismiss":
     case "thread.question.dismiss":
     case "thread.questions.record":
+    case "thread.coordination.sync":
     case "checkpoint.rollback":
     case "checkpoint.rollback.fail":
     case "thread.background-work.settle":
@@ -8349,9 +8357,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    // Background wakes, delegated completions and scheduled-task runs continue work the user
-    // already snoozed, so only a message someone actually sent ends the snooze.
+    // Wakes, scheduled runs and other agents' messages continue work the user already snoozed,
+    // so only a message a person sent ends the snooze.
     const automaticWake =
+      command.createdBy !== "user" ||
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
@@ -13325,6 +13334,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  const emitQuestions = Effect.fnUntraced(function* (
+    command: OrchestrationV2ServerCommand,
+    thread: OrchestrationV2AppThread,
+    next: QuestionState,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      occurredAt: yield* DateTime.now,
+      payload: {
+        ...thread,
+        ...next,
+        questionAlertId: nextQuestionAlertId(thread, next.openQuestions),
+      },
+    });
+  });
+
   const dispatchThreadQuestionsRecord = Effect.fn("Orchestrator.dispatchThreadQuestionsRecord")(
     function* (
       command: Extract<
@@ -13333,11 +13363,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       >,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     ) {
-      const { thread, runs } = yield* loadProjectionForCommand(command, ["runs"], {
-        latestRunLimit: 1,
-      });
+      const { thread, runs, messages } = yield* loadProjectionForCommand(
+        command,
+        ["runs", "messages"],
+        { latestRunLimit: 1, messageRunIds: [command.runId], messageRoles: ["user"] },
+      );
       const latestRun = runs[0];
-      if (latestRun?.id !== command.runId || latestRun.status !== "completed") return;
+      if (latestRun?.status === "completed" && latestRun.id !== command.runId) return;
 
       const completedAt = DateTime.make(command.completedAt);
       if (Option.isNone(completedAt)) {
@@ -13348,17 +13380,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       const previous = threadQuestionState(thread);
-      const next = recordAsks(previous, command, command.runId, completedAt.value);
-      if (questionStatesEqual(previous, next)) return;
-      yield* emit(
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        occurredAt: yield* DateTime.now,
-        payload: { ...thread, ...next },
+      const next = recordAsks(previous, command, {
+        runId: command.runId,
+        completedAt: completedAt.value,
+        // A coordinator answers for the person on the threads it runs.
+        answered: messages.some(
+          (message) =>
+            message.scheduledTaskId === undefined &&
+            (message.createdBy === "user" ||
+              (thread.overseenByThreadId != null &&
+                message.senderThreadId === thread.overseenByThreadId)),
+        ),
       });
+      if (questionStatesEqual(previous, next)) return;
+      yield* emitQuestions(command, thread, next, events);
+    },
+  );
+
+  const dispatchThreadCoordinationSync = Effect.fn("Orchestrator.dispatchThreadCoordinationSync")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "thread.coordination.sync" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { thread } = yield* loadProjectionForCommand(command, []);
+      const previous = threadQuestionState(thread);
+      const next = syncCalls(previous, command.waitingCalls);
+      const overseenBy = thread.overseenByThreadId ?? null;
+      if (overseenBy === command.overseenByThreadId && questionStatesEqual(previous, next)) return;
+      yield* emitQuestions(
+        command,
+        overseenBy === command.overseenByThreadId
+          ? thread
+          : { ...thread, overseenByThreadId: command.overseenByThreadId },
+        next,
+        events,
+      );
     },
   );
 
@@ -13380,15 +13439,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: QUESTION_NOT_PENDING_MESSAGE,
         });
       }
-      yield* emit(
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        occurredAt: yield* DateTime.now,
-        payload: { ...thread, ...next },
-      });
+      yield* emitQuestions(command, thread, next, events);
     },
   );
 
@@ -13398,12 +13449,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
-      if (command.requestId.startsWith("question:")) {
-        return yield* dispatchThreadQuestionDismiss(
-          command,
-          command.requestId.slice("question:".length),
-          events,
-        );
+      const questionKey = questionKeyOfRequest(command.requestId);
+      if (questionKey !== null) {
+        return yield* dispatchThreadQuestionDismiss(command, questionKey, events);
       }
       const request = yield* projectionStore
         .getRuntimeRequest(command.threadId, command.requestId)
@@ -18084,6 +18132,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.questions.record":
         yield* dispatchThreadQuestionsRecord(command, events);
         break;
+      case "thread.coordination.sync":
+        yield* dispatchThreadCoordinationSync(command, events);
+        break;
       case "thread.question.dismiss":
         yield* dispatchThreadQuestionDismiss(command, command.questionKey, events);
         break;
@@ -18500,6 +18551,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A stale visit changes no read state.
           command.type === "thread.visit" ||
           command.type === "thread.questions.record" ||
+          command.type === "thread.coordination.sync" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
           command.type === "thread.pull-request-watch.checks-reopen" ||
           command.type === "thread.interrupt.unresponsive" ||

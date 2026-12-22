@@ -8519,10 +8519,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     ],
     dismissedQuestionKeys: ["597db1aa530b6910"],
   };
-  const oldestQuestionRequest = {
-    id: RuntimeRequestId.make("question:81657b22af3ba842"),
+  const newestQuestionRequest = {
+    id: RuntimeRequestId.make(`question:495f0d454e96ac9f:${DateTime.toEpochMillis(recordsAt(2))}`),
     kind: "user_input" as const,
-    createdAt: recordsAt(1),
+    createdAt: recordsAt(2),
     blocking: false,
   };
   const recordQuestions = Effect.fn("recordQuestions")(function* (
@@ -8586,7 +8586,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     return shells;
   });
 
-  it.effect("folds the oldest open question until a link card needs the user", () =>
+  it.effect("folds the newest open question until a link card needs the user", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:question:idle");
@@ -8594,7 +8594,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* recordQuestions(threadId, questionMetadata);
       for (const shell of yield* openQuestionShells(threadId)) {
         assert.isNull(shell.activeRunId);
-        assert.deepEqual(shell.pendingRuntimeRequest, oldestQuestionRequest);
+        assert.deepEqual(shell.pendingRuntimeRequest, newestQuestionRequest);
       }
       yield* assertShellIndexCoversShells();
 
@@ -8638,12 +8638,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect.each(["running", "waiting"] as const)(
-    "uses the shell active run to decide whether to fold questions while %s",
-    (status) =>
+  it.effect.each([
+    ["running", "agent", true],
+    ["running", "user", false],
+    ["completed", "user", false],
+    ["failed", "user", true],
+  ] as const)(
+    "a %s run on a message by the %s leaves earlier questions waiting: %s",
+    ([status, createdBy, waits]) =>
       Effect.gen(function* () {
         const store = yield* ProjectionStore.ProjectionStoreV2;
-        const threadId = ThreadId.make(`thread:question:${status}`);
+        const threadId = ThreadId.make(`thread:question:${status}:${createdBy}`);
         yield* store.apply(recordsThreadCreated(threadId));
         yield* recordQuestions(threadId, questionMetadata);
         const runId = RunId.make(`run:${threadId}`);
@@ -8668,17 +8673,35 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             status,
             requestedAt: recordsAt(4),
             startedAt: recordsAt(4),
-            completedAt: null,
+            completedAt: status === "running" ? null : recordsAt(5),
             checkpointId: null,
             contextHandoffId: null,
           },
         });
+        yield* store.apply({
+          id: EventId.make(`event:${threadId}:message`),
+          type: "message.updated",
+          threadId,
+          runId,
+          occurredAt: recordsAt(4),
+          payload: {
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+            id: MessageId.make(`message:${threadId}`),
+            threadId,
+            runId,
+            nodeId: null,
+            role: "user",
+            text: "Continue",
+            attachments: [],
+            streaming: false,
+            createdAt: recordsAt(4),
+            updatedAt: recordsAt(4),
+          },
+        });
         for (const shell of yield* openQuestionShells(threadId)) {
           assert.equal(shell.activeRunId, status === "running" ? runId : null);
-          assert.deepEqual(
-            shell.pendingRuntimeRequest,
-            status === "running" ? null : oldestQuestionRequest,
-          );
+          assert.deepEqual(shell.pendingRuntimeRequest, waits ? newestQuestionRequest : null);
         }
       }),
   );
@@ -11749,11 +11772,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       yield* recordQuestions(threadId, questionMetadata);
       for (const shell of yield* openQuestionShells(threadId)) {
-        assert.deepEqual(shell.pendingRuntimeRequest, oldestQuestionRequest);
+        assert.deepEqual(shell.pendingRuntimeRequest, newestQuestionRequest);
         assert.deepEqual(shell.pendingBackgroundTasks, watchTasks);
         const presented = presentThreadShell(environmentId, shell);
         assert.isTrue(presented.hasPendingUserInput);
-        assert.equal(presented.pendingUserInputAt, "2026-01-01T00:00:01.000Z");
+        assert.equal(presented.pendingUserInputAt, "2026-01-01T00:00:02.000Z");
         assert.isFalse(isThreadWorking(presented));
       }
       assert.equal(yield* phase, "waiting_for_input");

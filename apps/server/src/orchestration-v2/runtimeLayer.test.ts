@@ -11319,8 +11319,8 @@ it.layer(layerTest)("snooze queued runs", (it) => {
       }),
   );
 
-  it.effect.each(["notification", "scheduled-task", "user"] as const)(
-    "a %s message on a snoozed thread keeps the snooze only when automatic",
+  it.effect.each(["notification", "scheduled-task", "agent", "user"] as const)(
+    "only a person's message ends a snooze, not a %s one",
     (kind) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -11355,8 +11355,9 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           attachments: [],
           modelSelection,
           dispatchMode: { type: "queue_after_active" },
-          createdBy: kind === "notification" ? "agent" : "user",
-          creationSource: kind === "notification" ? "provider" : "web",
+          createdBy: kind === "notification" || kind === "agent" ? "agent" : "user",
+          creationSource: kind === "notification" ? "provider" : kind === "agent" ? "mcp" : "web",
+          ...(kind === "agent" ? { senderThreadId: ThreadId.make("snooze-wake:sender") } : {}),
           ...(kind === "notification"
             ? {
                 notification: {

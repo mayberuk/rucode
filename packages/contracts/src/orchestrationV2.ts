@@ -611,7 +611,8 @@ const OrchestrationV2OpenQuestionSummary = Schema.Struct({
 export const OrchestrationV2OpenQuestion = Schema.Struct({
   ...OrchestrationV2OpenQuestionSummary.fields,
   text: Schema.String.check(Schema.isMaxLength(500)),
-  runId: RunId,
+  /** Absent for a coordinator's call card, which waits for the person whatever its runs do. */
+  runId: Schema.optional(RunId),
 });
 export type OrchestrationV2OpenQuestion = typeof OrchestrationV2OpenQuestion.Type;
 
@@ -670,6 +671,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   overseenByThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestion)),
+  /** Request id of the question opened last. It outlives that question, so an older one stays quiet. */
+  questionAlertId: Schema.optional(Schema.NullOr(RuntimeRequestId)),
   dismissedQuestionKeys: Schema.optional(Schema.Array(Schema.String)),
   possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
@@ -4460,6 +4463,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
       }),
     ),
     possibleQuestion: Schema.Boolean,
+  }),
+  /** Brings a thread in line with its oversight link and the cards its coordinator has open. */
+  Schema.Struct({
+    type: Schema.Literal("thread.coordination.sync"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    overseenByThreadId: Schema.NullOr(ThreadId),
+    waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push

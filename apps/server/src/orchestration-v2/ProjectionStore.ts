@@ -124,7 +124,7 @@ import {
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
-import { shellQuestions } from "./needsYouQuestions.ts";
+import { pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
 import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
@@ -1461,6 +1461,7 @@ type ShellThreadRow = {
   readonly latest_run_background_wake: number;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
+  readonly active_run_requested_at: string | null;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
   readonly last_error: string | null;
@@ -2034,18 +2035,25 @@ function shellQuestionFields(thread: OrchestrationV2AppThread) {
   });
 }
 
-function pendingQuestion(
-  thread: OrchestrationV2AppThread,
-  activeRunId: string | null,
-): OrchestrationV2PendingRuntimeRequestSummary | null {
-  const oldest = thread.openQuestions?.[0];
-  if (activeRunId !== null || oldest === undefined) return null;
-  return {
-    id: RuntimeRequestId.make(`question:${oldest.key}`),
-    kind: "user_input",
-    createdAt: oldest.firstAskedAt,
-    blocking: false,
-  };
+/** The run taking up the person's latest message, unless that run ended without an answer. */
+function answeringRunId(
+  run: {
+    readonly id: RunId;
+    readonly status: OrchestrationV2ShellThreadStatus;
+    readonly requestedAt: DateTime.Utc;
+  } | null,
+  latestUserAuthoredMessageAt: DateTime.Utc | null,
+) {
+  if (run === null || latestUserAuthoredMessageAt === null) return null;
+  if (
+    run.status === "failed" ||
+    run.status === "cancelled" ||
+    run.status === "interrupted" ||
+    run.status === "rolled_back"
+  ) {
+    return null;
+  }
+  return DateTime.isGreaterThan(run.requestedAt, latestUserAuthoredMessageAt) ? null : run.id;
 }
 
 function secretRequestAsPendingInput(
@@ -2191,6 +2199,9 @@ export function threadShellFromProjection(
     interactionMode: projection.thread.interactionMode,
     branch: projection.thread.branch,
     worktreePath: projection.thread.worktreePath,
+    ...(projection.thread.overseenByThreadId === undefined
+      ? {}
+      : { overseenByThreadId: projection.thread.overseenByThreadId }),
     pullRequests: threadPullRequestsOf(projection.thread),
     ...(projection.thread.linkedPullRequest === undefined
       ? {}
@@ -2256,7 +2267,11 @@ export function threadShellFromProjection(
     ),
     ...shellQuestionFields(projection.thread),
     pendingRuntimeRequest:
-      pendingRuntimeRequest ?? pendingQuestion(projection.thread, activeRun?.id ?? null),
+      pendingRuntimeRequest ??
+      pendingQuestionRequest(
+        projection.thread,
+        answeringRunId(activeRun ?? latestRun, latestUserAuthoredMessageAt),
+      ),
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2540,6 +2555,9 @@ function shellFromState(input: {
     interactionMode: input.state.thread.interactionMode,
     branch: input.state.thread.branch,
     worktreePath: input.state.thread.worktreePath,
+    ...(input.state.thread.overseenByThreadId === undefined
+      ? {}
+      : { overseenByThreadId: input.state.thread.overseenByThreadId }),
     pullRequests: threadPullRequestsOf(input.state.thread),
     ...(input.state.thread.linkedPullRequest === undefined
       ? {}
@@ -10562,6 +10580,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
+              active.requested_at AS active_run_requested_at,
               (
                 SELECT r.status
                 -- Read active runs by status. Walking the ordinal index to skip this sort
@@ -11506,7 +11525,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest:
-            pendingRuntimeRequest ?? pendingQuestion(thread, row.active_run_id),
+            pendingRuntimeRequest ??
+            pendingQuestionRequest(
+              thread,
+              answeringRunId(
+                row.active_run_id !== null && row.active_run_requested_at !== null
+                  ? {
+                      id: RunId.make(row.active_run_id),
+                      status: shellStatusFromStoredRunStatus(row.active_run_status),
+                      requestedAt: DateTime.makeUnsafe(row.active_run_requested_at),
+                    }
+                  : latestRunId !== null && latestRunRequestedAt !== null
+                    ? {
+                        id: latestRunId,
+                        status: latestRunStatus,
+                        requestedAt: latestRunRequestedAt,
+                      }
+                    : null,
+                latestUserAuthoredMessageAt,
+              ),
+            ),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
