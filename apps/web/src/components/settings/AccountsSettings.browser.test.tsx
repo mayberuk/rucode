@@ -897,6 +897,21 @@ describe("AccountsSettings", () => {
       }
     });
 
+    it("replaces the open Switching rules with whatever the canvas selects", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      withDefaultRules();
+      await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+
+      await userEvent.click(page.getByRole("button", { name: "Switching rules", exact: true }));
+      const rules = page.getByRole("complementary", { name: "Switching rules" });
+      await expect.element(rules).toBeVisible();
+
+      await userEvent.click(machineNode("MacBook"));
+      await expect.element(rules).not.toBeInTheDocument();
+      await expect.element(page.getByRole("complementary", { name: "MacBook" })).toBeVisible();
+    });
+
     it("keeps the same Add account wizard mounted when the first account appears behind it", async () => {
       await using _wide = await wideWindow();
       setup({

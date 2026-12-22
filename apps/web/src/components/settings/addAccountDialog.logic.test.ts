@@ -1013,6 +1013,11 @@ describe("names", () => {
   it.each([
     { provider: "claudeAgent" as const, plan: "max", expected: "Max" },
     { provider: "codex" as const, plan: "plus", expected: "ChatGPT Plus" },
+    {
+      provider: "codex" as const,
+      plan: "self_serve_business_prolite",
+      expected: "ChatGPT Self Serve Business Prolite",
+    },
     { provider: "claudeAgent" as const, plan: null, expected: null },
   ])("names the $provider plan $plan", ({ provider, plan, expected }) => {
     expect(planDisplayName(provider, plan)).toBe(expected);

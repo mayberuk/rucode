@@ -741,11 +741,17 @@ export function poolChoices(
   return keys.includes(derived) ? keys : [...keys, derived];
 }
 
-/** The provider's plan word as its product names it; plan names stay in English. */
+/**
+ * The provider's plan as its product names it; plan names stay in English. Providers report some
+ * plans as snake_case slugs, such as `self_serve_business_prolite`.
+ */
 export function planDisplayName(provider: AccountProvider, plan: string | null): string | null {
-  if (plan === null || plan.trim() === "") return null;
-  const word = plan.trim().charAt(0).toUpperCase() + plan.trim().slice(1);
-  return provider === "codex" ? `ChatGPT ${word}` : word;
+  const words = (plan ?? "")
+    .split(/[_\s-]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1));
+  if (words.length === 0) return null;
+  return provider === "codex" ? `ChatGPT ${words.join(" ")}` : words.join(" ");
 }
 
 export function fleetAccount(fleet: AccountFleet, key: AccountKey): AccountFleetAccount | null {

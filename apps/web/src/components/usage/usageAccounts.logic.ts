@@ -86,13 +86,8 @@ function dayOptions(
   return Math.abs(days) < 7 ? { weekday: "short" } : { month: "short", day: "numeric" };
 }
 
-/** Providers report some plans as snake_case slugs, such as `self_serve_business_prolite`. */
 export function usagePlanName(account: Pick<AccountFleetAccount, "provider" | "plan">) {
-  const words = (account.plan ?? "")
-    .split(/[_\s-]+/)
-    .filter((word) => word !== "")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1));
-  return planDisplayName(account.provider, words.length === 0 ? null : words.join(" "));
+  return planDisplayName(account.provider, account.plan);
 }
 
 /** The time alone when it falls today, else with its day, such as "Fri 09:00". */

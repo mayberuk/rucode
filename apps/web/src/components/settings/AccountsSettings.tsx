@@ -210,6 +210,10 @@ export function AccountsSettings() {
   const { expanded, setExpanded } = useAccountsExpanded(ACCOUNTS_PATH);
   const [selection, setSelection] = useState<InspectorSelection | null>(null);
   const shells = useQuietThreadShells();
+  const openRules = () => {
+    setSelection(null);
+    setRulesOpen(true);
+  };
   const dialogElement = (
     <AddAccountDialog
       open={dialog.open}
@@ -265,9 +269,12 @@ export function AccountsSettings() {
           now={now}
           when={when}
           selection={canvasFocusOf(selection)}
-          onSelect={setSelection}
+          onSelect={(next) => {
+            setSelection(next);
+            if (next !== null) setRulesOpen(false);
+          }}
           rulesOpen={rulesOpen}
-          onOpenRules={() => setRulesOpen(true)}
+          onOpenRules={openRules}
           onCloseRules={() => setRulesOpen(false)}
           onOpenDialog={openDialog}
           expanded={expanded}
@@ -291,7 +298,7 @@ export function AccountsSettings() {
                 attention={accountAttention}
                 now={now}
                 when={when}
-                onOpenRules={() => setRulesOpen(true)}
+                onOpenRules={openRules}
                 onOpenDialog={openDialog}
               />
             )
