@@ -1,3 +1,5 @@
+import { type OrchestrationV2Run, type OrchestrationV2TurnItem, RunId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   answeredCount,
@@ -7,6 +9,7 @@ import {
   nextUnansweredQuestion,
   parseConfirmSection,
   parseSentAnswers,
+  questionsStillWait,
   setHeldNote,
   setHeldText,
   splitInlineCode,
@@ -1094,5 +1097,45 @@ describe("latestConfirmMessageId", () => {
   it("is null when no message has one", () => {
     expect(latestConfirmMessageId([assistant("plain", "Done.")])).toBeNull();
     expect(latestConfirmMessageId([])).toBeNull();
+  });
+});
+
+describe("questionsStillWait", () => {
+  const reply = "Plan.\n\n**Just confirm — 1. Ship it?**";
+  const question = (runId: string) => ({
+    key: "ship",
+    text: "Ship it?",
+    summary: "Ship it?",
+    kind: "just-confirm" as const,
+    firstAskedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+    runId: RunId.make(runId),
+  });
+  const typed = (createdBy: "user" | "agent") =>
+    ({
+      type: "user_message",
+      createdBy,
+      runId: RunId.make("answer"),
+      text: "Yes, go ahead",
+    }) as OrchestrationV2TurnItem;
+  const waits = (
+    laterItems: ReadonlyArray<OrchestrationV2TurnItem>,
+    thread: Parameters<typeof questionsStillWait>[2]["thread"],
+    status: OrchestrationV2Run["status"] = "running",
+  ) =>
+    questionsStillWait(reply, laterItems, { thread, runs: [{ id: RunId.make("answer"), status }] });
+
+  it("closes once the person writes back, unless that run ended without a reply", () => {
+    const open = { openQuestions: [question("ask")] };
+    expect(waits([], open)).toBe(true);
+    expect(waits([typed("agent")], open)).toBe(true);
+    expect(waits([typed("user")], open)).toBe(false);
+    expect(waits([typed("user")], open, "failed")).toBe(true);
+    // The server moves a question into the run that completed without a reply.
+    expect(waits([typed("user")], { openQuestions: [question("answer")] }, "completed")).toBe(true);
+  });
+
+  it("closes when the question was dismissed, but not on a server that records none", () => {
+    expect(waits([], { openQuestions: [], dismissedQuestionKeys: ["ship"] })).toBe(false);
+    expect(waits([], {})).toBe(true);
   });
 });

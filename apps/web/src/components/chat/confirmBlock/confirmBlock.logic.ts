@@ -1,3 +1,8 @@
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 
 export type ConfirmGroup = "just-confirm" | "needs-your-call";
@@ -522,4 +527,39 @@ export function latestConfirmMessageId(
     return item.messageId;
   }
   return null;
+}
+
+const UNANSWERED_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
+  "failed",
+  "cancelled",
+  "interrupted",
+  "rolled_back",
+]);
+
+/**
+ * Whether the person still owes the reply's questions an answer. Any message they send counts as
+ * one, as it does on the server, unless its run ended without a reply.
+ */
+export function questionsStillWait(
+  replyText: string,
+  laterItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  {
+    thread,
+    runs,
+  }: {
+    readonly thread: Pick<OrchestrationV2AppThread, "openQuestions" | "dismissedQuestionKeys">;
+    readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>;
+  },
+): boolean {
+  const waiting = (thread.openQuestions ?? []).filter(({ text }) => replyText.includes(text));
+  const answer = laterItems.findLast((item) => {
+    if (item.type !== "user_message") return false;
+    if (item.createdBy !== "user" || item.scheduledTaskId !== undefined) return false;
+    const run = runs.find(({ id }) => id === item.runId);
+    return run === undefined || !UNANSWERED_RUN.has(run.status);
+  });
+  if (answer !== undefined) {
+    return waiting.some(({ runId }) => runId !== undefined && runId === answer.runId);
+  }
+  return waiting.length > 0 || !thread.dismissedQuestionKeys?.length;
 }
