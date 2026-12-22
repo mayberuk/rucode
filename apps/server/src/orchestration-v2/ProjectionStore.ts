@@ -6135,7 +6135,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
             AND (
-              ${booleanInt(crossAccount)}
+              (
+                ${booleanInt(crossAccount)}
+                AND julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt'))) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
+              )
               OR (
                 json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
                 AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))

@@ -9528,6 +9528,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.deepEqual(yield* idsFor({ ...options, crossAccount: true }), [threadId]);
         const later = DateTime.add(now, { hours: 25 });
         assert.deepEqual(yield* idsFor({ ...options, now: later, crossAccount: true }), []);
+        if (resetAt === undefined) {
+          assert.deepEqual(
+            yield* idsFor({ ...options, now: later, autoResume: true, crossAccount: true }),
+            [],
+          );
+        }
       }),
   );
 

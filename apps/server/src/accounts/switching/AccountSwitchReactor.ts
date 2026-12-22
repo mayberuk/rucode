@@ -20,6 +20,12 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import {
+  compactionBlockedByThreadState,
+  IDLE_COMPACTION_RECORD_KEYS,
+  idleCompactionRecordFilter,
+  latestStartedRun,
+} from "../../orchestration-v2/IdleCompaction.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -31,6 +37,7 @@ import * as AccountTurnPlanner from "./AccountTurnPlanner.ts";
 
 // Nothing waits on a settle, so it can sit out a whole ingest pass; past this the ledger has no answer.
 const INGEST_WAIT = Duration.seconds(30);
+const MINUTE_MS = 60_000;
 const STREAM_RETRY_INTERVAL = Duration.seconds(10);
 const UNFINISHED_RUN_STATUSES = ["queued", "preparing", "starting", "running", "waiting"] as const;
 
@@ -99,17 +106,33 @@ const make = Effect.gen(function* () {
       });
       if (decision._tag !== "move") return;
       const { record } = decision;
-      const snapshot = yield* state.snapshot;
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const stateRecords = yield* projections.getThreadRecords(
+        threadId,
+        IDLE_COMPACTION_RECORD_KEYS,
+        idleCompactionRecordFilter(completed.id, activeProviderThreadIds),
+      );
+      const latestRun = latestStartedRun(stateRecords.runs);
+      if (latestRun === null || compactionBlockedByThreadState(stateRecords, latestRun, nowMs))
+        return;
+      const snapshot = yield* state.snapshot;
       const fromSignIn = snapshot.registry.signIns.find(
         (signIn) => signIn.instanceId === record.fromInstanceId,
       );
-      const cacheExpiresAt = records.providerTurns
+      const lastUsage = records.providerTurns
         .filter((turn) => activeProviderThreadIds.includes(turn.providerThreadId))
         .flatMap((turn) => (turn.tokenUsage === undefined ? [] : [turn.tokenUsage]))
-        .toSorted(
-          (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
-        )[0]?.promptCacheExpiresAt;
+        .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0];
+      const driver = records.providerThreads.find(
+        (candidate) => candidate.id === thread.activeProviderThreadId,
+      )?.driver;
+      const cacheExpiresMs =
+        lastUsage?.promptCacheExpiresAt !== undefined
+          ? Date.parse(lastUsage.promptCacheExpiresAt)
+          : // Only Claude reports an expiry; Codex's cache counts as warm until the rules' idle point.
+            lastUsage === undefined || driver === "claudeAgent"
+            ? Number.NaN
+            : Date.parse(lastUsage.updatedAt) + snapshot.settings.idleAfterMinutes * MINUTE_MS;
       if (
         record.contextTokens === null ||
         record.contextTokens < snapshot.settings.compactOverTokens ||
@@ -119,8 +142,7 @@ const make = Effect.gen(function* () {
           snapshot.readings.find((reading) => reading.accountKey === record.fromAccountKey),
           nowMs,
         ) ||
-        cacheExpiresAt === undefined ||
-        !(Date.parse(cacheExpiresAt) > nowMs)
+        !(cacheExpiresMs > nowMs)
       )
         return;
       yield* orchestrator.dispatch({

@@ -216,8 +216,8 @@ describe("cross-account retry", () => {
       return { queries, dispatched, armed, planned };
     });
 
-  const unarmed = (resetAgoMs: number | null) => ({
-    ...failedThread(HOUR_MS, resetAgoMs ?? 0),
+  const unarmed = (resetAgoMs: number | null, failedAgoMs = HOUR_MS) => ({
+    ...failedThread(failedAgoMs, resetAgoMs ?? 0),
     usageLimitResetAt:
       resetAgoMs === null ? null : DateTime.formatIso(DateTime.makeUnsafe(nowMs - resetAgoMs)),
   });
@@ -253,6 +253,23 @@ describe("cross-account retry", () => {
       assert.lengthOf(result.planned, 1);
       assert.strictEqual(result.planned[0]!.run.usageLimitContinuationOfRunId, limitedRunId);
     }),
+  );
+
+  it.effect.each([
+    { name: "no reset time", resetAgoMs: null },
+    { name: "a reset that passed since", resetAgoMs: 24 * HOUR_MS },
+  ])(
+    "does not move a failure that finished 25 hours ago, with $name and auto-resume on",
+    ({ resetAgoMs }) =>
+      Effect.gen(function* () {
+        const result = yield* sweepOnce({
+          candidate: unarmed(resetAgoMs, 25 * HOUR_MS),
+          decision: move,
+          autoResume: true,
+        });
+        assert.deepEqual(result.dispatched, []);
+        assert.deepEqual(result.planned, []);
+      }),
   );
 
   it.effect("does not resend when the orchestrator declined the continuation", () =>

@@ -173,6 +173,13 @@ interface ThreadSpec {
   readonly queued?: boolean;
   readonly instanceId?: ProviderInstanceId;
   readonly turnItems?: ReadonlyArray<unknown>;
+  /** How long before now the last turn's usage was recorded. */
+  readonly usageAgeMs?: number;
+  readonly driver?: string;
+  readonly thread?: Record<string, unknown>;
+  readonly runtimeRequests?: ReadonlyArray<unknown>;
+  readonly contextTransfers?: ReadonlyArray<unknown>;
+  readonly backgroundTasks?: ReadonlyArray<unknown>;
 }
 
 const threadData = (spec: ThreadSpec) => {
@@ -185,7 +192,7 @@ const threadData = (spec: ThreadSpec) => {
     ...(cacheExpiresInMs === null
       ? {}
       : { promptCacheExpiresAt: DateTime.formatIso(at(cacheExpiresInMs)) }),
-    updatedAt: DateTime.formatIso(at()),
+    updatedAt: DateTime.formatIso(at(-(spec.usageAgeMs ?? 0))),
   };
   const thread = {
     id: threadId,
@@ -196,6 +203,10 @@ const threadData = (spec: ThreadSpec) => {
     activeProviderThreadId: providerThreadId,
     archivedAt: null,
     deletedAt: null,
+    settledAt: null,
+    settledOverride: null,
+    snoozedUntil: null,
+    ...spec.thread,
   };
   return {
     completed,
@@ -218,13 +229,16 @@ const threadData = (spec: ThreadSpec) => {
       providerThreads: [
         {
           id: providerThreadId,
-          driver: ProviderDriverKind.make("codex"),
+          driver: ProviderDriverKind.make(spec.driver ?? "codex"),
           providerInstanceId: instanceId,
           contextUsage: { usedTokens: usage.usedTokens },
+          pendingBackgroundTasks: spec.backgroundTasks ?? [],
         },
       ],
       providerTurns: [{ providerThreadId, tokenUsage: usage }],
       turnItems: spec.turnItems ?? [],
+      runtimeRequests: spec.runtimeRequests ?? [],
+      contextTransfers: spec.contextTransfers ?? [],
     },
   };
 };
@@ -384,8 +398,76 @@ it.effect.each([
     compacts: false,
   },
   {
-    name: "does not compact when the provider reported no cache expiry",
-    spec: { cacheExpiresInMs: null },
+    name: "compacts a Codex thread, which reports no cache expiry, within the idle window of its last turn",
+    spec: { cacheExpiresInMs: null, usageAgeMs: 59 * MINUTE },
+    readings: mainAtFivePercent,
+    compacts: true,
+  },
+  {
+    name: "does not compact a Codex thread whose last turn is past the idle window",
+    spec: { cacheExpiresInMs: null, usageAgeMs: 61 * MINUTE },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a Claude thread whose provider reported no cache expiry",
+    spec: { cacheExpiresInMs: null, driver: "claudeAgent" },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "compacts a Claude thread with a warm reported cache",
+    spec: { driver: "claudeAgent" },
+    readings: mainAtFivePercent,
+    compacts: true,
+  },
+  {
+    name: "does not compact a snoozed thread",
+    spec: { thread: { snoozedUntil: at(MINUTE) } },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "compacts a thread whose snooze has ended",
+    spec: { thread: { snoozedUntil: at(-MINUTE) } },
+    readings: mainAtFivePercent,
+    compacts: true,
+  },
+  {
+    name: "does not compact a settled thread",
+    spec: { thread: { settledAt: at() } },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a thread settled by hand",
+    spec: { thread: { settledOverride: "settled" } },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact an archived thread",
+    spec: { thread: { archivedAt: at() } },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a thread with a pending runtime request",
+    spec: { runtimeRequests: [{ id: "request:1", status: "pending" }] },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a thread with a pending merge-back",
+    spec: {
+      contextTransfers: [{ type: "merge_back", targetThreadId: threadId, status: "pending" }],
+    },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a thread with background work",
+    spec: { backgroundTasks: [{ taskId: "task:1", kind: "command" }] },
     readings: mainAtFivePercent,
     compacts: false,
   },

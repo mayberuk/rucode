@@ -1,5 +1,7 @@
 import {
   isListedThreadLineage,
+  type ProviderThreadId,
+  type RunId,
   type ThreadId,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
@@ -8,6 +10,8 @@ import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2Pend
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
+
+import type { ProjectionRecordFilter } from "./ProjectionStore.ts";
 
 // Both background workers are constructed before the coordinator layer is available.
 export class CoordinatorThread extends Context.Reference<{ read: Effect.Effect<ThreadId | null> }>(
@@ -35,6 +39,93 @@ export type IdleCompactionRecords = Pick<
   | "contextTransfers"
 >;
 
+export const IDLE_COMPACTION_RECORD_KEYS = [
+  "runs",
+  "messages",
+  "providerThreads",
+  "providerTurns",
+  "runtimeRequests",
+  "turnItems",
+  "contextTransfers",
+] as const;
+
+/** What `IdleCompactionRecords` needs to judge the thread right after `runId` completed. */
+export const idleCompactionRecordFilter = (
+  runId: RunId,
+  activeProviderThreadIds: ReadonlyArray<ProviderThreadId>,
+): ProjectionRecordFilter => ({
+  messageRunIds: [runId],
+  turnItemStatuses: ["pending", "running", "waiting"],
+  // The latest run, active runs that hold background work, and rolled-back runs whose
+  // items it ignores.
+  runStatuses: ["preparing", "starting", "running", "rolled_back"],
+  includeLatestRun: true,
+  // Without an active provider thread there is no session to compact.
+  providerThreadIds: activeProviderThreadIds,
+  providerTurnThreadIds: activeProviderThreadIds,
+  latestProviderTurnUsageOnly: true,
+  runtimeRequestStatuses: ["pending"],
+  contextTransferStatuses: ["pending"],
+});
+
+export function latestStartedRun<
+  Run extends { readonly status: string; readonly startedAt: unknown; readonly ordinal: number },
+>(runs: ReadonlyArray<Run>): Run | null {
+  // A removed or steered queued message leaves a cancelled run that never started.
+  return runs
+    .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
+    .reduce<Run | null>(
+      (latest, run) => (latest === null || run.ordinal > latest.ordinal ? run : latest),
+      null,
+    );
+}
+
+/**
+ * Whether the thread is in a state where a server-sent compaction would be unwelcome: it is
+ * archived, settled or snoozed, waits on the user, or still has background work.
+ */
+export function compactionBlockedByThreadState(
+  {
+    thread,
+    runs,
+    providerThreads,
+    runtimeRequests,
+    turnItems,
+    contextTransfers,
+  }: Pick<
+    IdleCompactionRecords,
+    "thread" | "runs" | "providerThreads" | "runtimeRequests" | "turnItems" | "contextTransfers"
+  >,
+  latestRun: (typeof runs)[number],
+  nowMs: number,
+): boolean {
+  if (thread.deletedAt !== null || thread.archivedAt !== null) return true;
+  if (thread.settledAt !== null || thread.settledOverride === "settled") return true;
+  if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
+    return true;
+  return (
+    runtimeRequests.some((request) => request.status === "pending") ||
+    // A pending merge-back belongs to the user's next message.
+    contextTransfers.some(
+      (transfer) =>
+        transfer.type === "merge_back" &&
+        transfer.targetThreadId === thread.id &&
+        transfer.status === "pending",
+    ) ||
+    // Background work reports into the next turn; compaction would swallow it. A delegated
+    // child's result arrives later as its own message, so it does not count.
+    derivePendingBackgroundWork({
+      latestRun,
+      runs,
+      providerThreads,
+      turnItems: turnItems.filter(
+        (item) => item.type !== "subagent" || item.origin !== "app_owned",
+      ),
+      activeProviderThreadId: thread.activeProviderThreadId,
+    }).length > 0
+  );
+}
+
 /**
  * When an idle Claude thread should compact, or null when it should not. The
  * window ends when the prompt cache of Claude's last request expires (1h on
@@ -60,42 +151,18 @@ export function idleCompactionWindow(
   readonly endMs: number;
 } | null {
   if (thread.id === coordinatorThreadId) return null;
-  if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
-  if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
-  if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
-    return null;
   if (!isListedThreadLineage(thread.lineage)) return null;
-  // A removed or steered queued message leaves a cancelled run that never started.
-  const latestRun = runs
-    .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
-    .reduce<(typeof runs)[number] | null>(
-      (latest, run) => (latest === null || run.ordinal > latest.ordinal ? run : latest),
-      null,
-    );
+  const latestRun = latestStartedRun(runs);
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
   // Never compact a compaction, so one idle spell compacts at most once.
   if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
   if (
-    runtimeRequests.some((request) => request.status === "pending") ||
-    // A pending merge-back belongs to the user's next message.
-    contextTransfers.some(
-      (transfer) =>
-        transfer.type === "merge_back" &&
-        transfer.targetThreadId === thread.id &&
-        transfer.status === "pending",
-    ) ||
-    // Background work reports into the next turn; compaction would swallow it. A delegated
-    // child's result arrives later as its own message, so it does not count.
-    derivePendingBackgroundWork({
+    compactionBlockedByThreadState(
+      { thread, runs, providerThreads, runtimeRequests, turnItems, contextTransfers },
       latestRun,
-      runs,
-      providerThreads,
-      turnItems: turnItems.filter(
-        (item) => item.type !== "subagent" || item.origin !== "app_owned",
-      ),
-      activeProviderThreadId: thread.activeProviderThreadId,
-    }).length > 0
+      nowMs,
+    )
   )
     return null;
   const providerThread = providerThreads.find(

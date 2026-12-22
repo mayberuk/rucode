@@ -205,6 +205,8 @@ const makeSweep = Effect.gen(function* () {
         crossAccount &&
         thread.latestRunId !== null &&
         isUnarmed(thread) &&
+        nowMs - DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt) <=
+          MAX_OVERDUE_ARM_MS &&
         !continued.has(`${thread.id}:${thread.latestRunId}`)
       ) {
         const moved = yield* movesToAnotherAccount(thread, thread.latestRunId, preferences).pipe(
