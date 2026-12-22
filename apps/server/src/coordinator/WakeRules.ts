@@ -16,6 +16,7 @@ import {
   type ModelMix,
   type RuleEffect,
   type RunId,
+  type RuntimeRequestId,
   ThreadId,
   type RemoteThread,
   type PeerReportResult,
@@ -72,6 +73,8 @@ export class WakeInputs extends Context.Service<
       threadId: ThreadId,
       coordinatorThreadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<OpenThreadQuestion>>;
+    /** The newest request for input the thread's run still waits on. */
+    readonly pendingInputRequest: (threadId: ThreadId) => Effect.Effect<RuntimeRequestId | null>;
     readonly machine: Effect.Effect<Fact<HostView>>;
     /** Null while the flags file is unreadable. */
     readonly flags: Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
@@ -441,6 +444,7 @@ const make = Effect.gen(function* () {
   const onThreadAsks = Effect.fnUntraced(function* (
     change: Extract<RegistryChange, { kind: "thread-needs-input" }>,
   ) {
+    const onceId = change.asked?.runId ?? change.requestId;
     yield* fire({
       ruleId: "thread-asks-question",
       threadId: change.threadId,
@@ -452,14 +456,16 @@ const make = Effect.gen(function* () {
           : `asks: ${change.asked.text}`,
       source: "rucode-events",
       observedAt: yield* nowIso,
-      ...(change.asked === undefined
-        ? {}
-        : { onceKey: `${change.threadId}:${change.asked.runId}` }),
+      ...(onceId === undefined ? {} : { onceKey: `${change.threadId}:${onceId}` }),
     });
   });
 
   /** The hold dropped the wake for what the thread asked meanwhile, and nothing asks again. */
   const askAfterHold = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const requestId = yield* inputs.pendingInputRequest(threadId);
+    if (requestId !== null) {
+      return yield* onThreadAsks({ kind: "thread-needs-input", threadId, requestId });
+    }
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null) return;
     const open = yield* inputs.openQuestions(threadId, coordinator);

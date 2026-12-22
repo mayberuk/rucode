@@ -146,6 +146,7 @@ export class CoordinatorInputs extends Context.Service<
   {
     readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
+    readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
     readonly machine: Effect.Effect<Measured<HostView>>;
     /** Null while no flags file can be found or read. */
     readonly flags: (input: {
@@ -181,6 +182,7 @@ class CoordinatorReads extends Context.Service<
     readonly sources: Effect.Effect<ReadonlyArray<SourceHealth>>;
     readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
+    readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorReads") {}
 
@@ -763,6 +765,7 @@ const makeReads = Effect.gen(function* () {
     sources,
     thread: inputs.thread,
     openQuestions: inputs.openQuestions,
+    pendingInputRequest: inputs.pendingInputRequest,
   });
 });
 
@@ -782,6 +785,7 @@ export const wakeInputsLayer = Layer.effect(
     return WakeInputs.of({
       thread: reads.thread,
       openQuestions: reads.openQuestions,
+      pendingInputRequest: reads.pendingInputRequest,
       machine: known(reads.machine),
       flags: reads.flags,
       modelMix: known(reads.modelMix),
@@ -2047,6 +2051,18 @@ export const inputsLayer = Layer.effect(
           return request != null && questionKeyOfRequest(request.id) !== null ? asked : [];
         },
         Effect.orElseSucceed(() => []),
+      ),
+      pendingInputRequest: Effect.fn("CoordinatorInputs.pendingInputRequest")(
+        function* (threadId: ThreadId) {
+          const { runtimeRequests } = yield* projections.getThreadRecords(threadId, [
+            "runtimeRequests",
+          ]);
+          const newest = runtimeRequests
+            .filter(({ kind, status }) => kind === "user_input" && status === "pending")
+            .toSorted((left, right) => DateTime.Order(right.createdAt, left.createdAt))[0];
+          return newest?.id ?? null;
+        },
+        Effect.orElseSucceed(() => null),
       ),
       machine: withSampledAccounts(
         provide(sampleMachine),

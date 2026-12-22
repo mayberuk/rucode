@@ -237,6 +237,7 @@ const inputs = Layer.effect(
       thread: (threadId) =>
         Effect.succeed({ title: `Title of ${threadId}`, parentThreadId: null, worktreePath: null }),
       openQuestions: () => Effect.succeed([]),
+      pendingInputRequest: () => Effect.succeed(null),
       machine: Effect.succeed({
         value: null,
         source: "referee" as const,

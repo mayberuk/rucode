@@ -826,7 +826,11 @@ describe("an event the handlers cannot process", () => {
       factFault.failing = false;
       yield* TestClock.adjust("30 seconds");
       assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
-        { kind: "thread-needs-input", threadId: worker },
+        {
+          kind: "thread-needs-input",
+          threadId: worker,
+          requestId: RuntimeRequestId.make(`request:${worker}`),
+        },
         personMessage(worker, "2026-12-13T10:00:01.000Z"),
       ]);
     }).pipe(
@@ -1143,6 +1147,7 @@ describe("thread facts from events", () => {
         assert.deepStrictEqual(yield* Queue.take(changes), {
           kind: "thread-needs-input",
           threadId: worker,
+          requestId: RuntimeRequestId.make(`request:${worker}`),
         });
         const waiting = (yield* registry.record(worker)).waitingOn.value;
         assert.strictEqual(waiting?.kind, "person");

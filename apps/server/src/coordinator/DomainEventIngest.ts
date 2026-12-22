@@ -390,7 +390,11 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         if (askedRequests.has(request.id)) return;
         yield* host.setWaitingOnPerson(event.threadId, DateTime.formatIso(request.createdAt));
         askedRequests.add(request.id);
-        return yield* host.emit({ kind: "thread-needs-input", threadId: event.threadId });
+        return yield* host.emit({
+          kind: "thread-needs-input",
+          threadId: event.threadId,
+          requestId: request.id,
+        });
       }
       case "message.updated": {
         const message = event.payload;

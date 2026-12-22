@@ -18,6 +18,7 @@ import {
   type OverseenReason,
   type ReportStatusParameters,
   type ReportStatusResult,
+  type RuntimeRequestId,
   type SourceHealth,
   type StageValue,
   type StatusNeeds,
@@ -68,6 +69,7 @@ export type RegistryChange =
   | {
       readonly kind: "thread-needs-input";
       readonly threadId: ThreadId;
+      readonly requestId?: RuntimeRequestId;
       /** Set when the thread asked in its final message instead of through a request. */
       readonly asked?: { readonly runId: RunId; readonly text: string };
     }

@@ -2,9 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
+  NodeId,
   ProjectId,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2AppThread,
   type OverseenReason,
@@ -259,6 +261,7 @@ it.effect("the orchestrator turns a raised card into what the coordinator's shel
 it.effect("reads what a thread asks for the coordinator that runs it, only while it waits", () =>
   Effect.gen(function* () {
     const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
     const inputs = yield* CoordinatorInputs;
     const asking: OrchestrationV2AppThread = {
       ...thread(driver, "agent"),
@@ -280,6 +283,40 @@ it.effect("reads what a thread asks for the coordinator that runs it, only while
     assert.deepStrictEqual(yield* inputs.openQuestions(driver, successor), []);
     yield* write("thread.metadata-updated", { ...asking, settledOverride: "settled" });
     assert.deepStrictEqual(yield* inputs.openQuestions(driver, coordinator), []);
+
+    const requestId = RuntimeRequestId.make("request:asks");
+    const request = (
+      id: RuntimeRequestId,
+      kind: "user_input" | "command",
+      status: "pending" | "resolved",
+    ) =>
+      sink.write({
+        events: [
+          {
+            type: "runtime-request.updated",
+            id: EventId.make(`event:${id}:${status}`),
+            threadId: driver,
+            occurredAt: DateTime.makeUnsafe(START),
+            payload: {
+              id,
+              nodeId: NodeId.make(`node:${id}`),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind,
+              status,
+              responseCapability: { type: "message" },
+              createdAt: DateTime.makeUnsafe(START),
+              resolvedAt: null,
+            },
+          },
+        ],
+      });
+    yield* request(RuntimeRequestId.make("request:approval"), "command", "pending");
+    assert.strictEqual(yield* inputs.pendingInputRequest(driver), null);
+    yield* request(requestId, "user_input", "pending");
+    assert.strictEqual(yield* inputs.pendingInputRequest(driver), requestId);
+    yield* request(requestId, "user_input", "resolved");
+    assert.strictEqual(yield* inputs.pendingInputRequest(driver), null);
   }).pipe(
     Effect.provide(
       inputsLayer.pipe(
