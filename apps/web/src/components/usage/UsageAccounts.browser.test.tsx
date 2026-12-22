@@ -5,7 +5,9 @@ import {
   ThreadId,
   type AccountColor,
   type AccountIconName,
+  type AccountRegistrySnapshot,
   type AccountSignInStatus,
+  type ServerProviderUsageLimits,
   type UsageAccountReading,
   type UsageActivityResult,
   type UsageConsumer,
@@ -26,13 +28,15 @@ import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { accountEnvironment } from "../../state/accounts";
 import type { UsageFleetView } from "../../state/usageInsights";
 
 const state = vi.hoisted(() => ({
   accounts: null as unknown,
   activity: null as unknown,
   window: (() => null) as (query: unknown) => unknown,
-  refreshUsageRead: vi.fn(),
+  refreshAccountReads: vi.fn(),
   accountFleet: null as unknown,
   presentations: new Map<string, unknown>(),
   threadRefs: [] as ReadonlyArray<unknown>,
@@ -45,7 +49,9 @@ vi.mock(import("../../state/usageInsights"), async (original) => ({
   useUsageAccounts: (() => state.accounts) as never,
   useUsageActivity: (() => state.activity) as never,
   useUsageWindow: ((_ids: unknown, query: unknown) => state.window(query)) as never,
-  refreshUsageRead: state.refreshUsageRead as never,
+  useUsageWindows: ((_ids: unknown, queries: ReadonlyArray<unknown>) =>
+    queries.map((query) => state.window(query))) as never,
+  refreshAccountReads: state.refreshAccountReads as never,
 }));
 vi.mock(import("../../state/accounts"), async (original) => {
   const actual = await original();
@@ -340,6 +346,41 @@ const mainWindow: UsageWindowResult = {
   ],
 };
 
+const sessionWindow = (
+  accountKey: string,
+  currentUsedPercent: number,
+  contributors: ReadonlyArray<readonly [UsageConsumer, number]>,
+): UsageWindowResult => ({
+  accountKey: AccountKey.make(accountKey),
+  windowId: "five_hour",
+  since: at("2026-12-17T11:20:00Z"),
+  until: at("2026-12-17T16:20:00Z"),
+  startUsedPercent: 0,
+  currentUsedPercent,
+  observedAt: at("2026-12-17T14:04:00Z"),
+  contributors: contributors.map(([entry, costUsd]) => ({
+    consumer: entry,
+    costUsd,
+    tokens: 1,
+  })),
+});
+const consumerOf = (key: string) => activity.rows.find((row) => row.consumer.key === key)!.consumer;
+// Two points of the window per dollar, as on Main.
+const windows: Record<string, UsageWindowResult> = {
+  "acct-main": mainWindow,
+  "acct-work": sessionWindow("acct-work", 91, [
+    [consumerOf("checkout-retries"), 26],
+    [consumer("unknown", "unknown"), 12.5],
+    [consumerOf("work"), 4],
+    [consumerOf("thread-retry"), 3],
+  ]),
+  "acct-pro": sessionWindow("acct-pro", 22, [
+    [consumer("unknown", "unknown"), 6],
+    [consumerOf("thread-theme"), 4.5],
+    [consumerOf("thread-docs"), 0.5],
+  ]),
+};
+
 const machine = (
   environmentId: EnvironmentId,
   label: string,
@@ -367,22 +408,84 @@ const LABELS: Record<string, string> = {
   [macbook]: "MacBook",
 };
 
+const registrySnapshots = (fleet: AccountFleet): ReadonlyArray<AccountRegistrySnapshot> =>
+  [devbox, devboxWork, macbook].flatMap((environmentId) => {
+    const held = fleet.accounts.filter((entry) =>
+      entry.signIns.some((bound) => bound.environmentId === environmentId),
+    );
+    return held.length === 0
+      ? []
+      : [
+          {
+            environmentId,
+            machineScope: "any",
+            accounts: held.map(({ signIns: _signIns, ...entry }) => entry),
+            signIns: held.flatMap((entry) =>
+              entry.signIns
+                .filter((bound) => bound.environmentId === environmentId)
+                .map(({ environmentId: _environmentId, ...bound }) => bound),
+            ),
+            pools: [],
+          },
+        ];
+  });
+
+const presentation = (
+  label: string,
+  providers: ReadonlyArray<{
+    readonly instanceId: string;
+    readonly driver: string;
+    readonly displayName?: string;
+    readonly usageLimits: ServerProviderUsageLimits;
+  }>,
+) => ({
+  entry: { enabled: true, target: { label } },
+  connection: { phase: "connected", error: null },
+  serverConfig: {
+    providers: providers.map((provider) => ({
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      models: [],
+      ...provider,
+    })),
+    usageLimitSources: [],
+  },
+});
+const fiveHourLimits = (
+  usedPercent: number,
+  patch: Partial<ServerProviderUsageLimits> = {},
+): ServerProviderUsageLimits => ({
+  checkedAt: "2026-12-17T14:03:00.000Z",
+  windows: [
+    {
+      id: "five_hour",
+      kind: "session",
+      label: "5-hour",
+      usedPercent,
+      resetsAt: "2026-12-17T15:40:00.000Z",
+      windowDurationMins: 300,
+    },
+  ],
+  ...patch,
+});
+
 function setup({
   fleet = fleetWith(),
   accounts = fleetView(readings),
   loading = [] as ReadonlyArray<EnvironmentId>,
+  failed = [] as ReadonlyArray<EnvironmentId>,
 }: {
   readonly fleet?: AccountFleet;
   readonly accounts?: UsageFleetView<ReadonlyArray<UsageAccountReading>>;
   readonly loading?: ReadonlyArray<EnvironmentId>;
+  readonly failed?: ReadonlyArray<EnvironmentId>;
 } = {}) {
   state.accounts = accounts;
   state.activity = fleetView(activity);
-  state.window = (query) =>
-    (query as UsageWindowQuery).accountKey === "acct-main"
-      ? fleetView(mainWindow)
-      : fleetView(null);
-  state.refreshUsageRead.mockReset();
+  state.window = (query) => fleetView(windows[(query as UsageWindowQuery).accountKey] ?? null);
+  state.refreshAccountReads.mockReset();
   state.presentations = new Map();
   state.threadRefs = [
     { environmentId: devbox, threadId: ThreadId.make("thread-refactor") },
@@ -392,7 +495,7 @@ function setup({
   state.dialogs = [];
   state.accountFleet = {
     fleet,
-    load: { snapshots: [], loading, failed: [] },
+    load: { snapshots: registrySnapshots(fleet), loading, failed },
     labelOf: (environmentId: EnvironmentId) => LABELS[environmentId] ?? environmentId,
   };
 }
@@ -403,12 +506,14 @@ const frame: AccountsFrame = {
   selectedEnvironmentIds: null,
   hiddenProviders: new Set(),
   retryEnvironments: () => {},
+  refreshing: false,
   timeZone: "UTC",
   hour12: false,
   now: NOW,
 };
 
-const renderView = () => render(<UsageAccountsView frame={frame} />, { router: "/usage" });
+const renderView = (patch: Partial<AccountsFrame> = {}) =>
+  render(<UsageAccountsView frame={{ ...frame, ...patch }} />, { router: "/usage" });
 
 const textOf = (element: Element | null) => element?.textContent?.trim() ?? "";
 const warningTexts = (container: HTMLElement) =>
@@ -564,14 +669,18 @@ describe("UsageAccountsView", () => {
     await expect
       .element(screen.getByRole("heading", { name: "What's using your accounts" }))
       .toBeVisible();
-    expect(rowKeys()).toHaveLength(4);
-    expect(rowKeys()[0]).toContain("checkout-retries");
-    expect(rowKeys()[0]).toContain("Pause candidate");
+    // The mock's figures, and for Main the same ones its "What used this window" states.
+    expect(rowKeys()).toEqual([
+      "checkout-retriesPause candidate52% of Work's 5-hour window$11.20/h",
+      "account-fleet41% of Main's 5-hour window$9.80/h",
+      "Personal coordinator14% of Main's 5-hour window$2.10/h",
+      "~/dev/homebase9% of Main's 5-hour window$1.60/h",
+    ]);
     await screen.getByRole("button", { name: "Show all 7" }).click();
     await vi.waitFor(() => expect(rowKeys()).toHaveLength(7));
-    expect(rowKeys().filter((text) => text.includes("4 threads outside initiatives"))).toHaveLength(
-      1,
-    );
+    expect(rowKeys().filter((text) => text.includes("4 threads outside initiatives"))).toEqual([
+      "4 threads outside initiatives12% of Main · 10% of Pro · 6% of Work$4.65/h",
+    ]);
     expect(rowKeys().some((text) => text.includes("Refactor the usage ledger reader"))).toBe(false);
   });
 
@@ -621,6 +730,23 @@ describe("UsageAccountsView", () => {
       .toHaveAttribute("href", "/settings/accounts");
     expect(work.textContent).toContain(text);
     expect(work.querySelector("button[aria-label^='Sign in again']")).toBeNull();
+    await expect
+      .element(screen.getByRole("button", { name: "What used Work's 5-hour window? 9% left" }))
+      .toBeVisible();
+  });
+
+  it("signs in again on a selected machine, not on one the filter leaves out", async () => {
+    const fleet = fleetWith([
+      signIn("acct-work", devboxWork, "claude-work", "expired"),
+      signIn("acct-work", macbook, "claude-work-mac", "mismatch"),
+    ]);
+    setup({ fleet });
+    await using screen = await renderView({ selectedEnvironmentIds: new Set([devboxWork]) });
+    await screen.getByRole("button", { name: "Sign in again to Work" }).click();
+    expect(state.dialogs.at(-1)).toMatchObject({
+      open: true,
+      mode: { environmentId: devboxWork, instanceId: "claude-work" },
+    });
   });
 
   it("names a machine that did not answer with its last-seen time", async () => {
@@ -666,6 +792,120 @@ describe("UsageAccountsView", () => {
     expect(screen.container.querySelector('[data-slot="skeleton"]')).toBeNull();
   });
 
+  it("asks the machines whose accounts could not be read again on Try again", async () => {
+    setup({ fleet: { machines: [], pools: [], accounts: [] }, failed: [devbox] });
+    await using screen = await renderView();
+    await expect.element(screen.getByText("Your accounts could not be read.")).toBeVisible();
+    using refresh = vi.spyOn(appAtomRegistry, "refresh");
+    await screen.getByRole("button", { name: "Try again" }).click();
+    expect(refresh).toHaveBeenCalledWith(accountEnvironment.snapshot(devbox));
+  });
+
+  it("says the provider filter hides the accounts instead of that none is registered", async () => {
+    setup();
+    await using screen = await renderView({ hiddenProviders: new Set(["claude", "codex"]) });
+    await expect
+      .element(screen.getByText("Every registered account is hidden by the provider filter."))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("No account is registered");
+  });
+
+  it("keeps showing limits to a session that cannot read usage history", async () => {
+    setup();
+    state.presentations = new Map([
+      [
+        devbox,
+        presentation("devbox · biruk", [
+          { instanceId: "claude-main", driver: "claudeAgent", usageLimits: fiveHourLimits(88) },
+        ]),
+      ],
+    ]);
+    const problem = "This connection does not have access to diagnostics and usage.";
+    await using screen = await renderView({
+      environmentIds: [],
+      selected: [{ environmentId: devbox, label: "devbox · biruk", state: "unreadable", problem }],
+    });
+    await expect.element(screen.getByText(problem)).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Claude" })).toBeVisible();
+    expect(screen.container.textContent).toContain("12%");
+  });
+
+  it("reads an account live when only a machine without usage access holds it", async () => {
+    setup({ accounts: fleetView(readings.filter((entry) => entry.accountKey !== "acct-work")) });
+    state.presentations = new Map([
+      [
+        devboxWork,
+        presentation("devbox · work", [
+          { instanceId: "claude-work", driver: "claudeAgent", usageLimits: fiveHourLimits(91) },
+        ]),
+      ],
+    ]);
+    await using screen = await renderView();
+    await expect
+      .element(screen.getByRole("button", { name: "What used Work's 5-hour window? 9% left" }))
+      .toBeVisible();
+    // Nothing here knows Work's pace, so its pool makes no promise.
+    expect(screen.container.querySelectorAll("[data-pool-sentence]")).toHaveLength(2);
+  });
+
+  it("keeps an account's reset credits, notices and usage link in its expanded row, once each", async () => {
+    const fleet = fleetWith();
+    setup({
+      fleet: {
+        ...fleet,
+        accounts: fleet.accounts.map((entry) =>
+          entry.key === "acct-pro"
+            ? {
+                ...entry,
+                signIns: [...entry.signIns, signIn("acct-pro", macbook, "codex-pro-mac")],
+              }
+            : entry,
+        ),
+      },
+    });
+    const externalUsage = { label: "ChatGPT usage", url: "https://chatgpt.com/usage" };
+    state.presentations = new Map([
+      [
+        devbox,
+        presentation("devbox · biruk", [
+          {
+            instanceId: "codex-pro",
+            driver: "codex",
+            displayName: "Codex Pro",
+            usageLimits: fiveHourLimits(22, {
+              resetCredits: { availableCount: 2 },
+              externalUsage,
+              unavailable: { reason: "probeFailed" },
+            }),
+          },
+        ]),
+      ],
+      [
+        macbook,
+        presentation("MacBook", [
+          {
+            instanceId: "codex-pro-mac",
+            driver: "codex",
+            displayName: "Codex Pro",
+            usageLimits: fiveHourLimits(22, {
+              checkedAt: "2026-12-17T14:04:00.000Z",
+              resetCredits: { availableCount: 1 },
+              externalUsage,
+            }),
+          },
+        ]),
+      ],
+    ]);
+    await using screen = await renderView();
+    await screen.getByRole("button", { name: /^Pro/, expanded: false }).click();
+    await expect.element(screen.getByText("1 reset credit banked")).toBeVisible();
+    const row = accountRow(screen.container, "acct-pro");
+    expect(row.textContent).not.toContain("2 reset credits banked");
+    expect(row.textContent).toContain("devbox · biruk · Codex Pro: Could not read limits.");
+    expect(row.textContent).toContain("Codex Pro on devbox · biruk, Codex Pro on MacBook");
+    expect(screen.getByRole("button", { name: "Manage usage" }).elements()).toHaveLength(1);
+  });
+
   it("shows live meters with forecasts marked unavailable when no ledger can be read", async () => {
     setup({
       accounts: fleetView<ReadonlyArray<UsageAccountReading>>(null, {
@@ -676,32 +916,9 @@ describe("UsageAccountsView", () => {
     state.presentations = new Map([
       [
         devbox,
-        {
-          entry: { enabled: true, target: { label: "devbox · biruk" } },
-          connection: { phase: "connected", error: null },
-          serverConfig: {
-            providers: [
-              {
-                instanceId: ProviderInstanceId.make("claude-main"),
-                driver: "claudeAgent",
-                usageLimits: {
-                  checkedAt: "2026-12-17T14:03:00.000Z",
-                  windows: [
-                    {
-                      id: "five_hour",
-                      kind: "session",
-                      label: "5-hour",
-                      usedPercent: 88,
-                      resetsAt: "2026-12-17T15:40:00.000Z",
-                      windowDurationMins: 300,
-                    },
-                  ],
-                },
-              },
-            ],
-            usageLimitSources: [],
-          },
-        },
+        presentation("devbox · biruk", [
+          { instanceId: "claude-main", driver: "claudeAgent", usageLimits: fiveHourLimits(88) },
+        ]),
       ],
     ]);
     await using screen = await renderView();
@@ -733,27 +950,31 @@ describe("UsageAccountsView", () => {
     await using screen = await renderView();
     await expect.element(screen.getByText("Usage could not be read.")).toBeVisible();
     await screen.getByRole("button", { name: "Try again" }).click();
-    expect(state.refreshUsageRead.mock.calls).toEqual([
-      [[devbox], { _tag: "accounts" }],
-      [[devbox], { _tag: "activity" }],
-    ]);
+    expect(state.refreshAccountReads.mock.calls).toEqual([[[devbox]]]);
   });
 
-  it("keeps the last readings when a refresh neither answers nor fails within 30 seconds", async () => {
-    setup({ accounts: fleetView(readings, { pending: true }) });
-    using _timers = fakeTimers();
-    await using screen = await renderView();
-    await act(() => vi.advanceTimersByTimeAsync(29_999));
-    expect(screen.container.textContent).not.toContain("Not refreshed");
-    await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(screen.container.textContent).toContain("Not refreshed · readings from 14:05");
-    expect(screen.container.querySelector('[data-account-row="acct-main"]')).not.toBeNull();
-    expect(
-      Array.from(screen.container.querySelectorAll("button"), textOf).filter(
-        (text) => text === "Try again",
-      ),
-    ).toHaveLength(1);
-  });
+  it.each([
+    ["the readings", { pending: true, refreshing: false }],
+    ["the providers behind them", { pending: false, refreshing: true }],
+  ])(
+    "keeps the last readings when %s do not answer a refresh within 30 seconds",
+    async (...row) => {
+      const { pending, refreshing } = row[1];
+      setup({ accounts: fleetView(readings, { pending }) });
+      using _timers = fakeTimers();
+      await using screen = await renderView({ refreshing });
+      await act(() => vi.advanceTimersByTimeAsync(29_999));
+      expect(screen.container.textContent).not.toContain("Not refreshed");
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(screen.container.textContent).toContain("Not refreshed · readings from 14:05");
+      expect(screen.container.querySelector('[data-account-row="acct-main"]')).not.toBeNull();
+      expect(
+        Array.from(screen.container.querySelectorAll("button"), textOf).filter(
+          (text) => text === "Try again",
+        ),
+      ).toHaveLength(1);
+    },
+  );
 
   it("prints no email address or organization name in any view", async () => {
     setup({

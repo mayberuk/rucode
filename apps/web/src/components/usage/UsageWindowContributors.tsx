@@ -13,6 +13,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
+import type * as DateTime from "effect/DateTime";
 import type { ReactElement, ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -100,12 +101,14 @@ function Contributors({
   account,
   window,
   environmentIds,
+  now,
   clock,
   switches,
 }: {
   readonly account: AccountFleetAccount;
   readonly window: UsageWindowForecast;
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly now: DateTime.Utc;
   readonly clock: ClockContext;
   readonly switches: ReactNode;
 }) {
@@ -145,13 +148,17 @@ function Contributors({
       </div>
     );
   }
-  const movement = windowMovementText(read.value, { ...clock, locale }, showUsed, m);
+  const movement = windowMovementText(read.value, now, { ...clock, locale }, showUsed, m);
   const rows = contributorRows(read.value);
   return (
     <>
       {movement === null ? null : <p className="text-muted-foreground tabular-nums">{movement}</p>}
       {rows.length === 0 ? (
-        <p className="text-muted-foreground">{gt`Nothing used this window yet.`}</p>
+        <p className="text-muted-foreground">
+          {window.usedPercent > 0
+            ? gt`No machine that answered recorded what used this window.`
+            : gt`Nothing used this window yet.`}
+        </p>
       ) : (
         <ul aria-label={gt`Contributors`} className="flex flex-col gap-2">
           {rows.map((row) => {
@@ -206,6 +213,7 @@ export function UsageWindowContributors({
   accountName,
   window,
   environmentIds,
+  now,
   clock,
   trigger,
   children,
@@ -215,6 +223,7 @@ export function UsageWindowContributors({
   readonly accountName: string;
   readonly window: UsageWindowForecast;
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly now: DateTime.Utc;
   readonly clock: ClockContext;
   readonly trigger: ReactElement;
   readonly children: ReactNode;
@@ -241,6 +250,7 @@ export function UsageWindowContributors({
             account={account}
             window={window}
             environmentIds={environmentIds}
+            now={now}
             clock={clock}
             switches={switches}
           />

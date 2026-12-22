@@ -4,7 +4,6 @@ import {
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceId,
-  type ServerProviderResetCredits,
   type UsageAccountReading,
   type UsageActivityRow,
   type UsageMachine,
@@ -15,7 +14,9 @@ import {
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
+  type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
+import { collectExternalUsageLinks, collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import { T, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { BarChart3Icon, ChevronRightIcon, MonitorIcon, TriangleAlertIcon } from "lucide-react";
@@ -29,10 +30,12 @@ import { accountRowStatus } from "../settings/accountsSettings.logic";
 import { planDisplayName } from "../settings/addAccountDialog.logic";
 import { Button } from "../ui/button";
 import { LimitWindows, ResetCredits } from "./UsageLimits";
+import { ExternalUsageLinks, LimitNotices } from "./UsageLimitsPooled";
 import {
   dayClockText,
   readingStatusText,
   toServerWindow,
+  type AccountResetCredits,
   type AccountRowState,
   type ClockContext,
 } from "./usageAccounts.logic";
@@ -41,12 +44,6 @@ import { ConsumerIcon, ConsumerName, UsageWindowContributors } from "./UsageWind
 export interface SignInAgainTarget {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
-}
-
-export interface AccountResetCredits {
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderInstanceId;
-  readonly credits: ServerProviderResetCredits;
 }
 
 export interface AccountRowContext {
@@ -133,6 +130,7 @@ export function UsageAccountRow({
   state,
   running,
   resetCredits,
+  limits,
   context,
   onSignInAgain,
 }: {
@@ -142,7 +140,9 @@ export function UsageAccountRow({
   readonly state: AccountRowState;
   /** What runs on the account now; null while that is unknown. */
   readonly running: ReadonlyArray<UsageActivityRow> | null;
-  readonly resetCredits: ReadonlyArray<AccountResetCredits>;
+  readonly resetCredits: AccountResetCredits | null;
+  /** The account's own provider instances, for the notices and links beside its limits. */
+  readonly limits: LimitPresentations;
   readonly context: AccountRowContext;
   readonly onSignInAgain: (target: SignInAgainTarget) => void;
 }) {
@@ -155,7 +155,7 @@ export function UsageAccountRow({
   const clock = { ...context.clock, locale };
   const nowMs = DateTime.toEpochMillis(context.now);
   const plan = planDisplayName(account.provider, account.plan);
-  const meterWindow = state.kind === "live" || state.kind === "stale" ? state.window : null;
+  const meterWindow = "window" in state ? state.window : null;
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
       ? accountRowStatus(account, context.now, m)
@@ -170,6 +170,7 @@ export function UsageAccountRow({
         accountName={name}
         window={meterWindow}
         environmentIds={context.environmentIds}
+        now={context.now}
         clock={clock}
         trigger={
           <button
@@ -192,16 +193,11 @@ export function UsageAccountRow({
             </span>
           )}
         </span>
-        <Meter
-          window={meterWindow}
-          color={account.color}
-          faded={state.kind === "stale"}
-          nowMs={nowMs}
-        />
+        <Meter window={meterWindow} color={account.color} faded={meterWindow.stale} nowMs={nowMs} />
       </UsageWindowContributors>
     );
 
-  let middle = meter;
+  let middle = meter ?? <span className="text-xs text-muted-foreground">{gt`No reading yet`}</span>;
   let status: ReactNode = null;
   switch (state.kind) {
     case "signInAgain":
@@ -224,6 +220,17 @@ export function UsageAccountRow({
           >
             {signInStatus?.text}
           </span>
+          {state.window?.stale ? (
+            <span className="truncate text-muted-foreground">
+              {readingStatusText(
+                { kind: "stale", window: state.window },
+                context.now,
+                clock,
+                showUsed,
+                m,
+              )}
+            </span>
+          ) : null}
           <Link
             to="/settings/accounts"
             aria-label={gt`Review ${{ account: name }} in Settings`}
@@ -236,7 +243,6 @@ export function UsageAccountRow({
       );
       break;
     case "noReading":
-      middle = <span className="text-xs text-muted-foreground">{gt`No reading yet`}</span>;
       break;
     case "stale":
     case "live":
@@ -271,7 +277,7 @@ export function UsageAccountRow({
             <span className="truncate text-xs text-muted-foreground">{plan}</span>
           )}
         </button>
-        {middle ?? <span />}
+        {middle}
         <span className="flex min-w-0 justify-end max-md:col-span-2 max-md:justify-start max-md:ps-5.5">
           {status}
         </span>
@@ -284,6 +290,7 @@ export function UsageAccountRow({
           reading={reading}
           running={running}
           resetCredits={resetCredits}
+          limits={limits}
           contributorsWindow={contributorsWindow}
           context={{ ...context, clock }}
         />
@@ -299,6 +306,7 @@ function AccountDetail({
   reading,
   running,
   resetCredits,
+  limits,
   contributorsWindow,
   context,
 }: {
@@ -307,7 +315,8 @@ function AccountDetail({
   readonly name: string;
   readonly reading: UsageAccountReading | null;
   readonly running: ReadonlyArray<UsageActivityRow> | null;
-  readonly resetCredits: ReadonlyArray<AccountResetCredits>;
+  readonly resetCredits: AccountResetCredits | null;
+  readonly limits: LimitPresentations;
   readonly contributorsWindow: UsageWindowForecast | null;
   readonly context: AccountRowContext;
 }) {
@@ -332,15 +341,17 @@ function AccountDetail({
             compact
           />
         )}
-        {resetCredits.map((entry) => (
+        {resetCredits === null ? null : (
           <ResetCredits
-            key={`${entry.environmentId}:${entry.instanceId}`}
-            environmentId={entry.environmentId}
-            input={{ instanceId: entry.instanceId }}
-            credits={entry.credits}
+            key={`${resetCredits.environmentId}:${resetCredits.instanceId}`}
+            environmentId={resetCredits.environmentId}
+            input={{ instanceId: resetCredits.instanceId }}
+            credits={resetCredits.credits}
             now={nowMs}
           />
-        ))}
+        )}
+        <LimitNotices notices={collectLimitNotices(limits, m)} />
+        <ExternalUsageLinks links={collectExternalUsageLinks(limits, m)} />
         {context.forecastsUnavailable ? (
           <p className="text-xs text-muted-foreground">
             <T>Forecast unavailable: no usage history to read.</T>
@@ -381,6 +392,7 @@ function AccountDetail({
             accountName={name}
             window={contributorsWindow}
             environmentIds={context.environmentIds}
+            now={context.now}
             clock={context.clock}
             trigger={<Button size="xs" variant="ghost" className="-ms-1.5 w-fit" />}
           >

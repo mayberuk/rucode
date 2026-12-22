@@ -25947,8 +25947,8 @@
   "dd05e52097323d6a": "Odczytuje historię sesji.",
   "86372d2b1a20636b": ["Zaloguj się ponownie do ", ["account"]],
   "542d2f130ef0b100": ["Co zużyło okno ", ["window"], " konta ", ["account"], "? ", ["percent"]],
-  "9575aa48b3b1fdd7": ["Sprawdź ", ["account"], " w ustawieniach"],
   "86df1eb66c363a5b": "Brak odczytu",
+  "9575aa48b3b1fdd7": ["Sprawdź ", ["account"], " w ustawieniach"],
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · brak raportu"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · ostatni raport ", ["when"]],
@@ -25967,6 +25967,7 @@
   "8f096e5f87d59e9e": "Nieznane konto",
   "f6765fba335da2f8": ["Nie odświeżono · odczyty z ", ["time"]],
   "6cc72c6d77565861": "Otwórz na tablicy",
+  "b71eaf03454f3176": "Filtr dostawców ukrywa wszystkie zarejestrowane konta.",
   "f4bea0ec5b3f7c68": [
     "Na wybranych maszynach nie ma zarejestrowanego konta. Dodaj je w",
     " ",
@@ -25990,8 +25991,8 @@
       }
     ]
   ],
-  "09eec9bdf93ac569": [["percent"], " konta ", ["account"]],
   "e8f78885260d4f8b": [["percent"], " 5-godzinnego okna konta ", ["account"]],
+  "09eec9bdf93ac569": [["percent"], " konta ", ["account"]],
   "dfa032cf1f5103d1": [["cost"], "/godz."],
   "de91cbff0ef2cded": "Historia użycia jest niedostępna, więc nie wiadomo, co działa na każdym koncie.",
   "7398f04b3f0ee708": "Nie udało się odczytać, co działa na Twoich kontach.",
@@ -26324,6 +26325,7 @@
   "7853bd9e23f25bb6": "Razem",
   "cd9b269b7e24f20f": "Historia użycia jest niedostępna, więc tego okna nie da się rozbić.",
   "f8f525453ef406d0": "Nie udało się odczytać użycia tego okna.",
+  "a413c16929af4af6": "Żadna z maszyn, które odpowiedziały, nie zapisała, co zużyło to okno.",
   "60b69a914cb9a653": "Nic jeszcze nie użyło tego okna.",
   "36d77afb9bd70aa2": "Składniki",
   "89c6fe70237d358c": ["Co zużyło okno ", ["window"], " konta ", ["account"]],

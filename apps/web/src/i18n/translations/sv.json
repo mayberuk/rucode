@@ -24063,8 +24063,8 @@
   "dd05e52097323d6a": "Läser sessionshistoriken.",
   "86372d2b1a20636b": ["Logga in igen på ", ["account"]],
   "542d2f130ef0b100": ["Vad använde ", ["account"], "s ", ["window"], "-fönster? ", ["percent"]],
-  "9575aa48b3b1fdd7": ["Granska ", ["account"], " i inställningarna"],
   "86df1eb66c363a5b": "Ingen avläsning än",
+  "9575aa48b3b1fdd7": ["Granska ", ["account"], " i inställningarna"],
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · har inte rapporterat"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · senast rapporterad ", ["when"]],
@@ -24083,6 +24083,7 @@
   "8f096e5f87d59e9e": "Okänt konto",
   "f6765fba335da2f8": ["Inte uppdaterad · avläsningar från ", ["time"]],
   "6cc72c6d77565861": "Öppna i tavlan",
+  "b71eaf03454f3176": "Leverantörsfiltret döljer alla registrerade konton.",
   "f4bea0ec5b3f7c68": [
     "Inget konto är registrerat på de valda datorerna. Lägg till ett under",
     " ",
@@ -24105,8 +24106,8 @@
       }
     ]
   ],
-  "09eec9bdf93ac569": [["percent"], " av ", ["account"]],
   "e8f78885260d4f8b": [["percent"], " av ", ["account"], "s 5-timmarsfönster"],
+  "09eec9bdf93ac569": [["percent"], " av ", ["account"]],
   "dfa032cf1f5103d1": [["cost"], "/tim"],
   "de91cbff0ef2cded": "Användningshistoriken saknas, så det är okänt vad som körs på varje konto.",
   "7398f04b3f0ee708": "Det gick inte att läsa vad som körs på dina konton.",
@@ -24435,6 +24436,7 @@
   "7853bd9e23f25bb6": "Totalt",
   "cd9b269b7e24f20f": "Användningshistoriken saknas, så det här fönstret kan inte delas upp.",
   "f8f525453ef406d0": "Användningen av det här fönstret kunde inte läsas.",
+  "a413c16929af4af6": "Ingen dator som svarade har registrerat vad som använde det här fönstret.",
   "60b69a914cb9a653": "Inget har använt det här fönstret än.",
   "36d77afb9bd70aa2": "Bidragsgivare",
   "89c6fe70237d358c": ["Vad som använde ", ["account"], "s ", ["window"], "-fönster"],

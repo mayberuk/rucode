@@ -9,11 +9,11 @@ import { T, part, plural, useGT, useLocale } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { refreshUsageRead, type UsageFleetView } from "../../state/usageInsights";
+import { refreshUsageRead, useUsageWindows, type UsageFleetView } from "../../state/usageInsights";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
-import { activityRows, type ActivityRowView } from "./usageAccounts.logic";
+import { activityRows, activityWindowQueries, type ActivityRowView } from "./usageAccounts.logic";
 import { neutralInk } from "./usageSpend.logic";
 import { useReadTimedOut } from "./UsageSpendView";
 import { ConsumerIcon, ConsumerName } from "./UsageWindowContributors";
@@ -34,10 +34,10 @@ function ActivityRow({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const percent = (share: number) => formatPercent(share / 100, 0, locale);
+  const percent = (points: number) => formatPercent(points / 100, 0, locale);
   const unknown = row.consumer?.kind === "unknown";
-  const single = row.shares.length === 1 ? row.shares[0]! : null;
-  const total = row.shares.reduce((sum, share) => sum + share.sharePercent, 0);
+  const single = row.shares.length === 1;
+  const total = row.points ?? 0;
   return (
     <li
       data-activity-row={row.key}
@@ -75,8 +75,8 @@ function ActivityRow({
             key={share.accountKey}
             className="block h-0.5"
             style={{
-              // A row on several accounts splits one bar by each account's share.
-              width: `${single === null ? (share.sharePercent / Math.max(total, 100)) * 100 : share.sharePercent}%`,
+              // A row on several accounts splits one bar by its points on each.
+              width: `${((share.points ?? 0) / Math.max(total, 100)) * 100}%`,
               backgroundColor: unknown ? neutralInk(34) : lookOf(share.accountKey).color,
             }}
           />
@@ -84,11 +84,13 @@ function ActivityRow({
       </span>
       <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
         {row.shares
-          .map((share) =>
-            single === null
-              ? gt`${{ percent: percent(share.sharePercent) }} of ${{ account: lookOf(share.accountKey).name }}`
-              : gt`${{ percent: percent(share.sharePercent) }} of ${{ account: lookOf(share.accountKey).name }}'s 5-hour window`,
-          )
+          .map((share) => {
+            const account = lookOf(share.accountKey).name;
+            if (share.points === null) return account;
+            return single
+              ? gt`${{ percent: percent(share.points) }} of ${{ account }}'s 5-hour window`
+              : gt`${{ percent: percent(share.points) }} of ${{ account }}`;
+          })
           .join(" · ")}
       </span>
       <span className="text-end text-xs text-foreground/80 tabular-nums">
@@ -99,7 +101,7 @@ function ActivityRow({
 }
 
 /**
- * The consumers on the accounts now, by their share of each account's 5-hour window.
+ * The consumers on the accounts now, by the points of each 5-hour window they used.
  * `pauseCandidates` holds initiative slugs; `footer` holds the recent account switches.
  */
 export function UsageActivitySection({
@@ -119,39 +121,50 @@ export function UsageActivitySection({
 }) {
   const gt = useGT();
   const [showAll, setShowAll] = useState(false);
-  const loading = activity.value === null && activity.pending;
+  const windows = useUsageWindows(
+    environmentIds,
+    activity.value === null ? [] : activityWindowQueries(activity.value, readings),
+  );
+  const loading =
+    activity.value === null
+      ? activity.pending
+      : windows.some((window) => window.value === null && window.pending);
   const timedOut = useReadTimedOut(loading);
   let body: ReactNode;
-  if (activity.value === null) {
-    body =
-      loading && !timedOut ? (
-        <div className="flex flex-col gap-2 px-2" aria-busy>
-          <Skeleton className="h-8" />
-          <Skeleton className="h-8" />
-        </div>
-      ) : (
-        <p
-          role="alert"
-          className="flex flex-wrap items-center gap-2 px-2 text-xs text-muted-foreground"
-        >
-          <span>
-            {activity.allUnavailable
-              ? gt`Usage history is unavailable, so what runs on each account is not known.`
-              : gt`What runs on your accounts could not be read.`}
-          </span>
-          {activity.allUnavailable ? null : (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => refreshUsageRead(environmentIds, { _tag: "activity" })}
-            >
-              <T>Try again</T>
-            </Button>
-          )}
-        </p>
-      );
+  if (loading && !timedOut) {
+    body = (
+      <div className="flex flex-col gap-2 px-2" aria-busy>
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
+      </div>
+    );
+  } else if (activity.value === null) {
+    body = (
+      <p
+        role="alert"
+        className="flex flex-wrap items-center gap-2 px-2 text-xs text-muted-foreground"
+      >
+        <span>
+          {activity.allUnavailable
+            ? gt`Usage history is unavailable, so what runs on each account is not known.`
+            : gt`What runs on your accounts could not be read.`}
+        </span>
+        {activity.allUnavailable ? null : (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => refreshUsageRead(environmentIds, { _tag: "activity" })}
+          >
+            <T>Try again</T>
+          </Button>
+        )}
+      </p>
+    );
   } else {
-    const { top, rest } = activityRows(activity.value, readings);
+    const { top, rest } = activityRows(
+      activity.value,
+      windows.flatMap((window) => window.value ?? []),
+    );
     const count = top.length + rest.length;
     body =
       count === 0 ? (

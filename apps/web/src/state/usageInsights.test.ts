@@ -1,16 +1,20 @@
 import {
+  AccountKey,
   EnvironmentId,
   type UsageFleetRead,
   type UsageLedgerStatus,
   type UsageMachine,
   type UsageMachineAnswer,
+  type UsageReadRequest,
   type UsageTotals,
 } from "@t3tools/contracts";
 import { mergeLedgerAnswers } from "@t3tools/shared/usageInsights";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { fleetView } from "./usageInsights";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { fleetView, refreshAccountReads, usageInsights } from "./usageInsights";
 
 const at = DateTime.makeUnsafe("2026-12-17T14:05:00Z");
 const devbox = EnvironmentId.make("devbox-biruk");
@@ -155,5 +159,72 @@ describe("fleetView", () => {
       fleetView({ read: null, pending: false, failedEnvironments: [macbook] }, mergeLedgerAnswers)
         .failedEnvironments,
     ).toEqual([macbook]);
+  });
+});
+
+describe("refreshAccountReads", () => {
+  it("re-reads what is on screen, the opened windows included, and asks for nothing else", () => {
+    const weekly = {
+      windowId: "seven_day",
+      kind: "weekly" as const,
+      label: "Weekly",
+      usedPercent: 40,
+      resetsAt: null,
+      windowDurationMins: null,
+      observedAt: at,
+      stale: false,
+      pointsPerHour: null,
+      pace: null,
+      runsOutAt: null,
+      unusedAtResetPercent: null,
+    };
+    const accounts: UsageFleetRead = {
+      ...read([], []),
+      answers: [
+        {
+          environmentId: devbox,
+          asOf: at,
+          status: status("ready"),
+          body: {
+            _tag: "accounts",
+            result: [
+              {
+                accountKey: AccountKey.make("acct-main"),
+                providerInstanceIds: [],
+                windows: [weekly, { ...weekly, windowId: "five_hour", kind: "session" }],
+                limitedUntil: null,
+                activeSessions: 0,
+                lastReadingAt: at,
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const asked: string[] = [];
+    const atoms = Atom.family((key: string) =>
+      Atom.make(() => {
+        asked.push(key);
+        return AsyncResult.success(accounts);
+      }),
+    );
+    const nameOf = (environmentId: EnvironmentId, request: UsageReadRequest) =>
+      [environmentId, request._tag, request._tag === "window" ? request.query.windowId : ""]
+        .filter(Boolean)
+        .join(" ");
+    using _reads = vi
+      .spyOn(usageInsights, "read")
+      .mockImplementation(({ environmentId, request }) => atoms(nameOf(environmentId, request)));
+    const shown = [
+      "devbox-biruk accounts",
+      "devbox-biruk activity",
+      "devbox-biruk window five_hour",
+    ];
+    const unmount = shown.map((key) => appAtomRegistry.mount(atoms(key)));
+    asked.length = 0;
+
+    refreshAccountReads([devbox, macbook]);
+    expect(asked.toSorted()).toEqual(shown);
+    for (const release of unmount) release();
   });
 });

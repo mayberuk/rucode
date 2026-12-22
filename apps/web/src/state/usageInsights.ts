@@ -19,7 +19,8 @@ import {
   mergeLedgerAnswers,
   mergeWindow,
 } from "@t3tools/shared/usageInsights";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -136,6 +137,26 @@ export function useUsageWindow(
   return useFleetRead(environmentIds, { _tag: "window", query }, mergeWindow);
 }
 
+const windowReadsAtom = Atom.family((key: string) => {
+  const { environmentIds, queries } = JSON.parse(key) as {
+    readonly environmentIds: ReadonlyArray<EnvironmentId>;
+    readonly queries: ReadonlyArray<UsageWindowQuery>;
+  };
+  return Atom.make((get) =>
+    queries.map((query) => get(fleetReadAtom(fleetKey(environmentIds, { _tag: "window", query })))),
+  ).pipe(Atom.withLabel(`web-usage-insights:windows:${key}`));
+});
+
+/** Several windows at once, in the order asked, from the same reads `useUsageWindow` shares. */
+export function useUsageWindows(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+  queries: ReadonlyArray<UsageWindowQuery>,
+) {
+  return useAtomValue(windowReadsAtom(JSON.stringify({ environmentIds, queries }))).map((read) =>
+    fleetView(read, mergeWindow),
+  );
+}
+
 /** Asks every selected machine again; the figures already shown stay until the answers land. */
 export function refreshUsageRead(
   environmentIds: ReadonlyArray<EnvironmentId>,
@@ -143,5 +164,28 @@ export function refreshUsageRead(
 ): void {
   for (const environmentId of environmentIds) {
     appAtomRegistry.refresh(usageInsights.read({ environmentId, request, reach: "fleet" }));
+  }
+}
+
+/** Asks again for all the Accounts tab shows: readings, activity and the windows behind them. */
+export function refreshAccountReads(environmentIds: ReadonlyArray<EnvironmentId>): void {
+  for (const environmentId of environmentIds) {
+    const accounts = usageInsights.read({
+      environmentId,
+      request: { _tag: "accounts" },
+      reach: "fleet",
+    });
+    // Reading an atom nothing has shown yet would ask a machine this session may not read.
+    if (!appAtomRegistry.getNodes().has(accounts)) continue;
+    const answers = Option.match(AsyncResult.value(appAtomRegistry.get(accounts)), {
+      onNone: () => [],
+      onSome: (read) => read.answers,
+    });
+    const windows = mergeAccountReadings(answers).flatMap(({ accountKey, windows }) =>
+      windows.map(({ windowId }) => ({ accountKey, windowId })),
+    );
+    refreshUsageRead([environmentId], { _tag: "accounts" });
+    refreshUsageRead([environmentId], { _tag: "activity" });
+    for (const query of windows) refreshUsageRead([environmentId], { _tag: "window", query });
   }
 }

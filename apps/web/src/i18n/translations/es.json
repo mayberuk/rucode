@@ -24197,8 +24197,8 @@
     "? ",
     ["percent"]
   ],
-  "9575aa48b3b1fdd7": ["Revisar ", ["account"], " en Ajustes"],
   "86df1eb66c363a5b": "Aún sin lectura",
+  "9575aa48b3b1fdd7": ["Revisar ", ["account"], " en Ajustes"],
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · no ha informado"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · último informe ", ["when"]],
@@ -24217,6 +24217,7 @@
   "8f096e5f87d59e9e": "Cuenta desconocida",
   "f6765fba335da2f8": ["Sin actualizar · lecturas de las ", ["time"]],
   "6cc72c6d77565861": "Abrir en el tablero",
+  "b71eaf03454f3176": "El filtro de proveedores oculta todas las cuentas registradas.",
   "f4bea0ec5b3f7c68": [
     "No hay ninguna cuenta registrada en las máquinas seleccionadas. Añade una en",
     " ",
@@ -24239,8 +24240,8 @@
       }
     ]
   ],
-  "09eec9bdf93ac569": [["percent"], " de ", ["account"]],
   "e8f78885260d4f8b": [["percent"], " de la ventana de 5 horas de ", ["account"]],
+  "09eec9bdf93ac569": [["percent"], " de ", ["account"]],
   "dfa032cf1f5103d1": [["cost"], "/h"],
   "de91cbff0ef2cded": "El historial de uso no está disponible, así que no se sabe qué se ejecuta en cada cuenta.",
   "7398f04b3f0ee708": "No se pudo leer qué se ejecuta en tus cuentas.",
@@ -24575,6 +24576,7 @@
   "7853bd9e23f25bb6": "Total",
   "cd9b269b7e24f20f": "El historial de uso no está disponible, así que esta ventana no se puede desglosar.",
   "f8f525453ef406d0": "No se pudo leer el uso de esta ventana.",
+  "a413c16929af4af6": "Ninguna máquina que respondió registró qué usó esta ventana.",
   "60b69a914cb9a653": "Nada ha usado esta ventana todavía.",
   "36d77afb9bd70aa2": "Contribuyentes",
   "89c6fe70237d358c": ["Qué usó la ventana de ", ["window"], " de ", ["account"]],

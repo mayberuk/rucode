@@ -24293,8 +24293,8 @@
     " verbraucht? ",
     ["percent"]
   ],
-  "9575aa48b3b1fdd7": [["account"], " in den Einstellungen prüfen"],
   "86df1eb66c363a5b": "Noch keine Messung",
+  "9575aa48b3b1fdd7": [["account"], " in den Einstellungen prüfen"],
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · hat nicht gemeldet"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · zuletzt gemeldet ", ["when"]],
@@ -24313,6 +24313,7 @@
   "8f096e5f87d59e9e": "Unbekanntes Konto",
   "f6765fba335da2f8": ["Nicht aktualisiert · Messwerte von ", ["time"]],
   "6cc72c6d77565861": "Im Board öffnen",
+  "b71eaf03454f3176": "Der Anbieterfilter blendet alle registrierten Konten aus.",
   "f4bea0ec5b3f7c68": [
     "Auf den ausgewählten Rechnern ist kein Konto registriert. Füge eines unter",
     " ",
@@ -24335,8 +24336,8 @@
       }
     ]
   ],
-  "09eec9bdf93ac569": [["percent"], " von ", ["account"]],
   "e8f78885260d4f8b": [["percent"], " des 5-Stunden-Fensters von ", ["account"]],
+  "09eec9bdf93ac569": [["percent"], " von ", ["account"]],
   "dfa032cf1f5103d1": [["cost"], "/Std."],
   "de91cbff0ef2cded": "Der Nutzungsverlauf ist nicht verfügbar, daher ist unbekannt, was auf welchem Konto läuft.",
   "7398f04b3f0ee708": "Was auf deinen Konten läuft, konnte nicht gelesen werden.",
@@ -24665,6 +24666,7 @@
   "7853bd9e23f25bb6": "Gesamt",
   "cd9b269b7e24f20f": "Der Nutzungsverlauf ist nicht verfügbar, daher lässt sich dieses Fenster nicht aufschlüsseln.",
   "f8f525453ef406d0": "Die Nutzung dieses Fensters konnte nicht gelesen werden.",
+  "a413c16929af4af6": "Kein antwortender Rechner hat aufgezeichnet, was dieses Fenster genutzt hat.",
   "60b69a914cb9a653": "Dieses Fenster wurde noch nicht genutzt.",
   "36d77afb9bd70aa2": "Verursacher",
   "89c6fe70237d358c": ["Was hat das ", ["window"], "-Fenster von ", ["account"], " verbraucht"],

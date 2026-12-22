@@ -1,14 +1,15 @@
 import type {
   AccountKey,
-  AccountRegistrySnapshot,
   EnvironmentId,
   ProviderInstanceId,
   ServerProvider,
+  ServerProviderResetCredits,
   ServerProviderUsageWindow,
   UsageAccountReading,
   UsageActivityResult,
   UsageConsumer,
   UsageWindowForecast,
+  UsageWindowQuery,
   UsageWindowResult,
 } from "@t3tools/contracts";
 import {
@@ -24,12 +25,15 @@ import {
   tighterWindow,
   type PoolCoverage,
 } from "@t3tools/shared/usageInsights";
+import type { LimitPresentations } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { FleetLoad, PoolGroup } from "../settings/accountsSettings.logic";
+
+const DAY_MS = 86_400_000;
 
 const millis = (at: DateTime.Utc) => DateTime.toEpochMillis(at);
 
@@ -57,11 +61,22 @@ function dayOf(at: number, context: ClockContext): string {
   }).format(at);
 }
 
-/** The time alone when it falls today, else the weekday and time, such as "Fri 09:00". */
+/** How to name another day: its weekday, or its date once a weekday could mean two days. */
+function dayOptions(
+  at: DateTime.Utc,
+  now: DateTime.Utc,
+  context: ClockContext,
+): Intl.DateTimeFormatOptions {
+  const days =
+    (Date.parse(dayOf(millis(at), context)) - Date.parse(dayOf(millis(now), context))) / DAY_MS;
+  return Math.abs(days) < 7 ? { weekday: "short" } : { month: "short", day: "numeric" };
+}
+
+/** The time alone when it falls today, else with its day, such as "Fri 09:00". */
 export function dayClockText(at: DateTime.Utc, now: DateTime.Utc, context: ClockContext): string {
   if (dayOf(millis(at), context) === dayOf(millis(now), context)) return clockText(at, context);
   return new Intl.DateTimeFormat(context.locale, {
-    weekday: "short",
+    ...dayOptions(at, now, context),
     hour: "2-digit",
     minute: "2-digit",
     hour12: context.hour12,
@@ -77,34 +92,41 @@ function whenText(
 ): string {
   const day = dayOf(millis(at), context);
   if (day === dayOf(millis(now), context)) return clockText(at, context);
-  if (day === dayOf(millis(now) - 86_400_000, context)) return resolve(msg("yesterday"));
+  if (day === dayOf(millis(now) - DAY_MS, context)) return resolve(msg("yesterday"));
   return new Intl.DateTimeFormat(context.locale, {
-    weekday: "short",
+    ...dayOptions(at, now, context),
     timeZone: context.timeZone,
   }).format(millis(at));
 }
 
-export type AccountsPageState = "loading" | "failed" | "empty" | "ready";
+export type AccountsPageState = "loading" | "failed" | "empty" | "hidden" | "ready";
 
-/** An account on any machine settles the page; empty waits until every machine has answered. */
+/**
+ * An account on any machine settles the page; empty waits until every machine has answered. `load`
+ * and `registered` must cover the same machines; `visible` is what the provider filter leaves.
+ */
 export function accountsPageState(
   load: FleetLoad,
-  accounts: ReadonlyArray<AccountFleetAccount>,
+  registered: ReadonlyArray<AccountFleetAccount>,
+  visible: ReadonlyArray<AccountFleetAccount>,
 ): AccountsPageState {
-  if (accounts.length > 0) return "ready";
+  if (visible.length > 0) return "ready";
   if (load.loading.length > 0) return "loading";
-  if (load.failed.length > 0 && load.snapshots.length === 0) return "failed";
-  return "empty";
+  if (registered.length > 0) return "hidden";
+  return load.failed.length > 0 ? "failed" : "empty";
 }
 
-/** The fleet as the selected machines register it; every connected machine when none is chosen. */
-export function selectedSnapshots(
-  snapshots: ReadonlyArray<AccountRegistrySnapshot>,
+/** The registry reads of the selected machines; every connected machine when none is chosen. */
+export function selectedLoad(
+  load: FleetLoad,
   selected: ReadonlySet<EnvironmentId> | null,
-): ReadonlyArray<AccountRegistrySnapshot> {
-  return selected === null
-    ? snapshots
-    : snapshots.filter((snapshot) => selected.has(snapshot.environmentId));
+): FleetLoad {
+  if (selected === null) return load;
+  return {
+    snapshots: load.snapshots.filter((snapshot) => selected.has(snapshot.environmentId)),
+    loading: load.loading.filter((environmentId) => selected.has(environmentId)),
+    failed: load.failed.filter((environmentId) => selected.has(environmentId)),
+  };
 }
 
 /** The helpers read only the pool's key, so a pool no machine names yet still forecasts. */
@@ -140,7 +162,11 @@ export type AccountRowState =
       readonly environmentId: EnvironmentId;
       readonly instanceId: ProviderInstanceId;
     }
-  | { readonly kind: "signInProblem" }
+  | {
+      readonly kind: "signInProblem";
+      /** Read through the account's other sign-ins; null when none has a reading. */
+      readonly window: UsageWindowForecast | null;
+    }
   | { readonly kind: "noReading" }
   | { readonly kind: "stale"; readonly window: UsageWindowForecast }
   | {
@@ -165,18 +191,15 @@ function rowForecast(window: UsageWindowForecast, activeSessions: number): RowFo
   return { kind: "lastsPastReset" };
 }
 
-/** What an account row says after its meter. Sign-in trouble wins over any reading. */
+/** What an account row says after its meter. Sign-in trouble wins over any forecast. */
 export function accountRowState(
   account: AccountFleetAccount,
   reading: UsageAccountReading | null,
-  fleet: AccountFleet,
   now: DateTime.Utc,
 ): AccountRowState {
   const { signIns } = account;
   if (signIns.length > 0 && signIns.every((signIn) => LOST_SIGN_IN.has(signIn.status))) {
-    const first = collectAccountAttention(fleet, now).find(
-      (item) => item.accountKey === account.key,
-    );
+    const [first] = collectAccountAttention({ machines: [], accounts: [account], pools: [] }, now);
     const target = first ?? signIns[0]!;
     return {
       kind: "signInAgain",
@@ -184,10 +207,10 @@ export function accountRowState(
       instanceId: target.instanceId,
     };
   }
-  if (signIns.length === 0 || signIns.some((signIn) => UNCLEAR_SIGN_IN.has(signIn.status))) {
-    return { kind: "signInProblem" };
-  }
   const window = reading === null ? null : tighterWindow(reading.windows);
+  if (signIns.length === 0 || signIns.some((signIn) => UNCLEAR_SIGN_IN.has(signIn.status))) {
+    return { kind: "signInProblem", window };
+  }
   if (reading === null || window === null) return { kind: "noReading" };
   if (window.stale) return { kind: "stale", window };
   return {
@@ -222,7 +245,7 @@ export function readingStatusText(
   }
   const forecast = state.forecast;
   if (forecast?.kind === "runsOut") {
-    parts.push(resolve(msg`Runs out ~${{ time: clockText(forecast.at, context) }}`));
+    parts.push(resolve(msg`Runs out ~${{ time: dayClockText(forecast.at, now, context) }}`));
   } else if (forecast?.kind === "unused") {
     parts.push(resolve(msg`≈${{ percent: roundPercent(forecast.percent) }}% unused at reset`));
   } else if (forecast?.kind === "lastsPastReset") {
@@ -247,7 +270,7 @@ export function poolSentence(
     return {
       tone: "gap",
       text: resolve(
-        msg`Gap ${{ start: clockText(start, context) }}–${{ end: clockText(end, context) }} · ${{
+        msg`Gap ${{ start: dayClockText(start, now, context) }}–${{ end: dayClockText(end, now, context) }} · ${{
           duration: formatDuration(millis(end) - millis(start), resolve),
         }}`,
       ),
@@ -267,6 +290,7 @@ export function gapWaitText(
   coverage: PoolCoverage,
   readings: ReadonlyArray<UsageAccountReading>,
   labelOf: (accountKey: AccountKey) => string,
+  now: DateTime.Utc,
   context: ClockContext,
   resolve: MessageResolver = m,
 ): string | null {
@@ -278,7 +302,7 @@ export function gapWaitText(
   const accounts = new Intl.ListFormat(context.locale, { type: "conjunction" }).format(
     coverage.waiting.map(labelOf),
   );
-  const time = clockText(coverage.gap.end, context);
+  const time = dayClockText(coverage.gap.end, now, context);
   return resolve(
     msg`${plural(
       { count },
@@ -290,14 +314,26 @@ export function gapWaitText(
   );
 }
 
-/** The window a 5-hour share is measured against: the account's session window. */
-const sessionWindow = (reading: UsageAccountReading | null) =>
-  reading?.windows.find((window) => window.kind === "session") ?? null;
+/** The 5-hour window of each account something runs on, to read what moved it. */
+export function activityWindowQueries(
+  activity: UsageActivityResult,
+  readings: ReadonlyArray<UsageAccountReading>,
+): ReadonlyArray<UsageWindowQuery> {
+  const used = new Set(
+    activity.rows.flatMap((row) => row.accounts.map((account) => account.accountKey)),
+  );
+  return [...used].toSorted().flatMap((accountKey) => {
+    const session = readingOf(readings, accountKey)?.windows.find(
+      (window) => window.kind === "session",
+    );
+    return session === undefined ? [] : [{ accountKey, windowId: session.windowId }];
+  });
+}
 
 export interface ActivityShare {
   readonly accountKey: AccountKey;
-  /** This consumer's part of the account's cost since its 5-hour window began, 0..100. */
-  readonly sharePercent: number;
+  /** Estimated percentage points of the account's 5-hour window; null when that is not known. */
+  readonly points: number | null;
 }
 
 export interface ActivityRowView {
@@ -306,8 +342,8 @@ export interface ActivityRowView {
   readonly consumer: UsageConsumer | null;
   readonly foldedThreads: number;
   readonly shares: ReadonlyArray<ActivityShare>;
-  /** Estimated percentage points of 5-hour windows, summed over the accounts it ran on. */
-  readonly points: number;
+  /** The known points, summed over the accounts it ran on; null when none is known. */
+  readonly points: number | null;
   readonly costPerHourUsd: number;
   readonly activeSessions: number;
 }
@@ -315,87 +351,88 @@ export interface ActivityRowView {
 const ACTIVITY_TOP_ROWS = 4;
 const FOLDED_THREADS_KEY = "threadsOutsideInitiatives";
 
+const consumerId = (consumer: UsageConsumer) => JSON.stringify([consumer.kind, consumer.key]);
+
+const knownSum = (values: ReadonlyArray<number | null>) =>
+  values.reduce((sum, value) => (value === null ? sum : (sum ?? 0) + value), null);
+
 const isLooseThread = (consumer: UsageConsumer) =>
   consumer.kind === "thread" && consumer.initiative === null;
 
 /**
- * What's using the accounts, ranked by estimated window points. Threads outside initiatives fold
- * into one row that always sits among the rest, so the top rows name things one can pause.
+ * What's using the accounts, ranked by estimated window points. The points come from `windows`, the
+ * same reads "What used this window" opens, so both state one number for a consumer. Threads outside
+ * initiatives fold into one row that always sits among the rest, so the top rows name things one
+ * can pause.
  */
 export function activityRows(
   activity: UsageActivityResult,
-  readings: ReadonlyArray<UsageAccountReading>,
+  windows: ReadonlyArray<UsageWindowResult>,
 ): { readonly top: ReadonlyArray<ActivityRowView>; readonly rest: ReadonlyArray<ActivityRowView> } {
-  const windowCost = new Map<AccountKey, number>();
-  for (const row of activity.rows) {
-    for (const account of row.accounts) {
-      windowCost.set(
-        account.accountKey,
-        (windowCost.get(account.accountKey) ?? 0) + account.windowCostUsd,
-      );
-    }
-  }
+  const windowPoints = new Map(
+    windows.map((window) => [
+      window.accountKey,
+      {
+        measured: window.startUsedPercent !== null && window.currentUsedPercent !== null,
+        byConsumer: new Map(
+          apportionWindowPoints(window).map(({ consumer, points }) => [
+            consumerId(consumer),
+            points,
+          ]),
+        ),
+      },
+    ]),
+  );
+  const pointsOn = (accountKey: AccountKey, consumer: UsageConsumer) => {
+    const window = windowPoints.get(accountKey);
+    if (window === undefined || !window.measured) return null;
+    // A consumer the window does not list ran only before it began, so it moved none of it.
+    const points = window.byConsumer.get(consumerId(consumer));
+    return points === undefined ? 0 : points;
+  };
   const view = (
     key: string,
     consumer: UsageConsumer | null,
-    foldedThreads: number,
-    rows: ActivityRowViewSource,
+    rows: ReadonlyArray<UsageActivityResult["rows"][number]>,
   ): ActivityRowView => {
-    const costs = new Map<AccountKey, { window: number; perHour: number }>();
-    for (const account of rows.accounts) {
-      const seen = costs.get(account.accountKey) ?? { window: 0, perHour: 0 };
-      costs.set(account.accountKey, {
-        window: seen.window + account.windowCostUsd,
-        perHour: seen.perHour + account.costPerHourUsd,
-      });
-    }
-    const shares = [...costs].map(([accountKey, cost]) => {
-      const total = windowCost.get(accountKey) ?? 0;
-      return { accountKey, sharePercent: total === 0 ? 0 : (cost.window / total) * 100 };
-    });
-    const points = shares.reduce(
-      (sum, share) =>
-        sum +
-        (share.sharePercent / 100) *
-          (sessionWindow(readingOf(readings, share.accountKey))?.usedPercent ?? 0),
-      0,
+    const entries = rows.flatMap((row) =>
+      row.accounts.map(({ accountKey }) => ({
+        accountKey,
+        points: pointsOn(accountKey, row.consumer),
+      })),
     );
+    const accountKeys = new Set(entries.map((entry) => entry.accountKey));
+    const shares = [...accountKeys].map((accountKey): ActivityShare => ({
+      accountKey,
+      points: knownSum(
+        entries.flatMap((entry) => (entry.accountKey === accountKey ? [entry.points] : [])),
+      ),
+    }));
     return {
       key,
       consumer,
-      foldedThreads,
-      shares: shares.toSorted((left, right) => right.sharePercent - left.sharePercent),
-      points,
-      costPerHourUsd: [...costs.values()].reduce((sum, cost) => sum + cost.perHour, 0),
-      activeSessions: rows.activeSessions,
+      foldedThreads: consumer === null ? rows.length : 0,
+      shares: shares.toSorted((left, right) => (right.points ?? -1) - (left.points ?? -1)),
+      points: knownSum(shares.map((share) => share.points)),
+      costPerHourUsd: rows
+        .flatMap((row) => row.accounts)
+        .reduce((sum, account) => sum + account.costPerHourUsd, 0),
+      activeSessions: rows.reduce((sum, row) => sum + row.activeSessions, 0),
     };
   };
   const byRank = (left: ActivityRowView, right: ActivityRowView) =>
-    right.points - left.points || right.costPerHourUsd - left.costPerHourUsd;
+    (right.points ?? -1) - (left.points ?? -1) || right.costPerHourUsd - left.costPerHourUsd;
   const ranked = activity.rows
     .filter((row) => !isLooseThread(row.consumer))
-    .map((row) => view(JSON.stringify([row.consumer.kind, row.consumer.key]), row.consumer, 0, row))
+    .map((row) => view(consumerId(row.consumer), row.consumer, [row]))
     .toSorted(byRank);
   const loose = activity.rows.filter((row) => isLooseThread(row.consumer));
-  const folded =
-    loose.length === 0
-      ? []
-      : [
-          view(FOLDED_THREADS_KEY, null, loose.length, {
-            accounts: loose.flatMap((row) => row.accounts),
-            activeSessions: loose.reduce((sum, row) => sum + row.activeSessions, 0),
-          }),
-        ];
+  const folded = loose.length === 0 ? [] : [view(FOLDED_THREADS_KEY, null, loose)];
   return {
     top: ranked.slice(0, ACTIVITY_TOP_ROWS),
     rest: [...ranked.slice(ACTIVITY_TOP_ROWS), ...folded].toSorted(byRank),
   };
 }
-
-type ActivityRowViewSource = Pick<
-  UsageActivityResult["rows"][number],
-  "accounts" | "activeSessions"
->;
 
 export interface ContributorRow {
   readonly consumer: UsageConsumer;
@@ -423,13 +460,14 @@ export function contributorRows(window: UsageWindowResult): ReadonlyArray<Contri
 /** "58% → 19% left since 10:10", or in used terms when the owner reads limits that way. */
 export function windowMovementText(
   window: UsageWindowResult,
+  now: DateTime.Utc,
   context: ClockContext,
   showUsed: boolean,
   resolve: MessageResolver = m,
 ): string | null {
   const { startUsedPercent: start, currentUsedPercent: current } = window;
   if (start === null || current === null) return null;
-  const since = clockText(window.since, context);
+  const since = dayClockText(window.since, now, context);
   return showUsed
     ? resolve(
         msg`${{ from: roundPercent(start) }}% → ${{ to: roundPercent(current) }}% used since ${{ since }}`,
@@ -502,8 +540,83 @@ export function boundInstances(
   return bound;
 }
 
+/** A mismatched sign-in's provider reports another account's limits and spends its credits. */
+const ownSignIns = (account: AccountFleetAccount) =>
+  account.signIns.filter((signIn) => signIn.status !== "mismatch");
+
+function ownLimits(account: AccountFleetAccount, machines: ReadonlyArray<MachineProviders>) {
+  return ownSignIns(account).flatMap(({ environmentId, instanceId }) => {
+    const limits = machines
+      .find((machine) => machine.environmentId === environmentId)
+      ?.providers.find((provider) => provider.instanceId === instanceId)?.usageLimits;
+    return limits === undefined ? [] : [{ environmentId, instanceId, limits }];
+  });
+}
+
+/** The account's provider instances alone, for the notices and links their limits carry. */
+export function accountLimitPresentations(
+  account: AccountFleetAccount,
+  presentations: LimitPresentations,
+): LimitPresentations {
+  const signIns = ownSignIns(account);
+  return new Map(
+    [...presentations].flatMap(([environmentId, { entry, serverConfig }]) => {
+      const providers = (serverConfig?.providers ?? []).filter((provider) =>
+        signIns.some(
+          (signIn) =>
+            signIn.environmentId === environmentId && signIn.instanceId === provider.instanceId,
+        ),
+      );
+      return providers.length === 0
+        ? []
+        : [[environmentId, { entry, serverConfig: { providers } }] as const];
+    }),
+  );
+}
+
+export interface AccountResetCredits {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly credits: ServerProviderResetCredits;
+}
+
+/** Credits belong to the account, so its sign-ins repeat them; the newest check has the count. */
+export function accountResetCredits(
+  account: AccountFleetAccount,
+  machines: ReadonlyArray<MachineProviders>,
+): AccountResetCredits | null {
+  const [newest] = ownLimits(account, machines)
+    .flatMap(({ limits, ...signIn }) =>
+      limits.resetCredits === undefined
+        ? []
+        : [{ ...signIn, credits: limits.resetCredits, at: Date.parse(limits.checkedAt) }],
+    )
+    .toSorted((left, right) => right.at - left.at);
+  if (newest === undefined) return null;
+  const { at: _at, ...credits } = newest;
+  return credits;
+}
+
+/** Ledger readings, with live windows for the accounts whose ledger reading has none. */
+export function withLiveReadings(
+  readings: ReadonlyArray<UsageAccountReading>,
+  live: ReadonlyArray<UsageAccountReading>,
+): ReadonlyArray<UsageAccountReading> {
+  const read = readings.filter((reading) => reading.windows.length > 0);
+  const filled = live
+    .filter(({ accountKey }) => readingOf(read, accountKey) === null)
+    .map((reading) => ({
+      ...reading,
+      activeSessions: readingOf(readings, reading.accountKey)?.activeSessions ?? 0,
+    }));
+  return [
+    ...readings.map((reading) => readingOf(filled, reading.accountKey) ?? reading),
+    ...filled.filter(({ accountKey }) => readingOf(readings, accountKey) === null),
+  ];
+}
+
 /**
- * Readings from the machines' live provider limits, for when no machine's ledger can forecast:
+ * Readings from the machines' live provider limits, for accounts no machine's ledger can forecast:
  * per window the newest check wins, and with no history there is no pace or forecast.
  */
 export function liveReadings(
@@ -514,13 +627,10 @@ export function liveReadings(
   return fleet.accounts.flatMap((account) => {
     const newest = new Map<string, UsageWindowForecast>();
     const instanceIds = new Set<ProviderInstanceId>();
-    for (const signIn of account.signIns) {
-      const provider = machines
-        .find((machine) => machine.environmentId === signIn.environmentId)
-        ?.providers.find((candidate) => candidate.instanceId === signIn.instanceId);
-      const limits = provider?.usageLimits;
-      if (!provider || !limits) continue;
-      instanceIds.add(provider.instanceId);
+    for (const { instanceId, limits } of ownLimits(account, machines)) {
+      // Windows beside a failed probe are the last good ones, not what `checkedAt` read.
+      if (limits.unavailable !== undefined) continue;
+      instanceIds.add(instanceId);
       const checkedAt = DateTime.makeUnsafe(limits.checkedAt);
       for (const window of limits.windows) {
         const seen = newest.get(window.id);

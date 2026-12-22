@@ -27,10 +27,11 @@ import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useAccountFleet } from "../../state/accounts";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { accountEnvironment, useAccountFleet } from "../../state/accounts";
 import { environmentPresentations } from "../../state/presentation";
 import {
-  refreshUsageRead,
+  refreshAccountReads,
   useUsageAccounts,
   useUsageActivity,
   type UsageFleetView,
@@ -42,25 +43,24 @@ import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
+import { UsageAccountRow, type AccountRowContext, type SignInAgainTarget } from "./UsageAccountRow";
 import {
-  UsageAccountRow,
-  type AccountResetCredits,
-  type AccountRowContext,
-  type SignInAgainTarget,
-} from "./UsageAccountRow";
-import {
+  accountLimitPresentations,
+  accountResetCredits,
   accountRowState,
   accountsPageState,
   boundInstances,
-  clockText,
   consumerName,
+  dayClockText,
   fleetPool,
   gapWaitText,
   liveReadings,
   poolSentence,
   readingOf,
-  selectedSnapshots,
+  selectedLoad,
+  withLiveReadings,
   type ClockContext,
+  type MachineProviders,
 } from "./usageAccounts.logic";
 import { UsageActivitySection, type ActivityAccountLook } from "./UsageActivitySection";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
@@ -82,6 +82,8 @@ export interface AccountsFrame {
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly retryEnvironments: () => void;
+  /** The providers behind these accounts are being asked for new limits. */
+  readonly refreshing: boolean;
   readonly timeZone: string;
   readonly hour12: boolean;
   /** Advances only on refresh, so forecasts never repaint on their own. */
@@ -192,6 +194,8 @@ function candidateOf(
   return consumer === null ? null : { slug: consumer.key, name: consumerName(consumer, resolve) };
 }
 
+const NO_ACCOUNTS: AccountFleet = { machines: [], accounts: [], pools: [] };
+
 const visibleFleet = (fleet: AccountFleet, hidden: ReadonlySet<string>): AccountFleet => ({
   ...fleet,
   accounts: fleet.accounts.filter((account) => !hidden.has(account.provider)),
@@ -256,15 +260,15 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const hiddenDrivers = new Set<string>(
     [...frame.hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
+  const registryLoad = selectedLoad(load, frame.selectedEnvironmentIds);
   const selectedFleet =
-    frame.selectedEnvironmentIds === null
-      ? wholeFleet
-      : mergeAccountFleet(selectedSnapshots(load.snapshots, frame.selectedEnvironmentIds));
+    frame.selectedEnvironmentIds === null ? wholeFleet : mergeAccountFleet(registryLoad.snapshots);
   const fleet = visibleFleet(selectedFleet, hiddenDrivers);
   const accounts = useUsageAccounts(frame.environmentIds);
   const activity = useUsageActivity(frame.environmentIds);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const timedOut = useReadTimedOut(accounts.pending);
+  const refreshTimedOut = useReadTimedOut(accounts.pending || frame.refreshing);
   const [dialog, setDialog] = useState<{
     readonly open: boolean;
     readonly mode: AddAccountMode;
@@ -281,23 +285,51 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     hour12: frame.hour12,
   };
   const retry = () => {
-    refreshUsageRead(frame.environmentIds, { _tag: "accounts" });
-    refreshUsageRead(frame.environmentIds, { _tag: "activity" });
+    for (const environmentId of registryLoad.failed) {
+      appAtomRegistry.refresh(accountEnvironment.snapshot(environmentId));
+    }
+    refreshAccountReads(frame.environmentIds);
     frame.retryEnvironments();
   };
   const otherLimits = (
     <OtherLimits frame={frame} fleet={selectedFleet} hiddenDrivers={hiddenDrivers} />
   );
 
-  if (frame.environmentIds.length === 0) return <UnreadableEnvironments frame={spendFrame} />;
-  const pageState = accountsPageState(load, fleet.accounts);
+  if (frame.environmentIds.length === 0) {
+    const settled = frame.selected.filter((environment) => environment.state !== "settling");
+    return (
+      <div className="flex flex-col gap-8">
+        <UnreadableEnvironments frame={spendFrame} />
+        {/* No account rows show here, so every provider's limits do. */}
+        <OtherLimits
+          frame={{
+            ...frame,
+            selectedEnvironmentIds: new Set(settled.map(({ environmentId }) => environmentId)),
+          }}
+          fleet={NO_ACCOUNTS}
+          hiddenDrivers={hiddenDrivers}
+        />
+      </div>
+    );
+  }
+  const pageState = accountsPageState(registryLoad, selectedFleet.accounts, fleet.accounts);
   if (pageState === "loading") return <AccountsSkeleton />;
   if (pageState === "failed") {
     return (
       <>
-        <Failure message={gt`Your accounts could not be read.`} onRetry={frame.retryEnvironments} />
+        <Failure message={gt`Your accounts could not be read.`} onRetry={retry} />
         {otherLimits}
       </>
+    );
+  }
+  if (pageState === "hidden") {
+    return (
+      <div className="flex flex-col gap-8">
+        <p className="text-sm text-muted-foreground">
+          <T>Every registered account is hidden by the provider filter.</T>
+        </p>
+        {otherLimits}
+      </div>
     );
   }
   if (pageState === "empty") {
@@ -320,19 +352,18 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     );
   }
 
+  const machines: ReadonlyArray<MachineProviders> = [...presentations].map(
+    ([environmentId, presentation]) => ({
+      environmentId,
+      providers: presentation.serverConfig?.providers ?? [],
+    }),
+  );
+  const live = liveReadings(fleet, machines, now);
   let readings: ReadonlyArray<UsageAccountReading>;
   const forecastsUnavailable = accounts.value === null && accounts.allUnavailable;
   if (accounts.value !== null) readings = accounts.value;
-  else if (forecastsUnavailable) {
-    readings = liveReadings(
-      fleet,
-      [...presentations].map(([environmentId, presentation]) => ({
-        environmentId,
-        providers: presentation.serverConfig?.providers ?? [],
-      })),
-      now,
-    );
-  } else if (accounts.pending && !timedOut) {
+  else if (forecastsUnavailable) readings = live;
+  else if (accounts.pending && !timedOut) {
     return <AccountsSkeleton />;
   } else {
     return (
@@ -350,6 +381,8 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     );
   }
 
+  // Coverage and lanes keep to `readings`: a live limit has no pace, so it promises nothing.
+  const rowReadings = withLiveReadings(readings, live);
   const lookOf = (accountKey: AccountKey): ActivityAccountLook => {
     const account = fleetAccount(wholeFleet, accountKey);
     return account === null
@@ -367,16 +400,6 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     missingMachines,
     forecastsUnavailable,
   };
-  const resetCreditsOf = (key: AccountKey): ReadonlyArray<AccountResetCredits> =>
-    (fleetAccount(fleet, key)?.signIns ?? []).flatMap((signIn) => {
-      const credits = presentations
-        .get(signIn.environmentId)
-        ?.serverConfig?.providers.find((provider) => provider.instanceId === signIn.instanceId)
-        ?.usageLimits?.resetCredits;
-      return credits && credits.availableCount > 0
-        ? [{ environmentId: signIn.environmentId, instanceId: signIn.instanceId, credits }]
-        : [];
-    });
   const runningOn = (key: AccountKey) =>
     activity.value === null
       ? null
@@ -399,9 +422,9 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
 
   return (
     <div className="flex flex-col gap-10">
-      {timedOut && accounts.asOf !== null ? (
+      {refreshTimedOut && accounts.asOf !== null ? (
         <p className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>{gt`Not refreshed · readings from ${{ time: clockText(accounts.asOf, clock) }}`}</span>
+          <span>{gt`Not refreshed · readings from ${{ time: dayClockText(accounts.asOf, now, clock) }}`}</span>
           <Button size="xs" variant="outline" onClick={retry}>
             <T>Try again</T>
           </Button>
@@ -415,20 +438,24 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
           </T>
         </p>
       ) : null}
-      <MachinesReporting read={accounts} frame={spendFrame} onRetry={timedOut ? null : retry} />
+      <MachinesReporting
+        read={accounts}
+        frame={spendFrame}
+        onRetry={refreshTimedOut ? null : retry}
+      />
       <div className="flex flex-col gap-6">
         {pools.map(({ group, coverage }) => {
           const candidate = candidateOf(coverage, activity, m);
           const waiting = forecastsUnavailable
             ? null
-            : gapWaitText(coverage, readings, (key) => lookOf(key).name, clock, m);
+            : gapWaitText(coverage, readings, (key) => lookOf(key).name, now, clock, m);
           const accountRows = group.accounts.map((account) => {
-            const reading = readingOf(readings, account.key);
+            const reading = readingOf(rowReadings, account.key);
             return {
               account,
               reading,
               name: accountDisplayLabel(account, wholeFleet, m),
-              state: accountRowState(account, reading, wholeFleet, now),
+              state: accountRowState(account, reading, now),
             };
           });
           return (
@@ -452,7 +479,8 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                   reading={reading}
                   state={state}
                   running={runningOn(account.key)}
-                  resetCredits={resetCreditsOf(account.key)}
+                  resetCredits={accountResetCredits(account, machines)}
+                  limits={accountLimitPresentations(account, presentations)}
                   context={rowContext}
                   onSignInAgain={(target) => signInAgain(target, account.key)}
                 />

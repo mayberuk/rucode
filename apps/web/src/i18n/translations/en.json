@@ -23892,8 +23892,8 @@
   "dd05e52097323d6a": "Reads its session history.",
   "86372d2b1a20636b": ["Sign in again to ", ["account"]],
   "542d2f130ef0b100": ["What used ", ["account"], "'s ", ["window"], " window? ", ["percent"]],
-  "9575aa48b3b1fdd7": ["Review ", ["account"], " in Settings"],
   "86df1eb66c363a5b": "No reading yet",
+  "9575aa48b3b1fdd7": ["Review ", ["account"], " in Settings"],
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · has not reported"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · last reported ", ["when"]],
@@ -23912,6 +23912,7 @@
   "8f096e5f87d59e9e": "Unknown account",
   "f6765fba335da2f8": ["Not refreshed · readings from ", ["time"]],
   "6cc72c6d77565861": "Open in Board",
+  "b71eaf03454f3176": "Every registered account is hidden by the provider filter.",
   "f4bea0ec5b3f7c68": [
     "No account is registered on the selected machines. Add one in",
     " ",
@@ -23934,8 +23935,8 @@
       }
     ]
   ],
-  "09eec9bdf93ac569": [["percent"], " of ", ["account"]],
   "e8f78885260d4f8b": [["percent"], " of ", ["account"], "'s 5-hour window"],
+  "09eec9bdf93ac569": [["percent"], " of ", ["account"]],
   "dfa032cf1f5103d1": [["cost"], "/h"],
   "de91cbff0ef2cded": "Usage history is unavailable, so what runs on each account is not known.",
   "7398f04b3f0ee708": "What runs on your accounts could not be read.",
@@ -24257,6 +24258,7 @@
   "7853bd9e23f25bb6": "Total",
   "cd9b269b7e24f20f": "Usage history is unavailable, so this window cannot be broken down.",
   "f8f525453ef406d0": "This window's use could not be read.",
+  "a413c16929af4af6": "No machine that answered recorded what used this window.",
   "60b69a914cb9a653": "Nothing used this window yet.",
   "36d77afb9bd70aa2": "Contributors",
   "89c6fe70237d358c": ["What used ", ["account"], "'s ", ["window"], " window"],

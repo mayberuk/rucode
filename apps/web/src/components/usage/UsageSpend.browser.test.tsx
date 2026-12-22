@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   ledger: (() => null) as (query: UsageLedgerQuery) => unknown,
   activity: null as unknown,
   refreshUsageRead: vi.fn(),
+  refreshAccountReads: vi.fn(),
+  refreshProviders: vi.fn(),
   retryNow: vi.fn(),
   accountFleet: null as unknown,
   environments: [] as ReadonlyArray<unknown>,
@@ -47,6 +49,7 @@ vi.mock(import("../../state/usageInsights"), async (original) => {
     useUsageAccounts: (() => empty) as never,
     useUsageActivity: (() => state.activity ?? empty) as never,
     refreshUsageRead: state.refreshUsageRead as never,
+    refreshAccountReads: state.refreshAccountReads as never,
   };
 });
 vi.mock(import("../../state/accounts"), async (original) => ({
@@ -75,10 +78,15 @@ vi.mock(import("../../state/presentation"), async (original) => {
 });
 vi.mock(import("../../state/use-atom-command"), async (original) => {
   const { environmentCatalog } = await import("../../connection/catalog");
+  const { serverEnvironment } = await import("../../state/server");
   return {
     ...(await original()),
     useAtomCommand: ((command: unknown) =>
-      command === environmentCatalog.retryNow ? state.retryNow : async () => undefined) as never,
+      command === environmentCatalog.retryNow
+        ? state.retryNow
+        : command === serverEnvironment.refreshProviders
+          ? state.refreshProviders
+          : async () => undefined) as never,
   };
 });
 
@@ -237,6 +245,8 @@ function setup(ledger: (query: UsageLedgerQuery) => UsageFleetView<UsageLedgerRe
   state.ledger = ledger;
   state.activity = null;
   state.refreshUsageRead.mockReset();
+  state.refreshAccountReads.mockReset();
+  state.refreshProviders.mockReset();
   state.retryNow.mockReset();
   state.environments = [];
   state.presentations = new Map();
@@ -831,5 +841,33 @@ describe("the page's environments", () => {
       expect(DateTime.formatIso(query.start)).toBe("2026-12-16T00:00:00.000Z");
       expect(DateTime.formatIso(query.end)).toBe("2026-12-17T00:00:00.000Z");
     }
+  });
+
+  it("reads the accounts again only after a machine has new limits", async () => {
+    setup(fullFleet);
+    environment(biruk, "devbox · biruk", "connected");
+    state.presentations.set(biruk, {
+      entry: { enabled: true, target: { label: "devbox · biruk" } },
+      connection: { phase: "connected", error: null, traceId: null },
+      serverConfig: { providers: [], usageLimitSources: [] },
+      refusedRouteIds: [],
+    });
+    const checks: Array<PromiseWithResolvers<unknown>> = [];
+    state.refreshProviders.mockImplementation(() => {
+      const check = Promise.withResolvers<unknown>();
+      checks.push(check);
+      return check.promise;
+    });
+    await using _screen = await render(<UsagePage />, { router: "/usage?view=accounts" });
+    await vi.waitFor(() => expect(checks).toHaveLength(1));
+    expect(state.refreshAccountReads).not.toHaveBeenCalled();
+    await act(() => checks[0]!.resolve({ _tag: "Success" }));
+    await vi.waitFor(() => expect(state.refreshAccountReads.mock.calls).toEqual([[[biruk]]]));
+
+    await page.getByRole("button", { name: "Refresh limits" }).click();
+    await vi.waitFor(() => expect(checks).toHaveLength(2));
+    expect(state.refreshAccountReads).toHaveBeenCalledTimes(1);
+    await act(() => checks[1]!.resolve({ _tag: "Failure" }));
+    await vi.waitFor(() => expect(state.refreshAccountReads).toHaveBeenCalledTimes(2));
   });
 });

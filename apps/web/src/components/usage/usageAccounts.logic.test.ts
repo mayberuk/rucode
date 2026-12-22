@@ -3,8 +3,11 @@ import {
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
+  ProviderDriverKind,
   type AccountColor,
+  type AccountRegistrySnapshot,
   type AccountSignInStatus,
+  type ServerProvider,
   type UsageAccountReading,
   type UsageActivityResult,
   type UsageConsumer,
@@ -20,16 +23,21 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  accountLimitPresentations,
+  accountResetCredits,
   accountRowState,
   accountsPageState,
   activityRows,
   consumerTarget,
   contributorRows,
+  dayClockText,
   gapWaitText,
   liveReadings,
   poolSentence,
   readingStatusText,
+  selectedLoad,
   windowMovementText,
+  withLiveReadings,
 } from "./usageAccounts.logic";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -37,6 +45,7 @@ const now = at("2026-12-17T14:05:00Z");
 const clock = { timeZone: "UTC", hour12: false, locale: "en" };
 const devbox = EnvironmentId.make("devbox-biruk");
 const macbook = EnvironmentId.make("macbook");
+const devboxWork = EnvironmentId.make("devbox-work");
 const created = at("2026-11-01T00:00:00Z");
 
 const signIn = (
@@ -123,7 +132,7 @@ describe("accountRowState", () => {
       signIn(devbox, "codex-plus", "signedOut"),
       signIn(macbook, "codex-plus-mac", "expired"),
     ]);
-    expect(accountRowState(plus, null, fleetOf(plus), now)).toEqual({
+    expect(accountRowState(plus, null, now)).toEqual({
       kind: "signInAgain",
       environmentId: macbook,
       instanceId: ProviderInstanceId.make("codex-plus-mac"),
@@ -136,37 +145,42 @@ describe("accountRowState", () => {
       signIn(macbook, "claude-main-mac", "expired"),
     ]);
     const main = reading("acct-main", [forecast({ usedPercent: 88 })], 9);
-    expect(accountRowState(partly, main, fleetOf(partly), now).kind).toBe("live");
+    expect(accountRowState(partly, main, now).kind).toBe("live");
   });
 
   it.each([
     ["mismatch", [signIn(devbox, "a", "signedIn"), signIn(macbook, "b", "mismatch")]],
     ["unknown", [signIn(devbox, "a", "unknown")]],
     ["no sign-in", []],
-  ] as const)("points to Settings for a %s sign-in", (_name, signIns) => {
+  ] as const)("points to Settings for a %s sign-in and keeps the meter", (_name, signIns) => {
     const work = account("acct-main", "Work", signIns);
-    const live = reading("acct-main", [forecast({})], 2);
-    expect(accountRowState(work, live, fleetOf(work), now)).toEqual({ kind: "signInProblem" });
+    const fiveHour = forecast({ usedPercent: 91 });
+    const weekly = forecast({ windowId: "seven_day", kind: "weekly", usedPercent: 53 });
+    expect(accountRowState(work, reading("acct-main", [weekly, fiveHour], 2), now)).toEqual({
+      kind: "signInProblem",
+      window: fiveHour,
+    });
+    expect(accountRowState(work, null, now)).toEqual({ kind: "signInProblem", window: null });
   });
 
   it("meters the window with the least left", () => {
     const fiveHour = forecast({ usedPercent: 12 });
     const weekly = forecast({ windowId: "seven_day", kind: "weekly", usedPercent: 38 });
     const spare = reading("acct-main", [fiveHour, weekly]);
-    const state = accountRowState(healthy, spare, fleetOf(healthy), now);
+    const state = accountRowState(healthy, spare, now);
     expect(state.kind === "live" && state.window.windowId).toBe("seven_day");
   });
 
   it("is stale when the meter's reading is older than the stale limit", () => {
     const old = forecast({ stale: true, observedAt: at("2026-12-16T21:10:00Z") });
-    const state = accountRowState(healthy, reading("acct-main", [old]), fleetOf(healthy), now);
+    const state = accountRowState(healthy, reading("acct-main", [old]), now);
     expect(state.kind).toBe("stale");
   });
 
   it("has no reading without windows", () => {
-    expect(accountRowState(healthy, null, fleetOf(healthy), now)).toEqual({ kind: "noReading" });
+    expect(accountRowState(healthy, null, now)).toEqual({ kind: "noReading" });
     const empty = reading("acct-main", []);
-    expect(accountRowState(healthy, empty, fleetOf(healthy), now)).toEqual({ kind: "noReading" });
+    expect(accountRowState(healthy, empty, now)).toEqual({ kind: "noReading" });
   });
 
   it.each([
@@ -190,12 +204,7 @@ describe("accountRowState", () => {
     ],
     ["has no pace yet", forecast({ unusedAtResetPercent: null }), 3, null],
   ] as const)("forecasts a window that %s", (_name, window, active, expected) => {
-    const state = accountRowState(
-      healthy,
-      reading("acct-main", [window], active),
-      fleetOf(healthy),
-      now,
-    );
+    const state = accountRowState(healthy, reading("acct-main", [window], active), now);
     expect(state.kind === "live" ? state.forecast : "not live").toEqual(expected);
   });
 });
@@ -207,6 +216,11 @@ describe("readingStatusText", () => {
       "in use and running out",
       { activeSessions: 7, forecast: { kind: "runsOut", at: at("2026-12-17T14:40:00Z") } },
       "In use · 7 · Runs out ~14:40",
+    ],
+    [
+      "running out on another day",
+      { activeSessions: 7, forecast: { kind: "runsOut", at: at("2026-12-19T15:10:00Z") } },
+      "In use · 7 · Runs out ~Sat 15:10",
     ],
     [
       "idle with room left",
@@ -235,6 +249,17 @@ describe("readingStatusText", () => {
   });
 });
 
+describe("dayClockText", () => {
+  it.each([
+    ["today", "2026-12-17T22:00:00Z", "22:00"],
+    ["within the week", "2026-12-23T08:00:00Z", "Wed 08:00"],
+    ["earlier this week", "2026-12-14T08:00:00Z", "Mon 08:00"],
+    ["a week or more away, where a weekday is ambiguous", "2026-12-24T08:00:00Z", "Dec 24, 08:00"],
+  ])("names the day of a time %s", (_name, iso, expected) => {
+    expect(dayClockText(at(iso), now, clock)).toBe(expected);
+  });
+});
+
 describe("poolSentence", () => {
   it("names a gap with its span in warning tone", () => {
     const coverage = {
@@ -246,6 +271,19 @@ describe("poolSentence", () => {
       tone: "gap",
       text: "Gap 14:40–16:20 · 1h 40m",
     });
+  });
+
+  it("names the day of a gap that starts or ends on another one", () => {
+    const gap = (start: string, end: string) =>
+      poolSentence(
+        { coveredUntil: null, gap: { start: at(start), end: at(end) }, waiting: [] },
+        now,
+        clock,
+      )?.text;
+    expect(gap("2026-12-17T14:05:00Z", "2026-12-20T22:00:00Z")).toBe("Gap 14:05–Sun 22:00 · 3d 7h");
+    expect(gap("2026-12-19T15:10:00Z", "2026-12-20T22:00:00Z")).toBe(
+      "Gap Sat 15:10–Sun 22:00 · 1d 6h",
+    );
   });
 
   it("names the weekly reset when nothing runs out", () => {
@@ -268,24 +306,28 @@ describe("gapWaitText", () => {
   it("counts the agents on every waiting account", () => {
     const coverage = { coveredUntil: null, gap, waiting: [AccountKey.make("acct-work")] };
     const readings = [reading("acct-work", [], 7), reading("acct-main", [], 9)];
-    expect(gapWaitText(coverage, readings, labelOf, clock)).toBe(
+    expect(gapWaitText(coverage, readings, labelOf, now, clock)).toBe(
       "7 agents on Work wait until 16:20",
+    );
+    const untilSunday = { ...coverage, gap: { ...gap, end: at("2026-12-20T22:00:00Z") } };
+    expect(gapWaitText(untilSunday, readings, labelOf, now, clock)).toBe(
+      "7 agents on Work wait until Sun 22:00",
     );
     const both = {
       ...coverage,
       waiting: [AccountKey.make("acct-work"), AccountKey.make("acct-main")],
     };
-    expect(gapWaitText(both, readings, labelOf, clock)).toBe(
+    expect(gapWaitText(both, readings, labelOf, now, clock)).toBe(
       "16 agents on Work and Main wait until 16:20",
     );
-    expect(gapWaitText(coverage, [reading("acct-work", [], 1)], labelOf, clock)).toBe(
+    expect(gapWaitText(coverage, [reading("acct-work", [], 1)], labelOf, now, clock)).toBe(
       "1 agent on Work waits until 16:20",
     );
   });
 
   it("is absent without a gap", () => {
     expect(
-      gapWaitText({ coveredUntil: null, gap: null, waiting: [] }, [], labelOf, clock),
+      gapWaitText({ coveredUntil: null, gap: null, waiting: [] }, [], labelOf, now, clock),
     ).toBeNull();
   });
 });
@@ -303,11 +345,41 @@ const share = (accountKey: string, windowCostUsd: number, costPerHourUsd: number
 });
 
 describe("activityRows", () => {
-  // The mock's Thursday: Main's 5-hour window is 88% used and Work's 91%.
-  const readings = [
-    reading("acct-main", [forecast({ usedPercent: 88 })]),
-    reading("acct-work", [forecast({ usedPercent: 91 })]),
-    reading("acct-pro", [forecast({ usedPercent: 22 })]),
+  const contributor = (c: UsageConsumer, costUsd: number) => ({ consumer: c, costUsd, tokens: 1 });
+  const sessionWindow = (
+    accountKey: string,
+    startUsedPercent: number | null,
+    currentUsedPercent: number,
+    contributors: UsageWindowResult["contributors"],
+  ): UsageWindowResult => ({
+    accountKey: AccountKey.make(accountKey),
+    windowId: "five_hour",
+    since: at("2026-12-17T10:40:00Z"),
+    until: at("2026-12-17T15:40:00Z"),
+    startUsedPercent,
+    currentUsedPercent,
+    observedAt: at("2026-12-17T14:04:00Z"),
+    contributors,
+  });
+  // The mock's Thursday: each dollar on Main and Work moved its window by one point.
+  const windows = [
+    sessionWindow("acct-main", 0, 85, [
+      contributor(consumer("initiative", "account-fleet"), 41),
+      contributor(consumer("coordinator", "personal"), 14),
+      contributor(consumer("thread", "t-1"), 12),
+      contributor(consumer("terminal", "~/dev/homebase"), 9),
+      contributor(consumer("unknown", "unknown"), 9),
+    ]),
+    sessionWindow("acct-work", 28, 91, [
+      contributor(consumer("initiative", "checkout-retries"), 52),
+      contributor(consumer("thread", "t-2"), 6),
+      contributor(consumer("coordinator", "work"), 5),
+    ]),
+    // Pro moved 5 points for $10, so half a point a dollar.
+    sessionWindow("acct-pro", 17, 22, [
+      contributor(consumer("thread", "t-3"), 9),
+      contributor(consumer("thread", "t-4"), 1),
+    ]),
   ];
   const activity: UsageActivityResult = {
     windows: [],
@@ -365,34 +437,57 @@ describe("activityRows", () => {
     ],
   };
 
-  it("ranks by estimated points and keeps four on top", () => {
-    const { top } = activityRows(activity, readings);
-    // checkout-retries: 52/63 of Work's 91 points ≈ 75.1; account-fleet: 41/85 of Main's 88 ≈ 42.4.
+  it("states each row in points of the window, the same as the window's own breakdown", () => {
+    const { top } = activityRows(activity, windows);
     // The terminal and unattributed rows tie on points; the terminal costs more per hour.
-    expect(top.map((row) => row.consumer?.key)).toEqual([
-      "checkout-retries",
-      "account-fleet",
-      "personal",
-      "~/dev/homebase",
+    expect(top.map((row) => [row.consumer?.key, row.points])).toEqual([
+      ["checkout-retries", 52],
+      ["account-fleet", 41],
+      ["personal", 14],
+      ["~/dev/homebase", 9],
     ]);
-    expect(top[0]!.points).toBeCloseTo((52 / 63) * 91, 6);
-    expect(top[0]!.shares).toEqual([
-      { accountKey: AccountKey.make("acct-work"), sharePercent: (52 / 63) * 100 },
-    ]);
+    expect(top[0]!.shares).toEqual([{ accountKey: AccountKey.make("acct-work"), points: 52 }]);
     expect(top[0]!.costPerHourUsd).toBe(11.2);
   });
 
+  it("gives a lone consumer only the points its window moved", () => {
+    const lone = consumer("initiative", "account-fleet");
+    const { top } = activityRows(
+      {
+        windows: [],
+        rows: [{ consumer: lone, accounts: [share("acct-main", 3, 1)], activeSessions: 1 }],
+      },
+      [sessionWindow("acct-main", 0, 10, [contributor(lone, 3)])],
+    );
+    expect(top[0]!.shares).toEqual([{ accountKey: AccountKey.make("acct-main"), points: 10 }]);
+  });
+
+  it("has no points where the window could not be read, and ranks those rows last", () => {
+    const { top } = activityRows(activity, windows.slice(0, 1));
+    expect(top.map((row) => row.consumer?.key)).toEqual([
+      "account-fleet",
+      "personal",
+      "~/dev/homebase",
+      "unknown",
+    ]);
+    const { rest } = activityRows(activity, windows.slice(0, 1));
+    expect(rest.find((row) => row.consumer?.key === "checkout-retries")).toMatchObject({
+      points: null,
+      shares: [{ accountKey: "acct-work", points: null }],
+    });
+  });
+
   it("folds threads outside initiatives into one row among the rest", () => {
-    const { top, rest } = activityRows(activity, readings);
+    const { top, rest } = activityRows(activity, windows);
     expect(top.length + rest.length).toBe(7);
     const folded = rest.find((row) => row.consumer === null);
     expect(folded?.foldedThreads).toBe(4);
     expect(folded?.costPerHourUsd).toBeCloseTo(4.65, 6);
     expect(folded?.activeSessions).toBe(4);
-    expect(folded?.shares.map((entry) => entry.accountKey)).toEqual([
-      "acct-pro",
-      "acct-main",
-      "acct-work",
+    expect(folded?.shares).toEqual([
+      { accountKey: "acct-main", points: 12 },
+      { accountKey: "acct-work", points: 6 },
+      { accountKey: "acct-pro", points: 5 },
     ]);
     expect(rest.map((row) => row.consumer?.key ?? "folded")).toEqual(["folded", "unknown", "work"]);
   });
@@ -431,9 +526,13 @@ describe("contributorRows", () => {
   });
 
   it("states the window's movement since it began", () => {
-    expect(windowMovementText(window([]), clock, false)).toBe("58% → 19% left since 10:10");
-    expect(windowMovementText(window([]), clock, true)).toBe("42% → 81% used since 10:10");
-    expect(windowMovementText({ ...window([]), startUsedPercent: null }, clock, false)).toBeNull();
+    expect(windowMovementText(window([]), now, clock, false)).toBe("58% → 19% left since 10:10");
+    expect(windowMovementText(window([]), now, clock, true)).toBe("42% → 81% used since 10:10");
+    const weekly = { ...window([]), since: at("2026-12-13T22:00:00Z") };
+    expect(windowMovementText(weekly, now, clock, false)).toBe("58% → 19% left since Sun 22:00");
+    expect(
+      windowMovementText({ ...window([]), startUsedPercent: null }, now, clock, false),
+    ).toBeNull();
   });
 });
 
@@ -456,21 +555,56 @@ describe("consumerTarget", () => {
   });
 });
 
+const snapshot = (
+  environmentId: EnvironmentId,
+  ...accounts: AccountFleetAccount[]
+): AccountRegistrySnapshot => ({
+  environmentId,
+  machineScope: "any",
+  accounts: accounts.map(({ signIns: _signIns, ...entry }) => entry),
+  signIns: [],
+  pools: [],
+});
+
 describe("accountsPageState", () => {
   const main = account("acct-main", "Main", []);
-  const load = (loading: number, failed: number, snapshots: number) => ({
-    snapshots: Array.from({ length: snapshots }, () => ({}) as never),
-    loading: Array.from({ length: loading }, () => devbox),
-    failed: Array.from({ length: failed }, () => macbook),
-  });
+  const nothing = { snapshots: [], loading: [], failed: [] };
   it.each([
-    ["an account anywhere", load(1, 1, 1), [main], "ready"],
-    ["a machine still loading", load(1, 0, 1), [], "loading"],
-    ["every machine failing", load(0, 1, 0), [], "failed"],
-    ["some machines answering with none", load(0, 1, 1), [], "empty"],
-    ["every machine answering with none", load(0, 0, 2), [], "empty"],
-  ] as const)("settles on %s", (_name, input, accounts, expected) => {
-    expect(accountsPageState(input, accounts)).toBe(expected);
+    ["an account anywhere", { ...nothing, loading: [devbox] }, [main], [main], "ready"],
+    ["accounts the provider filter hides", nothing, [main], [], "hidden"],
+    ["a machine still loading", { ...nothing, loading: [devbox] }, [], [], "loading"],
+    ["every machine failing", { ...nothing, failed: [macbook] }, [], [], "failed"],
+    [
+      "a failed machine beside one with none",
+      { ...nothing, failed: [macbook], snapshots: [snapshot(devbox)] },
+      [],
+      [],
+      "failed",
+    ],
+    [
+      "every machine answering with none",
+      { ...nothing, snapshots: [snapshot(devbox), snapshot(macbook)] },
+      [],
+      [],
+      "empty",
+    ],
+  ] as const)("settles on %s", (_name, load, registered, visible, expected) => {
+    expect(accountsPageState(load, registered, visible)).toBe(expected);
+  });
+
+  it("ignores machines that are not selected", () => {
+    const load = { snapshots: [snapshot(devbox, main)], loading: [macbook], failed: [devboxWork] };
+    expect(selectedLoad(load, null)).toBe(load);
+    expect(selectedLoad(load, new Set([devbox]))).toEqual({
+      snapshots: [snapshot(devbox, main)],
+      loading: [],
+      failed: [],
+    });
+    expect(selectedLoad(load, new Set([devboxWork]))).toEqual({
+      snapshots: [],
+      loading: [],
+      failed: [devboxWork],
+    });
   });
 });
 
@@ -523,5 +657,143 @@ describe("liveReadings", () => {
     ).toEqual([[88, null, null]]);
     expect(only?.lastReadingAt).toEqual(at("2026-12-17T14:03:00.000Z"));
     expect(only?.providerInstanceIds.toSorted()).toEqual(["claude-main", "claude-main-mac"]);
+  });
+
+  it("leaves out a sign-in that belongs to another account and a check that failed", () => {
+    const work = account("acct-main", "Work", [
+      signIn(devbox, "claude-work", "signedIn"),
+      signIn(macbook, "claude-work-mac", "mismatch"),
+      signIn(devboxWork, "claude-work-3", "signedIn"),
+    ]);
+    const limits = (checkedAt: string, usedPercent: number) => ({
+      checkedAt,
+      windows: [{ id: "five_hour", kind: "session" as const, label: "5-hour", usedPercent }],
+    });
+    const machine = (
+      environmentId: EnvironmentId,
+      instanceId: string,
+      usageLimits: ServerProvider["usageLimits"],
+    ) => ({
+      environmentId,
+      providers: [{ instanceId: ProviderInstanceId.make(instanceId), usageLimits }],
+    });
+    const [only] = liveReadings(
+      fleetOf(work),
+      [
+        machine(devbox, "claude-work", limits("2026-12-17T14:00:00.000Z", 91)),
+        machine(macbook, "claude-work-mac", limits("2026-12-17T14:04:00.000Z", 5)),
+        machine(devboxWork, "claude-work-3", {
+          ...limits("2026-12-17T14:04:00.000Z", 40),
+          unavailable: { reason: "probeFailed" },
+        }),
+      ],
+      now,
+    );
+    expect(only?.windows.map((window) => window.usedPercent)).toEqual([91]);
+  });
+});
+
+describe("withLiveReadings", () => {
+  it("fills in live windows only for accounts whose history has none", () => {
+    const main = reading("acct-main", [forecast({ usedPercent: 88, pointsPerHour: 6 })], 9);
+    const work = reading("acct-work", [], 7);
+    const live = [
+      reading("acct-main", [forecast({ usedPercent: 80 })]),
+      reading("acct-work", [forecast({ usedPercent: 91 })]),
+      reading("acct-pro", [forecast({ usedPercent: 22 })]),
+    ];
+    expect(withLiveReadings([main, work], live)).toEqual([
+      main,
+      { ...live[1], activeSessions: 7 },
+      live[2],
+    ]);
+  });
+});
+
+describe("accountResetCredits", () => {
+  const credits = (checkedAt: string, availableCount: number) => ({
+    checkedAt,
+    windows: [],
+    resetCredits: { availableCount },
+  });
+  const machines = [
+    {
+      environmentId: devbox,
+      providers: [
+        {
+          instanceId: ProviderInstanceId.make("codex-pro"),
+          usageLimits: credits("2026-12-17T14:00:00.000Z", 2),
+        },
+      ],
+    },
+    {
+      environmentId: macbook,
+      providers: [
+        {
+          instanceId: ProviderInstanceId.make("codex-pro-mac"),
+          usageLimits: credits("2026-12-17T14:03:00.000Z", 1),
+        },
+      ],
+    },
+  ];
+
+  it("reads an account's credits once, from its newest check", () => {
+    const pro = account("acct-pro", "Pro", [
+      signIn(devbox, "codex-pro", "signedIn"),
+      signIn(macbook, "codex-pro-mac", "signedIn"),
+    ]);
+    expect(accountResetCredits(pro, machines)).toEqual({
+      environmentId: macbook,
+      instanceId: "codex-pro-mac",
+      credits: { availableCount: 1 },
+    });
+  });
+
+  it("never offers the credits of the other account behind a mismatched sign-in", () => {
+    const pro = account("acct-pro", "Pro", [signIn(macbook, "codex-pro-mac", "mismatch")]);
+    expect(accountResetCredits(pro, machines)).toBeNull();
+  });
+});
+
+describe("accountLimitPresentations", () => {
+  it("keeps only the account's own provider instances, by machine", () => {
+    const provider = (instanceId: string): ServerProvider => ({
+      instanceId: ProviderInstanceId.make(instanceId),
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-17T14:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    });
+    const entry = (label: string) => ({ target: { label } });
+    const presentations = new Map([
+      [
+        devbox,
+        {
+          entry: entry("devbox"),
+          serverConfig: { providers: [provider("codex-pro"), provider("codex-loose")] },
+        },
+      ],
+      [
+        macbook,
+        { entry: entry("MacBook"), serverConfig: { providers: [provider("codex-pro-mac")] } },
+      ],
+      [devboxWork, { entry: entry("work"), serverConfig: null }],
+    ]);
+    const pro = account("acct-pro", "Pro", [
+      signIn(devbox, "codex-pro", "signedIn"),
+      signIn(macbook, "codex-pro-mac", "mismatch"),
+    ]);
+    expect(
+      [...accountLimitPresentations(pro, presentations)].map(([environmentId, shown]) => [
+        environmentId,
+        shown.serverConfig?.providers.map(({ instanceId }) => instanceId),
+      ]),
+    ).toEqual([[devbox, ["codex-pro"]]]);
   });
 });

@@ -24323,8 +24323,8 @@
     " ? ",
     ["percent"]
   ],
-  "9575aa48b3b1fdd7": ["Vérifier ", ["account"], " dans les réglages"],
   "86df1eb66c363a5b": "Pas encore de relevé",
+  "9575aa48b3b1fdd7": ["Vérifier ", ["account"], " dans les réglages"],
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · n’a pas répondu"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · dernier relevé ", ["when"]],
@@ -24343,6 +24343,7 @@
   "8f096e5f87d59e9e": "Compte inconnu",
   "f6765fba335da2f8": ["Non actualisé · relevés de ", ["time"]],
   "6cc72c6d77565861": "Ouvrir dans le tableau",
+  "b71eaf03454f3176": "Le filtre des fournisseurs masque tous les comptes enregistrés.",
   "f4bea0ec5b3f7c68": [
     "Aucun compte n’est enregistré sur les machines sélectionnées. Ajoutez-en un dans",
     " ",
@@ -24365,8 +24366,8 @@
       }
     ]
   ],
-  "09eec9bdf93ac569": [["percent"], " de ", ["account"]],
   "e8f78885260d4f8b": [["percent"], " de la fenêtre de 5 heures de ", ["account"]],
+  "09eec9bdf93ac569": [["percent"], " de ", ["account"]],
   "dfa032cf1f5103d1": [["cost"], "/h"],
   "de91cbff0ef2cded": "L’historique d’utilisation est indisponible : on ne sait pas ce qui tourne sur chaque compte.",
   "7398f04b3f0ee708": "Impossible de lire ce qui tourne sur vos comptes.",
@@ -24695,6 +24696,7 @@
   "7853bd9e23f25bb6": "Total",
   "cd9b269b7e24f20f": "L’historique d’utilisation est indisponible : cette fenêtre ne peut pas être détaillée.",
   "f8f525453ef406d0": "Impossible de lire l’utilisation de cette fenêtre.",
+  "a413c16929af4af6": "Aucune machine ayant répondu n’a enregistré ce qui a utilisé cette fenêtre.",
   "60b69a914cb9a653": "Rien n’a encore utilisé cette fenêtre.",
   "36d77afb9bd70aa2": "Contributeurs",
   "89c6fe70237d358c": ["Ce qui a utilisé la fenêtre ", ["window"], " de ", ["account"]],

@@ -32,7 +32,7 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { environmentSession } from "../../state/session";
-import { refreshUsageRead } from "../../state/usageInsights";
+import { refreshAccountReads, refreshUsageRead } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeShort, formatDayShort, makeWindow } from "@t3tools/shared/usageFormat";
 import { Button, InlineButton } from "../ui/button";
@@ -95,6 +95,27 @@ function isUsageWindowDays(value: number): value is UsagePagePreferences["window
  * environment list and its usage access questions, so it asks for the smallest window.
  */
 const ENVIRONMENT_STATUS_WINDOW = makeWindow(1, undefined, "hour");
+
+/**
+ * A machine answers account reads from the limits it holds at that moment, so its reads follow its
+ * refresh. Each machine goes on its own: a slow one must not hold back the rest.
+ */
+async function refreshMachineLimits(
+  environmentId: EnvironmentId,
+  refresh: () => Promise<unknown>,
+  automatic: boolean,
+) {
+  let asked = !automatic;
+  const refreshOnce = () => {
+    asked = true;
+    return refresh();
+  };
+  try {
+    await refreshUsageLimits(environmentId, refreshOnce, automatic);
+  } finally {
+    if (asked) refreshAccountReads([environmentId]);
+  }
+}
 
 function windowRangeLabel(
   window: LedgerWindow,
@@ -227,6 +248,7 @@ export function UsagePage() {
     selectedEnvironmentIds,
     hiddenProviders,
     retryEnvironments,
+    refreshing: isRefreshing,
     timeZone,
     hour12,
     now: limitsNow,
@@ -255,7 +277,7 @@ export function UsagePage() {
         Array.from(presentations, ([environmentId, presentation]) => {
           if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId)) return;
           if (presentation.connection.phase === "connected" && presentation.serverConfig !== null) {
-            return refreshUsageLimits(
+            return refreshMachineLimits(
               environmentId,
               () =>
                 refreshProviders({
@@ -265,6 +287,7 @@ export function UsagePage() {
               automatic,
             );
           }
+          if (!automatic) refreshAccountReads([environmentId]);
         }),
       ),
     ).then((result) => {
@@ -320,8 +343,6 @@ export function UsagePage() {
       return;
     }
     if (refreshingRef.current) return;
-    refreshUsageRead(readableEnvironmentIds, { _tag: "accounts" });
-    refreshUsageRead(readableEnvironmentIds, { _tag: "activity" });
     refreshingRef.current = true;
     setIsRefreshing(true);
     void refreshLimits().finally(() => {

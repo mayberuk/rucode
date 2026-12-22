@@ -803,7 +803,21 @@ export function UsageLimitsPooled({
           ))}
         </section>
       ))}
-      {externalLinks.map((link) => (
+      <ExternalUsageLinks links={externalLinks} />
+      <LimitNotices notices={notices} />
+    </div>
+  );
+}
+
+export function ExternalUsageLinks({
+  links,
+}: {
+  readonly links: ReturnType<typeof collectExternalUsageLinks>;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      {links.map((link) => (
         <section
           key={link.url}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
@@ -836,12 +850,11 @@ export function UsageLimitsPooled({
           </Button>
         </section>
       ))}
-      <LimitNotices notices={notices} />
-    </div>
+    </>
   );
 }
 
-function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
+export function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
   if (notices.length === 0) return null;
   return (
     <Alert variant="warning" controlAlignment="first-line">
