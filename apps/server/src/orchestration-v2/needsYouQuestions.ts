@@ -33,7 +33,7 @@ const QUESTION_NUMBER = /^\d+\.[ \t]+/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const QUESTION_TEXT_LENGTH = 500;
-const CALL_KEY = "call-";
+export const CALL_KEY = "call-";
 const REQUEST_PREFIX = "question:";
 
 function summarizeQuestion(text: string): string {

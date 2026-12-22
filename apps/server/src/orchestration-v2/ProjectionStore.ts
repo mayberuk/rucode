@@ -124,7 +124,7 @@ import {
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
-import { pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
+import { CALL_KEY, pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
 import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
@@ -822,6 +822,11 @@ export interface ProjectionStoreV2Shape {
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
+  /** Threads carrying a coordinator's mark or its waiting cards, archived ones included. */
+  readonly getCoordinationMarkedThreadIds: () => Effect.Effect<
+    ReadonlyArray<ThreadId>,
+    ProjectionStoreV2Error
+  >;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -12168,6 +12173,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getCoordinationMarkedThreadIds = Effect.fn(
+      "ProjectionStore.getCoordinationMarkedThreadIds",
+    )(function* () {
+      // Text search, because parsing every thread's payload costs far more than an extra match.
+      const rows = yield* sql<{ readonly thread_id: ThreadId }>`
+        SELECT thread_id
+        FROM orchestration_v2_projection_threads
+        WHERE deleted_at IS NULL AND (
+          instr(payload_json, '"overseenByThreadId":"') > 0
+          OR instr(payload_json, ${`"key":"${CALL_KEY}`}) > 0
+        )
+      `;
+      return rows.map((row) => row.thread_id);
+    }, Effect.mapError(shellSnapshotReadError));
+
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
       shareId: GuestShareId,
     ) {
@@ -12341,6 +12361,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
+      getCoordinationMarkedThreadIds: readOnReader(getCoordinationMarkedThreadIds),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
