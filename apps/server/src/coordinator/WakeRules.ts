@@ -669,8 +669,11 @@ const make = Effect.gen(function* () {
   let overloadedSince: number | null = null;
   let overloadStarts: ReadonlyArray<number> = [];
   let overloadRepeatedAt: number | null = null;
+  let lastSampleAt: number | null = null;
   const underShareSince = new Map<string, number>();
   let driftFiredAt: number | null = null;
+  /** Until the first reading after a start, when the last alarm is read back from the store. */
+  let driftUnknown = true;
 
   const checkMachine = Effect.fnUntraced(function* (machine: Fact<HostView>, nowMs: number) {
     const reading = readFact(machine, [], DateTime.toDateUtc(DateTime.makeUnsafe(nowMs)));
@@ -692,7 +695,11 @@ const make = Effect.gen(function* () {
         : []),
     ];
     const started = reasons.length > 0 && overloadedSince === null;
-    overloadedSince = reasons.length > 0 ? (overloadedSince ?? sampledAt) : null;
+    // The machine is only sampled while a run is open or someone watches, so a gap proves nothing.
+    const unbroken = lastSampleAt !== null && sampledAt - lastSampleAt <= LOAD_SUSTAINED_MS;
+    lastSampleAt = sampledAt;
+    if (reasons.length === 0) overloadedSince = null;
+    else if (overloadedSince === null || !unbroken) overloadedSince = sampledAt;
     overloadStarts = [...overloadStarts, ...(started ? [sampledAt] : [])].filter(
       (at) => sampledAt - at < HOUR_MS,
     );
@@ -789,8 +796,14 @@ const make = Effect.gen(function* () {
     const { codexShare, target } = reading.value;
     if (codexShare === null || target === null) return;
     if (target.codexShare - codexShare <= target.tolerance) {
+      driftUnknown = false;
       driftFiredAt = null;
       return;
+    }
+    if (driftUnknown) {
+      const { lastFiredAt } = (yield* readRuleState("routing-drift")).state;
+      driftFiredAt = lastFiredAt === null ? null : Date.parse(lastFiredAt);
+      driftUnknown = false;
     }
     if (driftFiredAt === null || nowMs - driftFiredAt >= DRIFT_REPEAT_MS) {
       yield* fire({

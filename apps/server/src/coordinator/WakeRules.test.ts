@@ -1505,6 +1505,57 @@ describe("clock-driven rules", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a gap in machine readings does not count as lasting overload", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const busy = host({ memory: { totalBytes: 100, usedBytes: 95, agentsBytes: null } });
+      yield* Ref.set(rig.machine, busy);
+      yield* ticks(1);
+      yield* nextMessage;
+      yield* Ref.set(rig.machine, null);
+      yield* ticks(40);
+      yield* Ref.set(rig.machine, busy);
+      yield* ticks(30);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.include((yield* nextMessage).text, "overloaded for 15 min");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a restart does not repeat a routing-drift alarm fired within the last day", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putRecord({
+        kind: "rule-state",
+        id: "routing-drift",
+        status: null,
+        threadId: null,
+        createdAt: at(-3600),
+        updatedAt: at(-3600),
+        body: {
+          id: "routing-drift",
+          effect: "batch",
+          defaultEffect: "batch",
+          snoozedUntil: null,
+          lastFiredAt: at(-3600),
+        },
+      });
+      const { rig, rules } = yield* begin;
+      yield* Ref.set(rig.mix, {
+        window: "24h",
+        claude: 0.8,
+        codex: 0.2,
+        other: 0,
+        codexShare: 0.2,
+        target: { codexShare: 0.5, tolerance: 0.1 },
+      });
+      yield* ticks(3);
+      assert.strictEqual((yield* firesOf(rules, "routing-drift")).lastFiredAt, at(-3600));
+      yield* ticks(23 * 120);
+      assert.notStrictEqual((yield* firesOf(rules, "routing-drift")).lastFiredAt, at(-3600));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("spend wakes once at $50, at each doubling and near and over a ceiling", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;

@@ -322,6 +322,25 @@ describe("the coordinator's mandate", () => {
   });
 });
 
+describe("a crowded mandate", () => {
+  it("leaves out whole orders and counts them instead of showing unreadable ones", () => {
+    const orders = Array.from({ length: 50 }, (_, index) => ({
+      id: StandingOrderId.make(`order_${index}`),
+      text: `Rule ${index}: `.padEnd(480, "x"),
+      scope: { kind: "threads" as const, threadIds: [worker] },
+      codexShare: 0.5,
+      createdAt: START as IsoDateTime,
+      createdBy: "person" as const,
+      retiredAt: null,
+    }));
+    const text = coordinatorMandate([], orders, true);
+    const shown = text.match(/^- \(.*\) Rule \d+: xxx/gm)!.length;
+    assert.isAbove(shown, 10);
+    assert.isAtMost(byteLength(text), 3500);
+    assert.isTrue(text.endsWith(`\n- ${50 - shown} more orders are only in the overview.`));
+  });
+});
+
 describe("the turn context", () => {
   it.effect("is null for a thread nobody oversees", () =>
     Effect.gen(function* () {

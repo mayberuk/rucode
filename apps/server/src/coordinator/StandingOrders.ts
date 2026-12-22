@@ -86,6 +86,9 @@ export function coordinatorTurnContext(
   return coordinatorContextText([...lines, ...destinations].join("\n"));
 }
 
+/** Room for an order's notes and enough of its text to recognise it. */
+const MANDATE_ORDER_MIN_BYTES = 130;
+
 /** The coordinator's duty, permissions and orders; its own session rotation drops everything else. */
 export function coordinatorMandate(
   grant: ReadonlyArray<GrantEntry>,
@@ -103,14 +106,14 @@ export function coordinatorMandate(
       )
       .join("; ") || "nothing";
   const isGeneral = (order: StandingOrder) => order.scope.kind === "all-overseen";
-  const listed = [...orders.filter(isGeneral), ...orders.filter((order) => !isGeneral(order))];
-  const prefixes = listed.map(({ scope, codexShare }) => {
+  const ranked = [...orders.filter(isGeneral), ...orders.filter((order) => !isGeneral(order))];
+  const prefixOf = ({ scope, codexShare }: StandingOrder) => {
     const notes = [
       ...(scope.kind === "threads" ? [`only ${scope.threadIds.length} named thread(s)`] : []),
       ...(codexShare === undefined ? [] : [`Codex at least ${Math.round(codexShare * 100)}%`]),
     ];
     return notes.length === 0 ? "- " : `- (${notes.join("; ")}) `;
-  });
+  };
   const lines = [
     COORDINATOR_OVERSIGHT_INSTRUCTIONS,
     singleLine(`You may do without asking: ${labels("without-asking")}.`, 900),
@@ -122,6 +125,12 @@ export function coordinatorMandate(
     : [
         "No order carries a codexShare, so nothing wakes you when Codex use runs low. If an order asks for Codex, set it again with one.",
       ];
+  const free = COORDINATOR_CONTEXT_MAX_BYTES - byteLength([...lines, ...tail].join("\n"));
+  const listed = ranked.slice(0, Math.floor(free / MANDATE_ORDER_MIN_BYTES));
+  if (listed.length < ranked.length) {
+    tail.unshift(`- ${ranked.length - listed.length} more orders are only in the overview.`);
+  }
+  const prefixes = listed.map(prefixOf);
   let room =
     COORDINATOR_CONTEXT_MAX_BYTES - byteLength([...lines, ...prefixes, ...tail].join("\n"));
   const texts = new Map<StandingOrder, string>();
