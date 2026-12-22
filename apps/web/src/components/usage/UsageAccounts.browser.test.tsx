@@ -27,7 +27,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, fakeTimers, render } from "../../../test/render";
+import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { accountEnvironment } from "../../state/accounts";
 import type { UsageFleetView } from "../../state/usageInsights";
@@ -438,6 +438,7 @@ const presentation = (
     readonly displayName?: string;
     readonly usageLimits: ServerProviderUsageLimits;
   }>,
+  usageLimitSources: ReadonlyArray<unknown> = [],
 ) => ({
   entry: { enabled: true, target: { label } },
   connection: { phase: "connected", error: null },
@@ -450,7 +451,7 @@ const presentation = (
       models: [],
       ...provider,
     })),
-    usageLimitSources: [],
+    usageLimitSources,
   },
 });
 const fiveHourLimits = (
@@ -661,6 +662,68 @@ describe("UsageAccountsView", () => {
     expect(lane?.querySelectorAll("[data-reset]").length).toBe(1);
   });
 
+  it("draws no run for an account with no reading and a wait for one whose live limit is full", async () => {
+    setup({ accounts: fleetView(readings.filter((entry) => entry.accountKey !== "acct-spare")) });
+    state.presentations = new Map([
+      [
+        devbox,
+        presentation("devbox · biruk", [
+          { instanceId: "claude-spare", driver: "claudeAgent", usageLimits: fiveHourLimits(100) },
+        ]),
+      ],
+    ]);
+    await using screen = await renderView();
+    const personal = screen.getByRole("region", { name: "Personal Claude" });
+    await personal.getByRole("button", { name: "Next 6 hours" }).click();
+    await expect
+      .element(personal.getByRole("img", { name: /^Spare:/ }))
+      .toHaveAttribute("aria-label", "Spare: waits 14:05–15:40, resets 15:40");
+    const lane = screen.container.querySelector('[data-lane="acct-spare"]');
+    expect(
+      Array.from(lane?.querySelectorAll("[data-segment]") ?? [], (s) =>
+        s.getAttribute("data-segment"),
+      ),
+    ).toEqual(["gap"]);
+  });
+
+  it("draws nothing for an account with no reading and says so", async () => {
+    setup({ accounts: fleetView(readings.filter((entry) => entry.accountKey !== "acct-spare")) });
+    await using screen = await renderView();
+    const personal = screen.getByRole("region", { name: "Personal Claude" });
+    await personal.getByRole("button", { name: "Next 6 hours" }).click();
+    await expect.element(personal.getByRole("img", { name: /^Main:/ })).toBeVisible();
+    expect(screen.container.querySelector('[data-lane="acct-spare"]')).toBeNull();
+    expect(personal.getByRole("img", { name: /^Spare/ }).elements()).toEqual([]);
+    const lanes = screen.container.querySelector("[data-slot=collapsible-panel]");
+    expect(textOf(lanes)).toContain("Spare");
+    expect(textOf(lanes)).toContain("No reading yet");
+  });
+
+  it("says Runs out on a row whose other window leaves its pool a gap", async () => {
+    const main = reading(
+      "acct-main",
+      [
+        window("session", 60, "2026-12-17T15:40:00Z", {
+          pointsPerHour: 20,
+          runsOutAt: at("2026-12-17T14:40:00Z"),
+        }),
+        window("weekly", 90, "2026-12-18T09:00:00Z", { pointsPerHour: 1 }),
+      ],
+      2,
+    );
+    setup({
+      accounts: fleetView(
+        readings.map((entry) => (entry.accountKey === "acct-main" ? main : entry)),
+      ),
+    });
+    await using screen = await renderView();
+    const personal = screen.getByRole("region", { name: "Personal Claude" });
+    await expect.element(personal.getByText("Gap 14:40–15:40 · 1h 0m")).toBeVisible();
+    const row = textOf(accountRow(screen.container, "acct-main"));
+    expect(row).toContain("In use · 2 · Runs out ~14:40");
+    expect(row).not.toContain("Lasts past reset");
+  });
+
   it("lists seven consumers under Show all, folding the four loose threads into one row", async () => {
     setup();
     await using screen = await renderView();
@@ -778,6 +841,30 @@ describe("UsageAccountsView", () => {
       expect(screen.container.querySelector('[data-slot="skeleton"]')).not.toBeNull(),
     );
     expect(screen.container.querySelector("[data-account-row]")).toBeNull();
+  });
+
+  it("settles a registry that never answers on what is known with Try again after 30 seconds", async () => {
+    setup({ fleet: { machines: [], pools: [], accounts: [] }, loading: [devbox] });
+    state.presentations = new Map([
+      [
+        devbox,
+        presentation("devbox · biruk", [
+          { instanceId: "claude-main", driver: "claudeAgent", usageLimits: fiveHourLimits(88) },
+        ]),
+      ],
+    ]);
+    using _timers = fakeTimers();
+    await using screen = await renderView();
+    await act(() => vi.advanceTimersByTimeAsync(29_999));
+    expect(screen.container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.container.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(screen.container.textContent).toContain("No machine answered within 30 seconds.");
+    expect(screen.container.textContent).toContain("12%");
+    using refresh = vi.spyOn(appAtomRegistry, "refresh");
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Try again" }));
+    expect(refresh).toHaveBeenCalledWith(accountEnvironment.snapshot(devbox));
+    expect(state.refreshAccountReads.mock.calls).toEqual([[[devbox]]]);
   });
 
   it("points to Settings → Accounts when no account is registered", async () => {
@@ -998,5 +1085,61 @@ describe("UsageAccountsView", () => {
     const text = document.body.textContent ?? "";
     expect(text).not.toContain("@");
     expect(text).not.toContain(WORK_ORG);
+  });
+
+  it("prints no email address in the limits of other providers or a hub, failed accounts included", async () => {
+    setup();
+    const hubAccount = (id: string, email: string | undefined, usageLimits: unknown) => ({
+      id,
+      driver: "codex",
+      ...(email === undefined ? {} : { email }),
+      plan: "plus",
+      usageLimits,
+    });
+    state.presentations = new Map([
+      [
+        devbox,
+        presentation(
+          "devbox · biruk",
+          [
+            {
+              instanceId: "codex-loose",
+              driver: "codex",
+              displayName: "Loose Codex",
+              usageLimits: fiveHourLimits(30, {
+                unavailable: { reason: "probeFailed", message: "Could not read ana@example.com" },
+              }),
+            },
+          ],
+          [
+            {
+              id: "hub-one",
+              kind: "cliproxy",
+              label: "CLI Proxy",
+              checkedAt: "2026-12-17T14:03:00.000Z",
+              accounts: [
+                hubAccount("ok.json", "ok.user@example.com", fiveHourLimits(40)),
+                hubAccount("failed.json", "hub.user@example.com", {
+                  checkedAt: "2026-12-17T14:03:00.000Z",
+                  windows: [],
+                  unavailable: { reason: "probeFailed" },
+                }),
+                hubAccount("named-legacy.user@example.org.json", undefined, fiveHourLimits(55)),
+              ],
+            },
+          ],
+        ),
+      ],
+    ]);
+    await using screen = await renderView();
+    await expect.element(screen.getByRole("heading", { name: "Codex" })).toBeVisible();
+    expect(screen.container.textContent).toContain("Could not read limits.");
+    expect(screen.container.textContent).not.toContain("@");
+    expect(document.body.textContent).not.toContain("@");
+    const notices = Array.from(
+      screen.container.querySelectorAll("[data-slot=alert-title]"),
+      textOf,
+    );
+    expect(notices.some((notice) => notice.startsWith("CLI Proxy"))).toBe(true);
   });
 });

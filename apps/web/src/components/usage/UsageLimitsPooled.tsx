@@ -40,6 +40,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { redactAddresses } from "./usageAccounts.logic";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -741,9 +742,18 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const pools = collectLimitPools(
+    collectLimitAccounts(presentations).map((account) =>
+      account.displayName
+        ? { ...account, displayName: redactAddresses(account.displayName, m) }
+        : account,
+    ),
+    now,
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
+  const notices = [
+    ...new Set(collectLimitNotices(presentations, m).map((notice) => redactAddresses(notice, m))),
+  ];
   const externalLinks = collectExternalUsageLinks(presentations, m);
   return (
     <div className="flex flex-col gap-8">

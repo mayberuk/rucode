@@ -31,10 +31,12 @@ import {
   consumerTarget,
   contributorRows,
   dayClockText,
+  forecastLanes,
   gapWaitText,
   liveReadings,
   poolSentence,
   readingStatusText,
+  redactAddresses,
   selectedLoad,
   windowMovementText,
   withLiveReadings,
@@ -206,6 +208,70 @@ describe("accountRowState", () => {
   ] as const)("forecasts a window that %s", (_name, window, active, expected) => {
     const state = accountRowState(healthy, reading("acct-main", [window], active), now);
     expect(state.kind === "live" ? state.forecast : "not live").toEqual(expected);
+  });
+
+  it.each([2, 0])(
+    "runs out when a window other than the tighter one does, with %s agents in use",
+    (active) => {
+      const session = forecast({
+        usedPercent: 60,
+        pointsPerHour: 20,
+        runsOutAt: at("2026-12-17T14:40:00Z"),
+      });
+      const weekly = forecast({
+        windowId: "seven_day",
+        kind: "weekly",
+        usedPercent: 90,
+        resetsAt: at("2026-12-18T09:00:00Z"),
+        windowDurationMins: 10_080,
+        pointsPerHour: 1,
+        unusedAtResetPercent: 5,
+      });
+      const state = accountRowState(healthy, reading("acct-main", [session, weekly], active), now);
+      expect(state.kind === "live" ? state.window.windowId : "not live").toBe("seven_day");
+      expect(state.kind === "live" ? state.forecast : "not live").toEqual({
+        kind: "runsOut",
+        at: at("2026-12-17T14:40:00Z"),
+      });
+    },
+  );
+});
+
+describe("forecastLanes", () => {
+  const lane = (accountKey: string) => ({
+    accountKey: AccountKey.make(accountKey),
+    segments: [
+      { kind: "run" as const, start: now, end: at("2026-12-17T14:40:00Z") },
+      { kind: "gap" as const, start: at("2026-12-17T14:40:00Z"), end: at("2026-12-17T16:20:00Z") },
+      { kind: "run" as const, start: at("2026-12-17T16:20:00Z"), end: at("2026-12-17T20:05:00Z") },
+    ],
+    resets: [],
+  });
+
+  it("keeps the whole lane of an account with a ledger reading", () => {
+    const lanes = [lane("acct-main")];
+    expect(forecastLanes(lanes, [reading("acct-main", [forecast({})])])).toEqual(lanes);
+  });
+
+  it.each([
+    ["no reading", []],
+    ["a reading without windows", [reading("acct-main", [])]],
+  ])("keeps only the wait of an account with %s", (_name, readings) => {
+    const [only] = forecastLanes([lane("acct-main")], readings);
+    expect(only?.segments.map((segment) => segment.kind)).toEqual(["gap"]);
+  });
+});
+
+describe("redactAddresses", () => {
+  it.each([
+    [
+      "CLI Proxy · hub.user@example.com: Could not read limits.",
+      "CLI Proxy · Unknown account: Could not read limits.",
+    ],
+    ["legacy.user+tag@example.org", "Unknown account"],
+    ["Could not read limits.", "Could not read limits."],
+  ])("turns %s into %s", (text, expected) => {
+    expect(redactAddresses(text)).toBe(expected);
   });
 });
 

@@ -14,16 +14,20 @@ import type {
 } from "@t3tools/contracts";
 import {
   collectAccountAttention,
+  effectivePoolKey,
+  poolScopeOf,
   type AccountFleet,
   type AccountFleetAccount,
   type AccountFleetPool,
 } from "@t3tools/shared/accountRegistry";
 import {
   apportionWindowPoints,
+  forecastPoolCoverage,
   forecastWindow,
   limitedUntilFor,
   tighterWindow,
   type PoolCoverage,
+  type PoolLane,
 } from "@t3tools/shared/usageInsights";
 import type { LimitPresentations } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -179,8 +183,39 @@ export type AccountRowState =
 const LOST_SIGN_IN = new Set(["expired", "signedOut"]);
 const UNCLEAR_SIGN_IN = new Set(["mismatch", "unknown"]);
 
-function rowForecast(window: UsageWindowForecast, activeSessions: number): RowForecast | null {
-  if (window.runsOutAt !== null) return { kind: "runsOut", at: window.runsOutAt };
+/** When any of the account's windows leaves it with nothing, as its pool's gap reads it. */
+function runsOutAtOf(
+  account: AccountFleetAccount,
+  reading: UsageAccountReading,
+  now: DateTime.Utc,
+): DateTime.Utc | null {
+  const key = effectivePoolKey(account);
+  const pool: AccountFleetPool = {
+    key,
+    provider: account.provider,
+    scope: poolScopeOf(key),
+    organizationId: account.organizationId,
+    name: null,
+    nameUpdatedAt: null,
+    accountKeys: [account.key],
+  };
+  // The coverage forecast looks only at accounts in use, and an idle one runs out too.
+  const { gap } = forecastPoolCoverage(
+    pool,
+    { machines: [], accounts: [account], pools: [pool] },
+    [{ ...reading, activeSessions: 1 }],
+    now,
+  );
+  return gap === null ? null : gap.start;
+}
+
+function rowForecast(
+  window: UsageWindowForecast,
+  activeSessions: number,
+  runsOutAt: DateTime.Utc | null,
+): RowForecast | null {
+  const at = runsOutAt ?? window.runsOutAt;
+  if (at !== null) return { kind: "runsOut", at };
   if (window.pointsPerHour === null) return null;
   // Idle, the useful fact is the allowance that goes to waste; in use, that the work lasts.
   if (activeSessions === 0) {
@@ -217,7 +252,7 @@ export function accountRowState(
     kind: "live",
     window,
     activeSessions: reading.activeSessions,
-    forecast: rowForecast(window, reading.activeSessions),
+    forecast: rowForecast(window, reading.activeSessions, runsOutAtOf(account, reading, now)),
   };
 }
 
@@ -658,4 +693,23 @@ export function liveReadings(
       },
     ];
   });
+}
+
+/** A run is a forecast: an account whose ledger has no reading promises none, so only its wait stays. */
+export function forecastLanes(
+  lanes: ReadonlyArray<PoolLane>,
+  readings: ReadonlyArray<UsageAccountReading>,
+): ReadonlyArray<PoolLane> {
+  return lanes.map((lane) =>
+    (readingOf(readings, lane.accountKey)?.windows.length ?? 0) > 0
+      ? lane
+      : { ...lane, segments: lane.segments.filter((segment) => segment.kind === "gap") },
+  );
+}
+
+const EMAIL_ADDRESS = /[^\s@·:,;()<>"']+@[^\s·:,;()<>"']+/g;
+
+/** The tab names accounts by label, never by address; a hub names its accounts by email or file. */
+export function redactAddresses(text: string, resolve: MessageResolver = m): string {
+  return text.replace(EMAIL_ADDRESS, resolve(msg("Unknown account")));
 }

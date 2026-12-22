@@ -53,6 +53,7 @@ import {
   consumerName,
   dayClockText,
   fleetPool,
+  forecastLanes,
   gapWaitText,
   liveReadings,
   poolSentence,
@@ -268,6 +269,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const activity = useUsageActivity(frame.environmentIds);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const timedOut = useReadTimedOut(accounts.pending);
+  const registryTimedOut = useReadTimedOut(registryLoad.loading.length > 0);
   const refreshTimedOut = useReadTimedOut(accounts.pending || frame.refreshing);
   const [dialog, setDialog] = useState<{
     readonly open: boolean;
@@ -285,7 +287,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     hour12: frame.hour12,
   };
   const retry = () => {
-    for (const environmentId of registryLoad.failed) {
+    for (const environmentId of [...registryLoad.failed, ...registryLoad.loading]) {
       appAtomRegistry.refresh(accountEnvironment.snapshot(environmentId));
     }
     refreshAccountReads(frame.environmentIds);
@@ -313,7 +315,15 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     );
   }
   const pageState = accountsPageState(registryLoad, selectedFleet.accounts, fleet.accounts);
-  if (pageState === "loading") return <AccountsSkeleton />;
+  if (pageState === "loading") {
+    if (!registryTimedOut) return <AccountsSkeleton />;
+    return (
+      <>
+        <Failure message={gt`No machine answered within 30 seconds.`} onRetry={retry} />
+        {otherLimits}
+      </>
+    );
+  }
   if (pageState === "failed") {
     return (
       <>
@@ -381,7 +391,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     );
   }
 
-  // Coverage and lanes keep to `readings`: a live limit has no pace, so it promises nothing.
+  // Coverage keeps to `readings`: a live limit has no pace, so it promises nothing.
   const rowReadings = withLiveReadings(readings, live);
   const lookOf = (accountKey: AccountKey): ActivityAccountLook => {
     const account = fleetAccount(wholeFleet, accountKey);
@@ -490,7 +500,10 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                 <UsagePoolLanes
                   now={now}
                   clock={clock}
-                  rows={poolLanes(fleetPool(group, fleet), fleet, readings, now).map((lane) => {
+                  rows={forecastLanes(
+                    poolLanes(fleetPool(group, fleet), fleet, rowReadings, now),
+                    readings,
+                  ).map((lane) => {
                     const row = accountRows.find((entry) => entry.account.key === lane.accountKey);
                     return {
                       accountKey: lane.accountKey,
@@ -503,7 +516,9 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                           ? row.account.signIns.some((signIn) => signIn.status === "expired")
                             ? gt`Sign-in expired`
                             : gt`Signed out`
-                          : null,
+                          : lane.segments.length === 0
+                            ? gt`No reading yet`
+                            : null,
                     };
                   })}
                 />
