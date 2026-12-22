@@ -44,12 +44,15 @@ On the default 400,000-token window, the Dec 9–19 baseline recorded median com
 
 ## Verify after applying
 
-Take a SQLite snapshot so the copy includes committed writes from the write-ahead log. Run the checks against the copy with the connection open read-only.
+Take a SQLite snapshot so the copy includes committed writes from the write-ahead log. Run the checks against the copy with the connection open read-only. Leaving the SQLite shell deletes the copy, which holds full conversations.
 
 ```sh
-snapshot_dir=$(mktemp -d)
-sqlite3 -readonly "<stateDir>/statev2.sqlite" ".backup '$snapshot_dir/statev2.sqlite'"
-sqlite3 -readonly "$snapshot_dir/statev2.sqlite"
+(
+  snapshot_dir=$(mktemp -d)
+  trap 'rm -rf "$snapshot_dir"' EXIT
+  sqlite3 -readonly "<stateDir>/statev2.sqlite" ".backup '$snapshot_dir/statev2.sqlite'"
+  sqlite3 -readonly "$snapshot_dir/statev2.sqlite"
+)
 ```
 
 Set `:since` to the rollout time in UTC (for example, `2026-12-20T00:00:00Z`) and bind the delegate and coordinator thread IDs where used. In the SQLite shell, use `.parameter init` and `.parameter set` for these bindings.
