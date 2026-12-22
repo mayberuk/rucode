@@ -1326,6 +1326,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return item.summary ?? null;
     case "handoff":
       return item.summary ?? `${item.strategy} handoff to ${item.toProviderInstanceId}`;
+    case "account_switch":
+      return `Moved to another account in the same pool (${item.switch.reason}).`;
     case "fork":
       return `Forked to thread ${item.targetThreadId}.`;
     case "thread_created":

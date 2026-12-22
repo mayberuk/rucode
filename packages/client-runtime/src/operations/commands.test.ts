@@ -1,4 +1,5 @@
 import {
+  AccountKey,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -52,6 +53,7 @@ import {
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  setThreadAccountMode,
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
@@ -298,6 +300,75 @@ describe("V2 environment commands", () => {
           branch: "feature",
         },
       });
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each([
+    {
+      name: "a pinned account",
+      accountMode: { _tag: "pinned", accountKey: AccountKey.make("account:spare") },
+    },
+    { name: "no account mode", accountMode: undefined },
+  ] as const)("launches a new thread with $name", ({ accountMode }) =>
+    Effect.gen(function* () {
+      const launches: OrchestrationV2ThreadLaunchInput[] = [];
+      const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
+
+      yield* startThreadTurn({
+        commandId: CommandId.make("launch-account-mode"),
+        threadId: v2ThreadId,
+        message: {
+          messageId: MessageId.make("message-account-mode"),
+          role: "user",
+          text: "Start",
+          attachments: [],
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        bootstrap: {
+          createThread: {
+            projectId: ProjectId.make("project-1"),
+            title: "Thread",
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdAt: "2026-06-20T00:00:00.000Z",
+            ...(accountMode === undefined ? {} : { accountMode }),
+          },
+        },
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(launches).toHaveLength(1);
+      if (accountMode === undefined) expect(launches[0]).not.toHaveProperty("accountMode");
+      else expect(launches[0]?.accountMode).toStrictEqual(accountMode);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("sets a thread's account mode with one thread.account-mode.set command", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const accountMode = {
+        _tag: "pinned" as const,
+        accountKey: AccountKey.make("account:spare"),
+      };
+
+      yield* setThreadAccountMode({
+        commandId: CommandId.make("account-mode-1"),
+        threadId: v2ThreadId,
+        accountMode,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toStrictEqual([
+        {
+          type: "thread.account-mode.set",
+          commandId: CommandId.make("account-mode-1"),
+          threadId: v2ThreadId,
+          accountMode,
+        },
+      ]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

@@ -20,6 +20,7 @@ import {
   type ProviderInteractionMode,
   type ThreadGroup,
   type ThreadToolOverrides,
+  type ThreadAccountMode,
   ProjectId,
   type RunId,
   type RuntimeMode,
@@ -118,6 +119,8 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
+  /** A new thread's initial account mode. */
+  readonly accountMode?: ThreadAccountMode;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
@@ -1641,6 +1644,7 @@ const make = Effect.gen(function* () {
                 ...(input.toolOverrides === undefined
                   ? {}
                   : { toolOverrides: input.toolOverrides }),
+                ...(input.accountMode === undefined ? {} : { accountMode: input.accountMode }),
                 ...(input.group === undefined ? {} : { group: input.group }),
                 ...(input.importedNativeThread === undefined
                   ? {}

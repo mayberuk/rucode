@@ -56,6 +56,7 @@ import {
   setThreadRuntimeMode,
   setThreadGroup,
   setThreadToolOverrides,
+  setThreadAccountMode,
   pinThread,
   reorderPinnedThread,
   reorderActiveThread,
@@ -439,6 +440,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setToolOverrides: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-tool-overrides",
       execute: setThreadToolOverrides,
+      scheduler,
+      concurrency,
+    }),
+    setAccountMode: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-account-mode",
+      execute: setThreadAccountMode,
       scheduler,
       concurrency,
     }),

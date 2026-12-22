@@ -2144,6 +2144,64 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  it.effect.each(["beforeCacheExpires", "beforeAccountSwitch"] as const)(
+    "drops a %s compaction while the thread has a run in flight",
+    (idleCompaction) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make(`runtime-idle-compaction-busy-${idleCompaction}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId: ProjectId.make(`${threadId}:project`),
+          title: "Busy thread",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:first`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:first`),
+          text: "Start work.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const before = yield* orchestrator.getThreadProjection(threadId);
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: CommandId.make(`${threadId}:compact`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:compact`),
+          text: "/compact",
+          attachments: [],
+          idleCompaction,
+          dispatchMode: { type: "start_immediately" },
+        });
+
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          after.runs.map((run) => run.id),
+          before.runs.map((run) => run.id),
+        );
+        assert.deepEqual(
+          after.messages.map((message) => message.id),
+          before.messages.map((message) => message.id),
+        );
+      }),
+  );
+
   it.effect("starts the Send now message once its predecessor's checkpoint capture settles", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

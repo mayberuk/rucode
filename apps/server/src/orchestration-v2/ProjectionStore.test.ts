@@ -2,6 +2,9 @@ import * as NodeSqlite from "node:sqlite";
 
 import { assert, it, vi } from "@effect/vitest";
 import {
+  AccountKey,
+  AccountPoolKey,
+  type AccountSwitchRecord,
   EnvironmentId,
   EventId,
   CommandId,
@@ -28,6 +31,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  type ThreadAccountMode,
   TurnItemId,
   type ThreadPullRequestLink,
   isLiveSubagentShell,
@@ -2691,6 +2695,106 @@ it.effect.each([
     const client = presentThreadShell(EnvironmentId.make("environment:destination"), decoded);
     assert.deepPropertyVal(client, "handoffLeftOut", handoffLeftOut ?? null);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  { name: "pinned", accountMode: { _tag: "pinned", accountKey: AccountKey.make("account:spare") } },
+  {
+    name: "returnAtReset",
+    accountMode: {
+      _tag: "returnAtReset",
+      accountKey: AccountKey.make("account:main"),
+      at: DateTime.makeUnsafe("2026-12-22T18:00:00.000Z"),
+    },
+  },
+] satisfies ReadonlyArray<{ name: string; accountMode: ThreadAccountMode }>)(
+  "reloads a $name account mode and an account_switch item unchanged",
+  ({ accountMode }) =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const id = ThreadId.make("thread:account-mode-reload");
+      const created = recordsThreadCreated(id) as Extract<
+        Parameters<typeof store.apply>[0],
+        { readonly type: "thread.created" }
+      >;
+      yield* store.apply(created);
+      yield* store.apply({
+        id: EventId.make("event:account-mode-reload:mode"),
+        type: "thread.account-mode-updated",
+        threadId: id,
+        occurredAt: recordsAt(1),
+        payload: { ...created.payload, accountMode },
+      });
+      const switchRecord: AccountSwitchRecord = {
+        switchId: "switch:reload",
+        threadId: id,
+        environmentId: EnvironmentId.make("environment:devbox"),
+        runId: null,
+        threadTitle: "Fix the build",
+        provider: "codex",
+        poolKey: AccountPoolKey.make("pool:codex"),
+        fromAccountKey: AccountKey.make("account:main"),
+        toAccountKey: AccountKey.make("account:spare"),
+        fromInstanceId: providerInstanceId,
+        toInstanceId: ProviderInstanceId.make("codex-spare"),
+        at: recordsAt(2),
+        reason: "weeklyLow",
+        trigger: { windowKind: "weekly", leftPercent: 1.5, resetsAt: recordsAt(50) },
+        method: "summaryHandoff",
+        contextTokens: 90_000,
+        compactedFromTokens: 240_000,
+        savedMinutes: 0,
+        firstTurnCacheWriteTokens: 30_000,
+        settledAt: recordsAt(3),
+      };
+      const switchItem: OrchestrationV2TurnItem = {
+        id: TurnItemId.make("item:account-mode-reload:switch"),
+        threadId: id,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: recordsAt(2),
+        completedAt: recordsAt(2),
+        updatedAt: recordsAt(3),
+        type: "account_switch",
+        switch: switchRecord,
+      };
+      yield* store.apply({
+        id: EventId.make("event:account-mode-reload:switch"),
+        type: "turn-item.updated",
+        threadId: id,
+        occurredAt: recordsAt(2),
+        payload: switchItem,
+      });
+
+      const reopened = yield* Effect.gen(function* () {
+        const restarted = yield* ProjectionStore.ProjectionStoreV2;
+        return {
+          projection: yield* restarted.getThreadProjection(id),
+          window: (yield* restarted.getThreadSnapshotWindow(id, { rowLimit: 50 })).projection,
+          shell: (yield* restarted.getShellSnapshot()).threads.find((thread) => thread.id === id),
+        };
+      }).pipe(Effect.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest))));
+
+      assert.deepEqual(reopened.projection.thread.accountMode, accountMode);
+      assert.deepEqual(reopened.shell?.accountMode, accountMode);
+      assert.deepEqual(
+        reopened.projection.turnItems.filter((item) => item.type === "account_switch"),
+        [switchItem],
+      );
+      assert.deepEqual(
+        reopened.window.visibleTurnItems.flatMap(({ item }) =>
+          item.type === "account_switch" ? [item.switch] : [],
+        ),
+        [switchRecord],
+      );
+    }).pipe(Effect.provide(layerTest)),
 );
 
 const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {

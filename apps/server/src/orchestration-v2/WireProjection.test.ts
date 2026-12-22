@@ -1,6 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -427,6 +430,49 @@ describe("orchestration V2 wire projection", () => {
     };
     expect(JSON.stringify(projectDomainEventForWire(event))).not.toContain(item.summary);
     expect(item.summary).toBe("PRIVATE_HANDOFF_TRANSCRIPT");
+  });
+
+  it("delivers an account_switch item whole to live events, history and detail reads", () => {
+    const { toolName: _toolName, input: _input, ...common } = base;
+    const item = {
+      ...common,
+      title: null,
+      type: "account_switch" as const,
+      switch: {
+        switchId: "switch:wire",
+        threadId: base.threadId,
+        environmentId: EnvironmentId.make("environment:devbox"),
+        runId: null,
+        threadTitle: "Fix the build",
+        provider: "claudeAgent" as const,
+        poolKey: AccountPoolKey.make("pool:claude"),
+        fromAccountKey: AccountKey.make("account:main"),
+        toAccountKey: AccountKey.make("account:spare"),
+        fromInstanceId: ProviderInstanceId.make("claude-main"),
+        toInstanceId: ProviderInstanceId.make("claude-spare"),
+        at: base.startedAt,
+        reason: "fiveHourLow" as const,
+        trigger: { windowKind: "session" as const, leftPercent: 4, resetsAt: base.updatedAt },
+        method: "nativeResume" as const,
+        contextTokens: 120_000,
+        compactedFromTokens: null,
+        savedMinutes: 90,
+        firstTurnCacheWriteTokens: null,
+        settledAt: null,
+      },
+    } satisfies OrchestrationV2TurnItem;
+    expect(projectTurnItemForWire(item)).toStrictEqual(item);
+    expect(projectTurnItemForWire(item, { compactItemBodies: true })).toStrictEqual(item);
+    expect(projectTurnItemForDetail(item)).toStrictEqual(item);
+    const event = {
+      id: EventId.make("account-switch:wire"),
+      type: "turn-item.updated" as const,
+      threadId: base.threadId,
+      occurredAt: base.updatedAt,
+      payload: item,
+    };
+    expect(projectDomainEventForWire(event)).toMatchObject({ payload: item });
+    expect(decodeTurnItemJson(encodeTurnItemJson(item))).toStrictEqual(item);
   });
 
   it("keeps transcript bodies out of shell rows", () => {

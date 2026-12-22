@@ -779,6 +779,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tag.set":
     case "thread.group.set":
     case "thread.tool-overrides.set":
+    case "thread.account-mode.set":
+    case "thread.account-switch.settle":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -4501,6 +4503,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
+      ...(command.accountMode === undefined ? {} : { accountMode: command.accountMode }),
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
       pullRequests: [],
@@ -4852,6 +4855,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tag.set"
           | "thread.group.set"
           | "thread.tool-overrides.set"
+          | "thread.account-mode.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -5678,6 +5682,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
+        case "thread.account-mode.set":
+          return { ...thread, accountMode: command.accountMode };
         case "thread.group.set":
           return { ...thread, group: command.group };
         case "thread.tag.set": {
@@ -6223,6 +6229,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
+        case "thread.account-mode.set":
+          return "thread.account-mode-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
         case "thread.workspace.move":
@@ -8263,7 +8271,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // The service checked idleness before this command; a run or a delegated result that landed
     // since makes the thread busy, and that turn refreshes the cache anyway.
     if (
-      command.idleCompaction === "beforeCacheExpires" &&
+      (command.idleCompaction === "beforeCacheExpires" ||
+        command.idleCompaction === "beforeAccountSwitch") &&
       projection.runs.some(
         (run) =>
           run.status === "queued" ||
@@ -15177,6 +15186,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchAccountSwitchSettle = Effect.fn("Orchestrator.dispatchAccountSwitchSettle")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "thread.account-switch.settle" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { turnItems } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["turnItems"], { turnItemTypes: ["account_switch"] })
+        .pipe(mapDispatchError(command));
+      const item = turnItems.find(
+        (candidate) =>
+          candidate.type === "account_switch" && candidate.switch.switchId === command.switchId,
+      );
+      if (item?.type !== "account_switch") return;
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        ...(item.runId === null ? {} : { runId: item.runId }),
+        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+        providerInstanceId: item.switch.toInstanceId,
+        occurredAt: now,
+        payload: {
+          ...item,
+          switch: {
+            ...item.switch,
+            firstTurnCacheWriteTokens: command.firstTurnCacheWriteTokens,
+            settledAt: command.settledAt,
+          },
+          updatedAt: now,
+        },
+      });
+    },
+  );
+
   const dispatchBackgroundWorkSettle = Effect.fn("Orchestrator.dispatchBackgroundWorkSettle")(
     function* (
       command: Extract<
@@ -17899,6 +17948,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tag.set":
       case "thread.group.set":
       case "thread.tool-overrides.set":
+      case "thread.account-mode.set":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
@@ -18202,6 +18252,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.interrupt.unresponsive":
         yield* dispatchInterruptUnresponsive(command, events);
         break;
+      case "thread.account-switch.settle":
+        yield* dispatchAccountSwitchSettle(command, events);
+        break;
       case "thread.fork":
         yield* dispatchThreadFork(command, events);
         break;
@@ -18402,6 +18455,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
           command.type === "thread.pull-request-watch.checks-reopen" ||
           command.type === "thread.interrupt.unresponsive" ||
+          // An unknown switch has nothing to settle.
+          command.type === "thread.account-switch.settle" ||
           command.type === "thread.stop" ||
           command.type === "thread.handed-off.record" ||
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||

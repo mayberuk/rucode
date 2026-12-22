@@ -9,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   AccountKey,
+  CommandId,
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
@@ -6903,6 +6904,98 @@ it.effect(
         assert.strictEqual(omittedVisibleCheckpointItem.filesOmitted, true);
       }
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const launchThreadRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof ORCHESTRATION_V2_WS_METHODS.launchThread
+    > => tag !== ORCHESTRATION_V2_WS_METHODS.launchThread,
+  ),
+);
+
+it.effect("launchThread hands the launch service a new thread's initial account mode", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunchService.ThreadLaunchInput> = [];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+        enqueueCommand: (effect) => effect,
+      }),
+      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        resolveClientWorkspaceStrategy: (input) => Effect.succeed(input.workspaceStrategy),
+        checkWorktreeBase: () => Effect.void,
+        // Failing right after the capture keeps the test off the launch result's projection.
+        launch: (input) =>
+          Effect.sync(() => launched.push(input)).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new ThreadLaunchService.ThreadLaunchError({
+                  operation: "create-thread",
+                  commandId: input.commandId,
+                  projectId: input.projectId,
+                  cause: "captured",
+                }),
+              ),
+            ),
+          ),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(launchThreadRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("launch-account-mode-test"),
+            subject: "launch-account-mode-test",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+        ),
+      ),
+    );
+    const launch = {
+      commandId: CommandId.make("command-launch-account-mode"),
+      projectId: ProjectId.make("project-launch-account-mode"),
+      title: "New thread",
+      modelSelection: { instanceId: ProviderInstanceId.make("claude-main"), model: "sonnet" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+    } as const;
+    const accountMode = {
+      _tag: "returnAtReset" as const,
+      accountKey: AccountKey.make("account:main"),
+      at: DateTime.makeUnsafe("2026-12-22T18:00:00.000Z"),
+    };
+
+    yield* Effect.flip(
+      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({ ...launch, accountMode }),
+    );
+    yield* Effect.flip(client[ORCHESTRATION_V2_WS_METHODS.launchThread](launch));
+
+    assert.lengthOf(launched, 2);
+    assert.deepEqual(launched[0]?.accountMode, accountMode);
+    assert.notProperty(launched[1], "accountMode");
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
 it.effect(

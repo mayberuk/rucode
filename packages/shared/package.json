@@ -492,6 +492,10 @@
       "types": "./src/usageInsights.ts",
       "import": "./src/usageInsights.ts"
     },
+    "./accountSwitching": {
+      "types": "./src/accountSwitching.ts",
+      "import": "./src/accountSwitching.ts"
+    },
     "./accountRegistry": {
       "types": "./src/accountRegistry.ts",
       "import": "./src/accountRegistry.ts"

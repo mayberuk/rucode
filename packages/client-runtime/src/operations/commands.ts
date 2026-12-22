@@ -30,6 +30,7 @@ import {
   type ThreadGroup,
   type ThreadId,
   type ThreadToolOverrides,
+  type ThreadAccountMode,
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
@@ -177,6 +178,10 @@ export interface SetThreadToolOverridesInput extends ThreadCommandInput {
   readonly toolOverrides: ThreadToolOverrides;
 }
 
+export interface SetThreadAccountModeInput extends ThreadCommandInput {
+  readonly accountMode: ThreadAccountMode;
+}
+
 export interface SetThreadGroupInput extends ThreadCommandInput {
   readonly group: ThreadGroup | null;
   /** The group the caller saw. A thread that changed group since then rejects the edit. */
@@ -195,6 +200,7 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    readonly accountMode?: ThreadAccountMode;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -846,6 +852,17 @@ export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadTo
   },
 );
 
+export const setThreadAccountMode = Effect.fn("EnvironmentCommands.setThreadAccountMode")(
+  function* (input: SetThreadAccountModeInput) {
+    return yield* dispatch({
+      type: "thread.account-mode.set",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      accountMode: input.accountMode,
+    });
+  },
+);
+
 export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(function* (
   input: SetThreadGroupInput,
 ) {
@@ -925,6 +942,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.accountMode === undefined ? {} : { accountMode: bootstrap.accountMode }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

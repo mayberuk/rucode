@@ -13,6 +13,7 @@ import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import { assert, it, vi } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  AccountKey,
   ChatAttachmentId,
   ComposerContextId,
   type ChatAttachment,
@@ -2255,6 +2256,23 @@ it.effect("prepares a launch whose caller goes away after its first message comm
     }).pipe(Effect.provide(harness.layer));
   }),
 );
+
+it.effect("creates a launched thread with its initial account mode", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const accountMode = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
+    const launched = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:account-mode",
+        thread: "thread:launch:account-mode",
+      }),
+      accountMode,
+    });
+
+    assert.deepEqual(launched.projection.thread.accountMode, accountMode);
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("creates a strong provider-thread mapping for an imported native session", () => {
   const harness = makeHarness();
