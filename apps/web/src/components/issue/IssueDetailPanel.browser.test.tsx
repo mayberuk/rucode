@@ -335,6 +335,7 @@ describe("IssueDetailPanel notes", () => {
     const trigger = open.getByRole("button", { name: "Issue state, Open" });
     expect(glyphOf(trigger.element())).toEqual(["lucide-circle"]);
     await trigger.click();
+    await expect.element(page.getByRole("menuitem", { name: "In progress" })).toBeVisible();
     expect(glyphOf(page.getByRole("menuitem", { name: "In progress" }).element())).toEqual([
       "lucide-circle-dot",
     ]);
@@ -350,6 +351,7 @@ describe("IssueDetailPanel notes", () => {
     const trigger = done.getByRole("button", { name: "Issue state, Done" });
     expect(glyphOf(trigger.element())).toEqual(["lucide-circle-check"]);
     await trigger.click();
+    await expect.element(page.getByRole("menuitem", { name: "Reopen" })).toBeVisible();
     expect(glyphOf(page.getByRole("menuitem", { name: "Reopen" }).element())).toEqual([
       "lucide-circle",
     ]);
