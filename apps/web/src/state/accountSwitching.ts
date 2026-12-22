@@ -192,7 +192,7 @@ export function useThreadAccountChip(target: AccountChipTarget | null): AccountC
   const keptKey =
     target === null || subject === null
       ? null
-      : `${environmentId}:${subject.instanceId}:${target.kind === "thread" ? target.threadRef.threadId : "draft"}`;
+      : `${environmentId}:${subject.instanceId}:${target.kind}`;
   const settled = environmentId !== null && settledEnvironmentIds.includes(environmentId);
   // While the machine is not connected, or its accounts are being read again, its sign-ins leave
   // the fleet. The thread's own mode still arrives from the shell, so only the pool is carried over.
@@ -212,7 +212,9 @@ const AUTOMATIC_MODE: ThreadAccountMode = { _tag: "automatic" };
 const KEPT_CHIP_LIMIT = 50;
 
 // Module-level so a composer that mounts again, or another thread opened meanwhile, still finds the
-// last chip a disconnected machine confirmed. Insertion order is recency.
+// last chip a disconnected machine confirmed. Keyed without the thread id: the pool, labels and
+// colours depend on the instance alone, and the thread's own mode comes from its shell. Insertion
+// order is recency.
 const keptChips = new Map<string, AccountChip>();
 
 function rememberChip(key: string, chip: AccountChip | null) {

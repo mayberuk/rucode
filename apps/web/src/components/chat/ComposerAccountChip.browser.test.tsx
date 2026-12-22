@@ -488,9 +488,10 @@ describe("while the machine's connection is down", () => {
       .toBeVisible();
   });
 
-  it("shows no chip for a thread never seen while down, and the first one again on return", async () => {
+  it("shows another thread of a seen instance with its own mode while down, and none for an unseen instance", async () => {
     const seen = ThreadId.make("seen-thread");
-    const unseen = ThreadId.make("unseen-thread");
+    const sibling = ThreadId.make("sibling-thread");
+    const stranger = ThreadId.make("stranger-thread");
     setup({ mode: { _tag: "pinned", accountKey: MAIN } });
     const first = await render(<Composer onModeChange={() => {}} threadId={seen} />);
     await expect
@@ -500,10 +501,29 @@ describe("while the machine's connection is down", () => {
     await first.rerender(<Composer onModeChange={() => {}} threadId={seen} />);
     await first[Symbol.asyncDispose]();
 
-    const other = await render(<Composer onModeChange={() => {}} threadId={unseen} />);
-    await expect.element(chipButton()).not.toBeInTheDocument();
-    await other[Symbol.asyncDispose]();
+    const shell = state.shell as { accountMode: ThreadAccountMode | undefined };
+    state.shell = { ...shell, accountMode: { _tag: "pinned", accountKey: SPARE } };
+    {
+      await using _sibling = await render(
+        <Composer onModeChange={() => {}} threadId={sibling} />,
+      );
+      await expect
+        .element(page.getByRole("button", { name: "Account: Main, pinned to Spare", exact: true }))
+        .toBeVisible();
+    }
 
+    state.shell = {
+      ...shell,
+      providerInstanceId: ProviderInstanceId.make("claude-never-rendered"),
+    };
+    {
+      await using _stranger = await render(
+        <Composer onModeChange={() => {}} threadId={stranger} />,
+      );
+      await expect.element(chipButton()).not.toBeInTheDocument();
+    }
+
+    state.shell = shell;
     await using _back = await render(<Composer onModeChange={() => {}} threadId={seen} />);
     await expect
       .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
