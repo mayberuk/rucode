@@ -1855,6 +1855,31 @@ describe("sidebar coordinator", () => {
     expect(coordinatorRow(screen.container)).toBeNull();
   });
 
+  it("lists a thread the coordinator runs only while it is open, and still finds it by search", async () => {
+    const driver = {
+      ...audit,
+      source: { ...audit.source, overseenByThreadId: COORDINATOR },
+    };
+    const { stack } = setup([driver, plain]);
+    using _stack = stack;
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, plain)).not.toBeNull());
+    expect(row(screen.container, driver)).toBeNull();
+
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(environmentId, driver.id),
+    });
+    await screen.rerender(ui());
+    expect(row(screen.container, driver)).not.toBeNull();
+
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    await screen.rerender(ui());
+    await vi.waitFor(() => expect(row(screen.container, driver)).toBeNull());
+    await userEvent.fill(screen.getByRole("combobox", { name: "Search threads" }), "Audit");
+    await expect.element(screen.getByText("Audit fixes", { exact: true })).toBeInTheDocument();
+  });
+
   it("keeps a thread with the same local ID on a server without a coordinator", async () => {
     const ordinaryThread = makeThreadFixture({
       environmentId: remoteEnvironmentId,
@@ -1904,8 +1929,8 @@ describe("sidebar coordinator", () => {
       .toBeInTheDocument();
     const pinned = [...screen.container.querySelectorAll('[data-sidebar-row="coordinator"]')];
     expect(pinned.map((entry) => entry.getAttribute("aria-label"))).toEqual([
-      "Personal, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
-      "Work, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+      "Personal, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
+      "Work, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
     ]);
     expect(row(screen.container, coordinatorShell)).toBeNull();
     expect(row(screen.container, remoteCoordinator)).toBeNull();
@@ -1948,8 +1973,8 @@ describe("sidebar coordinator", () => {
         entry.getAttribute("aria-label"),
       );
     expect(coordinatorLabels()).toEqual([
-      "Personal, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
-      "Work, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+      "Personal, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
+      "Work, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
     ]);
 
     await act(() => {
@@ -2035,7 +2060,7 @@ describe("sidebar coordinator", () => {
 
     const pinned = coordinatorRow(screen.container)!;
     expect(pinned.getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 2 runs, 0 need you, 1 stale, 2 calls to review",
+      "Coordinator, pinned, 2 runs, 0 need you, 1 stale, 0 calls need you",
     );
     expect(
       Array.from(

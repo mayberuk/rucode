@@ -19,6 +19,10 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import {
+  isLeftToCoordinator,
+  type CoordinatedThreadFields,
+} from "@t3tools/client-runtime/state/threads";
+import {
   filterSearchableThreads,
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
@@ -749,6 +753,7 @@ export function buildThreadListV2Items(input: {
     environmentId: input.environmentId,
     scopedProjectKeys,
     delegatedUnderParent: input.delegatedUnderParent,
+    openThreadKey: input.selectedThreadKey,
     settlementEnvironmentIds: input.settlementEnvironmentIds,
     snoozeEnvironmentIds: input.snoozeEnvironmentIds,
     queuedThreadKeys: input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined,
@@ -788,7 +793,11 @@ export function buildThreadListV2Items(input: {
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
     );
-    const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads]);
+    const slim = new Set([
+      ...partition.snoozedThreads,
+      ...partition.settledThreads,
+      ...partition.coordinatedThreads.filter((thread) => thread.settledOverride === "settled"),
+    ]);
     const snoozedThreads = new Set(partition.snoozedThreads);
     const pinnedThreads = new Set(partition.pinnedThreads);
     const results = [...titleMatches, ...contentMatches];
@@ -935,11 +944,12 @@ export function buildThreadListV2Items(input: {
 
 /**
  * A run's role threads share one row, so a run with several supervisor incarnations is not
- * listed once per incarnation. Returns `threads` itself when nothing folds, to keep the
- * list's identity for memoised layout.
+ * listed once per incarnation. A thread left to a coordinator has no row to share, so it stands
+ * for the run only when every role thread is. Returns `threads` itself when nothing folds, to keep
+ * the list's identity for memoised layout.
  */
 export function foldRunThreads<
-  T extends {
+  T extends CoordinatedThreadFields & {
     readonly environmentId: EnvironmentId;
     readonly id: ThreadId;
     readonly updatedAt: string;
@@ -967,13 +977,18 @@ export function foldRunThreads<
       for (const current of [supervisor.threadId, driver.threadId]) {
         if (current !== null) roleThreads.add(current);
       }
+      const listed = [...roleThreads].filter((threadId) => {
+        const thread = present.get(threadId);
+        return thread !== undefined && !isLeftToCoordinator(thread);
+      });
+      const candidates = listed.length > 0 ? new Set(listed) : roleThreads;
       let representative =
         [supervisor.threadId, driver.threadId].find(
-          (current) => current !== null && present.has(current),
+          (current) => current !== null && present.has(current) && candidates.has(current),
         ) ?? null;
       if (representative === null) {
         let newestAt = -1;
-        for (const threadId of roleThreads) {
+        for (const threadId of candidates) {
           const thread = present.get(threadId);
           if (thread === undefined) continue;
           const timestamp = Date.parse(thread.updatedAt);

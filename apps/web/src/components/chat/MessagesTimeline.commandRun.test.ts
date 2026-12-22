@@ -1,4 +1,4 @@
-import { RunId } from "@t3tools/contracts";
+import { type OrchestrationV2CommandSummary, RunId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
@@ -15,9 +15,10 @@ type Status = "inProgress" | "completed" | "failed";
 let clock = 0;
 function call(
   id: string,
-  view: string,
+  view: OrchestrationV2CommandSummary["view"],
   status: Status = "completed",
   input = `mcp-gateway call jira_get_issue -a issueKey=${id}`,
+  discovery?: OrchestrationV2CommandSummary["discovery"],
 ): TimelineEntry {
   clock += 1;
   return {
@@ -35,7 +36,12 @@ function call(
       structuredPayload: {
         type: "command_execution",
         input,
-        summary: { view, subject: id, chips: [] },
+        summary: {
+          view,
+          subject: discovery ? input : id,
+          chips: [],
+          ...(discovery ? { discovery } : {}),
+        },
       } as never,
     },
   };
@@ -98,6 +104,10 @@ function reply(id: string): TimelineEntry {
 
 const GATEWAY = "mcp-gateway.call";
 
+function lookup(id: string, program: string, verb: string) {
+  return call(id, GATEWAY, "completed", `${program} ${verb}`, { program, verb });
+}
+
 function rows(timelineEntries: TimelineEntry[], working = true) {
   return deriveMessagesTimelineRows({
     timelineEntries,
@@ -145,6 +155,55 @@ describe("command runs", () => {
     expect(result.map((row) => [row.program, entryIds(row)])).toEqual([
       ["mcp-gateway", ["a"]],
       ["recall", ["b"]],
+    ]);
+  });
+
+  it("groups lookups by the program that ran them", () => {
+    const result = runs(
+      rows([
+        lookup("guide", "recall", "guide"),
+        lookup("rounds", "iter8", "rounds"),
+        lookup("tools", "mcp-gateway", "tools"),
+        reply("r"),
+      ]),
+    );
+    expect(result.map((row) => [row.program, entryIds(row)])).toEqual([
+      ["recall", ["guide"]],
+      ["iter8", ["rounds"]],
+      ["mcp-gateway", ["tools"]],
+    ]);
+  });
+
+  it("groups consecutive lookups of the same program even when the verb changes", () => {
+    const result = runs(
+      rows([lookup("guide", "recall", "guide"), lookup("show", "recall", "show"), reply("r")]),
+    );
+    expect(result.map((row) => [row.program, entryIds(row)])).toEqual([
+      ["recall", ["guide", "show"]],
+    ]);
+  });
+
+  it("keeps a recall lookup and search in separate cards", () => {
+    const result = runs(
+      rows([
+        lookup("guide", "recall", "guide"),
+        call("search", "recall.turns", "completed", "recall turns deployment"),
+        reply("r"),
+      ]),
+    );
+    expect(result.map((row) => [row.program, entryIds(row)])).toEqual([
+      ["recall", ["guide"]],
+      ["recall", ["search"]],
+    ]);
+  });
+
+  it("keeps a gateway lookup and a tool call in separate cards", () => {
+    const result = runs(
+      rows([lookup("tools", "mcp-gateway", "tools"), call("PROD-1", GATEWAY), reply("r")]),
+    );
+    expect(result.map((row) => [row.program, entryIds(row)])).toEqual([
+      ["mcp-gateway", ["tools"]],
+      ["mcp-gateway", ["PROD-1"]],
     ]);
   });
 

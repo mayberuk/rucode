@@ -14,6 +14,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
 
@@ -156,8 +157,91 @@ const requestOf = (thread: OrchestrationV2ThreadShell): PendingSubagentRequest |
 };
 
 // A wait only the user can end has no card and outlives the child's run; its end wakes the child.
-const waitsOnUser = (thread: OrchestrationV2ThreadShell) =>
+const waitsOnUser = (thread: Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>) =>
   backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
+
+/** Whether a pending request is a question recorded from a final message, not one a run waits on. */
+export const isRecordedQuestion = (requestId: string | null): requestId is string =>
+  requestId !== null && requestId.startsWith("question:");
+
+/** Keys of the recorded questions the thread waits on now, which are the ones a person can dismiss. */
+export const dismissibleQuestionKeys = (
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "openQuestions">,
+): ReadonlyArray<string> =>
+  isRecordedQuestion(thread.pendingRuntimeRequest?.id ?? null)
+    ? (thread.openQuestions ?? []).map(({ key }) => key)
+    : [];
+
+/**
+ * When the newest question a person can dismiss was asked, or null when there is none. The shell
+ * lists only the oldest few questions, so a dismissal of them all goes by this time.
+ */
+export const dismissibleQuestionsThrough = (
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "openQuestions">,
+): DateTime.Utc | null => {
+  const request = thread.pendingRuntimeRequest;
+  if (request === null || !isRecordedQuestion(request.id)) return null;
+  return (thread.openQuestions ?? [])
+    .map(({ firstAskedAt }) => firstAskedAt)
+    .reduce((newest, askedAt) => DateTime.max(newest, askedAt), request.createdAt);
+};
+
+export interface CoordinatedThreadFields {
+  readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
+    Partial<
+      Pick<
+        OrchestrationV2ThreadShell,
+        "overseenByThreadId" | "pendingBackgroundTasks" | "pendingGuestMessageCount"
+      >
+    >;
+  readonly pendingSubagentRequest?: PendingSubagentRequest | null;
+}
+
+/**
+ * Whether a coordinator runs this thread and nothing on it waits for the person, so thread lists
+ * leave it out and notifications stay quiet about it.
+ */
+export function isLeftToCoordinator(thread: CoordinatedThreadFields): boolean {
+  const { source } = thread;
+  if (source?.overseenByThreadId == null) return false;
+  const request = source.pendingRuntimeRequest;
+  const waitsForPerson =
+    request !== null && request.kind !== "auth_refresh" && !isRecordedQuestion(request.id);
+  return !(
+    waitsForPerson ||
+    thread.pendingSubagentRequest != null ||
+    (source.pendingGuestMessageCount ?? 0) > 0 ||
+    waitsOnUser(source)
+  );
+}
+
+/** `hasPendingUserInput` without recorded questions, which the next ordinary message answers. */
+export function isHeldForInput(
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "pendingBackgroundTasks">,
+): boolean {
+  const request = thread.pendingRuntimeRequest;
+  return (request?.kind === "user_input" && !isRecordedQuestion(request.id)) || waitsOnUser(thread);
+}
+
+/**
+ * The thread as it reads without its open call cards, or null while anything else is its pending
+ * request. Cards outlive a coordinator's runs, so they must not hide how one of those ended.
+ */
+export function withoutCallCards<
+  T extends {
+    readonly hasPendingUserInput: boolean;
+    readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
+      Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>;
+  },
+>(thread: T): T | null {
+  const { source } = thread;
+  if (source?.pendingRuntimeRequest?.callCardsOnly !== true) return null;
+  return {
+    ...thread,
+    hasPendingUserInput: waitsOnUser(source),
+    source: { ...source, pendingRuntimeRequest: null },
+  };
+}
 
 /** Provider-native
     subagents ask on their parent, so they are skipped. */

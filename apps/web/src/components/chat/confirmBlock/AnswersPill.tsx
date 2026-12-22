@@ -20,8 +20,7 @@ import {
   buildAnswersBlock,
   nextUnansweredQuestion,
   parseConfirmSection,
-  parseSentAnswers,
-  splitSentAnswerText,
+  questionsStillWait,
   type HeldAnswers,
 } from "./confirmBlock.logic";
 import { useHeldAnswersStore } from "./heldAnswersStore";
@@ -33,16 +32,24 @@ const answerableQuestionsAtom = Atom.family((key: string) => {
   return Atom.make((get) => {
     const messageId = get(answerableConfirmMessageIdAtom(key));
     if (!messageId) return null;
-    const row = get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)).findLast(
-      ({ item }) => item.type === "assistant_message" && item.messageId === messageId,
+    const items = get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)).map(
+      ({ item }) => item,
     );
-    if (row?.item.type !== "assistant_message") return null;
-    const section = parseConfirmSection(row.item.text);
+    const index = items.findLastIndex(
+      (item) => item.type === "assistant_message" && item.messageId === messageId,
+    );
+    const reply = items[index];
+    if (reply?.type !== "assistant_message") return null;
+    const projection = get(environmentThreadDetails.quietThreadAtom(ref))?.projection;
+    if (projection && !questionsStillWait(reply.text, items.slice(index + 1), projection)) {
+      return null;
+    }
+    const section = parseConfirmSection(reply.text);
     return (
       section && {
         messageId,
         questions: section.questions,
-        completedAt: DateTime.formatIso(row.item.completedAt ?? row.item.updatedAt),
+        completedAt: DateTime.formatIso(reply.completedAt ?? reply.updatedAt),
       }
     );
   }).pipe(Atom.setIdleTTL(0));
@@ -78,11 +85,7 @@ export function useComposerAnswers(
 
   const { messageId, questions, completedAt } = unanswered;
   // The send clears held answers on success, before live history necessarily includes the reply.
-  const replied = optimisticUserMessages.some(({ createdAt, text }) => {
-    if (createdAt < completedAt) return false;
-    const { answerText } = splitSentAnswerText(text);
-    return /^\d+\. /.test(answerText) && parseSentAnswers(questions, answerText) !== null;
-  });
+  const replied = optimisticUserMessages.some(({ createdAt }) => createdAt >= completedAt);
   return replied ? null : { messageId, questions, answers: emptyAnswers, answersBlock: "" };
 }
 

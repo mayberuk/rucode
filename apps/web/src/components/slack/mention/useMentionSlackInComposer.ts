@@ -58,7 +58,7 @@ export function useMentionSlackInComposer(): (input: SlackMentionInput) => void 
     const record = slackContextRecord({ ref: conversation, label, permalink });
     const refuseWhileAnswering = (
       threadRef: ReturnType<typeof scopeThreadRef>,
-      shell: Pick<EnvironmentThreadShell, "hasPendingUserInput"> | null,
+      shell: Pick<EnvironmentThreadShell, "source"> | null,
     ) => {
       if (
         !isAnsweringQuestion(

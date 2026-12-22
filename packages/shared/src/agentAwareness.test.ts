@@ -13,6 +13,7 @@ import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  type AgentAwarenessPhase,
   projectRunAttentionAwareness,
   projectThreadAwarenessV2,
   runAttentionClearedSlugs,
@@ -220,9 +221,16 @@ describe("projectThreadAwarenessV2", () => {
     overrides: Partial<
       Pick<
         OrchestrationV2ThreadShell,
+        | "activityRunStartedAt"
         | "activityRunStatus"
         | "latestRunBackgroundWake"
+        | "latestRunCompletedAt"
+        | "latestRunQuietWake"
+        | "latestRunRequestedAt"
+        | "latestRunStartedAt"
         | "latestRunStopRequested"
+        | "latestUserAuthoredMessageAt"
+        | "overseenByThreadId"
         | "status"
         | "pendingBackgroundTasks"
         | "pendingRuntimeRequest"
@@ -263,6 +271,23 @@ describe("projectThreadAwarenessV2", () => {
           status: "completed",
           latestRunBackgroundWake,
           pendingBackgroundTasks: [...tasks],
+        }),
+      })?.phase,
+    ).toBe(phase);
+  });
+
+  it.each([
+    ["completed", undefined],
+    ["failed", "failed"],
+  ] as const)("a coordinator's automatic wake that %s publishes %s", (status, phase) => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status,
+          latestRunBackgroundWake: true,
+          latestRunQuietWake: status === "completed",
         }),
       })?.phase,
     ).toBe(phase);
@@ -324,6 +349,51 @@ describe("projectThreadAwarenessV2", () => {
       }),
     ).toBeNull();
   });
+
+  const request = (
+    id: string,
+    kind: "command" | "user_input",
+    userOnly?: true,
+  ): Parameters<typeof v2Thread>[0] => ({
+    status: "completed",
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(id),
+      kind,
+      createdAt: updatedAt,
+      ...(userOnly === undefined ? {} : { userOnly }),
+    },
+  });
+  it.each([
+    ["work", { status: "running" }, null],
+    ["a completion", { status: "completed" }, null],
+    ["a failure", { status: "failed" }, null],
+    ["a recorded question", request("question:abc:1", "user_input"), null],
+    ["an approval", request("approve", "command"), "waiting_for_approval"],
+    ["a secret", request("secret:b", "user_input", true), "waiting_for_input"],
+    [
+      "a sign-in the user has to finish",
+      {
+        status: "completed",
+        pendingBackgroundTasks: [
+          { taskId: "login", kind: "command", awaited: true, needsUserAction: true },
+        ],
+      },
+      "waiting_for_input",
+    ],
+  ] as const satisfies ReadonlyArray<
+    readonly [string, Parameters<typeof v2Thread>[0], AgentAwarenessPhase | null]
+  >)(
+    "tells the phone about %s of a thread a coordinator runs only if it needs the person",
+    (_, overrides, phase) => {
+      expect(
+        projectThreadAwarenessV2({
+          environmentId: "env-1" as EnvironmentId,
+          project,
+          thread: v2Thread({ ...overrides, overseenByThreadId: "coordinator" as ThreadId }),
+        })?.phase ?? null,
+      ).toBe(phase);
+    },
+  );
 
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(
@@ -438,6 +508,53 @@ describe("projectThreadAwarenessV2", () => {
       headline: "Waiting for input",
     });
   });
+
+  it.each([
+    ["person", -5, "running", "waiting_for_input"],
+    ["person", -5, "completed", "waiting_for_input"],
+    ["person", -5, "failed", "failed"],
+    ["person", -15, "failed", "waiting_for_input"],
+    ["person", 1, "running", "running"],
+    ["person", 1, "completed", "completed"],
+    ["person", 1, "interrupted", "waiting_for_input"],
+    ["wake", 1, "running", "waiting_for_input"],
+    ["wake", 1, "completed", "waiting_for_input"],
+    ["wake", 1, "failed", "failed"],
+    ["agent", 1, "completed", "waiting_for_input"],
+  ] as const)(
+    "beside an open call card, a 10 min run by the %s from minute %i that is %s",
+    (...row) => {
+      const [startedBy, startedAt, status, phase] = row;
+      const minutesAfterCard = (minutes: number) => DateTime.add(updatedAt, { minutes });
+      const input = { environmentId: "env-1" as EnvironmentId, project };
+      const request = {
+        id: RuntimeRequestId.make("question:call-1:1"),
+        kind: "user_input" as const,
+        createdAt: updatedAt,
+        blocking: false,
+      };
+      const working = status === "running";
+      const thread = v2Thread({
+        status,
+        activityRunStatus: working ? status : null,
+        activityRunStartedAt: working ? minutesAfterCard(startedAt) : null,
+        latestRunRequestedAt: minutesAfterCard(startedAt),
+        latestRunStartedAt: minutesAfterCard(startedAt),
+        latestRunCompletedAt: working ? null : minutesAfterCard(startedAt + 10),
+        latestRunBackgroundWake: startedBy === "wake",
+        latestUserAuthoredMessageAt: minutesAfterCard(startedBy === "person" ? startedAt : -20),
+        pendingRuntimeRequest: { ...request, callCardsOnly: true },
+      });
+      expect(projectThreadAwarenessV2({ ...input, thread })?.phase).toBe(phase);
+      // A question from a final message waits on the person's reply, whatever the runs did since.
+      expect(
+        projectThreadAwarenessV2({
+          ...input,
+          thread: { ...thread, pendingRuntimeRequest: request },
+        })?.phase,
+      ).toBe("waiting_for_input");
+    },
+  );
 
   it("does not present authentication refreshes as user approvals", () => {
     expect(

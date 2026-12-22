@@ -396,7 +396,21 @@ describe("orchestration V2 wire projection", () => {
     });
   });
 
-  it.each(["cmd-1", "", "glab mr list -F json", `${mrCommand} | jq .`, `${mrCommand} 'unclosed`])(
+  it.each([
+    [`${mrCommand} | jq .`, { ...mrSummary, chips: [] }],
+    [
+      'recall turns "supervisor" --all 2>&1 | tail -80',
+      { view: "recall.turns", subject: "supervisor", chips: [] },
+    ],
+  ])("keeps only the title and omits the filtered output of %j", (input, summary) => {
+    const projected = projectTurnItemForWire({ ...mrItem, input });
+    expect(projected).toHaveProperty("summary", summary);
+    expect(projected).toHaveProperty("outputOmitted", true);
+    expect(projected).not.toHaveProperty("output");
+    expect(projected).toHaveProperty("input", input);
+  });
+
+  it.each(["cmd-1", "", "glab mr list -F json", `${mrCommand} 'unclosed`])(
     "omits summary and output for %j",
     (input) => {
       const projected = projectTurnItemForWire({ ...mrItem, input });

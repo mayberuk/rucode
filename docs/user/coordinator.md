@@ -41,6 +41,8 @@ You can also choose **Coordinate this** in a thread's menu to give it to that se
 
 While a coordinator holds a thread, the thread is snoozed until the hold ends. Once a watched thread's pull requests are all merged or closed, with at least one merged, and it has been quiet for a while, it is settled. You can unsettle it.
 
+Threads the coordinator starts, and the ones dispatch starts for it, stay out of your thread list and don't notify you. Find them on the coordinator's desk and board, in search or in the command palette. One shows in the list while it needs an approval, a secret or a sign-in from you, and **Stop coordinating** brings it back for good.
+
 ## The desk
 
 Choose the coordinator in the sidebar, or **Open … coordinator** in the command palette, to see its chat with the desk beside it.
@@ -60,7 +62,7 @@ A thread's stage shows **unknown since** a time when the coordinator hasn't hear
 
 ## Calls
 
-For a call that needs you, choose an option, then **Approve**, or choose **Not now** to decline it. You can also just answer in the chat, and the coordinator closes the call. Asking the same question again adds to the open call instead of making another.
+For a call that needs you, choose an option, then **Approve**, or choose **Not now** to decline it. You can also just answer in the chat, and the coordinator closes the call. The coordinator shows as waiting for you until you do. A call that no longer matters closes by itself, and stays under **Reviewed today** on the desk with the reason. Asking the same question again adds to the open call instead of making another.
 
 For a call the coordinator already made:
 
@@ -72,7 +74,7 @@ Each call says whether it can be undone, sometimes with a rough cost. Hover over
 
 ## Messages from agents
 
-What you type reaches the coordinator at once. Messages from agents are held and delivered together at its next wake, and the sender is told when that is. An agent that is blocked raises a question instead.
+What you type reaches the coordinator at once. Messages from agents are held and delivered together at its next wake, or right after your own message, and the sender is told when that is. An agent that is blocked raises a question instead.
 
 ## Rules and permissions
 

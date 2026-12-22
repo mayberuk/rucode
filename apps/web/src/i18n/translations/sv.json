@@ -8029,6 +8029,7 @@
   "fda0450ccea561e4": "Det här rensar konversationshistoriken för de här trådarna permanent.",
   "2f1902bea5d4da3c": "Det gick inte att ta bort trådarna",
   "d8110806b37e275e": "Kunde inte skapa tråd",
+  "744ca4e4ed63b3f1": "Det gick inte att stänga frågan",
   "d83ad0e030e11756": "Projektet skapades",
   "34a59f5a86403a52": "Kunde inte göra om tråden till ett projekt",
   "47ceb9578c6420dc": "Det gick inte att uppdatera automatisk markering som klar",
@@ -8786,6 +8787,16 @@
   "62430a10261a50af": "Markera tråden som klar",
   "b4ed06cfd051c3f4": "Väck tråd",
   "05c1a270adf3cba8": "Snooza",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Stäng frågan",
+        "other": "Stäng frågorna"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Byt namn på tråd",
   "3c857a9759c68dc6": "Genererar om…",
   "a63790d180d14271": "Generera om titel",
@@ -10570,6 +10581,7 @@
   "af6bc7ae73374c91": "Läser in arbetshistorik",
   "f3b3a921185ccbeb": ["Vaknade ", ["time"], " · tog upp ett beslut"],
   "48a59c8f565a92a9": ["Vaknade ", ["time"], " · tog upp ett beslut: ", ["question"]],
+  "96083b0efb5d1c64": ["Vaknade ", ["time"], " · ställde en fråga till dig"],
   "9049e73379158cf8": [
     [
       "count",
@@ -24046,29 +24058,29 @@
   ],
   "809e875b6292fcef": [["count"], " inaktuella"],
   "bfe23aa1c53a03d3": [["count"], " pausade"],
-  "8647483564166521": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " av koordinatorns beslut att granska"],
-        "other": [["count"], " av koordinatorns beslut att granska"]
+        "one": [["count"], " beslut behöver dig"],
+        "other": [["count"], " beslut behöver dig"]
+      }
+    ]
+  ],
+  "b932aa269fc194b0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " av koordinatorns beslut behöver dig"],
+        "other": [["count"], " av koordinatorns beslut behöver dig"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", fäst"],
   "48226f66b6defdeb": [["name"], ", okänt sedan ", ["time"]],
   "2ddb2ef9dd9de5de": "inget att övervaka",
-  "3e18f92afab956f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " beslut att granska"],
-        "other": [["count"], " beslut att granska"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agenter",
   "02f9e17806d85ea4": "Övrigt",
   "4d87f6eff49e8826": "Använt",
@@ -25704,6 +25716,7 @@
   "c38e253dfdbb049b": ["uppdaterades för ", ["count"], " d sedan"],
   "79183ccad52902e4": "Terminalinmatning",
   "44d5235a44eca3e1": "Terminalens rullningshistorik",
+  "9f9fa66689c952a9": ["som ", ["user"]],
   "a01d6738328a013f": ["”", ["query"], "”"],
   "d2293dbffcc442e2": "Hämta ärende",
   "f5e3501edea29dc6": "Sök ärenden efter",
@@ -25728,6 +25741,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Slår upp ", ["command"]],
+  "1d4dd864aa1cb12d": ["Slog upp ", ["command"]],
   "4093bd424482c0c3": "Anropar gatewayen…",
   "f6d1f3079070417c": "Anropade gatewayen",
   "6e332e76fd320060": ["Frågar ", ["services"], "…"],
@@ -25739,7 +25754,10 @@
   "b65b8c539f39ef1e": "Kontrollerar dispatch…",
   "47921ce3007b817d": "Kontrollerade dispatch",
   "d0a97a31a6f9efd7": ["Kör ", ["program"], "…"],
+  "c147c6eb2c1206ce": ["kördes som ", ["user"]],
+  "2cdf29189c4c73cc": ["utdata filtrerades med ", ["filter"]],
   "359ba545c57e988e": ["avslutskod ", ["code"]],
+  "41e22664a7902fd5": ["Kunde inte slå upp ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",

@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ProjectId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   ProviderInstanceId,
   type CoordinatorProfile,
@@ -11,6 +12,8 @@ import {
   type CoordinatorThreadRecord,
   type Fact,
 } from "@t3tools/contracts";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -260,6 +263,20 @@ const idleShell = makeThreadFixture({
   modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "Opus" },
 });
 
+/** The shell as a server sends it while one of the coordinator's call cards is open. */
+const withOpenCard = (shell: typeof idleShell, status = shell.source.status) =>
+  presentThreadShell(ENV, {
+    ...shell.source,
+    status,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("question:call-1:1"),
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(local(13, 45)),
+      blocking: false,
+      callCardsOnly: true,
+    },
+  });
+
 function arrange(feed: CoordinatorFeed | null, shell: unknown = idleShell) {
   state.home = feed === null ? null : homeOf(feed);
   state.coordinatorShell = shell;
@@ -311,13 +328,21 @@ describe("SidebarCoordinatorRow", () => {
     expect(marks(screen)).toEqual([]);
   });
 
-  it("pins the coordinator with a mark per run, the run count and a warning calls badge", async () => {
+  it("keeps the calls badge beside a failed turn, which an open card does not hide", async () => {
+    arrange(live(snapshot(NINE)), withOpenCard(workingShell, "failed"));
+    await using screen = await render(<SidebarCoordinatorRow />);
+
+    expect(screen.container.querySelector("[data-coordinator-status]")?.textContent).toBe("Failed");
+    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
+  });
+
+  it("pins the coordinator with a mark per run, the run count and the calls that need the person", async () => {
     arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     const row = coordinatorRow(screen);
 
     expect(row.getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review",
+      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 1 call needs you",
     );
     expect(row.tabIndex).toBe(0);
     expect(row.textContent).toContain("Coordinator");
@@ -334,9 +359,7 @@ describe("SidebarCoordinatorRow", () => {
     ]);
     expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("9");
     expect(screen.container.querySelector("[data-run-overflow]")).toBeNull();
-    const badge = screen.container.querySelector<HTMLElement>("[data-calls-badge]");
-    expect(badge?.textContent).toBe("2");
-    expect(badge?.dataset.callsBadge).toBe("warning");
+    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
     expect(getComputedStyle(document.querySelector("ul[data-coordinator-pinned]")!).position).toBe(
       "sticky",
     );
@@ -368,25 +391,24 @@ describe("SidebarCoordinatorRow", () => {
       .toBeVisible();
   });
 
-  it("tints the badge only while a call waits for the person, and hides it at zero", async () => {
-    arrange(live(snapshot(NINE, { waitsForYou: 0, toReview: 3 })));
+  it("says the badge's calls need the person, and shows no badge for calls to review", async () => {
+    arrange(live(snapshot(NINE, { waitsForYou: 2, toReview: 3 })));
     await using screen = await render(<SidebarCoordinatorRow />);
     const badge = screen.container.querySelector<HTMLElement>("[data-calls-badge]");
-    expect(badge?.textContent).toBe("3");
-    expect(badge?.dataset.callsBadge).toBe("normal");
+    expect(badge?.textContent).toBe("2");
     await userEvent.hover(badge!);
     await expect
-      .element(page.getByText("3 of the coordinator's calls to review", { exact: true }))
+      .element(page.getByText("2 of the coordinator's calls need you", { exact: true }))
       .toBeVisible();
 
     await act(() =>
       publish(() => {
-        state.home = homeOf(live(snapshot(NINE, { waitsForYou: 0, toReview: 0 })));
+        state.home = homeOf(live(snapshot(NINE, { waitsForYou: 0, toReview: 3 })));
       }),
     );
     expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
     expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
-      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 0 calls to review",
+      "Coordinator, pinned, 9 runs, 1 needs you, 1 stale, 0 calls need you",
     );
   });
 
@@ -399,14 +421,16 @@ describe("SidebarCoordinatorRow", () => {
     expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("18");
   });
 
-  it("reads Nothing to oversee with no marks or badge, and says so in the card", async () => {
+  it("reads Nothing to oversee with no marks, still counts its calls, and says so in the card", async () => {
     arrange(live(snapshot([], { waitsForYou: 1, toReview: 0 })));
     await using screen = await render(<SidebarCoordinatorRow />);
     const row = coordinatorRow(screen);
-    expect(row.textContent).toBe("Coordinator");
-    expect(row.getAttribute("aria-label")).toBe("Coordinator, pinned, nothing to oversee");
+    expect(row.textContent).toBe("Coordinator1");
+    expect(row.getAttribute("aria-label")).toBe(
+      "Coordinator, pinned, nothing to oversee, 1 call needs you",
+    );
     expect(marks(screen)).toEqual([]);
-    expect(screen.container.querySelector("[data-calls-badge]")).toBeNull();
+    expect(screen.container.querySelector("[data-calls-badge]")?.textContent).toBe("1");
 
     await openCard(screen);
     expect(card()?.textContent).toContain(
@@ -485,7 +509,7 @@ describe("SidebarCoordinatorRow", () => {
     arrange(live({ ...snapshot(NINE), profile }));
     await using screen = await render(<SidebarCoordinatorRow />);
     expect(coordinatorRow(screen).getAttribute("aria-label")).toBe(
-      "Work, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review",
+      "Work, pinned, 9 runs, 1 needs you, 1 stale, 1 call needs you",
     );
     await userEvent.click(coordinatorRow(screen));
     await vi.waitFor(() =>
@@ -503,7 +527,7 @@ describe("SidebarCoordinatorRow", () => {
 
 describe("SidebarCoordinatorRow glyph", () => {
   it("turns the glyph while the coordinator works, paused off screen, and keeps it still otherwise", async () => {
-    arrange(live(snapshot(NINE)), workingShell);
+    arrange(live(snapshot(NINE)), withOpenCard(workingShell));
     await using screen = await render(<SidebarCoordinatorRow />);
     const glyph = screen.container.querySelector<SVGElement>("[data-coordinator-glyph]")!;
     expect(glyph.dataset.coordinatorGlyph).toBe("working");
@@ -612,7 +636,7 @@ describe("SidebarCoordinatorCard", () => {
     const { setTab } = arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
     await openCard(screen);
-    expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("2");
+    expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("1");
 
     await page.getByRole("button", { name: "Review", exact: true }).click();
     expect(setTab).not.toHaveBeenCalled();

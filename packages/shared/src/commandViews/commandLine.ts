@@ -1,58 +1,153 @@
-import type { CommandInvocation } from "./types.ts";
+import type { CommandCompound, CommandInvocation } from "./types.ts";
 
 const SHELLS = new Set(["sh", "bash", "zsh"]);
 const SHELL_COMMAND_FLAGS = new Set(["-c", "-lc", "-cl"]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const OPERATORS = new Set(["|", ";", "&", "<", ">", "(", ")", "`"]);
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const EXPORT_ARGUMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:=.*)?$/s;
+const SUDO_USER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+const SET_CLUSTER = /^[-+][euo]+$/;
+const SET_OPTION_NAMES = new Set(["pipefail", "errexit", "nounset"]);
+const FILTER_PROGRAMS = new Set([
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "head",
+  "tail",
+  "wc",
+  "sort",
+  "uniq",
+  "cut",
+  "tr",
+  "column",
+  "cat",
+  "jq",
+]);
+const NO_OP_FALLBACKS = new Set(["true", ":"]);
+const STDERR_REDIRECTS = ["2>&1", "2>/dev/null"];
+const REDIRECT_DELIMITERS = " \t|;&";
+const DEV_NULL = "/dev/null";
 const JSON_VALUE_FLAGS = new Set(["-F", "--output", "-output", "--format", "-format"]);
 const JSON_SWITCHES = new Set(["--json", "-json"]);
 const FORMAT_FLAGS = new Set(["--format", "-format"]);
-const SHAPING_FLAGS = new Set(["jq", "fields", "shape", "all", "items", "each"]);
+const SHAPING_FLAGS = new Set(["jq", "fields", "shape", "items", "each"]);
+// recall's `--all` widens which sessions it searches and leaves its JSON whole.
+const PROGRAM_SHAPING_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["mcp-gateway", new Set(["all"])],
+]);
+
+type Operator = "&&" | "||" | ";" | "|";
+
+interface Span {
+  readonly start: number;
+  readonly end: number;
+}
+
+interface Word extends Span {
+  readonly text: string;
+}
+
+interface SimpleCommand {
+  readonly words: ReadonlyArray<Word>;
+  readonly redirects: ReadonlyArray<Span>;
+  // Absent only on the last command, so every operator has a command after it.
+  readonly operator: (Span & { readonly kind: Operator }) | undefined;
+}
+
+function stderrRedirectEnd(source: string, start: number): number {
+  let end = -1;
+  for (const form of STDERR_REDIRECTS) {
+    if (source.startsWith(form, start)) end = start + form.length;
+  }
+  if (end === -1 && source.startsWith("2>", start)) {
+    let target = start + 2;
+    while (source[target] === " " || source[target] === "\t") target += 1;
+    if (target > start + 2 && source.startsWith(DEV_NULL, target)) end = target + DEV_NULL.length;
+  }
+  if (end === -1) return -1;
+  const after = source[end];
+  return after === undefined || REDIRECT_DELIMITERS.includes(after) ? end : -1;
+}
 
 /**
- * Splits one shell command into words, or returns null when running it would involve anything but
- * a single simple command: a pipe, list, redirection, subshell or substitution.
+ * Splits a command line into simple commands joined by `&&`, `||`, `;` or `|`, or returns null when
+ * it holds anything else: another redirection, a background `&`, `|&`, a subshell, a substitution
+ * or an unquoted newline.
  */
-function tokenize(command: string): string[] | null {
-  const words: string[] = [];
+function splitCommands(source: string): SimpleCommand[] | null {
+  const commands: SimpleCommand[] = [];
+  let words: Word[] = [];
+  let redirects: Span[] = [];
   let word = "";
-  let inWord = false;
+  let wordStart = -1;
   let index = 0;
+  const startWord = () => {
+    if (wordStart === -1) wordStart = index;
+  };
   const endWord = () => {
-    if (inWord) words.push(word);
+    if (wordStart !== -1) words.push({ text: word, start: wordStart, end: index });
     word = "";
-    inWord = false;
+    wordStart = -1;
+  };
+  const endCommand = (operator: SimpleCommand["operator"]) => {
+    endWord();
+    commands.push({ words, redirects, operator });
+    words = [];
+    redirects = [];
   };
 
-  while (index < command.length) {
-    const char = command[index]!;
+  while (index < source.length) {
+    const char = source[index]!;
+    const next = source[index + 1];
     if (char === " " || char === "\t") {
       endWord();
       index += 1;
-    } else if (char === "\n" || char === "\r" || OPERATORS.has(char)) {
+    } else if (char === "\n" || char === "\r" || "<()`".includes(char)) {
       return null;
-    } else if (char === "#" && !inWord) {
+    } else if (char === ">") {
+      if (wordStart === -1 || source.slice(wordStart, index) !== "2") return null;
+      const end = stderrRedirectEnd(source, wordStart);
+      if (end === -1) return null;
+      redirects.push({ start: wordStart, end });
+      word = "";
+      wordStart = -1;
+      index = end;
+    } else if (char === "|") {
+      if (next === "&") return null;
+      const kind = next === "|" ? "||" : "|";
+      endCommand({ kind, start: index, end: index + kind.length });
+      index += kind.length;
+    } else if (char === "&") {
+      if (next !== "&") return null;
+      endCommand({ kind: "&&", start: index, end: index + 2 });
+      index += 2;
+    } else if (char === ";") {
+      endCommand({ kind: ";", start: index, end: index + 1 });
+      index += 1;
+    } else if (char === "#" && wordStart === -1) {
       break;
     } else if (char === "'") {
-      const close = command.indexOf("'", index + 1);
+      const close = source.indexOf("'", index + 1);
       if (close === -1) return null;
-      word += command.slice(index + 1, close);
-      inWord = true;
+      startWord();
+      word += source.slice(index + 1, close);
       index = close + 1;
     } else if (char === '"') {
+      startWord();
       index += 1;
       let closed = false;
-      while (index < command.length) {
-        const inner = command[index]!;
+      while (index < source.length) {
+        const inner = source[index]!;
         if (inner === '"') {
           closed = true;
           index += 1;
           break;
         }
-        if (inner === "`" || (inner === "$" && command[index + 1] === "(")) return null;
-        if (inner === "\\" && index + 1 < command.length) {
-          const next = command[index + 1]!;
-          word += '"\\$`\n'.includes(next) ? next : `\\${next}`;
+        if (inner === "`" || (inner === "$" && source[index + 1] === "(")) return null;
+        if (inner === "\\" && index + 1 < source.length) {
+          const escaped = source[index + 1]!;
+          word += '"\\$`\n'.includes(escaped) ? escaped : `\\${escaped}`;
           index += 2;
           continue;
         }
@@ -60,34 +155,179 @@ function tokenize(command: string): string[] | null {
         index += 1;
       }
       if (!closed) return null;
-      inWord = true;
     } else if (char === "\\") {
-      if (index + 1 >= command.length) return null;
-      const next = command[index + 1]!;
+      if (next === undefined) return null;
       if (next !== "\n") {
+        startWord();
         word += next;
-        inWord = true;
       }
       index += 2;
-    } else if (char === "$" && command[index + 1] === "(") {
+    } else if (char === "$" && next === "(") {
       return null;
     } else {
+      startWord();
       word += char;
-      inWord = true;
       index += 1;
     }
   }
-  endWord();
-  return words;
+  endCommand(undefined);
+  return commands;
 }
 
-function dropAssignments(words: string[]): string[] {
+function dropAssignments(words: ReadonlyArray<string>): string[] {
   let start = 0;
   while (start < words.length && ASSIGNMENT.test(words[start]!)) start += 1;
   return words.slice(start);
 }
 
 const basename = (program: string) => program.slice(program.lastIndexOf("/") + 1);
+const texts = (command: SimpleCommand) => command.words.map((word) => word.text);
+
+function commandEnd(command: SimpleCommand): number {
+  return Math.max(command.words.at(-1)?.end ?? 0, command.redirects.at(-1)?.end ?? 0);
+}
+
+function commandStart(command: SimpleCommand): number {
+  return Math.min(
+    command.words[0]?.start ?? Number.POSITIVE_INFINITY,
+    command.redirects[0]?.start ?? Number.POSITIVE_INFINITY,
+  );
+}
+
+// `set -x` and `set -v` trace to stderr, which a `2>&1` on the program would mix into its output.
+function isQuietSet(args: ReadonlyArray<string>): boolean {
+  if (args.length === 0) return false;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (!SET_CLUSTER.test(arg)) return false;
+    const options = arg.indexOf("o");
+    if (options === -1) continue;
+    // `set -o` without a name prints every option.
+    if (options !== arg.length - 1 || !SET_OPTION_NAMES.has(args[index + 1] ?? "")) return false;
+    index += 1;
+  }
+  return true;
+}
+
+/** A command that changes the shell's state and prints nothing to stdout. */
+function isPrelude(command: SimpleCommand): boolean {
+  if (command.redirects.length > 0) return false;
+  const [name, ...args] = texts(command);
+  switch (name) {
+    case "cd":
+      // `cd -` prints the directory it moves to.
+      return args.length === 0 || (args.length === 1 && args[0] !== "-");
+    case "export":
+      return args.length > 0 && args.every((arg) => EXPORT_ARGUMENT.test(arg));
+    case "unset":
+      return args.length > 0 && args.every((arg) => NAME.test(arg));
+    case "set":
+      return isQuietSet(args);
+    default:
+      return false;
+  }
+}
+
+/** `sort -o FILE` and `uniq IN OUT` write a file without a redirect. */
+function filterWritesFile(program: string, args: ReadonlyArray<string>): boolean {
+  if (program === "sort") return args.some((arg) => /^(?:-[^-]*o|--o)/.test(arg));
+  return program === "uniq" && args.filter((arg) => !/^-./.test(arg)).length > 1;
+}
+
+function isFilterStage(command: SimpleCommand): boolean {
+  const [path, ...args] = texts(command);
+  if (command.redirects.length > 0 || path === undefined) return false;
+  const program = basename(path);
+  return FILTER_PROGRAMS.has(program) && !filterWritesFile(program, args);
+}
+
+function isNoOpFallback(command: SimpleCommand): boolean {
+  const words = texts(command);
+  return command.redirects.length === 0 && words.length === 1 && NO_OP_FALLBACKS.has(words[0]!);
+}
+
+interface ProgramLine {
+  readonly words: ReadonlyArray<string>;
+  readonly harmless: ReadonlyArray<string>;
+  readonly filter: string | undefined;
+}
+
+/**
+ * Accepts `[prelude (&& | ;)]* PROGRAM [2>&1 | 2>/dev/null]* [| filter]* [|| true]`, where only the
+ * program's stdout can reach the agent; anything else returns null.
+ */
+function readProgramLine(
+  source: string,
+  commands: ReadonlyArray<SimpleCommand>,
+): ProgramLine | null {
+  const raw = (start: number, end: number) => source.slice(start, end).trim();
+  const harmless: string[] = [];
+  let index = 0;
+  let command = commands[index]!;
+  while (command.operator?.kind === "&&" || command.operator?.kind === ";") {
+    if (!isPrelude(command)) return null;
+    harmless.push(raw(commandStart(command), command.operator.end));
+    command = commands[++index]!;
+  }
+
+  const words = dropAssignments(texts(command));
+  if (words.length === 0) return null;
+  for (const redirect of command.redirects) harmless.push(raw(redirect.start, redirect.end));
+
+  let operator = command.operator;
+  let filter: string | undefined;
+  if (operator?.kind === "|") {
+    const filterStart = operator.start;
+    let filterEnd = filterStart;
+    while (operator?.kind === "|") {
+      const stage = commands[++index]!;
+      if (!isFilterStage(stage)) return null;
+      filterEnd = commandEnd(stage);
+      operator = stage.operator;
+    }
+    filter = raw(filterStart, filterEnd);
+  }
+  if (operator?.kind === "||") {
+    const fallback = commands[++index]!;
+    if (fallback.operator !== undefined || !isNoOpFallback(fallback)) return null;
+    harmless.push(raw(operator.start, commandEnd(fallback)));
+    operator = undefined;
+  }
+  return operator === undefined ? { words, harmless, filter } : null;
+}
+
+/**
+ * The script inside the one wrapper this reads through, null for a malformed shell wrapper, or
+ * undefined when the words are not a wrapper. The sudo form is matched word for word, for display
+ * only: any other option or order leaves `sudo` as the program.
+ */
+function wrappedScript(
+  words: ReadonlyArray<string>,
+): { readonly script: string; readonly runAs?: string } | null | undefined {
+  const [first, second, third, user, fifth] = words;
+  if (
+    first === "sudo" &&
+    second === "-n" &&
+    third === "-u" &&
+    user !== undefined &&
+    SUDO_USER.test(user) &&
+    (words.length === 7 || (words.length === 8 && fifth === "-H"))
+  ) {
+    const [shell, flag, script] = words.slice(-3) as [string, string, string];
+    return SHELLS.has(basename(shell)) && SHELL_COMMAND_FLAGS.has(flag)
+      ? { script, runAs: user }
+      : undefined;
+  }
+  if (
+    first !== undefined &&
+    SHELLS.has(basename(first)) &&
+    second !== undefined &&
+    SHELL_COMMAND_FLAGS.has(second)
+  ) {
+    return third === undefined || words.length !== 3 ? null : { script: third };
+  }
+  return undefined;
+}
 
 function flagName(arg: string): string | undefined {
   if (!arg.startsWith("-") || arg === "-" || arg === "--") return undefined;
@@ -129,7 +369,11 @@ export function positionalArgs(
   return positionals;
 }
 
-function describeOutput(args: ReadonlyArray<string>): { asksForJson: boolean; shaped: boolean } {
+function describeOutput(
+  program: string,
+  args: ReadonlyArray<string>,
+): { asksForJson: boolean; shaped: boolean } {
+  const programShapingFlags = PROGRAM_SHAPING_FLAGS.get(program);
   let asksForJson = false;
   let shaped = false;
   for (let index = 0; index < args.length; index += 1) {
@@ -140,7 +384,8 @@ function describeOutput(args: ReadonlyArray<string>): { asksForJson: boolean; sh
       asksForJson = true;
       continue;
     }
-    if (SHAPING_FLAGS.has(name.replace(/^--?/, ""))) shaped = true;
+    const bareName = name.replace(/^--?/, "");
+    if (SHAPING_FLAGS.has(bareName) || programShapingFlags?.has(bareName)) shaped = true;
     if (!JSON_VALUE_FLAGS.has(name)) continue;
     const value = name === arg ? args[index + 1] : arg.slice(name.length + 1);
     if (value?.toLowerCase() === "json") asksForJson = true;
@@ -150,29 +395,42 @@ function describeOutput(args: ReadonlyArray<string>): { asksForJson: boolean; sh
 }
 
 /**
- * Reduces a command line to one program invocation, after stripping a single `sh|bash|zsh -c`
- * wrapper, leading `VAR=value` assignments and the program's directory. Returns null for anything
- * compound or redirected, whose output is not one command's output.
+ * Reduces a command line to one program invocation, reading through one `sh -c` or literal sudo
+ * wrapper and recording silent preludes, stderr redirects, `|| true` and text filters in `compound`.
+ * Returns null for any other compound form, whose output is not one command's output.
  */
 export function analyzeCommandLine(command: string): CommandInvocation | null {
-  const outer = tokenize(command.trim());
-  if (outer === null) return null;
-  let words = dropAssignments(outer);
-  const [shell, flag, script] = words;
-  if (
-    shell !== undefined &&
-    SHELLS.has(basename(shell)) &&
-    flag !== undefined &&
-    SHELL_COMMAND_FLAGS.has(flag)
-  ) {
-    if (script === undefined || words.length !== 3) return null;
-    const inner = tokenize(script.trim());
-    if (inner === null) return null;
-    words = dropAssignments(inner);
+  let source = command.trim();
+  let commands = splitCommands(source);
+  if (commands === null) return null;
+  let runAs: string | undefined;
+  const [only] = commands;
+  if (commands.length === 1 && only !== undefined && only.redirects.length === 0) {
+    const wrapper = wrappedScript(dropAssignments(texts(only)));
+    if (wrapper === null) return null;
+    if (wrapper !== undefined) {
+      source = wrapper.script.trim();
+      commands = splitCommands(source);
+      if (commands === null) return null;
+      runAs = wrapper.runAs;
+    }
   }
-  const [program, ...args] = words;
-  if (program === undefined) return null;
-  const name = basename(program);
+
+  const line = readProgramLine(source, commands);
+  if (line === null) return null;
+  const [program, ...args] = line.words;
+  const name = basename(program!);
   if (name === "") return null;
-  return { program: name, args, ...describeOutput(args) };
+  const output = describeOutput(name, args);
+  const compound: CommandCompound | undefined =
+    line.harmless.length > 0 || line.filter !== undefined || runAs !== undefined
+      ? { harmless: line.harmless, filter: line.filter, runAs }
+      : undefined;
+  return {
+    program: name,
+    args,
+    asksForJson: output.asksForJson,
+    shaped: output.shaped || line.filter !== undefined,
+    ...(compound === undefined ? {} : { compound }),
+  };
 }

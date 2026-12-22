@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -181,6 +182,20 @@ it.effect.each([
       historyOrigin: "v1_import",
       linkOrigin,
       tags: ["private"],
+      openQuestions: [
+        {
+          key: "81657b22af3ba842",
+          text: "Deploy now?",
+          summary: "Deploy now?",
+          kind: "just-confirm",
+          firstAskedAt: snoozedAt,
+          runId: sourceRunId,
+        },
+      ],
+      questionAlertId: RuntimeRequestId.make("question:81657b22af3ba842:1"),
+      dismissedQuestionKeys: ["597db1aa530b6910"],
+      possibleQuestionAt: snoozedAt,
+      overseenByThreadId: ThreadId.make("thread:coordinator"),
     };
     const sourceRun = makeSourceRun("completed");
     const result = yield* planFork(sourceRun, {
@@ -199,6 +214,11 @@ it.effect.each([
     assert.notProperty(result.targetThread, "handedOffFrom");
     assert.notProperty(result.targetThread, "handedOffTo");
     assert.isUndefined(result.targetThread.handoff);
+    assert.notProperty(result.targetThread, "openQuestions");
+    assert.notProperty(result.targetThread, "questionAlertId");
+    assert.notProperty(result.targetThread, "overseenByThreadId");
+    assert.notProperty(result.targetThread, "dismissedQuestionKeys");
+    assert.notProperty(result.targetThread, "possibleQuestionAt");
     assert.equal(result.targetThread.historyOrigin, "v1_import");
     assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
     assert.deepEqual(result.targetThread.tags, ["private"]);

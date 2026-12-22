@@ -1,0 +1,455 @@
+import { CoordinatorCallId, RunId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  callQuestion,
+  detectAsks,
+  dismissQuestion,
+  nextQuestionAlertId,
+  pendingQuestionRequest,
+  recordAsks,
+  shellQuestions,
+  syncCalls,
+  type DetectedQuestion,
+  type QuestionState,
+} from "./needsYouQuestions.ts";
+
+const deploy = {
+  key: "81657b22af3ba842",
+  text: "Deploy now?",
+  summary: "Deploy now?",
+  kind: "just-confirm",
+} as const satisfies DetectedQuestion;
+const preview = {
+  key: "495f0d454e96ac9f",
+  text: "Use the preview?",
+  summary: "Use the preview?",
+  kind: "needs-your-call",
+} as const satisfies DetectedQuestion;
+const watching = {
+  key: "597db1aa530b6910",
+  text: "Keep watching?",
+  summary: "Keep watching?",
+  kind: "just-confirm",
+} as const satisfies DetectedQuestion;
+const shipping = {
+  key: "c74ca97fcca39d04",
+  text: "Do we ship?",
+  summary: "Do we ship?",
+  kind: "needs-your-call",
+} as const satisfies DetectedQuestion;
+
+describe("detectAsks", () => {
+  it.each([
+    ["numbered em dash", "**Just confirm — 3. Deploy now?**", deploy],
+    ["unnumbered en dash", "   **Needs your call – Use the preview?** Pick one.", preview],
+    ["numbered hyphen with no closer", "**Needs your call - 12. Use the preview?", preview],
+    ["unnumbered em dash", "**Just confirm — Deploy now?**", deploy],
+  ])("detects a %s question", (_name, message, expected) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [expected], possibleQuestion: false });
+  });
+
+  it("keeps the first occurrence and message order, using the collapsed unnumbered text as the key", () => {
+    const message = [
+      "**Needs your call — 1. Use  the\tpreview?**",
+      "**Just confirm — 2. Deploy now?**",
+      "**Needs your call — 9. Use the preview?**",
+      "**Just confirm — 2. Deploy now?**",
+    ].join("\r\n");
+    expect(detectAsks(message)).toStrictEqual({
+      questions: [
+        { ...preview, text: "Use  the\tpreview?", summary: "Use  the\tpreview?" },
+        deploy,
+      ],
+      possibleQuestion: false,
+    });
+    expect(detectAsks("**Needs your call — 42. Use the preview?**")).toStrictEqual({
+      questions: [preview],
+      possibleQuestion: false,
+    });
+  });
+
+  it.each([
+    ["four leading spaces", "    **Just confirm — Deploy now?**", ""],
+    ["block quote", "> **Just confirm — Deploy now?**", ""],
+    ["indented block quote", "   > **Just confirm — Deploy now?**", ""],
+    ["empty question", "**Just confirm — **", ""],
+    ["backtick fence", "```md\n**Just confirm — Deploy now?**\n```", ""],
+    ["tilde fence", "~~~md\n**Just confirm — Deploy now?**\n~~~", ""],
+    ["unclosed fence", "```md\n**Just confirm — Deploy now?**", ""],
+    ["mismatched fence", "~~~md\n```\n**Just confirm — Deploy now?**", ""],
+    ["shorter fence", "````md\n```\n**Just confirm — Deploy now?**", ""],
+  ])("ignores a %s", (_name, message, after) => {
+    expect(detectAsks([message, after].join("\n\n"))).toStrictEqual({
+      questions: [],
+      possibleQuestion: false,
+    });
+  });
+
+  it("detects questions before and after closed fences", () => {
+    const message = [
+      "**Needs your call — Use the preview?**",
+      "~~~md\n**Needs your call — Do we ship?**\n~~~",
+      "```md\n**Just confirm — Keep watching?**\n```",
+      "**Just confirm — Deploy now?**",
+    ].join("\n");
+    expect(detectAsks(message)).toStrictEqual({
+      questions: [preview, deploy],
+      possibleQuestion: false,
+    });
+  });
+
+  it.each([
+    [
+      "cuts a partial word",
+      "Should we use the existing staging environment for this upcoming deploy?",
+      "Should we use the existing staging environment for this…",
+      "3bf0035542a31f27",
+    ],
+    [
+      "keeps a word that ends at character 60",
+      "Should we use the existing staging environment for this next small deploy?",
+      "Should we use the existing staging environment for this next…",
+      "a5559e555ae38d8d",
+    ],
+    [
+      "leaves exactly 60 characters intact",
+      "123456789012345678901234567890123456789012345678901234567890",
+      "123456789012345678901234567890123456789012345678901234567890",
+      "decc538c07778696",
+    ],
+  ])("%s in the summary", (_name, text, summary, key) => {
+    expect(detectAsks(`**Just confirm — ${text}**`)).toStrictEqual({
+      questions: [{ key, text, summary, kind: "just-confirm" }],
+      possibleQuestion: false,
+    });
+  });
+
+  it("detects and keys the full question even when stored text must be shortened", () => {
+    const question = `${"0".repeat(500)}?`;
+    expect(detectAsks(`**Just confirm — ${question}**`)).toStrictEqual({
+      questions: [
+        {
+          key: "2574da9502b79a6b",
+          text: question,
+          summary: `${"0".repeat(60)}…`,
+          kind: "just-confirm",
+        },
+      ],
+      possibleQuestion: false,
+    });
+  });
+
+  it.each([
+    [
+      "last paragraph with trailing emphasis and blank lines",
+      "Status.\n\nShould we deploy?*_  \n\n",
+      true,
+    ],
+    ["last prose before a fence", "Should we deploy?\n\n```\nDone.\n```", true],
+    ["question in an earlier paragraph", "Should we deploy?\n\nThe build is running.", false],
+    ["question on an earlier line", "Should we deploy?\nThe build is running.", false],
+    ["indented continuation of prose", "One thing remains.\n    Should we deploy?", true],
+    ["indented code after a paragraph", "Status.\n\n    Should we deploy?", false],
+    ["question at the end of a code fence", "Status.\n\n```\nShould we deploy?\n```", false],
+    ["question at the end of an unclosed fence", "Status.\n\n~~~\nShould we deploy?", false],
+    ["question in inline code", "Status: `Should we deploy?`", false],
+    ["question in a block quote", "Status.\n\n> Should we deploy?", false],
+    ["no prose", "", false],
+  ])("reports the possible question flag for %s", (_name, message, possibleQuestion) => {
+    expect(detectAsks(message)).toStrictEqual({ questions: [], possibleQuestion });
+  });
+
+  it("suppresses a possible question when there is an explicit question", () => {
+    expect(detectAsks("**Just confirm — Deploy now?**\n\nAny other concerns?")).toStrictEqual({
+      questions: [deploy],
+      possibleQuestion: false,
+    });
+  });
+});
+
+const empty: QuestionState = {
+  openQuestions: [],
+  dismissedQuestionKeys: [],
+  possibleQuestionAt: null,
+};
+const earlier = DateTime.makeUnsafe("2026-12-19T00:00:00.000Z");
+const later = DateTime.makeUnsafe("2026-12-20T00:00:00.000Z");
+const firstRun = RunId.make("run-1");
+const nextRun = RunId.make("run-2");
+
+describe("recordAsks", () => {
+  it("keeps repeated ages, drops missing questions, and stores the latest run in oldest-first order", () => {
+    const previous: QuestionState = {
+      ...empty,
+      openQuestions: [
+        { ...deploy, firstAskedAt: earlier, runId: firstRun },
+        { ...shipping, firstAskedAt: earlier, runId: firstRun },
+      ],
+    };
+    const recorded = recordAsks(
+      previous,
+      { questions: [preview, deploy, watching], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: true },
+    );
+    expect(recorded).toStrictEqual({
+      ...empty,
+      openQuestions: [
+        { ...deploy, firstAskedAt: earlier, runId: nextRun },
+        { ...preview, firstAskedAt: later, runId: nextRun },
+        { ...watching, firstAskedAt: later, runId: nextRun },
+      ],
+    });
+    expect(
+      recordAsks(
+        recorded,
+        { questions: [], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
+    ).toStrictEqual(empty);
+  });
+
+  it("suppresses dismissed questions while repeated and forgets their keys once omitted", () => {
+    const previous: QuestionState = { ...empty, dismissedQuestionKeys: [preview.key, deploy.key] };
+    const repeated = recordAsks(
+      previous,
+      { questions: [deploy, watching], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: true },
+    );
+    expect(repeated).toStrictEqual({
+      ...empty,
+      openQuestions: [{ ...watching, firstAskedAt: later, runId: nextRun }],
+      dismissedQuestionKeys: [deploy.key],
+    });
+    expect(
+      recordAsks(
+        repeated,
+        { questions: [preview], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
+    ).toStrictEqual({
+      ...empty,
+      openQuestions: [{ ...preview, firstAskedAt: later, runId: nextRun }],
+    });
+  });
+
+  it("sets the possible question time, retains it across repeats, and clears it on explicit questions", () => {
+    const possible = { questions: [], possibleQuestion: true };
+    const first = recordAsks(empty, possible, {
+      runId: firstRun,
+      completedAt: earlier,
+      answered: true,
+    });
+    expect(first).toStrictEqual({ ...empty, possibleQuestionAt: earlier });
+    const repeated = recordAsks(first, possible, {
+      runId: nextRun,
+      completedAt: later,
+      answered: true,
+    });
+    expect(repeated).toStrictEqual({ ...empty, possibleQuestionAt: earlier });
+    expect(
+      recordAsks(
+        repeated,
+        { questions: [], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
+    ).toStrictEqual(empty);
+    expect(
+      recordAsks(
+        repeated,
+        { questions: [preview], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
+    ).toStrictEqual({
+      ...empty,
+      openQuestions: [{ ...preview, firstAskedAt: later, runId: nextRun }],
+    });
+  });
+
+  it("keeps open and dismissed questions through a run the person did not start", () => {
+    const previous: QuestionState = {
+      openQuestions: [{ ...deploy, firstAskedAt: earlier, runId: firstRun }],
+      dismissedQuestionKeys: [shipping.key],
+      possibleQuestionAt: earlier,
+    };
+    const run = { runId: nextRun, completedAt: later, answered: false };
+    expect(recordAsks(previous, { questions: [], possibleQuestion: false }, run)).toStrictEqual(
+      previous,
+    );
+    expect(
+      recordAsks(previous, { questions: [shipping, preview], possibleQuestion: false }, run),
+    ).toStrictEqual({
+      ...previous,
+      openQuestions: [
+        { ...deploy, firstAskedAt: earlier, runId: firstRun },
+        { ...preview, firstAskedAt: later, runId: nextRun },
+      ],
+    });
+  });
+
+  it("bounds stored text without changing the key calculated from the full question", () => {
+    const question = {
+      key: "2574da9502b79a6b",
+      text: `${"0".repeat(500)}?`,
+      summary: `${"0".repeat(60)}…`,
+      kind: "just-confirm",
+    } as const;
+    expect(
+      recordAsks(
+        empty,
+        { questions: [question], possibleQuestion: false },
+        { runId: firstRun, completedAt: earlier, answered: true },
+      ),
+    ).toStrictEqual({
+      ...empty,
+      openQuestions: [
+        {
+          ...question,
+          text: "0".repeat(500),
+          firstAskedAt: earlier,
+          runId: firstRun,
+        },
+      ],
+    });
+  });
+});
+
+describe("dismissQuestion", () => {
+  const openDeploy = { ...deploy, firstAskedAt: earlier, runId: firstRun };
+  const openPreview = { ...preview, firstAskedAt: later, runId: nextRun };
+  const previous: QuestionState = {
+    openQuestions: [openDeploy, openPreview],
+    dismissedQuestionKeys: [watching.key],
+    possibleQuestionAt: earlier,
+  };
+
+  it("returns null for an unknown key without changing state", () => {
+    expect(dismissQuestion(previous, shipping.key)).toBeNull();
+    expect(previous).toStrictEqual({
+      openQuestions: [openDeploy, openPreview],
+      dismissedQuestionKeys: [watching.key],
+      possibleQuestionAt: earlier,
+    });
+  });
+
+  it("removes only the named question and remembers its key", () => {
+    expect(dismissQuestion(previous, deploy.key)).toStrictEqual({
+      openQuestions: [openPreview],
+      dismissedQuestionKeys: [watching.key, deploy.key],
+      possibleQuestionAt: earlier,
+    });
+  });
+});
+
+describe("call cards", () => {
+  const card = callQuestion({
+    id: CoordinatorCallId.make("call_merge"),
+    question: "Merge the release?",
+    createdAt: earlier,
+  });
+
+  it("stay open through any run and leave only when the card stops waiting", () => {
+    const waiting = syncCalls(
+      { ...empty, openQuestions: [{ ...preview, firstAskedAt: later, runId: firstRun }] },
+      [card],
+    );
+    expect(waiting.openQuestions.map(({ text }) => text)).toEqual([
+      "Merge the release?",
+      "Use the preview?",
+    ]);
+    const answered = recordAsks(
+      waiting,
+      { questions: [], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: true },
+    );
+    expect(answered.openQuestions).toEqual([card]);
+    expect(syncCalls(answered, [])).toStrictEqual(empty);
+  });
+
+  it("stay quiet once dismissed while they wait, whatever the thread runs", () => {
+    const dismissed = dismissQuestion(syncCalls(empty, [card]), card.key)!;
+    const later1 = recordAsks(
+      dismissed,
+      { questions: [], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: true },
+    );
+    expect(syncCalls(later1, [card]).openQuestions).toEqual([]);
+    expect(syncCalls(later1, [])).toStrictEqual(empty);
+  });
+});
+
+describe("the pending request", () => {
+  const older = { ...deploy, firstAskedAt: earlier, runId: firstRun };
+  const newer = { ...preview, firstAskedAt: later, runId: nextRun };
+
+  it("changes id for a new question and keeps it when the new one is answered first", () => {
+    const first = { openQuestions: [older], questionAlertId: nextQuestionAlertId({}, [older]) };
+    const second = {
+      openQuestions: [older, newer],
+      questionAlertId: nextQuestionAlertId(first, [older, newer]),
+    };
+    const newerAnswered = {
+      openQuestions: [older],
+      questionAlertId: nextQuestionAlertId(second, [older]),
+    };
+    const requests = [first, second, newerAnswered].map((thread) =>
+      pendingQuestionRequest({ ...thread, settledOverride: null }, null),
+    );
+    expect(requests[1]?.id).not.toBe(requests[0]?.id);
+    expect(requests[2]?.id).toBe(requests[1]?.id);
+    expect(requests.map((request) => request?.createdAt)).toEqual([earlier, later, earlier]);
+    const askedAgain = { ...newer, firstAskedAt: DateTime.add(later, { minutes: 1 }) };
+    expect(nextQuestionAlertId(newerAnswered, [older, askedAgain])).not.toBe(requests[1]?.id);
+    expect(nextQuestionAlertId(newerAnswered, [])).toBeNull();
+  });
+
+  it("says when nothing but call cards waits", () => {
+    const card = callQuestion({
+      id: CoordinatorCallId.make("call_merge"),
+      question: "Merge the release?",
+      createdAt: earlier,
+    });
+    const cardsOnly = (openQuestions: QuestionState["openQuestions"], answering: RunId | null) =>
+      pendingQuestionRequest({ openQuestions, settledOverride: null }, answering)?.callCardsOnly;
+    expect(cardsOnly([card], null)).toBe(true);
+    expect(cardsOnly([card, newer], null)).toBeUndefined();
+    expect(cardsOnly([card, newer], firstRun)).toBe(true);
+    expect(cardsOnly([card, newer], nextRun)).toBeUndefined();
+  });
+});
+
+describe("shellQuestions", () => {
+  it("returns only the three oldest summaries and counts every open question", () => {
+    expect(
+      shellQuestions({
+        openQuestions: [
+          { ...deploy, firstAskedAt: earlier, runId: nextRun },
+          { ...preview, firstAskedAt: later, runId: nextRun },
+          { ...watching, firstAskedAt: later, runId: nextRun },
+          { ...shipping, firstAskedAt: later, runId: nextRun },
+        ],
+        dismissedQuestionKeys: [],
+        possibleQuestionAt: null,
+      }),
+    ).toStrictEqual({
+      openQuestions: [
+        { key: deploy.key, summary: "Deploy now?", kind: "just-confirm", firstAskedAt: earlier },
+        {
+          key: preview.key,
+          summary: "Use the preview?",
+          kind: "needs-your-call",
+          firstAskedAt: later,
+        },
+        { key: watching.key, summary: "Keep watching?", kind: "just-confirm", firstAskedAt: later },
+      ],
+      openQuestionCount: 4,
+      possibleQuestionAt: null,
+    });
+    expect(shellQuestions({ ...empty, possibleQuestionAt: earlier })).toStrictEqual({
+      openQuestions: [],
+      openQuestionCount: 0,
+      possibleQuestionAt: earlier,
+    });
+  });
+});

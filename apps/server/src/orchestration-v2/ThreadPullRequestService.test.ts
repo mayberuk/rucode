@@ -673,12 +673,19 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             getPullRequestSnapshot: (options) =>
               Effect.gen(function* () {
                 const store = yield* ProjectionStore.ProjectionStoreV2;
+                const {
+                  openQuestions: _openQuestions,
+                  openQuestionCount: _openQuestionCount,
+                  possibleQuestionAt: _possibleQuestionAt,
+                  lastVisitedAt,
+                  ...createdThread
+                } = thread;
                 yield* store.apply({
                   id: EventId.make(`event:${thread.id}:created`),
                   type: "thread.created",
                   threadId: thread.id,
                   occurredAt: NOW,
-                  payload: { ...thread, lastVisitedAt: thread.lastVisitedAt ?? null },
+                  payload: { ...createdThread, lastVisitedAt: lastVisitedAt ?? null },
                 });
                 const sql = yield* SqlClient.SqlClient;
                 yield* sql`INSERT INTO orchestration_events (

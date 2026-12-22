@@ -671,7 +671,7 @@ describe("Desk call decisions", () => {
 });
 
 describe("Desk reviewed today", () => {
-  it("shows action and time for each reviewed call, and Undo only for today's", async () => {
+  it("shows action and time for each reviewed call, Undo only for today's, and why one was superseded", async () => {
     setup();
     await setFeed(
       liveFeed(
@@ -679,6 +679,10 @@ describe("Desk reviewed today", () => {
           reviewedToday: [
             summary("k1", "kept", localIso(14, 13, 49), "Kept one?"),
             summary("d1", "declined", localIso(13, 23, 30), "Yesterday's?"),
+            {
+              ...summary("s1", "superseded", localIso(14, 13, 50), "Outdated one?"),
+              note: "The pull request merged",
+            },
           ],
         }),
       ),
@@ -693,6 +697,11 @@ describe("Desk reviewed today", () => {
     expect(earlier.textContent).toContain("Declined at");
     expect(today.textContent).toContain("Undo");
     expect(earlier.textContent).not.toContain("Undo");
+
+    const superseded = screen.container.querySelector('[data-reviewed-call="call_s1"]')!;
+    expect(superseded.textContent).toMatch(/Superseded at (1:50|13:50)/);
+    expect(superseded.textContent).toContain("The pull request merged");
+    expect(superseded.textContent).not.toContain("Undo");
   });
 
   it("sends undo for the reviewed call", async () => {
@@ -783,7 +792,10 @@ describe("Desk call ask why", () => {
     await using screen = await renderTab();
     await screen.getByRole("button", { name: /Decided for you/ }).click();
 
-    await screen.getByRole("button", { name: "Ask why" }).click();
+    // The group slides open and can carry the button away between mouse down and mouse up.
+    const askWhy = screen.getByRole("button", { name: "Ask why" });
+    await expect.element(askWhy).toBeInViewport({ ratio: 1 });
+    await askWhy.click();
     await screen.getByRole("textbox", { name: "Ask about this call" }).fill("Why not Docker?");
     await screen.getByRole("button", { name: "Send question" }).click();
 

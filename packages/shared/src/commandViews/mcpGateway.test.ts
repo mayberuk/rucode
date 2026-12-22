@@ -36,6 +36,23 @@ const GENERIC_TITLE = {
 const settled = (command: string, output: string | undefined, exitCode = 0) =>
   summarizeCommandExecution({ command, output, exitCode, running: false });
 
+describe("mcp-gateway discovery", () => {
+  it.each([
+    ['mcp-gateway tools --search "x"', "mcp-gateway tools", "tools"],
+    ["mcp-gateway describe jira_search --json", "mcp-gateway describe", "describe"],
+  ])("summarizes %s without decoding output", (command, subject, verb) => {
+    const summary = {
+      view: "mcp-gateway.call",
+      subject,
+      chips: [],
+      discovery: { program: "mcp-gateway", verb },
+    };
+    expect(settled(command, genericOutput)).toStrictEqual(summary);
+    expect(settled(command, '{"message":"lookup failed"}', 1)).toStrictEqual(summary);
+    expect(parseCommandView(command, genericOutput)).toBeUndefined();
+  });
+});
+
 describe("mcp-gateway Jira issue", () => {
   const issue = jiraFixture.issue;
 

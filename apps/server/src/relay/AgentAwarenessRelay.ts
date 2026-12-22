@@ -1,5 +1,6 @@
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  isCoordinatorWakeMessageId,
   isListedThreadLineage,
   type EnvironmentId,
   type OrchestrationV2DomainEvent,
@@ -7,6 +8,7 @@ import {
   type PluginRun,
   type Project,
   type ProjectId,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
@@ -58,6 +60,7 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as PluginCards from "../pluginCards/core/PluginCards.ts";
@@ -181,17 +184,15 @@ export const makeAgentAwarenessPublishWorker = Effect.fnUntraced(function* <R>(
 
 function agentAwarenessPublishIdentity(
   state: RelayAgentActivityState | null,
-  subagentRequest: SubagentRequestAwareness | null = null,
+  waitId: string | null = null,
 ): string {
   if (state === null) {
     return "null";
   }
   const { updatedAt: _updatedAt, ...meaningfulState } = state;
-  // A child's next request reads the same as its last one, but it is a new
-  // wait and must reach the phone.
-  return JSON.stringify(
-    subagentRequest === null ? meaningfulState : [meaningfulState, subagentRequest.requestId],
-  );
+  // The next request of a child, or the next recorded question, reads the same as the last one,
+  // but it is a new wait and must reach the phone.
+  return JSON.stringify(waitId === null ? meaningfulState : [meaningfulState, waitId]);
 }
 
 const CLEARED_PUBLISH_IDENTITY = agentAwarenessPublishIdentity(null);
@@ -344,6 +345,11 @@ interface SubagentAlert {
 const waitingUser = (thread: AgentAwarenessThread | null) =>
   thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
 
+const recordedQuestionId = (thread: AgentAwarenessThread | null) => {
+  const id = thread?.pendingRuntimeRequest?.id;
+  return id !== undefined && questionKeyOfRequest(id) !== null ? id : null;
+};
+
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
   readonly thread: Option.Option<AgentAwarenessThread>;
@@ -469,6 +475,8 @@ export const make = Effect.gen(function* () {
   // its first alert time through parent renames, relinks and the parent's own requests.
   const childAlertByThread = new Map<ThreadId, SubagentAlert>();
   const subagentRequests = new Map<ThreadId, SubagentRequest>();
+  // The last run each thread had while a coordinator ran it, so a release does not announce its end.
+  const overseenRuns = new Map<ThreadId, RunId | null>();
 
   const readSecretString = (name: string) =>
     secrets
@@ -511,8 +519,15 @@ export const make = Effect.gen(function* () {
 
   // Confirm through the same worker so tombstones cannot race live updates; recovery clears the deadline.
   const publishConfirmDeadlines = new Map<ThreadId, number>();
-  // Threads whose confirmation holds a completion, so a thread that settles during the hold still alerts.
-  const heldCompletions = new Set<ThreadId>();
+  // Completions a confirmation holds, so a thread that settles during the hold still alerts.
+  const heldCompletions = new Map<
+    ThreadId,
+    {
+      readonly runId: RunId | null;
+      readonly projectId: string | null;
+      readonly state: RelayAgentActivityState;
+    }
+  >();
   let schedulePublishConfirm: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
   const publishRetries = new Map<
     ThreadId,
@@ -691,13 +706,41 @@ export const make = Effect.gen(function* () {
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
-    const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
+    const publishIdentity = agentAwarenessPublishIdentity(
+      snapshot.state,
+      snapshot.subagentWait?.requestId ??
+        (snapshot.state?.phase === "waiting_for_input" ? recordedQuestionId(threadShell) : null),
+    );
+    const held = heldCompletions.get(threadId);
+    if (
+      held !== undefined &&
+      Option.isSome(thread) &&
+      thread.value.latestRunId !== held.runId &&
+      (yield* isCoordinatorWake(thread.value))
+    ) {
+      yield* publishState({ ...held, reason: "held-completion" }).pipe(withRelayClientTracing);
+      heldCompletions.delete(threadId);
+      publishConfirmDeadlines.delete(threadId);
+      yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
+        new Map(publishedStates).set(threadId, agentAwarenessPublishIdentity(held.state)),
+      );
+    }
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
+    if (threadShell?.overseenByThreadId != null) {
+      overseenRuns.set(threadId, threadShell.latestRunId);
+      if (snapshot.state === null && !hasLivePublishedState(publishedStateByThread, threadId))
+        return;
+    }
     if (
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !hasLivePublishedState(publishedStateByThread, threadId)
     ) {
-      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
+      if (
+        Option.isNone(thread) ||
+        !terminalWorkSinceStart(thread.value, startedAt) ||
+        overseenRuns.get(threadId) === thread.value.latestRunId
+      )
+        return;
     }
     const heartbeatDue =
       heartbeatDueByWorkingThread.get(threadId) === true &&
@@ -725,7 +768,13 @@ export const make = Effect.gen(function* () {
     // alerts on every move into completed.
     const requiresConfirmation = snapshot.state === null || snapshot.state?.phase === "completed";
     if (requiresConfirmation) {
-      if (snapshot.state?.phase === "completed") heldCompletions.add(threadId);
+      if (snapshot.state?.phase === "completed") {
+        heldCompletions.set(threadId, {
+          runId: threadShell?.latestRunId ?? null,
+          projectId: snapshot.projectId,
+          state: snapshot.state,
+        });
+      }
       const nowMs = (yield* DateTime.now).epochMilliseconds;
       const deadline = publishConfirmDeadlines.get(threadId);
       if (deadline === undefined) {
@@ -834,6 +883,18 @@ export const make = Effect.gen(function* () {
     threads
       .getAgentAwarenessSnapshot(threadId)
       .pipe(Effect.map((snapshot) => snapshot.threads[0] ?? null));
+
+  // Its success is quiet, so a completion it replaces would go unannounced. Any other run
+  // announces its own end, and the hold keeps the two to one alert.
+  const isCoordinatorWake = Effect.fn("AgentAwarenessRelay.isCoordinatorWake")(function* (
+    thread: AgentAwarenessThread,
+  ) {
+    if (thread.latestRunBackgroundWake !== true || thread.latestRunId === null) return false;
+    const { runs } = yield* threads.getThreadRecords(thread.id, ["runs"], {
+      runIds: [thread.latestRunId],
+    });
+    return runs.some((run) => isCoordinatorWakeMessageId(run.userMessageId));
+  });
 
   // The subagent helpers below are untraced: they run per event inside
   // publishThreadUnsafe, whose span already covers them.

@@ -21,6 +21,7 @@ const baseState: ThreadActionMenuState = {
   autoSettleEnabled: true,
   isSnoozed: false,
   canSnoozeNow: true,
+  dismissibleQuestionCount: 0,
   isRegeneratingTitle: false,
   isRunning: false,
   hasCompletedRun: true,

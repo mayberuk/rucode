@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { withoutCallCards } from "@t3tools/client-runtime/state/threads";
 import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -31,7 +32,7 @@ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
-  callsToReview,
+  callsNeedingYou,
   coordinatedMark,
   coordinatedRecord,
   coordinatorRowLabel,
@@ -102,8 +103,10 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
   const now = useCoordinatorNow(environmentId);
   const shell = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
   const working =
-    feed.kind === "live" && shell !== null && resolveSidebarThreadStatus(shell) === "working";
-  const calls = feed.kind === "live" ? callsToReview(feed) : null;
+    feed.kind === "live" &&
+    shell !== null &&
+    resolveSidebarThreadStatus(withoutCallCards(shell) ?? shell) === "working";
+  const calls = feed.kind === "live" ? callsNeedingYou(feed) : null;
   const localLastVisitedAt = useUiStateStore(
     (state) =>
       state.threadLastVisitedAtById[scopedThreadKey(scopeThreadRef(environmentId, threadId))],
@@ -135,9 +138,9 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
       since: formatDayAwareTimestamp(lostAt, timestampFormat, now.getTime(), undefined, m),
     };
   } else if (feed.kind !== "live") state = { kind: "loading" };
-  else if (overseenCount(feed) === 0) state = { kind: "empty" };
+  else if (overseenCount(feed) === 0) state = { kind: "empty", calls };
   else {
-    state = { kind: "runs", summary: runMarkSummary(feed, now), calls: calls?.count ?? null };
+    state = { kind: "runs", summary: runMarkSummary(feed, now), calls };
   }
 
   const openCoordinator = () =>
@@ -215,9 +218,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
             </span>
           )}
           {state.kind === "runs" && flag === null ? <RunMarks summary={state.summary} /> : null}
-          {calls === null || state.kind !== "runs" ? null : (
-            <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
-          )}
+          {calls === null ? null : <CoordinatorCallsBadge count={calls} />}
         </PreviewCardTrigger>
         <PreviewCardPopup side="right" align="start" sideOffset={12}>
           <SidebarCoordinatorCard

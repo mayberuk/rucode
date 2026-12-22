@@ -16,6 +16,7 @@ import {
   RunAttemptId,
   TurnItemId,
   RuntimeRequestId,
+  type OrchestrationV2OpenQuestion,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
@@ -4624,12 +4625,28 @@ describe("coordinator wakes", () => {
       } as never,
     },
   });
-  const rowsOf = (timelineEntries: ReadonlyArray<TimelineEntry>) =>
+  const openQuestion = (
+    text: string,
+    minute: number,
+    run?: string,
+  ): OrchestrationV2OpenQuestion => ({
+    key: text.slice(0, 16),
+    text,
+    summary: text,
+    kind: "needs-your-call",
+    firstAskedAt: DateTime.makeUnsafe(at(minute)),
+    ...(run === undefined ? {} : { runId: RunId.make(run) }),
+  });
+  const rowsOf = (
+    timelineEntries: ReadonlyArray<TimelineEntry>,
+    openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion>,
+  ) =>
     deriveMessagesTimelineRows({
       timelineEntries,
       isWorking: false,
       turnDiffSummaries: [],
       supportsConversationRollback: false,
+      openQuestions,
     });
 
   it("folds back-to-back wake turns into one row and keeps the person's conversation intact", () => {
@@ -4697,6 +4714,54 @@ describe("coordinator wakes", () => {
           : row.kind,
       ),
     ).toEqual([["quiet"], ["Hold the release cut?"], ["quiet"]]);
+  });
+
+  it("keeps every reply whose question is still open on screen, until it is answered", () => {
+    const entries = [
+      wake("wake_a", "r1", 9, []),
+      message("w1", "assistant", "r1", 9, "**Needs your call — 1. Which launch date?**"),
+      wake("wake_b", "r2", 20, []),
+      message("w2", "assistant", "r2", 20, "Nothing new."),
+      wake("wake_c", "r3", 30, []),
+      message("w3", "assistant", "r3", 30, "**Just confirm — 1. Should the driver wait?**"),
+    ];
+    const date = openQuestion("Which launch date?", 9, "r1");
+    const shown = (openQuestions: ReadonlyArray<OrchestrationV2OpenQuestion>) =>
+      rowsOf(entries, openQuestions).map((row) =>
+        row.kind === "coordinator-wakes"
+          ? row.wakes.map((entry) => (entry.asked ? "asked" : "quiet"))
+          : row.kind === "message" && row.message.id,
+      );
+
+    expect(shown([date, openQuestion("Should the driver wait?", 30, "r3")])).toEqual([
+      ["asked"],
+      "w1",
+      ["quiet"],
+      ["asked"],
+      "w3",
+    ]);
+    expect(shown([date])).toEqual([["asked"], "w1", ["quiet", "quiet"]]);
+    expect(shown([])).toEqual([["quiet", "quiet", "quiet"]]);
+  });
+
+  it("names an open card on the wake it was raised in when the chat holds no tool call for it", () => {
+    const entries = [
+      wake("wake_a", "r1", 9, []),
+      message("w1", "assistant", "r1", 10, "Working on it."),
+      wake("wake_b", "r2", 20, []),
+      message("w2", "assistant", "r2", 21, "Nothing new."),
+      message("q1", "user", "r3", 30, "How is it going?"),
+      message("a1", "assistant", "r3", 31, "Well."),
+    ];
+    const calls = (minute: number) =>
+      rowsOf(entries, [openQuestion("Hold the release cut?", minute)]).flatMap((row) =>
+        row.kind === "coordinator-wakes"
+          ? [row.wakes.map((entry) => entry.call?.question ?? "quiet")]
+          : [],
+      );
+
+    expect(calls(10)).toEqual([["Hold the release cut?"], ["quiet"]]);
+    expect(calls(31)).toEqual([["quiet", "quiet"]]);
   });
 
   it("keeps delivered messages and errors, and counts a call only once it succeeded", () => {

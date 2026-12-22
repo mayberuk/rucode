@@ -38,6 +38,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-provider-instance";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
@@ -48,7 +49,7 @@ import {
 import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
-import { msg, type Msg } from "gt-i18n";
+import { msg, plural, type Msg } from "gt-i18n";
 import { memo } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -1214,6 +1215,9 @@ function ThreadListRowView(props: ThreadRowData) {
         return Actions.unsettleThread(thread);
       case "unsnooze":
         return Actions.unsnoozeThread(thread);
+      case "dismiss-question":
+        void Actions.dismissThreadQuestions(thread);
+        return;
       case "archive":
         return Actions.archiveThread(thread);
       case "delete":
@@ -1727,6 +1731,7 @@ function threadRowMenu(input: {
   readonly resolve: MessageResolver;
 }): MenuEntry[] {
   const { thread, context, resolve: m } = input;
+  const dismissibleQuestionCount = dismissibleQuestionKeys(thread.source).length;
   const DELETE: RowMenuAction = {
     id: "delete",
     title: m(msg({ context: "verb, thread action" })`Delete`),
@@ -1775,6 +1780,20 @@ function threadRowMenu(input: {
             title: m(msg("Continue on another machine")),
             image: "arrow.up.right",
             disabled: !threadRuntimeCanArchive(thread.runtime),
+          },
+        ]
+      : []),
+    ...(dismissibleQuestionCount > 0
+      ? [
+          {
+            id: "dismiss-question",
+            title: m(
+              msg`${plural(
+                { count: dismissibleQuestionCount },
+                { one: "Dismiss question", other: "Dismiss questions" },
+              )}`,
+            ),
+            image: "questionmark.bubble",
           },
         ]
       : []),

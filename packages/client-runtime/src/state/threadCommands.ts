@@ -17,6 +17,7 @@ import {
   type EnvironmentShellStatus,
   shellCommandHistoryInvalidated,
 } from "./shell.ts";
+import { isRecordedQuestion } from "./threadShell.ts";
 import { createThreadTriageOutbox } from "./threadTriageOutbox.ts";
 import * as DateTime from "effect/DateTime";
 
@@ -50,6 +51,7 @@ import {
   linkThreadIssue,
   respondToThreadApproval,
   respondToThreadUserInput,
+  dismissThreadQuestions,
   dismissThreadUserInput,
   revertThreadCheckpoint,
   setThreadInteractionMode,
@@ -96,8 +98,9 @@ function applySettle(
   now: DateTime.Utc,
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
+  const request = thread.pendingRuntimeRequest;
   return !accepted &&
-    (thread.pendingRuntimeRequest !== null ||
+    ((request !== null && !isRecordedQuestion(request.id)) ||
       ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
     ? thread
     : {
@@ -476,6 +479,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     dismissUserInput: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:dismiss-user-input",
       execute: dismissThreadUserInput,
+      scheduler,
+      concurrency,
+    }),
+    dismissQuestions: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:dismiss-questions",
+      execute: dismissThreadQuestions,
       scheduler,
       concurrency,
     }),

@@ -18,6 +18,7 @@ import {
   WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2OpenQuestion,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
   type ProjectMutation,
@@ -25,6 +26,7 @@ import {
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -48,6 +50,7 @@ import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
+  dismissThreadQuestions,
   forkSideChat,
   interruptThreadTurn,
   promoteQueuedRun,
@@ -86,12 +89,16 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projectionRequests?: ThreadId[];
   readonly projectionInputs?: OrchestrationV2GetThreadProjectionInput[];
   readonly advertiseThreadStop?: boolean;
+  readonly onCommand?: (command: OrchestrationV2Command) => Effect.Effect<void, Refused>;
+  readonly readOpenQuestions?: () => ReadonlyArray<OrchestrationV2OpenQuestion>;
 }) {
   const client = {
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         input.commands.push(command);
-        return { sequence: input.commands.length };
+        return Effect.as(input.onCommand?.(command) ?? Effect.void, {
+          sequence: input.commands.length,
+        });
       }),
     [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (
       requestInput: OrchestrationV2GetThreadProjectionInput,
@@ -99,7 +106,11 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
       Effect.sync(() => {
         input.projectionRequests?.push(requestInput.threadId);
         input.projectionInputs?.push(requestInput);
-        return input.projection ?? v2Projection;
+        const projection = input.projection ?? v2Projection;
+        const openQuestions = input.readOpenQuestions?.();
+        return openQuestions === undefined
+          ? projection
+          : { ...projection, thread: { ...projection.thread, openQuestions } };
       }),
     [ORCHESTRATION_V2_WS_METHODS.launchThread]: (launchInput: OrchestrationV2ThreadLaunchInput) =>
       Effect.sync(() => {
@@ -176,6 +187,61 @@ describe("V2 environment commands", () => {
         { type: "queued-run.start", commandId: "send-selected", threadId, runId: "selected" },
         { type: "queue.resume", commandId: "resume-queue", threadId },
       ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  const dismissFive = Effect.fnUntraced(function* (
+    open: Map<string, OrchestrationV2OpenQuestion>,
+    hooks: { readonly afterRead?: () => void; readonly refuses?: string },
+  ) {
+    const supervisor = yield* makeSupervisor({
+      commands: [],
+      projects: [],
+      readOpenQuestions: () => {
+        const questions = [...open.values()];
+        hooks.afterRead?.();
+        return questions;
+      },
+      onCommand: (command) =>
+        command.type === "thread.question.dismiss" &&
+        command.questionKey !== hooks.refuses &&
+        open.delete(command.questionKey)
+          ? Effect.void
+          : new Refused(),
+    });
+    return yield* dismissThreadQuestions({
+      threadId: v2ThreadId,
+      askedThrough: DateTime.add(v2Now, { minutes: 4 }),
+    }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+  });
+  const askQuestions = () =>
+    new Map(
+      ["one", "two", "three", "four", "five", "asked-later"].map((key, minutes) => [
+        key,
+        {
+          key,
+          text: `${key}?`,
+          summary: `${key}?`,
+          kind: "needs-your-call" as const,
+          firstAskedAt: DateTime.add(v2Now, { minutes }),
+        },
+      ]),
+    );
+
+  it.effect("dismisses all questions open at the click, also when one closes elsewhere", () =>
+    Effect.gen(function* () {
+      const open = askQuestions();
+      yield* dismissFive(open, { afterRead: () => open.delete("two") });
+      expect([...open.keys()]).toEqual(["asked-later"]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("stops dismissing at a question the server keeps open", () =>
+    Effect.gen(function* () {
+      const open = askQuestions();
+      const error = yield* dismissFive(open, { refuses: "two" }).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(Refused);
+      expect([...open.keys()]).toEqual(["two", "three", "four", "five", "asked-later"]);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

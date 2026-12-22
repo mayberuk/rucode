@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { HistoryIcon, LayersIcon, PlugIcon } from "lucide-react";
+import { HistoryIcon, LayersIcon, PlugIcon, TerminalIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -7,7 +7,8 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { ConfluenceIcon, GitLabIcon, JiraIcon, SlackIcon } from "../../Icons";
 import { Badge } from "../../ui/badge";
-import type { CommandCallDetail, CommandCallToken } from "./commandRun.logic";
+import { CommandCompoundChips } from "./CommandCompoundChips";
+import type { CommandCallDetail, CommandCallToken, CommandRunMarkKey } from "./commandRun.logic";
 import { CommandSummaryFacts, type CommandSummaryText } from "./CommandSummaryLine";
 import { formatCommandSeconds, type CommandSummaryRowModel } from "./commandSummary.logic";
 
@@ -29,15 +30,15 @@ export function CommandRunMarkIcon({
   markKey,
   className,
 }: {
-  markKey: string;
+  markKey: CommandRunMarkKey;
   className?: string;
 }) {
-  const Icon = MARK_ICONS[markKey];
+  const Icon = typeof markKey === "symbol" ? TerminalIcon : MARK_ICONS[markKey];
   return Icon ? (
     <Icon aria-hidden className={cn("size-3.5 shrink-0", className)} />
   ) : (
     <span aria-hidden className={cn("font-medium text-2xs leading-none", className)}>
-      {markKey.charAt(0).toUpperCase()}
+      {typeof markKey === "string" ? markKey.charAt(0).toUpperCase() : null}
     </span>
   );
 }
@@ -88,12 +89,14 @@ export function CommandRunCallLabel({
   fallback,
   running,
   rawCommand,
+  command,
   expanded,
 }: {
   detail: CommandCallDetail | null;
   fallback: CommandSummaryText;
   running: boolean;
   rawCommand: string;
+  command?: string | undefined;
   expanded: boolean;
 }) {
   const gt = useGT();
@@ -140,6 +143,7 @@ export function CommandRunCallLabel({
           ))}
         </span>
       ) : null}
+      {command ? <CommandCompoundChips command={command} /> : null}
       <span
         aria-hidden
         className={cn(

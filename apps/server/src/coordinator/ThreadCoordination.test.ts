@@ -1,0 +1,428 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  EventId,
+  NodeId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2AppThread,
+  type OverseenReason,
+  type RaiseCallParameters,
+} from "@t3tools/contracts";
+import { assert, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../config.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ProcessRunner } from "../processRunner.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { HostResources } from "../resourceTelemetry/HostResources.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
+import { layer as grantLayer } from "./CoordinatorGrant.ts";
+import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
+import { CoordinatorInputs, inputsLayer } from "./CoordinatorService.ts";
+import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
+import * as ThreadCoordination from "./ThreadCoordination.ts";
+
+const START = "2026-12-22T10:30:00.000Z";
+const coordinator = ThreadId.make("thread:coordinator");
+const successor = ThreadId.make("thread:successor");
+const driver = ThreadId.make("thread:driver");
+const provider = ProviderInstanceId.make("claudeAgent");
+
+const testLayer = callsLayer.pipe(
+  Layer.provideMerge(grantLayer),
+  Layer.provideMerge(registryLayer),
+  Layer.provideMerge(Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestLayer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      EventStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    ),
+  ),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+  Layer.provideMerge(ServerConfig.layerTest("/work/main", { prefix: "coordination-test-" })),
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const orchestratedLayer = ThreadManagement.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      CommandReceiptStore.layer,
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "thread-coordination" },
+        ProviderAdapterRegistry.layerFromAdapters([]),
+        { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+      ),
+    ),
+  ),
+  Layer.provideMerge(testLayer),
+);
+
+const thread = (id: ThreadId, createdBy: "user" | "agent"): OrchestrationV2AppThread => {
+  const now = DateTime.makeUnsafe(START);
+  return {
+    id,
+    createdBy,
+    creationSource: createdBy === "agent" ? "mcp" : "web",
+    projectId: ProjectId.make("project:coordinator"),
+    title: `Title of ${id}`,
+    providerInstanceId: provider,
+    modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+};
+
+const card = (question: string): RaiseCallParameters => ({
+  threadId: null,
+  class: "direction",
+  question,
+  options: [
+    { key: "yes", label: "Yes" },
+    { key: "no", label: "No" },
+  ],
+  recommended: "yes",
+  why: [
+    { text: "First reason.", source: { kind: "repo", ref: "README.md", label: "Readme" } },
+    { text: "Second reason.", source: { kind: "repo", ref: "README.md", label: "Readme" } },
+  ],
+  rejected: [{ option: "no", text: "Nothing to gain." }],
+  reverse: {
+    reversible: true,
+    how: "Ask again.",
+    cost: "One message",
+    undoEstimate: "1 min",
+  },
+  evidence: [],
+  evidenceNote: "none",
+  comparison: null,
+  dispatchDecision: null,
+  grantRequest: null,
+  outsideGrantReason: "Only the person can choose this.",
+});
+
+/** Real records and projection; a dispatch is applied to the thread the way the orchestrator does. */
+const setup = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.parse(START));
+  const sink = yield* EventSink.EventSinkV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const registry = yield* CoordinatorRegistry;
+  const calls = yield* CoordinatorCalls;
+  let events = 0;
+  const write = (
+    type: "thread.created" | "thread.metadata-updated",
+    payload: OrchestrationV2AppThread,
+  ) =>
+    sink.write({
+      events: [
+        {
+          type,
+          id: EventId.make(`event:${++events}`),
+          threadId: payload.id,
+          occurredAt: payload.createdAt,
+          payload,
+        },
+      ],
+    });
+  yield* write("thread.created", thread(coordinator, "user"));
+  yield* write("thread.created", thread(successor, "user"));
+  yield* registry.setCoordinatorThread(coordinator);
+
+  const synced = yield* Queue.unbounded<{
+    readonly threadId: ThreadId;
+    readonly overseenBy: ThreadId | null;
+    readonly waiting: ReadonlyArray<string>;
+  }>();
+  const management = Layer.mock(ThreadManagement.ThreadManagementService)({
+    dispatch: (command) =>
+      Effect.gen(function* () {
+        assert(command.type === "thread.coordination.sync");
+        const current = yield* projections.getThread(command.threadId);
+        yield* write("thread.metadata-updated", {
+          ...current,
+          overseenByThreadId: command.overseenByThreadId,
+          openQuestions: command.waitingCalls,
+        });
+        yield* Queue.offer(synced, {
+          threadId: command.threadId,
+          overseenBy: command.overseenByThreadId,
+          waiting: command.waitingCalls.map(({ text }) => text),
+        });
+        return { sequence: events, storedEvents: [] };
+      }).pipe(Effect.orDie),
+  });
+  return {
+    registry,
+    calls,
+    write,
+    raise: (question: string) =>
+      calls.raise({ kind: "thread", threadId: coordinator }, card(question)),
+    addThread: (id: ThreadId, createdBy: "user" | "agent") =>
+      write("thread.created", thread(id, createdBy)),
+    start: Layer.build(ThreadCoordination.layer.pipe(Layer.provide(management))),
+    next: Queue.take(synced),
+  };
+});
+
+it.effect("a card shows on the coordinator's thread for exactly as long as it waits", () =>
+  Effect.gen(function* () {
+    const { calls, raise, start, next } = yield* setup;
+    yield* start;
+    const shows = (...waiting: ReadonlyArray<string>) =>
+      Effect.map(next, (sync) =>
+        assert.deepStrictEqual(sync, { threadId: coordinator, overseenBy: null, waiting }),
+      );
+    yield* shows();
+
+    const { call: first } = yield* raise("Publish the release now?");
+    yield* shows("Publish the release now?");
+    yield* TestClock.adjust("1 minute");
+    const { call: second } = yield* raise("Delete the old bucket?");
+    yield* shows("Delete the old bucket?", "Publish the release now?");
+
+    yield* calls.decide({ kind: "person" }, first.id, { action: "approve", option: "yes" });
+    yield* shows("Delete the old bucket?");
+    yield* calls.complete(second.id, { done: "withdrawn", note: "The bucket is already gone." });
+    yield* shows();
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("the orchestrator turns a raised card into what the coordinator's shell waits on", () =>
+  Effect.gen(function* () {
+    const { calls, raise } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const pendingAfter = Effect.fnUntraced(function* <A, E>(change: Effect.Effect<A, E>) {
+      const afterSequence = yield* sink.latestSequence({ threadId: coordinator });
+      yield* change;
+      yield* sink
+        .stream({ threadId: coordinator, afterSequence, eventType: "thread.metadata-updated" })
+        .pipe(Stream.runHead);
+      const shell = yield* projections.getThreadShell(coordinator);
+      const push = yield* projections.getAgentAwarenessSnapshot(coordinator);
+      assert.deepStrictEqual(push.threads[0]?.pendingRuntimeRequest, shell?.pendingRuntimeRequest);
+      return { request: shell?.pendingRuntimeRequest, asks: shell?.openQuestions };
+    });
+    yield* Layer.build(ThreadCoordination.layer);
+
+    const raised = yield* pendingAfter(raise("Publish the release now?"));
+    assert.match(raised.request?.id ?? "", /^question:call-/);
+    assert.deepInclude(raised.request, {
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(START),
+      blocking: false,
+      callCardsOnly: true,
+    });
+    assert.deepStrictEqual(
+      raised.asks?.map(({ summary }) => summary),
+      ["Publish the release now?"],
+    );
+
+    const decided = yield* pendingAfter(
+      Effect.flatMap(calls.open, ([call]) =>
+        calls.decide({ kind: "person" }, call!.id, { action: "approve", option: "yes" }),
+      ),
+    );
+    assert.deepStrictEqual(decided, { request: null, asks: [] });
+  }).pipe(Effect.scoped, Effect.provide(orchestratedLayer)),
+);
+
+it.effect("reads what a thread asks for the coordinator that runs it, only while it waits", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const inputs = yield* CoordinatorInputs;
+    const asking: OrchestrationV2AppThread = {
+      ...thread(driver, "agent"),
+      overseenByThreadId: coordinator,
+      openQuestions: [
+        {
+          key: "keep-the-name",
+          text: "Keep the old name?",
+          summary: "Keep the old name?",
+          kind: "needs-your-call",
+          firstAskedAt: DateTime.makeUnsafe(START),
+          runId: RunId.make("run:asks"),
+        },
+      ],
+    };
+    yield* write("thread.created", asking);
+    const asked = [{ runId: RunId.make("run:asks"), text: "Keep the old name?" }];
+    assert.deepStrictEqual(yield* inputs.openQuestions(driver, coordinator), asked);
+    assert.deepStrictEqual(yield* inputs.openQuestions(driver, successor), []);
+    yield* write("thread.metadata-updated", { ...asking, settledOverride: "settled" });
+    assert.deepStrictEqual(yield* inputs.openQuestions(driver, coordinator), []);
+
+    const requestId = RuntimeRequestId.make("request:asks");
+    const request = (
+      id: RuntimeRequestId,
+      kind: "user_input" | "command",
+      status: "pending" | "resolved",
+    ) =>
+      sink.write({
+        events: [
+          {
+            type: "runtime-request.updated",
+            id: EventId.make(`event:${id}:${status}`),
+            threadId: driver,
+            occurredAt: DateTime.makeUnsafe(START),
+            payload: {
+              id,
+              nodeId: NodeId.make(`node:${id}`),
+              providerTurnId: null,
+              nativeRequestRef: null,
+              kind,
+              status,
+              responseCapability: { type: "message" },
+              createdAt: DateTime.makeUnsafe(START),
+              resolvedAt: null,
+            },
+          },
+        ],
+      });
+    yield* request(RuntimeRequestId.make("request:approval"), "command", "pending");
+    assert.strictEqual(yield* inputs.pendingInputRequest(driver), null);
+    yield* request(requestId, "user_input", "pending");
+    assert.strictEqual(yield* inputs.pendingInputRequest(driver), requestId);
+    yield* request(requestId, "user_input", "resolved");
+    assert.strictEqual(yield* inputs.pendingInputRequest(driver), null);
+  }).pipe(
+    Effect.provide(
+      inputsLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ProcessRunner)({}),
+            Layer.mock(HostResources)({}),
+            Layer.mock(ProviderRegistry)({}),
+          ),
+        ),
+        Layer.provideMerge(testLayer),
+      ),
+    ),
+  ),
+);
+
+it.effect("open cards follow a handover, also one made just before a restart", () =>
+  Effect.gen(function* () {
+    const { registry, raise, start, next } = yield* setup;
+    yield* raise("Publish the release now?");
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* start;
+        assert.deepStrictEqual(yield* next, {
+          threadId: coordinator,
+          overseenBy: null,
+          waiting: ["Publish the release now?"],
+        });
+        yield* registry.setCoordinatorThread(successor);
+        assert.deepStrictEqual(yield* next, {
+          threadId: coordinator,
+          overseenBy: null,
+          waiting: [],
+        });
+        assert.deepStrictEqual(yield* next, {
+          threadId: successor,
+          overseenBy: null,
+          waiting: ["Publish the release now?"],
+        });
+      }),
+    );
+
+    yield* registry.setCoordinatorThread(coordinator);
+    yield* start;
+    const afterRestart = [yield* next, yield* next];
+    assert.sameDeepMembers(afterRestart, [
+      { threadId: coordinator, overseenBy: null, waiting: ["Publish the release now?"] },
+      { threadId: successor, overseenBy: null, waiting: [] },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+const RUN_BY_COORDINATOR: ReadonlyArray<OverseenReason> = [
+  "launched-by-coordinator",
+  "dispatch-driver",
+  "dispatch-planner",
+];
+
+it.effect("marks the agent-made threads a coordinator runs, and no others", () =>
+  Effect.gen(function* () {
+    const { registry, raise, addThread, start, next } = yield* setup;
+    yield* start;
+    yield* next;
+    const oversee = Effect.fnUntraced(function* (
+      reason: OverseenReason,
+      createdBy: "user" | "agent",
+    ) {
+      const threadId = ThreadId.make(`thread:${createdBy}:${reason}`);
+      yield* addThread(threadId, createdBy);
+      yield* registry.oversee({ threadId, reason, createdBy: "coordinator" });
+      return threadId;
+    });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    for (const reason of RUN_BY_COORDINATOR) {
+      const threadId = yield* oversee(reason, "agent");
+      assert.deepStrictEqual(yield* next, { threadId, overseenBy: coordinator, waiting: [] });
+      const push = yield* projections.getAgentAwarenessSnapshot(threadId);
+      assert.strictEqual(push.threads[0]?.overseenByThreadId, coordinator);
+    }
+    for (const reason of RUN_BY_COORDINATOR) yield* oversee(reason, "user");
+    for (const reason of ["dispatch-pair", "marked-by-person", "evidence-helper"] as const)
+      yield* oversee(reason, "agent");
+    yield* raise("Publish the release now?");
+    assert.strictEqual((yield* next).threadId, coordinator);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("sends nothing while a mark is unchanged, and lifts it on release", () =>
+  Effect.gen(function* () {
+    const { registry, addThread, start, next } = yield* setup;
+    yield* addThread(driver, "agent");
+    yield* registry.oversee({
+      threadId: driver,
+      reason: "dispatch-driver",
+      createdBy: "coordinator",
+    });
+    yield* start;
+    yield* next;
+    assert.deepStrictEqual(yield* next, {
+      threadId: driver,
+      overseenBy: coordinator,
+      waiting: [],
+    });
+    yield* registry.setStage(driver, { stage: "building" });
+    yield* registry.setHold(driver, null);
+    yield* registry.release(driver);
+    assert.deepStrictEqual(yield* next, { threadId: driver, overseenBy: null, waiting: [] });
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);

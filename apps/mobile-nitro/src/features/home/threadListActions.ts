@@ -10,6 +10,7 @@ import {
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { dismissibleQuestionsThrough } from "@t3tools/client-runtime/state/threads";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
@@ -528,6 +529,23 @@ export async function unsnoozeThread(input: Thread) {
   } finally {
     snoozesInFlight.delete(key);
   }
+}
+
+export async function dismissThreadQuestions(input: Thread) {
+  const thread = liveThread(input);
+  const title = m(msg("Could not dismiss question"));
+  if (!checkPermission(thread, title)) return;
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.dismissQuestions,
+    {
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, askedThrough: dismissibleQuestionsThrough(thread.source) },
+    },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") alert(title, failureText(result.cause, m(msg("Try again."))));
 }
 
 export async function pinThread(input: Thread, restoreOrderKey?: string | null) {

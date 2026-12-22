@@ -72,10 +72,11 @@ import {
   deriveProactiveSubagentsKey,
   hasActiveFamilySubagents,
 } from "./chat/threadSubagentsPanel.logic";
-import { subagentRequest } from "@t3tools/client-runtime/state/threads";
+import { isHeldForInput, subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
+import { runFollowsCards } from "@t3tools/shared/agentAwareness";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
@@ -4189,6 +4190,7 @@ export default function ChatView(props: ChatViewProps) {
                 threadDetailRef={routeThreadDetailRef}
                 entriesInput={timelineEntriesInput}
                 draftEntries={isServerThread ? null : draftTimelineEntries}
+                openQuestions={serverProjection?.thread.openQuestions}
                 activeThreadKey={activeThreadKey}
                 syncing={threadSyncPhase !== null}
                 detailLoading={threadDetailLoading}
@@ -4210,9 +4212,12 @@ export default function ChatView(props: ChatViewProps) {
                     ? "approval"
                     : activePendingUserInput !== null ||
                         // A secret request has no runtime request; the shell carries it.
-                        activeThreadShell?.hasPendingUserInput === true
+                        (activeThreadShell && isHeldForInput(activeThreadShell.source))
                       ? "input"
-                      : null
+                      : activeThreadShell?.hasPendingUserInput === true &&
+                          !runFollowsCards(activeThreadShell.source)
+                        ? "question"
+                        : null
                 }
                 awaitingRequestId={
                   activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null

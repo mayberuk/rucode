@@ -796,6 +796,18 @@
   "646a8bc95b317f8c": "Kopiuj wątek",
   "90b4f7b247511d54": "Kopiuj ID wątku",
   "37217296b2d03faf": "Przenieś do projektu…",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Odrzuć pytanie",
+        "few": "Odrzuć pytania",
+        "many": "Odrzuć pytania",
+        "other": "Odrzuć pytania"
+      }
+    ]
+  ],
   "08a29ac62ed7b44d": "Odepnij",
   "a0e3354bdf2fe7d5": "Przypnij",
   "662e3aee2fab6995": "Zachowanie automatycznego dokańczania",
@@ -886,6 +898,7 @@
   "69b2b255571329bf": "Nie udało się obudzić wątku",
   "15addf845885ce67": "Serwer tego środowiska nie obsługuje jeszcze usypiania. Zaktualizuj serwer, aby obudzić ten wątek.",
   "62e60c21801387a4": "Nie udało się obudzić wątku.",
+  "7ee3a433a4fd81bb": "Nie udało się odrzucić pytania",
   "f82afa7fcd46d6f0": "Nie udało się przypiąć wątku",
   "9ade536105186bfc": "Serwer tego środowiska nie obsługuje jeszcze przypinania. Zaktualizuj serwer, aby używać funkcji Przypnij.",
   "621572aad5273a78": "Nie udało się przypiąć wątku.",

@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/mcp-apps";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { type EnvironmentId, ThreadId, type TurnItemId } from "@t3tools/contracts";
 import {
@@ -226,7 +227,8 @@ export function McpAppFrame(props: {
     }),
   );
   const awaitingUser =
-    conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
+    conversation !== null &&
+    (conversation.hasPendingApprovals || isHeldForInput(conversation.source));
   const live = { awaitingUser, theme: htmlTheme, props, insets, toolDefinition, navigation };
   const latest = useRef(live);
   const [host, setHost] = useState<McpAppHost | null>(null);
@@ -713,7 +715,8 @@ export function McpAppScreen() {
     }),
   );
   const awaitingUser =
-    conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
+    conversation !== null &&
+    (conversation.hasPendingApprovals || isHeldForInput(conversation.source));
   const exitPending = useRef(false);
   const onClose = () => {
     if (navigation.isFocused()) {

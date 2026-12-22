@@ -3,13 +3,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { positionalArgs } from "./commandLine.ts";
-import type {
-  CommandInvocation,
-  CommandViewDefinition,
-  GatewayScalar,
-  GatewayToolView,
-  JiraIssueView,
-  SlackSearchView,
+import {
+  type CommandInvocation,
+  type CommandViewDefinition,
+  defineDiscoveryCommand,
+  type GatewayScalar,
+  type GatewayToolView,
+  type JiraIssueView,
+  type SlackSearchView,
 } from "./types.ts";
 
 const VALUE_FLAGS = new Set(["-a", "--format", "--jq", "--fields", "--shape"]);
@@ -246,4 +247,6 @@ export const mcpGatewayDefinitions: ReadonlyArray<CommandViewDefinition> = [
   jiraIssueView,
   slackSearchView,
   genericView,
+  defineDiscoveryCommand("mcp-gateway", "tools"),
+  defineDiscoveryCommand("mcp-gateway", "describe"),
 ];

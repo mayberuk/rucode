@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { commandCallDetail, commandRunHeaderModel, type CommandRunCall } from "./commandRun.logic";
+import {
+  commandCallDetail,
+  commandRunHeaderModel,
+  commandRunMarkKey,
+  type CommandRunCall,
+} from "./commandRun.logic";
 
 describe("commandCallDetail for mcp-gateway", () => {
   it("names a known tool by its verb and its issue key as the subject", () => {
@@ -73,6 +78,19 @@ describe("commandCallDetail for mcp-gateway", () => {
 });
 
 describe("commandCallDetail for recall", () => {
+  it.each([
+    ["bare command", "recall turns slack"],
+    ["command with a prelude and a filter", "cd repo && recall turns slack | grep -i stream"],
+  ])("gives the same call detail for a %s", (_case, command) => {
+    expect(commandCallDetail(command)).toEqual({
+      verb: "searchConversations",
+      tool: undefined,
+      subject: "slack",
+      quoted: true,
+      tokens: [],
+    });
+  });
+
   it("reads the query and turns scope flags into words", () => {
     expect(
       commandCallDetail('recall turns "gateway card" --all --since 4w --limit 5 --repo rucode'),
@@ -116,6 +134,16 @@ describe("commandRunHeaderModel", () => {
     ...overrides,
   });
 
+  const lookup = (program: string, verb: string) =>
+    call(undefined, {
+      summary: {
+        view: "mcp-gateway.call",
+        chips: [],
+        subject: `${program} ${verb}`,
+        discovery: { program, verb },
+      },
+    });
+
   it("lists each service once, in the order the run reached it", () => {
     const model = commandRunHeaderModel([
       call("Jira"),
@@ -125,6 +153,27 @@ describe("commandRunHeaderModel", () => {
     ]);
     expect(model.marks).toEqual(["Jira", "Slack", "mcp-gateway"]);
     expect(model.callCount).toBe(4);
+  });
+
+  it.each([
+    ["recall", "guide"],
+    ["mcp-gateway", "tools"],
+  ])("uses the %s mark for a %s lookup", (program, verb) => {
+    const { summary } = lookup(program, verb);
+    expect(commandRunMarkKey(summary)).toBe(program);
+    expect(commandRunHeaderModel([lookup(program, verb)]).marks).toEqual([program]);
+  });
+
+  it("uses one generic terminal mark for two iter8 lookups", () => {
+    const first = lookup("iter8", "rounds");
+    const second = { ...lookup("iter8", "rounds"), running: true, completedAtMs: null };
+    const mark = commandRunMarkKey(first.summary);
+    expect(typeof mark).toBe("symbol");
+    expect(commandRunMarkKey(second.summary)).toBe(mark);
+
+    const { marks, runningMarks } = commandRunHeaderModel([first, second]);
+    expect(marks).toEqual([mark]);
+    expect([...runningMarks]).toEqual([mark]);
   });
 
   it("measures wall time from the first start to the last end once nothing runs", () => {

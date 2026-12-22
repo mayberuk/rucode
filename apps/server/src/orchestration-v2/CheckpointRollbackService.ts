@@ -478,9 +478,24 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
+          const thread = yield* projections.getThread(input.threadId);
+          const openQuestions = thread.openQuestions?.filter(
+            (question) => !runsToRollback.some((run) => run.id === question.runId),
+          );
+          const rollbackUnrestored =
+            input.requestId === undefined || unrestorable.length === 0
+              ? undefined
+              : {
+                  requestId: input.requestId,
+                  repositories: unrestorable.map(
+                    (repository) => repository.label ?? path.basename(repository.cwd),
+                  ),
+                };
           // First, so a client that sees the runs rolled back already knows what was left.
-          if (input.requestId !== undefined && unrestorable.length > 0) {
-            const thread = yield* projections.getThread(input.threadId);
+          if (
+            rollbackUnrestored !== undefined ||
+            openQuestions?.length !== thread.openQuestions?.length
+          ) {
             events.push(
               yield* makeEvent({
                 type: "thread.metadata-updated",
@@ -489,12 +504,8 @@ export const layer: Layer.Layer<
                 occurredAt: now,
                 payload: {
                   ...thread,
-                  rollbackUnrestored: {
-                    requestId: input.requestId,
-                    repositories: unrestorable.map(
-                      (repository) => repository.label ?? path.basename(repository.cwd),
-                    ),
-                  },
+                  ...(openQuestions === undefined ? {} : { openQuestions }),
+                  ...(rollbackUnrestored === undefined ? {} : { rollbackUnrestored }),
                   updatedAt: now,
                 },
               }),

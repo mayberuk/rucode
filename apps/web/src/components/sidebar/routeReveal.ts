@@ -124,11 +124,11 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
   const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
+  const listing = { delegatedUnderParent, openThreadKey: pendingKey };
   const widensScope =
     thread !== undefined &&
     scopedProjectKeys !== null &&
-    filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
-      0 &&
-    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
+    filterVisibleThreadListThreads([thread], { ...listing, scopedProjectKeys }).length === 0 &&
+    filterVisibleThreadListThreads([thread], listing).length === 1;
   return { pendingKey, widensScope };
 }

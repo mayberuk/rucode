@@ -1,11 +1,12 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
+import { selectThreadPanelOpen, useRightPanelStore } from "../rightPanelStore";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
@@ -67,6 +68,11 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../rpc/coordinator"), async (original) => ({
+  ...(await original()),
+  coordinatorSnapshotAtomFamily: ((target: { environmentId: string }) =>
+    coordinatorAtom(target.environmentId)) as never,
+}));
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -89,6 +95,9 @@ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
+const coordinatorAtom = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<unknown>>(AsyncResult.initial()),
+);
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
@@ -117,8 +126,11 @@ const thread = {
   hasPendingApprovals: false,
   hasPendingUserInput: false,
   pendingRequestId: "request-1",
+  pendingRequestAt: "2026-09-13T07:00:00.000Z",
+  callCardsOnly: false,
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
+  overseenByThreadId: null as string | null,
 };
 let focused = false;
 let visibility = "visible";
@@ -155,7 +167,12 @@ function toV2ThreadShell(input: typeof thread) {
           ? "failed"
           : "running",
     pendingRuntimeRequest: input.hasPendingUserInput
-      ? { id: input.pendingRequestId, kind: "user_input", createdAt: SHELL_NOW }
+      ? {
+          id: input.pendingRequestId,
+          kind: "user_input",
+          createdAt: DateTime.makeUnsafe(input.pendingRequestAt),
+          ...(input.callCardsOnly ? { callCardsOnly: true } : {}),
+        }
       : input.hasPendingApprovals
         ? { id: input.pendingRequestId, kind: "command", createdAt: SHELL_NOW }
         : null,
@@ -176,6 +193,7 @@ function toV2ThreadShell(input: typeof thread) {
     settledAt: null,
     lastVisitedAt: null,
     deletedAt: null,
+    overseenByThreadId: input.overseenByThreadId,
   };
 }
 
@@ -280,6 +298,22 @@ it.each(["hasPendingApprovals"] as const)(
   },
 );
 
+it("notifies a newer question, and stays quiet about the older one once the newer is answered", async () => {
+  await using app = setup();
+  app.start();
+  const asking = (pendingRequestId: string, pendingRequestAt: string) =>
+    state.shells.set(
+      "one",
+      shell({ hasPendingUserInput: true, pendingRequestId, pendingRequestAt }),
+    );
+  asking("question:older:1", "2026-09-13T07:01:00.000Z");
+  asking("question:newer:2", "2026-09-13T07:02:00.000Z");
+  expect(TestNotification.sent).toHaveLength(2);
+  // The request keeps the newer question's id and takes the older one's time.
+  asking("question:newer:2", "2026-09-13T07:01:00.000Z");
+  expect(TestNotification.sent).toHaveLength(2);
+});
+
 it.each([false])(
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",
   async (disconnect) => {
@@ -343,6 +377,38 @@ it.each([false])(
   },
 );
 
+it("stays quiet when a coordinator's automatic wake succeeds, but not when one fails", async () => {
+  await using app = setup();
+  using _timers = fakeTimers();
+  app.start();
+  const wake = (turnId: string, turnState: string, completedAt: string | null) =>
+    state.shells.set("one", {
+      status: "live",
+      snapshot: Option.some({
+        threads: [
+          {
+            ...toV2ThreadShell({
+              ...thread,
+              latestTurn: { turnId, state: turnState, completedAt },
+            }),
+            latestRunBackgroundWake: true,
+            latestRunQuietWake: turnState === "completed",
+          },
+        ],
+      }),
+    });
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+
+  wake("wake", "running", null);
+  wake("wake", "completed", "2026-09-13T07:00:01.000Z");
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  expect(titles()).toEqual([]);
+
+  wake("wake-2", "running", null);
+  wake("wake-2", "error", "2026-09-13T07:00:09.000Z");
+  expect(titles()).toEqual(["Thread failed"]);
+});
+
 it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   "notifies for offline completion and %s once across reconnects",
   async (flag) => {
@@ -389,6 +455,101 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
+
+it("stays quiet about a thread a coordinator runs, except for a request only the person can answer", async () => {
+  await using app = setup();
+  app.start();
+  const ended = (turnId: string, turnState: string, completedAt: string) => ({
+    latestTurn: { turnId, state: turnState, completedAt },
+  });
+  const driver = (overrides: Partial<typeof thread> = {}) =>
+    state.shells.set("one", shell({ overseenByThreadId: "coordinator", ...overrides }));
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+  const question = { hasPendingUserInput: true, pendingRequestId: "question:3f2a" };
+
+  driver();
+  driver(ended("turn", "completed", "2026-09-13T07:01:00.000Z"));
+  driver(ended("turn-2", "error", "2026-09-13T07:02:00.000Z"));
+  driver(question);
+  expect(titles()).toEqual([]);
+
+  driver({ hasPendingApprovals: true });
+  expect(titles()).toEqual(["Approval needed"]);
+
+  // Released: what ended meanwhile stays quiet, a question still open now waits for the person.
+  const failed = ended("turn-3", "error", "2026-09-13T07:03:00.000Z");
+  driver(failed);
+  driver({ ...failed, overseenByThreadId: null });
+  expect(titles()).toEqual(["Approval needed"]);
+  driver(question);
+  driver({ ...question, overseenByThreadId: null });
+  expect(titles()).toEqual(["Approval needed", "Input needed"]);
+});
+
+it("announces a call card once and still announces how the runs beside it end", async () => {
+  await using app = setup();
+  app.start();
+  const card = {
+    hasPendingUserInput: true,
+    pendingRequestId: "question:call-1",
+    callCardsOnly: true,
+  };
+  const show = (turnId: string, turnState: string, completedAt: string | null, asks = card) =>
+    state.shells.set(
+      "one",
+      shell({ ...asks, latestTurn: { turnId, state: turnState, completedAt } }),
+    );
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+
+  show("turn", "running", null);
+  expect(titles()).toEqual(["Input needed"]);
+  show("turn", "completed", "2026-09-13T07:01:00.000Z");
+  expect(titles()).toEqual(["Input needed", "Thread completed"]);
+  expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+  expect(TestNotification.sent[1]!.tag).not.toBe(TestNotification.sent[0]!.tag);
+  show("turn-2", "running", null);
+  show("turn-2", "error", "2026-09-13T07:02:00.000Z");
+  expect(titles()).toEqual(["Input needed", "Thread completed", "Thread failed"]);
+  show("turn-2", "error", "2026-09-13T07:02:00.000Z", {
+    ...card,
+    pendingRequestId: "question:call-2",
+  });
+  expect(titles().slice(3)).toEqual(["Input needed"]);
+});
+
+it("opens the coordinator's page with its desk from the coordinator's notification", async () => {
+  await using app = setup();
+  registry.set(
+    coordinatorAtom("one"),
+    AsyncResult.success({
+      coordinatorThreadId: "thread",
+      profile: {},
+      calls: { counts: { waitsForYou: 1, toReview: 0 } },
+    }),
+  );
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      hasPendingUserInput: true,
+      pendingRequestId: "question:call-1",
+      callCardsOnly: true,
+    }),
+  );
+  TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith({
+    to: "/coordinator/$environmentId",
+    params: { environmentId: EnvironmentId.make("one") },
+  });
+  expect(
+    selectThreadPanelOpen(
+      useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+      { environmentId: EnvironmentId.make("one"), threadId: ThreadId.make("thread") },
+      "popover",
+    ),
+  ).toBe(true);
+});
 
 it("closes a completion notification once the thread is read on another client", async () => {
   await using app = setup();

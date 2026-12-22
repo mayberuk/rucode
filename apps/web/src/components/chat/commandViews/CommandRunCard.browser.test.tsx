@@ -1,4 +1,4 @@
-import { RunId } from "@t3tools/contracts";
+import { type OrchestrationV2CommandSummary, RunId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,7 +16,7 @@ const at = (second: number) => DateTime.makeUnsafe(`2026-12-03T10:00:0${second}Z
 function call(
   id: string,
   input: string,
-  service: string,
+  summary: Partial<OrchestrationV2CommandSummary>,
   [start, end]: readonly [number, number | null],
 ): WorkLogEntry {
   const status = end === null ? "inProgress" : "completed";
@@ -28,7 +28,7 @@ function call(
     startedAt: at(start),
     completedAt: end === null ? null : at(end),
     exitCode: end === null ? null : 0,
-    summary: { view: "mcp-gateway.call", subject: id, service, chips: [] },
+    summary: { view: "mcp-gateway.call", subject: id, chips: [], ...summary },
   } as never;
   return {
     id,
@@ -43,17 +43,34 @@ function call(
   };
 }
 
-const jira = call("a", "mcp-gateway call jira_get_issue -a issueKey=PROD-1", "Jira", [0, 1]);
-const slack = call("b", "mcp-gateway call slack_search -a query=deploy", "Slack", [2, 4]);
-const later = call("c", "mcp-gateway call jira_get_issue -a issueKey=PROD-2", "Jira", [5, null]);
+const jira = call(
+  "a",
+  "mcp-gateway call jira_get_issue -a issueKey=PROD-1",
+  { service: "Jira" },
+  [0, 1],
+);
+const slack = call(
+  "b",
+  "mcp-gateway call slack_search -a query=deploy",
+  { service: "Slack" },
+  [2, 4],
+);
+const later = call("c", "mcp-gateway call jira_get_issue -a issueKey=PROD-2", { service: "Jira" }, [
+  5,
+  null,
+]);
 
-function cardRow(entries: WorkLogEntry[], state: { live: boolean; expanded: boolean }) {
+function cardRow(
+  entries: WorkLogEntry[],
+  state: { live: boolean; expanded: boolean },
+  program = "mcp-gateway",
+) {
   return {
     kind: "command-run" as const,
     id: "command-run:a",
     createdAt: "2026-12-03T10:00:00Z",
     runId,
-    program: "mcp-gateway",
+    program,
     groupId: "work-group:a",
     entries,
     ...state,
@@ -115,5 +132,52 @@ describe("CommandRunTimelineRow", () => {
     await expect.element(screen.getByText("PROD-2")).toBeVisible();
     expect(arrivals(screen.container)).toBe(1);
     await expect.element(screen.getByText("Consulting Jira and Slack…")).toBeVisible();
+  });
+
+  it("changes the lookup title when the last call settles while the card is still live", async () => {
+    const { wrap } = setup();
+    const guide = call(
+      "guide",
+      "recall guide",
+      { subject: "recall guide", discovery: { program: "recall", verb: "guide" } },
+      [0, 1],
+    );
+    const show = (end: number | null) =>
+      call(
+        "show",
+        "recall show abc123",
+        { subject: "recall show", discovery: { program: "recall", verb: "show" } },
+        [2, end],
+      );
+    const live = cardRow([guide, show(null)], { live: true, expanded: false }, "recall");
+    await using screen = await render(wrap(live));
+    await expect.element(screen.getByText("Looking up recall", { exact: true })).toBeVisible();
+
+    const settled = { ...live, entries: [guide, show(4)] };
+    await screen.rerender(wrap(settled));
+    await expect.element(screen.getByText("Looked up recall", { exact: true })).toBeVisible();
+
+    await screen.rerender(wrap({ ...settled, live: false }));
+    await expect
+      .element(screen.getByRole("button", { name: "Looked up recall, 2 calls" }))
+      .toHaveAttribute("aria-expanded", "false");
+  });
+
+  it.each([
+    {
+      program: "mcp-gateway",
+      entry: call("gateway", "mcp-gateway call custom_tool", {}, [0, 1]),
+      title: "Called the gateway",
+    },
+    {
+      program: "recall",
+      entry: call("search", "recall turns deployment", { view: "recall.turns" }, [0, 1]),
+      title: "Searched past sessions",
+    },
+  ])("keeps the title of an ordinary $program card", async ({ program, entry, title }) => {
+    const { wrap } = setup();
+    const row = cardRow([entry], { live: false, expanded: false }, program);
+    await using screen = await render(wrap(row));
+    await expect.element(screen.getByRole("button", { name: `${title}, 1 call` })).toBeVisible();
   });
 });

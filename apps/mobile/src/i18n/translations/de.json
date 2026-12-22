@@ -739,6 +739,16 @@
   "646a8bc95b317f8c": "Thread kopieren",
   "90b4f7b247511d54": "Thread-ID kopieren",
   "37217296b2d03faf": "In ein Projekt verschieben…",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Frage verwerfen",
+        "other": "Fragen verwerfen"
+      }
+    ]
+  ],
   "08a29ac62ed7b44d": "Loslösen",
   "a0e3354bdf2fe7d5": "Anheften",
   "662e3aee2fab6995": "Verhalten beim automatischen Erledigen",
@@ -825,6 +835,7 @@
   "69b2b255571329bf": "Thread konnte nicht aufgeweckt werden",
   "15addf845885ce67": "Der Server dieser Umgebung unterstützt das Zurückstellen noch nicht. Aktualisiere den Server, um diesen Thread aufzuwecken.",
   "62e60c21801387a4": "Der Thread konnte nicht aufgeweckt werden.",
+  "7ee3a433a4fd81bb": "Frage konnte nicht verworfen werden",
   "f82afa7fcd46d6f0": "Thread konnte nicht angeheftet werden",
   "9ade536105186bfc": "Der Server dieser Umgebung unterstützt das Anheften noch nicht. Aktualisiere den Server, um „Anheften“ zu nutzen.",
   "621572aad5273a78": "Der Thread konnte nicht angeheftet werden.",

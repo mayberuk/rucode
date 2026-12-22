@@ -7953,6 +7953,7 @@
   "fda0450ccea561e4": "This permanently clears conversation history for these threads.",
   "2f1902bea5d4da3c": "Failed to delete threads",
   "d8110806b37e275e": "Could not create thread",
+  "744ca4e4ed63b3f1": "Failed to dismiss question",
   "d83ad0e030e11756": "Project created",
   "34a59f5a86403a52": "Could not turn thread into a project",
   "47ceb9578c6420dc": "Failed to update auto-settle",
@@ -8691,6 +8692,16 @@
   "62430a10261a50af": "Settle thread",
   "b4ed06cfd051c3f4": "Wake thread",
   "05c1a270adf3cba8": "Snooze",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Dismiss question",
+        "other": "Dismiss questions"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Rename thread",
   "3c857a9759c68dc6": "Regenerating…",
   "a63790d180d14271": "Regenerate title",
@@ -10451,6 +10462,7 @@
   "af6bc7ae73374c91": "Loading work history",
   "f3b3a921185ccbeb": ["Woke at ", ["time"], " · raised a call"],
   "48a59c8f565a92a9": ["Woke at ", ["time"], " · raised a call: ", ["question"]],
+  "96083b0efb5d1c64": ["Woke at ", ["time"], " · asked you a question"],
   "9049e73379158cf8": [
     [
       "count",
@@ -23874,29 +23886,29 @@
   ],
   "809e875b6292fcef": [["count"], " stale"],
   "bfe23aa1c53a03d3": [["count"], " paused"],
-  "8647483564166521": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " of the coordinator's calls to review"],
-        "other": [["count"], " of the coordinator's calls to review"]
+        "one": [["count"], " call needs you"],
+        "other": [["count"], " calls need you"]
+      }
+    ]
+  ],
+  "b932aa269fc194b0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " of the coordinator's calls needs you"],
+        "other": [["count"], " of the coordinator's calls need you"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", pinned"],
   "48226f66b6defdeb": [["name"], ", unknown since ", ["time"]],
   "2ddb2ef9dd9de5de": "nothing to oversee",
-  "3e18f92afab956f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " call to review"],
-        "other": [["count"], " calls to review"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agents",
   "02f9e17806d85ea4": "Other",
   "4d87f6eff49e8826": "Used",
@@ -25512,6 +25524,7 @@
   "c38e253dfdbb049b": ["updated ", ["count"], "d ago"],
   "79183ccad52902e4": "Terminal input",
   "44d5235a44eca3e1": "Terminal scrollback",
+  "9f9fa66689c952a9": ["as ", ["user"]],
   "a01d6738328a013f": ["“", ["query"], "”"],
   "d2293dbffcc442e2": "Get issue",
   "f5e3501edea29dc6": "Search issues for",
@@ -25536,6 +25549,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Looking up ", ["command"]],
+  "1d4dd864aa1cb12d": ["Looked up ", ["command"]],
   "4093bd424482c0c3": "Calling the gateway…",
   "f6d1f3079070417c": "Called the gateway",
   "6e332e76fd320060": ["Consulting ", ["services"], "…"],
@@ -25547,7 +25562,10 @@
   "b65b8c539f39ef1e": "Checking dispatch…",
   "47921ce3007b817d": "Checked dispatch",
   "d0a97a31a6f9efd7": ["Running ", ["program"], "…"],
+  "c147c6eb2c1206ce": ["run as ", ["user"]],
+  "2cdf29189c4c73cc": ["output filtered by ", ["filter"]],
   "359ba545c57e988e": ["exit ", ["code"]],
+  "41e22664a7902fd5": ["Couldn't look up ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",

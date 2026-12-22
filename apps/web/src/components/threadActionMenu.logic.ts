@@ -1,6 +1,6 @@
 import type { ContextMenuItem, ThreadGroup, ThreadId } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { msg, type Msg } from "gt-react";
+import { msg, plural, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import type { PairAction, PairActionItem } from "./chat/pair/pairView.logic";
@@ -28,6 +28,7 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | "dismiss-question"
   | GroupMenuId
   | "rename"
   | "regenerate-title"
@@ -147,6 +148,8 @@ export interface ThreadActionMenuState {
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
+  /** Recorded questions the thread waits on. A provider's own answer box is not one. */
+  readonly dismissibleQuestionCount: number;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
   readonly isRunning: boolean;
@@ -446,6 +449,20 @@ export function buildThreadActionMenuItems(
                   },
                 ],
               },
+        ]
+      : []),
+    ...(state.dismissibleQuestionCount > 0
+      ? [
+          {
+            id: "dismiss-question" as const,
+            label: resolve(
+              msg`${plural(
+                { count: state.dismissibleQuestionCount },
+                { one: "Dismiss question", other: "Dismiss questions" },
+              )}`,
+            ),
+            icon: "message-square",
+          },
         ]
       : []),
     ...(state.grouped !== undefined

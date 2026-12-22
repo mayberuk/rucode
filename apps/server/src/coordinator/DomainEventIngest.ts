@@ -218,6 +218,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   // These sets are filled only after an event's effects succeed, so a retried event is not
   // mistaken for one already handled.
   const seenMessages = new Set<MessageId>();
+  const seenQuestions = new Set<string>();
   const idleGeneration = new Map<ThreadId, number>();
 
   const reportFailure = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
@@ -324,6 +325,26 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
   });
 
+  const onRecordedQuestions = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+    if (
+      thread.overseenByThreadId == null ||
+      thread.overseenByThreadId !== host.coordinatorThreadId()
+    )
+      return;
+    const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, text }) => {
+      const id = `${thread.id}:${key}:${runId}`;
+      return runId === undefined || seenQuestions.has(id) ? [] : [{ id, runId, text }];
+    });
+    const newest = asked.at(-1);
+    if (newest === undefined) return;
+    yield* host.emit({
+      kind: "thread-needs-input",
+      threadId: thread.id,
+      asked: { runId: newest.runId, text: asked.map(({ text }) => text).join(" / ") },
+    });
+    for (const { id } of asked) seenQuestions.add(id);
+  });
+
   const handle = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
     if (host.isOverseen(event.threadId)) {
       lastHeard.set(event.threadId, DateTime.formatIso(event.occurredAt));
@@ -332,6 +353,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       const thread = event.payload;
       const reason = lineageReason(candidateOf(thread), overseeState());
       if (reason !== null) yield* host.autoOversee(thread.id, reason);
+      yield* onRecordedQuestions(thread);
       const parent = thread.lineage.parentThreadId;
       if (
         event.type === "thread.created" &&
@@ -368,7 +390,11 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         if (askedRequests.has(request.id)) return;
         yield* host.setWaitingOnPerson(event.threadId, DateTime.formatIso(request.createdAt));
         askedRequests.add(request.id);
-        return yield* host.emit({ kind: "thread-needs-input", threadId: event.threadId });
+        return yield* host.emit({
+          kind: "thread-needs-input",
+          threadId: event.threadId,
+          requestId: request.id,
+        });
       }
       case "message.updated": {
         const message = event.payload;
@@ -383,6 +409,12 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         const reason = dispatchCommandReason(message.text);
         if (reason !== null) yield* host.autoOversee(event.threadId, reason);
         seenMessages.add(message.id);
+        if (
+          event.threadId === host.coordinatorThreadId() &&
+          message.scheduledTaskId === undefined
+        ) {
+          yield* host.emit({ kind: "coordinator-addressed", threadId: event.threadId });
+        }
         if (
           host.isOverseen(event.threadId) &&
           (message.creationSource === "web" || message.creationSource === "mobile")

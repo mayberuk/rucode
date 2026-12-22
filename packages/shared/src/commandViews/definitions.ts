@@ -1,5 +1,6 @@
 import { dpDefinitions } from "./dp.ts";
 import { glabDefinitions } from "./glab.ts";
+import { iter8Definitions } from "./iter8.ts";
 import { mcpGatewayDefinitions } from "./mcpGateway.ts";
 import { recallDefinitions } from "./recall.ts";
 import type { CommandViewDefinition } from "./types.ts";
@@ -10,4 +11,5 @@ export const commandViewDefinitions: ReadonlyArray<CommandViewDefinition> = [
   ...dpDefinitions,
   ...recallDefinitions,
   ...mcpGatewayDefinitions,
+  ...iter8Definitions,
 ];
