@@ -73,18 +73,3 @@ export function usageProgress(
             : resolve(msg`Updating ${{ count: waiting.length }} environments…`),
   };
 }
-
-export function usageLoadingState(
-  environments: readonly UsageProgressEnvironment[],
-  refreshing = false,
-) {
-  const providers = new Set<UsageProviderKind>();
-  let everyProvider = false;
-  for (const environment of environments) {
-    const progress = usageEnvironmentProgress(environment, refreshing);
-    if (progress.phase === "loading" || progress.phase === "stale") everyProvider = true;
-    if (progress.phase === "partway")
-      for (const provider of progress.providers) providers.add(provider);
-  }
-  return { partial: everyProvider || providers.size > 0, everyProvider, providers };
-}

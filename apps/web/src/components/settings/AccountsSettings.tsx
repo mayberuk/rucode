@@ -1,4 +1,4 @@
-import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomRefresh } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AccountFleetCommands, renamePoolEverywhere } from "@t3tools/client-runtime/state/accounts";
 import {
@@ -7,8 +7,8 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  EnvironmentId,
   type AccountColor,
+  type EnvironmentId,
   type AccountIconName,
   type AccountPoolKey,
   type MachineAccountScope,
@@ -16,7 +16,6 @@ import {
 import {
   collectAccountAttention,
   derivedPoolKey,
-  mergeAccountFleet,
   poolScopeOf,
   type AccountAttentionItem,
   type AccountFleet,
@@ -25,7 +24,7 @@ import {
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AtomRegistry } from "effect/reactivity";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
@@ -42,8 +41,12 @@ import { useContext, useState, type ReactNode } from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { m } from "../../i18n/messages";
-import { accountEnvironment, updateAccountOnMachines } from "../../state/accounts";
-import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
+import {
+  accountEnvironment,
+  updateAccountOnMachines,
+  useAccountFleet,
+} from "../../state/accounts";
+import type { EnvironmentPresentation } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
@@ -85,7 +88,6 @@ import {
   accountTitle,
   attentionCopy,
   environmentsHolding,
-  fleetLoad,
   fleetPageState,
   hasOverride,
   machineAccountCount,
@@ -96,45 +98,6 @@ import {
   type PoolGroup,
 } from "./accountsSettings.logic";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-
-const idsOf = (key: string) =>
-  key === "" ? [] : key.split("\n").map((id) => EnvironmentId.make(id));
-
-const fleetSnapshotsAtom = Atom.family((key: string) =>
-  Atom.make((get): ReadonlyArray<MachineSnapshotResult> =>
-    idsOf(key).map((environmentId) => ({
-      environmentId,
-      result: get(accountEnvironment.snapshot(environmentId)),
-    })),
-  ),
-);
-
-// Every account mutation needs the same providers:manage scope, so one command speaks for all.
-const manageableAtom = Atom.family((key: string) =>
-  Atom.make(
-    (get): ReadonlySet<EnvironmentId> =>
-      new Set(
-        idsOf(key).filter((environmentId) =>
-          get(accountEnvironment.update.permissionAtom(environmentId)),
-        ),
-      ),
-  ),
-);
-
-function useAccountFleet() {
-  const { environments } = useEnvironments();
-  const enabled = environments.filter((environment) => environment.entry.enabled);
-  const connected = enabled.filter((environment) => environment.connection.phase === "connected");
-  const key = connected.map((environment) => environment.environmentId).join("\n");
-  const results = useAtomValue(fleetSnapshotsAtom(key));
-  const manageable = useAtomValue(manageableAtom(key));
-  const load = fleetLoad(results);
-  const fleet = mergeAccountFleet(load.snapshots);
-  const labelOf = (environmentId: EnvironmentId) =>
-    environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    environmentId;
-  return { enabled, connected, results, load, fleet, manageable, labelOf };
-}
 
 function renamePoolOnMachines(
   registry: AtomRegistry.AtomRegistry,
