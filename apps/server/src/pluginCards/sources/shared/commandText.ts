@@ -4,13 +4,13 @@ import * as NodePathPosix from "node:path/posix";
 export interface CommandSegment {
   readonly words: ReadonlyArray<string>;
   readonly cwd: string;
-  /** The leading `NAME=value` words, unexpanded. */
+  /** The leading and inherited `NAME=value` assignments, unexpanded. */
   readonly assignments: ReadonlyMap<string, string>;
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const SHELLS = new Set(["sh", "bash", "zsh"]);
-const SHELL_COMMAND_FLAGS = new Set(["-c", "-lc", "-cl"]);
+const SHELL_WRAPPERS = new Set(["bash", "sh", "zsh"]);
+const MAX_SHELL_DEPTH = 4;
 
 export function resolvePath(cwd: string, path: string): string {
   const joined = NodePathPosix.isAbsolute(path)
@@ -113,6 +113,9 @@ function tokenize(command: string): Array<Array<string>> {
       word += "`";
       inWord = true;
       index = copySubstitution(index + 1, "`");
+    } else if (char === "#" && !inWord) {
+      const newline = command.indexOf("\n", index + 1);
+      index = newline === -1 ? command.length : newline;
     } else if (char === " " || char === "\t" || char === "\r") {
       endWord();
       index += 1;
@@ -135,8 +138,11 @@ function tokenize(command: string): Array<Array<string>> {
   return segments;
 }
 
-function programWords(raw: ReadonlyArray<string>) {
-  const assignments = new Map<string, string>();
+function programWords(
+  raw: ReadonlyArray<string>,
+  inheritedAssignments?: ReadonlyMap<string, string>,
+) {
+  const assignments = new Map(inheritedAssignments);
   const takeAssignments = (from: number) => {
     let index = from;
     while (index < raw.length && ASSIGNMENT.test(raw[index]!)) {
@@ -148,51 +154,105 @@ function programWords(raw: ReadonlyArray<string>) {
     return index;
   };
   let start = takeAssignments(0);
-  const hasEnv = basename(raw[start] ?? "") === "env";
-  if (hasEnv) start = takeAssignments(start + 1);
-  return { words: raw.slice(start), assignments, hasEnv };
+  const first = raw[start];
+  if (first !== undefined && basename(first) === "env") start = takeAssignments(start + 1);
+  const program = raw[start];
+  const shell = program !== undefined && SHELL_WRAPPERS.has(basename(program));
+  if (shell) start += 1;
+  return { start, assignments, shell };
+}
+
+function shellScriptIndex(words: ReadonlyArray<string>) {
+  let hasCommandOption = false;
+  let index = 0;
+  for (; index < words.length; index += 1) {
+    const word = words[index]!;
+    if (word === "--") {
+      index += 1;
+      break;
+    }
+    if (word === "--rcfile" || word === "--init-file") {
+      index += 1;
+      continue;
+    }
+    if (!word.startsWith("-") && !word.startsWith("+")) break;
+    if (!/^[-+][A-Za-z]+$/.test(word)) continue;
+    if (word.includes("c")) hasCommandOption = true;
+    if (word.includes("o") || word.includes("O")) index += 1;
+  }
+  return hasCommandOption && index < words.length ? index : undefined;
 }
 
 /** A `cd` target that can be resolved without a shell: no `~`, `$`, `-` or backtick. */
 const isResolvableDirectory = (target: string) =>
   target !== "-" && !target.startsWith("~") && !/[$`]/.test(target);
 
-export function commandSegments(command: string, cwd: string): ReadonlyArray<CommandSegment> {
-  let commands = tokenize(command).map(programWords);
-  let inheritedAssignments: ReadonlyMap<string, string> | undefined;
-  const outer = commands[0];
-  if (commands.length === 1 && outer?.words.length === 3) {
-    const [shell, flag, script] = outer.words;
-    if (SHELLS.has(basename(shell!)) && SHELL_COMMAND_FLAGS.has(flag!)) {
-      const inner = tokenize(script!).map(programWords);
-      if (!inner.some(({ words }) => SHELLS.has(basename(words[0] ?? "")))) {
-        commands = inner;
-        inheritedAssignments = outer.assignments;
+function visitCommandSegments(
+  command: string,
+  cwd: string,
+  visit: (
+    raw: ReadonlyArray<string>,
+    segment: CommandSegment,
+    scriptIndex: number | undefined,
+  ) => void,
+  shellDepth: number,
+  inheritedAssignments?: ReadonlyMap<string, string>,
+) {
+  let current = cwd;
+  for (const raw of tokenize(command)) {
+    const { start, assignments, shell } = programWords(raw, inheritedAssignments);
+    const words = raw.slice(start);
+    let script: string | undefined;
+    let scriptIndex: number | undefined;
+    if (shell && shellDepth < MAX_SHELL_DEPTH) {
+      const index = shellScriptIndex(words);
+      if (index !== undefined) {
+        const candidate = words[index]!;
+        // The tokenizer would treat heredoc body lines as commands.
+        if (!candidate.includes("<<")) {
+          script = candidate;
+          scriptIndex = start + index;
+          words.splice(index, 1);
+        }
       }
     }
-  }
-
-  const segments: Array<CommandSegment> = [];
-  let current = cwd;
-  for (const { words: commandWords, assignments, hasEnv } of commands) {
-    const program = basename(commandWords[0] ?? "");
-    const words =
-      !hasEnv && (program === "bash" || program === "sh") ? commandWords.slice(1) : commandWords;
-    if (words.length === 0) continue;
-    segments.push({
-      words,
-      cwd: current,
-      assignments:
-        inheritedAssignments === undefined || inheritedAssignments.size === 0
-          ? assignments
-          : new Map([...inheritedAssignments, ...assignments]),
-    });
-    const target = words[1];
-    if (words[0] === "cd" && target !== undefined && isResolvableDirectory(target)) {
+    visit(raw, { words, cwd: current, assignments }, scriptIndex);
+    if (script !== undefined) {
+      visitCommandSegments(script, current, visit, shellDepth + 1, assignments);
+    }
+    const [program, target] = words;
+    if (program === "cd" && target !== undefined && isResolvableDirectory(target)) {
       current = resolvePath(current, target);
     }
   }
+}
+
+export function commandSegments(command: string, cwd: string): ReadonlyArray<CommandSegment> {
+  const segments: Array<CommandSegment> = [];
+  visitCommandSegments(
+    command,
+    cwd,
+    (_raw, segment) => {
+      if (segment.words.length > 0) segments.push(segment);
+    },
+    0,
+  );
   return segments;
+}
+
+export function commandTokens(command: string, cwd: string): Array<{ word: string; cwd: string }> {
+  const tokens: Array<{ word: string; cwd: string }> = [];
+  visitCommandSegments(
+    command,
+    cwd,
+    (raw, segment, scriptIndex) => {
+      for (const [index, word] of raw.entries()) {
+        if (index !== scriptIndex) tokens.push({ word, cwd: segment.cwd });
+      }
+    },
+    0,
+  );
+  return tokens;
 }
 
 export function invokes(words: ReadonlyArray<string>, program: string): boolean {

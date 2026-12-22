@@ -178,7 +178,7 @@ it("advertises each coordinator union tool as one object listing every branch's 
     required: ["callId"],
   });
   expect(advertisedShape(CoordinatorToolkit.tools.coordinator_standing_order)).toEqual({
-    properties: ["retire", "scope", "text"],
+    properties: ["codexShare", "retire", "scope", "text"],
     required: [],
   });
 });

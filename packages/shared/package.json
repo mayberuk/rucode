@@ -488,6 +488,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./accountRegistry": {
+      "types": "./src/accountRegistry.ts",
+      "import": "./src/accountRegistry.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

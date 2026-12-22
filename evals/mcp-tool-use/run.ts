@@ -54,6 +54,8 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import {
   COORDINATOR_APP_CONTEXT_KEY,
+  COORDINATOR_MANDATE_CONTEXT_KEY,
+  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
   COORDINATOR_ROLE_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
@@ -382,7 +384,10 @@ export const McpToolUseCase = Schema.Struct({
      * role and puts the role's `rucode_coordinator` context entry in the first user turn.
      */
     coordinatorRole: Schema.optional(CoordinatorRole),
-    /** For `overseen`: the text coord-core gives the thread at turn start, before T3's flag line. */
+    /**
+     * For `overseen`: the text coord-core gives the thread at turn start, before T3's flag line.
+     * For `coordinator`: its permissions and standing orders, which T3 sends as a second entry.
+     */
     coordinatorContext: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
@@ -1260,13 +1265,13 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
 };
 
 /**
- * The `rucode_coordinator` entry T3 adds to the first user turn of a coordinator or overseen thread,
- * in the wrapper ClaudeAdapterV2 gives every app context entry. An overseen thread's entry ends
- * with T3's friction line, which is kept whole when the case's text is cut.
+ * The entries T3 adds to the first user turn of a coordinator or overseen thread, in the wrapper
+ * ClaudeAdapterV2 gives every app context entry. An overseen thread's entry ends with T3's friction
+ * line, which is kept whole when the case's text is cut.
  */
-const coordinatorContextEntry = ({ id, setup }: McpToolUseCase) => {
+const coordinatorContextEntries = ({ id, setup }: McpToolUseCase) => {
   const { coordinatorRole, coordinatorContext } = setup;
-  if (coordinatorRole === undefined) return undefined;
+  if (coordinatorRole === undefined) return [];
   if (coordinatorRole === "overseen" && coordinatorContext === undefined) {
     throw new Error(`${id}: an overseen case needs coordinatorContext.`);
   }
@@ -1274,7 +1279,14 @@ const coordinatorContextEntry = ({ id, setup }: McpToolUseCase) => {
     coordinatorRole === "coordinator"
       ? coordinatorContextText(COORDINATOR_ROLE_INSTRUCTIONS)
       : `${coordinatorContextText(coordinatorContext ?? "", byteLength(RUCODE_FLAG_INSTRUCTION) + 1)}\n${RUCODE_FLAG_INSTRUCTION}`;
-  return `<external_${COORDINATOR_APP_CONTEXT_KEY}>${body}</external_${COORDINATOR_APP_CONTEXT_KEY}>`;
+  const entries = [{ key: COORDINATOR_APP_CONTEXT_KEY, body }];
+  if (coordinatorRole === "coordinator" && coordinatorContext !== undefined) {
+    entries.push({
+      key: COORDINATOR_MANDATE_CONTEXT_KEY,
+      body: coordinatorContextText(`${COORDINATOR_OVERSIGHT_INSTRUCTIONS}\n${coordinatorContext}`),
+    });
+  }
+  return entries.map(({ key, body }) => `<external_${key}>${body}</external_${key}>`);
 };
 
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
@@ -1309,8 +1321,7 @@ export const buildMessages = (sample: Sample) => {
   ];
   const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
-  const coordinatorEntry = coordinatorContextEntry(testCase);
-  if (coordinatorEntry !== undefined) push("user", text(coordinatorEntry));
+  push("user", ...coordinatorContextEntries(testCase).map(text));
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
   for (const turn of priorTurns) {

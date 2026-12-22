@@ -72,6 +72,8 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as SlackLayer from "./slack/SlackLayer.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
+import * as AccountRegistry from "./accounts/AccountRegistry.ts";
+import * as ProviderLoginIdentity from "./accounts/ProviderLoginIdentity.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
@@ -81,6 +83,7 @@ import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ProjectActionSuggestionLedger from "./projectActions/ProjectActionSuggestionLedger.ts";
 import * as ProjectActionSuggestions from "./projectActions/ProjectActionSuggestions.ts";
+import * as ThreadRecapService from "./orchestration-v2/ThreadRecapService.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as DelegatedTaskAnalytics from "./telemetry/DelegatedTaskAnalytics.ts";
@@ -928,6 +931,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+  AccountRegistry.layer.pipe(Layer.provide(ProviderLoginIdentity.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
@@ -1088,7 +1092,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer.pipe(
       HttpRouter.provideRequest(
-        ProjectActionSuggestions.layer.pipe(Layer.provide(ProjectActionSuggestionLedger.layer)),
+        Layer.merge(
+          ProjectActionSuggestions.layer.pipe(Layer.provide(ProjectActionSuggestionLedger.layer)),
+          ThreadRecapService.layer,
+        ),
       ),
       Layer.provide(ReviewAskService.layer),
     ),

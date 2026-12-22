@@ -51,7 +51,7 @@ No. RuCode stays within the TOS of Claude Code, Codex, Google Antigravity, Grok 
 
 ## Can I add a bunch of accounts for one provider?
 
-RuCode intentionally does not include an automatic multi-account switcher to avoid risking provider TOS bans. Adding a separate work/personal account is supported ([Codex](./providers-codex.md#use-multiple-accounts), [Claude](./providers-claude.md#multiple-accounts-and-presets)). For larger pools managed externally (e.g. via [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)), RuCode can display pooled limits under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
+RuCode intentionally does not include an automatic multi-account switcher to avoid risking provider TOS bans. To add a separate work or personal account, use **Add account** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). You can also set up each account by hand ([Codex](./providers-codex.md#use-multiple-accounts), [Claude](./providers-claude.md#multiple-accounts-and-presets)). For larger pools managed externally (e.g. via [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)), RuCode can display pooled limits under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 

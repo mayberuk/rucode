@@ -8773,6 +8773,7 @@
   "f5abe37d221769d7": "Ny grupp…",
   "78b96e6088c4cb45": "Ta bort från grupp",
   "4764ea56fa675e1b": "Sök i tråden",
+  "48ff2049dfba0f4e": "Sammanfattning",
   "4e4aef4304d3d46b": "Återgå till huvudfönstret",
   "fdce7a834dd0dc4e": "Öppna i eget fönster",
   "b0ee53f27b5d15c8": ["Ny tråd på ", ["branch"]],
@@ -9500,6 +9501,7 @@
   "19002185afc9bed1": "Publicerar repo",
   "a77f3a8c8a54e566": "Förbereder pull request-tråd",
   "516ba3b741c07f77": "Ogiltig indata för terminalstart",
+  "463c593d253f26fb": "Modellen svarade inte i tid.",
   "49413c094f376c9d": "Den här miljön kunde inte rapportera användning.",
   "78a3c5c5e2ef4710": "Den här anslutningen kan inte ändra trådar eller projekt.",
   "6299380f954608f7": "Kunde inte nå den här miljön. Försök igen.",
@@ -10560,6 +10562,32 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
+  "f3b3a921185ccbeb": ["Vaknade ", ["time"], " · tog upp ett beslut"],
+  "48a59c8f565a92a9": ["Vaknade ", ["time"], " · tog upp ett beslut: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Vaknade ", ["time"], " · arbetar…"],
+        "one": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · arbetar…"],
+        "other": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · arbetar…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Vaknade ", ["time"], " · inget för dig"],
+        "one": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · inget för dig"],
+        "other": ["Vaknade ", ["count"], " gånger sedan ", ["time"], " · inget för dig"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Tog upp ett beslut",
+  "e630bd8b8df43ab3": ["Tog upp ett beslut: ", ["question"]],
   "70267e0b78c1df51": "Skicka ett meddelande för att starta konversationen.",
   "8c2d81e40e6a8454": [
     {
@@ -11423,6 +11451,96 @@
   ],
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
+  "23a96e7ad66a8477": "Du har inte läst den här tråden än",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du var borta i ", ["count"], " minut"],
+        "other": ["Du var borta i ", ["count"], " minuter"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du var borta i ", ["count"], " timme"],
+        "other": ["Du var borta i ", ["count"], " timmar"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du var borta i ", ["count"], " dag"],
+        "other": ["Du var borta i ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Inte nu",
+  "8d5ef40f11556e4c": "Trådsammanfattning",
+  "4063f6adcbf2dd66": "en körning har avslutats sedan dess",
+  "634eb93a5118e176": "Skriv om",
+  "43f4c9d9aa5c8aa8": "Stäng sammanfattningen",
+  "394cbd505b1672f6": "Sammanfattning",
+  "37c043761e678270": "Trådens nuvarande läge",
+  "a9f8856a80cad2be": "Tråden har nya meddelanden sedan den här sammanfattningen.",
+  "67d2a63f7e9cb961": "Körs just nu",
+  "88fce8f2c6539650": ["Körs nu · ", ["duration"]],
+  "896813f56d959f03": ["Senaste körningen misslyckades ", ["age"]],
+  "3d2c428af660d91d": ["Senaste körningen stoppades ", ["age"]],
+  "792a4e76c6b92e51": ["Senaste körningen avslutades ", ["age"]],
+  "ef5edd2b47698b04": "Väntar på ditt svar",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil som inte är committad"],
+        "other": [["count"], " filer som inte är committade"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Mergad",
+  "bcdbd67c1aa33eca": "Stängd",
+  "5fff69737b24d87d": "Utkast",
+  "5c1d2b6a4c2adc66": "Kontroller godkända",
+  "157fff4c984665e4": "Kontroller misslyckades",
+  "e4069c27c3532b77": "Kontroller pågår",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hjälpare körs fortfarande"],
+        "other": [["count"], " hjälpare körs fortfarande"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Skriver en sammanfattning…",
+  "01179d2aa5c52a02": "Det finns inget att sammanfatta än.",
+  "de3ee7c848cfbe16": "Kunde inte skriva en sammanfattning: ingen textmodell är tillgänglig.",
+  "c8346b2f2a799251": "Kunde inte skriva en sammanfattning.",
+  "cf7fc396a3345959": "Välj en modell i Inställningar",
+  "850caedf0da1b88a": "Beslutat",
+  "6211d05a4af6b790": "Öppet",
+  "daae57d051e8c38a": "Du frågade",
+  "86176b65bc5c3501": "Agenten svarade",
+  "c8eb598e26b54e00": [
+    "Skriven av ",
+    ["model"],
+    " utifrån ",
+    ["count"],
+    " av ",
+    ["total"],
+    " meddelanden. Tidigare meddelanden hoppades över."
+  ],
+  "c9a25a2d13104a90": ["Skriven av ", ["model"], " utifrån hela tråden."],
   "46a1f59b084a6fbe": "Startar",
   "9d5919ee08628e3e": "Körs",
   "e5a415ec6e6134ad": "I kö",
@@ -12699,7 +12817,6 @@
   "981cd824de3bcc4f": "Koordinatorn svarar…",
   "ac9ef65379bd3f1c": "Fråga om det här beslutet",
   "8b78112ac757c7c0": "Skicka fråga",
-  "9145a516edab8a43": "Inte nu",
   "116a20e288273e2d": "Återställ",
   "5e258cadc58568b4": "Varför",
   "298141e4bd07819b": "Fråga varför",
@@ -12912,6 +13029,7 @@
   "e530716d0235ae77": "Pausen är slut",
   "40e17ce68a72bcf3": "Deadline passerad",
   "4998dfca7dfa8cb1": "Routningen avvek från målet",
+  "6b0d6a064c306c74": "Trådens utgifter passerade en gräns",
   "669415a090fdbfef": "Du skrev till en tråd",
   "ce3575ba126f9ebd": "Meddelanden från agenter",
   "7032840dbd3e9a0c": "Du agerade på ett beslut",
@@ -16544,9 +16662,6 @@
     "."
   ],
   "c25af012d8b60677": "Öppen",
-  "5fff69737b24d87d": "Utkast",
-  "bcdbd67c1aa33eca": "Stängd",
-  "a47b852425d1385a": "Mergad",
   "1b604ba15b1939c0": "Öppna på värden",
   "90affb45e8855742": ["Öppna på ", ["host"]],
   "3e8600bbd366d3b6": "Kopiera länk",
@@ -16815,6 +16930,161 @@
   "e747678bca485d48": ["Kopiera version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Kopiera version",
+  "b647f53a6b1b9128": "Ikon",
+  "1c3c6cba83fa1fa9": "Ikon för kontot",
+  "42c550438a206e01": "Färg",
+  "26880aa2e980d51a": "Färg för kontot",
+  "14f378d42dca1e75": [["color"], ", används av ", ["account"]],
+  "31a728cab4d3dc13": ["Används av ", ["account"]],
+  "2ff57f87e8109ebd": "Inloggningen hos leverantören misslyckades. Försök igen.",
+  "445d87468187ff0e": "Inloggningslänken är inte en webbadress, så den öppnades inte.",
+  "73395c448cbb9d95": "Det gick inte att kopiera till urklipp.",
+  "e65d3e4e6a7680af": "Inloggningen slutfördes inte.",
+  "21ed11c81a6d836a": "Kopiera inloggningslänk",
+  "c943cb9a79d665ba": "Klistra in koden, eller adressen som webbläsaren hamnade på",
+  "fcd446b0e36e827c": "Adressen som webbläsaren hamnade på",
+  "154075b1257e7369": [
+    "Startar inloggning på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a02068b866c8a982": [
+    "Inloggad på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "069e5f83bd765bff": [
+    "Återanropslänk · slutför inloggningen på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ac169f1348f8fe39": [
+    "Slutför inloggningen på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "cc3ba9e67fbfaf2b": [
+    "Ange koden",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "i din webbläsare."
+  ],
+  "7630254587b609c8": "Väntar på att du blir klar i webbläsaren",
+  "6efa332c94daa959": "Hamnade webbläsaren på localhost:1455? Klistra in adressen i stället",
+  "6b6b3da2011ee8a7": "Hamnade webbläsaren på localhost? Klistra in adressen i stället",
+  "a8b563c9ef3ecc62": "Om sidan inte laddades (localhost:…), kopiera dess adress från adressfältet.",
+  "f2b60a6239ecc4f9": [
+    "Ny mapp på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "b44ef23fcecc22a6": [
+    "RuCode kör den oförändrade CLI-inloggningen på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". RuCode ser aldrig ditt lösenord."
+  ],
+  "d2e3935596086f7e": "Inte ändrat på alla datorer",
+  "080f091b98fdb3b0": [["machines"], " tog inte emot ändringen."],
+  "99dc2bc33b72657d": "Konton",
+  "23dcf9b0aeab1d6b": "Läser in konton",
+  "96276ed1e7c293e8": "Logga in på Claude eller Codex på en av dina datorer.",
+  "367280f294c12f25": "Anslut en dator för att se dess Claude- och Codex-konton.",
+  "969c6dfdfacd5f51": "Behöver åtgärdas",
+  "ca4c9a2f87404e30": "Datorer",
+  "2bfe5134101b5279": ["Trådar där kan inte använda ", ["account"], "."],
+  "c68534b01324b1b4": "Endast personliga konton",
+  "3590e89600f73e95": "Endast jobbkonton",
+  "b60cc938ddd3c388": "Alla konton",
+  "b0cee0ecb3b88d96": ["Det gick inte att läsa in konton: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Inga konton",
+        "one": [["count"], " konto"],
+        "other": [["count"], " konton"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Tillåtna konton på ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Personliga konton",
+  "d66086d9134cb0be": "Jobborganisation",
+  "c984aef70c0ee594": ["Åtgärder för ", ["pool"]],
+  "3a43422d09cf215a": "Lämna tomt för att använda standardnamnet.",
+  "69edf46f7754d190": ["Åtgärder för ", ["account"]],
+  "c70047f777e18919": ["Logga in igen på ", ["machine"]],
+  "a8afc13575606610": ["Logga ut på ", ["machine"]],
+  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
+  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
+  "8dfca7a51581ee93": ["Flytta till ", ["pool"], " ändå"],
+  "6d8e4ebc889bace9": "Lägg till konto",
+  "795b4237872c1386": "Inga konton än",
+  "bbbb1d67ba13c56f": "Ingen dator ansluten",
+  "32111e0efc4c768e": "Logga in igen",
+  "e39a57514be028e9": "Granska",
+  "ce29e376510a40f0": "Registrerat",
+  "2f1374c97bc95825": "Inloggad nu",
+  "65f0cf7f5bb6f35d": "En annan organisation",
+  "34f92dad67eaa32c": "Ett annat konto",
+  "f868e5b3d0a59111": "Använd som nytt konto",
+  "78a1a02732fc74e8": "Logga ut",
+  "d1fc9b0696400c3a": [
+    "Logga ut ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agenter som kör med det där stoppas."
+  ],
+  "f4c9ed38c1d2b868": "Läser in konton…",
+  "1bffb4298d6653cb": "Tillåtna konton här",
+  "1874bdb4f9e4ea01": "Byt namn på pool",
+  "c8082be0c021ff1a": "Undantag",
+  "948361f82de000b7": "Redigera etikett, ikon och färg",
+  "f144d93555a47fe2": "Flytta till pool",
+  "5d7213b6f0205d15": "Logga in på en annan dator…",
+  "09f1dfae9e766719": "Det här är ett personligt konto",
+  "fc7acaa1ee7156a7": "Det här är ett jobbkonto",
+  "12213bee093a9859": "Etikett",
   "9b43664a04147b5d": "ACP:n kunde inte förberedas.",
   "c1700d02d01e7577": "Sök i ACP Registry",
   "63d9d513f86087ec": "Sök agenter…",
@@ -16894,6 +17164,130 @@
   "357990deea2bcf58": "Agentleverantörer",
   "615119bd425385a3": "Konfigurera routning som inte är hemlig. Headers är endast för skrivning.",
   "ab5a2a5731282a75": "Inaktivera",
+  "cbd08db4d076393a": "Det här kontot är inte längre registrerat.",
+  "423bf0fb5c489b8d": "Bekräfta",
+  "662068a6068ce0d9": "Andra datorer",
+  "76beac94201e5558": ["Logga in igen · ", ["account"]],
+  "eb74009d42b99298": ["Logga in på ", ["machine"], " med samma konto."],
+  "a3481fb647e81589": ["Logga in på en annan dator · ", ["account"]],
+  "cab8c3b895a146f4": "Varje dator loggar in på egen hand, i sin egen mapp.",
+  "783bc75769839629": "Lägg till konto",
+  "cb64bc22a9413bcb": [
+    ["pool"],
+    " innehåller bara jobbkonton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
+  ],
+  "2c8a4860010c365f": [
+    ["pool"],
+    " innehåller bara personliga konton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
+  ],
+  "793ab4af60d82148": [["machine"], " tar bara emot jobbkonton"],
+  "726f02a495a57855": [["machine"], " tar bara emot personliga konton"],
+  "4d2a5aef3f647bd0": "Inloggningen skulle ligga på jobbdatorer, där din arbetsgivare kanske kan läsa den. Jobbtrådar använder den ändå aldrig.",
+  "e2fdcab8d506a8de": "Inloggningen skulle ligga i din personliga hemmapp. Personliga trådar använder den ändå aldrig.",
+  "5b24e9f6f1efa5e8": "Det här personliga kontot läggs inte till där.",
+  "e95fc060d8bb5f3a": "Det här jobbkontot läggs inte till där.",
+  "57ca1ddd8bed013a": ["Logga in på ", ["machine"], " ändå"],
+  "d8e90bdc36644028": ["Logga in på ", ["machine"]],
+  "1412494282123447": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["machines"], " tar bara emot jobbkonton, så ", ["pool"], " erbjuds inte där."],
+        "other": [["machines"], " tar bara emot jobbkonton, så ", ["pool"], " erbjuds inte där."]
+      }
+    ]
+  ],
+  "55ecbfce4140e189": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machines"],
+          " tar bara emot personliga konton, så ",
+          ["pool"],
+          " erbjuds inte där."
+        ],
+        "other": [
+          ["machines"],
+          " tar bara emot personliga konton, så ",
+          ["pool"],
+          " erbjuds inte där."
+        ]
+      }
+    ]
+  ],
+  "7a15c0b6a979dc5b": [
+    ["machines"],
+    " tog inte emot den nya etiketten, ikonen, färgen eller poolen."
+  ],
+  "dba4b6fedf76b3fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte ansluten."
+  ],
+  "28c9510ff8e94893": "Logga in ändå",
+  "7c56f79945b8c2fe": "Lägg till ändå",
+  "80bbda74ee500b82": "Dator",
+  "2319644ed3463020": "Ingen dator här kan lägga till konton.",
+  "ccdb98d61fb2c4c3": "Anslut en dator där den här sessionen får hantera leverantörer och försök sedan igen.",
+  "983d5f90afa2dd09": [
+    "Nästa skapar en ny mapp för den här inloggningen på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "a6c718267800ca80": "Läser kontot…",
+  "d0b73c9b354152d6": "Personligt konto",
+  "2510bfa026efbf31": "Jobborganisation",
+  "a1cec310e8d9e10c": "Pool",
+  "7ae64169e7158c7c": [
+    "Använd ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b478a170bf5ae40e": [
+    "Lägg till i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändå…"
+  ],
+  "f510356291976f4f": "Ångra",
+  "ee30eb1ca80a2245": "Logga in ändå…",
+  "89ae21822aa2dc7e": "Inloggad nyss",
+  "0bc312b763816730": "Inloggad på ett annat konto",
+  "858dcecbe8550cec": "Startar inloggning…",
+  "38d3565cfd312db9": [
+    "tillagt i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6361c7149878aaf8": "Varje dator loggar in på egen hand, i sin egen mapp. Trådar flyttar bara till det här kontot på datorer där det är inloggat.",
+  "370cfb8d75267631": "Kontopolicyn har inte lästs in än",
+  "708155e7eec379a1": "Logga in där ändå…",
+  "5d5b877ee4f1691e": "Lägger till det nya kontot…",
+  "75d46c20a6b05255": "Inloggad igen",
+  "fc81b0b38cef24c7": "Tillagt som nytt konto",
+  "c516593ce8ae1615": "Det här är ett annat konto",
+  "7ee4779e3cb19d21": [
+    "Inloggningen på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tillhör ett annat konto."
+  ],
   "6a2ffa44596f88ca": "Personligt",
   "ec1861cb511607a6": "Lägg till ChatGPT-konto",
   "2586a4f199e1b2ab": "Varje konto har sin egen Codex-instans och inloggning. Välj det andra kontot på inloggningssidan.",
@@ -17026,6 +17420,11 @@
   "e1ade8e1d15f6e0d": "Nightly-grafik",
   "e37677a15b1dc4dc": "Dev-grafik",
   "83e9890e28774019": "Versionsetikett",
+  "30744965b7824336": "Av",
+  "40eb267f079ffd5e": "30 minuter",
+  "51bc0e376d49308f": "1 timme",
+  "2d48e20fc158d905": "4 timmar",
+  "e2eda3619661f16f": "1 dag",
   "fa19d6dfe885a810": "Bekväm",
   "82489df317cb56f7": "Bred",
   "238e97d628be7d44": "Full bredd",
@@ -17059,6 +17458,9 @@
   "b39959839820cb3f": "Typsätt LaTeX-matematik, till exempel $x^2$ eller \\[x^2\\], i meddelanden och Markdown-förhandsvisningar. Inmatningsfältet behåller TeX-källan redigerbar.",
   "fbf55f7b88a7ed01": "Återställ matematikrendering till standard",
   "742e09370bcf1022": "Rendera matematik",
+  "25328c456908f6cb": "Visa en sammanfattning med ett klick när du kommer tillbaka till en tråd efter så här lång frånvaro.",
+  "3756b89992f4f03a": "Återställ erbjudandet om sammanfattning till standard",
+  "92f61f319d86bcf1": "Erbjud en sammanfattning när du kommer tillbaka efter",
   "d63c0bde4186681f": "Ange hur snabbt paneler öppnas och stängs.",
   "a7bf434e6b31c8fd": "Animationstid för paneler",
   "2d88cd7fbd517a40": "Återställ panelanimationer till standard",
@@ -17530,13 +17932,6 @@
   "04d1b655740efd75": "Det här valet gäller bara den här enheten. Välj Av för att sluta dela.",
   "7c34683f9c12650d": "Ta bort nyckel…",
   "0e8b39933f68ff59": "Ta bort nyckel",
-  "7ae64169e7158c7c": [
-    "Använd ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "a875ca0320fde4a2": "ChatGPT-konto",
   "96e0b0d8c9ffbc58": "Förbereder inloggning.",
   "94906bc2c1703d86": "Konfigurationen av Codex misslyckades. Försök igen.",
@@ -18604,7 +18999,6 @@
   "a2d95d39d3398bda": "Autentiseringsuppgiften avvisades",
   "9eae463720500113": "Lagras på servern.",
   "b6e27ab2537ef874": "Skapa en",
-  "6d8e4ebc889bace9": "Lägg till konto",
   "efcff280a5c896b4": "Rensa alla villkor",
   "f9acaf4dcbd2ad74": "Ta bort villkor",
   "5e4f65d543e41b85": "Ta bort gruppen och dess villkor",
@@ -18676,6 +19070,7 @@
   "f3d8f81de0f3f663": "Tråd: markera som klar",
   "81af34b9e2bb4ed7": "Tråd: fäst",
   "8298dd9ebe225f36": "Tråd: generera om titel",
+  "4a12f847ee422885": "Tråd: sammanfattning",
   "e1fd2948276c18e3": "Tråd: ångra",
   "a3bcedcc70a86ee9": "Användning: kostnad",
   "b8816b28178657f0": "Användning: token",
@@ -18745,7 +19140,6 @@
   "d3866ead082d14e5": "Lägg till kortkommando",
   "d4345c90894a3220": "Öppna keybindings.json",
   "e56a8d51219efaa0": "Inga kortkommandon matchar sökningen.",
-  "30744965b7824336": "Av",
   "67b629d0f2dcabdb": "När jag ber om det",
   "7649181bd2173f19": "Automatisk",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
@@ -18827,7 +19221,6 @@
   "9cab5bd6475291cf": "Kontrollera den här adressen",
   "03ce9bea5f88ddbd": "Appen kan inte bekräfta att det är en av dina datorer. Parkopplingskoden du klistrar in skickas dit.",
   "30b696434167411f": "Länkad",
-  "80bbda74ee500b82": "Dator",
   "613383a88d730855": "Länka flera miljöer",
   "5b94e4df777b5267": ["Länka flera maskiner från ", ["source"]],
   "7a06c344a44a1337": "Avmarkera allt",
@@ -18969,7 +19362,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Returadressen hittades inte på den här datorn.",
-  "ca4c9a2f87404e30": "Datorer",
   "ec19ebee886e7a4d": "Letar efter andra inloggningar",
   "04d8e12c180de9e5": [
     [
@@ -19354,12 +19746,9 @@
   "706a381ab54273c1": "Ingen inloggning i appen erbjuds. Följ leverantörens dokumentation för att slutföra konfigurationen.",
   "381447d7c9182f7e": ["Anslut på ", ["environment"], " för att läsa in modeller."],
   "3447b7e316cd3161": ["Logga in på ", ["environment"], "."],
-  "2ff57f87e8109ebd": "Inloggningen hos leverantören misslyckades. Försök igen.",
-  "445d87468187ff0e": "Inloggningslänken är inte en webbadress, så den öppnades inte.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Inloggningsmetod",
   "1327f20ad8a52cb1": "Leverantörens standard",
-  "21ed11c81a6d836a": "Kopiera inloggningslänk",
   "d1ed830af3585884": "Kunde inte kopiera inloggningslänken.",
   "e3149348ae6d1a75": "Avbryt inloggning",
   "dee7577532a78229": "Byt konto",
@@ -19386,21 +19775,6 @@
   "366e370da9d8b04c": "Öppna webbläsare",
   "50c877d9fa8db3ec": "Kopiera inloggningslänk",
   "663df6ba60de573b": "Öppna dokumentation",
-  "78a1a02732fc74e8": "Logga ut",
-  "cc3ba9e67fbfaf2b": [
-    "Ange koden",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "i din webbläsare."
-  ],
   "a11d2816a2b3106c": "Läser in inloggningsterminalen…",
   "b2f7638eb3def111": "Om den sista localhost-sidan inte laddas klistrar du in dess fullständiga URL här.",
   "c47139011d99f0e2": "Uppdaterar",
@@ -20518,6 +20892,7 @@
   "ce96b983f10b7034": "Bekräftelse när terminaler stängs",
   "e339939e626a458a": "Bekräftelse vid borttagning",
   "37332cedde655a07": "Kortkommando för att avsluta",
+  "33aa8dc75812eeec": "Modell för sammanfattning",
   "80689a0dc7d82e6c": "Instruktioner för trådtitlar",
   "3536e53c8aeccfaa": "Återställa standardinställningarna?",
   "921adb918d97c345": ["Följande återställs: ", ["settings"], "."],
@@ -20659,7 +21034,6 @@
   "689e49118f287674": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som RuCode samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
   "e5c8162be357745f": "Meddelanden för beroenden, resurser och valfria verktyg som RuCode använder.",
-  "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Senaste",
@@ -21719,6 +22093,8 @@
   "797a847b60405422": "Lägg till ett modell-API för att skriva trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent.",
   "6cd8b646b9e46f4f": "Av · ",
   "9f06f839d33cb550": ["Fler åtgärder för ", ["name"]],
+  "3ef27822b0c7e3a2": "Som standard använder sammanfattningar Haiku 5.5 när Claude är konfigurerad, annars din textgenereringsmodell.",
+  "2cd16062b9d698f0": "Använd en separat modell för sammanfattningar",
   "0faf99576edf98ea": "Lägg till en textgenerator",
   "cb48e98d00817f82": "Skriver trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent. Din API-nyckel lagras i den här miljön.",
   "cb36fd455e309749": "Tjänst",
@@ -22326,6 +22702,61 @@
   "d013fecdabd3c75f": "Starta nya worktrees från fjärrgrenen som standard",
   "f679a90b37c71003": "Skapande",
   "c7dc5fc7033b8b8f": "Grenar",
+  "b4e2508071ea7a6b": "Går snart ut",
+  "9052ec822facbcc8": "Inloggningen har gått ut",
+  "6ac112d1fd762a45": "Utloggad",
+  "e15cd61017247408": "Annan organisation",
+  "ebd138034bbee6f9": "Annat konto",
+  "da240aea90636e95": "Kunde inte kontrollera",
+  "e1260998fdfd3dd5": "Går ut om mindre än en dag",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Går ut om ", ["count"], " dag"],
+        "other": ["Går ut om ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Inte inloggad på någon dator",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " inloggningsproblem"],
+        "other": [["count"], " inloggningsproblem"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": ["Inloggningen för ", ["account"], " har gått ut"],
+  "a6ac8f96415486d2": ["Inloggningen för ", ["account"], " gick ut ", ["when"]],
+  "e4623a34709cf90b": [["account"], " går snart ut"],
+  "f3924b24b3956267": [["account"], " går ut om mindre än en dag"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " går ut om ", ["count"], " dag"],
+        "other": [["account"], " går ut om ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " är inloggad i en annan organisation"],
+  "5e4f3d5303935140": [["machine"], " är inloggad med ett annat konto"],
+  "5a8662f560def0a8": [["account"], " är utloggad på ", ["machine"]],
+  "8c00c3ad5d82749c": ["Kunde inte kontrollera ", ["account"], " på ", ["machine"]],
+  "53f9c8e2d790a3a5": "Jobb",
+  "cab65567f044fa62": ["Jobb ", ["ordinal"]],
+  "88551498e6060c8b": ["Personlig ", ["ordinal"]],
+  "40a189972b572d80": "Personlig Codex",
+  "f3ae68a986ee77fa": "Personlig Claude",
+  "dbb737765d017d77": "Jobb-Codex",
+  "b35e7442e5f7b0fd": ["Jobb-Codex ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Jobb-Claude",
+  "4a6995a17e06f17a": ["Jobb-Claude ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " och ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
@@ -22389,7 +22820,6 @@
   "f07b905ec4f8c3cb": "CLI:t hittades inte i PATH.",
   "08edaeb8f59af541": ["Inte autentiserad · ", ["method"]],
   "95ed222ecd6d69b3": "Installerad · Inloggning inte kontrollerad",
-  "969c6dfdfacd5f51": "Behöver åtgärdas",
   "847d799e8022d258": "Leverantören är installerad, men servern kunde inte verifiera den helt.",
   "93195db6f63012c0": "Inte tillgänglig",
   "0beaafddbbdc15ea": "Leverantören klarade inte sina startkontroller.",
@@ -22505,6 +22935,7 @@
   "b6ed2aab885b4c44": "transparent genomskinlighet solid menyer dialoger inmatningsfält",
   "621bd3cfb98d4ac9": "röd grön blå orange tillägg borttagningar ändringar antal palett färgblind",
   "a85e5014889a9732": "bred full bredd kolumn layout meddelanden inmatningsfält skärm",
+  "80ac2e6a3fe96b84": "tråd sammanfattning recap hänga med borta inaktiv tillbaka minuter timme dag av",
   "43641551d79f7e37": "bred full bredd inbäddad sida rendera diagram instrumentpanel artefakt centrerad",
   "817c75fd131771b6": "anpassa visa dölj panel kort miljö redigerare skript gren pull request git ändringar servrar automatiseringar härkomst användning gränser 5 timmar vecka kvot token kontextfönster",
   "b5c67211f1634ede": "anpassa layout sidofält tråd rad kort gren worktree miljö dator projekt pull request ärenden terminaler agenter dölj flytta",
@@ -22628,6 +23059,7 @@
   "5adabd515ad931c3": "användningskällor CLIProxyAPI CLI-proxy hubb kvot prenumeration gränser hanteringsnyckel lägg till ta bort",
   "9064800223f7e641": "Textgeneratorer",
   "4789486105d5b4aa": "modell api api-nyckel openai openrouter anthropic ollama lm studio anpassad slutpunkt bas-url trådtitlar commit-meddelanden",
+  "ff4fa236a31d46fc": "tråd sammanfattning recap hänga med modell haiku textgenerering",
   "ba742ef27be1950e": "Intervall för hälsokontroll",
   "17705d2a5c2f4986": "uppdatera tillgänglighet versioner autentiseringsstatus modeller bakgrundskontroller sekunder av",
   "d0a704131bf21945": "verktyg tools mcp server lägg till redigera ta bort logga in logga ut oauth gateway koppling token återkalla",
@@ -22706,6 +23138,7 @@
   "59dec694d3e79544": "1password valv autentiseringsuppgifter api-nyckel",
   "1530004d22f67c92": "Lägg till hemlighetsleverantör",
   "f1d6eafab620f7a8": "nytt 1password valv op cli konto",
+  "49c1360275a5dc4a": "claude codex logga in inloggning prenumeration plan pool personlig jobb organisation utgången etikett färg",
   "3ef2f40a87c9dfca": "Arkiverade trådar",
   "bdf0ae3b21ae39bf": "återställ öppna igen borttagen historik projekt",
   "848e3a957d60d93d": "Ge värden en etikett.",
@@ -24389,6 +24822,17 @@
   "d9c568382521ee69": "inte pushad",
   "ddd3d3555e0097ad": "Utkast",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Öppna planen för ”", ["title"], "”"],
+  "c14b607e164a5c24": "Öppna planen",
+  "0515863fbd84d463": "Grendetaljer",
+  "86a5a25af11e746c": "Öppna information om grinden",
+  "38660e96f35d643a": ["Grenar i steg ", ["number"], " i initiativet"],
+  "f26a6d1557aef643": "Läser in initiativet",
+  "f073326fb5a58901": "Initiativets detaljer kan inte läsas just nu",
+  "dfeec23604b16c93": "Initiativet har inga grenar än",
+  "024442645216465d": "Initiativet stängdes innan alla grenar hade slagits samman",
+  "13564d3156c941db": "Initiativets enda steg har slagits samman",
+  "7613ede245e360c5": ["Alla ", ["total"], " steg i initiativet har slagits samman"],
   "ab2f698eb696e0b2": "Det gick inte att öppna sidan",
   "6fcb1d116697a388": "Ingen förhandsvisning är tillgänglig i den här tråden.",
   "f6cbffb19f8b1ae0": "Adressen går inte till en iter8-sida.",
@@ -24481,6 +24925,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Planen tas fram",
+  "0f9084f8ae91e792": "Planen skriven",
+  "d60b6b409d88cae5": "Sammanslagen",
+  "13ce6c0e941af539": "Grinden misslyckades",
+  "567b7e680b2e530f": ["Pågår · steg ", ["current"], " av ", ["total"]],
+  "a9aa3cec035efa0b": "Planerad",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " uppgift"],
+        "other": [["tasks"], " uppgifter"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " steg"],
+        "other": [["steps"], " steg"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": ["Med risk: ", ["risky"]],
+  "8d6c7105cc042170": ["Försök ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · försök ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " gren"],
+        "other": [["total"], " grenar"]
+      }
+    ],
+    " · planerna godkända av samordnaren"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " gren"],
+        "other": [["total"], " grenar"]
+      }
+    ],
+    " · planerna tas fram"
+  ],
+  "1054a8a8caac7e71": [["merged"], " av ", ["total"], " sammanslagna"],
+  "caa800da9b756014": ["Steg ", ["number"], " i initiativet"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Anteckning ", ["id"]],
   "1ac78e4c8e36d066": "Pusha",
   "0818d9b33318930d": "Pushar",
@@ -24507,6 +25005,7 @@
   "9ddb289647a7ac78": ["steg ", ["current"], " av ", ["total"]],
   "89c0dfa999c2369d": ["steg ", ["current"]],
   "ac27691990dae05b": "Väntar",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Livekontroll",
   "94c42625e67e608e": ["Kontrollerar ", ["target"]],
   "f43e4d5376054714": "Det gick inte att läsa reviewdesk",
@@ -24597,7 +25096,6 @@
   "88331679d036b1aa": "Utgifter",
   "4cb2157c0816268b": ["Våg ", ["current"], " av ", ["total"]],
   "9ed5417cdc5e0496": "Ingen",
-  "1054a8a8caac7e71": [["merged"], " av ", ["total"], " sammanslagna"],
   "9c67c83e6e009e33": "Agenter",
   "3bd9d52f46f07044": "Agenter som arbetar just nu",
   "fdfb9198e4f60a48": "Beslut",
@@ -24809,7 +25307,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Öppna merge request",
   "7b0aa21dde485b57": "Öppna",
-  "d60b6b409d88cae5": "Sammanslagen",
   "e8fcf70960200c95": "Får misslyckas",
   "8b442b36e4dd2d70": ["Öppna loggen för ", ["job"]],
   "4fe33dcf7d2554b8": "Öppna logg",
@@ -25706,7 +26203,6 @@
   "9311682f95850abb": "Förslag",
   "c98a684f9ec2f2b6": "Publicera svar",
   "e72fde0355deef79": "Skicka svar",
-  "423bf0fb5c489b8d": "Bekräfta",
   "174f17107d60d4bc": ["Publicerat i ", ["source"]],
   "afaf1b27d053c9c7": ["Levererat · ", ["title"]],
   "fd6d30414deeb68f": ["Misslyckades · ", ["title"]],
@@ -25826,6 +26322,115 @@
   "6961a35efe006f21": "Väntar på att nästa våg ska öppnas.",
   "4473c03320b419f0": ["Väntar på att starta ", ["part"], "."],
   "a2621f7b31adc16c": "Varje del är avslutad.",
+  "e8136595a7195393": "Dölj tillvägagångssättet",
+  "8da4ce92982cbe07": "Visa tillvägagångssättet",
+  "e610cbffc6bcd78b": "Namnlös uppgift",
+  "09aa37b5d965fc2e": "Hög risk",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fil"],
+        "other": [["files"], " filer"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Villkor för slutförande",
+  "7fad0856c5752e42": "Filer som hör till uppgiften",
+  "3b599db736884bc5": "Verifiera",
+  "a0a521cf9915686d": "Kopiera verifieringskommandon",
+  "24ee39ebbe0c731c": "Mål",
+  "903ff34c7a4f7d3f": "Tillvägagångssätt",
+  "941ebaade5cf62ef": "Steg i planen",
+  "25bf1b9d11a3216d": "Överenskommelser",
+  "d87e7a2bb3c542f4": "Testning",
+  "1333f4304fea1b4b": "Steg som en person måste utföra",
+  "b10705a45ea7c02a": "Utanför planens omfattning",
+  "7a3ecdbd47bd6023": "Inaktuell",
+  "ed4a6c28d6722d2c": "Hoppa till avsnitt",
+  "80205590439560e4": "Det gick inte att öppna planfilen",
+  "c7ba969887c5e337": "Ett fel uppstod när planfilen skulle öppnas.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " uppgift"],
+        "other": [["tasksCount"], " uppgifter"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " steg"],
+        "other": [["stepsCount"], " steg"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Öppna fil · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " rad"],
+        "other": [["lines"], " rader"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Öppna fil · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " rad"],
+        "other": [["lines"], " rader"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Kopiera planen som Markdown",
+  "d7bb213488cb02ac": "Det finns inga uppgifter i planen",
+  "5dfd596e461a357a": [
+    "Steg ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " av ",
+    ["count"],
+    " klara"
+  ],
+  "1815636a04e9dda4": [
+    "Steg ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["Avföra ", ["title"], "?"],
   "82e64e23dc2561d9": ["Stänga ", ["title"], "?"],
   "6c4164f24180e0ec": ["På ", ["environment"]],
@@ -25848,6 +26453,7 @@
   "bf0261edfdd4d676": "Tavlan uppdateras när servern ansluter igen.",
   "42ed18a3253c14b6": "Servern returnerade inte det här initiativets tavla.",
   "6ea2085f126c9e85": "Alla initiativ",
+  "0c5b23622c52df93": "Inga grenar än",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -25865,7 +26471,6 @@
   "a548384d56f61512": [["role"], " på ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Inget körs just nu",
-  "67d2a63f7e9cb961": "Körs just nu",
   "68527a6ca93cab76": "Agentkörningar hittills",
   "eabbd4ed213a2269": [
     [
@@ -25916,27 +26521,40 @@
   "bb551bd43b8051b9": ["Fortsätter med ", ["option"]],
   "c8e76b1d902e4465": "Ber om bekräftelse i sin chatt",
   "c47cc159805a484d": "Svara där frågan ställdes",
-  "a9aa3cec035efa0b": "Planerad",
   "b76dfd80cb2d7746": "Genomgången",
-  "82dcafa9eb74c97c": "Specifikation skriven",
-  "ec45aa4c7ab36bd5": [
-    "Specifikation skriven · ",
+  "7d5edb3074f2071c": [
+    "Planen skriven · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " fas"],
-        "other": [["count"], " faser"]
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
       }
     ]
   ],
   "453a001b3505691b": "Näst på tur",
-  "529149678d8c2d3e": ["Fas ", ["index"], " av ", ["total"]],
-  "24bad8e6465ac31d": ["Fas ", ["index"], " av ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " misslyckades"],
-  "6ed3751cdb8207fe": [["where"], " · fas ", ["failed"], " misslyckades"],
+  "ea3f678911f0361e": [
+    "Pågår · steg ",
+    ["current"],
+    " av ",
+    ["total"],
+    " · uppgift ",
+    ["failed"],
+    " misslyckades"
+  ],
+  "596527d2f5cfb537": ["Pågår · uppgift ", ["index"], " av ", ["total"]],
+  "0c018e473f21cfff": ["Pågår · uppgift ", ["index"], " av ", ["total"], " misslyckades"],
+  "2da3ee47f31aaf38": [
+    "Pågår · uppgift ",
+    ["index"],
+    " av ",
+    ["total"],
+    " · uppgift ",
+    ["failed"],
+    " misslyckades"
+  ],
   "5c7d127ad8ba5fe5": "Kör grinden",
-  "13ce6c0e941af539": "Grinden misslyckades",
   "57570ad89a399a3b": [
     [
       "count",
@@ -25953,45 +26571,78 @@
   "4c11a723493a6c91": "MR efter grinden",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Öppna detaljer"],
-  "bb260b414d34fe40": [["done"], " av ", ["total"], " faser klara"],
+  "ec2635bc2b88b7ba": [["done"], " av ", ["total"], " uppgifter klara"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Inaktuell",
-  "69f51cd8de1c5a3c": ["Faser · ", ["done"], " av ", ["total"], " klara"],
+  "4aa0b311eebc57ec": ["Uppgifter · ", ["done"], " av ", ["total"], " klara"],
   "5eb8c8980296dbfb": "Nästa",
+  "09bd77fe55fb2a4d": ["Uppgift ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · försök ", ["attempt"]],
   "9c1eef8d76737d7d": ["Grind · ", ["state"]],
   "7071813d688702e4": ["Grind · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Inga kontrolldetaljer än",
-  "952011964368fd9c": ["Våg ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Skapas när delen startar",
-  "b61f298d226b0ff1": "Öppnas när grinden är godkänd",
+  "995271a766e668bf": "Grenen och sammanslagningsbegäran skapas när arbetet börjar",
   "d9e1765307098ba6": "Startad",
   "fd0a7c2b18ce228b": "Inte startad",
   "d1dd092aa7be747d": "Ingen aktivitet än",
   "a6d75dea6219c522": "Inget förbrukat än",
-  "67fed16ba0d6a03e": "Kopiera gren",
+  "de7e392d7b7d2113": [
+    "Planen för den här grenen tas fram medan steg ",
+    ["previous"],
+    " i initiativet avslutas"
+  ],
+  "fb53b58b958fa827": "Planen för den här grenen i initiativet tas fram",
+  "44ce529153eec145": [
+    "Planer för steg ",
+    ["number"],
+    " · ",
+    ["written"],
+    " av ",
+    ["total"],
+    " skrivna"
+  ],
+  "c9746203ebe859a9": "Post i arbetslistan",
+  "dc458f82c2532d35": "Inget utfall registrerat",
+  "931ceeb630e6fe9e": "Beror på",
+  "f41af2885e3db279": "Inga beroenden",
+  "bcdedbef18cbf7fc": "Det gick inte att öppna planens mapp",
+  "be02709045b54bb9": "Ett fel uppstod när planens mapp skulle öppnas.",
+  "b3ce911ccc3716df": "Planen för den här grenen kan inte läsas",
+  "27b9a112d9b6e47e": "Servern hittade ingen läsbar planfil.",
+  "4a2bad8c7cc9ecbd": "Öppna mapp",
+  "ea97d8f901ea8d5e": "Läser in planen",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Gren i steg ",
+    ["number"],
+    " i initiativet · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Gren i steg ", ["number"], " i initiativet · ", ["status"]],
   "0e9520e0800933ef": "Öppna MR",
   "5c8dfb4143b0f7a2": [["title"], " öppnades igen"],
   "7361415dbddb0076": ["Öppna ", ["title"], " igen?"],
   "d6dc7906c924ab8d": "RuCode kunde inte bekräfta att initiativet öppnades igen. Kontrollera tavlan innan du försöker igen.",
   "8ed6d8ff6dd26275": "Öppna initiativet igen",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " och ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " del till"],
-        "other": [["count"], " delar till"]
+        "one": [["count"], " gren till"],
+        "other": [["count"], " grenar till"]
       }
     ]
   ],
   "6f61b499d44413cb": "pågår",
   "0322b1988e813dfd": ["väntar på ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " av ", ["total"], " avslutade"],
-  "8ea80056903bae35": ["Våg ", ["number"], " av ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Steg ", ["number"], " i initiativet · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Parkerade",
   "0652a3683a341a9d": "Senare",
   "5bd04ca785a1f391": "Nästa",
@@ -26000,6 +26651,8 @@
   "2389a341f7962b64": "Det här initiativets utcheckning ändrades medan dialogen var öppen, så kommandot ovan är inaktuellt. Stäng det här och granska det uppdaterade kortet.",
   "0de7fe488e7bb021": "RuCode kunde inte bekräfta om dispatch stängde det. Kortet flyttas först när dispatch registrerar stängningen.",
   "e4a8231595b1df3b": "Belägg",
+  "13d2f7b27eaf3dc6": "Tidsgränsen för att hämta planen överskreds.",
+  "3865af300f625e31": "Det gick inte att hämta planen.",
   "836b74819b1ee5ce": "Dispatch-översikt",
   "c7f5b5951c634a57": ["Uppdaterad ", ["age"]],
   "5a5ab073eb54a544": ["Cachad kopia från ", ["environment"]],

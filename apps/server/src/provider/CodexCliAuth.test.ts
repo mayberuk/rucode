@@ -8,11 +8,52 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { makeCodexCliAuth } from "./CodexCliAuth.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const apiKey = "sk-test-secret-value";
+const AUTHORIZATION_URL =
+  "https://auth.openai.com/oauth/authorize?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback";
+const CALLBACK_URL = "http://localhost:1455/auth/callback?code=mock%2Bcode&state=s";
+
+const callbackPeer = `
+import { appendFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const log = process.env.T3_CODEX_LOGIN_LOG;
+writeFileSync(log + ".pid", String(process.pid));
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+let signedIn = false;
+process.on("SIGUSR2", () => {
+  send({ method: "account/login/completed", params: { loginId: "other-login", success: false, error: "x" } });
+  signedIn = true;
+  send({ method: "account/login/completed", params: { loginId: "login-browser", success: true, error: null } });
+});
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  appendFileSync(log, JSON.stringify({ method, params }) + "\\n");
+  if (method === "initialized" && id === undefined) return;
+  const reply = (result) => send({ id, result });
+  switch (method) {
+    case "initialize":
+      return reply({ userAgent: "mock-codex", codexHome: "/tmp", platformFamily: "unix", platformOs: "linux" });
+    case "account/login/start":
+      if (JSON.stringify(params) !== '{"type":"chatgpt"}') break;
+      return reply({ type: "chatgpt", loginId: "login-browser", authUrl: ${JSON.stringify(AUTHORIZATION_URL)} });
+    case "account/read":
+      if (JSON.stringify(params) !== '{"refreshToken":false}') break;
+      return reply({ account: signedIn ? { type: "chatgpt", email: "", planType: "pro" } : null, requiresOpenaiAuth: true });
+    case "account/login/cancel":
+      if (JSON.stringify(params) !== '{"loginId":"login-browser"}') break;
+      return reply({ status: "canceled" });
+  }
+  throw new Error("Unexpected Codex request: " + line);
+});
+`;
 
 const isAlive = (pid: number) => {
   try {
@@ -24,7 +65,7 @@ const isAlive = (pid: number) => {
 };
 
 const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
-  scenario: "complete" | "hang" | "deviceCodeDisabled" | "rejectApiKey",
+  scenario: "complete" | "hang" | "deviceCodeDisabled" | "rejectApiKey" | "pasteCallback",
   options: { readonly missingBinary?: boolean } = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -32,12 +73,28 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-codex-login-" });
   const log = path.join(dir, "requests.jsonl");
   const binaryPath = path.join(dir, "codex");
-  const peer = path.join(import.meta.dirname, "testFixtures", "codexLoginMockPeer.mjs");
+  const peer =
+    scenario === "pasteCallback"
+      ? path.join(dir, "callbackPeer.mjs")
+      : path.join(import.meta.dirname, "testFixtures", "codexLoginMockPeer.mjs");
+  if (scenario === "pasteCallback") yield* fileSystem.writeFileString(peer, callbackPeer);
   yield* fileSystem.writeFileString(
     binaryPath,
     `#!/bin/sh\nexec "${process.execPath}" "${peer}" "$@"\n`,
   );
   yield* fileSystem.chmod(binaryPath, 0o755);
+  const callbackRequests: Array<{ method: string; url: string }> = [];
+  const http = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      assert.strictEqual(scenario, "pasteCallback");
+      assert.deepEqual(
+        { method: request.method, url: url.href },
+        { method: "GET", url: CALLBACK_URL },
+      );
+      callbackRequests.push({ method: request.method, url: url.href });
+      return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
+    }),
+  );
   let changed = 0;
   const controller = yield* makeCodexCliAuth({
     instanceId,
@@ -50,7 +107,7 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
     onChanged: Effect.sync(() => {
       changed += 1;
     }),
-  });
+  }).pipe(Effect.provideService(HttpClient.HttpClient, http));
   const phase = (phase: ProviderAuthState["phase"]) =>
     controller.subscribe("owner").pipe(
       Stream.filter((state) => state.phase === phase),
@@ -66,7 +123,7 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
     ),
   );
   const pid = fileSystem.readFileString(`${log}.pid`).pipe(Effect.map(Number));
-  return { controller, phase, requests, pid, changed: () => changed };
+  return { controller, phase, requests, pid, callbackRequests, changed: () => changed };
 });
 
 const provide = Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));
@@ -84,6 +141,63 @@ it.live("completes ChatGPT browser sign-in on the matching login notification", 
   }).pipe(Effect.scoped, provide),
 );
 
+it.live("forwards a pasted browser callback and waits for Codex to report completion", () =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness("pasteCallback");
+    yield* h.controller.start("owner", undefined, undefined, undefined, "server");
+    const prompt = yield* h.phase("waiting");
+    assert.deepEqual(prompt.interaction, {
+      type: "browser",
+      id: "browser",
+      url: AUTHORIZATION_URL,
+      requiresConsent: false,
+      acceptsCallback: true,
+    });
+    const submitted = yield* h.controller.complete("owner", {
+      flowId: prompt.flowId!,
+      callbackUrl: CALLBACK_URL,
+    });
+    assert.deepEqual(submitted, prompt);
+    assert.deepEqual(h.callbackRequests, [{ method: "GET", url: CALLBACK_URL }]);
+    assert.strictEqual(h.changed(), 0);
+    assert.deepEqual((yield* h.requests).slice(1), [
+      { method: "initialized" },
+      { method: "account/login/start", params: { type: "chatgpt" } },
+    ]);
+    process.kill(yield* h.pid, "SIGUSR2");
+    assert.strictEqual((yield* h.phase("succeeded")).credentialOwner, "provider");
+    assert.strictEqual(h.changed(), 1);
+    assert.deepEqual((yield* h.requests).slice(3), [
+      { method: "account/read", params: { refreshToken: false } },
+    ]);
+  }).pipe(Effect.scoped, provide),
+);
+
+it.live.each([
+  [
+    "a different callback",
+    "http://localhost:1455/other?code=mock",
+    "That address isn't this sign-in's callback. Paste the code, or the address the browser ended on.",
+  ],
+  ["a code", "mock-code", "Paste the address the browser ended on."],
+] as const)("refuses %s during browser sign-in", ([, callbackUrl, detail]) =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness("pasteCallback");
+    yield* h.controller.start("owner", undefined, undefined, undefined, "server");
+    const prompt = yield* h.phase("waiting");
+    const error = yield* Effect.flip(
+      h.controller.complete("owner", { flowId: prompt.flowId!, callbackUrl }),
+    );
+    assert.deepEqual(
+      { instanceId: error.instanceId, operation: error.operation, detail: error.detail },
+      { instanceId, operation: "complete", detail },
+    );
+    assert.deepEqual(yield* h.phase("waiting"), prompt);
+    assert.deepEqual(h.callbackRequests, []);
+    assert.strictEqual((yield* h.controller.cancel("owner", prompt.flowId!)).phase, "cancelled");
+  }).pipe(Effect.scoped, provide),
+);
+
 it.live.each([
   [
     "server",
@@ -92,7 +206,7 @@ it.live.each([
       id: "browser",
       url: "https://auth.openai.com/oauth/authorize?state=s",
       requiresConsent: false,
-      acceptsCallback: false,
+      acceptsCallback: true,
     },
   ],
   [
@@ -127,6 +241,16 @@ it.live.each([
       );
       const waiting = yield* h.phase("waiting");
       assert.deepEqual(waiting.interaction, interaction);
+      if (interaction.type === "deviceCode") {
+        const error = yield* Effect.flip(
+          h.controller.complete("owner", {
+            flowId: started.flowId!,
+            callbackUrl: CALLBACK_URL,
+          }),
+        );
+        assert.strictEqual(error.detail, "This sign-in does not accept a redirect URL.");
+        assert.deepEqual(h.callbackRequests, []);
+      }
       const pid = yield* h.pid;
       yield* h.controller.cancel("owner", started.flowId!);
       const cancel = (yield* h.requests).find(

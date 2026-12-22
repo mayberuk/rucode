@@ -13,6 +13,7 @@ import {
   buildPrContentPrompt,
   buildProjectActionsPrompt,
   buildReviewGuidePrompt,
+  buildThreadRecapPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -113,6 +114,19 @@ export const generatedThreadTitle = (raw: string) => {
       )
     : Effect.succeed(title);
 };
+
+const recapEntries = (entries: ReadonlyArray<string>) =>
+  entries
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+
+const recapSingleLine = (text: string) =>
+  text
+    .split(/[\r\n\u2028\u2029]+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ");
 
 export function fromRunner(
   name: string,
@@ -228,6 +242,24 @@ export function fromRunner(
     };
   });
 
+  const generateThreadRecap: NonNullable<ProviderTextGeneration["generateThreadRecap"]> = Effect.fn(
+    `${name}.generateThreadRecap`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateThreadRecap",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildThreadRecapPrompt(input),
+    });
+    return {
+      about: generated.about.trim(),
+      decided: recapEntries(generated.decided),
+      open: recapEntries(generated.open),
+      lastAsk: recapSingleLine(generated.lastAsk),
+      lastReply: recapSingleLine(generated.lastReply),
+    };
+  });
+
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
@@ -257,6 +289,7 @@ export function fromRunner(
     generateBranchName,
     generateProjectActions,
     generateThreadTitle,
+    generateThreadRecap,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;

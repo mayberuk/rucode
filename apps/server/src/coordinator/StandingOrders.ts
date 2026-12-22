@@ -6,6 +6,7 @@ import {
   type CoordinatorWatch,
   type CoordinatorCall,
   type CoordinatorPeer,
+  type GrantEntry,
   type IsoDateTime,
   type StandingOrder,
   type ThreadId,
@@ -13,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import {
   COORDINATOR_CONTEXT_MAX_BYTES,
+  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
   COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
   coordinatorContextText,
@@ -32,6 +34,7 @@ interface StandingOrderInput {
   readonly id?: StandingOrderId;
   readonly text: string;
   readonly scope: StandingOrder["scope"];
+  readonly codexShare?: number;
 }
 
 interface WatchInput {
@@ -81,6 +84,70 @@ export function coordinatorTurnContext(
     lines.push(close);
   }
   return coordinatorContextText([...lines, ...destinations].join("\n"));
+}
+
+/** Room for an order's notes and enough of its text to recognise it. */
+const MANDATE_ORDER_MIN_BYTES = 130;
+
+/** The coordinator's duty, permissions and orders; its own session rotation drops everything else. */
+export function coordinatorMandate(
+  grant: ReadonlyArray<GrantEntry>,
+  orders: ReadonlyArray<StandingOrder>,
+  hasCodexTarget: boolean,
+) {
+  const active = grant.filter((entry) => entry.enabled && entry.retiredAt === null);
+  const labels = (section: GrantEntry["section"]) =>
+    active
+      .filter((entry) => entry.section === section)
+      .map(({ label, limits }) =>
+        limits.repositories === undefined
+          ? label
+          : `${label} (${limits.repositories.map((name) => name.replace("github.com/", "")).join(", ")})`,
+      )
+      .join("; ") || "nothing";
+  const isGeneral = (order: StandingOrder) => order.scope.kind === "all-overseen";
+  const ranked = [...orders.filter(isGeneral), ...orders.filter((order) => !isGeneral(order))];
+  const prefixOf = ({ scope, codexShare }: StandingOrder) => {
+    const notes = [
+      ...(scope.kind === "threads" ? [`only ${scope.threadIds.length} named thread(s)`] : []),
+      ...(codexShare === undefined ? [] : [`Codex at least ${Math.round(codexShare * 100)}%`]),
+    ];
+    return notes.length === 0 ? "- " : `- (${notes.join("; ")}) `;
+  };
+  const lines = [
+    COORDINATOR_OVERSIGHT_INSTRUCTIONS,
+    singleLine(`You may do without asking: ${labels("without-asking")}.`, 900),
+    singleLine(`Only the person may decide: ${labels("still-yours")}.`, 500),
+    "Standing orders, yours to see followed (full wording in `coordinator_overview`):",
+  ];
+  const tail = hasCodexTarget
+    ? []
+    : [
+        "No order carries a codexShare, so nothing wakes you when Codex use runs low. If an order asks for Codex, set it again with one.",
+      ];
+  const free = COORDINATOR_CONTEXT_MAX_BYTES - byteLength([...lines, ...tail].join("\n"));
+  const listed = ranked.slice(0, Math.floor(free / MANDATE_ORDER_MIN_BYTES));
+  if (listed.length < ranked.length) {
+    tail.unshift(`- ${ranked.length - listed.length} more orders are only in the overview.`);
+  }
+  const prefixes = listed.map(prefixOf);
+  let room =
+    COORDINATOR_CONTEXT_MAX_BYTES - byteLength([...lines, ...prefixes, ...tail].join("\n"));
+  const texts = new Map<StandingOrder, string>();
+  // Shortest first, so what short orders leave unused goes to the long ones.
+  const byLength = listed.toSorted((a, b) => byteLength(a.text) - byteLength(b.text));
+  for (const [index, order] of byLength.entries()) {
+    const share = Math.floor(room / (byLength.length - index));
+    const text = singleLine(order.text, COORDINATOR_CONTEXT_MAX_BYTES);
+    const shown = byteLength(text) <= share ? text : `${singleLine(text, Math.max(0, share - 3))}…`;
+    texts.set(order, shown);
+    room -= byteLength(shown);
+  }
+  return coordinatorContextText(
+    [...lines, ...listed.map((order, index) => prefixes[index]! + texts.get(order)!), ...tail].join(
+      "\n",
+    ),
+  );
 }
 
 export class StandingOrders extends Context.Service<
@@ -164,6 +231,7 @@ const make = Effect.gen(function* () {
         id,
         text: input.text,
         scope: input.scope,
+        ...(input.codexShare === undefined ? {} : { codexShare: input.codexShare }),
         createdAt: now,
         createdBy: caller.kind === "person" ? ("person" as const) : ("coordinator" as const),
         retiredAt: null,
@@ -172,6 +240,7 @@ const make = Effect.gen(function* () {
         ...current,
         text: input.text,
         scope: input.scope,
+        ...(input.codexShare === undefined ? {} : { codexShare: input.codexShare }),
         retiredAt: null,
       }),
     });

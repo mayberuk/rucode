@@ -1,5 +1,7 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
+  COORDINATOR_WAKE_MESSAGE_ID_PREFIX,
+  isCoordinatorWakeMessageId,
   isIntermediateCheckpointBaseline,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
@@ -2355,10 +2357,12 @@ function isBackgroundWakeRunForShell(
 ): boolean {
   const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
   return (
-    message?.delegatedCompletion === undefined &&
-    // Only progress wakes; a terminal one ("Command … finished") is the work reporting its end.
-    message?.notification?.outcome === "updated" &&
-    BACKGROUND_WAKE_SOURCE_KINDS.has(message.notification.source.kind) &&
+    message !== undefined &&
+    (isCoordinatorWakeMessageId(message.id) ||
+      (message.delegatedCompletion === undefined &&
+        // Only progress wakes; a terminal one ("Command … finished") is the work reporting its end.
+        message.notification?.outcome === "updated" &&
+        BACKGROUND_WAKE_SOURCE_KINDS.has(message.notification.source.kind))) &&
     // A follow-up the user steered into the wake makes the run theirs.
     !projection.messages.some(
       (candidate) => candidate.runId === run.id && candidate.createdBy === "user",
@@ -2632,16 +2636,15 @@ function shellFromState(input: {
   };
 }
 
-// Dynamic tool output the client renders inline (HTML, MCP apps, viewed images, delegated
-// tasks, messages sent to the user), so its work group never defers. Mirrors the LIKE backfill
-// in migration 095, where a tool name counts anywhere after the first toolName. Searching from
-// that first one once avoids rescanning the payload for every nested toolName.
+// Dynamic tool output the client reads inline (HTML, MCP apps, images, delegated tasks, sent
+// messages, coordinator calls for the wake row), so its work group never defers. Mirrors migration
+// 095's LIKE backfill (raise_call came later); a tool name counts anywhere after the first toolName.
 const INLINE_WORK_OUTPUT = new RegExp(
   `htmlRender|${MCP_APP_OUTPUT_KEY}|"viewedImagePath"|sentMessage`,
   "i",
 );
 const TOOL_NAME_PREFIX = /"toolName":"/i;
-const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user)"/is;
+const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|coordinator.raise.call)"/is;
 
 const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
@@ -10498,11 +10501,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return sql`EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages wake
         WHERE wake.message_id = json_extract(${run}.payload_json, '$.userMessageId')
-          AND json_extract(wake.payload_json, '$.notification.source.kind')
-            IN ('background_task', 'background_command', 'command', 'monitor')
-          AND json_extract(wake.payload_json, '$.notification.source.work') IS NULL
-          AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
-          AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
+          AND (
+            wake.message_id LIKE ${`${COORDINATOR_WAKE_MESSAGE_ID_PREFIX}%`}
+            OR (
+              json_extract(wake.payload_json, '$.notification.source.kind')
+                IN ('background_task', 'background_command', 'command', 'monitor')
+              AND json_extract(wake.payload_json, '$.notification.source.work') IS NULL
+              AND json_extract(wake.payload_json, '$.notification.outcome') = 'updated'
+              AND json_extract(wake.payload_json, '$.delegatedCompletion') IS NULL
+            )
+          )
       ) AND NOT EXISTS (
         SELECT 1 FROM orchestration_v2_projection_messages steer
         WHERE steer.run_id = ${run}.run_id

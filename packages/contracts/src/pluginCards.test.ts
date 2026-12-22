@@ -10,6 +10,8 @@ import {
   PLUGIN_BOARD_LANES,
   PluginBoardMoveInput,
   PluginBoardState,
+  PluginBranchPlan,
+  PluginBranchPlanInput,
   PluginCard,
   PluginCardAsset,
   PluginCardError,
@@ -188,7 +190,7 @@ const cardOfEachKind: ReadonlyArray<PluginCardType> = [
     data: {
       runId: "r1",
       runDir: "/runs/r1",
-      target: "http://localhost:3000",
+      target: "https://app.example.test",
       verdict: "blocked",
       summary: "Login blocked",
       judge: null,
@@ -204,7 +206,7 @@ const cardOfEachKind: ReadonlyArray<PluginCardType> = [
     data: {
       runId: "r1",
       runDir: "/runs/r1",
-      target: "http://localhost:3000",
+      target: "https://app.example.test",
       steps: [{ index: 0, label: "Open page", state: "running", durationMs: null }],
       currentStep: 0,
       totalSteps: 5,
@@ -253,6 +255,12 @@ const cardOfEachKind: ReadonlyArray<PluginCardType> = [
   },
   jarvisProposal,
   reviewdeskQueue,
+  {
+    ...base,
+    id: "dispatch.initiative:acme-app",
+    kind: "dispatch.initiative",
+    data: { slug: "acme-app", title: "Acme app", reviewStage: 2 },
+  },
 ];
 
 const decode = Schema.decodeUnknownSync(PluginCard);
@@ -277,6 +285,16 @@ describe("PluginCard", () => {
       expect(decode(wire(encode(card)))).toEqual(card);
     },
   );
+
+  it("decodes an initiative card without a known title or stage waiting for review", () => {
+    const card = {
+      ...base,
+      id: "dispatch.initiative:acme-app",
+      kind: "dispatch.initiative",
+      data: { slug: "acme-app", title: null, reviewStage: null },
+    };
+    expect(decode(wire(card))).toStrictEqual(card);
+  });
 
   describe("run progress children", () => {
     const runProgress = cardOfEachKind.find((card) => card.kind === "dispatch.runProgress")!;
@@ -605,6 +623,49 @@ describe("PluginCardAsset", () => {
 });
 
 describe("PluginInitiativeBoard", () => {
+  it("decodes a legacy board with all stage, branch and step metadata absent", () => {
+    expect(decodeBoard(wire(boardBase))).toStrictEqual(boardBase);
+  });
+
+  it("decodes stage, repo, backlog, plan size and step metadata on the board", () => {
+    const board = {
+      ...boardBase,
+      waves: [
+        {
+          ...boardBase.waves[0],
+          stage: {
+            state: "approved",
+            plans: { written: 1, total: 2 },
+            needsPerson: true,
+            approval: {
+              actor: "person",
+              at: "2026-11-21T09:45:00Z",
+              summary: "Approved for rollout",
+            },
+          },
+          parts: [
+            {
+              ...boardPart,
+              repo: "app",
+              plan: { tasks: 4, steps: 2, risky: 1 },
+              phases: [boardPart.phases[0], { ...boardPart.phases[1], step: 2 }],
+            },
+            {
+              ...bareBoardPart,
+              repo: "service",
+              backlog: {
+                outcome: "Expose the rollout status",
+                dependsOn: ["p1"],
+                interfaces: ["GET /rollout"],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(decodeBoard(wire(board))).toStrictEqual(board);
+  });
+
   it("fixtures cover every declared headline kind", () => {
     expect(new Set(headlineOfEachKind.map(({ kind }) => kind))).toEqual(
       new Set(PluginInitiativeHeadline.members.map((member) => member.fields.kind.literal)),
@@ -634,6 +695,7 @@ describe("PluginInitiativeBoard", () => {
 
   it.each([
     ["a part status outside the list", { ...boardPart, status: "paused" }],
+    ["backlog as a part status", { ...bareBoardPart, status: "backlog" }],
     [
       "a phase state outside the list",
       { ...boardPart, phases: [{ id: "1", name: "Schema", state: "paused", attempt: null }] },
@@ -642,6 +704,50 @@ describe("PluginInitiativeBoard", () => {
     const wave = { ...boardBase.waves[0], parts: [part] };
     expect(Exit.isFailure(decodeBoardExit(wire({ ...boardBase, waves: [wave] })))).toBe(true);
     expect(Exit.isSuccess(decodeBoardExit(wire({ ...boardBase })))).toBe(true);
+  });
+});
+
+const decodeBranchPlan = Schema.decodeUnknownSync(PluginBranchPlan);
+const decodeBranchPlanExit = Schema.decodeUnknownExit(PluginBranchPlan);
+const decodeBranchPlanInput = Schema.decodeSync(PluginBranchPlanInput);
+const decodeBranchPlanInputExit = Schema.decodeExit(PluginBranchPlanInput);
+
+describe("PluginBranchPlan", () => {
+  it.each([
+    ["a written plan", { state: "written", path: "/repo/p1.md", markdown: "# Rollout\n" }],
+    ["a plan being drafted", { state: "drafting" }],
+    ["a missing plan with details", { state: "missing", path: "/repo/p2.md", cause: "ENOENT" }],
+    ["a missing plan without details", { state: "missing", path: null, cause: null }],
+  ])("decodes %s", (_name, plan) => {
+    expect(decodeBranchPlan(wire(plan))).toStrictEqual(plan);
+  });
+
+  it("rejects an unknown state even with a written plan's path and markdown", () => {
+    expect(
+      Exit.isFailure(
+        decodeBranchPlanExit({
+          state: "queued",
+          path: "/repo/p1.md",
+          markdown: "# Rollout\n",
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("PluginBranchPlanInput", () => {
+  it("trims the initiative slug and branch identifier", () => {
+    expect(decodeBranchPlanInput({ slug: " acme-app ", part: "\tp1\n" })).toStrictEqual({
+      slug: "acme-app",
+      part: "p1",
+    });
+  });
+
+  it.each([
+    ["a blank initiative slug", { slug: " ", part: "p1" }],
+    ["a blank branch identifier", { slug: "acme-app", part: "\t" }],
+  ])("rejects %s", (_name, input) => {
+    expect(Exit.isFailure(decodeBranchPlanInputExit(input))).toBe(true);
   });
 });
 
@@ -1218,6 +1324,7 @@ describe("initiative drop input", () => {
 });
 
 describe("plugin card RPC methods", () => {
+  const readBranchPlan = WS_METHODS.pluginCardsReadBranchPlan;
   const readMethods = [
     WS_METHODS.pluginCardsSubscribeThread,
     WS_METHODS.pluginCardsSubscribeLive,
@@ -1239,7 +1346,7 @@ describe("plugin card RPC methods", () => {
   ];
 
   it("names every method on the wire", () => {
-    expect([...readMethods, ...operateMethods].toSorted()).toEqual([
+    expect([readBranchPlan, ...readMethods, ...operateMethods].toSorted()).toEqual([
       "pluginCards.answerDecision",
       "pluginCards.cancelRunMessage",
       "pluginCards.closeInitiative",
@@ -1247,6 +1354,7 @@ describe("plugin card RPC methods", () => {
       "pluginCards.listRunSessions",
       "pluginCards.moveBoardInitiative",
       "pluginCards.readAsset",
+      "pluginCards.readBranchPlan",
       "pluginCards.refreshDispatchReadiness",
       "pluginCards.reopenInitiative",
       "pluginCards.retryRunMessage",
@@ -1259,7 +1367,7 @@ describe("plugin card RPC methods", () => {
   });
 
   it("registers every method in the server RPC group", () => {
-    for (const method of [...readMethods, ...operateMethods]) {
+    for (const method of [readBranchPlan, ...readMethods, ...operateMethods]) {
       expect(WsRpcGroup.requests.has(method)).toBe(true);
     }
   });
@@ -1267,6 +1375,11 @@ describe("plugin card RPC methods", () => {
   it.each(readMethods)("requires exactly the read scope for %s", (method) => {
     expect(CLIENT_GUARDED_RPC_SCOPES[method]).toBe("orchestration:read");
     expect(clientRpcRequiredScopes(method, {})).toEqual(["orchestration:read"]);
+  });
+
+  it("requires exactly the filesystem read scope for branch plans", () => {
+    expect(CLIENT_GUARDED_RPC_SCOPES[readBranchPlan]).toBe("filesystem:read");
+    expect(clientRpcRequiredScopes(readBranchPlan, {})).toEqual(["filesystem:read"]);
   });
 
   it.each(operateMethods)("requires exactly the operate scope for %s", (method) => {

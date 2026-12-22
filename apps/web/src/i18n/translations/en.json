@@ -8678,6 +8678,7 @@
   "f5abe37d221769d7": "New group…",
   "78b96e6088c4cb45": "Remove from group",
   "4764ea56fa675e1b": "Find in thread",
+  "48ff2049dfba0f4e": "Recap",
   "4e4aef4304d3d46b": "Return to main window",
   "fdce7a834dd0dc4e": "Pop out into window",
   "b0ee53f27b5d15c8": ["New thread on ", ["branch"]],
@@ -9403,6 +9404,7 @@
   "19002185afc9bed1": "Publishing repository",
   "a77f3a8c8a54e566": "Preparing pull request thread",
   "516ba3b741c07f77": "Invalid terminal launch input",
+  "463c593d253f26fb": "The model didn't answer in time.",
   "49413c094f376c9d": "This environment could not report usage.",
   "78a3c5c5e2ef4710": "This connection cannot change threads or projects.",
   "6299380f954608f7": "Could not reach this environment. Try again.",
@@ -10441,6 +10443,30 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
+  "f3b3a921185ccbeb": ["Woke at ", ["time"], " · raised a call"],
+  "48a59c8f565a92a9": ["Woke at ", ["time"], " · raised a call: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Woke at ", ["time"], " · working…"],
+        "other": ["Woke ", ["count"], " times since ", ["time"], " · working…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Woke at ", ["time"], " · nothing needed you"],
+        "other": ["Woke ", ["count"], " times since ", ["time"], " · nothing needed you"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Raised a call",
+  "e630bd8b8df43ab3": ["Raised a call: ", ["question"]],
   "70267e0b78c1df51": "Send a message to start the conversation.",
   "8c2d81e40e6a8454": [
     {
@@ -11301,6 +11327,96 @@
   ],
   "14172f88d51d8511": "Failed",
   "2a61b633ec5035a5": "No agents yet",
+  "23a96e7ad66a8477": "You haven't read this thread yet",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You were away ", ["count"], " minute"],
+        "other": ["You were away ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You were away ", ["count"], " hour"],
+        "other": ["You were away ", ["count"], " hours"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You were away ", ["count"], " day"],
+        "other": ["You were away ", ["count"], " days"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Not now",
+  "8d5ef40f11556e4c": "Thread recap",
+  "4063f6adcbf2dd66": "a run finished since",
+  "634eb93a5118e176": "Write it again",
+  "43f4c9d9aa5c8aa8": "Close the recap",
+  "394cbd505b1672f6": "Recap",
+  "37c043761e678270": "Thread state now",
+  "a9f8856a80cad2be": "The thread has new messages since this recap.",
+  "67d2a63f7e9cb961": "Running now",
+  "88fce8f2c6539650": ["Running now · ", ["duration"]],
+  "896813f56d959f03": ["Last run failed ", ["age"]],
+  "3d2c428af660d91d": ["Last run stopped ", ["age"]],
+  "792a4e76c6b92e51": ["Last run finished ", ["age"]],
+  "ef5edd2b47698b04": "Waiting for your answer",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file not committed"],
+        "other": [["count"], " files not committed"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Merged",
+  "bcdbd67c1aa33eca": "Closed",
+  "5fff69737b24d87d": "Draft",
+  "5c1d2b6a4c2adc66": "Checks passing",
+  "157fff4c984665e4": "Checks failing",
+  "e4069c27c3532b77": "Checks running",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " helper still running"],
+        "other": [["count"], " helpers still running"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Writing a recap…",
+  "01179d2aa5c52a02": "There's nothing to recap yet.",
+  "de3ee7c848cfbe16": "Couldn't write a recap: no text model is available.",
+  "c8346b2f2a799251": "Couldn't write a recap.",
+  "cf7fc396a3345959": "Choose a model in Settings",
+  "850caedf0da1b88a": "Decided",
+  "6211d05a4af6b790": "Open",
+  "daae57d051e8c38a": "You asked",
+  "86176b65bc5c3501": "Agent replied",
+  "c8eb598e26b54e00": [
+    "Written by ",
+    ["model"],
+    " from ",
+    ["count"],
+    " of ",
+    ["total"],
+    " messages. Earlier messages skipped."
+  ],
+  "c9a25a2d13104a90": ["Written by ", ["model"], " from the whole thread."],
   "46a1f59b084a6fbe": "Starting",
   "9d5919ee08628e3e": "Running",
   "e5a415ec6e6134ad": "Queued",
@@ -12557,7 +12673,6 @@
   "981cd824de3bcc4f": "Coordinator is answering…",
   "ac9ef65379bd3f1c": "Ask about this call",
   "8b78112ac757c7c0": "Send question",
-  "9145a516edab8a43": "Not now",
   "116a20e288273e2d": "Reverse",
   "5e258cadc58568b4": "Why",
   "298141e4bd07819b": "Ask why",
@@ -12765,6 +12880,7 @@
   "e530716d0235ae77": "Pause reached its end",
   "40e17ce68a72bcf3": "Deadline passed",
   "4998dfca7dfa8cb1": "Routing drifted from target",
+  "6b0d6a064c306c74": "Thread spend passed a mark",
   "669415a090fdbfef": "You messaged a thread",
   "ce3575ba126f9ebd": "Agent messages",
   "7032840dbd3e9a0c": "You acted on a call",
@@ -16411,9 +16527,6 @@
     "."
   ],
   "c25af012d8b60677": "Open",
-  "5fff69737b24d87d": "Draft",
-  "bcdbd67c1aa33eca": "Closed",
-  "a47b852425d1385a": "Merged",
   "1b604ba15b1939c0": "Open on host",
   "90affb45e8855742": ["Open on ", ["host"]],
   "3e8600bbd366d3b6": "Copy link",
@@ -16687,6 +16800,161 @@
   "e747678bca485d48": ["Copy version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copy version",
+  "b647f53a6b1b9128": "Icon",
+  "1c3c6cba83fa1fa9": "Icon for the account",
+  "42c550438a206e01": "Color",
+  "26880aa2e980d51a": "Color for the account",
+  "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
+  "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "2ff57f87e8109ebd": "Provider sign-in failed. Try again.",
+  "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
+  "73395c448cbb9d95": "Could not copy to the clipboard.",
+  "e65d3e4e6a7680af": "The sign-in did not finish.",
+  "21ed11c81a6d836a": "Copy sign-in link",
+  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
+  "fcd446b0e36e827c": "Address the browser ended on",
+  "154075b1257e7369": [
+    "Starting sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a02068b866c8a982": [
+    "Signed in on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "069e5f83bd765bff": [
+    "Callback link · finishing sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ac169f1348f8fe39": [
+    "Finishing sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "cc3ba9e67fbfaf2b": [
+    "Enter code",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "in your browser."
+  ],
+  "7630254587b609c8": "Waiting for you to finish in the browser",
+  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
+  "6b6b3da2011ee8a7": "Browser ended on localhost? Paste the address instead",
+  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "f2b60a6239ecc4f9": [
+    "New folder on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "b44ef23fcecc22a6": [
+    "RuCode runs the unmodified CLI sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". RuCode never sees your password."
+  ],
+  "d2e3935596086f7e": "Not changed on every machine",
+  "080f091b98fdb3b0": [["machines"], " did not take the change."],
+  "99dc2bc33b72657d": "Accounts",
+  "23dcf9b0aeab1d6b": "Loading accounts",
+  "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
+  "367280f294c12f25": "Connect a machine to see its Claude and Codex accounts.",
+  "969c6dfdfacd5f51": "Needs attention",
+  "ca4c9a2f87404e30": "Machines",
+  "2bfe5134101b5279": ["Threads there can't use ", ["account"], "."],
+  "c68534b01324b1b4": "Personal accounts only",
+  "3590e89600f73e95": "Work accounts only",
+  "b60cc938ddd3c388": "Any account",
+  "b0cee0ecb3b88d96": ["Couldn't load accounts: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "No accounts",
+        "one": [["count"], " account"],
+        "other": [["count"], " accounts"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Accounts allowed on ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Personal accounts",
+  "d66086d9134cb0be": "Work org",
+  "c984aef70c0ee594": ["Actions for ", ["pool"]],
+  "3a43422d09cf215a": "Leave it empty to use the default name.",
+  "69edf46f7754d190": ["Actions for ", ["account"]],
+  "c70047f777e18919": ["Sign in again on ", ["machine"]],
+  "a8afc13575606610": ["Sign out on ", ["machine"]],
+  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
+  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "8dfca7a51581ee93": ["Move to ", ["pool"], " anyway"],
+  "6d8e4ebc889bace9": "Add account",
+  "795b4237872c1386": "No accounts yet",
+  "bbbb1d67ba13c56f": "No machine connected",
+  "32111e0efc4c768e": "Sign in again",
+  "e39a57514be028e9": "Review",
+  "ce29e376510a40f0": "Registered",
+  "2f1374c97bc95825": "Signed in now",
+  "65f0cf7f5bb6f35d": "A different organization",
+  "34f92dad67eaa32c": "A different account",
+  "f868e5b3d0a59111": "Use as a new account",
+  "78a1a02732fc74e8": "Sign out",
+  "d1fc9b0696400c3a": [
+    "Sign out of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agents running on it there stop."
+  ],
+  "f4c9ed38c1d2b868": "Loading accounts…",
+  "1bffb4298d6653cb": "Accounts allowed here",
+  "1874bdb4f9e4ea01": "Rename pool",
+  "c8082be0c021ff1a": "Override",
+  "948361f82de000b7": "Edit label, icon and colour",
+  "f144d93555a47fe2": "Move to pool",
+  "5d7213b6f0205d15": "Sign in on another machine…",
+  "09f1dfae9e766719": "This is a personal account",
+  "fc7acaa1ee7156a7": "This is a work account",
+  "12213bee093a9859": "Label",
   "9b43664a04147b5d": "The ACP could not be prepared.",
   "c1700d02d01e7577": "Search ACP Registry",
   "63d9d513f86087ec": "Search agents…",
@@ -16766,6 +17034,127 @@
   "357990deea2bcf58": "Agent providers",
   "615119bd425385a3": "Configure non-secret routing. Headers are write-only.",
   "ab5a2a5731282a75": "Disable",
+  "cbd08db4d076393a": "This account is no longer registered.",
+  "423bf0fb5c489b8d": "Confirm",
+  "662068a6068ce0d9": "Other machines",
+  "76beac94201e5558": ["Sign in again · ", ["account"]],
+  "eb74009d42b99298": ["Sign in on ", ["machine"], " with the same account."],
+  "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
+  "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
+  "783bc75769839629": "Add account",
+  "cb64bc22a9413bcb": [
+    ["pool"],
+    " only holds work accounts, so threads never move between work and personal sign-ins."
+  ],
+  "2c8a4860010c365f": [
+    ["pool"],
+    " only holds personal accounts, so threads never move between work and personal sign-ins."
+  ],
+  "793ab4af60d82148": [["machine"], " holds work accounts only"],
+  "726f02a495a57855": [["machine"], " holds personal accounts only"],
+  "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
+  "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
+  "5b24e9f6f1efa5e8": "This personal account is not added there.",
+  "e95fc060d8bb5f3a": "This work account is not added there.",
+  "57ca1ddd8bed013a": ["Sign in on ", ["machine"], " anyway"],
+  "d8e90bdc36644028": ["Sign in on ", ["machine"]],
+  "1412494282123447": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["machines"], " holds work accounts only, so ", ["pool"], " is not offered there."],
+        "other": [["machines"], " hold work accounts only, so ", ["pool"], " is not offered there."]
+      }
+    ]
+  ],
+  "55ecbfce4140e189": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machines"],
+          " holds personal accounts only, so ",
+          ["pool"],
+          " is not offered there."
+        ],
+        "other": [
+          ["machines"],
+          " hold personal accounts only, so ",
+          ["pool"],
+          " is not offered there."
+        ]
+      }
+    ]
+  ],
+  "7a15c0b6a979dc5b": [["machines"], " did not take the new label, icon, colour or pool."],
+  "dba4b6fedf76b3fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is not connected."
+  ],
+  "28c9510ff8e94893": "Sign in anyway",
+  "7c56f79945b8c2fe": "Add anyway",
+  "80bbda74ee500b82": "Machine",
+  "2319644ed3463020": "No machine here can add accounts.",
+  "ccdb98d61fb2c4c3": "Connect a machine where this session can manage providers, then try again.",
+  "983d5f90afa2dd09": [
+    "Next makes a new folder for this sign-in on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "a6c718267800ca80": "Reading the account…",
+  "d0b73c9b354152d6": "Personal account",
+  "2510bfa026efbf31": "Work org",
+  "a1cec310e8d9e10c": "Pool",
+  "7ae64169e7158c7c": [
+    "Use ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b478a170bf5ae40e": [
+    "Add to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " anyway…"
+  ],
+  "f510356291976f4f": "Undo",
+  "ee30eb1ca80a2245": "Sign in anyway…",
+  "89ae21822aa2dc7e": "Signed in just now",
+  "0bc312b763816730": "Signed in to a different account",
+  "858dcecbe8550cec": "Starting sign-in…",
+  "38d3565cfd312db9": [
+    "added to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6361c7149878aaf8": "Each machine signs in on its own, into its own folder. Threads only move to this account on machines where it is signed in.",
+  "370cfb8d75267631": "Account policy not loaded yet",
+  "708155e7eec379a1": "Sign in there anyway…",
+  "5d5b877ee4f1691e": "Adding the new account…",
+  "75d46c20a6b05255": "Signed in again",
+  "fc81b0b38cef24c7": "Added as a new account",
+  "c516593ce8ae1615": "This is a different account",
+  "7ee4779e3cb19d21": [
+    "The login on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " belongs to another account."
+  ],
   "6a2ffa44596f88ca": "Personal",
   "ec1861cb511607a6": "Add ChatGPT account",
   "2586a4f199e1b2ab": "Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.",
@@ -16897,6 +17286,11 @@
   "e1ade8e1d15f6e0d": "Nightly artwork",
   "e37677a15b1dc4dc": "Dev artwork",
   "83e9890e28774019": "Version pill",
+  "30744965b7824336": "Off",
+  "40eb267f079ffd5e": "30 minutes",
+  "51bc0e376d49308f": "1 hour",
+  "2d48e20fc158d905": "4 hours",
+  "e2eda3619661f16f": "1 day",
   "fa19d6dfe885a810": "Comfortable",
   "82489df317cb56f7": "Wide",
   "238e97d628be7d44": "Full",
@@ -16930,6 +17324,9 @@
   "b39959839820cb3f": "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.",
   "fbf55f7b88a7ed01": "Reset math rendering to default",
   "742e09370bcf1022": "Render math",
+  "25328c456908f6cb": "Show a one-click recap of a thread when you come back to it after this long away.",
+  "3756b89992f4f03a": "Reset recap offer to default",
+  "92f61f319d86bcf1": "Offer a recap when you return after",
   "d63c0bde4186681f": "Set how fast panels open and close.",
   "a7bf434e6b31c8fd": "Panel animation duration",
   "2d88cd7fbd517a40": "Reset panel animations to default",
@@ -17402,13 +17799,6 @@
   "04d1b655740efd75": "This choice applies only to this device. Choose Off to stop sharing.",
   "7c34683f9c12650d": "Remove key…",
   "0e8b39933f68ff59": "Remove key",
-  "7ae64169e7158c7c": [
-    "Use ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "a875ca0320fde4a2": "ChatGPT account",
   "96e0b0d8c9ffbc58": "Preparing sign-in.",
   "94906bc2c1703d86": "Codex setup failed. Try again.",
@@ -18480,7 +18870,6 @@
   "a2d95d39d3398bda": "Credential rejected",
   "9eae463720500113": "Stored on the server.",
   "b6e27ab2537ef874": "Create one",
-  "6d8e4ebc889bace9": "Add account",
   "efcff280a5c896b4": "Clear all conditions",
   "f9acaf4dcbd2ad74": "Remove condition",
   "5e4f65d543e41b85": "Remove group and its conditions",
@@ -18552,6 +18941,7 @@
   "f3d8f81de0f3f663": "Thread: Settle",
   "81af34b9e2bb4ed7": "Thread: Pin",
   "8298dd9ebe225f36": "Thread: Regenerate Title",
+  "4a12f847ee422885": "Thread: Recap",
   "e1fd2948276c18e3": "Thread: Undo",
   "a3bcedcc70a86ee9": "Usage: Cost",
   "b8816b28178657f0": "Usage: Tokens",
@@ -18621,7 +19011,6 @@
   "d3866ead082d14e5": "Add keybinding",
   "d4345c90894a3220": "Open keybindings.json",
   "e56a8d51219efaa0": "No keybindings match your search.",
-  "30744965b7824336": "Off",
   "67b629d0f2dcabdb": "When I ask",
   "7649181bd2173f19": "Automatic",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",
@@ -18703,7 +19092,6 @@
   "9cab5bd6475291cf": "Check this address",
   "03ce9bea5f88ddbd": "This app cannot confirm it is one of your machines. The pairing code you paste is sent there.",
   "30b696434167411f": "Linked",
-  "80bbda74ee500b82": "Machine",
   "613383a88d730855": "Link several environments",
   "5b94e4df777b5267": ["Link several machines from ", ["source"]],
   "7a06c344a44a1337": "Select none",
@@ -18845,7 +19233,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Couldn't find the return address on this machine.",
-  "ca4c9a2f87404e30": "Machines",
   "ec19ebee886e7a4d": "Looking for other logins",
   "04d8e12c180de9e5": [
     [
@@ -19225,12 +19612,9 @@
   "706a381ab54273c1": "No in-app sign-in advertised. Follow the provider's docs to finish setup.",
   "381447d7c9182f7e": ["Connect on ", ["environment"], " to load models."],
   "3447b7e316cd3161": ["Sign in on ", ["environment"], "."],
-  "2ff57f87e8109ebd": "Provider sign-in failed. Try again.",
-  "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
   "fc4d22d805be5987": "Account",
   "50528e41401a698f": "Sign-in method",
   "1327f20ad8a52cb1": "Provider default",
-  "21ed11c81a6d836a": "Copy sign-in link",
   "d1ed830af3585884": "Could not copy the sign-in link.",
   "e3149348ae6d1a75": "Cancel sign-in",
   "dee7577532a78229": "Change account",
@@ -19257,21 +19641,6 @@
   "366e370da9d8b04c": "Open browser",
   "50c877d9fa8db3ec": "Copy sign-in link",
   "663df6ba60de573b": "Open docs",
-  "78a1a02732fc74e8": "Sign out",
-  "cc3ba9e67fbfaf2b": [
-    "Enter code",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "in your browser."
-  ],
   "a11d2816a2b3106c": "Loading sign-in terminal…",
   "b2f7638eb3def111": "If the final localhost page does not load, paste its full URL here.",
   "c47139011d99f0e2": "Updating",
@@ -20395,6 +20764,7 @@
   "ce96b983f10b7034": "Terminal close confirmation",
   "e339939e626a458a": "Delete confirmation",
   "37332cedde655a07": "Quit shortcut",
+  "33aa8dc75812eeec": "Recap model",
   "80689a0dc7d82e6c": "Thread title instructions",
   "3536e53c8aeccfaa": "Restore default settings?",
   "921adb918d97c345": ["This will reset: ", ["settings"], "."],
@@ -20536,7 +20906,6 @@
   "689e49118f287674": "How we handle your data, including the pseudonymous product usage data RuCode collects.",
   "839480a750be0623": ["How we handle your data. ", ["telemetryOff"]],
   "e5c8162be357745f": "Notices for dependencies, assets, and optional tools used by RuCode.",
-  "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Latest",
@@ -21589,6 +21958,8 @@
   "797a847b60405422": "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.",
   "6cd8b646b9e46f4f": "Off · ",
   "9f06f839d33cb550": ["More actions for ", ["name"]],
+  "3ef27822b0c7e3a2": "By default recaps use Haiku 5.5 when Claude is set up, otherwise your text generation model.",
+  "2cd16062b9d698f0": "Use a separate recap model",
   "0faf99576edf98ea": "Add a text generator",
   "cb48e98d00817f82": "Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.",
   "cb36fd455e309749": "Service",
@@ -22173,6 +22544,61 @@
   "d013fecdabd3c75f": "Start new worktrees from remote by default",
   "f679a90b37c71003": "Creation",
   "c7dc5fc7033b8b8f": "Branches",
+  "b4e2508071ea7a6b": "Expires soon",
+  "9052ec822facbcc8": "Sign-in expired",
+  "6ac112d1fd762a45": "Signed out",
+  "e15cd61017247408": "Different organization",
+  "ebd138034bbee6f9": "Different account",
+  "da240aea90636e95": "Couldn't check",
+  "e1260998fdfd3dd5": "Expires in less than a day",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Expires in ", ["count"], " day"],
+        "other": ["Expires in ", ["count"], " days"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Not signed in on any machine",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sign-in problem"],
+        "other": [["count"], " sign-in problems"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": [["account"], " sign-in expired"],
+  "a6ac8f96415486d2": [["account"], " sign-in expired ", ["when"]],
+  "e4623a34709cf90b": [["account"], " expires soon"],
+  "f3924b24b3956267": [["account"], " expires in less than a day"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " expires in ", ["count"], " day"],
+        "other": [["account"], " expires in ", ["count"], " days"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " signed in to a different organization"],
+  "5e4f3d5303935140": [["machine"], " signed in to a different account"],
+  "5a8662f560def0a8": [["account"], " signed out on ", ["machine"]],
+  "8c00c3ad5d82749c": ["Couldn't check ", ["account"], " on ", ["machine"]],
+  "53f9c8e2d790a3a5": "Work",
+  "cab65567f044fa62": ["Work ", ["ordinal"]],
+  "88551498e6060c8b": ["Personal ", ["ordinal"]],
+  "40a189972b572d80": "Personal Codex",
+  "f3ae68a986ee77fa": "Personal Claude",
+  "dbb737765d017d77": "Work Codex",
+  "b35e7442e5f7b0fd": ["Work Codex ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Work Claude",
+  "4a6995a17e06f17a": ["Work Claude ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " and ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
@@ -22230,7 +22656,6 @@
   "f07b905ec4f8c3cb": "CLI not detected on PATH.",
   "08edaeb8f59af541": ["Not authenticated · ", ["method"]],
   "95ed222ecd6d69b3": "Installed · Sign-in not checked",
-  "969c6dfdfacd5f51": "Needs attention",
   "847d799e8022d258": "The provider is installed, but the server could not fully verify it.",
   "93195db6f63012c0": "Unavailable",
   "0beaafddbbdc15ea": "The provider failed its startup checks.",
@@ -22346,6 +22771,7 @@
   "b6ed2aab885b4c44": "transparent transparency solid menus dialogs composer",
   "621bd3cfb98d4ac9": "red green blue orange additions deletions changes counts palette colorblind",
   "a85e5014889a9732": "wide full width column layout messages composer monitor",
+  "80ac2e6a3fe96b84": "thread recap summary catch up away idle return minutes hour day off",
   "43641551d79f7e37": "wide full width inline page render chart dashboard artifact centered",
   "817c75fd131771b6": "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
   "b5c67211f1634ede": "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
@@ -22469,6 +22895,7 @@
   "5adabd515ad931c3": "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
   "9064800223f7e641": "Text generators",
   "4789486105d5b4aa": "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
+  "ff4fa236a31d46fc": "thread recap summary catch up model haiku text generation",
   "ba742ef27be1950e": "Health check interval",
   "17705d2a5c2f4986": "refresh availability versions auth state models background probes seconds off",
   "d0a704131bf21945": "tools mcp server add edit remove sign in sign out oauth gateway connector token revoke",
@@ -22547,6 +22974,7 @@
   "59dec694d3e79544": "1password vault credentials api key",
   "1530004d22f67c92": "Add secret provider",
   "f1d6eafab620f7a8": "new 1password vault op cli account",
+  "49c1360275a5dc4a": "claude codex sign in login subscription plan pool personal work organization expired label colour color",
   "3ef2f40a87c9dfca": "Archived threads",
   "bdf0ae3b21ae39bf": "restore reopen deleted history projects",
   "848e3a957d60d93d": "Give the host a label.",
@@ -24233,6 +24661,17 @@
   "d9c568382521ee69": "not pushed",
   "ddd3d3555e0097ad": "Draft",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Open plan for ", ["title"]],
+  "c14b607e164a5c24": "Open plan",
+  "0515863fbd84d463": "Branch details",
+  "86a5a25af11e746c": "Open gate details",
+  "38660e96f35d643a": ["Branches in Stage ", ["number"], " of the initiative"],
+  "f26a6d1557aef643": "Loading the initiative",
+  "f073326fb5a58901": "Initiative details can't be read right now",
+  "dfeec23604b16c93": "There are no branches in the initiative yet",
+  "024442645216465d": "The initiative was closed before every branch merged",
+  "13564d3156c941db": "The only stage in the initiative merged",
+  "7613ede245e360c5": ["All ", ["total"], " stages in the initiative merged"],
   "ab2f698eb696e0b2": "Could not open the page",
   "6fcb1d116697a388": "No preview is available in this thread.",
   "f6cbffb19f8b1ae0": "This is not an iter8 page address.",
@@ -24325,6 +24764,60 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan drafting",
+  "0f9084f8ae91e792": "Plan written",
+  "d60b6b409d88cae5": "Merged",
+  "13ce6c0e941af539": "Gate failed",
+  "567b7e680b2e530f": ["Running · step ", ["current"], " of ", ["total"]],
+  "a9aa3cec035efa0b": "Planned",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "one": [["tasks"], " task"],
+        "other": [["tasks"], " tasks"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "one": [["steps"], " step"],
+        "other": [["steps"], " steps"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": [["risky"], " risky"],
+  "8d6c7105cc042170": ["Attempt ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · attempt ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans approved by the coordinator"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["total"], " branch"],
+        "other": [["total"], " branches"]
+      }
+    ],
+    " · plans drafting"
+  ],
+  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
+  "caa800da9b756014": ["Stage ", ["number"], " in the initiative"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Note ", ["id"]],
   "1ac78e4c8e36d066": "Push",
   "0818d9b33318930d": "Pushing",
@@ -24351,6 +24844,7 @@
   "9ddb289647a7ac78": ["step ", ["current"], " of ", ["total"]],
   "89c0dfa999c2369d": ["step ", ["current"]],
   "ac27691990dae05b": "Waiting",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Live check",
   "94c42625e67e608e": ["Checking ", ["target"]],
   "f43e4d5376054714": "Could not read reviewdesk",
@@ -24440,7 +24934,6 @@
   "88331679d036b1aa": "Spend",
   "4cb2157c0816268b": ["Wave ", ["current"], " of ", ["total"]],
   "9ed5417cdc5e0496": "None",
-  "1054a8a8caac7e71": [["merged"], " of ", ["total"], " merged"],
   "9c67c83e6e009e33": "Agents",
   "3bd9d52f46f07044": "Agents working right now",
   "fdfb9198e4f60a48": "Decisions",
@@ -24652,7 +25145,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Open merge request",
   "7b0aa21dde485b57": "Open",
-  "d60b6b409d88cae5": "Merged",
   "e8fcf70960200c95": "Allowed to fail",
   "8b442b36e4dd2d70": ["Open the ", ["job"], " log"],
   "4fe33dcf7d2554b8": "Open log",
@@ -25545,7 +26037,6 @@
   "9311682f95850abb": "Proposal",
   "c98a684f9ec2f2b6": "Post reply",
   "e72fde0355deef79": "Send answer",
-  "423bf0fb5c489b8d": "Confirm",
   "174f17107d60d4bc": ["Posted to ", ["source"]],
   "afaf1b27d053c9c7": ["Delivered · ", ["title"]],
   "fd6d30414deeb68f": ["Failed · ", ["title"]],
@@ -25662,6 +26153,115 @@
   "6961a35efe006f21": "Waiting for the next wave to open.",
   "4473c03320b419f0": ["Waiting to start ", ["part"], "."],
   "a2621f7b31adc16c": "Every part is settled.",
+  "e8136595a7195393": "Hide approach",
+  "8da4ce92982cbe07": "Show approach",
+  "e610cbffc6bcd78b": "Unnamed task",
+  "09aa37b5d965fc2e": "High risk",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " file"],
+        "other": [["files"], " files"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Done when",
+  "7fad0856c5752e42": "Files this task owns",
+  "3b599db736884bc5": "Verify",
+  "a0a521cf9915686d": "Copy verify commands",
+  "24ee39ebbe0c731c": "Objective",
+  "903ff34c7a4f7d3f": "Approach",
+  "941ebaade5cf62ef": "Steps in the plan",
+  "25bf1b9d11a3216d": "Contracts",
+  "d87e7a2bb3c542f4": "Testing",
+  "1333f4304fea1b4b": "Person-only steps",
+  "b10705a45ea7c02a": "Out of scope",
+  "7a3ecdbd47bd6023": "Stale",
+  "ed4a6c28d6722d2c": "Jump to section",
+  "80205590439560e4": "Could not open plan file",
+  "c7ba969887c5e337": "An error occurred while opening the plan file.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "one": [["tasksCount"], " task"],
+        "other": [["tasksCount"], " tasks"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "one": [["stepsCount"], " step"],
+        "other": [["stepsCount"], " steps"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Open file · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " line"],
+        "other": [["lines"], " lines"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Open file · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "one": [["lines"], " line"],
+        "other": [["lines"], " lines"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Copy plan as Markdown",
+  "d7bb213488cb02ac": "No tasks in this plan",
+  "5dfd596e461a357a": [
+    "Step ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ],
+    " · ",
+    ["done"],
+    " of ",
+    ["count"],
+    " done"
+  ],
+  "1815636a04e9dda4": [
+    "Step ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["Drop ", ["title"], "?"],
   "82e64e23dc2561d9": ["Close ", ["title"], "?"],
   "6c4164f24180e0ec": ["On ", ["environment"]],
@@ -25684,6 +26284,7 @@
   "bf0261edfdd4d676": "The board refreshes when the server reconnects.",
   "42ed18a3253c14b6": "The server didn't return this initiative's board.",
   "6ea2085f126c9e85": "All initiatives",
+  "0c5b23622c52df93": "No branches yet",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -25701,7 +26302,6 @@
   "a548384d56f61512": [["role"], " on ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Nothing running now",
-  "67d2a63f7e9cb961": "Running now",
   "68527a6ca93cab76": "Agent runs so far",
   "eabbd4ed213a2269": [
     [
@@ -25752,27 +26352,40 @@
   "bb551bd43b8051b9": ["Continuing with ", ["option"]],
   "c8e76b1d902e4465": "Asks for confirmation in its chat",
   "c47cc159805a484d": "Answer it where it was asked",
-  "a9aa3cec035efa0b": "Planned",
   "b76dfd80cb2d7746": "Briefed",
-  "82dcafa9eb74c97c": "Spec written",
-  "ec45aa4c7ab36bd5": [
-    "Spec written · ",
+  "7d5edb3074f2071c": [
+    "Plan written · ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " phase"],
-        "other": [["count"], " phases"]
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
       }
     ]
   ],
   "453a001b3505691b": "Up next",
-  "529149678d8c2d3e": ["Phase ", ["index"], " of ", ["total"]],
-  "24bad8e6465ac31d": ["Phase ", ["index"], " of ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], " failed"],
-  "6ed3751cdb8207fe": [["where"], " · phase ", ["failed"], " failed"],
+  "ea3f678911f0361e": [
+    "Running · step ",
+    ["current"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
+  "596527d2f5cfb537": ["Running · task ", ["index"], " of ", ["total"]],
+  "0c018e473f21cfff": ["Running · task ", ["index"], " of ", ["total"], " failed"],
+  "2da3ee47f31aaf38": [
+    "Running · task ",
+    ["index"],
+    " of ",
+    ["total"],
+    " · task ",
+    ["failed"],
+    " failed"
+  ],
   "5c7d127ad8ba5fe5": "Running the gate",
-  "13ce6c0e941af539": "Gate failed",
   "57570ad89a399a3b": [
     [
       "count",
@@ -25789,45 +26402,78 @@
   "4c11a723493a6c91": "MR after gate",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Open details"],
-  "bb260b414d34fe40": [["done"], " of ", ["total"], " phases done"],
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Stale",
-  "69f51cd8de1c5a3c": ["Phases · ", ["done"], " of ", ["total"], " done"],
+  "4aa0b311eebc57ec": ["Tasks · ", ["done"], " of ", ["total"], " done"],
   "5eb8c8980296dbfb": "Next",
+  "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · attempt ", ["attempt"]],
   "9c1eef8d76737d7d": ["Gate · ", ["state"]],
   "7071813d688702e4": ["Gate · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "No check details yet",
-  "952011964368fd9c": ["Wave ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Created when the part starts",
-  "b61f298d226b0ff1": "Opens after the gate passes",
+  "995271a766e668bf": "Branch and merge request come when the work starts",
   "d9e1765307098ba6": "Started",
   "fd0a7c2b18ce228b": "Not started",
   "d1dd092aa7be747d": "No activity yet",
   "a6d75dea6219c522": "Nothing spent yet",
-  "67fed16ba0d6a03e": "Copy branch",
+  "de7e392d7b7d2113": [
+    "The plan for this branch in the initiative is drafted while Stage ",
+    ["previous"],
+    " finishes"
+  ],
+  "fb53b58b958fa827": "The plan for this branch in the initiative is being drafted",
+  "44ce529153eec145": [
+    "Stage ",
+    ["number"],
+    " plans · ",
+    ["written"],
+    " of ",
+    ["total"],
+    " written"
+  ],
+  "c9746203ebe859a9": "Backlog entry",
+  "dc458f82c2532d35": "No outcome recorded",
+  "931ceeb630e6fe9e": "Depends on",
+  "f41af2885e3db279": "No dependencies",
+  "bcdedbef18cbf7fc": "Could not open plan folder",
+  "be02709045b54bb9": "An error occurred while opening the plan folder.",
+  "b3ce911ccc3716df": "The plan for this branch can't be read",
+  "27b9a112d9b6e47e": "The server could not find a readable plan file.",
+  "4a2bad8c7cc9ecbd": "Open folder",
+  "ea97d8f901ea8d5e": "Loading the plan",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Branch in Stage ",
+    ["number"],
+    " of the initiative · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Branch in Stage ", ["number"], " of the initiative · ", ["status"]],
   "0e9520e0800933ef": "Open MR",
   "5c8dfb4143b0f7a2": ["Reopened ", ["title"]],
   "7361415dbddb0076": ["Reopen ", ["title"], "?"],
   "d6dc7906c924ab8d": "RuCode couldn't confirm the reopen. Check the Board before trying again.",
   "8ed6d8ff6dd26275": "Reopen initiative",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " and ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " more part"],
-        "other": [["count"], " more parts"]
+        "one": [["count"], " more branch"],
+        "other": [["count"], " more branches"]
       }
     ]
   ],
   "6f61b499d44413cb": "in progress",
   "0322b1988e813dfd": ["waits on ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " of ", ["total"], " settled"],
-  "8ea80056903bae35": ["Wave ", ["number"], " of ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Stage ", ["number"], " in the initiative · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Parked",
   "0652a3683a341a9d": "Later",
   "5bd04ca785a1f391": "Next",
@@ -25836,6 +26482,8 @@
   "2389a341f7962b64": "This initiative's checkout changed while the dialog was open, so the command above is out of date. Close this and review the refreshed card.",
   "0de7fe488e7bb021": "RuCode could not confirm whether dispatch closed it. The card moves only when dispatch records the close.",
   "e4a8231595b1df3b": "Evidence",
+  "13d2f7b27eaf3dc6": "The plan request timed out.",
+  "3865af300f625e31": "The plan request failed.",
   "836b74819b1ee5ce": "Dispatch summary",
   "c7f5b5951c634a57": ["Updated ", ["age"]],
   "5a5ab073eb54a544": ["Cached copy from ", ["environment"]],
