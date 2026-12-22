@@ -78,7 +78,7 @@ What you type reaches the coordinator at once. Messages from agents are held and
 
 Under **Settings → Coordinators and machines**:
 
-- **Rules** lists standing orders and watches, and when each one last fired.
+- **Rules** lists standing orders and watches, and when each one last fired. Rules also wake the coordinator when a thread's spend passes $50 and each doubling after that, when it nears the ceiling the thread gave, and when the machine stays overloaded.
 - **Permissions** lists what the coordinator may do without asking, and what is still yours, such as merging, publishing, using secrets and posting in your name.
 
 You set these. Agents can read them but can't change them.

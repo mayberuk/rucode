@@ -189,7 +189,11 @@ export const UnwatchParameters = Schema.Struct({ id: WatchId });
 export const UnwatchResult = NoResult;
 
 export const StandingOrderParameters = Schema.Union([
-  Schema.Struct({ text: Text(500), scope: StandingOrder.fields.scope }),
+  Schema.Struct({
+    text: Text(500),
+    scope: StandingOrder.fields.scope,
+    codexShare: StandingOrder.fields.codexShare,
+  }),
   Schema.Struct({ retire: StandingOrderId }),
 ]);
 export type StandingOrderParameters = typeof StandingOrderParameters.Type;

@@ -1,4 +1,11 @@
-import { StandingOrderId, ThreadId, WatchId, type IsoDateTime } from "@t3tools/contracts";
+import {
+  StandingOrderId,
+  ThreadId,
+  WatchId,
+  type GrantEntry,
+  type IsoDateTime,
+  type StandingOrder,
+} from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { RUCODE_FLAG_INSTRUCTION } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Context from "effect/Context";
@@ -9,7 +16,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { StandingOrders, layer as ordersLayer } from "./StandingOrders.ts";
+import { GRANT_SEED } from "./grantSeed.ts";
+import { StandingOrders, coordinatorMandate, layer as ordersLayer } from "./StandingOrders.ts";
 
 const START = "2026-12-13T10:30:00.000Z";
 const overseer = {
@@ -262,6 +270,56 @@ describe("watches", () => {
       assert.deepStrictEqual(yield* orders.watches, []);
     }).pipe(Effect.provide(testLayer)),
   );
+});
+
+describe("the coordinator's mandate", () => {
+  const grant = GRANT_SEED.map((entry): GrantEntry => ({
+    ...entry,
+    enabled: entry.action !== "publish",
+    updatedAt: START as IsoDateTime,
+    retiredAt: null,
+    usedToday: 0,
+  }));
+  const order = (id: string, text: string, overrides: Partial<StandingOrder> = {}) =>
+    ({
+      id: StandingOrderId.make(id),
+      text,
+      scope: { kind: "all-overseen" },
+      createdAt: START as IsoDateTime,
+      createdBy: "person",
+      retiredAt: null,
+      ...overrides,
+    }) satisfies StandingOrder;
+
+  it("names what the coordinator may do, what it may not, and every order in full when they fit", () => {
+    const text = coordinatorMandate(
+      grant,
+      [
+        order("order_b", "Ship docs.", { scope: { kind: "threads", threadIds: [worker] } }),
+        order("order_a", "Codex first.", { codexShare: 0.6 }),
+      ],
+      true,
+    );
+    assert.include(text, "Merge dispatch and RuCode pull requests (mayberuk/cc-plugins");
+    assert.notInclude(text, "Publish dispatch");
+    assert.match(text, /Only the person may decide: Secrets; .*Spend beyond a quarter/);
+    assert.include(
+      text,
+      "\n- (Codex at least 60%) Codex first.\n- (only 1 named thread(s)) Ship docs.",
+    );
+    assert.notInclude(text, "codexShare");
+  });
+
+  it("keeps every order recognisable under the cap and says when no Codex target is set", () => {
+    const orders = Array.from({ length: 12 }, (_, index) =>
+      order(`order_${index}`, `Rule ${index}: `.padEnd(480, "x")),
+    );
+    const text = coordinatorMandate(grant, [...orders, order("order_s", "Short rule.")], false);
+    assert.isAtMost(byteLength(text), 3500);
+    for (const index of orders.keys()) assert.include(text, `\n- Rule ${index}: xxx`);
+    assert.include(text, "\n- Short rule.\n");
+    assert.include(text, "No order carries a codexShare");
+  });
 });
 
 describe("the turn context", () => {
