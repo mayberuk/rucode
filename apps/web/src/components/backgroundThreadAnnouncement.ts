@@ -37,10 +37,7 @@ export function resolveBackgroundThreadRequest(
     readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
   },
 ): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
-  const ownRequest = thread.source.pendingRuntimeRequest;
-  // A recorded question asked again in the same words keeps its id, so the time tells them apart.
-  const ownRequestId =
-    ownRequest === null ? null : `${ownRequest.id}:${ownRequest.createdAt.epochMilliseconds}`;
+  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
   if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
   if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
@@ -72,7 +69,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
 interface BackgroundThreadMemoryEntry {
   readonly request: BackgroundThreadSnapshot["request"];
   readonly requestId: string | null;
-  /** Recorded questions already seen: a run hides an open one while it works, then shows it again. */
+  /** Recorded questions already seen: the run answering the person hides them and can ask one again. */
   readonly questionIds: ReadonlySet<string>;
   /** The last run whose ending is known, so each run's ending is announced once. */
   readonly settledRunId: RunId | null;

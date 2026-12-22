@@ -64,7 +64,7 @@ export function createThreadNotificationGate<Key>(
   };
   // Attention keys with a request id seen since the thread last stopped needing attention.
   const attended = new Map<Key, Set<string>>();
-  // Recorded questions stay seen: a run hides an open one while it works, then shows it again.
+  // Recorded questions stay seen: the run answering the person hides them and can ask one again.
   const questions = new Map<Key, Set<string>>();
   const attend = (
     key: Key,

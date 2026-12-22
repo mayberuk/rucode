@@ -112,7 +112,7 @@ describe("createThreadNotificationGate", () => {
     ]);
   });
 
-  it("notifies a recorded question once, though each wake hides it and shows it again", () => {
+  it("notifies a recorded question once, though the next run hides it and asks it again", () => {
     const { notify, observe } = harness();
     const question = (id: string) => ({ ...working, attention: `input:${id}`, requestId: id });
     observe(working);

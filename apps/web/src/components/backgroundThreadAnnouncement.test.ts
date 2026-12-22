@@ -69,7 +69,7 @@ describe("nextBackgroundThreadAnnouncement", () => {
     ]);
   });
 
-  it("announces a recorded question once, though each wake hides it and shows it again", () => {
+  it("announces a recorded question once, though the next run hides it and asks it again", () => {
     const asking = (requestId: string) => login({ request: "input", requestId });
     expect(
       speak([

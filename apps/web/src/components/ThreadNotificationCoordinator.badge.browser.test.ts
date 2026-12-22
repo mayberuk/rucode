@@ -126,6 +126,7 @@ const thread = {
   hasPendingApprovals: false,
   hasPendingUserInput: false,
   pendingRequestId: "request-1",
+  pendingRequestAt: "2026-09-13T07:00:00.000Z",
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
   overseenByThreadId: null as string | null,
@@ -165,7 +166,11 @@ function toV2ThreadShell(input: typeof thread) {
           ? "failed"
           : "running",
     pendingRuntimeRequest: input.hasPendingUserInput
-      ? { id: input.pendingRequestId, kind: "user_input", createdAt: SHELL_NOW }
+      ? {
+          id: input.pendingRequestId,
+          kind: "user_input",
+          createdAt: DateTime.makeUnsafe(input.pendingRequestAt),
+        }
       : input.hasPendingApprovals
         ? { id: input.pendingRequestId, kind: "command", createdAt: SHELL_NOW }
         : null,
@@ -290,6 +295,22 @@ it.each(["hasPendingApprovals"] as const)(
     expect(TestNotification.sent.map(({ title }) => title)).toEqual([title, title]);
   },
 );
+
+it("notifies a newer question, and stays quiet about the older one once the newer is answered", async () => {
+  await using app = setup();
+  app.start();
+  const asking = (pendingRequestId: string, pendingRequestAt: string) =>
+    state.shells.set(
+      "one",
+      shell({ hasPendingUserInput: true, pendingRequestId, pendingRequestAt }),
+    );
+  asking("question:older:1", "2026-09-13T07:01:00.000Z");
+  asking("question:newer:2", "2026-09-13T07:02:00.000Z");
+  expect(TestNotification.sent).toHaveLength(2);
+  // The request keeps the newer question's id and takes the older one's time.
+  asking("question:newer:2", "2026-09-13T07:01:00.000Z");
+  expect(TestNotification.sent).toHaveLength(2);
+});
 
 it.each([false])(
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",
