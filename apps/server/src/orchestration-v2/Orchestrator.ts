@@ -220,6 +220,7 @@ import {
 } from "./ProjectionStore.ts";
 import {
   AccountTurnPlannerSlot,
+  holdsBufferedOutput,
   isAccountSwitchRefusedError,
   type AccountSwitchRefusedError,
   type TurnStartInput,
@@ -8273,7 +8274,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     leavingInstanceId: ProviderInstanceId | undefined,
   ) {
     const planner = accountPlanner.current;
-    if (planner === null) return { _tag: "stay" } as const;
+    if (planner === null || holdsBufferedOutput(run.message)) return { _tag: "stay" } as const;
     // Command reads load only prompts and errors; the planner also reads the switch that started
     // the limited run and the compaction that ended the latest one.
     const runIds = [
@@ -9351,7 +9352,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           id: runId,
           modelSelection,
           usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
-          message: command,
+          message: incomingMessage,
         },
         freshContext ? undefined : activeProviderThread?.providerInstanceId,
       );

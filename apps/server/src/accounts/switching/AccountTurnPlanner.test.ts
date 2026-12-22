@@ -653,6 +653,30 @@ it.effect.each([
     ),
 );
 
+it.effect("turn start keeps buffered provider output on the account that holds it", () =>
+  withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
+    Effect.gen(function* () {
+      const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
+        thread: turnThread({}),
+        run: turnRun({
+          message: {
+            text: "The command finished",
+            createdBy: "agent",
+            creationSource: "provider",
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "updated",
+              summary: "Finished",
+            },
+          },
+        }),
+      });
+      assert.deepEqual(decision, { _tag: "stay" });
+    }),
+  ),
+);
+
 it.effect("turn start stays with the kill switch off", () =>
   withPlanner(
     layerFor({

@@ -5,6 +5,7 @@ import {
   type AccountSwitchRecord,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type RunId,
   type ThreadAccountMode,
@@ -32,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { isBufferedProviderNotification } from "../../orchestration-v2/NotificationMailbox.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 
 export const AccountSwitchRefusalReason = Schema.Literals([
@@ -96,7 +98,15 @@ export interface TurnStartInput {
     readonly id: RunId;
     readonly modelSelection: ModelSelection;
     readonly usageLimitContinuationOfRunId?: RunId | undefined;
-    readonly message: { readonly text: string; readonly attachments?: ReadonlyArray<unknown> };
+    readonly message: {
+      readonly text: string;
+      readonly attachments?: ReadonlyArray<unknown>;
+    } & Partial<
+      Pick<
+        OrchestrationV2ConversationMessage,
+        "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
+      >
+    >;
   };
   readonly isInstanceDisabled: IsInstanceDisabled;
 }
@@ -124,6 +134,16 @@ export class AccountTurnPlanner extends Context.Service<
     ) => Effect.Effect<void, AccountSwitchRefusedError>;
   }
 >()("t3/accounts/switching/AccountTurnPlanner") {}
+
+/** A buffered provider wake replays output only the session that produced it holds. */
+export const holdsBufferedOutput = ({
+  createdBy,
+  creationSource,
+  ...rest
+}: TurnStartInput["run"]["message"]) =>
+  createdBy !== undefined &&
+  creationSource !== undefined &&
+  isBufferedProviderNotification({ createdBy, creationSource, ...rest });
 
 /**
  * The orchestration runtime is built below the account registry, so it reaches the planner through
@@ -289,6 +309,7 @@ const make = Effect.gen(function* () {
   }: TurnStartInput) {
     const stay: TurnStartDecision = { _tag: "stay" };
     if (isCompactionCommandMessage({ role: "user", ...run.message })) return stay;
+    if (holdsBufferedOutput(run.message)) return stay;
     const { registry, readings, settings } = yield* state.snapshot;
     const currentInstanceId = run.modelSelection.instanceId;
     // The current login keeps its standing: turning it off is no lost sign-in to move away from.

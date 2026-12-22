@@ -838,3 +838,55 @@ it.effect.each([
     assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
   }).pipe(withPlanner(planner, layerSharedHistory));
 });
+
+it.effect.each([
+  { name: "an immediate wake", queued: false },
+  { name: "a queued wake", queued: true },
+])("$name of buffered provider output stays on the account that holds it", ({ queued }) => {
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create(dueReturn));
+    yield* orchestrator.dispatch(send);
+    const [first] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const wake = {
+      ...send,
+      commandId: CommandId.make("send:wake"),
+      messageId: MessageId.make("message:wake"),
+      text: "The command finished",
+      createdBy: "agent",
+      creationSource: "provider",
+      notification: {
+        source: { kind: "background_task" },
+        outcome: "updated",
+        summary: "Finished",
+      },
+    } as const;
+    const queuedWake = { ...wake, dispatchMode: { type: "queue_after_active" } } as const;
+    if (queued) yield* orchestrator.dispatch(queuedWake);
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt:first"),
+      threadId,
+      runId: first!.id,
+    });
+    if (queued) {
+      yield* orchestrator.dispatch({
+        type: "queue.resume",
+        commandId: CommandId.make("resume:wake"),
+        threadId,
+      });
+    } else {
+      yield* orchestrator.dispatch(queuedWake);
+    }
+
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const run = projection.runs.find((candidate) => candidate.id !== first!.id)!;
+    assert.strictEqual(run.status, "starting");
+    assert.strictEqual(run.providerInstanceId, mainInstanceId);
+    assert.lengthOf(planner.turnStarts, 1);
+    assert.deepEqual(projection.thread.modelSelection, mainSelection);
+    assert.deepEqual(projection.thread.accountMode, dueReturn);
+    assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
+  }).pipe(withPlanner(planner));
+});
