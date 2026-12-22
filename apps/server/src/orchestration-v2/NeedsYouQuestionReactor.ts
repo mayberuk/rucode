@@ -25,10 +25,13 @@ const make = Effect.gen(function* () {
 
   const recordQuestions = Effect.fn("NeedsYouQuestionReactor.recordQuestions")(
     function* (run: OrchestrationV2Run, completedAt: DateTime.Utc) {
-      const { turnItems } = yield* projections.getThreadRecords(run.threadId, ["turnItems"], {
-        turnItemRunId: run.id,
-        turnItemTypes: ["assistant_message"],
-      });
+      const { thread, turnItems } = yield* projections.getThreadRecords(
+        run.threadId,
+        ["turnItems"],
+        { turnItemRunId: run.id, turnItemTypes: ["assistant_message"] },
+      );
+      // The parent agent answers a delegated child, whose open question would keep it from settling.
+      if (thread.lineage.relationshipToParent === "subagent") return;
       const messages = turnItems.filter((item) => item.type === "assistant_message");
       const answer =
         messages.findLast((item) => item.phase === "final_answer") ??
