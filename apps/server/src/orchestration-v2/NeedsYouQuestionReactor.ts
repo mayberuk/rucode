@@ -36,6 +36,9 @@ const make = Effect.gen(function* () {
     commandId: CommandId,
     replayed: boolean,
   ) {
+    // The event can be older than a rollback, which took the run's questions with it.
+    const current = yield* projections.getRun(run.threadId, run.id);
+    if (current?.status !== "completed") return;
     const { thread, turnItems } = yield* projections.getThreadRecords(run.threadId, ["turnItems"], {
       turnItemRunId: run.id,
       turnItemTypes: ["assistant_message"],

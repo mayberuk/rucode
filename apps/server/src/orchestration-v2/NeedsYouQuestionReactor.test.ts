@@ -461,36 +461,53 @@ it.effect("records at startup the question of a run that ended just before the l
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("leaves a settled thread's last question alone at startup", () =>
+it.effect.each([
+  ["a settled thread's last question", { settled: true, rolledBack: false }],
+  ["the question of a run rolled back before the stop", { settled: false, rolledBack: true }],
+] as const)("leaves %s alone at startup", ([, { settled, rolledBack }]) =>
   Effect.gen(function* () {
     yield* createThread;
     const eventSink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const settledId = ThreadId.make("thread:needs-you-questions:settled");
-    const settledAt = completion(1).completedAt;
+    const quietId = ThreadId.make("thread:needs-you-questions:quiet");
+    const { id: runId, completedAt } = completion(1);
     yield* eventSink.write({
       events: [
         {
-          id: EventId.make("create:settled"),
+          id: EventId.make("create:quiet"),
           type: "thread.created",
-          threadId: settledId,
+          threadId: quietId,
           occurredAt: completion(0).completedAt,
           payload: {
             ...(yield* readThread("read the source")),
-            id: settledId,
-            settledOverride: "settled",
-            settledAt,
+            id: quietId,
+            ...(settled ? { settledOverride: "settled", settledAt: completedAt } : {}),
           },
         },
       ],
     });
-    yield* writeRun(1, decision, "completed", undefined, settledId);
-    // The settled thread's reaction starts before this one, whose record ends the wait.
+    yield* writeRun(1, decision, "completed", undefined, quietId);
+    if (rolledBack) {
+      const run = (yield* projections.getRun(quietId, runId))!;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("rolled-back:1"),
+            type: "run.updated",
+            threadId: quietId,
+            runId,
+            occurredAt: completion(2).completedAt,
+            payload: { ...run, status: "rolled_back" },
+          },
+        ],
+      });
+    }
+    // The quiet thread's reaction starts before this one, whose record ends the wait.
     yield* writeRun(2, confirmation);
     yield* untilRecorded("the start", startReactor);
 
-    const { thread } = yield* projections.getThreadRecords(settledId, []);
-    expect(thread.settledOverride).toBe("settled");
+    const { thread } = yield* projections.getThreadRecords(quietId, []);
+    expect(thread.settledOverride).toBe(settled ? "settled" : null);
     expect(thread.openQuestions).toBeUndefined();
   }).pipe(Effect.provide(layerTest)),
 );
