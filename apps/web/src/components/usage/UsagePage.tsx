@@ -59,7 +59,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
-import { UsageLimitsSection } from "./UsageLimits";
+import { UsageAccountsView, type AccountsFrame } from "./UsageAccountsView";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { parseUsageItemRef, type UsageView } from "./usageSearch";
 import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
@@ -221,6 +221,16 @@ export function UsagePage() {
         timeZone,
         hour12,
       };
+  const accountsFrame: AccountsFrame = {
+    environmentIds: readableEnvironmentIds,
+    selected: selectedStates,
+    selectedEnvironmentIds,
+    hiddenProviders,
+    retryEnvironments,
+    timeZone,
+    hour12,
+    now: limitsNow,
+  };
 
   const updatePreferences = (patch: Partial<UsagePagePreferences>) => {
     const nextPreferences = { ...preferences, ...patch };
@@ -310,6 +320,8 @@ export function UsagePage() {
       return;
     }
     if (refreshingRef.current) return;
+    refreshUsageRead(readableEnvironmentIds, { _tag: "accounts" });
+    refreshUsageRead(readableEnvironmentIds, { _tag: "activity" });
     refreshingRef.current = true;
     setIsRefreshing(true);
     void refreshLimits().finally(() => {
@@ -518,11 +530,7 @@ export function UsagePage() {
                     <ChatGptUsageButton size="xs" />
                   </div>
                 ) : null}
-                <UsageLimitsSection
-                  selectedEnvironmentIds={selectedEnvironmentIds}
-                  hiddenProviders={hiddenProviders}
-                  now={limitsNow}
-                />
+                <UsageAccountsView frame={accountsFrame} />
               </div>
             ) : frame.environmentIds.length === 0 ? (
               <UnreadableEnvironments frame={frame} />

@@ -1,0 +1,428 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
+import {
+  ProviderDriverKind,
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type ServerProviderResetCredits,
+  type UsageAccountReading,
+  type UsageActivityRow,
+  type UsageMachine,
+  type UsageWindowForecast,
+} from "@t3tools/contracts";
+import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
+import {
+  paceRemainingPercent,
+  remainingPercent,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
+import * as DateTime from "effect/DateTime";
+import { T, part, plural, useGT, useLocale, useMessages } from "gt-react";
+import { BarChart3Icon, ChevronRightIcon, MonitorIcon, TriangleAlertIcon } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+
+import { useClientSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
+import { accountEnvironment } from "../../state/accounts";
+import { AccountSwatch } from "../settings/AccountAppearancePicker";
+import { accountRowStatus } from "../settings/accountsSettings.logic";
+import { planDisplayName } from "../settings/addAccountDialog.logic";
+import { Button } from "../ui/button";
+import { LimitWindows, ResetCredits } from "./UsageLimits";
+import {
+  dayClockText,
+  readingStatusText,
+  toServerWindow,
+  type AccountRowState,
+  type ClockContext,
+} from "./usageAccounts.logic";
+import { ConsumerIcon, ConsumerName, UsageWindowContributors } from "./UsageWindowContributors";
+
+export interface SignInAgainTarget {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+}
+
+export interface AccountResetCredits {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly credits: ServerProviderResetCredits;
+}
+
+export interface AccountRowContext {
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly clock: ClockContext;
+  readonly now: DateTime.Utc;
+  readonly labelOfEnvironment: (environmentId: EnvironmentId) => string;
+  /** Machines in the fleet read that did not answer, by id. */
+  readonly missingMachines: ReadonlyMap<EnvironmentId, UsageMachine>;
+  readonly forecastsUnavailable: boolean;
+}
+
+function SignInAgainButton({
+  target,
+  accountName,
+  onSignInAgain,
+}: {
+  readonly target: SignInAgainTarget;
+  readonly accountName: string;
+  readonly onSignInAgain: (target: SignInAgainTarget) => void;
+}) {
+  const gt = useGT();
+  const allowed = useAtomValue(accountEnvironment.update.permissionAtom(target.environmentId));
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={!allowed}
+      aria-label={gt`Sign in again to ${{ account: accountName }}`}
+      className="relative z-10"
+      onClick={() => onSignInAgain(target)}
+    >
+      <T>Sign in again</T>
+    </Button>
+  );
+}
+
+function Meter({
+  window,
+  color,
+  faded,
+  nowMs,
+}: {
+  readonly window: UsageWindowForecast;
+  readonly color: string;
+  readonly faded: boolean;
+  readonly nowMs: number;
+}) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const server = toServerWindow(window);
+  const displayed = usageLimitDisplayPercent(remainingPercent(server), showUsed);
+  const timeLeft = paceRemainingPercent(server, nowMs);
+  return (
+    <span aria-hidden className="relative block h-4">
+      <span className="absolute inset-x-0 inset-y-[5px] rounded-full bg-muted" />
+      {displayed > 0 ? (
+        <span
+          className={cn("absolute inset-y-[5px] left-0 rounded-full", faded && "opacity-40")}
+          style={{ width: `${displayed}%`, backgroundColor: color }}
+        />
+      ) : null}
+      {timeLeft === null || faded ? null : (
+        <span
+          className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+          style={{ left: `${usageLimitDisplayPercent(timeLeft, showUsed)}%` }}
+        />
+      )}
+    </span>
+  );
+}
+
+function percentText(window: UsageWindowForecast, showUsed: boolean, gt: ReturnType<typeof useGT>) {
+  const remaining = remainingPercent(toServerWindow(window));
+  return showUsed
+    ? gt`${{ used: usageLimitDisplayPercent(remaining, true) }}% used`
+    : gt`${{ remaining }}% left`;
+}
+
+/** One account: its identity, one meter for the window with the least left, and a short status. */
+export function UsageAccountRow({
+  account,
+  name,
+  reading,
+  state,
+  running,
+  resetCredits,
+  context,
+  onSignInAgain,
+}: {
+  readonly account: AccountFleetAccount;
+  readonly name: string;
+  readonly reading: UsageAccountReading | null;
+  readonly state: AccountRowState;
+  /** What runs on the account now; null while that is unknown. */
+  readonly running: ReadonlyArray<UsageActivityRow> | null;
+  readonly resetCredits: ReadonlyArray<AccountResetCredits>;
+  readonly context: AccountRowContext;
+  readonly onSignInAgain: (target: SignInAgainTarget) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const [open, setOpen] = useState(false);
+  const detailId = useId();
+  const clock = { ...context.clock, locale };
+  const nowMs = DateTime.toEpochMillis(context.now);
+  const plan = planDisplayName(account.provider, account.plan);
+  const meterWindow = state.kind === "live" || state.kind === "stale" ? state.window : null;
+  const signInStatus =
+    state.kind === "signInAgain" || state.kind === "signInProblem"
+      ? accountRowStatus(account, context.now, m)
+      : null;
+  const contributorsWindow =
+    reading?.windows.find((window) => window.kind === "session") ?? meterWindow;
+
+  const meter =
+    meterWindow === null ? null : (
+      <UsageWindowContributors
+        account={account}
+        accountName={name}
+        window={meterWindow}
+        environmentIds={context.environmentIds}
+        clock={clock}
+        trigger={
+          <button
+            type="button"
+            aria-label={gt`What used ${{ account: name }}'s ${{ window: meterWindow.label }} window? ${{ percent: percentText(meterWindow, showUsed, gt) }}`}
+            className="relative z-10 flex min-w-0 cursor-pointer flex-col rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+      >
+        <span className="flex items-baseline justify-between gap-2 text-xs">
+          <span className="truncate">
+            <span className="text-muted-foreground">{meterWindow.label} · </span>
+            <span className="font-medium text-foreground tabular-nums">
+              {percentText(meterWindow, showUsed, gt)}
+            </span>
+          </span>
+          {meterWindow.resetsAt === null ? null : (
+            <span className="shrink-0 text-muted-foreground tabular-nums">
+              {dayClockText(meterWindow.resetsAt, context.now, clock)}
+            </span>
+          )}
+        </span>
+        <Meter
+          window={meterWindow}
+          color={account.color}
+          faded={state.kind === "stale"}
+          nowMs={nowMs}
+        />
+      </UsageWindowContributors>
+    );
+
+  let middle = meter;
+  let status: ReactNode = null;
+  switch (state.kind) {
+    case "signInAgain":
+      middle = <span className="text-xs text-muted-foreground">{signInStatus?.text}</span>;
+      status = (
+        <SignInAgainButton target={state} accountName={name} onSignInAgain={onSignInAgain} />
+      );
+      break;
+    case "signInProblem":
+      status = (
+        <span className="inline-flex min-w-0 items-center justify-end gap-1.5 text-xs">
+          {signInStatus?.attention ? (
+            <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+          ) : null}
+          <span
+            className={cn(
+              "truncate",
+              signInStatus?.attention ? "text-warning-foreground" : "text-muted-foreground",
+            )}
+          >
+            {signInStatus?.text}
+          </span>
+          <Link
+            to="/settings/accounts"
+            aria-label={gt`Review ${{ account: name }} in Settings`}
+            className="relative z-10 inline-flex shrink-0 items-center gap-0.5 rounded-sm font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <T>Review</T>
+            <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
+          </Link>
+        </span>
+      );
+      break;
+    case "noReading":
+      middle = <span className="text-xs text-muted-foreground">{gt`No reading yet`}</span>;
+      break;
+    case "stale":
+    case "live":
+      status = (
+        <span className="truncate text-xs text-muted-foreground">
+          {readingStatusText(state, context.now, clock, showUsed, m)}
+        </span>
+      );
+      break;
+  }
+
+  return (
+    <div data-account-row={account.key}>
+      <div className="relative grid min-h-12 grid-cols-[minmax(0,15rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-8 rounded-lg px-2 hover:bg-muted/50 has-focus-visible:bg-muted/50 max-md:grid-cols-[minmax(0,1fr)_minmax(0,10rem)] max-md:gap-x-4 max-md:py-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailId}
+          className="flex min-w-0 cursor-pointer items-center gap-2 text-start outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronRightIcon
+            aria-hidden
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none",
+              open && "rotate-90",
+            )}
+          />
+          <AccountSwatch icon={account.icon} color={account.color} />
+          <span className="truncate text-sm text-foreground">{name}</span>
+          {plan === null ? null : (
+            <span className="truncate text-xs text-muted-foreground">{plan}</span>
+          )}
+        </button>
+        {middle ?? <span />}
+        <span className="flex min-w-0 justify-end max-md:col-span-2 max-md:justify-start max-md:ps-5.5">
+          {status}
+        </span>
+      </div>
+      {open ? (
+        <AccountDetail
+          id={detailId}
+          account={account}
+          name={name}
+          reading={reading}
+          running={running}
+          resetCredits={resetCredits}
+          contributorsWindow={contributorsWindow}
+          context={{ ...context, clock }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function AccountDetail({
+  id,
+  account,
+  name,
+  reading,
+  running,
+  resetCredits,
+  contributorsWindow,
+  context,
+}: {
+  readonly id: string;
+  readonly account: AccountFleetAccount;
+  readonly name: string;
+  readonly reading: UsageAccountReading | null;
+  readonly running: ReadonlyArray<UsageActivityRow> | null;
+  readonly resetCredits: ReadonlyArray<AccountResetCredits>;
+  readonly contributorsWindow: UsageWindowForecast | null;
+  readonly context: AccountRowContext;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const nowMs = DateTime.toEpochMillis(context.now);
+  const windows = reading?.windows ?? [];
+  return (
+    <div
+      id={id}
+      className="grid gap-x-10 gap-y-4 ps-14 pe-2 pt-1 pb-4 md:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]"
+    >
+      <div className="flex min-w-0 flex-col gap-2">
+        {windows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{gt`No reading yet`}</p>
+        ) : (
+          <LimitWindows
+            driver={ProviderDriverKind.make(account.provider)}
+            accentColor={account.color}
+            windows={windows.map(toServerWindow)}
+            now={nowMs}
+            compact
+          />
+        )}
+        {resetCredits.map((entry) => (
+          <ResetCredits
+            key={`${entry.environmentId}:${entry.instanceId}`}
+            environmentId={entry.environmentId}
+            input={{ instanceId: entry.instanceId }}
+            credits={entry.credits}
+            now={nowMs}
+          />
+        ))}
+        {context.forecastsUnavailable ? (
+          <p className="text-xs text-muted-foreground">
+            <T>Forecast unavailable: no usage history to read.</T>
+          </p>
+        ) : null}
+        <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          {account.signIns.map((signIn) => {
+            const machine = context.labelOfEnvironment(signIn.environmentId);
+            const signInState =
+              accountRowStatus({ ...account, signIns: [signIn] }, context.now, m)?.text ??
+              gt`Signed in`;
+            const missing = context.missingMachines.get(signIn.environmentId);
+            return (
+              <li
+                key={`${signIn.environmentId}:${signIn.instanceId}`}
+                className="inline-flex items-center gap-1.5"
+              >
+                <MonitorIcon aria-hidden className="size-3.5 shrink-0" />
+                <span>
+                  {missing === undefined
+                    ? gt`${{ machine }} · ${{ state: signInState }}`
+                    : missing.lastSeenAt === null
+                      ? gt`${{ machine }} · ${{ state: signInState }} · has not reported`
+                      : gt`${{ machine }} · ${{ state: signInState }} · last reported ${{ when: dayClockText(missing.lastSeenAt, context.now, context.clock) }}`}
+                </span>
+              </li>
+            );
+          })}
+          {reading?.lastReadingAt ? (
+            <li className="ps-5">
+              {gt`Last reading ${{ when: dayClockText(reading.lastReadingAt, context.now, context.clock) }}`}
+            </li>
+          ) : null}
+        </ul>
+        {contributorsWindow === null ? null : (
+          <UsageWindowContributors
+            account={account}
+            accountName={name}
+            window={contributorsWindow}
+            environmentIds={context.environmentIds}
+            clock={context.clock}
+            trigger={<Button size="xs" variant="ghost" className="-ms-1.5 w-fit" />}
+          >
+            <BarChart3Icon aria-hidden />
+            {gt`What used this ${{ window: contributorsWindow.label }} window?`}
+            <ChevronRightIcon aria-hidden />
+          </UsageWindowContributors>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col">
+        <span className="pb-1 text-xs font-medium text-muted-foreground">
+          {gt`On ${{ account: name }} now`}
+        </span>
+        {running === null ? (
+          <p className="text-xs text-muted-foreground">{gt`Not known right now.`}</p>
+        ) : running.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{gt`Nothing running.`}</p>
+        ) : (
+          <ul className="flex flex-col">
+            {running.map((row) => (
+              <li
+                key={`${row.consumer.kind}:${row.consumer.key}`}
+                className="flex h-7 min-w-0 items-center gap-2 text-xs"
+              >
+                <ConsumerIcon kind={row.consumer.kind} />
+                <ConsumerName consumer={row.consumer} />
+                {row.activeSessions > 0 ? (
+                  <span className="ms-auto shrink-0 text-muted-foreground tabular-nums">
+                    {gt`${plural(
+                      { count: row.activeSessions },
+                      {
+                        one: part`${{ count: row.activeSessions }} agent`,
+                        other: part`${{ count: row.activeSessions }} agents`,
+                      },
+                    )}`}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
