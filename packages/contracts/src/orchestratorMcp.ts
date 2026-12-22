@@ -762,7 +762,7 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),
   /** Optional only so an older peer's answer still decodes; this server always sets it. */
-  limitedUntil: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
+  limitedUntil: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
 });
 export type OrchestratorMcpProviderCapability = typeof OrchestratorMcpProviderCapability.Type;
 

@@ -2671,7 +2671,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.deepEqual(
           capabilities.providers.map((provider) => [
             provider.providerInstanceId,
-            provider.limitedUntil && DateTime.formatIso(provider.limitedUntil),
+            provider.limitedUntil,
           ]),
           [
             [codexInstanceId, limitedUntil],

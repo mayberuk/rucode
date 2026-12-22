@@ -15,7 +15,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const UsageReadTool = Tool.make(USAGE_TOOL_NAME, {
   description:
-    "Read-only. Account limits, resets, pace and forecast per pool, what burns them, and spend, across linked machines.",
+    "Limits, resets, pace, forecast, what burns them, spend, across linked machines; names those that did not answer.",
   parameters: UsageToolInput,
   success: UsageToolAnswer,
   failure: OrchestratorMcpFailure,

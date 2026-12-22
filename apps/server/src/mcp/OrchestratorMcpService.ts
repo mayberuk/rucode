@@ -3156,7 +3156,10 @@ const make = Effect.gen(function* () {
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
-            limitedUntil: limitedUntilFor(provider.usageLimits, now),
+            limitedUntil: Option.match(
+              Option.fromNullishOr(limitedUntilFor(provider.usageLimits, now)),
+              { onNone: () => null, onSome: DateTime.formatIso },
+            ),
           };
         }),
         features: {

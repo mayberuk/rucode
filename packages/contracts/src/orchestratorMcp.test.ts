@@ -1,11 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
-  OrchestratorMcpProviderCapability,
   OrchestratorMcpThreadFreshHandoffInput,
   OrchestratorMcpThreadWaitResult,
 } from "./orchestratorMcp.ts";
@@ -14,8 +13,9 @@ const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegate
 const decodeDelegateTaskResult = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
 const decodeFreshHandoffInput = Schema.decodeUnknownSync(OrchestratorMcpThreadFreshHandoffInput);
 const decodeThreadWaitResult = Schema.decodeUnknownSync(OrchestratorMcpThreadWaitResult);
-const decodeProviderCapability = Schema.decodeUnknownSync(
-  Schema.toCodecJson(OrchestratorMcpProviderCapability),
+// A linked machine's answer is decoded from its JSON text with the plain schema, as PeerMcpClient does.
+const decodePeerCapabilities = Schema.decodeUnknownSync(
+  Schema.fromJsonString(OrchestratorMcpCapabilitiesResult),
 );
 
 const linkedTaskResult = {
@@ -168,23 +168,42 @@ describe("orchestrator MCP contracts", () => {
     {
       name: "limited",
       wire: { limitedUntil: "2026-10-03T15:30:00.000Z" },
-      expected: Date.parse("2026-10-03T15:30:00.000Z"),
+      expected: "2026-10-03T15:30:00.000Z",
     },
-  ])("decodes a provider capability $name", ({ wire, expected }) => {
-    const { limitedUntil } = decodeProviderCapability({
-      providerInstanceId: "claudeAgent",
-      driverKind: "claudeAgent",
-      displayName: null,
-      models: [],
-      orchestrationRuntimeAvailable: true,
-      providerAvailable: true,
-      canRunChildTask: true,
-      canRunCrossProviderChildTask: true,
-      constraints: [],
-      ...wire,
+  ])("decodes a linked machine's capabilities $name", ({ wire, expected }) => {
+    const answer = JSON.stringify({
+      parentThreadId: null,
+      inheritedProviderInstanceId: null,
+      inheritedModel: null,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      providers: [
+        {
+          providerInstanceId: "claudeAgent",
+          driverKind: "claudeAgent",
+          displayName: null,
+          models: [],
+          orchestrationRuntimeAvailable: true,
+          providerAvailable: true,
+          canRunChildTask: true,
+          canRunCrossProviderChildTask: true,
+          constraints: [],
+          ...wire,
+        },
+      ],
+      features: {
+        appOwnedSubagents: true,
+        asyncPolling: true,
+        cancellation: true,
+        batchThreadCreation: true,
+        threadManagement: true,
+        incrementalThreadRead: true,
+        scheduledTasks: true,
+        maxBatchThreads: 20,
+      },
     });
 
-    expect(limitedUntil && DateTime.toEpochMillis(limitedUntil)).toBe(expected);
+    expect(decodePeerCapabilities(answer).providers[0]?.limitedUntil).toBe(expected);
   });
 
   it.each([

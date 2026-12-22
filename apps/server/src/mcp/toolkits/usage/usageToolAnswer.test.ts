@@ -279,6 +279,8 @@ interface World {
   readonly ledger?: (query: UsageLedgerQuery) => UsageFleetRead;
   readonly shell?: ThreadManagementService.ThreadManagementService["Service"]["getThreadShell"];
   readonly children?: Readonly<Record<string, ReadonlyArray<string>>>;
+  /** Threads a task delegated to a linked machine runs in; the task has no local child thread. */
+  readonly remoteChildren?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly live?: Stream.Stream<PluginLiveState, PluginCardError>;
 }
@@ -323,6 +325,14 @@ const world = (input: World) =>
           ? unexpected(`children of ${threadId}`)
           : Effect.succeed(found.map((id) => ThreadId.make(id)));
       },
+      getThreadRecords: ((threadId: ThreadId) =>
+        Effect.succeed({
+          subagents: (input.remoteChildren?.[threadId] ?? []).map((id) => ({
+            origin: "app_owned",
+            childThreadId: null,
+            remoteChild: { environmentId: "environment-remote", threadId: id, label: "Remote" },
+          })),
+        })) as unknown as ThreadManagementService.ThreadManagementService["Service"]["getThreadRecords"],
     }),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
       getProviders: Effect.succeed(input.providers ?? []),
@@ -897,7 +907,8 @@ describe("usageToolAnswer spend", () => {
       const result = yield* ask(
         { spend: { groupBy: "thread", range: "24h", initiative: "checkout" } },
         {
-          children: { "thread-parent": ["child-1", "child-2"], "thread-solo": [] },
+          children: { "thread-parent": ["child-1"], "thread-solo": [] },
+          remoteChildren: { "thread-parent": ["child-2"] },
           ledger: (query) => {
             if (query.filter.threadIds === undefined) {
               return fleetRead([

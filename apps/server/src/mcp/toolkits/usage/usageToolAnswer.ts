@@ -255,6 +255,23 @@ function capGroups(groups: ReadonlyArray<UsageLedgerGroup>): ReadonlyArray<Usage
   ];
 }
 
+// A task sent to a linked machine has no local child thread, only its thread id there.
+const delegatedToLinkedMachines = (
+  threads: ThreadManagementService.ThreadManagementService["Service"],
+  threadId: ThreadId,
+) =>
+  threads
+    .getThreadRecords(threadId, ["subagents"])
+    .pipe(
+      Effect.map(({ subagents }) =>
+        subagents.flatMap((task) =>
+          task.origin === "app_owned" && task.remoteChild !== undefined
+            ? [task.remoteChild.threadId]
+            : [],
+        ),
+      ),
+    );
+
 const spendFor = Effect.fn("usageToolAnswer.spend")(function* (
   spend: NonNullable<UsageToolInput["spend"]>,
   now: DateTime.Utc,
@@ -281,8 +298,11 @@ const spendFor = Effect.fn("usageToolAnswer.spend")(function* (
     yield* Effect.forEach(
       groups.filter(({ key }) => key !== USAGE_GROUP_NONE && key !== USAGE_GROUP_OTHER),
       ({ key }) =>
-        threads.listAppOwnedChildThreadIds(ThreadId.make(key)).pipe(
-          Effect.map((ids) => delegates.set(key, ids)),
+        Effect.all([
+          threads.listAppOwnedChildThreadIds(ThreadId.make(key)),
+          delegatedToLinkedMachines(threads, ThreadId.make(key)),
+        ]).pipe(
+          Effect.map(([local, linked]) => delegates.set(key, [...local, ...linked])),
           Effect.ignore({ log: "Debug" }),
         ),
       { concurrency: 4, discard: true },
