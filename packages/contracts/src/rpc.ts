@@ -488,6 +488,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { UsageFleetRead, UsageReach, UsageReadRequest } from "./usageLedger.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -814,6 +815,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  usageRead: "usage.read",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1560,6 +1562,12 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
   payload: UsageSummaryInput,
   success: UsageSummary,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsUsageReadRpc = Rpc.make(WS_METHODS.usageRead, {
+  payload: Schema.Struct({ request: UsageReadRequest, reach: UsageReach }),
+  success: UsageFleetRead,
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
 });
 
@@ -3555,6 +3563,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsUsageReadRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
