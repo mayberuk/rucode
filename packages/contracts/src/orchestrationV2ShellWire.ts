@@ -113,6 +113,9 @@ export const THREAD_SHELL_WIRE_POLICY = {
   unsettledAt: "null",
   snoozedUntil: "null",
   snoozedAt: "null",
+  openQuestions: "empty-array",
+  openQuestionCount: { default: 0 },
+  possibleQuestionAt: "null",
   limitRecovery: "null",
   pinnedAt: "null",
   autoSettleDisabledAt: "null",
@@ -163,11 +166,13 @@ interface CompiledShellDefaults {
 
 function compilePolicyDefaults(
   policy: Readonly<Record<string, PolicyEntry>>,
+  omitOnly?: ReadonlySet<string>,
 ): CompiledShellDefaults {
   const nullKeys: Array<string> = [];
   const valueDefaults: Array<readonly [string, ScalarDefault]> = [];
   const emptyArrayKeys: Array<string> = [];
   for (const [key, entry] of Object.entries(policy)) {
+    if (omitOnly?.has(key)) continue;
     if (entry === "null") {
       nullKeys.push(key);
     } else if (entry === "empty-array") {
@@ -180,6 +185,11 @@ function compilePolicyDefaults(
 }
 
 const THREAD_SHELL_DEFAULTS = compilePolicyDefaults(THREAD_SHELL_WIRE_POLICY);
+// Older compact shells omit these fields. Expanding their defaults would change those rows.
+const THREAD_SHELL_EXPANSION_DEFAULTS = compilePolicyDefaults(
+  THREAD_SHELL_WIRE_POLICY,
+  new Set<keyof ThreadShellEncoded>(["openQuestions", "openQuestionCount", "possibleQuestionAt"]),
+);
 const PROJECT_SHELL_DEFAULTS = compilePolicyDefaults(PROJECT_SHELL_WIRE_POLICY);
 const LINEAGE_NULL_KEYS: ReadonlyArray<keyof ThreadLineageEncoded> = [
   "parentThreadId",
@@ -246,7 +256,7 @@ function compactThreadShell(row: JsonObject): JsonObject {
 }
 
 function expandThreadShell(row: JsonObject): void {
-  expandByDefaults(row, THREAD_SHELL_DEFAULTS);
+  expandByDefaults(row, THREAD_SHELL_EXPANSION_DEFAULTS);
   if (
     !("providerInstanceId" in row) &&
     isObject(row.modelSelection) &&

@@ -18,7 +18,8 @@ export type CommandMarkIconName =
 
 export type CommandMark =
   | { readonly kind: "icon"; readonly icon: CommandMarkIconName }
-  | { readonly kind: "initial"; readonly initial: string };
+  | { readonly kind: "initial"; readonly initial: string }
+  | { readonly kind: "terminal" };
 
 export type CommandTitleTense = "present" | "past" | "failed";
 
@@ -35,6 +36,7 @@ export interface CommandSummaryRowModel {
     readonly tense: CommandTitleTense;
     readonly subject: string | undefined;
     readonly service: string | undefined;
+    readonly discovery?: OrchestrationV2CommandSummary["discovery"];
   };
   readonly chips: ReadonlyArray<OrchestrationV2CommandSummaryChip>;
   readonly trailing: CommandTrailingFact;
@@ -42,7 +44,21 @@ export interface CommandSummaryRowModel {
 
 const MAX_RESULT_CHIPS = 3;
 
-export function commandMark(view: OrchestrationV2CommandViewKind, service?: string): CommandMark {
+export function commandMark(
+  view: OrchestrationV2CommandViewKind,
+  service?: string,
+  discovery?: OrchestrationV2CommandSummary["discovery"],
+): CommandMark {
+  if (discovery !== undefined) {
+    switch (discovery.program) {
+      case "recall":
+        return { kind: "icon", icon: "history" };
+      case "mcp-gateway":
+        return { kind: "icon", icon: "plug" };
+      default:
+        return { kind: "terminal" };
+    }
+  }
   switch (view) {
     case "recall.turns":
     case "recall.find":
@@ -101,12 +117,13 @@ export function commandSummaryRowModel(
         : summary.chips.slice(0, MAX_RESULT_CHIPS);
   return {
     variant,
-    mark: commandMark(summary.view, summary.service),
+    mark: commandMark(summary.view, summary.service, summary.discovery),
     title: {
       view: summary.view,
       tense: variant === "running" ? "present" : variant === "ran" ? "past" : "failed",
       subject: summary.subject,
       service: summary.service,
+      ...(summary.discovery === undefined ? {} : { discovery: summary.discovery }),
     },
     chips,
     trailing:

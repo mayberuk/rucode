@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  commandCompoundChips,
   MAX_COMMAND_SUMMARY_BYTES,
   parseCommandView,
   summarizeCommandExecution,
@@ -20,6 +21,15 @@ const digestErrorOutput = fixtureText("dp-pair-digest-error.json");
 const digestErrorFixture = JSON.parse(digestErrorOutput);
 
 const MR_COMMAND = "glab mr view 42 -R example/project -F json";
+const MR_TITLE = { view: "glab.mr.view", subject: "!42", chips: [] };
+const MR_SUMMARY = {
+  ...MR_TITLE,
+  chips: [
+    { fact: "status", value: mrFixture.state, tone: "info" },
+    { fact: "flag", value: "draft" },
+    { fact: "status", value: mrFixture.head_pipeline.status, tone: "success" },
+  ],
+};
 const MAX_PARSED_OUTPUT_BYTES = 256 * 1024;
 
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength;
@@ -27,6 +37,34 @@ const decodeSummary = Schema.decodeUnknownOption(OrchestrationV2CommandSummary);
 
 const settled = (command: string, output: string | undefined, exitCode?: number) =>
   summarizeCommandExecution({ command, output, exitCode, running: false });
+
+describe("discovery commands", () => {
+  it.each(["recall frobnicate", "mcp-gateway frobnicate", "iter8 frobnicate"])(
+    "leaves %s as a plain command",
+    (command) => {
+      expect(settled(command, mrOutput, 0)).toBeUndefined();
+      expect(parseCommandView(command, mrOutput)).toBeUndefined();
+    },
+  );
+
+  it("keeps the discovery title and shell chips on a wrapped, prefixed and filtered command", () => {
+    const command = `/usr/bin/zsh -lc 'cd repo && mcp-gateway tools --search "x" 2>&1 | head -15'`;
+    const summary = settled(command, mrOutput, 0);
+    expect(summary).toStrictEqual({
+      view: "mcp-gateway.call",
+      subject: "mcp-gateway tools",
+      chips: [],
+      discovery: { program: "mcp-gateway", verb: "tools" },
+    });
+    expect(utf8Bytes(JSON.stringify(summary))).toBeLessThanOrEqual(MAX_COMMAND_SUMMARY_BYTES);
+    expect(parseCommandView(command, mrOutput)).toBeUndefined();
+    expect(commandCompoundChips(command)).toStrictEqual([
+      { kind: "harmless", text: "cd repo &&" },
+      { kind: "harmless", text: "2>&1" },
+      { kind: "filter", text: "| head -15" },
+    ]);
+  });
+});
 
 describe("command view gating", () => {
   it.each([
@@ -39,13 +77,42 @@ describe("command view gating", () => {
   });
 
   it.each([
-    ["piped", `${MR_COMMAND} | jq .`],
-    ["chained", `cd repo && ${MR_COMMAND}`],
     ["sequenced", `${MR_COMMAND}; echo done`],
     ["redirected", `${MR_COMMAND} > mr.json`],
     ["substituted", "glab mr view $(cat id) -F json"],
+    ["input-piped", `cat mr.json | ${MR_COMMAND}`],
+    ["xargs-piped", `${MR_COMMAND} | xargs echo`],
+    ["echo-prefixed", `echo hi && ${MR_COMMAND}`],
   ])("gives no summary for a %s command", (_case, command) => {
     expect(settled(command, mrOutput, 0)).toBeUndefined();
+    expect(parseCommandView(command, mrOutput)).toBeUndefined();
+  });
+
+  it.each([
+    ["chained", `cd repo && ${MR_COMMAND}`],
+    ["stderr-merged", `${MR_COMMAND} 2>&1`],
+    ["stderr-silenced", `${MR_COMMAND} 2>/dev/null`],
+    ["stderr-silenced with a space", `${MR_COMMAND} 2> /dev/null`],
+    ["or-true", `${MR_COMMAND} || true`],
+    ["or-colon", `${MR_COMMAND} || :`],
+    ["fully wrapped", `set -euo pipefail; cd repo && ${MR_COMMAND} 2>&1 || true`],
+    ["shell-wrapped and chained", `bash -lc 'cd repo && ${MR_COMMAND}'`],
+  ])("gives a %s command the bare command's full summary and view", (_case, command) => {
+    expect(settled(command, mrOutput, 0)).toEqual(MR_SUMMARY);
+    expect(parseCommandView(command, mrOutput)).toMatchObject({
+      view: "glab.mr.view",
+      iid: mrFixture.iid,
+      title: mrFixture.title,
+    });
+  });
+
+  it.each([
+    ["piped", `${MR_COMMAND} | jq .`],
+    ["grep-filtered", `${MR_COMMAND} | grep -i draft`],
+    ["filtered with a fallback", `${MR_COMMAND} 2>&1 | head -50 || true`],
+    ["chained and filtered", `cd repo && ${MR_COMMAND} | jq -r .title`],
+  ])("gives title only and no view for a %s command", (_case, command) => {
+    expect(settled(command, mrOutput, 0)).toEqual(MR_TITLE);
     expect(parseCommandView(command, mrOutput)).toBeUndefined();
   });
 
@@ -127,6 +194,54 @@ describe("command view gating", () => {
         }),
       ).toEqual({ view: "glab.mr.view", subject: "!42", chips: [] });
     }
+  });
+});
+
+describe("commandCompoundChips", () => {
+  it.each([
+    ["a simple command", MR_COMMAND],
+    ["a compound command with no view", "cd repo && kubectl get pods -o json | jq ."],
+    [
+      "a sudo form that is not read through",
+      "sudo -u root bash -lc 'mcp-gateway call jira_get_issue'",
+    ],
+  ])("gives no chips for %s", (_case, command) => {
+    expect(commandCompoundChips(command)).toEqual([]);
+  });
+
+  it("gives a harmless chip for each prelude and redirect", () => {
+    expect(commandCompoundChips(`cd repo && ${MR_COMMAND} 2>&1`)).toEqual([
+      { kind: "harmless", text: "cd repo &&" },
+      { kind: "harmless", text: "2>&1" },
+    ]);
+  });
+
+  it("gives one filter chip for the whole filter tail", () => {
+    expect(commandCompoundChips(`${MR_COMMAND} | grep -i draft | head -3`)).toEqual([
+      { kind: "filter", text: "| grep -i draft | head -3" },
+    ]);
+  });
+
+  it("gives a run-as chip alone for a simple command under sudo", () => {
+    expect(
+      commandCompoundChips(
+        "sudo -n -u work bash -lc 'mcp-gateway call jira_get_issue -a issueKey=ABC-1'",
+      ),
+    ).toEqual([{ kind: "runAs", text: "sudo -u work" }]);
+  });
+
+  it("orders the run-as user, the harmless pieces, then the filter", () => {
+    expect(
+      commandCompoundChips(
+        `sudo -n -u work -H bash -lc 'cd /tmp && mcp-gateway call slack_search -a query="a b" 2>&1 | head -c 800 || true'`,
+      ),
+    ).toEqual([
+      { kind: "runAs", text: "sudo -u work" },
+      { kind: "harmless", text: "cd /tmp &&" },
+      { kind: "harmless", text: "2>&1" },
+      { kind: "harmless", text: "|| true" },
+      { kind: "filter", text: "| head -c 800" },
+    ]);
   });
 });
 

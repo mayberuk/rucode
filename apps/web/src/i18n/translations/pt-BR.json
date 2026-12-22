@@ -25279,6 +25279,7 @@
   "c38e253dfdbb049b": ["atualizado há ", ["count"], " d"],
   "79183ccad52902e4": "Entrada do terminal",
   "44d5235a44eca3e1": "Histórico de rolagem do terminal",
+  "9f9fa66689c952a9": ["como ", ["user"]],
   "a01d6738328a013f": ["“", ["query"], "”"],
   "d2293dbffcc442e2": "Obter issue",
   "f5e3501edea29dc6": "Buscar issues por",
@@ -25314,7 +25315,12 @@
   "b65b8c539f39ef1e": "Verificando o dispatch…",
   "47921ce3007b817d": "dispatch verificado",
   "d0a97a31a6f9efd7": ["Executando ", ["program"], "…"],
+  "c147c6eb2c1206ce": ["executado como ", ["user"]],
+  "2cdf29189c4c73cc": ["saída filtrada por ", ["filter"]],
   "359ba545c57e988e": ["saída ", ["code"]],
+  "ddc12e37a4aab4fe": ["Consultando ", ["command"]],
+  "1d4dd864aa1cb12d": [["command"], " consultado"],
+  "41e22664a7902fd5": ["Não foi possível consultar ", ["command"]],
   "34db35b6e76c229b": [
     [
       "count",

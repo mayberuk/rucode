@@ -1080,6 +1080,36 @@ it.layer(layerProjections)("rollback history reads", (it) => {
     }),
   );
 
+  it.effect("drops only the questions a rolled-back run asked", () =>
+    Effect.gen(function* () {
+      const history = yield* seedRollbackHistory;
+      const { threadId, runId, store, now } = history;
+      const question = (key: string, ordinal: number) => ({
+        key,
+        text: "Deploy now?",
+        summary: "Deploy now?",
+        kind: "just-confirm" as const,
+        firstAskedAt: now,
+        runId: runId(ordinal),
+      });
+      const kept = question("81657b22af3ba842", 2);
+      yield* store.apply({
+        type: "thread.metadata-updated",
+        id: EventId.make("rollback-history-questions"),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...(yield* store.getThread(threadId)),
+          openQuestions: [kept, question("495f0d454e96ac9f", 3)],
+        },
+      });
+
+      yield* history.rollback(2, false);
+
+      assert.deepEqual((yield* store.getThread(threadId)).openQuestions, [kept]);
+    }),
+  );
+
   it.effect("rewinds the conversation to a run whose snapshot capture failed", () =>
     Effect.gen(function* () {
       const history = yield* seedRollbackHistory;

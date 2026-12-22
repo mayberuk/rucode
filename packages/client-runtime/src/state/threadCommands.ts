@@ -17,6 +17,7 @@ import {
   type EnvironmentShellStatus,
   shellCommandHistoryInvalidated,
 } from "./shell.ts";
+import { isRecordedQuestion } from "./threadShell.ts";
 import { createThreadTriageOutbox } from "./threadTriageOutbox.ts";
 import * as DateTime from "effect/DateTime";
 
@@ -95,8 +96,9 @@ function applySettle(
   now: DateTime.Utc,
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
+  const request = thread.pendingRuntimeRequest;
   return !accepted &&
-    (thread.pendingRuntimeRequest !== null ||
+    ((request !== null && !isRecordedQuestion(request.id)) ||
       ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
     ? thread
     : {

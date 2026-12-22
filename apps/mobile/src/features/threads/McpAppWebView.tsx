@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/mcp-apps";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import { CommandId, MessageId } from "@t3tools/contracts";
 import {
   mcpAppAllowAttribute,
@@ -213,7 +214,8 @@ export function ThreadMcpApp(props: {
     scopeThreadRef(props.environmentId, props.conversationThreadId),
   );
   const awaitingUser =
-    conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
+    conversation !== null &&
+    (conversation.hasPendingApprovals || isHeldForInput(conversation.source));
   const live = {
     awaitingUser,
     theme,

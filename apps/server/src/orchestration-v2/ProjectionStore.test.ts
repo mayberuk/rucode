@@ -12,6 +12,7 @@ import {
   ContextHandoffId,
   MessageId,
   type ModelSelection,
+  type OrchestrationV2AppThread,
   type OrchestrationV2TurnItem,
   type OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadShellJson,
@@ -48,6 +49,7 @@ import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
+import { isThreadWorking } from "../../../../packages/client-runtime/src/state/threadInbox.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -8496,6 +8498,264 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }),
   );
 
+  const questionSummaries = [
+    {
+      key: "81657b22af3ba842",
+      summary: "Deploy now?",
+      kind: "just-confirm",
+      firstAskedAt: recordsAt(1),
+    },
+    {
+      key: "495f0d454e96ac9f",
+      summary: "Use the preview?",
+      kind: "needs-your-call",
+      firstAskedAt: recordsAt(2),
+    },
+  ] as const;
+  const questionMetadata = {
+    openQuestions: [
+      { ...questionSummaries[0], text: "Deploy now?", runId: RunId.make("run:deploy") },
+      { ...questionSummaries[1], text: "Use the preview?", runId: RunId.make("run:preview") },
+    ],
+    dismissedQuestionKeys: ["597db1aa530b6910"],
+  };
+  const oldestQuestionRequest = {
+    id: RuntimeRequestId.make("question:81657b22af3ba842"),
+    kind: "user_input" as const,
+    createdAt: recordsAt(1),
+    blocking: false,
+  };
+  const recordQuestions = Effect.fn("recordQuestions")(function* (
+    threadId: ThreadId,
+    marks: Pick<
+      OrchestrationV2AppThread,
+      "openQuestions" | "dismissedQuestionKeys" | "possibleQuestionAt"
+    >,
+  ) {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const thread = yield* store.getThread(threadId);
+    const updatedAt = DateTime.add(thread.updatedAt, { seconds: 3 });
+    yield* store.apply({
+      id: EventId.make(`event:${threadId}:metadata:${DateTime.formatIso(updatedAt)}`),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt: updatedAt,
+      payload: { ...thread, ...marks, updatedAt },
+    });
+    const stored = yield* store.getThread(threadId);
+    assert.deepEqual(stored.openQuestions, marks.openQuestions);
+    assert.deepEqual(stored.dismissedQuestionKeys, marks.dismissedQuestionKeys);
+    assert.deepEqual(stored.possibleQuestionAt, marks.possibleQuestionAt);
+  });
+  const questionShells = Effect.fn("questionShells")(function* (threadId: ThreadId) {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const snapshot = yield* store.getShellSnapshot({ threadIds: [threadId] });
+    const projection = yield* store.getThreadProjection(threadId);
+    return [snapshot.threads[0]!, ProjectionStore.threadShellFromProjection(projection)];
+  });
+
+  it.effect("keeps legacy shell rows unchanged and a possible question out of pending input", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:possible-question");
+      yield* store.apply(recordsThreadCreated(threadId));
+      for (const shell of yield* questionShells(threadId)) {
+        assert.isNull(shell.pendingRuntimeRequest);
+        assert.notProperty(shell, "openQuestions");
+        assert.notProperty(shell, "openQuestionCount");
+        assert.notProperty(shell, "possibleQuestionAt");
+      }
+      yield* recordQuestions(threadId, { possibleQuestionAt: recordsAt(2) });
+      for (const shell of yield* questionShells(threadId)) {
+        assert.isNull(shell.pendingRuntimeRequest);
+        assert.deepEqual(shell.openQuestions, []);
+        assert.equal(shell.openQuestionCount, 0);
+        assert.deepEqual(shell.possibleQuestionAt, recordsAt(2));
+      }
+    }),
+  );
+
+  it.effect("stops asking an open question while the thread is settled", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:question:settled");
+      yield* store.apply(recordsThreadCreated(threadId));
+      yield* recordQuestions(threadId, questionMetadata);
+      const thread = yield* store.getThread(threadId);
+      for (const [settledOverride, pending] of [
+        ["settled", null],
+        ["active", oldestQuestionRequest],
+      ] as const) {
+        yield* store.apply({
+          id: EventId.make(`event:question:${settledOverride}`),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: recordsAt(5),
+          payload: {
+            ...thread,
+            settledOverride,
+            settledAt: settledOverride === "settled" ? recordsAt(5) : null,
+          },
+        });
+        for (const shell of yield* questionShells(threadId)) {
+          assert.deepEqual(shell.pendingRuntimeRequest, pending, settledOverride);
+        }
+        const index = yield* store.listActiveShellIndex();
+        assert.equal(
+          index.find((entry) => entry.id === threadId)?.mayBeLive,
+          pending !== null,
+          settledOverride,
+        );
+        yield* assertShellIndexCoversShells();
+      }
+    }),
+  );
+
+  const openQuestionShells = Effect.fn("openQuestionShells")(function* (threadId: ThreadId) {
+    const shells = yield* questionShells(threadId);
+    for (const shell of shells) {
+      assert.deepEqual(shell.openQuestions, questionSummaries);
+      assert.equal(shell.openQuestionCount, 2);
+      assert.isNull(shell.possibleQuestionAt);
+      assert.notProperty(shell, "dismissedQuestionKeys");
+    }
+    return shells;
+  });
+
+  it.effect("folds the oldest open question until a link card needs the user", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:question:idle");
+      yield* store.apply(recordsThreadCreated(threadId));
+      yield* recordQuestions(threadId, questionMetadata);
+      for (const shell of yield* openQuestionShells(threadId)) {
+        assert.isNull(shell.activeRunId);
+        assert.deepEqual(shell.pendingRuntimeRequest, oldestQuestionRequest);
+      }
+      yield* assertShellIndexCoversShells();
+
+      const nodeId = NodeId.make("node:link");
+      yield* store.apply({
+        id: EventId.make("event:question:link"),
+        type: "turn-item.updated",
+        threadId,
+        nodeId,
+        driver,
+        occurredAt: recordsAt(4),
+        payload: {
+          id: TurnItemId.make("item:question:link"),
+          threadId,
+          runId: null,
+          nodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "waiting",
+          title: null,
+          startedAt: recordsAt(0),
+          completedAt: null,
+          updatedAt: recordsAt(4),
+          type: "link_request",
+          reason: "Link the build host",
+          linkStatus: "pending",
+        },
+      });
+      for (const shell of yield* openQuestionShells(threadId)) {
+        assert.deepEqual(shell.pendingRuntimeRequest, {
+          id: RuntimeRequestId.make("item:question:link"),
+          kind: "user_input",
+          createdAt: recordsAt(0),
+          blocking: true,
+          userOnly: true,
+        });
+      }
+    }),
+  );
+
+  it.effect.each(["running", "waiting"] as const)(
+    "uses the shell active run to decide whether to fold questions while %s",
+    (status) =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = ThreadId.make(`thread:question:${status}`);
+        yield* store.apply(recordsThreadCreated(threadId));
+        yield* recordQuestions(threadId, questionMetadata);
+        const runId = RunId.make(`run:${threadId}`);
+        yield* store.apply({
+          id: EventId.make(`event:${threadId}:run`),
+          type: "run.created",
+          threadId,
+          runId,
+          driver,
+          providerInstanceId,
+          occurredAt: recordsAt(4),
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make(`message:${threadId}`),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status,
+            requestedAt: recordsAt(4),
+            startedAt: recordsAt(4),
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        for (const shell of yield* openQuestionShells(threadId)) {
+          assert.equal(shell.activeRunId, status === "running" ? runId : null);
+          assert.deepEqual(
+            shell.pendingRuntimeRequest,
+            status === "running" ? null : oldestQuestionRequest,
+          );
+        }
+      }),
+  );
+
+  it.effect.each(["user_input", "command"] as const)(
+    "keeps a pending %s request ahead of newer open questions",
+    (kind) =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = ThreadId.make(`thread:question:${kind}`);
+        yield* store.apply(recordsThreadCreated(threadId));
+        const requestId = RuntimeRequestId.make(`request:${threadId}`);
+        yield* store.apply({
+          id: EventId.make(`event:${threadId}:request`),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: recordsAt(0),
+          payload: {
+            id: requestId,
+            nodeId: NodeId.make(`node:${threadId}`),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind,
+            status: "pending",
+            responseCapability: { type: "not_resumable", reason: "Process stopped" },
+            createdAt: recordsAt(0),
+            resolvedAt: null,
+          },
+        });
+        yield* recordQuestions(threadId, questionMetadata);
+        for (const shell of yield* openQuestionShells(threadId)) {
+          assert.deepEqual(shell.pendingRuntimeRequest, {
+            id: requestId,
+            kind,
+            createdAt: recordsAt(0),
+            blocking: true,
+          });
+        }
+      }),
+  );
+
   it.effect("only exposes interruptible runs through the shell activeRunId", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -11404,12 +11664,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect("a pull request watch keeps a finished thread working until it ends", () =>
+  it.effect("an open question takes a watched pull request out of Working until cleared", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:watched-pull-request");
       const runId = RunId.make("run:watched-pull-request");
-      const at = DateTime.makeUnsafe("2026-10-05T12:00:00.000Z");
+      const at = recordsAt(0);
       const thread = {
         createdBy: "user" as const,
         creationSource: "web" as const,
@@ -11512,14 +11772,40 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         },
       ]);
-      assert.deepEqual((yield* store.getThreadShell(threadId))?.pendingBackgroundTasks, [
+      const watchTasks = [
         {
           taskId: "pull-request-watch:github.com/pingdotgg/t3code#7",
           description: "Watching pull request #7",
           kind: "monitor",
           awaited: true,
         },
-      ]);
+      ] as const;
+      assert.deepEqual((yield* store.getThreadShell(threadId))?.pendingBackgroundTasks, watchTasks);
+      assert.equal(yield* phase, "running");
+
+      yield* recordQuestions(threadId, questionMetadata);
+      for (const shell of yield* openQuestionShells(threadId)) {
+        assert.deepEqual(shell.pendingRuntimeRequest, oldestQuestionRequest);
+        assert.deepEqual(shell.pendingBackgroundTasks, watchTasks);
+        const presented = presentThreadShell(environmentId, shell);
+        assert.isTrue(presented.hasPendingUserInput);
+        assert.equal(presented.pendingUserInputAt, "2026-01-01T00:00:01.000Z");
+        assert.isFalse(isThreadWorking(presented));
+      }
+      assert.equal(yield* phase, "waiting_for_input");
+
+      yield* recordQuestions(threadId, {
+        openQuestions: [],
+        dismissedQuestionKeys: [],
+        possibleQuestionAt: null,
+      });
+      for (const shell of yield* questionShells(threadId)) {
+        assert.isNull(shell.pendingRuntimeRequest);
+        assert.deepEqual(shell.openQuestions, []);
+        assert.equal(shell.openQuestionCount, 0);
+        assert.isNull(shell.possibleQuestionAt);
+        assert.isTrue(isThreadWorking(presentThreadShell(environmentId, shell)));
+      }
       assert.equal(yield* phase, "running");
 
       yield* syncPullRequests("unwatched", [link]);

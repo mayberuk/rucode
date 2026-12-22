@@ -155,8 +155,14 @@ export function commandCallDetail(rawCommand: string): CommandCallDetail | null 
   }
 }
 
-/** The logo a call shows: its gateway service, else its CLI. */
-export function commandRunMarkKey(summary: OrchestrationV2CommandSummary): string {
+const terminalMark = Symbol("terminal");
+export type CommandRunMarkKey = string | symbol;
+
+export function commandRunMarkKey(summary: OrchestrationV2CommandSummary): CommandRunMarkKey {
+  if (summary.discovery !== undefined) {
+    const { program } = summary.discovery;
+    return program === "recall" || program === "mcp-gateway" ? program : terminalMark;
+  }
   return summary.service ?? summary.view.slice(0, summary.view.indexOf("."));
 }
 
@@ -170,9 +176,9 @@ export interface CommandRunCall {
 
 export interface CommandRunHeaderModel {
   /** Logo keys in the order the run first reached them. */
-  readonly marks: ReadonlyArray<string>;
+  readonly marks: ReadonlyArray<CommandRunMarkKey>;
   /** Logos of calls still running. */
-  readonly runningMarks: ReadonlySet<string>;
+  readonly runningMarks: ReadonlySet<CommandRunMarkKey>;
   readonly callCount: number;
   readonly failedCount: number;
   /** Wall time from the first call's start to the last call's end; null while any call runs. */
@@ -180,8 +186,8 @@ export interface CommandRunHeaderModel {
 }
 
 export function commandRunHeaderModel(calls: ReadonlyArray<CommandRunCall>): CommandRunHeaderModel {
-  const marks: string[] = [];
-  const runningMarks = new Set<string>();
+  const marks: CommandRunMarkKey[] = [];
+  const runningMarks = new Set<CommandRunMarkKey>();
   for (const call of calls) {
     const mark = commandRunMarkKey(call.summary);
     if (!marks.includes(mark)) marks.push(mark);

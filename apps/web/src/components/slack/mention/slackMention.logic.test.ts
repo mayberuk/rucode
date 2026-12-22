@@ -1,4 +1,11 @@
-import { EnvironmentId, ProjectId, SlackChannelId, SlackTs, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  SlackChannelId,
+  SlackTs,
+  ThreadId,
+} from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { beforeEach, expect, it } from "vite-plus/test";
 
@@ -174,15 +181,27 @@ it("mentions into the draft thread the route shows, ignoring any queued edit", (
 });
 
 it.each([
-  ["has a pending question", projectionWithRequest("user_input", "pending"), false, true],
-  ["has only an answered question", projectionWithRequest("user_input", "resolved"), false, false],
-  ["has only a pending approval", projectionWithRequest("command", "pending"), false, false],
-  ["is not loaded", null, false, false],
-  ["is not loaded but its shell awaits an answer", null, true, true],
+  ["has a pending question", projectionWithRequest("user_input", "pending"), null, true],
+  ["has only an answered question", projectionWithRequest("user_input", "resolved"), null, false],
+  ["has only a pending approval", projectionWithRequest("command", "pending"), null, false],
+  ["is not loaded", null, null, false],
+  ["is not loaded but its shell awaits an answer", null, "request:input", true],
+  ["is not loaded and its shell has a recorded question", null, "question:81657b22af3ba842", false],
 ] as const)(
   "detects an answer box when the thread %s",
-  (_case, projection, shellAwaiting, answering) => {
-    expect(isAnsweringQuestion(projection, { hasPendingUserInput: shellAwaiting })).toBe(answering);
+  (_case, projection, shellRequestId, answering) => {
+    const { source } = thread("mentioned");
+    const pendingRuntimeRequest =
+      shellRequestId === null
+        ? null
+        : {
+            id: RuntimeRequestId.make(shellRequestId),
+            kind: "user_input" as const,
+            createdAt: source.createdAt,
+          };
+    expect(isAnsweringQuestion(projection, { source: { ...source, pendingRuntimeRequest } })).toBe(
+      answering,
+    );
   },
 );
 

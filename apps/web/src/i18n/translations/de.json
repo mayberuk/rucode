@@ -25351,6 +25351,7 @@
   "c38e253dfdbb049b": ["vor ", ["count"], " T. aktualisiert"],
   "79183ccad52902e4": "Terminal-Eingabe",
   "44d5235a44eca3e1": "Terminal-Verlauf",
+  "9f9fa66689c952a9": ["als ", ["user"]],
   "a01d6738328a013f": ["„", ["query"], "“"],
   "d2293dbffcc442e2": "Vorgang abrufen",
   "f5e3501edea29dc6": "Vorgänge suchen nach",
@@ -25386,7 +25387,12 @@
   "b65b8c539f39ef1e": "dispatch wird geprüft…",
   "47921ce3007b817d": "dispatch geprüft",
   "d0a97a31a6f9efd7": [["program"], " läuft…"],
+  "c147c6eb2c1206ce": ["ausgeführt als ", ["user"]],
+  "2cdf29189c4c73cc": ["Ausgabe gefiltert durch ", ["filter"]],
   "359ba545c57e988e": ["Exit ", ["code"]],
+  "ddc12e37a4aab4fe": [["command"], " wird nachgeschlagen"],
+  "1d4dd864aa1cb12d": [["command"], " nachgeschlagen"],
+  "41e22664a7902fd5": [["command"], " konnte nicht nachgeschlagen werden"],
   "34db35b6e76c229b": [
     [
       "count",

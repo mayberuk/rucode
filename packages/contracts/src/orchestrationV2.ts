@@ -601,6 +601,21 @@ export const ThreadGroup = Schema.Struct({
 });
 export type ThreadGroup = typeof ThreadGroup.Type;
 
+const OrchestrationV2OpenQuestionSummary = Schema.Struct({
+  key: Schema.String.check(Schema.isMaxLength(16)),
+  summary: Schema.String.check(Schema.isMaxLength(64)),
+  kind: Schema.Literals(["just-confirm", "needs-your-call"]),
+  firstAskedAt: Schema.DateTimeUtc,
+});
+
+export const OrchestrationV2OpenQuestion = Schema.Struct({
+  ...OrchestrationV2OpenQuestionSummary.fields,
+  text: Schema.String.check(Schema.isMaxLength(500)),
+  /** Absent for a coordinator's call card, which waits for the person whatever its runs do. */
+  runId: Schema.optional(RunId),
+});
+export type OrchestrationV2OpenQuestion = typeof OrchestrationV2OpenQuestion.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -653,6 +668,9 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestion)),
+  dismissedQuestionKeys: Schema.optional(Schema.Array(Schema.String)),
+  possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2126,6 +2144,12 @@ export const OrchestrationV2CommandSummary = Schema.Struct({
   subject: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
   service: Schema.optional(Schema.String.check(Schema.isMaxLength(24))),
   chips: Schema.Array(OrchestrationV2CommandSummaryChip).check(Schema.isMaxLength(3)),
+  discovery: Schema.optional(
+    Schema.Struct({
+      program: Schema.String.check(Schema.isMaxLength(24)),
+      verb: Schema.String.check(Schema.isMaxLength(24)),
+    }),
+  ),
 });
 export type OrchestrationV2CommandSummary = typeof OrchestrationV2CommandSummary.Type;
 
@@ -2755,6 +2779,9 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  openQuestions: Schema.optional(Schema.Array(OrchestrationV2OpenQuestionSummary)),
+  openQuestionCount: Schema.optional(NonNegativeInt),
+  possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2848,6 +2875,9 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   unsettledAt: OrchestrationV2ThreadShell.fields.unsettledAt,
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
+  openQuestions: OrchestrationV2ThreadShell.fields.openQuestions,
+  openQuestionCount: OrchestrationV2ThreadShell.fields.openQuestionCount,
+  possibleQuestionAt: OrchestrationV2ThreadShell.fields.possibleQuestionAt,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
@@ -3077,6 +3107,15 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  openQuestions: Schema.optional(
+    Schema.Array(
+      OrchestrationV2OpenQuestion.mapFields((fields) => ({
+        ...fields,
+        firstAskedAt: Schema.DateTimeUtcFromString,
+      })),
+    ),
+  ),
+  possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3550,6 +3589,15 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  openQuestions: Schema.optional(
+    Schema.Array(
+      OrchestrationV2OpenQuestionSummary.mapFields((fields) => ({
+        ...fields,
+        firstAskedAt: Schema.DateTimeUtcFromString,
+      })),
+    ),
+  ),
+  possibleQuestionAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3868,6 +3916,12 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     snoozedUntil: IsoDateTime,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.question.dismiss"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    questionKey: Schema.String,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.unsnooze"),
@@ -4387,6 +4441,22 @@ const OrchestrationV2InternalCommand = Schema.Union([
       Schema.Struct({ key: TrimmedNonEmptyString, text: TrimmedNonEmptyString }),
     ),
     title: Schema.NullOr(Schema.Struct({ value: TrimmedNonEmptyString, expected: Schema.String })),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.questions.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    completedAt: IsoDateTime,
+    questions: Schema.Array(
+      Schema.Struct({
+        key: OrchestrationV2OpenQuestion.fields.key,
+        text: OrchestrationV2OpenQuestion.fields.text,
+        summary: OrchestrationV2OpenQuestion.fields.summary,
+        kind: OrchestrationV2OpenQuestion.fields.kind,
+      }),
+    ),
+    possibleQuestion: Schema.Boolean,
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push

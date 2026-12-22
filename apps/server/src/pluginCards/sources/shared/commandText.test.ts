@@ -216,6 +216,37 @@ it("exposes the leading assignments of a segment", () => {
   );
 });
 
+it("carries wrapper assignments through the script's cd chain and lets inner assignments override them", () => {
+  const command =
+    "ITER8_HOME=outer env MODE=1 bash -lc 'cd /app && ITER8_HOME=inner iter8 show R95 | head'";
+  const inherited = new Map([
+    ["ITER8_HOME", "outer"],
+    ["MODE", "1"],
+  ]);
+  expect(segments(command)).toEqual([
+    { words: ["-lc"], cwd: "/start", assignments: inherited },
+    { words: ["cd", "/app"], cwd: "/start", assignments: inherited },
+    {
+      words: ["iter8", "show", "R95"],
+      cwd: "/app",
+      assignments: new Map([
+        ["ITER8_HOME", "inner"],
+        ["MODE", "1"],
+      ]),
+    },
+    { words: ["head"], cwd: "/app", assignments: inherited },
+  ]);
+});
+
+it.each([
+  ["sudo -n -u work bash -lc 'x'", ["sudo", "-n", "-u", "work", "bash", "-lc", "x"]],
+  ["bash -c", ["-c"]],
+  ["env -i bash -lc 'x'", ["-i", "bash", "-lc", "x"]],
+  ["notbash -lc 'x'", ["notbash", "-lc", "x"]],
+] as const)("does not unwrap %s", (command, words) => {
+  expect(segments(command)).toEqual([{ words, cwd: "/start", assignments: new Map() }]);
+});
+
 it("keeps an assignment-looking word that is not leading", () => {
   expect(wordsOf("dp x A=1")).toEqual([["dp", "x", "A=1"]]);
 });
