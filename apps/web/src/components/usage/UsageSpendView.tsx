@@ -1,5 +1,10 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import type { EnvironmentId, UsageLedgerGroup, UsageLedgerResult, UsageTotals } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  UsageLedgerGroup,
+  UsageLedgerResult,
+  UsageTotals,
+} from "@t3tools/contracts";
 import { cacheHitRate } from "@t3tools/shared/usageInsights";
 import {
   formatCount,
@@ -13,17 +18,20 @@ import { ArrowDownIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon, XIcon } f
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
-import {
-  refreshUsageRead,
-  useUsageLedger,
-  type UsageFleetView,
-} from "../../state/usageInsights";
+import { refreshUsageRead, useUsageLedger, type UsageFleetView } from "../../state/usageInsights";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
 import { planDisplayName } from "../settings/addAccountDialog.logic";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { Select, SelectItem, SelectPopup, SelectSeparator, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { Skeleton } from "../ui/skeleton";
 import {
   formatClock,
@@ -442,7 +450,13 @@ export function RowBar({ share, color }: { readonly share: number; readonly colo
   );
 }
 
-function FilterChip({ frame, filterRef }: { readonly frame: SpendFrame; readonly filterRef: UsageItemRef }) {
+function FilterChip({
+  frame,
+  filterRef,
+}: {
+  readonly frame: SpendFrame;
+  readonly filterRef: UsageItemRef;
+}) {
   const gt = useGT();
   const m = useMessages();
   const search = useUsageSearch();
@@ -478,7 +492,8 @@ function GroupBySelect({ group }: { readonly group: UsageGroupByOption }) {
         value={group}
         onValueChange={(value) => {
           const next = USAGE_GROUP_BY_OPTIONS.find((option) => option === value);
-          if (next) void navigate({ to: "/usage", search: { ...search, group: next }, replace: true });
+          if (next)
+            void navigate({ to: "/usage", search: { ...search, group: next }, replace: true });
         }}
       >
         <SelectTrigger aria-labelledby={labelId} size="compact" className="w-auto min-w-28">
@@ -549,7 +564,9 @@ function BreakdownTable({
             </th>
             {threads ? (
               <>
-                <th className="py-2 pl-6 font-normal">{gt({ context: "context window size" })`Context`}</th>
+                <th className="py-2 pl-6 font-normal">{gt({
+                  context: "context window size",
+                })`Context`}</th>
                 <th className="py-2 pl-6 font-normal">{gt`Cache hit`}</th>
                 <th className="py-2 pl-6 font-normal">{gt`Compactions`}</th>
               </>
@@ -585,7 +602,9 @@ function BreakdownTable({
                 <td className="hidden py-2.5 pl-6 sm:table-cell">
                   {total === 0 ? "" : formatPercent(value / total, undefined, locale)}
                 </td>
-                <td className="py-2.5 pl-6">{formatTokens(processedTokens(row.totals.tokens), locale)}</td>
+                <td className="py-2.5 pl-6">
+                  {formatTokens(processedTokens(row.totals.tokens), locale)}
+                </td>
                 {threads ? (
                   <>
                     <td className="py-2.5 pl-6">

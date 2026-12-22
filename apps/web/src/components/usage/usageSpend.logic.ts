@@ -179,7 +179,11 @@ export function rankGroups(
 export interface TopRows {
   readonly rows: ReadonlyArray<UsageLedgerGroup>;
   /** What the rows beyond the limit add up to; null when every row is shown. */
-  readonly rest: { readonly count: number; readonly costUsd: number; readonly tokens: number } | null;
+  readonly rest: {
+    readonly count: number;
+    readonly costUsd: number;
+    readonly tokens: number;
+  } | null;
 }
 
 export function topRows(groups: ReadonlyArray<UsageLedgerGroup>, limit: number): TopRows {
@@ -249,7 +253,11 @@ function accountPresentation(key: string, context: LabelContext): GroupPresentat
   const resolve = context.resolve ?? m;
   const known = fleetAccount(context.fleet, key as AccountFleetAccount["key"]);
   if (known !== null) {
-    return { name: accountDisplayLabel(known, context.fleet, resolve), muted: false, account: known };
+    return {
+      name: accountDisplayLabel(known, context.fleet, resolve),
+      muted: false,
+      account: known,
+    };
   }
   // A registry still loading or failed may hold the account, so it is not called removed yet.
   if (context.registry.loading) {
@@ -261,9 +269,7 @@ function accountPresentation(key: string, context: LabelContext): GroupPresentat
   const ordinal = context.removedOrdinals.get(key) ?? 1;
   return {
     name:
-      ordinal <= 1
-        ? resolve(msg("Removed account"))
-        : resolve(msg`Removed account ${{ ordinal }}`),
+      ordinal <= 1 ? resolve(msg("Removed account")) : resolve(msg`Removed account ${{ ordinal }}`),
     muted: true,
     account: null,
   };
@@ -432,7 +438,12 @@ export interface DetailSections {
 export function detailSections(groupBy: UsageGroupByOption): DetailSections {
   switch (groupBy) {
     case "initiative":
-      return { topList: "agents", topListGroupBy: "session", costOnAccount: false, agentHours: true };
+      return {
+        topList: "agents",
+        topListGroupBy: "session",
+        costOnAccount: false,
+        agentHours: true,
+      };
     // A thread's own top threads would be itself, so its detail lists the sessions it ran.
     case "thread":
       return {
@@ -442,7 +453,12 @@ export function detailSections(groupBy: UsageGroupByOption): DetailSections {
         agentHours: false,
       };
     case "account":
-      return { topList: "threads", topListGroupBy: "thread", costOnAccount: true, agentHours: false };
+      return {
+        topList: "threads",
+        topListGroupBy: "thread",
+        costOnAccount: true,
+        agentHours: false,
+      };
     default:
       return {
         topList: "threads",

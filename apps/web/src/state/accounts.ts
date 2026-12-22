@@ -9,7 +9,10 @@ import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { fleetLoad, type MachineSnapshotResult } from "../components/settings/accountsSettings.logic";
+import {
+  fleetLoad,
+  type MachineSnapshotResult,
+} from "../components/settings/accountsSettings.logic";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironments } from "./environments";
 

@@ -106,7 +106,10 @@ describe("fleetView", () => {
     const view = fleetView(
       {
         read: read(
-          [machine(devbox, "devbox · biruk", "answered"), machine(work, "devbox · work", "answered")],
+          [
+            machine(devbox, "devbox · biruk", "answered"),
+            machine(work, "devbox · work", "answered"),
+          ],
           [
             answer(devbox, 12.5, status("ready")),
             answer(work, 99, status("unavailable", "newerFormat")),
@@ -128,7 +131,10 @@ describe("fleetView", () => {
     const view = fleetView(
       {
         read: read(
-          [machine(devbox, "devbox · biruk", "answered"), machine(work, "devbox · work", "answered")],
+          [
+            machine(devbox, "devbox · biruk", "answered"),
+            machine(work, "devbox · work", "answered"),
+          ],
           [
             answer(devbox, 1, status("unavailable", "openFailed")),
             answer(work, 2, status("unavailable", "newerFormat")),

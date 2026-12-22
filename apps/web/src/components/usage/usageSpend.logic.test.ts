@@ -59,7 +59,14 @@ const context = (registry: LabelContext["registry"], keys: string[] = []): Label
 const ready = { loading: false, failed: false };
 
 const totals = (costUsd: number, tokens = 0): UsageTotals => ({
-  tokens: { input: tokens, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 0, reasoning: 0 },
+  tokens: {
+    input: tokens,
+    cacheWrite5m: 0,
+    cacheWrite1h: 0,
+    cacheRead: 0,
+    output: 0,
+    reasoning: 0,
+  },
   costUsd,
   requests: 1,
   unpricedRequests: 0,
@@ -97,7 +104,11 @@ describe("account labels", () => {
     ["failed", { loading: false, failed: true }, "Unknown account"],
   ])("does not call an account removed while a registry is %s", (_state, registry, name) => {
     expect(
-      groupPresentation("account", { key: "acct-gone", label: null }, context(registry, ["acct-gone"])),
+      groupPresentation(
+        "account",
+        { key: "acct-gone", label: null },
+        context(registry, ["acct-gone"]),
+      ),
     ).toEqual({ name, muted: true, account: null });
   });
 
@@ -241,11 +252,26 @@ describe("previous period", () => {
 
 describe("detail sections", () => {
   it.each([
-    ["account", { topList: "threads", topListGroupBy: "thread", costOnAccount: true, agentHours: false }],
-    ["initiative", { topList: "agents", topListGroupBy: "session", costOnAccount: false, agentHours: true }],
-    ["thread", { topList: "sessions", topListGroupBy: "session", costOnAccount: false, agentHours: false }],
-    ["model", { topList: "threads", topListGroupBy: "thread", costOnAccount: false, agentHours: false }],
-    ["day", { topList: "threads", topListGroupBy: "thread", costOnAccount: false, agentHours: false }],
+    [
+      "account",
+      { topList: "threads", topListGroupBy: "thread", costOnAccount: true, agentHours: false },
+    ],
+    [
+      "initiative",
+      { topList: "agents", topListGroupBy: "session", costOnAccount: false, agentHours: true },
+    ],
+    [
+      "thread",
+      { topList: "sessions", topListGroupBy: "session", costOnAccount: false, agentHours: false },
+    ],
+    [
+      "model",
+      { topList: "threads", topListGroupBy: "thread", costOnAccount: false, agentHours: false },
+    ],
+    [
+      "day",
+      { topList: "threads", topListGroupBy: "thread", costOnAccount: false, agentHours: false },
+    ],
   ] as const)("%s", (groupBy, sections) => {
     expect(detailSections(groupBy)).toEqual(sections);
   });

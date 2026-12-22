@@ -233,7 +233,13 @@ const rowNames = (container: HTMLElement) =>
     link.getAttribute("aria-label"),
   );
 const bandKeys = (container: HTMLElement) =>
-  Array.from(new Set(Array.from(container.querySelectorAll("[data-band]"), (band) => band.getAttribute("data-band"))));
+  Array.from(
+    new Set(
+      Array.from(container.querySelectorAll("[data-band]"), (band) =>
+        band.getAttribute("data-band"),
+      ),
+    ),
+  );
 
 it("stacks one band per account and ranks the table by cost", async () => {
   setup(fullFleet);
@@ -282,9 +288,9 @@ it("opens Main's detail from its row and Back returns to the list", async () => 
   await expect.element(screen.getByRole("heading", { name: "Top threads" })).toBeVisible();
   await expect.element(screen.getByText("Cost on Main", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Fix checkout retries")).toBeVisible();
-  expect(screen.container.querySelector("[data-usage-detail]")?.getAttribute("data-usage-detail")).toBe(
-    "account",
-  );
+  expect(
+    screen.container.querySelector("[data-usage-detail]")?.getAttribute("data-usage-detail"),
+  ).toBe("account");
 
   await screen.getByText("Back", { exact: true }).click();
   await expect.element(screen.getByRole("link", { name: "Open Spare's insights" })).toBeVisible();

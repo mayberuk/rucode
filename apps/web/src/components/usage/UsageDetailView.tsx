@@ -191,7 +191,9 @@ function ByModel({
                   color={neutralInk(NEUTRAL_ROW_STEPS[Math.min(index, 4)]!)}
                 />
               </td>
-              <td className="py-2.5 pl-6 text-foreground">{formatUsd(row.totals.costUsd, locale)}</td>
+              <td className="py-2.5 pl-6 text-foreground">
+                {formatUsd(row.totals.costUsd, locale)}
+              </td>
               <td className="py-2.5 pl-6">
                 {result.totals.costUsd === 0
                   ? ""
@@ -252,7 +254,10 @@ function ByTokenType({ totals }: { readonly totals: UsageTotals }) {
             <tr key={row.type} className={plainRowClass}>
               <td className="py-2.5 pl-2 text-left whitespace-normal">
                 <span className="text-foreground">{m(TOKEN_TYPE_LABELS[row.type])}</span>
-                <RowBar share={peak === 0 ? 0 : row.tokens / peak} color={tokenTypeColor(row.type)} />
+                <RowBar
+                  share={peak === 0 ? 0 : row.tokens / peak}
+                  color={tokenTypeColor(row.type)}
+                />
               </td>
               <td className="py-2.5 pl-6 text-foreground">{formatTokens(row.tokens, locale)}</td>
               <td className="py-2.5 pl-6 pr-2">{formatPercent(row.share, undefined, locale)}</td>
@@ -301,9 +306,7 @@ function TopList({
           <th className={perHour ? "py-2 pl-6 font-normal" : "py-2 pl-6 pr-2 font-normal"}>
             <T context="column heading, percentage share">Share</T>
           </th>
-          {perHour ? (
-            <th className="py-2 pl-6 pr-2 font-normal">{gt`Cost / hour`}</th>
-          ) : null}
+          {perHour ? <th className="py-2 pl-6 pr-2 font-normal">{gt`Cost / hour`}</th> : null}
         </tr>
       </thead>
       <tbody>
@@ -316,7 +319,9 @@ function TopList({
                   <GroupName presentation={name(row)} />
                 </span>
               </td>
-              <td className="py-2.5 pl-6 text-foreground">{formatUsd(row.totals.costUsd, locale)}</td>
+              <td className="py-2.5 pl-6 text-foreground">
+                {formatUsd(row.totals.costUsd, locale)}
+              </td>
               <td className={perHour ? "py-2.5 pl-6" : "py-2.5 pl-6 pr-2"}>
                 {share(row.totals.costUsd)}
               </td>
@@ -464,7 +469,11 @@ export function UsageDetailView({
   const allTotal = all.value === null ? null : metricValue(all.value.totals, metric);
 
   return (
-    <div data-usage-view={metric} data-usage-detail={itemRef.groupBy} className="flex flex-col gap-6">
+    <div
+      data-usage-view={metric}
+      data-usage-detail={itemRef.groupBy}
+      className="flex flex-col gap-6"
+    >
       <SpendReadGate
         read={shown}
         kept={kept}
@@ -480,92 +489,92 @@ export function UsageDetailView({
           result.totals.requests === 0 ? (
             <EmptyPeriod windowDays={frame.windowDays} />
           ) : (
-          <>
-            <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-              <div className="flex min-w-0 flex-col gap-1">
-                {presentation.account === null ? null : (
-                  <div className="flex min-w-0 items-center gap-2 pb-1 text-sm text-foreground">
-                    <GroupName presentation={presentation} />
-                  </div>
-                )}
-                <Headline
-                  totals={result.totals}
-                  previous={result.previousTotals}
-                  metric={metric}
-                  windowDays={frame.windowDays}
-                >
-                  {allTotal === null || allTotal === 0 ? null : (
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {metric === "cost"
-                        ? gt`${{ share: formatPercent(result.totals.costUsd / allTotal, undefined, locale) }} of all cost · ${{ tokens: formatTokens(processedTokens(result.totals.tokens), locale) }} tokens`
-                        : gt`${{ share: formatPercent(processedTokens(result.totals.tokens) / allTotal, undefined, locale) }} of all tokens · ${{ cost: formatUsd(result.totals.costUsd, locale) }}`}
-                    </p>
+            <>
+              <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+                <div className="flex min-w-0 flex-col gap-1">
+                  {presentation.account === null ? null : (
+                    <div className="flex min-w-0 items-center gap-2 pb-1 text-sm text-foreground">
+                      <GroupName presentation={presentation} />
+                    </div>
                   )}
-                </Headline>
-              </div>
-              <div className="flex min-w-0 flex-col gap-3">
-                <h2 className="text-sm font-medium text-foreground">
-                  {chartCaption(metric, window, gt)}
-                </h2>
-                <UsageStackedChart
-                  series={totalSeries(result, metric, window, itemRef.key)}
-                  colorOf={() => color}
-                  labelOf={() => presentation.name}
-                  metric={metric}
-                  window={window}
-                  timeZone={frame.timeZone}
-                  hour12={frame.hour12}
-                  caption={chartCaption(metric, window, gt)}
-                  showBandNames={false}
-                />
-              </div>
-            </section>
-            <TotalsSection totals={result.totals} />
-            <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+                  <Headline
+                    totals={result.totals}
+                    previous={result.previousTotals}
+                    metric={metric}
+                    windowDays={frame.windowDays}
+                  >
+                    {allTotal === null || allTotal === 0 ? null : (
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {metric === "cost"
+                          ? gt`${{ share: formatPercent(result.totals.costUsd / allTotal, undefined, locale) }} of all cost · ${{ tokens: formatTokens(processedTokens(result.totals.tokens), locale) }} tokens`
+                          : gt`${{ share: formatPercent(processedTokens(result.totals.tokens) / allTotal, undefined, locale) }} of all tokens · ${{ cost: formatUsd(result.totals.costUsd, locale) }}`}
+                      </p>
+                    )}
+                  </Headline>
+                </div>
+                <div className="flex min-w-0 flex-col gap-3">
+                  <h2 className="text-sm font-medium text-foreground">
+                    {chartCaption(metric, window, gt)}
+                  </h2>
+                  <UsageStackedChart
+                    series={totalSeries(result, metric, window, itemRef.key)}
+                    colorOf={() => color}
+                    labelOf={() => presentation.name}
+                    metric={metric}
+                    window={window}
+                    timeZone={frame.timeZone}
+                    hour12={frame.hour12}
+                    caption={chartCaption(metric, window, gt)}
+                    showBandNames={false}
+                  />
+                </div>
+              </section>
+              <TotalsSection totals={result.totals} />
+              <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+                <section className="flex min-w-0 flex-col gap-2">
+                  <SectionHeading title={gt`By model`} />
+                  <SubRead read={models} onRetry={() => refresh(modelQuery)}>
+                    {(value) => <ByModel result={value} labels={labels} />}
+                  </SubRead>
+                </section>
+                <ByTokenType totals={result.totals} />
+              </section>
               <section className="flex min-w-0 flex-col gap-2">
-                <SectionHeading title={gt`By model`} />
-                <SubRead read={models} onRetry={() => refresh(modelQuery)}>
-                  {(value) => <ByModel result={value} labels={labels} />}
+                <SectionHeading
+                  title={
+                    sections.topList === "agents"
+                      ? gt`Top agents`
+                      : sections.topList === "sessions"
+                        ? gt`Sessions`
+                        : gt`Top threads`
+                  }
+                />
+                <SubRead read={top} onRetry={() => refresh(topQuery)}>
+                  {(value) => (
+                    <TopList
+                      kind={sections.topList}
+                      result={value}
+                      itemTotals={result.totals}
+                      costHeading={
+                        sections.costOnAccount
+                          ? gt`Cost on ${{ account: presentation.name }}`
+                          : gt`Cost`
+                      }
+                      labels={labels}
+                    />
+                  )}
                 </SubRead>
               </section>
-              <ByTokenType totals={result.totals} />
-            </section>
-            <section className="flex min-w-0 flex-col gap-2">
-              <SectionHeading
-                title={
-                  sections.topList === "agents"
-                    ? gt`Top agents`
-                    : sections.topList === "sessions"
-                      ? gt`Sessions`
-                      : gt`Top threads`
-                }
-              />
-              <SubRead read={top} onRetry={() => refresh(topQuery)}>
-                {(value) => (
-                  <TopList
-                    kind={sections.topList}
-                    result={value}
-                    itemTotals={result.totals}
-                    costHeading={
-                      sections.costOnAccount
-                        ? gt`Cost on ${{ account: presentation.name }}`
-                        : gt`Cost`
-                    }
-                    labels={labels}
-                  />
-                )}
-              </SubRead>
-            </section>
-            {sections.agentHours ? (
-              <InitiativeNow
-                frame={frame}
-                slug={itemRef.key}
-                totals={result.totals}
-                fleet={labels.fleet}
-              />
-            ) : null}
-            {afterSections}
-          </>
+              {sections.agentHours ? (
+                <InitiativeNow
+                  frame={frame}
+                  slug={itemRef.key}
+                  totals={result.totals}
+                  fleet={labels.fleet}
+                />
+              ) : null}
+              {afterSections}
+            </>
           )
         }
       </SpendReadGate>

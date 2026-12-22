@@ -41,11 +41,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { m } from "../../i18n/messages";
-import {
-  accountEnvironment,
-  updateAccountOnMachines,
-  useAccountFleet,
-} from "../../state/accounts";
+import { accountEnvironment, updateAccountOnMachines, useAccountFleet } from "../../state/accounts";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
