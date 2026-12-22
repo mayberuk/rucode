@@ -85,7 +85,7 @@ import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { UsageService } from "../usage/UsageService.ts";
-import { CoordinatorCalls } from "./CoordinatorCalls.ts";
+import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./CoordinatorGrant.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
@@ -1426,7 +1426,7 @@ const make = Effect.gen(function* () {
           ...record,
           updatedAt,
           status: "superseded",
-          body: { ...record.body, status: "superseded", previousStatus: status },
+          body: { ...superseded(record.body, updatedAt), note: "The coordinator was removed" },
         });
         count++;
       }

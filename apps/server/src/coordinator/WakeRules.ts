@@ -602,6 +602,10 @@ const make = Effect.gen(function* () {
   const onDispatchChange = Effect.fn("WakeRules.onDispatchChange")(function* (
     change: DispatchFeedChange,
   ) {
+    if (change.kind === "decision-resolved") {
+      yield* calls.supersedeForDecision(change.dir, change.decisionId, change.choice);
+      return;
+    }
     const run = change.run;
     const where = `dispatch part ${run.part} wave ${run.wave}`;
     if (change.kind === "run-failed") {
@@ -633,6 +637,25 @@ const make = Effect.gen(function* () {
         source: "dispatch-feed",
         observedAt: run.lastRowAt,
       });
+    }
+  });
+
+  // The feed starts before the rules follow it, so an answer it read first is only in its runs.
+  const settleAnsweredCalls = Effect.gen(function* () {
+    const linked = (yield* calls.open).flatMap(({ status, dispatchDecision, createdAt }) =>
+      status === "waits-for-you" && dispatchDecision !== null
+        ? [{ ...dispatchDecision, createdAt }]
+        : [],
+    );
+    if (linked.length === 0) return;
+    const runs = yield* ingest.runs;
+    for (const { dir, id, createdAt } of linked) {
+      const settled = runs.some(
+        (run) =>
+          run.dir === dir &&
+          run.resolvedDecisions.some((decision) => decision.id === id && decision.at >= createdAt),
+      );
+      if (settled) yield* calls.supersedeForDecision(dir, id, null);
     }
   });
 
@@ -984,6 +1007,7 @@ const make = Effect.gen(function* () {
       yield* follow(registry.changes, onRegistryChange);
       yield* follow(ingest.changes, onDispatchChange);
       yield* follow(calls.changes, onCallChange);
+      yield* settleAnsweredCalls.pipe(guarded("settle answered calls"));
       yield* restoreFailures.pipe(guarded("restore dispatch failures"));
       yield* tick.pipe(
         Effect.repeat(Schedule.spaced(TICK)),

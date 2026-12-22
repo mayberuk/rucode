@@ -2189,7 +2189,13 @@ describe("removing a coordinator", () => {
           const row = Option.getOrThrow(yield* store.getRecord("call", body.id));
           const expected =
             body.status === "waits-for-you" || body.status === "to-review"
-              ? { ...body, status: "superseded", previousStatus: body.status }
+              ? {
+                  ...body,
+                  status: "superseded",
+                  previousStatus: body.status,
+                  reviewedAt: at(0),
+                  note: "The coordinator was removed",
+                }
               : body;
           assert.deepStrictEqual(row.body, expected);
           assert.strictEqual(row.status, expected.status);
@@ -2445,7 +2451,7 @@ it.effect("renders waiting calls and the linked coordinator on the coordinator's
         COORDINATOR_ROLE_INSTRUCTIONS,
         "Waiting for the person:",
         "- call_waits-for-you: Proceed?",
-        "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat",
+        "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat; if events overtook one, done withdrawn with the reason",
         "Other coordinators: Work on devbox · work covers gitlab.sezzle.com/*. Send it threads outside your scope with t3_thread_send (environmentId work).",
       ].join("\n"),
     });

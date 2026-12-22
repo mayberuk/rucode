@@ -214,7 +214,7 @@ const CompleteCallTool = visibleTo(
   Tool.make("coordinator_complete_call", {
     ...shared,
     description:
-      "Close a call once you acted on it (applied) or undid it (reversed), with a note; close a waiting call the person answered in chat (answered-in-chat, with optionId for their choice); or answer a why-question the person asked on it.",
+      "Close a call once you acted on it (applied) or undid it (reversed), with a note; close a waiting call the person answered in chat (answered-in-chat, with optionId for their choice); take back a waiting call of yours that events overtook (withdrawn, with the reason as note); or answer a why-question the person asked on it.",
     parameters: CompleteCallParameters,
     success: CompleteCallResult,
   }),

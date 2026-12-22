@@ -293,6 +293,10 @@ const valueOf = (facts: Map<string, { readonly value: unknown }>, key: string) =
   facts.get(key)!.value;
 
 const kinds = (changes: ReadonlyArray<DispatchFeedChange>) => changes.map((change) => change.kind);
+const runOf = (change: DispatchFeedChange | undefined) => {
+  if (change === undefined || !("run" in change)) throw new Error("expected a run change");
+  return change.run;
+};
 const stageOf = (facts: Map<string, { readonly value: unknown }>) =>
   (facts.get("stage")?.value as { readonly stage: string } | undefined)?.stage;
 
@@ -301,7 +305,7 @@ const sentinel = (h: Harness, seconds: number) =>
     yield* h.append(opened(seconds, { run: "r-sentinel", dir: "/work/sentinel", pid: 1 }));
     yield* h.refreshAt(seconds);
     const [event] = yield* h.take(1);
-    assert.strictEqual(event!.run.run, "r-sentinel");
+    assert.strictEqual(runOf(event).run, "r-sentinel");
   });
 
 const seedDurations = (h: Harness, part: string, seconds: ReadonlyArray<number>, startAt: number) =>
@@ -507,8 +511,8 @@ describe("DispatchFeedIngest stages", () => {
         yield* h.refreshAt(11);
         const events = yield* h.take(2);
         assert.deepStrictEqual(kinds(events), ["run-changed", kind]);
-        assert.strictEqual(events[1]!.run.outcome, outcome);
-        assert.strictEqual(events[1]!.run.state, "settled");
+        assert.strictEqual(runOf(events[1]).outcome, outcome);
+        assert.strictEqual(runOf(events[1]).state, "settled");
         const facts = yield* h.facts();
         assert.strictEqual(stageOf(facts), outcome === "awaiting-gate" ? "testing" : "blocked");
         assert.strictEqual(facts.get("run")?.budgetSeconds, null);
@@ -677,8 +681,8 @@ describe("DispatchFeedIngest liveness", () => {
           "run-changed",
           "run-silent",
         ]);
-        assert.strictEqual(events[1]!.run.state, "silent");
-        assert.strictEqual(events[1]!.run.silenceConfirmed, "alive");
+        assert.strictEqual(runOf(events[1]).state, "silent");
+        assert.strictEqual(runOf(events[1]).silenceConfirmed, "alive");
         yield* sentinel(h, 631);
       }),
     ),
@@ -733,7 +737,7 @@ describe("DispatchFeedIngest liveness", () => {
         assert.strictEqual(h.calls.length, 1);
         const [event] = yield* h.take(2).pipe(Effect.map((events) => events.slice(1)));
         assert.strictEqual(event!.kind, "run-silent");
-        assert.strictEqual(event!.run.silenceConfirmed, want);
+        assert.strictEqual(runOf(event).silenceConfirmed, want);
       }),
     ),
   );
@@ -1047,7 +1051,7 @@ describe("DispatchFeedIngest decisions", () => {
         ]);
         const events = yield* h.take(2);
         assert.deepStrictEqual(kinds(events), ["run-changed", "decision-opened"]);
-        assert.strictEqual(events[1]!.run.openDecisions[0]!.id, "d1");
+        assert.strictEqual(runOf(events[1]).openDecisions[0]!.id, "d1");
       }),
     ),
   );
@@ -1130,6 +1134,18 @@ describe("DispatchFeedIngest decisions", () => {
         assert.strictEqual(stageOf(facts), "building");
         const stored = yield* h.store.listDispatchRuns();
         assert.deepStrictEqual(stored[0]!.view.resolvedDecisions, run.resolvedDecisions);
+      }),
+    ),
+  );
+
+  it.effect("announces an answer even for a run it never saw open", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        yield* h.append(resolved(20, "d1", { choice: "merge" }));
+        yield* h.refreshAt(21);
+        assert.deepStrictEqual(yield* h.take(1), [
+          { kind: "decision-resolved", dir: DIR, decisionId: "d1", choice: "merge" },
+        ]);
       }),
     ),
   );
@@ -1380,7 +1396,7 @@ describe("DispatchFeedIngest start", () => {
         yield* h.service.start;
         const first = yield* Queue.take(h.queue);
         assert.strictEqual(first.kind, "run-changed");
-        assert.strictEqual(first.run.phases.passed, 0);
+        assert.strictEqual(runOf(first).phases.passed, 0);
         assert.strictEqual(stageOf(yield* h.facts()), "building");
         assert.strictEqual((yield* h.store.listDispatchRuns()).length, 1);
       }),

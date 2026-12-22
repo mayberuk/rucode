@@ -236,7 +236,7 @@ const peer = {
 const peerLine =
   "Other coordinators: Work on devbox · work covers gitlab.sezzle.com/*, MOBILE-*. Send it threads outside your scope with t3_thread_send (environmentId work).";
 const closeLine =
-  "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat";
+  "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat; if events overtook one, done withdrawn with the reason";
 const waiting = Array.from({ length: 9 }, (_, index) => ({
   status: "waits-for-you" as const,
   id: CoordinatorCallId.make("call_" + index),

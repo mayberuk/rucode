@@ -9,6 +9,7 @@ import {
   ThreadId,
   WatchId,
   type CacheWindow,
+  type CoordinatorCall,
   type CoordinatorThreadRecord,
   type CoordinatorWatch,
   type DispatchRunView,
@@ -159,6 +160,9 @@ class Rig extends Context.Service<
     readonly recovery: Ref.Ref<"launch" | "heartbeat" | "unknown" | null>;
     readonly dispatch: PubSub.PubSub<DispatchFeedChange>;
     readonly calls: PubSub.PubSub<CallChange>;
+    readonly openCalls: Ref.Ref<ReadonlyArray<CoordinatorCall>>;
+    readonly superseded: Queue.Queue<readonly [string, string, string | null]>;
+    readonly runs: Ref.Ref<ReadonlyArray<DispatchRunView>>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
     readonly machine: Ref.Ref<HostView | null>;
     readonly flags: Ref.Ref<ReadonlyArray<FrictionFlag> | null>;
@@ -179,6 +183,9 @@ const rigLayer = Layer.effect(
       recovery: yield* Ref.make<"launch" | "heartbeat" | "unknown" | null>(null),
       dispatch: yield* PubSub.unbounded<DispatchFeedChange>(),
       calls: yield* PubSub.unbounded<CallChange>(),
+      openCalls: yield* Ref.make<ReadonlyArray<CoordinatorCall>>([]),
+      superseded: yield* Queue.unbounded<readonly [string, string, string | null]>(),
+      runs: yield* Ref.make<ReadonlyArray<DispatchRunView>>([]),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
       machine: yield* Ref.make<HostView | null>(null),
       flags: yield* Ref.make<ReadonlyArray<FrictionFlag> | null>(null),
@@ -220,6 +227,7 @@ const doubles = Layer.unwrap(
       Layer.mock(DispatchFeedIngest)({
         changes: Stream.fromPubSub(rig.dispatch),
         refresh: Effect.void,
+        runs: Ref.get(rig.runs),
         latestLaunchAfter: (dir, part, wave, after, until) =>
           Effect.map(Ref.get(rig.recovery), (recovery) => {
             if (recovery === "unknown") return undefined;
@@ -232,7 +240,12 @@ const doubles = Layer.unwrap(
             return recovery === null ? null : { kind: recovery, at: at(120) };
           }),
       }),
-      Layer.mock(CoordinatorCalls)({ changes: Stream.fromPubSub(rig.calls) }),
+      Layer.mock(CoordinatorCalls)({
+        changes: Stream.fromPubSub(rig.calls),
+        open: Ref.get(rig.openCalls),
+        supersedeForDecision: (dir, decisionId, choice) =>
+          Queue.offer(rig.superseded, [dir, decisionId, choice]).pipe(Effect.as([])),
+      }),
       Layer.mock(StandingOrders)({
         watches: Ref.get(rig.watches),
         markWatchFired: (id) =>
@@ -1096,6 +1109,66 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("an answer in dispatch supersedes the linked card, also one read before the rules", () =>
+  Effect.gen(function* () {
+    const rig = yield* Rig;
+    const card = (id: string, dispatchDecision: CoordinatorCall["dispatchDecision"]) => ({
+      id: CoordinatorCallId.make(id),
+      createdAt: at(0),
+      threadId: worker,
+      class: "direction" as const,
+      status: "waits-for-you" as const,
+      question: "Merge now?",
+      options: [],
+      recommended: "merge",
+      chosen: null,
+      why: [],
+      rejected: [],
+      reverse: { reversible: true, how: "Revert it.", cost: "None", undoEstimate: "1 min" },
+      evidence: [],
+      evidenceNote: "none" as const,
+      grantEntryId: null,
+      outsideGrant: true,
+      comparison: null,
+      actedAt: null,
+      reviewedAt: null,
+      previousStatus: null,
+      askWhy: [],
+      dispatchDecision,
+      helperThreadId: null,
+    });
+    yield* Ref.set(rig.openCalls, [
+      card("call_answered", { dir: "/work/sidebar", id: "d-1" }),
+      card("call_reused-id", { dir: "/work/sidebar", id: "d-2" }),
+      card("call_open", { dir: "/work/sidebar", id: "d-3" }),
+      card("call_unlinked", null),
+    ]);
+    const answer = (id: string, seconds: number) => ({
+      id,
+      kind: "merge",
+      state: "answered" as const,
+      chosenBy: "person",
+      chosenVia: null,
+      at: at(seconds),
+    });
+    yield* Ref.set(rig.runs, [run({ resolvedDecisions: [answer("d-1", 5), answer("d-2", -5)] })]);
+    yield* begin;
+    yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
+      kind: "decision-resolved",
+      dir: "/work/sidebar",
+      decisionId: "d-3",
+      choice: "wait",
+    });
+    assert.deepStrictEqual(
+      yield* Effect.all([Queue.take(rig.superseded), Queue.take(rig.superseded)]),
+      [
+        ["/work/sidebar", "d-1", null],
+        ["/work/sidebar", "d-3", "wait"],
+      ],
+    );
+  }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect("batches snoozed, panel and held messages once and only wakes urgently for now", () =>
   Effect.gen(function* () {
