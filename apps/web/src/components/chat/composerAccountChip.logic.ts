@@ -31,8 +31,8 @@ export interface AccountChip extends Omit<ThreadAccountChipData, "options"> {
 /**
  * Each option's figure from one named window, because the shared chip data reports each account's
  * tighter window, which differs between accounts and from the window that triggers a move. The
- * five-hour window is shown unless the account has no reading in it, its weekly allowance is at or
- * below the weekly move point, or the announced move is a weekly one.
+ * tighter of the two windows is shown, as in the shared chip data; the weekly one also when the
+ * account has no five-hour reading or the announced move is a weekly one.
  */
 export function accountChipView(
   input: Parameters<typeof threadAccountChipData>[0],
@@ -63,7 +63,7 @@ export function accountChipView(
         weeklyLeft !== null &&
         (announcedWeekly ||
           sessionLeft === null ||
-          weeklyLeft <= input.settings.moveAtWeeklyLeftPercent);
+          weeklyLeft < sessionLeft);
       return {
         ...option,
         leftWindow: showWeekly ? "weekly" : "session",

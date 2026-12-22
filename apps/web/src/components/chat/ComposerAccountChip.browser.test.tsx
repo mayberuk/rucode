@@ -336,7 +336,7 @@ describe("ComposerAccountChip", () => {
     await expect.element(items.nth(0)).toHaveAttribute("aria-checked", "true");
     await expect.element(items.nth(1)).toMatchTextContent(/Pin to Main.*waits for/);
     await expect.element(items.nth(1)).toMatchTextContent(RESET_TIME);
-    await expect.element(items.nth(2)).toHaveTextContent("Pin to Spare88% left in 5 h");
+    await expect.element(items.nth(2)).toHaveTextContent("Pin to Spare62% left this week");
     expect(items.elements()).toHaveLength(3);
     await expect.element(page.getByRole("menuitem", { name: "Pool status" })).toBeVisible();
     await expect.element(page.getByText("Main · 7% left", { exact: true })).toBeVisible();
@@ -392,7 +392,7 @@ describe("ComposerAccountChip", () => {
     await expect.element(main).toMatchTextContent(RESET_TIME);
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }))
-      .toHaveTextContent("Pin to Spare88% left in 5 h");
+      .toHaveTextContent("Pin to Spare62% left this week");
   });
 
   it("shows the checked return row on a thread moved off a limited account", async () => {
@@ -483,7 +483,7 @@ describe("account switch banner", () => {
     await expect.element(page.getByText("Main · 5% left", { exact: true })).toBeVisible();
     await expect
       .element(
-        page.getByText("Next turn moves to Spare, which has 88% left in 5 h", { exact: true }),
+        page.getByText("Next turn moves to Spare, which has 62% left this week", { exact: true }),
       )
       .toBeVisible();
   });
@@ -572,7 +572,7 @@ describe("when the chip has nothing to offer", () => {
     await act(() => screen.rerender(<Composer onModeChange={() => {}} />));
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }))
-      .toHaveTextContent("Pin to Spare88% left in 5 h");
+      .toHaveTextContent("Pin to Spare62% left this week");
     await expect.element(page.getByText("Main · 7% left", { exact: true })).toBeVisible();
   });
 
@@ -688,6 +688,7 @@ describe("a draft's pin", () => {
       <>
         <ComposerBannerStack items={banner === null ? [] : [banner]} />
         <output data-testid="launch">{JSON.stringify(launch.mode ?? null)}</output>
+        <output data-testid="unverified">{JSON.stringify(launch.unverifiedPin ?? null)}</output>
         <output data-testid="chosen">{JSON.stringify(mode ?? null)}</output>
       </>
     );
@@ -741,6 +742,21 @@ describe("a draft's pin", () => {
     await expect
       .element(page.getByTestId("chosen"))
       .toHaveTextContent(JSON.stringify({ _tag: "automatic" }));
+  });
+
+  it("still says the pin goes unchecked when the accounts could be read, then could not", async () => {
+    setup({});
+    await using screen = await render(<DraftComposer />);
+    await expect.element(launched()).toHaveTextContent(JSON.stringify(pinnedToSpare));
+    await expect.element(page.getByTestId("unverified")).toHaveTextContent("null");
+
+    state.fleet = mergeAccountFleet([]);
+    state.failed = ["devbox-biruk"];
+    await screen.rerender(<DraftComposer />);
+    await expect.element(launched()).toHaveTextContent(JSON.stringify(pinnedToSpare));
+    await expect
+      .element(page.getByTestId("unverified"))
+      .toHaveTextContent(JSON.stringify(pinnedToSpare));
   });
 
   it("sends nothing for a draft with no stored pin when the accounts could not be read", async () => {

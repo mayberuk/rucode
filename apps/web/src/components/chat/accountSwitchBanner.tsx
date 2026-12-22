@@ -34,10 +34,12 @@ export function accountSwitchBannerItem(
   },
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem | null {
+  const unverified = accountPinUnverifiedNotice(unverifiedPin, resolve);
   const notice =
-    chip === null
-      ? accountPinUnverifiedNotice(unverifiedPin, resolve)
-      : (accountPinUnavailableNotice(chip, isDraft, resolve) ?? accountSwitchNotice(chip, resolve));
+    unverified ??
+    (chip === null
+      ? null
+      : (accountPinUnavailableNotice(chip, isDraft, resolve) ?? accountSwitchNotice(chip, resolve)));
   if (notice === null || notice.dismissKey === dismissedKey) return null;
   return {
     id: "account-switch",

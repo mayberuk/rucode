@@ -199,7 +199,7 @@ describe("accountMenu", () => {
       {
         value: "pin:claudeAgent:spare",
         label: "Pin to Spare",
-        detail: "88% left in 5 h",
+        detail: "62% left this week",
         disabled: false,
       },
     ]);
@@ -223,7 +223,7 @@ describe("accountMenu", () => {
       {
         value: "pin:claudeAgent:spare",
         label: "Pin to Spare",
-        detail: "88% left in 5 h",
+        detail: "62% left this week",
         disabled: false,
       },
     ]);
@@ -328,7 +328,7 @@ describe("accountMenu", () => {
 
   it("shows an account's weekly figure when it has no five-hour reading", () => {
     const chip = chipFor({
-      readings: readings(40).map((reading) =>
+      readings: readings(40, null, 90).map((reading) =>
         reading.accountKey === SPARE
           ? { ...reading, windows: reading.windows.filter((entry) => entry.kind === "weekly") }
           : reading,
@@ -342,7 +342,7 @@ describe("accountMenu", () => {
 
   it("shows an account's weekly figure when its weekly allowance is at its move point", () => {
     const chip = chipFor({
-      readings: readings(40).map((reading) =>
+      readings: readings(40, null, 90).map((reading) =>
         reading.accountKey === SPARE
           ? {
               ...reading,
@@ -355,6 +355,44 @@ describe("accountMenu", () => {
     });
     expect(accountMenu(chip, false, formatTime).pins[1]?.detail).toBe("2% left this week");
     expect(accountMenu(chip, false, formatTime).pins[0]?.detail).toBe("40% left in 5 h");
+  });
+
+  it("shows the tighter window when the weekly allowance is low but above its move point", () => {
+    const chip = chipFor({
+      readings: readings(40, null, 90).map((reading) =>
+        reading.accountKey === SPARE
+          ? {
+              ...reading,
+              windows: reading.windows.map((entry) =>
+                entry.kind === "weekly" ? window("weekly", 5, at("23:00")) : entry,
+              ),
+            }
+          : reading,
+      ),
+    });
+    expect(chip.options[1]?.leftPercent).toBe(5);
+    expect(accountMenu(chip, false, formatTime).pins[1]?.detail).toBe("5% left this week");
+    expect(accountMenu(chip, false, formatTime).pins[0]?.detail).toBe("40% left in 5 h");
+  });
+
+  it("shows the five-hour figure when it is the tighter window", () => {
+    const chip = chipFor({
+      readings: readings(40, null, 90).map((reading) =>
+        reading.accountKey === SPARE
+          ? {
+              ...reading,
+              windows: reading.windows.map((entry) =>
+                entry.kind === "weekly" ? window("weekly", 95, at("23:00")) : entry,
+              ),
+            }
+          : reading,
+      ),
+    });
+    expect(chip.options.map((option) => option.leftPercent)).toEqual([40, 88]);
+    expect(pinRows(chip).map((row) => row.detail)).toEqual([
+      "40% left in 5 h",
+      "88% left in 5 h",
+    ]);
   });
 
   it("names the window both the pin row and the banner measure", () => {
@@ -416,7 +454,7 @@ describe("accountSwitchNotice", () => {
   it("at the move point, says the next turn moves", () => {
     const notice = accountSwitchNotice(chipFor({ readings: readings(5) }));
     expect(notice?.title).toBe("Main · 5% left");
-    expect(notice?.description).toBe("Next turn moves to Spare, which has 88% left in 5 h");
+    expect(notice?.description).toBe("Next turn moves to Spare, which has 62% left this week");
     expect(notice?.dismissKey).toBe("claudeAgent:spare:next");
   });
 

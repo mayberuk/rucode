@@ -235,7 +235,7 @@ function settledChip(
  * The pin a draft launches with. A pin its machine cannot run still goes, so the server refuses it
  * where the chip's banner has already said so, rather than starting on another account unannounced.
  * With no chip because this machine's accounts are loading or could not be read, the stored pin goes as it is;
- * `unverifiedPin` is set for the unreadable case, which the banner must say.
+ * `unverifiedPin` is set whenever the read failed, also under a kept chip, because the banner must say it.
  */
 export function useDraftLaunchAccountMode(
   chip: AccountChip | null,
@@ -246,10 +246,13 @@ export function useDraftLaunchAccountMode(
   readonly unverifiedPin: DraftAccountMode | undefined;
 } {
   const { load } = useAccountFleet();
-  if (chip !== null) {
-    return { mode: chip.mode._tag === "pinned" ? chip.mode : undefined, unverifiedPin: undefined };
-  }
   const unreadable = load.failed.includes(environmentId);
+  if (chip !== null) {
+    return {
+      mode: chip.mode._tag === "pinned" ? chip.mode : undefined,
+      unverifiedPin: unreadable ? storedMode : undefined,
+    };
+  }
   return {
     mode: unreadable || load.loading.includes(environmentId) ? storedMode : undefined,
     unverifiedPin: unreadable ? storedMode : undefined,
