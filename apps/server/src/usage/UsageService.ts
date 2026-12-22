@@ -326,6 +326,124 @@ const decodeCachedSources = Schema.decodeUnknownOption(
   }),
 );
 
+/** The provider's own rate-table name for a model it records under another id. */
+export const providerRateModelFor = (provider: UsageProviderKind, model: string) =>
+  providerRateModels.get(provider)?.(model);
+
+// Only enabled instances, and only those the user allowed; the rest are never read.
+const usageInstancesOf = Effect.fn("UsageService.usageInstances")(function* <Config>(
+  driver: ProviderDriver<Config, unknown, unknown>,
+  settings: ServerSettingsValue,
+  hostEnvironment: NodeJS.ProcessEnv,
+  access: "allowed" | "unasked" = "allowed",
+) {
+  const entries = Object.entries(settings.providerInstances).filter(
+    ([, instance]) => instance.driver === driver.driverKind,
+  );
+  const defaultId = defaultInstanceIdForDriver(driver.driverKind);
+  if (
+    driver.metadata.hasDefaultInstance !== false &&
+    !Object.hasOwn(settings.providerInstances, defaultId)
+  ) {
+    entries.push([defaultId, { driver: driver.driverKind }]);
+  }
+  const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
+  return yield* Effect.forEach(
+    entries.filter(
+      ([, instance]) =>
+        resolveProviderInstanceEnabled(instance) &&
+        (access === "allowed"
+          ? instance.usageAccess === "allowed"
+          : instance.usageAccess === undefined),
+    ),
+    Effect.fnUntraced(function* ([id, instance]) {
+      const instanceConfig: ProviderUsageInstance<Config> = {
+        instanceId: ProviderInstanceId.make(id),
+        config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
+        environment: yield* mergeProviderInstanceEnvironment(instance.environment, hostEnvironment),
+        configured: Object.hasOwn(settings.providerInstances, id),
+      };
+      return instanceConfig;
+    }),
+  );
+});
+
+/** Every transcript directory each allowed provider instance reports, unresolved and undeduplicated. */
+export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptDirectories")(
+  function* (
+    settings: ServerSettingsValue,
+    hostEnvironment: NodeJS.ProcessEnv,
+    awaitRefresh: boolean,
+  ) {
+    const path = yield* Path.Path;
+    const sources: Array<{
+      readonly provider: UsageProviderKind;
+      readonly format: TranscriptUsageFormat<unknown>;
+      readonly directories: ReadonlyArray<{
+        readonly dir: string;
+        readonly fileName?: string;
+        readonly refreshing?: true;
+        readonly instanceId: ProviderInstanceId;
+      }>;
+    }> = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
+      Effect.gen(function* () {
+        const directories = yield* Effect.forEach(
+          yield* usageInstancesOf(driver, settings, hostEnvironment),
+          (instance) =>
+            reader
+              .directories(instance, { awaitRefresh })
+              .pipe(
+                Effect.map((entries) =>
+                  entries.map((entry) => ({ ...entry, instanceId: instance.instanceId })),
+                ),
+              ),
+        );
+        return {
+          provider: reader.provider,
+          format: reader.format,
+          directories: directories.flat(),
+        };
+      }),
+    );
+    // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
+    const grokDirectories = yield* Effect.forEach(
+      Object.entries(settings.providerInstances).filter(
+        ([, instance]) =>
+          instance.driver === "grok" &&
+          instance.usageAccess === "allowed" &&
+          grokInstanceEnabled(instance),
+      ),
+      ([id, instance]) =>
+        Effect.gen(function* () {
+          const environment = yield* mergeProviderInstanceEnvironment(
+            instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
+            hostEnvironment,
+          );
+          const home = yield* HostProcess.HomeDirectory;
+          return {
+            dir: path.resolve(
+              expandHomePath(environment.GROK_HOME?.trim() || path.join(home, ".grok"), home),
+              "sessions",
+            ),
+            fileName: "updates.jsonl",
+            instanceId: ProviderInstanceId.make(id),
+          };
+        }),
+    );
+    sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    return sources;
+  },
+);
+
+/** A transcript directory one provider instance reads; `dir` is resolved through symlinks. */
+export interface UsageTranscriptDirectory {
+  readonly provider: UsageProviderKind;
+  readonly format: TranscriptUsageFormat<unknown>;
+  readonly instanceId: ProviderInstanceId;
+  readonly dir: string;
+  readonly fileName?: string;
+}
+
 interface PricedOrigin {
   readonly instanceId: ProviderInstanceId;
   readonly sessionId: string;
@@ -347,6 +465,19 @@ export class UsageService extends Context.Service<
     readonly refreshRates: Effect.Effect<UsagePricing>;
   }
 >()("t3/usage/UsageService") {}
+
+/** What the usage ledger reads with, so its totals match the usage summary's. */
+export class UsageLedgerInputs extends Context.Service<
+  UsageLedgerInputs,
+  {
+    readonly transcriptSources: () => Effect.Effect<
+      ReadonlyArray<UsageTranscriptDirectory>,
+      UsageReadError
+    >;
+    /** The rate table usage summaries price with, fetched first when none is loaded yet. */
+    readonly currentRates: Effect.Effect<RateTable>;
+  }
+>()("t3/usage/UsageService/UsageLedgerInputs") {}
 
 export const make = Effect.gen(function* () {
   const serviceScope = yield* Effect.scope;
@@ -720,45 +851,11 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  // Only enabled instances, and only those the user allowed; the rest are never read.
-  const usageInstances = Effect.fn("UsageService.usageInstances")(function* <Config>(
+  const usageInstances = <Config>(
     driver: ProviderDriver<Config, unknown, unknown>,
     settings: ServerSettingsValue,
     access: "allowed" | "unasked" = "allowed",
-  ) {
-    const entries = Object.entries(settings.providerInstances).filter(
-      ([, instance]) => instance.driver === driver.driverKind,
-    );
-    const defaultId = defaultInstanceIdForDriver(driver.driverKind);
-    if (
-      driver.metadata.hasDefaultInstance !== false &&
-      !Object.hasOwn(settings.providerInstances, defaultId)
-    ) {
-      entries.push([defaultId, { driver: driver.driverKind }]);
-    }
-    const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
-    return yield* Effect.forEach(
-      entries.filter(
-        ([, instance]) =>
-          resolveProviderInstanceEnabled(instance) &&
-          (access === "allowed"
-            ? instance.usageAccess === "allowed"
-            : instance.usageAccess === undefined),
-      ),
-      Effect.fnUntraced(function* ([id, instance]) {
-        const instanceConfig: ProviderUsageInstance<Config> = {
-          instanceId: ProviderInstanceId.make(id),
-          config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
-          environment: yield* mergeProviderInstanceEnvironment(
-            instance.environment,
-            hostEnvironment,
-          ),
-          configured: Object.hasOwn(settings.providerInstances, id),
-        };
-        return instanceConfig;
-      }),
-    );
-  });
+  ) => usageInstancesOf(driver, settings, hostEnvironment, access);
 
   // Enabled instances nobody has answered for yet. Finding a transcript folder only resolves paths.
   const accessRequests = Effect.fn("UsageService.accessRequests")(function* (
@@ -794,52 +891,7 @@ export const make = Effect.gen(function* () {
     const dirs: Array<TranscriptSource> = [];
     const pending: Array<ScannedDir> = [];
     const seen = new Set<string>();
-    const sources = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
-      Effect.gen(function* () {
-        const directories = yield* Effect.forEach(
-          yield* usageInstances(driver, settings),
-          (instance) =>
-            reader
-              .directories(instance, { awaitRefresh })
-              .pipe(
-                Effect.map((entries) =>
-                  entries.map((entry) => ({ ...entry, instanceId: instance.instanceId })),
-                ),
-              ),
-        );
-        return {
-          provider: reader.provider,
-          format: reader.format,
-          directories: directories.flat(),
-        };
-      }),
-    );
-    // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
-    const grokDirectories = yield* Effect.forEach(
-      Object.entries(settings.providerInstances).filter(
-        ([, instance]) =>
-          instance.driver === "grok" &&
-          instance.usageAccess === "allowed" &&
-          grokInstanceEnabled(instance),
-      ),
-      ([id, instance]) =>
-        Effect.gen(function* () {
-          const environment = yield* mergeProviderInstanceEnvironment(
-            instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
-            hostEnvironment,
-          );
-          const home = yield* HostProcess.HomeDirectory;
-          return {
-            dir: path.resolve(
-              expandHomePath(environment.GROK_HOME?.trim() || path.join(home, ".grok"), home),
-              "sessions",
-            ),
-            fileName: "updates.jsonl",
-            instanceId: ProviderInstanceId.make(id),
-          };
-        }),
-    );
-    sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    const sources = yield* listTranscriptDirectories(settings, hostEnvironment, awaitRefresh);
     for (const { provider, format, directories } of sources) {
       for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
         if (refreshing) {
@@ -2540,7 +2592,40 @@ export const make = Effect.gen(function* () {
     return priceUsage(rates, mapped, createOverrideRateTable(settings.usagePriceOverrides));
   });
 
-  return { readSummary, priceTokens, refreshRates, awaitPersisted } as const;
+  const transcriptSources = Effect.fn("UsageService.transcriptSources")(function* () {
+    const settings = yield* readSettings;
+    const sources = yield* listTranscriptDirectories(settings, hostEnvironment, false).pipe(
+      Effect.provideContext(readerContext),
+    );
+    const resolved: Array<UsageTranscriptDirectory> = [];
+    for (const { provider, format, directories } of sources) {
+      for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
+        if (refreshing) continue;
+        const dir = yield* fileSystem
+          .realPath(directory)
+          .pipe(Effect.orElseSucceed(() => directory));
+        resolved.push({
+          provider,
+          format,
+          instanceId,
+          dir,
+          ...(fileName === undefined ? {} : { fileName }),
+        });
+      }
+    }
+    return resolved;
+  });
+
+  const currentRates = Effect.suspend(() => ensureRates(false)).pipe(Effect.map(() => rates));
+
+  return {
+    readSummary,
+    priceTokens,
+    refreshRates,
+    transcriptSources,
+    currentRates,
+    awaitPersisted,
+  } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -2563,4 +2648,17 @@ function computeUsageSummaryRevision(input: UsageSummaryInput, buckets: unknown)
     .digest("base64url");
 }
 
-export const layer = Layer.effect(UsageService, make);
+// One build serves both, so the ledger shares the summary's rate table and folder resolution.
+export const layer = Layer.effectContext(
+  Effect.map(make, (service) =>
+    Context.make(UsageService, service).pipe(
+      Context.add(
+        UsageLedgerInputs,
+        UsageLedgerInputs.of({
+          transcriptSources: service.transcriptSources,
+          currentRates: service.currentRates,
+        }),
+      ),
+    ),
+  ),
+);

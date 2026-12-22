@@ -1,17 +1,24 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { ClaudeSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { ClaudeSettings, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { processProbeSource } from "../testUtils/processProbe.ts";
+import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import * as UsageService from "../usage/UsageService.ts";
 import {
   SYNTHETIC_CLAUDE_CAPABLE_MODEL,
   SYNTHETIC_CLAUDE_MODEL_CATALOG,
@@ -70,6 +77,7 @@ function withFakeClaudeEnv<A, E, R>(
     cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
+    instanceId?: ProviderInstanceId;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -111,6 +119,8 @@ function withFakeClaudeEnv<A, E, R>(
       config,
       environment,
       Effect.succeed(SYNTHETIC_CLAUDE_MODEL_CATALOG),
+      Effect.succeed,
+      input.instanceId,
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
@@ -385,5 +395,186 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         expect(error.detail).toBe(`Claude CLI command failed: ${expected}`);
       }),
     ),
+  );
+
+  const titleInput = {
+    cwd: process.cwd(),
+    message: "Name this thread",
+    modelSelection: {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+    },
+  };
+  const instanceId = ProviderInstanceId.make("claude-main");
+
+  /** Collects what a text generation hands the usage ledger. */
+  function recording<A, E, R>(effect: Effect.Effect<A, E, R>) {
+    const runs: Array<UsageLedgerRecorder.NoFileRun> = [];
+    return effect.pipe(
+      Effect.provideService(UsageLedgerRecorder.UsageLedgerRecorder, {
+        recordNoFileRun: (run) => Effect.sync(() => void runs.push(run)),
+      }),
+      Effect.map((result) => ({ result, runs })),
+    );
+  }
+
+  it.effect("records a title run once with its token split, costliest model and cost", () =>
+    Effect.gen(function* () {
+      const { runs } = yield* recording(
+        withFakeClaudeEnv(
+          {
+            output: JSON.stringify({
+              type: "result",
+              structured_output: { title: "Name it" },
+              total_cost_usd: 0.0125,
+              usage: {
+                input_tokens: 11,
+                cache_creation_input_tokens: 55,
+                cache_creation: { ephemeral_5m_input_tokens: 22, ephemeral_1h_input_tokens: 33 },
+                cache_read_input_tokens: 44,
+                output_tokens: 66,
+              },
+              modelUsage: {
+                "claude-side-model": { costUSD: 0.0005 },
+                "claude-main-model": { costUSD: 0.012 },
+              },
+            }),
+            instanceId,
+          },
+          (textGeneration) => textGeneration.generateThreadTitle(titleInput),
+        ),
+      );
+
+      expect(runs).toEqual([
+        {
+          provider: "claude",
+          providerInstanceId: instanceId,
+          model: "claude-main-model",
+          tokens: {
+            input: 11,
+            cacheWrite5m: 22,
+            cacheWrite1h: 33,
+            cacheRead: 44,
+            output: 66,
+            reasoning: 0,
+          },
+          reportedCostUsd: 0.0125,
+          at: yield* DateTime.now,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("records a commit message run from verbose output without split, models or cost", () =>
+    Effect.gen(function* () {
+      const { runs } = yield* recording(
+        withFakeClaudeEnv(
+          {
+            output: JSON.stringify([
+              { type: "system", subtype: "init" },
+              {
+                type: "result",
+                structured_output: { subject: "Fix it", body: "" },
+                usage: { input_tokens: 7, cache_creation_input_tokens: 9, output_tokens: 3 },
+              },
+            ]),
+            instanceId,
+          },
+          (textGeneration) =>
+            textGeneration.generateCommitMessage({
+              cwd: process.cwd(),
+              branch: "main",
+              stagedSummary: "M a.ts",
+              stagedPatch: "diff",
+              modelSelection: titleInput.modelSelection,
+            }),
+        ),
+      );
+
+      expect(runs).toEqual([
+        {
+          provider: "claude",
+          providerInstanceId: instanceId,
+          // The id passed to `--model`, context window included.
+          model: `${SYNTHETIC_CLAUDE_STANDARD_MODEL}[expanded]`,
+          tokens: {
+            input: 7,
+            cacheWrite5m: 9,
+            cacheWrite1h: 0,
+            cacheRead: 0,
+            output: 3,
+            reasoning: 0,
+          },
+          reportedCostUsd: null,
+          at: yield* DateTime.now,
+        },
+      ]);
+    }),
+  );
+
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  it.effect.each([
+    ["the output has no usage", { structured_output: { title: "Name it" } }, instanceId],
+    ["no instance is named", { structured_output: { title: "Name it" }, usage }, undefined],
+    ["the generation fails", { structured_output: {}, usage }, instanceId],
+  ] as const)("records nothing when %s", ([, output, named]) =>
+    Effect.gen(function* () {
+      const { runs } = yield* recording(
+        withFakeClaudeEnv(
+          { output: JSON.stringify(output), ...(named ? { instanceId: named } : {}) },
+          (textGeneration) => Effect.exit(textGeneration.generateThreadTitle(titleInput)),
+        ),
+      );
+
+      expect(runs).toEqual([]);
+    }),
+  );
+
+  it.effect("returns the title and logs when the usage ledger cannot be written", () =>
+    Effect.gen(function* () {
+      const logged: Array<unknown> = [];
+      const context = yield* Layer.build(
+        UsageLedgerRecorder.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(UsageLedgerStore.UsageLedgerStore)({
+                bindingAt: () => Effect.succeed(null),
+                insertRecords: () =>
+                  Effect.fail(
+                    new UsageLedgerStore.UsageLedgerStoreError({
+                      operation: "insertRecords",
+                      cause: "disk full",
+                    }),
+                  ),
+              }),
+              Layer.mock(UsageService.UsageService)({}),
+              Layer.mock(ServerEnvironment.ServerEnvironmentIdentity)({
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("env-devbox")),
+              }),
+            ),
+          ),
+        ),
+      );
+      const generated = yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({
+            structured_output: { title: "Name it" },
+            total_cost_usd: 0.01,
+            usage,
+          }),
+          instanceId,
+        },
+        (textGeneration) => textGeneration.generateThreadTitle(titleInput),
+      ).pipe(
+        Effect.provideService(
+          UsageLedgerRecorder.UsageLedgerRecorder,
+          Context.get(context, UsageLedgerRecorder.UsageLedgerRecorder),
+        ),
+        Effect.provide(Logger.layer([Logger.make(({ message }) => void logged.push(message))])),
+      );
+
+      expect(generated.title).toBe(sanitizeThreadTitle("Name it"));
+      expect(JSON.stringify(logged)).toContain("Could not record a text generation run");
+    }).pipe(Effect.scoped),
   );
 });

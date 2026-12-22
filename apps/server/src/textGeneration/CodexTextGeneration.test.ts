@@ -30,6 +30,7 @@ import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
+import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -288,13 +289,16 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     { selectedModel: "gpt-6-luna", models: [], expected: "gpt-6-luna" },
   ])(
     "dispatches $expected for $selectedModel from $models",
-    ({ selectedModel, models, defaultModel, expected }) =>
-      withFakeCodexEnv(
+    ({ selectedModel, models, defaultModel, expected }) => {
+      // `codex exec` without `--json` reports no token usage, so there is nothing to record.
+      const recorded: Array<UsageLedgerRecorder.NoFileRun> = [];
+      return withFakeCodexEnv(
         {
           output: JSON.stringify({ title: "Live title" }),
           models,
           ...(defaultModel ? { defaultModel } : {}),
           requireArg: `--model ${expected}`,
+          forbidArg: "--json",
         },
         (textGeneration) =>
           Effect.gen(function* () {
@@ -304,8 +308,14 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               modelSelection: createModelSelection(ProviderInstanceId.make("codex"), selectedModel),
             });
             expect(result.title).toBe("Live title");
+            expect(recorded).toEqual([]);
           }),
-      ),
+      ).pipe(
+        Effect.provideService(UsageLedgerRecorder.UsageLedgerRecorder, {
+          recordNoFileRun: (run) => Effect.sync(() => void recorded.push(run)),
+        }),
+      );
+    },
   );
 
   it.effect("preserves custom PR instructions while allowing checkout inspection", () =>

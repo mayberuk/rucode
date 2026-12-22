@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -8,7 +9,11 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
+import {
+  type ClaudeSettings,
+  type ProviderInstanceId,
+  TextGenerationError,
+} from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
@@ -41,6 +46,7 @@ import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -108,6 +114,53 @@ const ClaudeErrorResult = Schema.Struct({
 const isClaudeErrorResult = Schema.is(ClaudeErrorResult);
 const decodeJsonOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
+const ClaudeRunUsage = Schema.Struct({
+  usage: Schema.Struct({
+    input_tokens: Schema.Number,
+    output_tokens: Schema.Number,
+    cache_read_input_tokens: Schema.optionalKey(Schema.Number),
+    cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
+    cache_creation: Schema.optionalKey(
+      Schema.Struct({
+        ephemeral_5m_input_tokens: Schema.Number,
+        ephemeral_1h_input_tokens: Schema.Number,
+      }),
+    ),
+  }),
+  total_cost_usd: Schema.optionalKey(Schema.Number),
+  modelUsage: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Struct({ costUSD: Schema.optionalKey(Schema.Number) })),
+  ),
+});
+const decodeClaudeRunUsage = Schema.decodeUnknownOption(ClaudeRunUsage);
+
+// Read apart from the envelope so that unexpected usage fields never fail a generation.
+function claudeRunUsage(stdout: string, requestedModel: string) {
+  const output = Option.getOrUndefined(decodeJsonOption(stdout));
+  const result: unknown = Array.isArray(output)
+    ? output.findLast((message) => Predicate.isObject(message) && message.type === "result")
+    : output;
+  const run = Option.getOrUndefined(decodeClaudeRunUsage(result));
+  if (run === undefined) return undefined;
+  const { usage } = run;
+  const [model] = Object.entries(run.modelUsage ?? {}).toSorted(
+    ([, a], [, b]) => (b.costUSD ?? 0) - (a.costUSD ?? 0),
+  )[0] ?? [requestedModel];
+  return {
+    model,
+    tokens: {
+      input: usage.input_tokens,
+      cacheWrite5m:
+        usage.cache_creation?.ephemeral_5m_input_tokens ?? usage.cache_creation_input_tokens ?? 0,
+      cacheWrite1h: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
+      cacheRead: usage.cache_read_input_tokens ?? 0,
+      output: usage.output_tokens,
+      reasoning: 0,
+    },
+    reportedCostUsd: run.total_cost_usd ?? null,
+  };
+}
+
 // Claude reports JSON errors on stdout; stderr may contain only wrapper notices.
 function claudeErrorResult(stdout: string): string | undefined {
   const output = Option.getOrUndefined(decodeJsonOption(stdout));
@@ -133,11 +186,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     catalog: ClaudeModelCatalog,
     cwd: string,
   ) => Effect.Effect<ClaudeModelCatalog> = Effect.succeed,
+  /** The configured instance these runs are recorded under; without one they are not recorded. */
+  instanceId?: ProviderInstanceId,
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
+  const usageRecorder = yield* UsageLedgerRecorder.UsageLedgerRecorder;
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
   const scopedModelCatalog = modelCatalog.pipe(
     Effect.map((catalog) => scopeClaudeModelCatalog(catalog, claudeSettings.customModels)),
@@ -477,7 +533,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       : output.findLast((message) => message.type === "result");
 
     const decodeOutput = Schema.decodeEffect(outputSchemaJson);
-    return yield* decodeOutput(envelope?.structured_output).pipe(
+    const generated = yield* decodeOutput(envelope?.structured_output).pipe(
       Effect.catchTags({
         SchemaError: (cause) =>
           Effect.fail(
@@ -489,6 +545,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           ),
       }),
     );
+    const usage = claudeRunUsage(rawStdout, apiModelId);
+    if (instanceId !== undefined && usage !== undefined) {
+      yield* usageRecorder.recordNoFileRun({
+        provider: "claude",
+        providerInstanceId: instanceId,
+        at: yield* DateTime.now,
+        ...usage,
+      });
+    }
+    return generated;
   });
 
   return TextGenerationOperations.fromRunner(
