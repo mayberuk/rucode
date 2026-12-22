@@ -96,10 +96,11 @@ function account(
   label: string,
   icon: AccountRegistryEntry["icon"],
   color: string,
+  provider: AccountRegistryEntry["provider"] = "codex",
 ): AccountRegistryEntry {
   return {
     key,
-    provider: "claudeAgent",
+    provider,
     organizationId: ORGANIZATION_ID,
     planKind: "organization",
     plan: null,
@@ -128,14 +129,18 @@ function signIn(accountKey: AccountKey, instanceId: ProviderInstanceId) {
   };
 }
 
-function fleet(withSpare = true, mainLabel = "Main") {
+function fleet(
+  withSpare = true,
+  mainLabel = "Main",
+  provider: AccountRegistryEntry["provider"] = "codex",
+) {
   return mergeAccountFleet([
     {
       environmentId: DEVBOX,
       machineScope: "any",
       accounts: [
-        account(MAIN, mainLabel, "house", MAIN_COLOR),
-        ...(withSpare ? [account(SPARE, "Spare", "leaf", "#4f7ee0")] : []),
+        account(MAIN, mainLabel, "house", MAIN_COLOR, provider),
+        ...(withSpare ? [account(SPARE, "Spare", "leaf", "#4f7ee0", provider)] : []),
       ],
       pools: [],
       signIns: [signIn(MAIN, MAIN_INSTANCE), ...(withSpare ? [signIn(SPARE, SPARE_INSTANCE)] : [])],
@@ -194,6 +199,7 @@ function setup(options: {
   readonly withSpare?: boolean;
   readonly automatic?: boolean;
   readonly mainLabel?: string;
+  readonly provider?: AccountRegistryEntry["provider"];
 }) {
   const at = options.at ?? BEFORE;
   state.minute = DateTime.formatIso(at).slice(0, 16);
@@ -203,7 +209,7 @@ function setup(options: {
     latestRun: null,
     source: { tags: options.tags ?? [] },
   };
-  state.fleet = fleet(options.withSpare ?? true, options.mainLabel);
+  state.fleet = fleet(options.withSpare ?? true, options.mainLabel, options.provider);
   state.accounts =
     options.readings === null
       ? { value: null, pending: true }
@@ -715,6 +721,26 @@ describe("when the chip has nothing to offer", () => {
     const picker = page.getByRole("dialog");
     await expect.element(picker).toBeVisible();
     expect(picker.element().textContent).not.toMatch(/Account|Main|Spare/);
+  });
+});
+
+describe("a Claude account", () => {
+  it("offers the pins and says Automatic does not move the thread", async () => {
+    setup({ provider: "claudeAgent", readings: readings(3) });
+    const onModeChange = vi.fn();
+    await using _screen = await render(<Composer onModeChange={onModeChange} />);
+    await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Account: Main", exact: true }));
+    const items = page.getByRole("menuitemradio");
+    await expect
+      .element(items.nth(0))
+      .toMatchTextContent("Automatic switching is not available for Claude accounts yet");
+    await expect.element(items.nth(0)).toHaveAttribute("aria-checked", "true");
+    expect(items.elements()).toHaveLength(3);
+    await expect.element(page.getByRole("menuitem", { name: "Pool status" })).toBeVisible();
+
+    await userEvent.click(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }));
+    expect(onModeChange).toHaveBeenCalledExactlyOnceWith({ _tag: "pinned", accountKey: SPARE });
   });
 });
 

@@ -521,6 +521,61 @@ it.effect("turn start moves a thread at 5% left to Spare with a filled switch re
   ),
 );
 
+const asClaude = (snapshot: AccountRegistrySnapshot): AccountRegistrySnapshot => ({
+  ...snapshot,
+  accounts: snapshot.accounts.map((account) => ({ ...account, provider: "claudeAgent" })),
+  pools: snapshot.pools.map((pool) => ({
+    ...pool,
+    provider: "claudeAgent",
+    key: AccountPoolKey.make(pool.key.replace("codex:", "claudeAgent:")),
+  })),
+});
+
+it.effect.each([
+  { name: "stays at 5% left with no pin", mode: undefined, expected: "stay" },
+  { name: "stays at 5% left on an automatic mode", mode: { _tag: "automatic" }, expected: "stay" },
+  { name: "moves to its pin", mode: { _tag: "pinned", accountKey: spareKey }, expected: "move" },
+] satisfies ReadonlyArray<{
+  name: string;
+  mode: ThreadAccountMode | undefined;
+  expected: "stay" | "move";
+}>)("turn start for a Claude thread $name", ({ mode, expected }) =>
+  withPlanner(layerFor({ registry: asClaude(registry()), readings: mainAtMovePoint }), (planner) =>
+    Effect.gen(function* () {
+      const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
+        thread: turnThread(mode === undefined ? {} : { mode }),
+        run: turnRun(),
+      });
+      assert.strictEqual(decision._tag, expected);
+    }),
+  ),
+);
+
+it.effect.each([
+  { name: "keeps the named instance with no pin", mode: undefined, expected: mainInstance },
+  {
+    name: "honours a pin to Spare",
+    mode: { _tag: "pinned", accountKey: spareKey },
+    expected: spareInstance,
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  mode: ThreadAccountMode | undefined;
+  expected: ProviderInstanceId;
+}>)("thread creation for a Claude account $name", ({ mode, expected }) =>
+  withPlanner(layerFor({ registry: asClaude(registry()), readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const planned = yield* planner.planThreadCreate({
+        isInstanceDisabled: noneDisabled,
+        modelSelection: selection(mainInstance),
+        accountMode: mode,
+      });
+      assert.deepEqual(planned.modelSelection, selection(expected));
+    }),
+  ),
+);
+
 it.effect.each([
   { name: "stays at 5% left", mainStatus: "signedIn", expected: "stay" },
   { name: "refuses a mismatched login", mainStatus: "mismatch", expected: "refuse" },

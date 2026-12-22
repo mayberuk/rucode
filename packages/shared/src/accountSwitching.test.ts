@@ -32,24 +32,25 @@ import {
   type PoolCandidate,
   type TurnAccountPlan,
 } from "@t3tools/shared/accountSwitching";
+import { forecastPoolCoverage } from "@t3tools/shared/usageInsights";
 
 const devbox = EnvironmentId.make("devbox-biruk");
 const macBook = EnvironmentId.make("macbook");
-const main = AccountKey.make("claudeAgent:0000000000000000:none");
-const spare = AccountKey.make("claudeAgent:1111111111111111:none");
-const work = AccountKey.make("claudeAgent:2222222222222222:org-1");
-const pro = AccountKey.make("codex:3333333333333333:none");
-const plus = AccountKey.make("codex:4444444444444444:none");
-const personalKey = AccountPoolKey.make("claudeAgent:personal");
-const workKey = AccountPoolKey.make("claudeAgent:org:org-1");
-const codexKey = AccountPoolKey.make("codex:personal");
+const main = AccountKey.make("codex:0000000000000000:none");
+const spare = AccountKey.make("codex:1111111111111111:none");
+const work = AccountKey.make("codex:2222222222222222:org-1");
+const claudePro = AccountKey.make("claudeAgent:3333333333333333:none");
+const claudeMax = AccountKey.make("claudeAgent:4444444444444444:none");
+const personalKey = AccountPoolKey.make("codex:personal");
+const workKey = AccountPoolKey.make("codex:org:org-1");
+const claudeKey = AccountPoolKey.make("claudeAgent:personal");
 
 const profiles = [
-  { key: main, instanceId: "claude-main", label: "Main", icon: "house", color: "#9a5bd8" },
-  { key: spare, instanceId: "claude-spare", label: "Spare", icon: "leaf", color: "#4f7ee0" },
-  { key: work, instanceId: "claude-work", label: "Work", icon: "briefcase", color: "#c2569a" },
-  { key: pro, instanceId: "codex-pro", label: "Pro", icon: "zap", color: "#1597a6" },
-  { key: plus, instanceId: "codex-plus", label: "Plus", icon: "feather", color: "#737a96" },
+  { key: main, instanceId: "codex-main", label: "Main", icon: "house", color: "#9a5bd8" },
+  { key: spare, instanceId: "codex-spare", label: "Spare", icon: "leaf", color: "#4f7ee0" },
+  { key: work, instanceId: "codex-work", label: "Work", icon: "briefcase", color: "#c2569a" },
+  { key: claudePro, instanceId: "claude-pro", label: "Pro", icon: "zap", color: "#1597a6" },
+  { key: claudeMax, instanceId: "claude-max", label: "Max", icon: "feather", color: "#737a96" },
 ] as const;
 
 function profile(key: AccountKey) {
@@ -167,7 +168,7 @@ function pool(key: AccountPoolKey, accountKeys: ReadonlyArray<AccountKey>): Acco
 
 const personalPool = pool(personalKey, [main, spare]);
 const workPool = pool(workKey, [work]);
-const codexPool = pool(codexKey, [pro, plus]);
+const claudePool = pool(claudeKey, [claudePro, claudeMax]);
 
 const fleetOf = (...accounts: ReadonlyArray<AccountFleet["accounts"][number]>): AccountFleet => ({
   machines: [
@@ -175,15 +176,15 @@ const fleetOf = (...accounts: ReadonlyArray<AccountFleet["accounts"][number]>): 
     { environmentId: macBook, machineScope: "work" },
   ],
   accounts,
-  pools: [personalPool, workPool, codexPool],
+  pools: [personalPool, workPool, claudePool],
 });
 
 const mockFleet = fleetOf(
   account(main),
   account(spare),
   account(work, { signIns: [{}, { environmentId: macBook, status: "mismatch" }] }),
-  account(pro),
-  account(plus, { signIns: [{ status: "expired" }] }),
+  account(claudePro),
+  account(claudeMax, { signIns: [{ status: "expired" }] }),
 );
 
 // Main runs out at 15:10 on its 5-hour window (12 points in 65 minutes) and before Friday's
@@ -211,15 +212,15 @@ const workReading = reading(
   ],
   { activeSessions: 7 },
 );
-const proReading = reading(
-  pro,
+const claudeProReading = reading(
+  claudePro,
   [window("session", 78, "Thu 17:55"), window("weekly", 72, "Tue 08:00")],
   { activeSessions: 2 },
 );
-const plusReading = reading(plus, [
+const claudeMaxReading = reading(claudeMax, [
   window("weekly", 42, "Tue 08:00", { observedAt: at("Wed 21:00") }),
 ]);
-const mockReadings = [mainReading, spareReading, workReading, proReading, plusReading];
+const mockReadings = [mainReading, spareReading, workReading, claudeProReading, claudeMaxReading];
 
 const keysOf = (candidates: ReadonlyArray<PoolCandidate>) =>
   candidates.map((candidate) => candidate.accountKey);
@@ -229,6 +230,7 @@ describe("poolSwitchingState", () => {
     ["two accounts with rules at defaults", personalPool, rules, "automatic"],
     ["two accounts with the kill switch off", personalPool, killSwitchOff, "off"],
     ["a pool of one account", workPool, rules, "oneAccount"],
+    ["a Claude pool, whose automatic moves are off", claudePool, rules, "providerNotSwitchable"],
     [
       "a provider outside the switching list",
       { ...personalPool, provider: "cursor" as AccountProvider },
@@ -247,14 +249,19 @@ describe("poolSwitchingState", () => {
 
 describe("poolCandidates", () => {
   it("names the deciding machine's eligible instance, status and reading", () => {
-    expect(poolCandidates(codexPool, mockFleet, mockReadings, devbox)).toEqual([
+    expect(poolCandidates(claudePool, mockFleet, mockReadings, devbox)).toEqual([
       {
-        accountKey: pro,
-        instanceId: instanceOf(pro),
+        accountKey: claudePro,
+        instanceId: instanceOf(claudePro),
         signInStatus: "signedIn",
-        reading: proReading,
+        reading: claudeProReading,
       },
-      { accountKey: plus, instanceId: null, signInStatus: "expired", reading: plusReading },
+      {
+        accountKey: claudeMax,
+        instanceId: null,
+        signInStatus: "expired",
+        reading: claudeMaxReading,
+      },
     ]);
   });
 
@@ -300,8 +307,8 @@ describe("pickPoolAccount", () => {
     expect(pick(personalPool, mockReadings)).toBe(spare);
   });
 
-  it("picks Pro over Plus, whose sign-in expired", () => {
-    expect(pick(codexPool, mockReadings)).toBe(pro);
+  it("picks Pro over Max, whose sign-in expired", () => {
+    expect(pick(claudePool, mockReadings)).toBe(claudePro);
   });
 
   it.each([
@@ -424,7 +431,7 @@ describe("planTurnAccount", () => {
     const readings = scenario.readings ?? [mainLeft(12), spareReading];
     return summary(
       planTurnAccount({
-        provider: scenario.provider ?? "claudeAgent",
+        provider: scenario.provider ?? "codex",
         currentAccountKey: scenario.current ?? main,
         mode: scenario.mode,
         lastRunEndedAt: at(scenario.lastRunEndedAt ?? "Thu 14:00"),
@@ -585,7 +592,7 @@ describe("planTurnAccount", () => {
             for (const other of spares) {
               const plan = (currentAccountKey: AccountKey) =>
                 planTurnAccount({
-                  provider: "claudeAgent",
+                  provider: "codex",
                   currentAccountKey,
                   mode: undefined,
                   lastRunEndedAt,
@@ -864,7 +871,7 @@ describe("announceSwitch", () => {
     input: { mode?: ThreadAccountMode; settings?: AccountSwitchingSettings } = {},
   ) =>
     announceSwitch({
-      provider: "claudeAgent",
+      provider: "codex",
       currentAccountKey: main,
       mode: input.mode,
       lastRunEndedAt: at("Thu 14:00"),
@@ -980,9 +987,9 @@ describe("expectedPoolMoves", () => {
 
 describe("newThreadAccount", () => {
   it.each([
-    ["Personal Claude", personalPool, rules, spare],
-    ["Personal Codex", codexPool, rules, pro],
-    ["Personal Claude with the kill switch off", personalPool, killSwitchOff, null],
+    ["Personal Codex", personalPool, rules, spare],
+    ["Personal Claude, whose automatic moves are off", claudePool, rules, null],
+    ["Personal Codex with the kill switch off", personalPool, killSwitchOff, null],
     ["Work, a pool of one", workPool, rules, null],
   ])("starts %s on the right account", (_name, target, settings, expected) => {
     expect(newThreadAccount(target, mockFleet, mockReadings, settings, devbox, now)).toBe(expected);
@@ -1007,7 +1014,7 @@ describe("forecastSwitchingCoverage", () => {
     };
   };
 
-  it("covers Personal Claude until Friday's weekly reset with switching on", () => {
+  it("covers Personal Codex until Friday's weekly reset with switching on", () => {
     expect(cover(personalPool, mockReadings, rules)).toEqual({
       coveredUntil: iso("Fri 09:00"),
       gap: null,
@@ -1053,7 +1060,7 @@ describe("forecastSwitchingCoverage", () => {
   });
 
   it("is covered until the earliest weekly reset when nothing is running", () => {
-    expect(cover(codexPool, [proReading, plusReading], rules)).toEqual({
+    expect(cover(claudePool, [claudeProReading, claudeMaxReading], rules)).toEqual({
       coveredUntil: iso("Tue 08:00"),
       gap: null,
       waiting: [],
@@ -1145,7 +1152,7 @@ describe("threadAccountChipData", () => {
   });
 
   it.each([
-    ["an instance bound to no account", ProviderInstanceId.make("claude-unregistered")],
+    ["an instance bound to no account", ProviderInstanceId.make("codex-unregistered")],
     ["no instance", null],
   ])("gives null for %s", (_name, instanceId) => {
     expect(chip({ instanceId })).toBeNull();
@@ -1217,6 +1224,177 @@ describe("canThreadSwitch", () => {
   });
 });
 
+describe("Claude accounts: moved by hand only", () => {
+  const claudeFleet = fleetOf(account(claudePro), account(claudeMax));
+  const claudeLow = (sessionLeft: number) =>
+    reading(
+      claudePro,
+      [window("session", sessionLeft, "Thu 15:40"), window("weekly", 29, "Fri 09:00")],
+      { activeSessions: 9 },
+    );
+  const claudeSpare = reading(claudeMax, [
+    window("session", 88, "Thu 18:10"),
+    window("weekly", 62, "Mon 11:00"),
+  ]);
+  const claudeReadings = [claudeLow(3), claudeSpare];
+  const input = (
+    overrides: Partial<Parameters<typeof planTurnAccount>[0]> & {
+      readonly fleet?: AccountFleet;
+    } = {},
+  ) => {
+    const { fleet = claudeFleet, ...rest } = overrides;
+    return {
+      provider: "claudeAgent" as const,
+      currentAccountKey: claudePro,
+      mode: undefined,
+      lastRunEndedAt: at("Thu 14:00"),
+      midTurnLimit: false,
+      candidates: poolCandidates(claudePool, fleet, claudeReadings, devbox),
+      settings: rules,
+      now,
+      ...rest,
+    };
+  };
+
+  it("reads its pool as not switchable", () => {
+    expect(poolSwitchingState(claudePool, claudeFleet, rules)).toBe("providerNotSwitchable");
+  });
+
+  it("moves a thread to its pin", () => {
+    expect(
+      planTurnAccount(input({ mode: { _tag: "pinned", accountKey: claudeMax } })),
+    ).toMatchObject({ _tag: "move", reason: "pinned", to: { accountKey: claudeMax } });
+  });
+
+  it("keeps a thread on its own pin", () => {
+    expect(planTurnAccount(input({ mode: { _tag: "pinned", accountKey: claudePro } }))).toEqual({
+      _tag: "stay",
+    });
+  });
+
+  it("moves a due returnAtReset and clears the mode", () => {
+    expect(
+      planTurnAccount(
+        input({ mode: { _tag: "returnAtReset", accountKey: claudeMax, at: at("Thu 14:00") } }),
+      ),
+    ).toMatchObject({ _tag: "move", reason: "returnAtReset", clearsMode: true });
+  });
+
+  it("never moves on its own at 3% left", () => {
+    expect(planTurnAccount(input())).toEqual({ _tag: "stay" });
+    expect(planTurnAccount(input({ mode: { _tag: "automatic" } }))).toEqual({ _tag: "stay" });
+  });
+
+  it("stays through a usage limit instead of moving", () => {
+    expect(planTurnAccount(input({ midTurnLimit: true }))).toEqual({ _tag: "stay" });
+  });
+
+  it("stays when its sign-in was lost, since no automatic move exists", () => {
+    const lost = fleetOf(
+      account(claudePro, { signIns: [{ status: "expired" }] }),
+      account(claudeMax),
+    );
+    expect(planTurnAccount(input({ fleet: lost }))).toEqual({ _tag: "stay" });
+  });
+
+  describe("on a machine signed in as another account", () => {
+    const mismatched = fleetOf(
+      account(claudePro, { signIns: [{ status: "mismatch" }] }),
+      account(claudeMax),
+    );
+
+    it("refuses rather than moving automatically", () => {
+      expect(planTurnAccount(input({ fleet: mismatched }))).toEqual({
+        _tag: "refuse",
+        reason: "signInMismatch",
+      });
+    });
+
+    it("still moves to the pin", () => {
+      expect(
+        planTurnAccount(
+          input({ fleet: mismatched, mode: { _tag: "pinned", accountKey: claudeMax } }),
+        ),
+      ).toMatchObject({ _tag: "move", reason: "pinned" });
+    });
+  });
+
+  it("announces nothing even at the move point", () => {
+    expect(announceSwitch(input())).toBeNull();
+  });
+
+  it("assigns no account to a new thread", () => {
+    expect(
+      newThreadAccount(claudePool, claudeFleet, claudeReadings, rules, devbox, now),
+    ).toBeNull();
+  });
+
+  it("expects no moves", () => {
+    expect(expectedPoolMoves(claudePool, claudeFleet, claudeReadings, rules, now)).toEqual([]);
+  });
+
+  it("keeps the insights gap in the coverage forecast", () => {
+    const burning = [
+      reading(
+        claudePro,
+        [
+          window("session", 12, "Thu 15:40", {
+            pointsPerHour: 144 / 13,
+            runsOutAt: at("Thu 15:10"),
+          }),
+          window("weekly", 29, "Fri 09:00"),
+        ],
+        { activeSessions: 9 },
+      ),
+      claudeSpare,
+    ];
+    const switching = forecastSwitchingCoverage(claudePool, claudeFleet, burning, rules, now);
+    expect(switching).toEqual(forecastPoolCoverage(claudePool, claudeFleet, burning, now));
+    expect(switching.gap).not.toBeNull();
+  });
+
+  describe("chip data", () => {
+    const chip = (overrides: { mode?: ThreadAccountMode; isDraft?: boolean } = {}) =>
+      threadAccountChipData({
+        environmentId: devbox,
+        instanceId: instanceOf(claudePro),
+        isDraft: overrides.isDraft ?? false,
+        mode: overrides.mode,
+        lastRunEndedAt: at("Thu 14:00"),
+        fleet: claudeFleet,
+        readings: [claudeLow(5), claudeSpare],
+        settings: rules,
+        now,
+      });
+
+    it("is built, not switchable, with no announcement and both accounts as options", () => {
+      const data = chip();
+      expect(data).toMatchObject({
+        accountKey: claudePro,
+        poolKey: claudeKey,
+        poolState: "providerNotSwitchable",
+        mode: { _tag: "automatic" },
+        announcement: null,
+      });
+      expect(data?.options.map((entry) => entry.accountKey)).toEqual([claudeMax, claudePro]);
+    });
+
+    it("keeps a pin and shows a pinned draft on it", () => {
+      const mode = { _tag: "pinned", accountKey: claudeMax } as const;
+      expect(chip({ mode })?.mode).toEqual(mode);
+      expect(chip({ mode, isDraft: true })?.accountKey).toBe(claudeMax);
+    });
+
+    it("shows an automatic draft on the thread's own account", () => {
+      expect(chip({ isDraft: true })?.accountKey).toBe(claudePro);
+    });
+
+    it("cannot switch", () => {
+      expect(canThreadSwitch({ chip: chip()! })).toBe(false);
+    });
+  });
+});
+
 describe("mergeSwitchLists", () => {
   function record(
     switchId: string,
@@ -1229,7 +1407,7 @@ describe("mergeSwitchLists", () => {
       environmentId: input.environmentId ?? devbox,
       runId: null,
       threadTitle: null,
-      provider: "claudeAgent",
+      provider: "codex",
       poolKey: personalKey,
       fromAccountKey: main,
       toAccountKey: spare,

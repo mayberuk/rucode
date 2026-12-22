@@ -27,12 +27,12 @@ const at = (time: string) => DateTime.makeUnsafe(`2026-12-17T${time}:00.000Z`);
 const BEFORE = at("14:30");
 const AFTER = at("15:15");
 const DEVBOX = EnvironmentId.make("devbox-biruk");
-const MAIN = AccountKey.make("claudeAgent:main");
-const SPARE = AccountKey.make("claudeAgent:spare");
-const MAIN_INSTANCE = ProviderInstanceId.make("claude-main");
-const SPARE_INSTANCE = ProviderInstanceId.make("claude-spare");
-const RESERVE = AccountKey.make("claudeAgent:reserve");
-const RESERVE_INSTANCE = ProviderInstanceId.make("claude-reserve");
+const MAIN = AccountKey.make("codex:main");
+const SPARE = AccountKey.make("codex:spare");
+const MAIN_INSTANCE = ProviderInstanceId.make("codex-main");
+const SPARE_INSTANCE = ProviderInstanceId.make("codex-spare");
+const RESERVE = AccountKey.make("codex:reserve");
+const RESERVE_INSTANCE = ProviderInstanceId.make("codex-reserve");
 const formatTime = (instant: DateTime.Utc) => DateTime.formatIso(instant).slice(11, 16);
 
 function account(
@@ -40,10 +40,11 @@ function account(
   label: string,
   icon: AccountRegistryEntry["icon"],
   color: string,
+  provider: AccountRegistryEntry["provider"] = "codex",
 ): AccountRegistryEntry {
   return {
     key,
-    provider: "claudeAgent",
+    provider,
     organizationId: null,
     planKind: "individual",
     plan: null,
@@ -77,17 +78,19 @@ function fleet(
     readonly spare?: boolean;
     readonly spareSignedIn?: boolean;
     readonly reserve?: boolean;
+    readonly provider?: AccountRegistryEntry["provider"];
   } = {},
 ) {
   const withSpare = options.spare ?? true;
+  const { provider } = options;
   return mergeAccountFleet([
     {
       environmentId: DEVBOX,
       machineScope: "any",
       accounts: [
-        account(MAIN, "Main", "house", "#9a5bd8"),
-        ...(withSpare ? [account(SPARE, "Spare", "leaf", "#4f7ee0")] : []),
-        ...(options.reserve ? [account(RESERVE, "Reserve", "moon", "#d8a05b")] : []),
+        account(MAIN, "Main", "house", "#9a5bd8", provider),
+        ...(withSpare ? [account(SPARE, "Spare", "leaf", "#4f7ee0", provider)] : []),
+        ...(options.reserve ? [account(RESERVE, "Reserve", "moon", "#d8a05b", provider)] : []),
       ],
       pools: [],
       signIns: [
@@ -171,7 +174,7 @@ function chipFor(input: {
     settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: input.automatic ?? true },
     now: input.now ?? BEFORE,
   });
-  if (chip === null) throw new Error("expected chip data for a pooled Claude account");
+  if (chip === null) throw new Error("expected chip data for a pooled account");
   return chip;
 }
 
@@ -183,6 +186,50 @@ const pinRows = (chip: ReturnType<typeof chipFor>, isDraft = false) =>
     disabled,
   }));
 
+describe("Claude accounts", () => {
+  const claude = (input: Parameters<typeof chipFor>[0] & { readonly fleet?: never } = {}) =>
+    chipFor({ ...input, fleet: fleet({ provider: "claudeAgent" }), readings: readings(3) });
+  const claudeDescription = "Automatic switching is not available for Claude accounts yet";
+
+  it("builds a chip that is not switchable and announces nothing at 3% left", () => {
+    const chip = claude();
+    expect(chip.poolState).toBe("providerNotSwitchable");
+    expect(chip.announcement).toBeNull();
+    expect(accountSwitchNotice(chip)).toBeNull();
+  });
+
+  it("keeps Automatic selectable, says why it moves nothing, and still offers the pins", () => {
+    const menu = accountMenu(claude(), false, formatTime);
+    expect(menu.checked).toBe("automatic");
+    expect(menu.automaticDescription).toBe(claudeDescription);
+    expect(menu.pins.map((pin) => pin.label)).toEqual(["Pin to Main", "Pin to Spare"]);
+  });
+
+  it("gives the same line for a draft and for a pool of one", () => {
+    expect(accountMenu(claude({ isDraft: true }), true, formatTime).automaticDescription).toBe(
+      claudeDescription,
+    );
+    const alone = chipFor({ fleet: fleet({ provider: "claudeAgent", spare: false }) });
+    expect(accountMenu(alone, false, formatTime).automaticDescription).toBe(claudeDescription);
+  });
+
+  it("lets a pin be chosen", () => {
+    expect(accountModeForValue(claude(), "pin:codex:spare")).toEqual({
+      _tag: "pinned",
+      accountKey: SPARE,
+    });
+  });
+
+  it("still warns about a draft pinned to an account its machine cannot run", () => {
+    const chip = chipFor({
+      fleet: fleet({ provider: "claudeAgent", spareSignedIn: false }),
+      isDraft: true,
+      mode: { _tag: "pinned", accountKey: SPARE },
+    });
+    expect(accountPinUnavailableNotice(chip, true)?.variant).toBe("warning");
+  });
+});
+
 describe("accountMenu", () => {
   it("offers Automatic and a pin per pool account at 14:30, with what each pin means", () => {
     const menu = accountMenu(chipFor({}), false, formatTime);
@@ -191,13 +238,13 @@ describe("accountMenu", () => {
     expect(menu.returnLabel).toBeNull();
     expect(pinRows(chipFor({}))).toEqual([
       {
-        value: "pin:claudeAgent:main",
+        value: "pin:codex:main",
         label: "Pin to Main",
         detail: "waits for 15:40 when out",
         disabled: false,
       },
       {
-        value: "pin:claudeAgent:spare",
+        value: "pin:codex:spare",
         label: "Pin to Spare",
         detail: "62% left this week",
         disabled: false,
@@ -215,13 +262,13 @@ describe("accountMenu", () => {
     expect(menu.automaticDescription).toBe("On Spare now; stays there unless you choose");
     expect(pinRows(chip)).toEqual([
       {
-        value: "pin:claudeAgent:main",
+        value: "pin:codex:main",
         label: "Pin to Main",
         detail: "waits for 15:40",
         disabled: false,
       },
       {
-        value: "pin:claudeAgent:spare",
+        value: "pin:codex:spare",
         label: "Pin to Spare",
         detail: "62% left this week",
         disabled: false,
@@ -233,7 +280,7 @@ describe("accountMenu", () => {
     {
       name: "a pin checks its own row",
       mode: { _tag: "pinned", accountKey: MAIN } as const,
-      checked: "pin:claudeAgent:main",
+      checked: "pin:codex:main",
       returnLabel: null,
     },
     {
@@ -264,7 +311,7 @@ describe("accountMenu", () => {
   it("disables a pin to an account not signed in on the thread's machine", () => {
     const chip = chipFor({ fleet: fleet({ spareSignedIn: false }) });
     expect(pinRows(chip)[1]).toEqual({
-      value: "pin:claudeAgent:spare",
+      value: "pin:codex:spare",
       label: "Pin to Spare",
       detail: "Not signed in on this machine",
       disabled: true,
@@ -413,9 +460,9 @@ describe("accountMenu", () => {
 describe("accountModeForValue", () => {
   it.each([
     { value: "automatic", mode: { _tag: "automatic" } },
-    { value: "pin:claudeAgent:spare", mode: { _tag: "pinned", accountKey: SPARE } },
+    { value: "pin:codex:spare", mode: { _tag: "pinned", accountKey: SPARE } },
     { value: "return", mode: null },
-    { value: "pin:claudeAgent:elsewhere", mode: null },
+    { value: "pin:codex:elsewhere", mode: null },
   ] as const)("$value sets $mode", ({ value, mode }) => {
     expect(accountModeForValue(chipFor({}), value)).toEqual(mode);
   });
@@ -444,7 +491,7 @@ describe("accountSwitchNotice", () => {
       description: "Moves to Spare at 5% left",
       actionLabel: "Pin to Main",
       actionMode: { _tag: "pinned", accountKey: MAIN },
-      dismissKey: "claudeAgent:spare:near",
+      dismissKey: "codex:spare:near",
     });
   });
 
@@ -452,7 +499,7 @@ describe("accountSwitchNotice", () => {
     const notice = accountSwitchNotice(chipFor({ readings: readings(5) }));
     expect(notice?.title).toBe("Main · 5% left");
     expect(notice?.description).toBe("Next turn moves to Spare, which has 62% left this week");
-    expect(notice?.dismissKey).toBe("claudeAgent:spare:next");
+    expect(notice?.dismissKey).toBe("codex:spare:next");
   });
 
   it.each([
@@ -483,7 +530,7 @@ describe("accountPinUnavailableNotice", () => {
       description: "A new thread cannot start pinned to it",
       actionLabel: "Use Automatic",
       actionMode: { _tag: "automatic" },
-      dismissKey: "unavailable:claudeAgent:spare",
+      dismissKey: "unavailable:codex:spare",
     });
   });
 
@@ -516,7 +563,7 @@ describe("accountPinUnverifiedNotice", () => {
       description: "A new thread still starts on the account you pinned",
       actionLabel: "Use Automatic",
       actionMode: { _tag: "automatic" },
-      dismissKey: "unverified:claudeAgent:spare",
+      dismissKey: "unverified:codex:spare",
     });
   });
 

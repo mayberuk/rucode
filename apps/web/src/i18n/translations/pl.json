@@ -13145,6 +13145,7 @@
   "0114626b2f60c7b9": ["Kompaktuje automatycznie przy około ", ["tokens"], " tokenów."],
   "6aa6204471bcf63b": "Kontekst kompaktuje się automatycznie, gdy trzeba.",
   "8346989c809ebccc": "Konto",
+  "62f81e239c20ad50": "Automatyczne przełączanie nie jest jeszcze dostępne dla kont Claude",
   "f58c57aa3e838e78": "Przełączanie jest wyłączone",
   "510ce1f52b12085b": "Brak innego konta w tej puli",
   "3b3a92528dd6d6de": ["Zaczyna na koncie ", ["account"]],

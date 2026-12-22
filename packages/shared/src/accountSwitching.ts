@@ -35,13 +35,10 @@ import {
 } from "./usageInsights.ts";
 
 /**
- * A provider leaves this list if its terms come to object to moving a thread between logins.
+ * Claude is off while Anthropic's terms on choosing among subscriptions automatically are unclear; add "claudeAgent" to turn it on.
  * @public
  */
-export const AUTOMATIC_SWITCHING_PROVIDERS: ReadonlyArray<AccountProvider> = [
-  "claudeAgent",
-  "codex",
-];
+export const AUTOMATIC_SWITCHING_PROVIDERS: ReadonlyArray<AccountProvider> = ["codex"];
 /**
  * False only if the codex-cross-home-resume probe fails; Codex moves then use a summary handoff.
  * @public
@@ -415,7 +412,7 @@ function endingReturn(plan: TurnAccountPlan, input: TurnAccountInput): TurnAccou
 }
 
 function planWith(input: TurnAccountInput, settings: AccountSwitchingSettings): TurnAccountPlan {
-  if (!isSwitchingProvider(input.provider)) return STAY;
+  const automatic = settings.automatic && isSwitchingProvider(input.provider);
   const now = millis(input.now);
   const current = input.candidates.find(
     (candidate) => candidate.accountKey === input.currentAccountKey,
@@ -427,14 +424,14 @@ function planWith(input: TurnAccountInput, settings: AccountSwitchingSettings): 
   if (current.signInStatus === "mismatch") {
     // Leaving for an account the owner chose never starts a turn on the wrong login.
     if (chosen?._tag === "move") return chosen;
-    if (input.mode?._tag !== "pinned" && settings.automatic) {
+    if (input.mode?._tag !== "pinned" && automatic) {
       const to = pickPoolAccount(others, settings, input.now);
       if (to !== null) return endingReturn(move(to, "signInLost", null), input);
     }
     return { _tag: "refuse", reason: "signInMismatch" };
   }
   if (chosen !== null) return chosen;
-  if (!settings.automatic) return STAY;
+  if (!automatic) return STAY;
   return endingReturn(automaticPlan(input, current, others, settings, now), input);
 }
 
@@ -469,6 +466,7 @@ function thresholdFor(reason: AccountSwitchReason, settings: AccountSwitchingSet
 export function announceSwitch(input: TurnAccountInput): SwitchAnnouncement | null {
   const { settings } = input;
   if (input.mode?._tag === "pinned" || !settings.automatic) return null;
+  if (!isSwitchingProvider(input.provider)) return null;
   const now = millis(input.now);
   const announce = (plan: TurnAccountPlan, imminent: boolean): SwitchAnnouncement | null => {
     if (plan._tag !== "move" || plan.trigger === null) return null;
@@ -842,7 +840,7 @@ export function threadAccountChipData(input: {
       (signIn) => signIn.environmentId === environmentId && signIn.instanceId === input.instanceId,
     ),
   );
-  if (bound === undefined || !isSwitchingProvider(bound.provider)) return null;
+  if (bound === undefined) return null;
   const pool = poolOf(fleet, bound);
   const members = poolAccounts(pool, fleet);
   const mode = input.mode ?? AUTOMATIC_MODE;

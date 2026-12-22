@@ -119,6 +119,9 @@ function automaticDescription(
   formatTime: FormatAccountTime,
   resolve: MessageResolver,
 ): string {
+  if (chip.poolState === "providerNotSwitchable") {
+    return resolve(msg("Automatic switching is not available for Claude accounts yet"));
+  }
   if (chip.poolState === "off") return resolve(msg("Switching is off"));
   if (chip.options.length < 2) return resolve(msg("No other account in this pool"));
   const current = labelOf(chip, chip.accountKey, resolve);
