@@ -163,11 +163,13 @@ export interface ProjectThreadAwarenessV2Input {
   readonly project: Pick<Project, "title">;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
+    | "activityRunStartedAt"
     | "activityRunStatus"
     | "delegatedFrom"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
+    | "latestRunCompletedAt"
     | "latestRunStopRequested"
     | "modelSelection"
     | "overseenByThreadId"
@@ -191,6 +193,23 @@ function waitsForPerson(thread: ProjectThreadAwarenessV2Input["thread"]): boolea
       !request.id.startsWith(RECORDED_QUESTION_PREFIX)) ||
     backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])
   );
+}
+
+/**
+ * Whether a run started or ended after the newest open call card. The card had its turn as the
+ * thread's state then; it can stay open for days, so the run's own state counts again.
+ */
+export function runFollowsCards(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "activityRunStartedAt" | "activityRunStatus" | "latestRunCompletedAt" | "pendingRuntimeRequest"
+  >,
+): boolean {
+  const request = thread.pendingRuntimeRequest;
+  if (request?.callCardsOnly !== true) return false;
+  const changedAt =
+    thread.activityRunStatus == null ? thread.latestRunCompletedAt : thread.activityRunStartedAt;
+  return changedAt != null && DateTime.isGreaterThan(changedAt, request.createdAt);
 }
 
 export function projectThreadAwarenessV2(
@@ -252,13 +271,9 @@ function resolveThreadAwarenessPhaseV2(
   thread: ProjectThreadAwarenessV2Input["thread"],
   subagentRequest: SubagentRequestAwareness | null,
 ): AgentAwarenessPhase | null {
-  if (thread.pendingRuntimeRequest?.kind === "user_input") return "waiting_for_input";
-  if (
-    thread.pendingRuntimeRequest !== null &&
-    thread.pendingRuntimeRequest.kind !== "auth_refresh"
-  ) {
-    return "waiting_for_approval";
-  }
+  const request = runFollowsCards(thread) ? null : thread.pendingRuntimeRequest;
+  if (request?.kind === "user_input") return "waiting_for_input";
+  if (request !== null && request.kind !== "auth_refresh") return "waiting_for_approval";
   if (backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])) {
     return "waiting_for_input";
   }

@@ -403,6 +403,20 @@ describe("the pending request", () => {
     expect(nextQuestionAlertId(newerAnswered, [older, askedAgain])).not.toBe(requests[1]?.id);
     expect(nextQuestionAlertId(newerAnswered, [])).toBeNull();
   });
+
+  it("says when nothing but call cards waits", () => {
+    const card = callQuestion({
+      id: CoordinatorCallId.make("call_merge"),
+      question: "Merge the release?",
+      createdAt: earlier,
+    });
+    const cardsOnly = (openQuestions: QuestionState["openQuestions"], answering: RunId | null) =>
+      pendingQuestionRequest({ openQuestions, settledOverride: null }, answering)?.callCardsOnly;
+    expect(cardsOnly([card], null)).toBe(true);
+    expect(cardsOnly([card, newer], null)).toBeUndefined();
+    expect(cardsOnly([card, newer], firstRun)).toBe(true);
+    expect(cardsOnly([card, newer], nextRun)).toBeUndefined();
+  });
 });
 
 describe("shellQuestions", () => {

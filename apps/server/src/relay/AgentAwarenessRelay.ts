@@ -699,7 +699,8 @@ export const make = Effect.gen(function* () {
     });
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,
-      snapshot.subagentWait?.requestId ?? recordedQuestionId(threadShell),
+      snapshot.subagentWait?.requestId ??
+        (snapshot.state?.phase === "waiting_for_input" ? recordedQuestionId(threadShell) : null),
     );
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
     if (threadShell?.overseenByThreadId != null) {

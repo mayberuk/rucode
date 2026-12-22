@@ -1228,6 +1228,54 @@ describe("AgentAwarenessRelay", () => {
       }),
   );
 
+  it.effect("alerts once for a call card and still reports how the runs behind it end", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const later = (seconds: number) => DateTime.add(DateTime.makeUnsafe(NOW), { seconds });
+      const card = (id: string, raisedAt: number) => ({
+        id: RuntimeRequestId.make(`question:call-${id}`),
+        kind: "user_input" as const,
+        createdAt: later(raisedAt),
+        blocking: false,
+        callCardsOnly: true,
+      });
+      const running = (startedAt: number) => ({
+        activityRunStatus: "running" as const,
+        activityRunStartedAt: later(startedAt),
+      });
+      const ended = (status: "completed" | "failed", endedAt: number) => ({
+        status,
+        latestRunCompletedAt: later(endedAt),
+      });
+      const phasesAfter = Effect.fnUntraced(function* (
+        overrides: Partial<OrchestrationV2ThreadShell>,
+      ) {
+        const before = publications.length;
+        yield* Ref.set(currentShell, shell(overrides));
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        return publications.slice(before).map(({ state }) => state?.phase);
+      });
+      const first = { pendingRuntimeRequest: card("first", 2) };
+
+      assert.deepEqual(yield* phasesAfter({ ...running(1), ...first }), ["waiting_for_input"]);
+      assert.deepEqual(yield* phasesAfter({ ...running(1), ...first }), []);
+      assert.deepEqual(yield* phasesAfter({ ...ended("completed", 10), ...first }), ["completed"]);
+      assert.deepEqual(yield* phasesAfter({ ...running(20), ...first }), ["running"]);
+      assert.deepEqual(yield* phasesAfter({ ...ended("failed", 30), ...first }), ["failed"]);
+      assert.deepEqual(yield* phasesAfter(ended("failed", 30)), []);
+      assert.deepEqual(
+        yield* phasesAfter({
+          ...ended("failed", 30),
+          pendingRuntimeRequest: card("second", 40),
+        }),
+        ["waiting_for_input"],
+      );
+    }),
+  );
+
   it.effect("stays quiet about a run a coordinator oversaw, also once it lets the thread go", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));

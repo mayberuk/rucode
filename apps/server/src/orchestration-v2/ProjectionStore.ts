@@ -1441,7 +1441,6 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "creationSource"
     | "handedOffFrom"
     | "handedOffTo"
-    | "latestRunCompletedAt"
     | "archivedAt"
     | "snoozedUntil"
     | "snoozedAt"
@@ -11956,6 +11955,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               updatedAt: state.updatedAt,
               status: state.latestRunStatus,
               activityRunStatus: state.activityRunStatus,
+              activityRunStartedAt: state.activityRunStartedAt,
               latestRunCompletedAt: state.latestRunCompletedAt,
               latestRunStopRequested: state.latestRunStopRequested,
               latestRunBackgroundWake: state.latestRunBackgroundWake,

@@ -216,15 +216,17 @@ export function pendingQuestionRequest(
   answeringRunId: RunId | null,
 ) {
   if (thread.settledOverride === "settled") return null;
-  const newest = thread.openQuestions?.findLast(
+  const waiting = (thread.openQuestions ?? []).filter(
     ({ runId }) => answeringRunId === null || runId === undefined || runId === answeringRunId,
   );
+  const newest = waiting.at(-1);
   if (newest === undefined) return null;
   return {
     id: thread.questionAlertId ?? questionRequestId(newest),
     kind: "user_input" as const,
     createdAt: newest.firstAskedAt,
     blocking: false,
+    ...(waiting.every(({ key }) => isCallKey(key)) ? { callCardsOnly: true } : {}),
   };
 }
 
