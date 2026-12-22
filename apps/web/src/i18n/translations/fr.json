@@ -17093,6 +17093,161 @@
   "e747678bca485d48": ["Copier la version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copier la version",
+  "b647f53a6b1b9128": "Icône",
+  "1c3c6cba83fa1fa9": "Icône du compte",
+  "42c550438a206e01": "Couleur",
+  "26880aa2e980d51a": "Couleur du compte",
+  "14f378d42dca1e75": [["color"], ", utilisée par ", ["account"]],
+  "31a728cab4d3dc13": ["Utilisée par ", ["account"]],
+  "2ff57f87e8109ebd": "La connexion au fournisseur a échoué. Réessayez.",
+  "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
+  "73395c448cbb9d95": "Impossible de copier dans le presse-papiers.",
+  "e65d3e4e6a7680af": "La connexion ne s’est pas terminée.",
+  "21ed11c81a6d836a": "Copier le lien de connexion",
+  "c943cb9a79d665ba": "Collez le code, ou l’adresse sur laquelle le navigateur s’est arrêté",
+  "fcd446b0e36e827c": "Adresse sur laquelle le navigateur s’est arrêté",
+  "154075b1257e7369": [
+    "Démarrage de la connexion sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a02068b866c8a982": [
+    "Connecté sur ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "069e5f83bd765bff": [
+    "Lien de rappel · connexion en cours de finalisation sur ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ac169f1348f8fe39": [
+    "Finalisation de la connexion sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "cc3ba9e67fbfaf2b": [
+    "Saisissez le code",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "dans votre navigateur."
+  ],
+  "7630254587b609c8": "En attente de la fin dans le navigateur",
+  "6efa332c94daa959": "Le navigateur s’est arrêté sur localhost:1455 ? Collez plutôt l’adresse",
+  "6b6b3da2011ee8a7": "Le navigateur s’est arrêté sur localhost ? Collez plutôt l’adresse",
+  "a8b563c9ef3ecc62": "Si la page ne s’est pas chargée (localhost:…), copiez son adresse depuis la barre d’adresse.",
+  "f2b60a6239ecc4f9": [
+    "Nouveau dossier sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " :",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "b44ef23fcecc22a6": [
+    "RuCode lance la connexion CLI non modifiée sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". RuCode ne voit jamais votre mot de passe."
+  ],
+  "d2e3935596086f7e": "Non modifié sur toutes les machines",
+  "080f091b98fdb3b0": [["machines"], " n’a pas pris en compte la modification."],
+  "99dc2bc33b72657d": "Comptes",
+  "23dcf9b0aeab1d6b": "Chargement des comptes",
+  "96276ed1e7c293e8": "Connectez-vous à Claude ou Codex sur l’une de vos machines.",
+  "367280f294c12f25": "Connectez une machine pour voir ses comptes Claude et Codex.",
+  "969c6dfdfacd5f51": "Requiert votre attention",
+  "ca4c9a2f87404e30": "Machines",
+  "2bfe5134101b5279": ["Les fils de cette machine ne peuvent pas utiliser ", ["account"], "."],
+  "c68534b01324b1b4": "Comptes personnels uniquement",
+  "3590e89600f73e95": "Comptes professionnels uniquement",
+  "b60cc938ddd3c388": "Tout compte",
+  "b0cee0ecb3b88d96": ["Impossible de charger les comptes : ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Aucun compte",
+        "one": [["count"], " compte"],
+        "other": [["count"], " comptes"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Comptes autorisés sur ", ["machine"], " : ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Comptes personnels",
+  "d66086d9134cb0be": "Organisation professionnelle",
+  "c984aef70c0ee594": ["Actions pour ", ["pool"]],
+  "3a43422d09cf215a": "Laissez vide pour utiliser le nom par défaut.",
+  "69edf46f7754d190": ["Actions pour ", ["account"]],
+  "c70047f777e18919": ["Se reconnecter sur ", ["machine"]],
+  "a8afc13575606610": ["Se déconnecter sur ", ["machine"]],
+  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
+  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
+  "8dfca7a51581ee93": ["Déplacer vers ", ["pool"], " quand même"],
+  "6d8e4ebc889bace9": "Ajouter un compte",
+  "795b4237872c1386": "Aucun compte pour l’instant",
+  "bbbb1d67ba13c56f": "Aucune machine connectée",
+  "32111e0efc4c768e": "Se reconnecter",
+  "e39a57514be028e9": "Consulter",
+  "ce29e376510a40f0": "Enregistré",
+  "2f1374c97bc95825": "Connecté maintenant",
+  "65f0cf7f5bb6f35d": "Une autre organisation",
+  "34f92dad67eaa32c": "Un autre compte",
+  "f868e5b3d0a59111": "Utiliser comme nouveau compte",
+  "78a1a02732fc74e8": "Se déconnecter",
+  "d1fc9b0696400c3a": [
+    "Déconnecter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ? Les agents qui l’utilisent là-bas s’arrêtent."
+  ],
+  "f4c9ed38c1d2b868": "Chargement des comptes…",
+  "1bffb4298d6653cb": "Comptes autorisés ici",
+  "1874bdb4f9e4ea01": "Renommer le groupe",
+  "c8082be0c021ff1a": "Exception",
+  "948361f82de000b7": "Modifier le libellé, l’icône et la couleur",
+  "f144d93555a47fe2": "Déplacer vers un groupe",
+  "5d7213b6f0205d15": "Se connecter sur une autre machine…",
+  "09f1dfae9e766719": "C’est un compte personnel",
+  "fc7acaa1ee7156a7": "C’est un compte professionnel",
+  "12213bee093a9859": "Libellé",
   "9b43664a04147b5d": "L’ACP n’a pas pu être préparé.",
   "c1700d02d01e7577": "Rechercher dans l’ACP Registry",
   "63d9d513f86087ec": "Rechercher des agents…",
@@ -17172,6 +17327,140 @@
   "357990deea2bcf58": "Fournisseurs d’agents",
   "615119bd425385a3": "Configurez le routage non secret. Les en-têtes sont en écriture seule.",
   "ab5a2a5731282a75": "Désactiver",
+  "cbd08db4d076393a": "Ce compte n’est plus enregistré.",
+  "423bf0fb5c489b8d": "Confirmer",
+  "662068a6068ce0d9": "Autres machines",
+  "76beac94201e5558": ["Se reconnecter · ", ["account"]],
+  "eb74009d42b99298": ["Connectez-vous sur ", ["machine"], " avec le même compte."],
+  "a3481fb647e81589": ["Se connecter sur une autre machine · ", ["account"]],
+  "cab8c3b895a146f4": "Chaque machine se connecte de son côté, dans son propre dossier.",
+  "783bc75769839629": "Ajouter un compte",
+  "cb64bc22a9413bcb": [
+    ["pool"],
+    " ne contient que des comptes professionnels, pour que les fils ne passent jamais d’une connexion professionnelle à une connexion personnelle."
+  ],
+  "2c8a4860010c365f": [
+    ["pool"],
+    " ne contient que des comptes personnels, pour que les fils ne passent jamais d’une connexion professionnelle à une connexion personnelle."
+  ],
+  "793ab4af60d82148": [["machine"], " n’accepte que des comptes professionnels"],
+  "726f02a495a57855": [["machine"], " n’accepte que des comptes personnels"],
+  "4d2a5aef3f647bd0": "Sa connexion se trouverait sur des machines professionnelles, où votre employeur pourrait la lire. Les fils professionnels ne l’utilisent toujours jamais.",
+  "e2fdcab8d506a8de": "Sa connexion se trouverait dans votre dossier personnel. Les fils personnels ne l’utilisent toujours jamais.",
+  "5b24e9f6f1efa5e8": "Ce compte personnel n’y est pas ajouté.",
+  "e95fc060d8bb5f3a": "Ce compte professionnel n’y est pas ajouté.",
+  "57ca1ddd8bed013a": ["Se connecter quand même sur ", ["machine"]],
+  "d8e90bdc36644028": ["Se connecter sur ", ["machine"]],
+  "1412494282123447": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machines"],
+          " n’accepte que des comptes professionnels, donc ",
+          ["pool"],
+          " n’y est pas proposé."
+        ],
+        "other": [
+          ["machines"],
+          " n’acceptent que des comptes professionnels, donc ",
+          ["pool"],
+          " n’y est pas proposé."
+        ]
+      }
+    ]
+  ],
+  "55ecbfce4140e189": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machines"],
+          " n’accepte que des comptes personnels, donc ",
+          ["pool"],
+          " n’y est pas proposé."
+        ],
+        "other": [
+          ["machines"],
+          " n’acceptent que des comptes personnels, donc ",
+          ["pool"],
+          " n’y est pas proposé."
+        ]
+      }
+    ]
+  ],
+  "7a15c0b6a979dc5b": [
+    ["machines"],
+    " n’ont pas pris en compte le nouveau libellé, l’icône, la couleur ou le groupe."
+  ],
+  "dba4b6fedf76b3fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " n’est pas connectée."
+  ],
+  "28c9510ff8e94893": "Se connecter quand même",
+  "7c56f79945b8c2fe": "Ajouter quand même",
+  "80bbda74ee500b82": "Machine",
+  "2319644ed3463020": "Aucune machine ici ne peut ajouter de comptes.",
+  "ccdb98d61fb2c4c3": "Connectez une machine où cette session peut gérer les fournisseurs, puis réessayez.",
+  "983d5f90afa2dd09": [
+    "Suivant crée un nouveau dossier pour cette connexion sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "a6c718267800ca80": "Lecture du compte…",
+  "d0b73c9b354152d6": "Compte personnel",
+  "2510bfa026efbf31": "Organisation professionnelle",
+  "a1cec310e8d9e10c": "Groupe",
+  "7ae64169e7158c7c": [
+    "Utiliser ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b478a170bf5ae40e": [
+    "Ajouter quand même à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "f510356291976f4f": "Annuler",
+  "ee30eb1ca80a2245": "Se connecter quand même…",
+  "89ae21822aa2dc7e": "Connecté à l’instant",
+  "0bc312b763816730": "Connecté à un autre compte",
+  "858dcecbe8550cec": "Démarrage de la connexion…",
+  "38d3565cfd312db9": [
+    "ajouté à ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6361c7149878aaf8": "Chaque machine se connecte de son côté, dans son propre dossier. Les fils ne passent sur ce compte que sur les machines où il est connecté.",
+  "370cfb8d75267631": "La politique des comptes n’est pas encore chargée",
+  "708155e7eec379a1": "S’y connecter quand même…",
+  "5d5b877ee4f1691e": "Ajout du nouveau compte…",
+  "75d46c20a6b05255": "Reconnecté",
+  "fc81b0b38cef24c7": "Ajouté comme nouveau compte",
+  "c516593ce8ae1615": "C’est un autre compte",
+  "7ee4779e3cb19d21": [
+    "La connexion sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " appartient à un autre compte."
+  ],
   "6a2ffa44596f88ca": "Personnel",
   "ec1861cb511607a6": "Ajouter un compte ChatGPT",
   "2586a4f199e1b2ab": "Chaque compte a sa propre instance Codex et sa propre connexion. Choisissez l’autre compte sur la page de connexion.",
@@ -17824,13 +18113,6 @@
   "04d1b655740efd75": "Ce choix ne s’applique qu’à cet appareil. Choisissez Désactivé pour arrêter le partage.",
   "7c34683f9c12650d": "Supprimer la clé…",
   "0e8b39933f68ff59": "Supprimer la clé",
-  "7ae64169e7158c7c": [
-    "Utiliser ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "a875ca0320fde4a2": "Compte ChatGPT",
   "96e0b0d8c9ffbc58": "Préparation de la connexion.",
   "94906bc2c1703d86": "Échec de la configuration de Codex. Réessayez.",
@@ -18915,7 +19197,6 @@
   "a2d95d39d3398bda": "Identifiant refusé",
   "9eae463720500113": "Stocké sur le serveur.",
   "b6e27ab2537ef874": "En créer un",
-  "6d8e4ebc889bace9": "Ajouter un compte",
   "efcff280a5c896b4": "Effacer toutes les conditions",
   "f9acaf4dcbd2ad74": "Supprimer la condition",
   "5e4f65d543e41b85": "Supprimer le groupe et ses conditions",
@@ -19139,7 +19420,6 @@
   "9cab5bd6475291cf": "Vérifier cette adresse",
   "03ce9bea5f88ddbd": "Cette app ne peut pas confirmer qu’il s’agit de l’une de vos machines. Le code d’appairage que vous collez y est envoyé.",
   "30b696434167411f": "Associé",
-  "80bbda74ee500b82": "Machine",
   "613383a88d730855": "Associer plusieurs environnements",
   "5b94e4df777b5267": ["Lier plusieurs machines depuis ", ["source"]],
   "7a06c344a44a1337": "Tout désélectionner",
@@ -19290,7 +19570,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Impossible de trouver l’adresse de retour sur cette machine.",
-  "ca4c9a2f87404e30": "Machines",
   "ec19ebee886e7a4d": "Recherche d’autres comptes",
   "04d8e12c180de9e5": [
     [
@@ -19675,12 +19954,9 @@
   "706a381ab54273c1": "Aucune connexion dans l’app proposée. Suivez la documentation du fournisseur pour terminer la configuration.",
   "381447d7c9182f7e": ["Connectez-vous sur ", ["environment"], " pour charger les modèles."],
   "3447b7e316cd3161": ["Connectez-vous sur ", ["environment"], "."],
-  "2ff57f87e8109ebd": "La connexion au fournisseur a échoué. Réessayez.",
-  "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
   "fc4d22d805be5987": "Compte",
   "50528e41401a698f": "Méthode de connexion",
   "1327f20ad8a52cb1": "Valeur par défaut du fournisseur",
-  "21ed11c81a6d836a": "Copier le lien de connexion",
   "d1ed830af3585884": "Impossible de copier le lien de connexion.",
   "e3149348ae6d1a75": "Annuler la connexion",
   "dee7577532a78229": "Changer de compte",
@@ -19707,21 +19983,6 @@
   "366e370da9d8b04c": "Ouvrir le navigateur",
   "50c877d9fa8db3ec": "Copier le lien de connexion",
   "663df6ba60de573b": "Ouvrir la documentation",
-  "78a1a02732fc74e8": "Se déconnecter",
-  "cc3ba9e67fbfaf2b": [
-    "Saisissez le code",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "dans votre navigateur."
-  ],
   "a11d2816a2b3106c": "Chargement du terminal de connexion…",
   "b2f7638eb3def111": "Si la dernière page localhost ne se charge pas, collez son URL complète ici.",
   "c47139011d99f0e2": "Mise à jour",
@@ -21004,7 +21265,6 @@
   "689e49118f287674": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par RuCode.",
   "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
   "e5c8162be357745f": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par RuCode.",
-  "e39a57514be028e9": "Consulter",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Dernière",
@@ -22685,6 +22945,61 @@
   "d013fecdabd3c75f": "Faire partir les nouveaux worktrees du distant par défaut",
   "f679a90b37c71003": "Création",
   "c7dc5fc7033b8b8f": "Branches",
+  "b4e2508071ea7a6b": "Expire bientôt",
+  "9052ec822facbcc8": "Connexion expirée",
+  "6ac112d1fd762a45": "Déconnecté",
+  "e15cd61017247408": "Autre organisation",
+  "ebd138034bbee6f9": "Autre compte",
+  "da240aea90636e95": "Vérification impossible",
+  "e1260998fdfd3dd5": "Expire dans moins d’un jour",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Expire dans ", ["count"], " jour"],
+        "other": ["Expire dans ", ["count"], " jours"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Connecté sur aucune machine",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " problème de connexion"],
+        "other": [["count"], " problèmes de connexion"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": ["La connexion de ", ["account"], " a expiré"],
+  "a6ac8f96415486d2": ["La connexion de ", ["account"], " a expiré ", ["when"]],
+  "e4623a34709cf90b": [["account"], " expire bientôt"],
+  "f3924b24b3956267": [["account"], " expire dans moins d’un jour"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], " expire dans ", ["count"], " jour"],
+        "other": [["account"], " expire dans ", ["count"], " jours"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], " est connecté à une autre organisation"],
+  "5e4f3d5303935140": [["machine"], " est connecté à un autre compte"],
+  "5a8662f560def0a8": [["account"], " est déconnecté sur ", ["machine"]],
+  "8c00c3ad5d82749c": ["Impossible de vérifier ", ["account"], " sur ", ["machine"]],
+  "53f9c8e2d790a3a5": "Pro",
+  "cab65567f044fa62": ["Pro ", ["ordinal"]],
+  "88551498e6060c8b": ["Personnel ", ["ordinal"]],
+  "40a189972b572d80": "Codex personnel",
+  "f3ae68a986ee77fa": "Claude personnel",
+  "dbb737765d017d77": "Codex pro",
+  "b35e7442e5f7b0fd": ["Codex pro ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Claude pro",
+  "4a6995a17e06f17a": ["Claude pro ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " et ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
@@ -22748,7 +23063,6 @@
   "f07b905ec4f8c3cb": "CLI non détectée dans le PATH.",
   "08edaeb8f59af541": ["Non authentifié · ", ["method"]],
   "95ed222ecd6d69b3": "Installé · Connexion non vérifiée",
-  "969c6dfdfacd5f51": "Requiert votre attention",
   "847d799e8022d258": "Le fournisseur est installé, mais le serveur n’a pas pu le vérifier entièrement.",
   "93195db6f63012c0": "Indisponible",
   "0beaafddbbdc15ea": "Le fournisseur a échoué à ses vérifications de démarrage.",
@@ -23071,6 +23385,7 @@
   "59dec694d3e79544": "1password coffre identifiants clé d’api",
   "1530004d22f67c92": "Ajouter un fournisseur de secrets",
   "f1d6eafab620f7a8": "nouveau coffre 1password op cli compte",
+  "49c1360275a5dc4a": "claude codex connexion login abonnement forfait groupe personnel pro travail organisation expiré libellé couleur",
   "3ef2f40a87c9dfca": "Fils archivés",
   "bdf0ae3b21ae39bf": "restaurer rouvrir supprimés historique projets",
   "848e3a957d60d93d": "Donnez un libellé à l’hôte.",
@@ -26186,7 +26501,6 @@
   "9311682f95850abb": "Proposition",
   "c98a684f9ec2f2b6": "Publier la réponse",
   "e72fde0355deef79": "Envoyer la réponse",
-  "423bf0fb5c489b8d": "Confirmer",
   "174f17107d60d4bc": ["Publié dans ", ["source"]],
   "afaf1b27d053c9c7": ["Livré · ", ["title"]],
   "fd6d30414deeb68f": ["Échec · ", ["title"]],

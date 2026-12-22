@@ -18,14 +18,18 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-/**
- * Sign-in runs the unmodified `claude auth login` and only passes the one-time code from claude.ai
- * to its stdin. RuCode never reads, stores, or sends Claude's credentials: success is the CLI's
- * exit code plus `claude auth status`.
- */
+import {
+  classifyPastedSignIn,
+  FOREIGN_CALLBACK_DETAIL,
+  forwardLoopbackCallback,
+  LoopbackCallbackInstanceId,
+  loopbackRedirectUri,
+} from "./loopbackCallback.ts";
+
 const CLAUDE_AUTH_METHODS: ReadonlyArray<ProviderAuthMethod> = [
   {
     id: "claudeai",
@@ -83,6 +87,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
   readonly onChanged: Effect.Effect<void>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
@@ -113,21 +118,26 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     );
   });
 
-  /** Runs a short `claude auth` command to the end and returns its exit code and stdout. */
-  const runAuthCommand = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
-    return yield* Effect.gen(function* () {
-      const child = yield* spawnClaude(args, options.environment, home);
-      const [stdout, , exitCode] = yield* Effect.all(
-        [
-          collectUint8StreamText({ stream: child.stdout, maxBytes: 64 * 1024 }),
-          Stream.runDrain(child.stderr),
-          child.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return { exitCode: Number(exitCode), stdout: stdout.text };
-    }).pipe(Effect.scoped, Effect.timeoutOption(STATUS_TIMEOUT), Effect.map(Option.getOrUndefined));
-  });
+  const runClaudeCommand = Effect.fn("ClaudeAuth.runClaudeCommand")(function* (
+    args: ReadonlyArray<string>,
+  ) {
+    const child = yield* spawnClaude(args, options.environment, home);
+    const [stdout, , exitCode] = yield* Effect.all(
+      [
+        collectUint8StreamText({ stream: child.stdout, maxBytes: 64 * 1024 }),
+        Stream.runDrain(child.stderr),
+        child.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { exitCode: Number(exitCode), stdout: stdout.text };
+  }, Effect.scoped);
+
+  const runAuthCommand = (args: ReadonlyArray<string>) =>
+    runClaudeCommand(args).pipe(
+      Effect.timeoutOption(STATUS_TIMEOUT),
+      Effect.map(Option.getOrUndefined),
+    );
 
   const isSignedIn = runAuthCommand(["auth", "status", "--json"]).pipe(
     Effect.map(
@@ -143,9 +153,6 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     methodId: string,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
-    // "server": the client's browser runs on this machine, so the CLI's localhost callback works.
-    // Anything else gets claude.ai's code page, and the client pastes the code back.
-    const sameMachine = context.callbackMode === "server";
     // A helper stands in for the browser and records the link the CLI wanted to open, so no
     // browser ever opens on this machine. Windows has no portable helper, so it always gets the
     // pasted-code flow; a CLI that ignores BROWSER=true there opens the browser as it did before.
@@ -249,7 +256,8 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         Effect.fail(failure("start", "Claude Code stopped before it showed a sign-in link.")),
       ),
     );
-    const useOpenedUrl = sameMachine && capturing;
+    // Claude prints a link for its pasted-code flow separately from the one it opens for loopback.
+    const useOpenedUrl = context.callbackMode === "server" && capturing;
     const url = yield* Effect.raceFirst(
       Deferred.await(useOpenedUrl ? openedUrl : printedUrl),
       stoppedEarly,
@@ -261,31 +269,34 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         id: context.flowId,
         url,
         requiresConsent: false,
-        // The localhost link needs no code. claude.ai's code page shows one to paste back.
-        acceptsCallback: !useOpenedUrl,
+        acceptsCallback: !useOpenedUrl || loopbackRedirectUri(url) !== null,
       },
       undefined,
-      useOpenedUrl
-        ? undefined
-        : // Untraced, and never logged: the argument is the one-time code.
-          Effect.fnUntraced(function* (pasted: string) {
-            const code = pasted.trim();
-            if (submitted) {
-              return yield* failure(
-                "complete",
-                "A code was already sent. Start sign-in again to retry.",
-              );
-            }
-            if (code.length === 0 || code.length > MAX_CODE_LENGTH || /\s/u.test(code)) {
-              return yield* failure(
-                "complete",
-                "Paste the code that claude.ai shows, then try again.",
-              );
-            }
-            submitted = true;
-            yield* Queue.offer(stdin, `${code}\n`);
-            yield* context.verifying;
-          }),
+      Effect.fnUntraced(function* (pasted: string) {
+        const submission = classifyPastedSignIn(pasted, useOpenedUrl ? url : null);
+        if (submission._tag === "foreignAddress") {
+          return yield* failure("complete", FOREIGN_CALLBACK_DETAIL);
+        }
+        if (submission._tag === "callback") {
+          return yield* forwardLoopbackCallback(submission.url, submission.redirect).pipe(
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.provideService(LoopbackCallbackInstanceId, options.instanceId),
+          );
+        }
+        const { code } = submission;
+        if (submitted) {
+          return yield* failure(
+            "complete",
+            "A code was already sent. Start sign-in again to retry.",
+          );
+        }
+        if (code.length === 0 || code.length > MAX_CODE_LENGTH || /\s/u.test(code)) {
+          return yield* failure("complete", "Paste the code that claude.ai shows, then try again.");
+        }
+        submitted = true;
+        yield* Queue.offer(stdin, `${code}\n`);
+        yield* context.verifying;
+      }),
     );
 
     const exitCode = yield* Fiber.join(exited);
@@ -314,7 +325,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     return "Signed out of Claude Code.";
   });
 
-  const controller: ProviderAuthController = yield* ProviderAuthFlow.make({
+  const controller = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: { owner: "provider", key: options.credentialKey },
     methods: Effect.succeed(CLAUDE_AUTH_METHODS),
@@ -322,5 +333,13 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     authenticate,
     logout,
   });
-  return controller;
+  return { ...controller, runClaudeCommand };
 });
+
+export function hasClaudeLaunch(
+  auth: ProviderAuthController | undefined,
+): auth is Effect.Success<ReturnType<typeof makeClaudeAuth>> {
+  return (
+    auth !== undefined && "runClaudeCommand" in auth && typeof auth.runClaudeCommand === "function"
+  );
+}

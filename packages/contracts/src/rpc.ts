@@ -222,6 +222,19 @@ import {
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
 } from "./provider.ts";
+import {
+  AccountColor,
+  AccountIconName,
+  AccountKey,
+  AccountLabel,
+  AccountPoolKey,
+  AccountProvider,
+  AccountReadBack,
+  AccountRegistryEntry,
+  AccountRegistryError,
+  AccountRegistrySnapshot,
+  MachineAccountScope,
+} from "./accounts.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
   IssueCandidates,
@@ -921,6 +934,17 @@ export const WS_METHODS = {
   issuesSetState: "issues.setState",
   issuesReact: "issues.react",
   issuesLinkedThreads: "issues.linkedThreads",
+  accountsSubscribe: "accounts.subscribe",
+  accountsPrepareSignIn: "accounts.prepareSignIn",
+  accountsReadBack: "accounts.readBack",
+  accountsConfirm: "accounts.confirm",
+  accountsDiscardSignIn: "accounts.discardSignIn",
+  accountsUpdate: "accounts.update",
+  accountsRenamePool: "accounts.renamePool",
+  accountsSetMachineScope: "accounts.setMachineScope",
+  accountsResolveMismatch: "accounts.resolveMismatch",
+  accountsSignOut: "accounts.signOut",
+  accountsRecheck: "accounts.recheck",
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
@@ -1872,6 +1896,95 @@ const WsIssuesReactRpc = Rpc.make(WS_METHODS.issuesReact, {
   payload: IssueReactionInput,
   success: Schema.Void,
   error: IssueRpcError,
+});
+
+const AccountRpcError = Schema.Union([AccountRegistryError, EnvironmentAuthorizationError]);
+const AccountInstanceInput = Schema.Struct({ instanceId: ProviderInstanceId });
+
+const WsAccountsSubscribeRpc = Rpc.make(WS_METHODS.accountsSubscribe, {
+  payload: Schema.Struct({}),
+  success: AccountRegistrySnapshot,
+  error: AccountRpcError,
+  stream: true,
+});
+
+const WsAccountsPrepareSignInRpc = Rpc.make(WS_METHODS.accountsPrepareSignIn, {
+  payload: Schema.Struct({ provider: AccountProvider }),
+  success: Schema.Struct({ instanceId: ProviderInstanceId, homePath: Schema.String }),
+  error: AccountRpcError,
+});
+
+const WsAccountsReadBackRpc = Rpc.make(WS_METHODS.accountsReadBack, {
+  payload: AccountInstanceInput,
+  success: AccountReadBack,
+  error: AccountRpcError,
+});
+
+const WsAccountsConfirmRpc = Rpc.make(WS_METHODS.accountsConfirm, {
+  payload: Schema.Struct({
+    instanceId: ProviderInstanceId,
+    accountKey: AccountKey,
+    label: Schema.NullOr(AccountLabel),
+    icon: AccountIconName,
+    color: AccountColor,
+    poolKey: AccountPoolKey,
+    poolOverride: Schema.Boolean,
+    boundaryOverride: Schema.Boolean,
+  }),
+  success: AccountRegistryEntry,
+  error: AccountRpcError,
+});
+
+const WsAccountsDiscardSignInRpc = Rpc.make(WS_METHODS.accountsDiscardSignIn, {
+  payload: AccountInstanceInput,
+  success: Schema.Void,
+  error: AccountRpcError,
+});
+
+const WsAccountsUpdateRpc = Rpc.make(WS_METHODS.accountsUpdate, {
+  payload: Schema.Struct({
+    accountKey: AccountKey,
+    label: Schema.optionalKey(Schema.NullOr(AccountLabel)),
+    icon: Schema.optionalKey(AccountIconName),
+    color: Schema.optionalKey(AccountColor),
+    poolKey: Schema.optionalKey(AccountPoolKey),
+    poolOverride: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: AccountRegistryEntry,
+  error: AccountRpcError,
+});
+
+const WsAccountsRenamePoolRpc = Rpc.make(WS_METHODS.accountsRenamePool, {
+  payload: Schema.Struct({ poolKey: AccountPoolKey, name: Schema.NullOr(AccountLabel) }),
+  success: Schema.Void,
+  error: AccountRpcError,
+});
+
+const WsAccountsSetMachineScopeRpc = Rpc.make(WS_METHODS.accountsSetMachineScope, {
+  payload: Schema.Struct({ scope: MachineAccountScope }),
+  success: Schema.Void,
+  error: AccountRpcError,
+});
+
+const WsAccountsResolveMismatchRpc = Rpc.make(WS_METHODS.accountsResolveMismatch, {
+  payload: Schema.Struct({
+    instanceId: ProviderInstanceId,
+    resolution: Schema.Literal("registerAsNew"),
+  }),
+  success: AccountRegistryEntry,
+  error: AccountRpcError,
+});
+
+const WsAccountsSignOutRpc = Rpc.make(WS_METHODS.accountsSignOut, {
+  payload: AccountInstanceInput,
+  success: Schema.Void,
+  error: AccountRpcError,
+});
+
+const WsAccountsRecheckRpc = Rpc.make(WS_METHODS.accountsRecheck, {
+  payload: Schema.Struct({ instanceId: Schema.optionalKey(ProviderInstanceId) }),
+  success: Schema.Void,
+  error: AccountRpcError,
 });
 
 const IssueTrackerRpcError = Schema.Union([
@@ -3335,6 +3448,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssuesUpdateRpc,
   WsIssuesSetStateRpc,
   WsIssuesReactRpc,
+  WsAccountsSubscribeRpc,
+  WsAccountsPrepareSignInRpc,
+  WsAccountsReadBackRpc,
+  WsAccountsConfirmRpc,
+  WsAccountsDiscardSignInRpc,
+  WsAccountsUpdateRpc,
+  WsAccountsRenamePoolRpc,
+  WsAccountsSetMachineScopeRpc,
+  WsAccountsResolveMismatchRpc,
+  WsAccountsSignOutRpc,
+  WsAccountsRecheckRpc,
   WsIssueTrackersListRpc,
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,

@@ -78,3 +78,29 @@ it("lists Coordinators and machines under Connections and opens it", async () =>
     expect(screen.router?.state.location.pathname).toBe("/settings/coordinators"),
   );
 });
+
+it("lists Accounts under Agents after Providers and opens it", async () => {
+  setup();
+  await using screen = await render(
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/general" />
+    </SidebarProvider>,
+    { router: "/settings/general" },
+  );
+  const agents = page.getByRole("group", { name: "Agents" });
+  const sections = Array.from(
+    agents.element().querySelectorAll<HTMLElement>("[data-settings-section]"),
+    (row) => [row.dataset.settingsSection, row.textContent],
+  );
+  expect(sections).toEqual([
+    ["/settings/providers", "Providers"],
+    ["/settings/accounts", "Accounts"],
+    ["/settings/threads", "Threads"],
+    ["/settings/browser", "Browser"],
+    ["/settings/devices", "Devices"],
+    ["/settings/scheduled-tasks", "Scheduled tasks"],
+  ]);
+
+  await userEvent.click(agents.getByRole("button", { name: "Accounts" }));
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/settings/accounts"));
+});

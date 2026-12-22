@@ -281,6 +281,19 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
 
+function providerInstanceHolds(
+  settings: ServerSettings,
+  mutation: ProviderInstanceMutation,
+  options: ProviderInstanceUpdateOptions,
+): Effect.Effect<boolean> {
+  if (options.onlyIf === undefined) return Effect.succeed(true);
+  return options.onlyIf(
+    Object.hasOwn(settings.providerInstances, mutation.instanceId)
+      ? settings.providerInstances[mutation.instanceId]
+      : undefined,
+  );
+}
+
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
 function setProjectMcpServer(
   settings: ServerSettings,
@@ -356,6 +369,11 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+export interface ProviderInstanceUpdateOptions {
+  /** Checked on the settings as they are when the write permit is held; false leaves them unchanged. */
+  readonly onlyIf?: (instance: ProviderInstanceConfig | undefined) => Effect.Effect<boolean>;
+}
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -375,6 +393,7 @@ export class ServerSettingsService extends Context.Service<
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
+      options?: ProviderInstanceUpdateOptions,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
@@ -441,9 +460,11 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
-    updateProviderInstance: (mutation, patch = {}) =>
+    updateProviderInstance: (mutation, patch = {}, options = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
+          if (!(yield* providerInstanceHolds(currentSettings, mutation, options)))
+            return currentSettings;
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
@@ -1751,9 +1772,10 @@ const make = Effect.gen(function* () {
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
-    updateProviderInstance: (mutation, patch = {}) =>
+    updateProviderInstance: (mutation, patch = {}, options = {}) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
+          if (!(yield* providerInstanceHolds(current, mutation, options))) return current;
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);

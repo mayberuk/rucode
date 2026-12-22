@@ -130,6 +130,26 @@ describe("searchSettings", () => {
     expect(getSettingsSearchTargetScope("coordinators")?.scope).toBe("connections");
   });
 
+  it("lists Accounts under Agents right after Providers and finds it without a scope", () => {
+    const agents = settingsNavGroups(false, false).find((group) => group.heading === "Agents");
+    expect(agents?.paths).toEqual([
+      "/settings/providers",
+      "/settings/accounts",
+      "/settings/threads",
+      "/settings/browser",
+      "/settings/devices",
+      "/settings/scheduled-tasks",
+    ]);
+    expect(mFallback(SETTINGS_SECTION_LABELS["/settings/accounts"])).toBe("Accounts");
+    for (const query of ["accounts", "claude login", "account pool"]) {
+      expect(searchSettings(query)[0], query).toMatchObject({
+        id: "accounts",
+        to: "/settings/accounts",
+      });
+    }
+    expect(getSettingsSearchTargetScope("accounts")?.scope).toBeNull();
+  });
+
   it("sends Slack searches to its Source control section", () => {
     for (const query of ["slack", "direct messages"]) {
       expect(searchSettings(query)[0], query).toMatchObject({

@@ -1,3 +1,4 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -13,6 +14,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -239,6 +241,7 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
   const service = yield* ProviderAuthService.makeProviderAuthService.pipe(
     Effect.provide(
       Layer.mergeAll(
+        NodeFileSystem.layer,
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
           getInstance: (id) =>
             Effect.gen(function* () {
@@ -353,6 +356,7 @@ const makeSubscriptionHarness = Effect.fn("ProviderAuthService.test.makeSubscrip
     const service = yield* ProviderAuthService.makeProviderAuthService.pipe(
       Effect.provide(
         Layer.mergeAll(
+          NodeFileSystem.layer,
           Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
             subscribeChanges: Effect.gen(function* () {
               const subscription = yield* PubSub.subscribe(changes);
@@ -398,6 +402,50 @@ const observeAuth = Effect.fn("ProviderAuthService.test.observeAuth")(function* 
 });
 
 describe("ProviderAuthService", () => {
+  it.effect("refuses guarded logout when the credential owner has changed", () =>
+    Effect.gen(function* () {
+      const { service, actions, released } = yield* makeHarness({
+        sharedCredentials: true,
+        ...sessionThreads([makeSession("target")]),
+      });
+      const result = yield* Effect.result(
+        service.logout({ instanceId }, { owner: "t3", key: "shared" }),
+      );
+
+      assert.deepStrictEqual(actions, []);
+      assert.deepStrictEqual(released, []);
+      assert.strictEqual(result._tag, "Failure");
+    }),
+  );
+
+  it.effect("checks a Codex binding against the target of its home symlink", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const home = `${dir}/prepared`;
+      const alias = `${dir}/alias`;
+      yield* fs.makeDirectory(home);
+      yield* fs.symlink(home, alias);
+      const { service, auth, replaceAuth, actions } = yield* makeHarness();
+      replaceAuth({ ...auth, credentialBinding: { owner: "provider", key: `codex:${alias}` } });
+
+      const result = yield* Effect.result(
+        service.logout({ instanceId }, { owner: "provider", key: `codex:${dir}` }),
+      );
+      assert.strictEqual(result._tag, "Failure");
+      assert.deepStrictEqual(actions, []);
+
+      yield* service.logout(
+        { instanceId },
+        {
+          owner: "provider",
+          key: `codex:${yield* fs.realPath(home)}`,
+        },
+      );
+      assert.include(actions, "native-logout");
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.effect(
     "stops sessions sharing credentials and invalidates their processes before logout",
     () =>
