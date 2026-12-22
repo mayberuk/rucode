@@ -23,6 +23,9 @@ const environmentId = EnvironmentId.make("env-devbox");
 const AT_MS = Date.parse("2026-12-21T10:30:00.000Z");
 const MIB = 1024 * 1024;
 const OLD_TOKEN = "ab".repeat(32);
+const FIRST_PORT = 41_001;
+const SECOND_PORT = 41_002;
+const THIRD_PORT = 41_005;
 
 const testEnv = ServerConfig.layerTest(process.cwd(), { prefix: "t3-otel-receiver-" }).pipe(
   Layer.provideMerge(NodeServices.layer),
@@ -101,7 +104,7 @@ const start = (listener: ReturnType<typeof fakeListener>) =>
   });
 
 const startListening = Effect.gen(function* () {
-  const listener = fakeListener([41_001]);
+  const listener = fakeListener([FIRST_PORT]);
   const started = yield* start(listener);
   const { contents } = yield* readReceiverFile;
   return { ...started, handle: listener.handler(), token: String(contents.token) };
@@ -172,14 +175,14 @@ const storedRows = Effect.gen(function* () {
 describe("OtlpUsageReceiver start", () => {
   receiverTest("first start picks a free port, writes a 0600 token file and listens", () =>
     Effect.gen(function* () {
-      const listener = fakeListener([41_001]);
+      const listener = fakeListener([FIRST_PORT]);
       const { receiver } = yield* start(listener);
       const { contents, mode } = yield* readReceiverFile;
       assert.deepStrictEqual(listener.asked, [0]);
       assert.strictEqual(receiver.status, "listening");
-      assert.strictEqual(receiver.endpoint, "http://127.0.0.1:41001/v1/logs");
+      assert.strictEqual(receiver.endpoint, `http://127.0.0.1:${FIRST_PORT}/v1/logs`);
       assert.strictEqual(contents.version, 1);
-      assert.strictEqual(contents.port, 41_001);
+      assert.strictEqual(contents.port, FIRST_PORT);
       assert.match(String(contents.token), /^[0-9a-f]{64}$/);
       assert.strictEqual(mode, 0o600);
     }),
@@ -187,13 +190,13 @@ describe("OtlpUsageReceiver start", () => {
 
   receiverTest("a later start reuses the port and token and narrows a wider file to 0600", () =>
     Effect.gen(function* () {
-      yield* writeReceiverFile({ version: 1, port: 41_001, token: OLD_TOKEN }, 0o644);
-      const listener = fakeListener([41_001]);
+      yield* writeReceiverFile({ version: 1, port: FIRST_PORT, token: OLD_TOKEN }, 0o644);
+      const listener = fakeListener([FIRST_PORT]);
       const { receiver } = yield* start(listener);
-      assert.deepStrictEqual(listener.asked, [41_001]);
-      assert.strictEqual(receiver.endpoint, "http://127.0.0.1:41001/v1/logs");
+      assert.deepStrictEqual(listener.asked, [FIRST_PORT]);
+      assert.strictEqual(receiver.endpoint, `http://127.0.0.1:${FIRST_PORT}/v1/logs`);
       assert.deepStrictEqual(yield* readReceiverFile, {
-        contents: { version: 1, port: 41_001, token: OLD_TOKEN },
+        contents: { version: 1, port: FIRST_PORT, token: OLD_TOKEN },
         mode: 0o600,
       });
     }),
@@ -201,13 +204,13 @@ describe("OtlpUsageReceiver start", () => {
 
   receiverTest("a taken port moves to a free one and keeps the token", () =>
     Effect.gen(function* () {
-      yield* writeReceiverFile({ version: 1, port: 41_001, token: OLD_TOKEN }, 0o600);
-      const listener = fakeListener(["inUse", 41_002]);
+      yield* writeReceiverFile({ version: 1, port: FIRST_PORT, token: OLD_TOKEN }, 0o600);
+      const listener = fakeListener(["inUse", SECOND_PORT]);
       const { receiver } = yield* start(listener);
-      assert.deepStrictEqual(listener.asked, [41_001, 0]);
-      assert.strictEqual(receiver.endpoint, "http://127.0.0.1:41002/v1/logs");
+      assert.deepStrictEqual(listener.asked, [FIRST_PORT, 0]);
+      assert.strictEqual(receiver.endpoint, `http://127.0.0.1:${SECOND_PORT}/v1/logs`);
       assert.deepStrictEqual(yield* readReceiverFile, {
-        contents: { version: 1, port: 41_002, token: OLD_TOKEN },
+        contents: { version: 1, port: SECOND_PORT, token: OLD_TOKEN },
         mode: 0o600,
       });
     }),
@@ -215,12 +218,12 @@ describe("OtlpUsageReceiver start", () => {
 
   receiverTest("a malformed receiver file is replaced with a fresh token", () =>
     Effect.gen(function* () {
-      yield* writeReceiverFile({ version: 1, port: 41_001, token: "short" }, 0o600);
-      const listener = fakeListener([41_005]);
+      yield* writeReceiverFile({ version: 1, port: FIRST_PORT, token: "short" }, 0o600);
+      const listener = fakeListener([THIRD_PORT]);
       yield* start(listener);
       const { contents } = yield* readReceiverFile;
       assert.deepStrictEqual(listener.asked, [0]);
-      assert.strictEqual(contents.port, 41_005);
+      assert.strictEqual(contents.port, THIRD_PORT);
       assert.match(String(contents.token), /^[0-9a-f]{64}$/);
     }),
   );
@@ -241,10 +244,10 @@ describe("OtlpUsageReceiver start", () => {
 
   receiverTest("a taken old port with no free port left reports failed", () =>
     Effect.gen(function* () {
-      yield* writeReceiverFile({ version: 1, port: 41_001, token: OLD_TOKEN }, 0o600);
+      yield* writeReceiverFile({ version: 1, port: FIRST_PORT, token: OLD_TOKEN }, 0o600);
       const listener = fakeListener(["inUse", "refused"]);
       const { receiver } = yield* start(listener);
-      assert.deepStrictEqual(listener.asked, [41_001, 0]);
+      assert.deepStrictEqual(listener.asked, [FIRST_PORT, 0]);
       assert.strictEqual(receiver.status, "failed");
     }),
   );
@@ -261,7 +264,7 @@ describe("OtlpUsageReceiver start", () => {
         ),
         Effect.provide(NodeSqliteClient.layer({ filename: `${yield* usageDir}/ledger.sqlite` })),
       );
-      const listener = fakeListener([41_001]);
+      const listener = fakeListener([FIRST_PORT]);
       const { receiver } = yield* start(listener);
       assert.deepStrictEqual(listener.asked, []);
       assert.deepStrictEqual(

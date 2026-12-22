@@ -115,8 +115,8 @@ describe("attributeRecord", () => {
     },
     {
       name: "a folder outside home keeps its path",
-      input: { cwd: "/tmp/scratch" },
-      expected: { folder: "/tmp/scratch" },
+      input: { cwd: "/srv/scratch" },
+      expected: { folder: "/srv/scratch" },
     },
     {
       name: "the registry's initiative with no thread is a dispatch run",

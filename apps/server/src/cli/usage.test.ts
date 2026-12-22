@@ -15,6 +15,7 @@ import { Command } from "effect/cli";
 import { cli } from "../binCli.ts";
 
 const TOKEN = "0f".repeat(32);
+const RECEIVER_PORT = 43_117;
 
 const runCli = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -46,14 +47,16 @@ const makeBaseDir = (receiverFile?: string) => {
 describe("t3 usage otel-env", () => {
   it.effect("prints the environment lines for this machine's receiver", () =>
     Effect.gen(function* () {
-      const baseDir = makeBaseDir(JSON.stringify({ version: 1, port: 43_117, token: TOKEN }));
+      const baseDir = makeBaseDir(
+        JSON.stringify({ version: 1, port: RECEIVER_PORT, token: TOKEN }),
+      );
       const { exit, lines } = yield* runCli(["usage", "otel-env", "--base-dir", baseDir]);
       assert.strictEqual(exit._tag, "Success");
       assert.deepStrictEqual(lines.join("\n").split("\n"), [
         "export CLAUDE_CODE_ENABLE_TELEMETRY=1",
         "export OTEL_LOGS_EXPORTER=otlp",
         "export OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/json",
-        "export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:43117/v1/logs",
+        `export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:${RECEIVER_PORT}/v1/logs`,
         `export OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer ${TOKEN}'`,
       ]);
     }),
@@ -64,7 +67,7 @@ describe("t3 usage otel-env", () => {
     { name: "a receiver file that is not JSON", file: "{port" },
     {
       name: "a receiver file with a short token",
-      file: JSON.stringify({ version: 1, port: 43_117, token: "abc" }),
+      file: JSON.stringify({ version: 1, port: RECEIVER_PORT, token: "abc" }),
     },
   ])("fails without printing when there is $name", ({ file }) =>
     Effect.gen(function* () {

@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import { execFileSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -226,7 +226,7 @@ const DRIVER_ENTRY_POINTS = [
 // import order that enters it from the wrong side, and vitest's shared registry hides that.
 it.each(DRIVER_ENTRY_POINTS)("%s loads as the first import", (entry) => {
   const url = new URL(`../../${entry}`, import.meta.url).href;
-  execFileSync(
+  NodeChildProcess.execFileSync(
     process.execPath,
     ["--input-type=module", "-e", `await import(${JSON.stringify(url)})`],
     {
