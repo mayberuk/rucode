@@ -976,7 +976,9 @@ function deriveSupersededAttemptFolds(
       retainedAttemptIds.has(entry.attempt.id) ||
       unfoldedRunIds.has(entry.attempt.runId) ||
       (entry.kind === "message" && entry.message.role === "user") ||
-      (entry.kind === "event" && entry.projectedItem.item.type === "handoff") ||
+      (entry.kind === "event" &&
+        (entry.projectedItem.item.type === "handoff" ||
+          entry.projectedItem.item.type === "account_switch")) ||
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
@@ -1669,6 +1671,25 @@ function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
   });
 }
 
+// An account move rides the provider-switch path, which also records a handoff in the same run;
+// the account divider already says the thread moved, so a second divider would repeat it.
+function withoutAccountSwitchHandoffs(entries: ReadonlyArray<TimelineEntry>) {
+  const switchedRunIds = new Set<RunId>();
+  for (const entry of entries) {
+    if (entry.kind !== "event") continue;
+    const { item } = entry.projectedItem;
+    if (item.type === "account_switch" && item.runId !== null) switchedRunIds.add(item.runId);
+  }
+  if (switchedRunIds.size === 0) return entries;
+  return entries.filter(
+    (entry) =>
+      entry.kind !== "event" ||
+      entry.projectedItem.item.type !== "handoff" ||
+      entry.projectedItem.item.runId === null ||
+      !switchedRunIds.has(entry.projectedItem.item.runId),
+  );
+}
+
 const supersededReasoningEntries = new WeakMap<TimelineEntry, TimelineEntry>();
 
 function settleSupersededReasoning(entries: ReadonlyArray<TimelineEntry>) {
@@ -1786,7 +1807,9 @@ function timelineRowEntries(
   >,
 ) {
   const visibility = input.toolCallVisibility ?? "showAll";
-  const entries = withoutSupersededBlankReplies(input.timelineEntries);
+  const entries = withoutAccountSwitchHandoffs(
+    withoutSupersededBlankReplies(input.timelineEntries),
+  );
   let shown = entries;
   if (visibility === "zen") {
     const answering = input.isWorking && input.latestRun?.turnEnded !== true;

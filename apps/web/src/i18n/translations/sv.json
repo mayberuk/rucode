@@ -12013,6 +12013,161 @@
   "a94e7cc3467cdfec": "Klicka för att zooma in eller återgå till anpassad storlek. Nyp eller Ctrl+rulla för att zooma, rulla eller dra för att panorera. Använd Enter för att växla zoom, plus eller minus för att zooma och 0 för att anpassa.",
   "9cdd66bcf2496b9b": [["percent"], " % zoom"],
   "e805e889a6f54e2c": "Stäng meddelandet om kontobyte",
+  "53f9c8e2d790a3a5": "Jobb",
+  "bb3d45845cb2f870": "Personlig",
+  "c98d1d558102c1bd": [["account"], " hade ", ["percent"], " % kvar"],
+  "09f121b07ae896a3": [["account"], " tog slut mitt i omgången"],
+  "de0ca7faf84faca9": ["Inloggningen för ", ["account"], " upphörde"],
+  "fdbec0a84631eb6f": "fäst",
+  "2b46b04a91e601b7": [["account"], " återställdes"],
+  "41e7e322de48297e": ["Tillbaka på ", ["account"]],
+  "5cb7be8b952d5dc9": ["Tillbaka på ", ["account"], " kl. ", ["time"]],
+  "62344d58a809bb4d": ["Tillbaka på ", ["account"], " kl. ", ["time"], ". Varför tråden flyttades"],
+  "4c70fd9ab6b9f177": ["Flyttad från ", ["from"], " till ", ["to"]],
+  "4f5d713968467dbe": ["Flyttad från ", ["from"], " till ", ["to"], " kl. ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Flyttad från ",
+    ["from"],
+    " till ",
+    ["to"],
+    " kl. ",
+    ["time"],
+    ". Varför tråden flyttades"
+  ],
+  "a46dbd0a4f51deed": [["account"], " började ta slut."],
+  "ad7dc81430fe7783": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar."
+  ],
+  "77105db70767720e": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Tråden var inaktiv och ", ["account"], " började ta slut."],
+  "d24ab2d57bcf6085": [
+    "Tråden var inaktiv och ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "månadsfönstret",
+        "other": "användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Tråden var inaktiv och ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "månadsfönstret",
+        "other": "användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " skulle ta slut i nuvarande takt."],
+  "c980e0221b93f433": [["account"], " skulle ta slut före återställningen kl. ", ["time"], "."],
+  "86b0ed0ccb7f2f28": [["account"], " tog slut mitt i omgången."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " tog slut mitt i omgången. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["Inloggningen för ", ["account"], " upphörde."],
+  "7fce59fa7195d674": ["Du fäste tråden vid ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["Du valde att återgå till ", ["account"], " när det återställts."],
+  "32206c38a761681d": [
+    "Komprimerades först, från ",
+    ["from"],
+    ", och flyttades sedan som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "374e3ae4b2340a9c": ["Komprimerades först, från ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Komprimerades först, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", och flyttades sedan som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "1b2a43105c498381": ["Komprimerades först, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Flyttades som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt.",
+  "e1b50da8bca9e5a2": [
+    "Flyttades som en sammanfattning, ",
+    ["tokens"],
+    " tokens, eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "374b9bae9f85fb34": "Flyttades som den var.",
+  "22b59ae889e3e545": [
+    "Flyttades som den var, ",
+    ["tokens"],
+    " tokens. Under gränsen på ",
+    ["limit"],
+    ", så inget komprimerades."
+  ],
+  "b0188faaed578c92": ["Flyttades som den var, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " skrivet till cachen för ", ["account"]],
+  "4c311ff8875a448a": "Inte känt än",
+  "0f9994eb7d9ff15f": "Inte känt",
+  "ac23c52f695252e1": [["minutes"], " min väntan på ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h väntan på ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min väntan på ", ["account"]],
+  "5ff3b7400335bdea": ["Stannar på ", ["account"], " om du inte väljer annat."],
+  "391d21ccba2180a8": ["Stannar på ", ["account"], " medan den är fäst."],
+  "9444e90236de26c7": ["Återgår till ", ["account"], " kl. ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Nu på ", ["account"], "."],
+  "4fb6fc142b65a75a": "Varför",
+  "f49380ed314107d0": "Kontext",
+  "28ea21504aebff4a": "Första omgången",
+  "e5d36303a0b54615": "Sparat",
+  "86e02e3cf64e29cf": "Härnäst",
+  "65d42d9bbccd129d": ["Återgå till ", ["account"], " kl. ", ["time"]],
+  "a7daef0d0e9994bc": ["Fäst vid ", ["account"]],
   "79f4f5308329d5ec": "Den tidigare begäran kan ha startat. Öppna dess tråd och kontrollera innan du skickar igen.",
   "4cc80e7eebc431d7": ["Kunde inte starta ", ["model"]],
   "0c2408352fbf45df": "Det gick inte att skicka meddelandet.",
@@ -12068,7 +12223,6 @@
   "4b5923bd58f51f20": ["väntar till ", ["time"]],
   "a5687bd1f0568861": ["väntar till ", ["time"], " när den tar slut"],
   "4e5b4ac9d2f9c4d7": ["Återgår till ", ["account"], " kl. ", ["time"]],
-  "a7daef0d0e9994bc": ["Fäst vid ", ["account"]],
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
   "b8bfa97cca72befa": ["Konto: ", ["account"], ", fäst"],
   "56aa532137c758b6": ["Konto: ", ["account"], ", fäst vid ", ["pinned"]],
@@ -20725,7 +20879,6 @@
   "ee817488b5716bc0": "Ange 1Password-kontot.",
   "75302d75e5939d6a": "Det finns redan en hemlighetsleverantör med det här namnet.",
   "a6163bffd6001d73": "Lägg till en 1Password-leverantör",
-  "bb3d45845cb2f870": "Personlig",
   "bfea440b9c1f4c9d": "Spara ändringar",
   "8fce5b783b71ed3f": [
     "Leverantörsvariabler på ",
@@ -22801,7 +22954,6 @@
   "5e4f3d5303935140": [["machine"], " är inloggad med ett annat konto"],
   "5a8662f560def0a8": [["account"], " är utloggad på ", ["machine"]],
   "8c00c3ad5d82749c": ["Kunde inte kontrollera ", ["account"], " på ", ["machine"]],
-  "53f9c8e2d790a3a5": "Jobb",
   "cab65567f044fa62": ["Jobb ", ["ordinal"]],
   "88551498e6060c8b": ["Personlig ", ["ordinal"]],
   "40a189972b572d80": "Personlig Codex",

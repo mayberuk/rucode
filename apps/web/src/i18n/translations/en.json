@@ -11885,6 +11885,156 @@
   "a94e7cc3467cdfec": "Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.",
   "9cdd66bcf2496b9b": [["percent"], "% zoom"],
   "e805e889a6f54e2c": "Dismiss account switch notice",
+  "53f9c8e2d790a3a5": "Work",
+  "bb3d45845cb2f870": "Personal",
+  "c98d1d558102c1bd": [["account"], " had ", ["percent"], "% left"],
+  "09f121b07ae896a3": [["account"], " ran out mid-turn"],
+  "de0ca7faf84faca9": [["account"], "'s sign-in ended"],
+  "fdbec0a84631eb6f": "pinned",
+  "2b46b04a91e601b7": [["account"], " reset"],
+  "41e7e322de48297e": ["Back on ", ["account"]],
+  "5cb7be8b952d5dc9": ["Back on ", ["account"], " at ", ["time"]],
+  "62344d58a809bb4d": ["Back on ", ["account"], " at ", ["time"], ". Why this thread moved"],
+  "4c70fd9ab6b9f177": ["Moved from ", ["from"], " to ", ["to"]],
+  "4f5d713968467dbe": ["Moved from ", ["from"], " to ", ["to"], " at ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Moved from ",
+    ["from"],
+    " to ",
+    ["to"],
+    " at ",
+    ["time"],
+    ". Why this thread moved"
+  ],
+  "a46dbd0a4f51deed": [["account"], " was running low."],
+  "ad7dc81430fe7783": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left."
+  ],
+  "77105db70767720e": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left. It resets at ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["The thread was idle and ", ["account"], " was low."],
+  "d24ab2d57bcf6085": [
+    "The thread was idle and ",
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left."
+  ],
+  "cf2d0ba793b7fc50": [
+    "The thread was idle and ",
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left. It resets at ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " was on pace to run out."],
+  "c980e0221b93f433": [["account"], " was on pace to run out before its reset at ", ["time"], "."],
+  "86b0ed0ccb7f2f28": [["account"], " ran out mid-turn."],
+  "66ba2dbad7cb4409": [["account"], " ran out mid-turn. It resets at ", ["time"], "."],
+  "ce0d871976f9527f": [["account"], "'s sign-in ended."],
+  "7fce59fa7195d674": ["You pinned this thread to ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["You chose to return to ", ["account"], " once it reset."],
+  "32206c38a761681d": [
+    "Compacted first, from ",
+    ["from"],
+    ", then moved as a summary because a native resume was not possible."
+  ],
+  "374e3ae4b2340a9c": ["Compacted first, from ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Compacted first, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", then moved as a summary because a native resume was not possible."
+  ],
+  "1b2a43105c498381": ["Compacted first, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Moved as a summary because a native resume was not possible.",
+  "e1b50da8bca9e5a2": [
+    "Moved as a summary, ",
+    ["tokens"],
+    " tokens, because a native resume was not possible."
+  ],
+  "374b9bae9f85fb34": "Moved as is.",
+  "22b59ae889e3e545": [
+    "Moved as is, ",
+    ["tokens"],
+    " tokens. Under the ",
+    ["limit"],
+    " line, so nothing was compacted."
+  ],
+  "b0188faaed578c92": ["Moved as is, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " written to ", ["account"], "'s cache"],
+  "4c311ff8875a448a": "Not known yet",
+  "0f9994eb7d9ff15f": "Not known",
+  "ac23c52f695252e1": [["minutes"], " min of waiting for ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h of waiting for ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min of waiting for ", ["account"]],
+  "5ff3b7400335bdea": ["Stays on ", ["account"], " unless you choose."],
+  "391d21ccba2180a8": ["Stays on ", ["account"], " while pinned."],
+  "9444e90236de26c7": ["Returns to ", ["account"], " at ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Now on ", ["account"], "."],
+  "4fb6fc142b65a75a": "Why",
+  "f49380ed314107d0": "Context",
+  "28ea21504aebff4a": "First turn",
+  "e5d36303a0b54615": "Saved",
+  "86e02e3cf64e29cf": "Next",
+  "65d42d9bbccd129d": ["Return to ", ["account"], " at ", ["time"]],
+  "a7daef0d0e9994bc": ["Pin to ", ["account"]],
   "79f4f5308329d5ec": "The previous request may have started. Open its thread to check before sending again.",
   "4cc80e7eebc431d7": ["Could not start ", ["model"]],
   "0c2408352fbf45df": "Failed to send message.",
@@ -11940,7 +12090,6 @@
   "4b5923bd58f51f20": ["waits for ", ["time"]],
   "a5687bd1f0568861": ["waits for ", ["time"], " when out"],
   "4e5b4ac9d2f9c4d7": ["Returns to ", ["account"], " at ", ["time"]],
-  "a7daef0d0e9994bc": ["Pin to ", ["account"]],
   "b7f3c003eea8fe03": ["Account: ", ["account"]],
   "b8bfa97cca72befa": ["Account: ", ["account"], ", pinned"],
   "56aa532137c758b6": ["Account: ", ["account"], ", pinned to ", ["pinned"]],
@@ -20597,7 +20746,6 @@
   "ee817488b5716bc0": "Enter the 1Password account.",
   "75302d75e5939d6a": "A secret provider with this name exists.",
   "a6163bffd6001d73": "Add a 1Password provider",
-  "bb3d45845cb2f870": "Personal",
   "bfea440b9c1f4c9d": "Save changes",
   "8fce5b783b71ed3f": [
     "Provider variables on ",
@@ -22643,7 +22791,6 @@
   "5e4f3d5303935140": [["machine"], " signed in to a different account"],
   "5a8662f560def0a8": [["account"], " signed out on ", ["machine"]],
   "8c00c3ad5d82749c": ["Couldn't check ", ["account"], " on ", ["machine"]],
-  "53f9c8e2d790a3a5": "Work",
   "cab65567f044fa62": ["Work ", ["ordinal"]],
   "88551498e6060c8b": ["Personal ", ["ordinal"]],
   "40a189972b572d80": "Personal Codex",

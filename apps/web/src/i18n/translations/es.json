@@ -12061,6 +12061,174 @@
   "a94e7cc3467cdfec": "Haz clic para acercar o volver a ajustar. Pellizca o usa Ctrl+desplazamiento para hacer zoom; desplázate o arrastra para moverte. Usa Enter para alternar el zoom, más o menos para hacer zoom y 0 para ajustar.",
   "9cdd66bcf2496b9b": ["Zoom al ", ["percent"], " %"],
   "e805e889a6f54e2c": "Descartar aviso de cambio de cuenta",
+  "53f9c8e2d790a3a5": "Trabajo",
+  "bb3d45845cb2f870": "De uso personal",
+  "c98d1d558102c1bd": ["A ", ["account"], " le quedaba un ", ["percent"], " %"],
+  "09f121b07ae896a3": [["account"], " se agotó a mitad del turno"],
+  "de0ca7faf84faca9": ["Terminó la sesión de ", ["account"]],
+  "fdbec0a84631eb6f": "fijado",
+  "2b46b04a91e601b7": [["account"], " se restableció"],
+  "41e7e322de48297e": ["De vuelta en ", ["account"]],
+  "5cb7be8b952d5dc9": ["De vuelta en ", ["account"], " a las ", ["time"]],
+  "62344d58a809bb4d": [
+    "De vuelta en ",
+    ["account"],
+    " a las ",
+    ["time"],
+    ". Por qué se movió este hilo"
+  ],
+  "4c70fd9ab6b9f177": ["Se movió de ", ["from"], " a ", ["to"]],
+  "4f5d713968467dbe": ["Se movió de ", ["from"], " a ", ["to"], " a las ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Se movió de ",
+    ["from"],
+    " a ",
+    ["to"],
+    " a las ",
+    ["time"],
+    ". Por qué se movió este hilo"
+  ],
+  "a46dbd0a4f51deed": ["A ", ["account"], " le quedaba poco."],
+  "ad7dc81430fe7783": [
+    "A la ventana ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensual",
+        "other": "de uso",
+        "session": "de 5 horas",
+        "weekly": "semanal"
+      }
+    ],
+    " de ",
+    ["account"],
+    " le quedaba un ",
+    ["percent"],
+    " %."
+  ],
+  "77105db70767720e": [
+    "A la ventana ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensual",
+        "other": "de uso",
+        "session": "de 5 horas",
+        "weekly": "semanal"
+      }
+    ],
+    " de ",
+    ["account"],
+    " le quedaba un ",
+    ["percent"],
+    " %. Se restablece a las ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["El hilo estaba inactivo y a ", ["account"], " le quedaba poco."],
+  "d24ab2d57bcf6085": [
+    "El hilo estaba inactivo y a la ventana ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensual",
+        "other": "de uso",
+        "session": "de 5 horas",
+        "weekly": "semanal"
+      }
+    ],
+    " de ",
+    ["account"],
+    " le quedaba un ",
+    ["percent"],
+    " %."
+  ],
+  "cf2d0ba793b7fc50": [
+    "El hilo estaba inactivo y a la ventana ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensual",
+        "other": "de uso",
+        "session": "de 5 horas",
+        "weekly": "semanal"
+      }
+    ],
+    " de ",
+    ["account"],
+    " le quedaba un ",
+    ["percent"],
+    " %. Se restablece a las ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " iba camino de agotarse."],
+  "c980e0221b93f433": [
+    ["account"],
+    " iba camino de agotarse antes de restablecerse a las ",
+    ["time"],
+    "."
+  ],
+  "86b0ed0ccb7f2f28": [["account"], " se agotó a mitad del turno."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " se agotó a mitad del turno. Se restablece a las ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["Terminó la sesión de ", ["account"], "."],
+  "7fce59fa7195d674": ["Fijaste este hilo en ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["Elegiste volver a ", ["account"], " cuando se restableciera."],
+  "32206c38a761681d": [
+    "Primero se compactó, desde ",
+    ["from"],
+    ", y luego se movió como resumen porque no fue posible reanudar de forma nativa."
+  ],
+  "374e3ae4b2340a9c": ["Primero se compactó, desde ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Primero se compactó, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", y luego se movió como resumen porque no fue posible reanudar de forma nativa."
+  ],
+  "1b2a43105c498381": ["Primero se compactó, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Se movió como resumen porque no fue posible reanudar de forma nativa.",
+  "e1b50da8bca9e5a2": [
+    "Se movió como resumen, ",
+    ["tokens"],
+    " tokens, porque no fue posible reanudar de forma nativa."
+  ],
+  "374b9bae9f85fb34": "Se movió tal cual.",
+  "22b59ae889e3e545": [
+    "Se movió tal cual, ",
+    ["tokens"],
+    " tokens. Por debajo del límite de ",
+    ["limit"],
+    ", así que no se compactó nada."
+  ],
+  "b0188faaed578c92": ["Se movió tal cual, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " escritos en la caché de ", ["account"]],
+  "4c311ff8875a448a": "Aún no se sabe",
+  "0f9994eb7d9ff15f": "No se sabe",
+  "ac23c52f695252e1": [["minutes"], " min de espera por ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h de espera por ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min de espera por ", ["account"]],
+  "5ff3b7400335bdea": ["Se queda en ", ["account"], " salvo que elijas otra cosa."],
+  "391d21ccba2180a8": ["Se queda en ", ["account"], " mientras esté fijado."],
+  "9444e90236de26c7": ["Vuelve a ", ["account"], " a las ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Ahora en ", ["account"], "."],
+  "4fb6fc142b65a75a": "Por qué",
+  "f49380ed314107d0": "Contexto",
+  "28ea21504aebff4a": "Primer turno",
+  "e5d36303a0b54615": "Ahorrado",
+  "86e02e3cf64e29cf": "Después",
+  "65d42d9bbccd129d": ["Volver a ", ["account"], " a las ", ["time"]],
+  "a7daef0d0e9994bc": ["Fijar en ", ["account"]],
   "79f4f5308329d5ec": "Puede que la solicitud anterior ya haya empezado. Abre su hilo para comprobarlo antes de volver a enviar.",
   "4cc80e7eebc431d7": ["No se pudo iniciar ", ["model"]],
   "0c2408352fbf45df": "No se pudo enviar el mensaje.",
@@ -12116,7 +12284,6 @@
   "4b5923bd58f51f20": ["espera hasta ", ["time"]],
   "a5687bd1f0568861": ["si se agota, espera hasta ", ["time"]],
   "4e5b4ac9d2f9c4d7": ["Vuelve a ", ["account"], " a las ", ["time"]],
-  "a7daef0d0e9994bc": ["Fijar en ", ["account"]],
   "b7f3c003eea8fe03": ["Cuenta: ", ["account"]],
   "b8bfa97cca72befa": ["Cuenta: ", ["account"], ", fijada"],
   "56aa532137c758b6": ["Cuenta: ", ["account"], ", fijada en ", ["pinned"]],
@@ -20852,7 +21019,6 @@
   "ee817488b5716bc0": "Introduce la cuenta de 1Password.",
   "75302d75e5939d6a": "Ya existe un proveedor de secretos con este nombre.",
   "a6163bffd6001d73": "Añadir un proveedor de 1Password",
-  "bb3d45845cb2f870": "De uso personal",
   "bfea440b9c1f4c9d": "Guardar cambios",
   "8fce5b783b71ed3f": [
     "Las variables de proveedor de ",
@@ -22914,7 +23080,6 @@
   "5e4f3d5303935140": [["machine"], " inició sesión con otra cuenta"],
   "5a8662f560def0a8": [["account"], " cerró sesión en ", ["machine"]],
   "8c00c3ad5d82749c": ["No se pudo comprobar ", ["account"], " en ", ["machine"]],
-  "53f9c8e2d790a3a5": "Trabajo",
   "cab65567f044fa62": ["Trabajo ", ["ordinal"]],
   "88551498e6060c8b": ["Personal ", ["ordinal"]],
   "40a189972b572d80": "Codex personal",

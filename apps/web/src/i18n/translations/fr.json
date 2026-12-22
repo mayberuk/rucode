@@ -12133,6 +12133,178 @@
   "a94e7cc3467cdfec": "Cliquez pour zoomer ou revenir à l’ajustement. Pincez ou utilisez Ctrl+molette pour zoomer, faites défiler ou glissez pour vous déplacer. Utilisez Enter pour basculer le zoom, plus ou moins pour zoomer, et 0 pour ajuster.",
   "9cdd66bcf2496b9b": ["Zoom ", ["percent"], " %"],
   "e805e889a6f54e2c": "Ignorer l’avis de changement de compte",
+  "53f9c8e2d790a3a5": "Pro",
+  "bb3d45845cb2f870": "Personnel",
+  "c98d1d558102c1bd": ["Il restait ", ["percent"], " % à ", ["account"]],
+  "09f121b07ae896a3": [["account"], " s’est épuisé en plein tour"],
+  "de0ca7faf84faca9": ["La connexion à ", ["account"], " a pris fin"],
+  "fdbec0a84631eb6f": "épinglé",
+  "2b46b04a91e601b7": [["account"], " réinitialisé"],
+  "41e7e322de48297e": ["De retour sur ", ["account"]],
+  "5cb7be8b952d5dc9": ["De retour sur ", ["account"], " à ", ["time"]],
+  "62344d58a809bb4d": [
+    "De retour sur ",
+    ["account"],
+    " à ",
+    ["time"],
+    ". Pourquoi ce fil a changé de compte"
+  ],
+  "4c70fd9ab6b9f177": ["Passé de ", ["from"], " à ", ["to"]],
+  "4f5d713968467dbe": ["Passé de ", ["from"], " à ", ["to"], " à ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Passé de ",
+    ["from"],
+    " à ",
+    ["to"],
+    " à ",
+    ["time"],
+    ". Pourquoi ce fil a changé de compte"
+  ],
+  "a46dbd0a4f51deed": [["account"], " était presque épuisé."],
+  "ad7dc81430fe7783": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    "."
+  ],
+  "77105db70767720e": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ". Elle se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Le fil était inactif et ", ["account"], " était presque épuisé."],
+  "d24ab2d57bcf6085": [
+    "Le fil était inactif et il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    "."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Le fil était inactif et il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ". Elle se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " allait s’épuiser au rythme actuel."],
+  "c980e0221b93f433": [
+    ["account"],
+    " allait s’épuiser avant sa réinitialisation à ",
+    ["time"],
+    "."
+  ],
+  "86b0ed0ccb7f2f28": [["account"], " s’est épuisé en plein tour."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " s’est épuisé en plein tour. Il se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["La connexion à ", ["account"], " a pris fin."],
+  "7fce59fa7195d674": ["Vous avez épinglé ce fil sur ", ["account"], "."],
+  "3a2dd9d039dc38d4": [
+    "Vous avez choisi de revenir sur ",
+    ["account"],
+    " après sa réinitialisation."
+  ],
+  "32206c38a761681d": [
+    "Compacté d’abord, depuis ",
+    ["from"],
+    ", puis transféré sous forme de résumé, car une reprise native était impossible."
+  ],
+  "374e3ae4b2340a9c": ["Compacté d’abord, depuis ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Compacté d’abord, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", puis transféré sous forme de résumé, car une reprise native était impossible."
+  ],
+  "1b2a43105c498381": ["Compacté d’abord, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Transféré sous forme de résumé, car une reprise native était impossible.",
+  "e1b50da8bca9e5a2": [
+    "Transféré sous forme de résumé, ",
+    ["tokens"],
+    " tokens, car une reprise native était impossible."
+  ],
+  "374b9bae9f85fb34": "Transféré tel quel.",
+  "22b59ae889e3e545": [
+    "Transféré tel quel, ",
+    ["tokens"],
+    " tokens. Sous le seuil de ",
+    ["limit"],
+    ", donc rien n’a été compacté."
+  ],
+  "b0188faaed578c92": ["Transféré tel quel, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " écrits dans le cache de ", ["account"]],
+  "4c311ff8875a448a": "Pas encore connu",
+  "0f9994eb7d9ff15f": "Inconnu",
+  "ac23c52f695252e1": [["minutes"], " min d’attente de ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h d’attente de ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min d’attente de ", ["account"]],
+  "5ff3b7400335bdea": ["Reste sur ", ["account"], ", sauf si vous choisissez autrement."],
+  "391d21ccba2180a8": ["Reste sur ", ["account"], " tant qu’il est épinglé."],
+  "9444e90236de26c7": ["Revient sur ", ["account"], " à ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Désormais sur ", ["account"], "."],
+  "4fb6fc142b65a75a": "Pourquoi",
+  "f49380ed314107d0": "Contexte",
+  "28ea21504aebff4a": "Premier tour",
+  "e5d36303a0b54615": "Gagné",
+  "86e02e3cf64e29cf": "Ensuite",
+  "65d42d9bbccd129d": ["Revenir sur ", ["account"], " à ", ["time"]],
+  "a7daef0d0e9994bc": ["Épingler sur ", ["account"]],
   "79f4f5308329d5ec": "La demande précédente a peut-être démarré. Ouvrez son fil pour vérifier avant de renvoyer.",
   "4cc80e7eebc431d7": ["Impossible de démarrer ", ["model"]],
   "0c2408352fbf45df": "Échec de l’envoi du message.",
@@ -12197,7 +12369,6 @@
   "4b5923bd58f51f20": ["attend jusqu’à ", ["time"]],
   "a5687bd1f0568861": ["si épuisé, attend jusqu’à ", ["time"]],
   "4e5b4ac9d2f9c4d7": ["Revient sur ", ["account"], " à ", ["time"]],
-  "a7daef0d0e9994bc": ["Épingler sur ", ["account"]],
   "b7f3c003eea8fe03": ["Compte : ", ["account"]],
   "b8bfa97cca72befa": ["Compte : ", ["account"], ", épinglé"],
   "56aa532137c758b6": ["Compte : ", ["account"], ", épinglé sur ", ["pinned"]],
@@ -20965,7 +21136,6 @@
   "ee817488b5716bc0": "Saisissez le compte 1Password.",
   "75302d75e5939d6a": "Un fournisseur de secrets porte déjà ce nom.",
   "a6163bffd6001d73": "Ajouter un fournisseur 1Password",
-  "bb3d45845cb2f870": "Personnel",
   "bfea440b9c1f4c9d": "Enregistrer les modifications",
   "8fce5b783b71ed3f": [
     "Les variables de fournisseur sur ",
@@ -23053,7 +23223,6 @@
   "5e4f3d5303935140": [["machine"], " est connecté à un autre compte"],
   "5a8662f560def0a8": [["account"], " est déconnecté sur ", ["machine"]],
   "8c00c3ad5d82749c": ["Impossible de vérifier ", ["account"], " sur ", ["machine"]],
-  "53f9c8e2d790a3a5": "Pro",
   "cab65567f044fa62": ["Pro ", ["ordinal"]],
   "88551498e6060c8b": ["Personnel ", ["ordinal"]],
   "40a189972b572d80": "Codex personnel",

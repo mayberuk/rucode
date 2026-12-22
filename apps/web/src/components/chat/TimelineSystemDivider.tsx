@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 export function TimelineSystemDivider(props: {
@@ -13,6 +14,8 @@ export function TimelineSystemDivider(props: {
   readonly wrapDetail?: boolean;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
+  /** Opens `content` from the pill; takes precedence over `onAction`. */
+  readonly popover?: { readonly accessibleName: string; readonly content: ReactNode };
 }) {
   const Icon = props.icon;
   const content = (
@@ -41,6 +44,10 @@ export function TimelineSystemDivider(props: {
       ) : null}
     </>
   );
+  const pillButtonClassName = cn(
+    "min-w-0 cursor-pointer rounded-full border border-border/70 bg-background px-2.5 py-1 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+    props.wrapDetail ? "text-center" : "flex items-center gap-1.5",
+  );
 
   return (
     <div
@@ -50,17 +57,31 @@ export function TimelineSystemDivider(props: {
       )}
     >
       <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-      {props.onAction ? (
+      {props.popover ? (
+        <Popover>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                aria-label={props.popover.accessibleName}
+                className={cn(pillButtonClassName, "data-popup-open:bg-accent")}
+              />
+            }
+          >
+            {content}
+          </PopoverTrigger>
+          <PopoverPopup width="lg" padding="compact">
+            {props.popover.content}
+          </PopoverPopup>
+        </Popover>
+      ) : props.onAction ? (
         <SharedTooltipTrigger
           render={
             <button
               type="button"
               aria-label={props.actionLabel}
               onClick={props.onAction}
-              className={cn(
-                "min-w-0 cursor-pointer rounded-full border border-border/70 bg-background px-2.5 py-1 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-                props.wrapDetail ? "text-center" : "flex items-center gap-1.5",
-              )}
+              className={pillButtonClassName}
             />
           }
           label={props.actionLabel}

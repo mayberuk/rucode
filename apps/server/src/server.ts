@@ -74,6 +74,7 @@ import * as SlackLayer from "./slack/SlackLayer.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
+import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as AccountTurnPlanner from "./accounts/switching/AccountTurnPlanner.ts";
 import * as ClaudeTranscriptOverlay from "./accounts/switching/ClaudeTranscriptOverlay.ts";
 import * as ProviderLoginIdentity from "./accounts/ProviderLoginIdentity.ts";
@@ -891,6 +892,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerSettledThreadNotesWorker,
   layerIdleCompactionWorker,
+  // Records account switches as they happen and answers the Usage page's reads.
+  AccountSwitchLog.layer,
   layerPluginCards,
   layerInitiativeBoard,
   layerDispatchPair,

@@ -235,6 +235,11 @@ import {
   AccountRegistrySnapshot,
   MachineAccountScope,
 } from "./accounts.ts";
+import {
+  AccountSwitchingError,
+  AccountSwitchList,
+  AccountSwitchListInput,
+} from "./accountSwitching.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
   IssueCandidates,
@@ -816,6 +821,7 @@ export const WS_METHODS = {
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
   usageRead: "usage.read",
+  switchingListSwitches: "switching.listSwitches",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1569,6 +1575,12 @@ const WsUsageReadRpc = Rpc.make(WS_METHODS.usageRead, {
   payload: Schema.Struct({ request: UsageReadRequest, reach: UsageReach }),
   success: UsageFleetRead,
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsSwitchingListSwitchesRpc = Rpc.make(WS_METHODS.switchingListSwitches, {
+  payload: AccountSwitchListInput,
+  success: AccountSwitchList,
+  error: Schema.Union([EnvironmentAuthorizationError, AccountSwitchingError]),
 });
 
 const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
@@ -3564,6 +3576,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsUsageReadRpc,
+  WsSwitchingListSwitchesRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,

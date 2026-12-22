@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 
 import { AccountReadBack, AccountRegistryEntry, AccountRegistrySnapshot } from "./accounts.ts";
+import { AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { AuthSourceControlWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
@@ -561,6 +562,39 @@ describe("WebSocket RPC contracts", () => {
         message: "Scope required.",
       };
       expect(decodeError(refusal)).toMatchObject(refusal);
+    });
+  });
+
+  describe("switching.listSwitches", () => {
+    const rpc = WsRpcGroup.requests.get("switching.listSwitches");
+    if (rpc === undefined) throw new Error("switching.listSwitches is not registered");
+
+    it("is registered with the switch list schemas", () => {
+      expect(WS_METHODS.switchingListSwitches).toBe("switching.listSwitches");
+      expect(rpc.payloadSchema).toBe(AccountSwitchListInput);
+      expect(rpc.successSchema).toBe(AccountSwitchList);
+    });
+
+    it("fails with a switching error or an authorization refusal", () => {
+      const decodeError = Schema.decodeUnknownSync(Schema.toCodecJson(rpc.errorSchema));
+      const failure = {
+        _tag: "AccountSwitchingError",
+        reason: "invalidRange",
+        message: "Out of range.",
+      };
+      expect(decodeError(failure)).toMatchObject(failure);
+      const refusal = {
+        _tag: "EnvironmentAuthorizationError",
+        requiredScope: "orchestration:read",
+        message: "Scope required.",
+      };
+      expect(decodeError(refusal)).toMatchObject(refusal);
+    });
+
+    it("is not guarded on the client, being a read", () => {
+      expect(clientRpcRequiredScopes(WS_METHODS.switchingListSwitches, undefined)).toStrictEqual(
+        [],
+      );
     });
   });
 

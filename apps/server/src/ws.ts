@@ -315,6 +315,7 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
+import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -2162,6 +2163,7 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const usageFederation = yield* UsageFederation.UsageFederation;
+      const accountSwitchLog = yield* AccountSwitchLog.AccountSwitchLog;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -3899,6 +3901,7 @@ export const layerWsRpc = (
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.usageRead]: (input) => usageFederation.read(input),
+        [WS_METHODS.switchingListSwitches]: (input) => accountSwitchLog.list(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -4928,6 +4931,7 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const usageFederation = yield* UsageFederation.UsageFederation;
+    const accountSwitchLog = yield* AccountSwitchLog.AccountSwitchLog;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -5047,9 +5051,10 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
                   Layer.succeed(UsageFederation.UsageFederation, usageFederation),
+                  Layer.succeed(AccountSwitchLog.AccountSwitchLog, accountSwitchLog),
                 ),
               ),
               Layer.provide(

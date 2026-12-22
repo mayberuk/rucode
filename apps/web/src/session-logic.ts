@@ -263,6 +263,7 @@ export function findLatestTaskList(projection: ThreadStructure | null): TaskList
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
   "fork",
   "handoff",
+  "account_switch",
   "run_interrupt_request",
   "run_interrupt_result",
   "secret_request",
