@@ -147,6 +147,7 @@ export class CoordinatorInputs extends Context.Service<
     readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
     readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
+    readonly threadState: WakeInputs["Service"]["threadState"];
     readonly machine: Effect.Effect<Measured<HostView>>;
     /** Null while no flags file can be found or read. */
     readonly flags: (input: {
@@ -183,6 +184,7 @@ class CoordinatorReads extends Context.Service<
     readonly thread: (threadId: ThreadId) => Effect.Effect<CoordinatorThreadInfo | null>;
     readonly openQuestions: WakeInputs["Service"]["openQuestions"];
     readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
+    readonly threadState: WakeInputs["Service"]["threadState"];
   }
 >()("t3/coordinator/CoordinatorService/CoordinatorReads") {}
 
@@ -766,6 +768,7 @@ const makeReads = Effect.gen(function* () {
     thread: inputs.thread,
     openQuestions: inputs.openQuestions,
     pendingInputRequest: inputs.pendingInputRequest,
+    threadState: inputs.threadState,
   });
 });
 
@@ -786,6 +789,7 @@ export const wakeInputsLayer = Layer.effect(
       thread: reads.thread,
       openQuestions: reads.openQuestions,
       pendingInputRequest: reads.pendingInputRequest,
+      threadState: reads.threadState,
       machine: known(reads.machine),
       flags: reads.flags,
       modelMix: known(reads.modelMix),
@@ -2079,6 +2083,18 @@ export const inputsLayer = Layer.effect(
             .filter(({ kind, status }) => kind === "user_input" && status === "pending")
             .toSorted((left, right) => DateTime.Order(right.createdAt, left.createdAt))[0];
           return newest?.id ?? null;
+        },
+        Effect.orElseSucceed(() => null),
+      ),
+      threadState: Effect.fn("CoordinatorInputs.threadState")(
+        function* (threadId: ThreadId) {
+          const shell = yield* projections.getThreadShell(threadId);
+          return shell === null
+            ? null
+            : {
+                turnRunning: shell.activeRunId !== null,
+                settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
+              };
         },
         Effect.orElseSucceed(() => null),
       ),

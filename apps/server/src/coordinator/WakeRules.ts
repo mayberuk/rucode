@@ -55,6 +55,11 @@ interface WakeThread {
   readonly worktreePath: string | null;
 }
 
+interface ThreadState {
+  readonly turnRunning: boolean;
+  readonly settled: boolean;
+}
+
 export interface OpenThreadQuestion {
   readonly runId: RunId;
   readonly text: string;
@@ -75,6 +80,8 @@ export class WakeInputs extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<OpenThreadQuestion>>;
     /** The newest request for input the thread's run still waits on. */
     readonly pendingInputRequest: (threadId: ThreadId) => Effect.Effect<RuntimeRequestId | null>;
+    /** Null while the thread cannot be read. */
+    readonly threadState: (threadId: ThreadId) => Effect.Effect<ThreadState | null>;
     readonly machine: Effect.Effect<Fact<HostView>>;
     /** Null while the flags file is unreadable. */
     readonly flags: Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
@@ -151,6 +158,14 @@ const DRIFT_REPEAT_MS = 24 * HOUR_MS;
 /** Of 74 threads recorded by 2026-12-22, 48 cost under $30 and 24 passed this. */
 const FIRST_SPEND_MARK_USD = 50;
 const CEILING_NEAR = 0.8;
+/** Older decisions, standstills and failures are history, such as those met after an upgrade. */
+const PACE_WINDOW_MS = 24 * HOUR_MS;
+/** Drivers answer 80% of the decisions they may settle themselves within 9.6 minutes. */
+const DECISION_WAIT_MS = 10 * 60_000;
+/** At 45 minutes 7 of 47 idle hours a week would go unseen; 20 minutes finds only 2 more. */
+const STANDSTILL_MARKS_MS = [30 * 60_000, 2 * HOUR_MS];
+/** Two in a row is normal fixing: it happened 22 times in a week, three in a row 7 times. */
+const GATE_FAILURES_IN_A_ROW = 3;
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const clock = (iso: string) =>
@@ -161,6 +176,84 @@ const clock = (iso: string) =>
 const sameDir = (left: string, right: string) =>
   left.replace(/\/+$/, "") === right.replace(/\/+$/, "");
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`;
+const duration = (ms: number) => {
+  const minutes = Math.floor(ms / 60_000);
+  const hours = Math.floor(minutes / 60);
+  if (hours === 0) return `${minutes} min`;
+  return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
+};
+
+/** A run outside any initiative is one with the other runs of its folder. */
+const workOf = (run: DispatchRunView) => run.initiative ?? run.dir;
+
+interface OpenDecision {
+  readonly id: string;
+  readonly dir: string;
+  readonly kind: string;
+  readonly forPerson: boolean;
+  readonly raisedAt: IsoDateTime;
+  /** The newest run that carries it. */
+  readonly run: DispatchRunView;
+}
+
+/** Later runs copy the open decisions of earlier ones, so each counts once. Takes newest first. */
+const openDecisionsOf = (runs: ReadonlyArray<DispatchRunView>, nowMs: number) => {
+  const found = new Map<string, OpenDecision>();
+  for (const run of runs) {
+    for (const {
+      id,
+      kind,
+      needsPerson,
+      personOnly,
+      raisedAt,
+      dir = run.dir,
+    } of run.openDecisions) {
+      const key = JSON.stringify([dir, id]);
+      if (raisedAt === undefined || found.has(key)) continue;
+      if (nowMs - Date.parse(raisedAt) > PACE_WINDOW_MS) continue;
+      const forPerson = needsPerson || personOnly !== null;
+      found.set(key, { id, dir, kind, forPerson, raisedAt, run });
+    }
+  }
+  return [...found.values()];
+};
+
+const lastStep = (run: DispatchRunView) => {
+  if (run.outcome === "part-merged") return `${run.part} merged`;
+  const step = run.role === "gate" ? "gate" : `wave ${run.wave}`;
+  if (run.state === "silent") return `${step} went silent`;
+  const failed = run.gate?.failed ?? [];
+  return `${step} ${run.outcome ?? "ended"}${failed.length === 0 ? "" : ` (${failed.join(", ")})`}`;
+};
+
+/** A part's newest run carries its merge, so an initiative is over once that holds for every part. */
+const allPartsMerged = (runs: ReadonlyArray<DispatchRunView>) => {
+  const newest = new Map<string, DispatchRunView>();
+  for (const run of runs) if (!newest.has(run.part)) newest.set(run.part, run);
+  return [...newest.values()].every((run) => run.outcome === "part-merged");
+};
+
+/**
+ * The checks one part's gates keep failing, grouped by the gate that made each streak long enough.
+ * A cancelled, blocked or reused failing gate says nothing new about a check. Takes newest first.
+ */
+const failingStreaks = (runs: ReadonlyArray<DispatchRunView>) => {
+  if (runs[0]?.outcome === "part-merged") return [];
+  const gates = runs.filter(
+    ({ gate }) => gate?.outcome === "passed" || (gate?.outcome === "failed" && !gate.reused),
+  );
+  const streaks = new Map<DispatchRunView, { readonly checks: Array<string>; length: number }>();
+  for (const check of new Set(gates[0]?.gate?.failed)) {
+    const end = gates.findIndex(({ gate }) => gate?.failed.includes(check) !== true);
+    const length = end === -1 ? gates.length : end;
+    const reachedBy = gates[length - GATE_FAILURES_IN_A_ROW];
+    if (reachedBy === undefined) continue;
+    const streak = streaks.get(reachedBy);
+    if (streak === undefined) streaks.set(reachedBy, { checks: [check], length });
+    else streak.checks.push(check);
+  }
+  return [...streaks].map(([reachedBy, streak]) => ({ ...streak, reachedBy, newest: gates[0]! }));
+};
 
 interface Fire {
   readonly ruleId: RuleId;
@@ -288,11 +381,6 @@ const make = Effect.gen(function* () {
 
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
-    if (input.ruleId !== "pause-reached-end") {
-      for (const threadId of input.heldBy ?? (input.threadId === null ? [] : [input.threadId])) {
-        if (holdActive(yield* recordOf(threadId), nowMs)) return;
-      }
-    }
     const recordId =
       input.onceKey === undefined
         ? `fire_${NodeCrypto.randomUUID()}`
@@ -300,6 +388,11 @@ const make = Effect.gen(function* () {
     if (input.onceKey !== undefined) {
       const seen = yield* store.getRecord("rule-fire", recordId).pipe(Effect.mapError(storeFailed));
       if (Option.isSome(seen)) return;
+    }
+    if (input.ruleId !== "pause-reached-end") {
+      for (const threadId of input.heldBy ?? (input.threadId === null ? [] : [input.threadId])) {
+        if (holdActive(yield* recordOf(threadId), nowMs)) return;
+      }
     }
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
     const outcome = yield* store
@@ -562,6 +655,10 @@ const make = Effect.gen(function* () {
       case "thread-idle": {
         const record = yield* recordOf(change.threadId);
         if (record === null || record.stage.value?.stage === "done") return;
+        // A driver's quiet is judged by its dispatch work, which can run on between its turns.
+        const nowMs = yield* Clock.currentTimeMillis;
+        const work = yield* latestWork(yield* dispatchRuns, yield* findDriver, nowMs);
+        if (work.has(change.threadId)) return;
         return yield* fire({
           ruleId: "idle-nothing-to-wait-on",
           threadId: change.threadId,
@@ -578,13 +675,62 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const threadForRun = Effect.fnUntraced(function* (run: DispatchRunView) {
-    for (const record of yield* registry.records) {
-      if (record.run.value !== null && sameDir(record.run.value.dir, run.dir)) return record;
-      const worktree = (yield* inputs.thread(record.threadId))?.worktreePath ?? null;
-      if (worktree !== null && sameDir(worktree, run.dir)) return record;
+  /** Newest first. Unlike `ingest.runs`, which keeps one run per folder, this has every run. */
+  const dispatchRuns = store.listDispatchRuns().pipe(
+    Effect.map((runs) => runs.map(({ view }) => view)),
+    Effect.mapError(storeFailed),
+  );
+
+  /** Reads the overseen threads once and answers for any number of runs. */
+  const findDriver = Effect.gen(function* () {
+    const records = yield* registry.records;
+    const worktrees = yield* Effect.cached(
+      Effect.forEach(records, ({ threadId }) =>
+        Effect.map(inputs.thread(threadId), (thread) => thread?.worktreePath ?? null),
+      ),
+    );
+    return Effect.fnUntraced(function* (run: DispatchRunView) {
+      const named = records.find(({ threadId }) => threadId === run.threadId);
+      if (named !== undefined) return named;
+      const dirs = yield* worktrees;
+      const inFolder = records.find((record, index) =>
+        [record.run.value?.dir, dirs[index]].some((dir) => dir != null && sameDir(dir, run.dir)),
+      );
+      return inFolder ?? null;
+    });
+  });
+  type FindDriver = Effect.Success<typeof findDriver>;
+
+  const threadForRun = (run: DispatchRunView) =>
+    Effect.flatMap(findDriver, (driverOf) => driverOf(run));
+
+  /** What each driver last worked on; one driver moves from one piece of work to the next. */
+  const latestWork = Effect.fnUntraced(function* (
+    runs: ReadonlyArray<DispatchRunView>,
+    driverOf: FindDriver,
+    nowMs: number,
+  ) {
+    const latest = new Map<
+      ThreadId,
+      {
+        readonly driver: CoordinatorThreadRecord;
+        readonly runs: ReadonlyArray<DispatchRunView>;
+        readonly open: boolean;
+      }
+    >();
+    for (const [newest, ...older] of Map.groupBy(runs, workOf).values()) {
+      if (newest === undefined || nowMs - Date.parse(newest.lastRowAt) > PACE_WINDOW_MS) continue;
+      const group = [newest, ...older];
+      const running = group.filter((run) => run.state === "open");
+      const open = running.length > 0;
+      for (const run of open ? running : [newest]) {
+        const driver = yield* driverOf(run);
+        if (driver !== null && (open || !latest.has(driver.threadId))) {
+          latest.set(driver.threadId, { driver, runs: group, open });
+        }
+      }
     }
-    return null;
+    return latest;
   });
 
   const failures = new Map<string, { run: DispatchRunView; due: number }>();
@@ -670,20 +816,131 @@ const make = Effect.gen(function* () {
         observedAt: run.lastRowAt,
       });
     }
-    if (change.kind === "decision-opened") {
-      const record = yield* threadForRun(run);
-      const decision = run.openDecisions.at(-1);
-      if (record === null || decision === undefined) return;
-      return yield* fire({
-        ruleId: "decision-opened",
-        threadId: record.threadId,
-        threadTitle: record.title,
-        kind: "dispatch-decision",
-        text: `${where} opened a ${decision.kind} decision${decision.needsPerson ? " that needs a person" : ""} (${decision.id} in ${run.dir})`,
+  });
+
+  // The link's overseer is in every key below: a new coordinator never saw what its predecessor was
+  // told, and takes a driver over with a new link.
+  const paceKey = (driver: CoordinatorThreadRecord, ...parts: ReadonlyArray<string | number>) =>
+    JSON.stringify([driver.link.overseerThreadId, ...parts]);
+
+  const checkDecisions = Effect.fnUntraced(function* (
+    runs: ReadonlyArray<DispatchRunView>,
+    driverOf: FindDriver,
+    nowMs: number,
+  ) {
+    const due = new Map<CoordinatorThreadRecord, Array<OpenDecision>>();
+    for (const decision of openDecisionsOf(runs, nowMs)) {
+      const waited = nowMs - Date.parse(decision.raisedAt);
+      if (!decision.forPerson && waited < DECISION_WAIT_MS) continue;
+      const driver = yield* driverOf(decision.run);
+      if (driver !== null) due.set(driver, [...(due.get(driver) ?? []), decision]);
+    }
+    for (const [driver, decisions] of due) {
+      for (const decision of decisions) {
+        const { id, dir, kind, forPerson, raisedAt } = decision;
+        const state = forPerson
+          ? "needs a person"
+          : `open ${duration(nowMs - Date.parse(raisedAt))}`;
+        // A wake keeps one line per driver and rule, so each line names the others.
+        const others = decisions.filter((other) => other !== decision).map((other) => other.id);
+        yield* fire({
+          ruleId: "decision-opened",
+          threadId: driver.threadId,
+          threadTitle: driver.title,
+          kind: "dispatch-decision",
+          text: `${id} in ${dir}: ${kind} decision ${state}${others.length === 0 ? "" : `; ${others.length} more open: ${others.join(", ")}`}`,
+          source: "dispatch-feed",
+          observedAt: raisedAt,
+          onceKey: paceKey(driver, dir, id, raisedAt),
+        });
+      }
+    }
+  });
+
+  const checkGates = Effect.fnUntraced(function* (
+    runs: ReadonlyArray<DispatchRunView>,
+    driverOf: FindDriver,
+    nowMs: number,
+  ) {
+    const parts = Map.groupBy(runs, (run) => JSON.stringify([workOf(run), run.part]));
+    for (const [part, partRuns] of parts) {
+      for (const { checks, length, reachedBy, newest } of failingStreaks(partRuns)) {
+        if (nowMs - Date.parse(newest.lastRowAt) > PACE_WINDOW_MS) continue;
+        const driver = yield* driverOf(newest);
+        if (driver === null) continue;
+        yield* fire({
+          ruleId: "thread-failed",
+          threadId: driver.threadId,
+          threadTitle: driver.title,
+          kind: "gate-failing",
+          text: `gate failed ${length} times in a row on ${checks.join(", ")} in ${newest.part}`,
+          source: "dispatch-feed",
+          observedAt: newest.lastRowAt,
+          onceKey: paceKey(driver, part, reachedBy.run, reachedBy.wave, reachedBy.lastRowAt),
+        });
+      }
+    }
+  });
+
+  const checkStandstills = Effect.fnUntraced(function* (
+    runs: ReadonlyArray<DispatchRunView>,
+    driverOf: FindDriver,
+    nowMs: number,
+  ) {
+    for (const { driver, runs: work, open } of (yield* latestWork(
+      runs,
+      driverOf,
+      nowMs,
+    )).values()) {
+      const newest = work[0]!;
+      const still = nowMs - Date.parse(newest.lastRowAt);
+      const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
+      if (open || mark === undefined || allPartsMerged(work)) continue;
+      if (driver.stage.value?.stage === "done") continue;
+      if ((yield* inputs.threadState(driver.threadId))?.turnRunning !== false) continue;
+      const waiting = openDecisionsOf(work, nowMs).toSorted((left, right) =>
+        left.raisedAt < right.raisedAt ? -1 : 1,
+      );
+      const oldest = waiting[0];
+      const decisions =
+        oldest === undefined
+          ? ""
+          : `; ${waiting.length} decision${waiting.length === 1 ? "" : "s"} open ${duration(nowMs - Date.parse(oldest.raisedAt))}: ${waiting.map(({ id }) => id).join(", ")}`;
+      yield* fire({
+        ruleId: "idle-nothing-to-wait-on",
+        threadId: driver.threadId,
+        threadTitle: driver.title,
+        kind: "standstill",
+        text: `no run or gate for ${duration(still)}; last: ${lastStep(newest)}${decisions}`,
         source: "dispatch-feed",
-        observedAt: run.lastRowAt,
+        observedAt: yield* nowIso,
+        onceKey: paceKey(driver, workOf(newest), newest.lastRowAt, mark),
       });
     }
+  });
+
+  /** Nobody waits on a settled or finished driver, whatever its runs still show. */
+  const listensTo = Effect.fnUntraced(function* (driver: CoordinatorThreadRecord) {
+    const stage = driver.stage.value;
+    // Dispatch calls a stage done when one part merges, which does not end the driver's work.
+    if (stage?.stage === "done" && stage.stageSource !== "dispatch") return false;
+    return (yield* inputs.threadState(driver.threadId))?.settled !== true;
+  });
+
+  const checkPace = Effect.fn("WakeRules.checkPace")(function* () {
+    // After a restart the stored runs are as old as the shutdown until the feed is read again.
+    yield* ingest.refresh;
+    if ((yield* ingest.health).state !== "live") return;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const runs = yield* dispatchRuns;
+    const anyDriver = yield* findDriver;
+    const driverOf: FindDriver = Effect.fnUntraced(function* (run) {
+      const driver = yield* anyDriver(run);
+      return driver !== null && (yield* listensTo(driver)) ? driver : null;
+    });
+    yield* checkDecisions(runs, driverOf, nowMs);
+    yield* checkGates(runs, driverOf, nowMs);
+    yield* checkStandstills(runs, driverOf, nowMs);
   });
 
   // The feed starts before the rules follow it, so an answer it read first is only in its runs.
@@ -694,12 +951,13 @@ const make = Effect.gen(function* () {
         : [],
     );
     if (linked.length === 0) return;
-    const runs = yield* ingest.runs;
+    const runs = yield* dispatchRuns;
     for (const { dir, id, createdAt } of linked) {
-      const settled = runs.some(
-        (run) =>
-          run.dir === dir &&
-          run.resolvedDecisions.some((decision) => decision.id === id && decision.at >= createdAt),
+      const settled = runs.some((run) =>
+        run.resolvedDecisions.some(
+          (decision) =>
+            (decision.dir ?? run.dir) === dir && decision.id === id && decision.at >= createdAt,
+        ),
       );
       if (settled) yield* calls.supersedeForDecision(dir, id, null);
     }
@@ -1000,6 +1258,7 @@ const make = Effect.gen(function* () {
     yield* checkModelMix(nowMs).pipe(guarded("model mix"));
     yield* checkWatches(nowMs).pipe(guarded("watches"));
     yield* checkRecords(nowMs).pipe(guarded("records"));
+    yield* checkPace().pipe(guarded("pace"));
   });
 
   const follow = <A, E>(changes: Stream.Stream<A>, handle: (change: A) => Effect.Effect<void, E>) =>
