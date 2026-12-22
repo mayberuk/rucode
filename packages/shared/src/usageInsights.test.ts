@@ -308,6 +308,23 @@ describe("forecastWindow", () => {
     });
   });
 
+  it("keeps samples whose reset differs from the window's only below the minute", () => {
+    // Both resets round to 17:00, so the pair is one period: 6 points in 30 minutes is 12 an hour.
+    const result = forecast([
+      {
+        at: utc("11:30"),
+        usedPercent: 40,
+        resetsAt: DateTime.makeUnsafe("2026-12-21T16:59:59.700Z"),
+      },
+      {
+        at: utc("12:00"),
+        usedPercent: 46,
+        resetsAt: DateTime.makeUnsafe("2026-12-21T17:00:00.400Z"),
+      },
+    ]);
+    expect([result.pointsPerHour, format(result.runsOutAt)]).toEqual([12, iso("16:30")]);
+  });
+
   it("reports what is left unused when the reset comes first", () => {
     // 4 an hour for 5 hours adds 20 to the 46 already used.
     const result = forecast([sample("11:30", 44), sample("12:00", 46)]);
@@ -956,6 +973,46 @@ describe("headroomAt", () => {
 
   it("is null when no reset will bring the room", () => {
     expect(at(both, [reading(main, [window(90)]), reading(spare, [])])).toBeNull();
+  });
+});
+
+describe("model-scoped weekly windows", () => {
+  const scoped = (percent: number) =>
+    window(percent, { id: "seven_day_fable", kind: "weekly", resetsAt: "24 08:00" });
+
+  it("do not make an account wait", () => {
+    const accounts = fleet(fleetAccount(work));
+    const readings = [reading(work, [window(20, { resetsAt: "16:20" }), scoped(100)], 1)];
+    const coverage = forecastPoolCoverage(pool(workPoolKey), accounts, readings, now);
+    expect([coverage.gap, coverage.waiting]).toEqual([null, []]);
+    const [lane] = poolLanes(pool(workPoolKey), accounts, readings, now, 2);
+    expect(lane!.segments.map((s) => [s.kind, format(s.start), format(s.end)])).toEqual([
+      ["run", iso("12:00"), iso("14:00")],
+    ]);
+  });
+
+  it("do not delay headroom", () => {
+    const accounts = fleet(fleetAccount(main));
+    const readings = [reading(main, [window(10, { resetsAt: "16:20" }), scoped(100)])];
+    expect(format(headroomAt(pool(personalPoolKey), accounts, readings, 20, now))).toBe(
+      iso("12:00"),
+    );
+  });
+
+  it("do not limit the account", () => {
+    expect(
+      limitedUntilFor(
+        {
+          checkedAt: iso("11:55"),
+          windows: [providerWindow(100, "24 08:00", { id: "seven_day_fable", kind: "weekly" })],
+        },
+        now,
+      ),
+    ).toBeNull();
+    const [merged] = mergeAccountReadings([
+      answer(devbox, "12:00", { _tag: "accounts", result: [reading(main, [scoped(100)])] }),
+    ]);
+    expect(merged!.limitedUntil).toBeNull();
   });
 });
 

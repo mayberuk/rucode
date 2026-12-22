@@ -28,8 +28,11 @@ import * as Option from "effect/Option";
 import { effectivePoolKey, type AccountFleet, type AccountFleetPool } from "./accountRegistry.ts";
 import { paceOf, remainingPercent } from "./usageLimits.ts";
 
+/** @public */
 export const USAGE_STALE_AFTER_MINUTES = 15;
+/** @public */
 export const USAGE_PACE_LOOKBACK_MINUTES = 60;
+/** @public */
 export const USAGE_LANES_HOURS = 6;
 
 const MINUTE = 60_000;
@@ -55,12 +58,30 @@ function groupBy<T>(items: Iterable<T>, key: (item: T) => string): Map<string, T
   return groups;
 }
 
+const SCOPED_WINDOW_PREFIX = "seven_day_";
+
+// Mirrors windowLimitsModel in the server's claudeUsageLimits.ts: an account-wide view has no
+// model, so a model-scoped weekly window blocks nothing here.
+const limitsAccount = (windowId: string) => !windowId.startsWith(SCOPED_WINDOW_PREFIX);
+
+// Probes and stream events can report one reset with different sub-second precision; no two
+// resets fall within a minute of each other, so the minute names the reset period.
+const resetPeriod = (resetsAt: DateTime.Utc | null) =>
+  resetsAt === null ? null : Math.round(millis(resetsAt) / MINUTE);
+
 function latestExhaustedReset(
-  windows: ReadonlyArray<{ readonly usedPercent: number; readonly resetsAt: DateTime.Utc | null }>,
+  windows: ReadonlyArray<{
+    readonly windowId: string;
+    readonly usedPercent: number;
+    readonly resetsAt: DateTime.Utc | null;
+  }>,
   now: DateTime.Utc,
 ): DateTime.Utc | null {
-  const resets = windows.flatMap(({ usedPercent, resetsAt }) =>
-    usedPercent >= 100 && resetsAt !== null && millis(resetsAt) > millis(now)
+  const resets = windows.flatMap(({ windowId, usedPercent, resetsAt }) =>
+    limitsAccount(windowId) &&
+    usedPercent >= 100 &&
+    resetsAt !== null &&
+    millis(resetsAt) > millis(now)
       ? [millis(resetsAt)]
       : [],
   );
@@ -78,6 +99,7 @@ export function limitedUntilFor(
 ): DateTime.Utc | null {
   return latestExhaustedReset(
     (limits?.windows ?? []).map((window) => ({
+      windowId: window.id,
       usedPercent: window.usedPercent,
       resetsAt: parseReset(window),
     })),
@@ -107,10 +129,11 @@ export function forecastWindow(
   const nowMs = millis(now);
   const resetsAt = parseReset(current);
   const resetMs = millisOrNull(resetsAt);
+  const period = resetPeriod(resetsAt);
   const since = nowMs - USAGE_PACE_LOOKBACK_MINUTES * MINUTE;
   const slope = leastSquaresSlope(
     samples
-      .filter((sample) => millis(sample.at) >= since && millisOrNull(sample.resetsAt) === resetMs)
+      .filter((sample) => millis(sample.at) >= since && resetPeriod(sample.resetsAt) === period)
       .map((sample) => [(millis(sample.at) - since) / HOUR, sample.usedPercent] as const),
   );
   const pointsPerHour = slope === null ? null : Math.max(0, slope);
@@ -447,8 +470,10 @@ function mergeIntervals(intervals: ReadonlyArray<Interval>): ReadonlyArray<Inter
   return merged;
 }
 
+const windowLimitsAccount = (window: UsageWindowForecast) => limitsAccount(window.windowId);
+
 function exhaustedSpans(reading: UsageAccountReading, now: number): ReadonlyArray<Interval> {
-  return reading.windows.flatMap((window) => {
+  return reading.windows.filter(windowLimitsAccount).flatMap((window) => {
     const end = millisOrNull(window.resetsAt);
     // A full window needs no pace to be known as run out.
     const runsOut = window.usedPercent >= 100 ? now : millisOrNull(window.runsOutAt);
@@ -576,9 +601,10 @@ export function headroomAt(
   const times = poolAccounts(pool, fleet).flatMap((account) => {
     if (!account.signIns.some((signIn) => signIn.eligibleForAutomatic)) return [];
     const reading = readings.find((entry) => entry.accountKey === account.key);
-    if (!reading || reading.windows.length === 0) return [];
+    const windows = reading?.windows.filter(windowLimitsAccount) ?? [];
+    if (windows.length === 0) return [];
     const readyAt = Math.max(
-      ...reading.windows.map((window) => {
+      ...windows.map((window) => {
         if (percentLeft(window) >= percent) return nowMs;
         const reset = millisOrNull(window.resetsAt);
         return reset === null ? Infinity : Math.max(nowMs, reset);

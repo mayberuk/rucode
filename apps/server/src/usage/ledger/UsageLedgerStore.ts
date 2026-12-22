@@ -30,6 +30,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -232,12 +233,31 @@ const basicIso = (ms: number) =>
 type Opened =
   | { readonly _tag: "ready"; readonly sql: SqlClient.SqlClient }
   | { readonly _tag: "newer" }
-  | { readonly _tag: "failed"; readonly cause: SqlError };
+  | { readonly _tag: "failed"; readonly cause: PlatformError | SqlError };
+
+const isNewerFormat = (version: number) =>
+  !Number.isInteger(version) || version > USAGE_LEDGER_FORMAT_VERSION;
+
+// Read-only because closing a writable connection checkpoints a leftover WAL into the file.
+const readVersionWithoutWriting = Effect.fn("UsageLedgerStore.readVersionWithoutWriting")(
+  function* (filename: string) {
+    const fs = yield* FileSystem.FileSystem;
+    if (!(yield* fs.exists(filename))) return 0;
+    return yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA busy_timeout = 5000`;
+      return yield* readFormatVersion(sql);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename, readonly: true })));
+  },
+);
 
 const openLedger = Effect.fn("UsageLedgerStore.open")(function* (filename: string) {
   const outer = yield* Effect.scope;
   const scope = yield* Scope.fork(outer);
   const attempt = Effect.gen(function* () {
+    if (isNewerFormat(yield* readVersionWithoutWriting(filename))) {
+      return { _tag: "newer" } as const;
+    }
     const context = yield* Layer.buildWithScope(
       NodeSqliteClient.layer({
         filename,
@@ -248,10 +268,12 @@ const openLedger = Effect.fn("UsageLedgerStore.open")(function* (filename: strin
     );
     const sql = Context.get(context, SqlClient.SqlClient);
     yield* sql`PRAGMA busy_timeout = 5000`;
-    const { before } = yield* applyLedgerUpgradesIfOlder(sql);
-    if (!Number.isInteger(before) || before > USAGE_LEDGER_FORMAT_VERSION) {
-      return { _tag: "newer" } as const;
-    }
+    yield* sql`PRAGMA journal_mode = WAL`;
+    yield* sql`PRAGMA synchronous = NORMAL`;
+    yield* sql`PRAGMA temp_store = MEMORY`;
+    // Another server may have upgraded the file since the read-only check.
+    const { before } = yield* applyLedgerUpgrades(sql);
+    if (isNewerFormat(before)) return { _tag: "newer" } as const;
     return { _tag: "ready", sql } as const;
   });
   const opened: Opened = yield* attempt.pipe(
@@ -259,19 +281,6 @@ const openLedger = Effect.fn("UsageLedgerStore.open")(function* (filename: strin
   );
   if (opened._tag !== "ready") yield* Scope.close(scope, Exit.void);
   return opened;
-});
-
-// Reads the stamp before any write, so a newer file never sees even a journal-mode change.
-const applyLedgerUpgradesIfOlder = Effect.fn("UsageLedgerStore.upgrade")(function* (
-  sql: SqlClient.SqlClient,
-) {
-  const before = yield* readFormatVersion(sql);
-  if (!Number.isInteger(before) || before > USAGE_LEDGER_FORMAT_VERSION) return { before };
-  yield* sql`PRAGMA journal_mode = WAL`;
-  yield* sql`PRAGMA synchronous = NORMAL`;
-  yield* sql`PRAGMA temp_store = MEMORY`;
-  yield* applyLedgerUpgrades(sql);
-  return { before };
 });
 
 const make = Effect.gen(function* () {
@@ -385,6 +394,11 @@ const make = Effect.gen(function* () {
               ON CONFLICT (provider, request_id) DO UPDATE SET
                 at = min(at, excluded.at),
                 rate_model = coalesce(rate_model, excluded.rate_model),
+                speed = CASE
+                  WHEN 'ultrafast' IN (speed, excluded.speed) THEN 'ultrafast'
+                  WHEN 'fast' IN (speed, excluded.speed) THEN 'fast'
+                  ELSE speed
+                END,
                 session_id = ${sql.literal(transcriptFirst("session_id"))},
                 account_key = coalesce(account_key, excluded.account_key),
                 provider_account_hash = coalesce(provider_account_hash, excluded.provider_account_hash),
@@ -408,8 +422,8 @@ const make = Effect.gen(function* () {
                 cache_read_tokens = max(cache_read_tokens, excluded.cache_read_tokens),
                 output_tokens = max(output_tokens, excluded.output_tokens),
                 reasoning_tokens = max(reasoning_tokens, excluded.reasoning_tokens),
-                cost_source = CASE WHEN excluded.cost_usd > cost_usd THEN excluded.cost_source ELSE cost_source END,
-                cost_usd = max(cost_usd, excluded.cost_usd)
+                cost_source = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_source ELSE cost_source END,
+                cost_usd = CASE WHEN ${sql.literal(INCOMING_COST_WINS)} THEN excluded.cost_usd ELSE cost_usd END
             `;
           }
           return { inserted, merged };
@@ -658,7 +672,7 @@ const make = Effect.gen(function* () {
     input: UsageLedgerQuery,
     labels?: UsageLedgerLabelResolver,
   ) {
-    const result = yield* withSql("query", (sql) => runQuery(sql, input));
+    const result = yield* withSql("query", (sql) => sql.withTransaction(runQuery(sql, input)));
     const resolver = labelGroupOf(input.groupBy);
     if (labels === undefined || resolver === null) return result;
     const keys = result.groups
@@ -854,6 +868,13 @@ const INCOMING_TRANSCRIPT = "excluded.origin = 'transcript' AND origin <> 'trans
 const transcriptFirst = (column: string) =>
   `CASE WHEN ${INCOMING_TRANSCRIPT} THEN coalesce(excluded.${column}, ${column}) ELSE coalesce(${column}, excluded.${column}) END`;
 
+// What the provider billed beats any estimate, however large; otherwise the larger cost stays.
+const INCOMING_COST_WINS = `CASE
+  WHEN (excluded.cost_source = 'providerReported') = (cost_source = 'providerReported')
+    THEN excluded.cost_usd > cost_usd
+  ELSE excluded.cost_source = 'providerReported'
+END`;
+
 const chunks = <A>(items: ReadonlyArray<A>) => Arr.chunksOf(items, INSERT_CHUNK);
 
 const recordRow = (record: LedgerRecord) => ({
@@ -998,8 +1019,16 @@ const runQuery = Effect.fn("UsageLedgerStore.runQuery")(function* (
     readonly key: string;
     readonly start: number;
     readonly end: number;
+    readonly clipToDay?: boolean;
     readonly extra?: Statement.Fragment;
   }) => {
+    const dayStart = sql.literal(`(at / ${DAY_MS}) * ${DAY_MS}`);
+    const spanStart = options.clipToDay
+      ? sql`max(${options.start}, ${dayStart})`
+      : sql`${options.start}`;
+    const spanEnd = options.clipToDay
+      ? sql`min(${options.end}, ${dayStart} + ${DAY_MS})`
+      : sql`${options.end}`;
     const where = sql.and([
       sql`at >= ${options.start}`,
       sql`at < ${options.end}`,
@@ -1009,7 +1038,8 @@ const runQuery = Effect.fn("UsageLedgerStore.runQuery")(function* (
     // With exactly one max() aggregate in spans, SQLite takes latest_context_tokens from its row.
     return sql<AggregateRow>`
       WITH base AS (
-        SELECT ${sql.literal(options.key)} AS k, * FROM usage_records WHERE ${where}
+        SELECT ${sql.literal(options.key)} AS k, ${spanStart} AS span_start, ${spanEnd} AS span_end, *
+        FROM usage_records WHERE ${where}
       ),
       totals AS (
         SELECT k,
@@ -1027,12 +1057,15 @@ const runQuery = Effect.fn("UsageLedgerStore.runQuery")(function* (
       ),
       spans AS (
         SELECT d.k AS k,
-          count(*) AS sessions,
-          sum(max(0, min(s.last_at, ${options.end}) - max(s.first_at, ${options.start}))) AS active_ms,
+          count(DISTINCT d.provider || ':' || d.session_id) AS sessions,
+          sum(max(0, min(s.last_at, d.span_end) - max(s.first_at, d.span_start))) AS active_ms,
           max(s.last_at) AS latest_at,
           s.latest_context_tokens AS latest_context,
           sum(s.compactions) AS compactions
-        FROM (SELECT DISTINCT k, provider, session_id FROM base WHERE session_id IS NOT NULL) d
+        FROM (
+          SELECT DISTINCT k, span_start, span_end, provider, session_id
+          FROM base WHERE session_id IS NOT NULL
+        ) d
         LEFT JOIN usage_sessions s ON s.provider = d.provider AND s.session_id = d.session_id
         GROUP BY d.k
       )
@@ -1050,7 +1083,8 @@ const runQuery = Effect.fn("UsageLedgerStore.runQuery")(function* (
   const previous = input.compareWithPrevious
     ? yield* aggregate({ key: "''", start: startMs - (endMs - startMs), end: startMs })
     : null;
-  const grouped = yield* aggregate({ key, start: startMs, end: endMs });
+  const clipToDay = input.groupBy === "day";
+  const grouped = yield* aggregate({ key, start: startMs, end: endMs, clipToDay });
 
   const top = grouped.slice(0, USAGE_LEDGER_GROUP_LIMIT);
   const contextual = input.groupBy === "thread" || input.groupBy === "session";
@@ -1069,6 +1103,7 @@ const runQuery = Effect.fn("UsageLedgerStore.runQuery")(function* (
       key: `'${USAGE_GROUP_OTHER}'`,
       start: startMs,
       end: endMs,
+      clipToDay,
       extra: sql`${sql.literal(key)} NOT IN ${sql.in(top.map((row) => row.k))}`,
     });
     groups.push({

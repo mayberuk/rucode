@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type UsageLedgerQuery,
+  type UsageLedgerResult,
   type UsageTokenSplit,
   type UsageTotals,
 } from "@t3tools/contracts";
@@ -142,13 +143,14 @@ interface RecordRow {
   readonly reasoning_tokens: number;
   readonly cost_usd: number;
   readonly cost_source: string;
+  readonly speed: string;
 }
 
 const readRecords = readLedger(
   (sql) => sql<RecordRow>`
     SELECT request_id, at, account_key, provider_account_hash, origin, source, project_id,
       thread_id, initiative, folder, input_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
-      cache_read_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
+      cache_read_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source, speed
     FROM usage_records ORDER BY provider, request_id
   `,
 );
@@ -262,6 +264,35 @@ ledgerTest("leaves a newer-format ledger unchanged and refuses every read and wr
   }),
 );
 
+ledgerTest("leaves a newer-format ledger and its leftover WAL byte-identical", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const config = yield* ServerConfig.ServerConfig;
+    const filename = yield* ledgerPath;
+    yield* fs.makeDirectory(`${config.stateDir}/usage`, { recursive: true });
+    const live = `${config.stateDir}/live.sqlite`;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA journal_mode = WAL`;
+      yield* sql`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+      yield* sql`INSERT INTO meta VALUES ('format_version', '2')`;
+      // Copied while the connection is open, as a crash leaves them: the stamp is only in the WAL.
+      yield* fs.copyFile(live, filename);
+      yield* fs.copyFile(`${live}-wal`, `${filename}-wal`);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: live })));
+    const database = yield* fs.readFile(filename);
+    const wal = yield* fs.readFile(`${filename}-wal`);
+    assert.isAbove(wal.length, 0);
+
+    const status = yield* Effect.scoped(Effect.flatMap(openStore, (store) => store.status()));
+
+    assert.deepStrictEqual(status, { state: "unavailable", reason: "newerFormat" });
+    assert.deepStrictEqual(yield* fs.readFile(filename), database);
+    assert.isTrue(yield* fs.exists(`${filename}-wal`));
+    assert.deepStrictEqual(yield* fs.readFile(`${filename}-wal`), wal);
+  }),
+);
+
 ledgerTest("moves an unreadable ledger aside under a timestamped name and starts a new one", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -371,6 +402,62 @@ ledgerTest("merges a repeated request into one row with the larger value of each
         ["req-2", 3],
         ["req-2", 7],
       ],
+    );
+  }),
+);
+
+ledgerTest("a provider-reported cost beats a larger estimate in either insertion order", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const insertBothOrders = (
+      name: string,
+      a: Partial<UsageLedgerStore.LedgerRecord>,
+      b: Partial<UsageLedgerStore.LedgerRecord>,
+    ) =>
+      Effect.gen(function* () {
+        yield* store.insertRecords([record(`${name}-ab`, a), record(`${name}-ba`, b)]);
+        yield* store.insertRecords([record(`${name}-ab`, b), record(`${name}-ba`, a)]);
+      });
+    const estimate = { costUsd: 0.5, costSource: "modelPriced" } as const;
+    const reported = { costUsd: 0.4, costSource: "providerReported" } as const;
+    yield* insertBothOrders("larger-estimate", estimate, reported);
+    yield* insertBothOrders("smaller-estimate", { ...estimate, costUsd: 0.3 }, reported);
+    yield* insertBothOrders("two-reported", reported, { ...reported, costUsd: 0.2 });
+    yield* insertBothOrders("two-estimates", estimate, { ...estimate, costUsd: 0.6 });
+
+    assert.deepStrictEqual(
+      (yield* readRecords).map((row) => [row.request_id, row.cost_usd, row.cost_source]),
+      [
+        ["larger-estimate-ab", 0.4, "providerReported"],
+        ["larger-estimate-ba", 0.4, "providerReported"],
+        ["smaller-estimate-ab", 0.4, "providerReported"],
+        ["smaller-estimate-ba", 0.4, "providerReported"],
+        ["two-estimates-ab", 0.6, "modelPriced"],
+        ["two-estimates-ba", 0.6, "modelPriced"],
+        ["two-reported-ab", 0.4, "providerReported"],
+        ["two-reported-ba", 0.4, "providerReported"],
+      ],
+    );
+  }),
+);
+
+ledgerTest("a merged row keeps the faster speed in either insertion order", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const pairs = [
+      ["standard", "fast", "fast"],
+      ["fast", "standard", "fast"],
+      ["standard", "ultrafast", "ultrafast"],
+      ["ultrafast", "fast", "ultrafast"],
+      ["standard", "standard", "standard"],
+    ] as const;
+    for (const [index, [first, second]] of pairs.entries()) {
+      yield* store.insertRecords([record(`req-${index}`, { speed: first })]);
+      yield* store.insertRecords([record(`req-${index}`, { speed: second })]);
+    }
+    assert.deepStrictEqual(
+      (yield* readRecords).map((row) => row.speed),
+      pairs.map(([, , kept]) => kept),
     );
   }),
 );
@@ -612,6 +699,107 @@ ledgerTest(
         result.previousTotals,
         totals({ costUsd: 12, requests: 2, sessions: 1, activeHours: 2 }),
       );
+    }),
+);
+
+ledgerTest("a query reads one snapshot while other fibers insert", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const threadRecord = (index: number) =>
+      record(`req-${index}`, { threadId: ThreadId.make(`thread-${index}`), costUsd: index + 1 });
+    yield* store.insertRecords(Array.from({ length: 205 }, (_, index) => threadRecord(index)));
+    const [result] = yield* Effect.all(
+      [
+        store.query(query({ groupBy: "thread" })),
+        ...Array.from({ length: 10 }, (_, index) =>
+          store.insertRecords([threadRecord(205 + index)]),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const grouped = result.groups.reduce((sum, group) => sum + group.totals.requests, 0);
+    const charted = result.series.flatMap((point) => point.values);
+    assert.strictEqual(grouped, result.totals.requests);
+    assert.strictEqual(
+      result.groups.reduce((sum, group) => sum + group.totals.costUsd, 0),
+      result.totals.costUsd,
+    );
+    assert.strictEqual(
+      charted.reduce((sum, value) => sum + value.costUsd, 0),
+      result.totals.costUsd,
+    );
+  }),
+);
+
+ledgerTest("day groups clip session hours to the day being grouped and to the range", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    yield* store.insertRecords([
+      record("day-1", { at: utc(T0 + 23 * HOUR), sessionId: "s-1", costUsd: 2 }),
+      record("day-2", { at: utc(T0 + 25 * HOUR), sessionId: "s-1", costUsd: 1 }),
+    ]);
+    yield* store.upsertSessions([
+      {
+        provider: "claude",
+        sessionId: "s-1",
+        threadId: null,
+        firstAt: utc(T0 + 20 * HOUR),
+        lastAt: utc(T0 + 29 * HOUR),
+        latestContextTokens: null,
+        compactions: 0,
+      },
+    ]);
+    const hoursByDay = (result: UsageLedgerResult) =>
+      result.groups.map((group) => [group.key, group.totals.sessions, group.totals.activeHours]);
+
+    const whole = yield* store.query(query({ groupBy: "day", end: utc(T0 + 2 * DAY) }));
+    assert.deepStrictEqual(hoursByDay(whole), [
+      ["2026-12-01", 1, 4],
+      ["2026-12-02", 1, 5],
+    ]);
+    assert.strictEqual(whole.totals.activeHours, 9);
+
+    const narrow = yield* store.query(
+      query({ groupBy: "day", start: utc(T0 + 22 * HOUR), end: utc(T0 + 27 * HOUR) }),
+    );
+    assert.deepStrictEqual(hoursByDay(narrow), [
+      ["2026-12-01", 1, 2],
+      ["2026-12-02", 1, 3],
+    ]);
+  }),
+);
+
+ledgerTest(
+  "days beyond the group limit count a session once and only its hours on those days",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      yield* store.insertRecords(
+        Array.from({ length: 202 }, (_, index) =>
+          record(`req-${index}`, {
+            at: utc(T0 + index * DAY),
+            sessionId: "s-long",
+            costUsd: index + 1,
+          }),
+        ),
+      );
+      yield* store.upsertSessions([
+        {
+          provider: "claude",
+          sessionId: "s-long",
+          threadId: null,
+          firstAt: utc(T0),
+          lastAt: utc(T0 + 202 * DAY),
+          latestContextTokens: null,
+          compactions: 0,
+        },
+      ]);
+      const result = yield* store.query(query({ groupBy: "day", end: utc(T0 + 202 * DAY) }));
+      // The two cheapest days fall under other: 1 + 2 dollars over 2 * 24 hours.
+      assert.deepInclude(result.groups[200], {
+        key: "other",
+        totals: totals({ costUsd: 3, requests: 2, sessions: 1, activeHours: 48 }),
+      });
     }),
 );
 
