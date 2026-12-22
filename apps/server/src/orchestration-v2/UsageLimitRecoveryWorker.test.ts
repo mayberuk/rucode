@@ -131,6 +131,7 @@ describe("cross-account retry", () => {
     readonly automatic?: boolean;
     readonly afterLimitedSwitch?: boolean;
     readonly declined?: boolean;
+    readonly failedRunText?: string;
   }) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(nowMs);
@@ -170,7 +171,19 @@ describe("cross-account retry", () => {
                     modelSelection: { instanceId: "codex", model: "gpt-5.1-codex" },
                   },
                   runs: [],
-                  messages: [],
+                  messages:
+                    options.failedRunText === undefined
+                      ? []
+                      : [
+                          {
+                            id: "message:failed-run",
+                            threadId: options.candidate.id,
+                            runId: limitedRunId,
+                            role: "user",
+                            text: options.failedRunText,
+                            attachments: [],
+                          },
+                        ],
                   providerThreads: [],
                   providerTurns: [],
                   turnItems: options.afterLimitedSwitch
@@ -270,6 +283,33 @@ describe("cross-account retry", () => {
         assert.deepEqual(result.dispatched, []);
         assert.deepEqual(result.planned, []);
       }),
+  );
+
+  it.effect.each(["/compact", "  /Compact "])(
+    "does not continue a failed compaction run (%j) on another account",
+    (failedRunText) =>
+      Effect.gen(function* () {
+        const result = yield* sweepOnce({
+          candidate: unarmed(null),
+          decision: move,
+          autoResume: false,
+          failedRunText,
+        });
+        assert.deepEqual(result.dispatched, []);
+        assert.deepEqual(result.planned, []);
+      }),
+  );
+
+  it.effect("still continues a failed turn the owner asked for", () =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(null),
+        decision: move,
+        autoResume: false,
+        failedRunText: "Fix the flaky test",
+      });
+      assert.lengthOf(result.dispatched, 1);
+    }),
   );
 
   it.effect("does not resend when the orchestrator declined the continuation", () =>

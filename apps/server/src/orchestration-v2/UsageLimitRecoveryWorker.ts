@@ -1,5 +1,6 @@
 import {
   CommandId,
+  isCompactionCommandMessage,
   MessageId,
   resolveProjectProviderInstanceEnabled,
   RunId,
@@ -144,8 +145,9 @@ const makeSweep = Effect.gen(function* () {
       const providerThreadIds = activeProviderThreadId === null ? [] : [activeProviderThreadId];
       const records = yield* projections.getThreadRecords(
         thread.id,
-        ["runs", "providerThreads", "providerTurns", "turnItems"],
+        ["runs", "messages", "providerThreads", "providerTurns", "turnItems"],
         {
+          messageRunIds: [failedRunId],
           runStatuses: UNFINISHED_RUN_STATUSES,
           includeLatestExecutedRun: true,
           providerThreadIds,
@@ -165,6 +167,8 @@ const makeSweep = Effect.gen(function* () {
         )
       )
         return false;
+      // Nobody asked for a compaction turn, so its limit must not start a turn of the owner's work.
+      if (records.messages.some(isCompactionCommandMessage)) return false;
       const decision = yield* active.planTurnStart({
         thread: { ...records, messages: [] },
         run: {
