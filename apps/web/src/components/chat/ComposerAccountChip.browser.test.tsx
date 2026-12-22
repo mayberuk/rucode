@@ -270,7 +270,13 @@ const controlsProps: Omit<
 };
 
 /** Plays the server: a mode the command sends comes back on the thread. */
-function Composer({ onModeChange }: { readonly onModeChange: (mode: ThreadAccountMode) => void }) {
+function Composer({
+  onModeChange,
+  iconOnlyBlockCount = 0,
+}: {
+  readonly onModeChange: (mode: ThreadAccountMode) => void;
+  readonly iconOnlyBlockCount?: number;
+}) {
   const [, confirm] = useReducer((count: number) => count + 1, 0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
@@ -291,6 +297,7 @@ function Composer({ onModeChange }: { readonly onModeChange: (mode: ThreadAccoun
       <ComposerBannerStack items={banner === null ? [] : [banner]} />
       <ComposerControlsBar
         {...controlsProps}
+        iconOnlyBlockCount={iconOnlyBlockCount}
         account={chip === null ? null : { chip, isDraft: false, onModeChange: changeMode }}
         modelPickerOpen={pickerOpen}
         onModelPickerOpenChange={setPickerOpen}
@@ -592,6 +599,21 @@ describe("when the chip has nothing to offer", () => {
     expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
     const measured = measureRestingComposerControls(block.parentElement!);
     expect(measured?.blockWidths[0]).toBeCloseTo(block.getBoundingClientRect().width, 0);
+  });
+
+  it("measures a long label no wider collapsed to its icon than expanded", async () => {
+    setup({ mainLabel: "Analytical Engine Research Group" });
+    const naturalWidth = async (iconOnlyBlockCount: number) => {
+      await using _screen = await render(
+        <Composer onModeChange={() => {}} iconOnlyBlockCount={iconOnlyBlockCount} />,
+      );
+      const block = document.querySelector<HTMLElement>("[data-resting-block]")!;
+      expect(block.dataset.composerBlockIconOnly).toBe(iconOnlyBlockCount > 0 ? "true" : "false");
+      return measureRestingComposerControls(block.parentElement!)!.blockWidths[0]!;
+    };
+    const expanded = await naturalWidth(0);
+    const collapsed = await naturalWidth(10);
+    expect(collapsed).toBeLessThanOrEqual(expanded + 0.5);
   });
 
   it("leaves the model picker without an Account row", async () => {
