@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpProviderCapability,
   OrchestratorMcpThreadFreshHandoffInput,
   OrchestratorMcpThreadWaitResult,
 } from "./orchestratorMcp.ts";
@@ -12,6 +14,9 @@ const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegate
 const decodeDelegateTaskResult = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
 const decodeFreshHandoffInput = Schema.decodeUnknownSync(OrchestratorMcpThreadFreshHandoffInput);
 const decodeThreadWaitResult = Schema.decodeUnknownSync(OrchestratorMcpThreadWaitResult);
+const decodeProviderCapability = Schema.decodeUnknownSync(
+  Schema.toCodecJson(OrchestratorMcpProviderCapability),
+);
 
 const linkedTaskResult = {
   taskId: "node-task-remote",
@@ -155,6 +160,31 @@ describe("orchestrator MCP contracts", () => {
         next,
       }).next,
     ).toBe(next);
+  });
+
+  it.each([
+    { name: "from a peer without the key", wire: {}, expected: undefined },
+    { name: "not limited", wire: { limitedUntil: null }, expected: null },
+    {
+      name: "limited",
+      wire: { limitedUntil: "2026-10-03T15:30:00.000Z" },
+      expected: Date.parse("2026-10-03T15:30:00.000Z"),
+    },
+  ])("decodes a provider capability $name", ({ wire, expected }) => {
+    const { limitedUntil } = decodeProviderCapability({
+      providerInstanceId: "claudeAgent",
+      driverKind: "claudeAgent",
+      displayName: null,
+      models: [],
+      orchestrationRuntimeAvailable: true,
+      providerAvailable: true,
+      canRunChildTask: true,
+      canRunCrossProviderChildTask: true,
+      constraints: [],
+      ...wire,
+    });
+
+    expect(limitedUntil && DateTime.toEpochMillis(limitedUntil)).toBe(expected);
   });
 
   it.each([

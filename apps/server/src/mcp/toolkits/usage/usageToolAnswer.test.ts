@@ -1,0 +1,946 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
+  PluginCardError,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+  type AccountRegistrySnapshot,
+  type AccountSignInStatus,
+  type OrchestrationV2ThreadShell,
+  type PluginLiveState,
+  type ServerProvider,
+  type UsageAccountReading,
+  type UsageActivityResult,
+  type UsageConsumer,
+  type UsageFleetRead,
+  type UsageLedgerQuery,
+  type UsageLedgerResult,
+  type UsageMachine,
+  type UsageReadBody,
+  type UsageReadRequest,
+  type UsageTotals,
+  type UsageWindowForecast,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as UsageFederation from "../../../usage/ledger/UsageFederation.ts";
+import { usageToolAnswer } from "./usageToolAnswer.ts";
+
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+const NOW = at("2026-10-03T14:00:00Z");
+
+const LOCAL = EnvironmentId.make("env-biruk");
+const PEER = EnvironmentId.make("env-work");
+const LAPTOP = EnvironmentId.make("env-macbook");
+
+const MAIN = AccountKey.make("claudeAgent:main");
+const SPARE = AccountKey.make("claudeAgent:spare");
+const WORK = AccountKey.make("claudeAgent:work");
+const PLUS = AccountKey.make("codex:plus");
+
+const PERSONAL_POOL = AccountPoolKey.make("claudeAgent:personal");
+const WORK_POOL = AccountPoolKey.make("claudeAgent:org:org-1");
+const CODEX_POOL = AccountPoolKey.make("codex:personal");
+
+const account = (
+  key: AccountKey,
+  label: string,
+  provider: "claudeAgent" | "codex",
+  organizationId: string | null,
+): AccountRegistrySnapshot["accounts"][number] => ({
+  key,
+  provider,
+  organizationId,
+  planKind: organizationId === null ? "individual" : "organization",
+  plan: "Max",
+  scope: organizationId === null ? "personal" : "work",
+  label,
+  icon: "house",
+  color: "#112233",
+  poolOverride: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+});
+
+const signIn = (
+  accountKey: AccountKey,
+  instanceId: string,
+  status: AccountSignInStatus = "signedIn",
+  observedAccountKey: AccountKey | null = accountKey,
+): AccountRegistrySnapshot["signIns"][number] => ({
+  instanceId: ProviderInstanceId.make(instanceId),
+  accountKey,
+  origin: "addAccount",
+  status,
+  mismatchKind: null,
+  observedAccountKey,
+  loginExpiresAt: null,
+  boundaryOverride: false,
+  eligibleForAutomatic: status === "signedIn" || status === "expiring",
+  checkedAt: null,
+});
+
+const pool = (
+  key: AccountPoolKey,
+  name: string | null,
+  provider: "claudeAgent" | "codex",
+  organizationId: string | null,
+): AccountRegistrySnapshot["pools"][number] => ({
+  key,
+  provider,
+  scope: organizationId === null ? "personal" : "work",
+  organizationId,
+  name,
+  nameUpdatedAt: null,
+  accountKeys: [],
+});
+
+const registry: AccountRegistrySnapshot = {
+  environmentId: LOCAL,
+  machineScope: "any",
+  accounts: [
+    account(MAIN, "Main", "claudeAgent", null),
+    account(SPARE, "Spare", "claudeAgent", null),
+    account(WORK, "Work", "claudeAgent", "org-1"),
+    account(PLUS, "Plus", "codex", null),
+  ],
+  pools: [
+    pool(PERSONAL_POOL, "Pro", "claudeAgent", null),
+    pool(WORK_POOL, "Work", "claudeAgent", "org-1"),
+    pool(CODEX_POOL, null, "codex", null),
+  ],
+  signIns: [
+    signIn(MAIN, "claude_main"),
+    signIn(SPARE, "claude_spare"),
+    signIn(WORK, "claude_work"),
+    signIn(PLUS, "codex"),
+  ],
+};
+
+const window = (
+  kind: "session" | "weekly",
+  usedPercent: number,
+  resetsAt: string,
+  extra: Partial<UsageWindowForecast> = {},
+): UsageWindowForecast => ({
+  windowId: kind === "session" ? "five_hour" : "seven_day",
+  kind,
+  label: kind === "session" ? "5-hour" : "Weekly",
+  usedPercent,
+  resetsAt: at(resetsAt),
+  windowDurationMins: kind === "session" ? 300 : 10_080,
+  observedAt: at("2026-10-03T13:58:00Z"),
+  stale: false,
+  pointsPerHour: null,
+  pace: null,
+  runsOutAt: null,
+  unusedAtResetPercent: null,
+  ...extra,
+});
+
+const reading = (
+  accountKey: AccountKey,
+  windows: ReadonlyArray<UsageWindowForecast>,
+  activeSessions = 0,
+): UsageAccountReading => ({
+  accountKey,
+  providerInstanceIds: [],
+  windows,
+  limitedUntil: null,
+  activeSessions,
+  lastReadingAt: at("2026-10-03T13:58:00Z"),
+});
+
+const mainWindows = [
+  window("session", 100, "2026-10-03T15:30:00Z"),
+  window("weekly", 60, "2026-10-05T00:00:00Z"),
+];
+const spareWindows = [
+  window("session", 10, "2026-10-03T17:00:00Z"),
+  window("weekly", 70, "2026-10-04T12:00:00Z"),
+];
+const workWindows = [
+  window("session", 80, "2026-10-03T16:20:00Z", {
+    pointsPerHour: 30,
+    pace: "ahead",
+    runsOutAt: at("2026-10-03T14:40:00Z"),
+  }),
+];
+const plusWindows = [
+  window("session", 20, "2026-10-03T17:00:00Z"),
+  window("weekly", 40, "2026-10-06T09:00:00Z"),
+];
+
+const localReadings = [
+  reading(MAIN, mainWindows),
+  reading(SPARE, spareWindows),
+  reading(WORK, workWindows, 2),
+];
+const peerReadings = [reading(PLUS, plusWindows)];
+
+const machine = (
+  environmentId: EnvironmentId,
+  label: string,
+  state: UsageMachine["state"] = "answered",
+  lastSeenAt: string | null = "2026-10-03T14:00:00Z",
+): UsageMachine => ({
+  environmentId,
+  label,
+  state,
+  lastSeenAt: lastSeenAt === null ? null : at(lastSeenAt),
+});
+
+const answer = (environmentId: EnvironmentId, body: UsageReadBody) => ({
+  environmentId,
+  asOf: NOW,
+  status: { state: "ready", reason: null, lastIngestAt: NOW, otelReceiver: "off" } as const,
+  body,
+});
+
+const fleetRead = (
+  bodies: ReadonlyArray<readonly [EnvironmentId, UsageReadBody]>,
+  offline: ReadonlyArray<UsageMachine> = [],
+): UsageFleetRead => ({
+  asOf: NOW,
+  partial: offline.length > 0,
+  machines: [
+    ...bodies.map(([id]) => machine(id, id === LOCAL ? "devbox · biruk" : "devbox · work")),
+    ...offline,
+  ],
+  answers: bodies.map(([id, body]) => answer(id, body)),
+});
+
+const accountsRead = (
+  local: ReadonlyArray<UsageAccountReading> = localReadings,
+  peer: ReadonlyArray<UsageAccountReading> = peerReadings,
+  offline: ReadonlyArray<UsageMachine> = [],
+) =>
+  fleetRead(
+    [
+      [LOCAL, { _tag: "accounts", result: local }],
+      [PEER, { _tag: "accounts", result: peer }],
+    ],
+    offline,
+  );
+
+const totals = (costUsd: number, requests = 1, unpricedRequests = 0): UsageTotals => ({
+  tokens: {
+    input: costUsd * 10,
+    cacheWrite5m: 0,
+    cacheWrite1h: 0,
+    cacheRead: 0,
+    output: requests,
+    reasoning: 0,
+  },
+  costUsd,
+  requests,
+  unpricedRequests,
+  sessions: 1,
+  activeHours: 0.5,
+});
+
+const ledger = (
+  groups: ReadonlyArray<readonly [key: string, totals: UsageTotals]>,
+  sum: UsageTotals,
+): UsageReadBody => ({
+  _tag: "ledger",
+  result: {
+    totals: sum,
+    previousTotals: null,
+    groups: groups.map(([key, value]) => ({
+      key,
+      label: null,
+      totals: value,
+      latestContextTokens: null,
+      compactions: null,
+    })),
+    series: [],
+    oldestRecordAt: null,
+  } satisfies UsageLedgerResult,
+});
+
+interface World {
+  readonly registry?: AccountRegistrySnapshot;
+  readonly accounts?: UsageFleetRead;
+  readonly activity?: UsageFleetRead;
+  readonly ledger?: (query: UsageLedgerQuery) => UsageFleetRead;
+  readonly shell?: ThreadManagementService.ThreadManagementService["Service"]["getThreadShell"];
+  readonly children?: Readonly<Record<string, ReadonlyArray<string>>>;
+  readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly live?: Stream.Stream<PluginLiveState, PluginCardError>;
+}
+
+const summaryLive = (
+  pauseCandidates: ReadonlyArray<{ initiative: string; command: string | null }>,
+) =>
+  Stream.make({
+    summary: {
+      pauseCandidates: pauseCandidates.map((row) => ({
+        machine: "devbox",
+        account: "biruk",
+        usdPerHour: 1,
+        ...row,
+      })),
+    },
+  } as unknown as PluginLiveState);
+
+const unexpected = (what: string) => Effect.die(new Error(`unexpected ${what}`));
+
+const world = (input: World) =>
+  Layer.mergeAll(
+    Layer.mock(UsageFederation.UsageFederation)({
+      read: ({ request, reach }: { request: UsageReadRequest; reach: string }) => {
+        if (reach !== "fleet") return unexpected(`reach ${reach}`);
+        if (request._tag === "accounts") return Effect.succeed(input.accounts ?? accountsRead());
+        if (request._tag === "activity" && input.activity) return Effect.succeed(input.activity);
+        if (request._tag === "ledger" && input.ledger) {
+          return Effect.sync(() => input.ledger!(request.query));
+        }
+        return unexpected(`${request._tag} read`);
+      },
+    }),
+    Layer.mock(AccountRegistry.AccountRegistry)({
+      subscribe: () => Stream.make(input.registry ?? registry),
+    }),
+    Layer.mock(ThreadManagementService.ThreadManagementService)({
+      getThreadShell: input.shell ?? (() => unexpected("thread shell read")),
+      listAppOwnedChildThreadIds: (threadId) => {
+        const found = input.children?.[threadId];
+        return found === undefined
+          ? unexpected(`children of ${threadId}`)
+          : Effect.succeed(found.map((id) => ThreadId.make(id)));
+      },
+    }),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({
+      getProviders: Effect.succeed(input.providers ?? []),
+    }),
+    Layer.mock(PluginCards.PluginCards)({
+      subscribeLive: input.live ?? Stream.die("unexpected plugin summary read"),
+    }),
+  );
+
+const ask = (input: Parameters<typeof usageToolAnswer>[0], stubs: World = {}) =>
+  TestClock.setTime(DateTime.toEpochMillis(NOW)).pipe(
+    Effect.andThen(usageToolAnswer(input)),
+    Effect.provide(world(stubs)),
+  );
+
+const toolWindow = ({
+  kind,
+  label,
+  usedPercent,
+  resetsAt,
+  observedAt,
+  stale,
+  pace,
+  pointsPerHour,
+  runsOutAt,
+}: UsageWindowForecast) => ({
+  kind,
+  label,
+  usedPercent,
+  resetsAt,
+  observedAt,
+  stale,
+  pace,
+  pointsPerHour,
+  runsOutAt,
+});
+
+describe("usageToolAnswer pools", () => {
+  it.effect("returns every pool with its accounts, windows and coverage", () =>
+    Effect.gen(function* () {
+      const result = yield* ask({});
+      const entry = (
+        accountKey: AccountKey,
+        label: string,
+        windows: ReadonlyArray<UsageWindowForecast>,
+        extra: { state?: string; limitedUntil?: DateTime.Utc; activeSessions?: number } = {},
+      ) => ({
+        accountKey,
+        label,
+        state: "available",
+        limitedUntil: null,
+        windows: windows.map(toolWindow),
+        activeSessions: 0,
+        ...extra,
+      });
+      assert.deepStrictEqual(result, {
+        asOf: NOW,
+        partial: false,
+        missingMachines: [],
+        pools: [
+          {
+            poolKey: PERSONAL_POOL,
+            name: "Pro",
+            provider: "claudeAgent",
+            scope: "personal",
+            coveredUntil: at("2026-10-04T12:00:00Z"),
+            gap: null,
+            headroomAt: null,
+            accounts: [
+              entry(MAIN, "Main", mainWindows, {
+                state: "limited",
+                limitedUntil: at("2026-10-03T15:30:00Z"),
+              }),
+              entry(SPARE, "Spare", spareWindows),
+            ],
+          },
+          {
+            poolKey: WORK_POOL,
+            name: "Work",
+            provider: "claudeAgent",
+            scope: "work",
+            coveredUntil: null,
+            gap: { start: at("2026-10-03T14:40:00Z"), end: at("2026-10-03T16:20:00Z") },
+            headroomAt: null,
+            accounts: [entry(WORK, "Work", workWindows, { activeSessions: 2 })],
+          },
+          {
+            poolKey: CODEX_POOL,
+            name: null,
+            provider: "codex",
+            scope: "personal",
+            coveredUntil: at("2026-10-06T09:00:00Z"),
+            gap: null,
+            headroomAt: null,
+            accounts: [entry(PLUS, "Plus", plusWindows)],
+          },
+        ] as never,
+        burning: null,
+        thread: null,
+        spend: null,
+      });
+      assert.notMatch(JSON.stringify(result), /[\w.+-]+@[\w-]+\.\w+/);
+    }),
+  );
+
+  const full = [window("session", 100, "2026-10-03T15:00:00Z")];
+  const part = [window("session", 10, "2026-10-03T15:00:00Z")];
+  it.effect.each<{
+    name: string;
+    statuses: ReadonlyArray<AccountSignInStatus>;
+    windows: ReadonlyArray<UsageWindowForecast> | null;
+    state: string;
+  }>([
+    {
+      name: "every sign-in dead",
+      statuses: ["expired", "signedOut"],
+      windows: part,
+      state: "signInNeeded",
+    },
+    { name: "dead and also full", statuses: ["mismatch"], windows: full, state: "signInNeeded" },
+    {
+      name: "one sign-in alive, full",
+      statuses: ["expired", "signedIn"],
+      windows: full,
+      state: "limited",
+    },
+    { name: "no reading", statuses: ["signedIn"], windows: null, state: "unknown" },
+    { name: "only unverified", statuses: ["unknown", "expired"], windows: part, state: "unknown" },
+    {
+      name: "unverified beside expiring",
+      statuses: ["unknown", "expiring"],
+      windows: part,
+      state: "available",
+    },
+    { name: "signed in elsewhere only", statuses: [], windows: part, state: "available" },
+  ])("marks an account $state when $name", ({ statuses, windows, state }) =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { pool: WORK_POOL },
+        {
+          registry: {
+            ...registry,
+            signIns: statuses.map((status, index) => signIn(WORK, `claude_${index}`, status)),
+          },
+          accounts: accountsRead(windows === null ? [] : [reading(WORK, windows)], []),
+        },
+      );
+      assert.strictEqual(result.pools[0]!.accounts[0]!.state, state);
+    }),
+  );
+
+  it.effect.each<{ percent: number; personal: string; work: string; codex: string }>([
+    // Main is full until 15:30 with 40% of its week left; Spare has 30% of its week until 12:00.
+    {
+      percent: 50,
+      personal: "2026-10-04T12:00:00Z",
+      work: "2026-10-03T16:20:00Z",
+      codex: "2026-10-03T14:00:00Z",
+    },
+    {
+      percent: 1,
+      personal: "2026-10-03T14:00:00Z",
+      work: "2026-10-03T14:00:00Z",
+      codex: "2026-10-03T14:00:00Z",
+    },
+    {
+      percent: 100,
+      personal: "2026-10-04T12:00:00Z",
+      work: "2026-10-03T16:20:00Z",
+      codex: "2026-10-06T09:00:00Z",
+    },
+  ])("finds when each pool has $percent% left", ({ percent, personal, work, codex }) =>
+    Effect.gen(function* () {
+      const result = yield* ask({ headroomPercent: percent });
+      assert.deepStrictEqual(
+        result.pools.map((entry) => entry.headroomAt),
+        [at(personal), at(work), at(codex)],
+      );
+    }),
+  );
+
+  it.effect.each([
+    { name: "a headroom below 1", input: { headroomPercent: 0 }, message: /1 to 100/ },
+    { name: "a headroom above 100", input: { headroomPercent: 101 }, message: /1 to 100/ },
+    {
+      name: "an unknown pool",
+      input: { pool: AccountPoolKey.make("codex") },
+      message: /codex:personal/,
+    },
+  ])("refuses $name", ({ input, message }) =>
+    Effect.gen(function* () {
+      const failure = yield* ask(input).pipe(Effect.flip);
+      assert.strictEqual(failure.code, "invalid_request");
+      assert.match(failure.message, message);
+    }),
+  );
+
+  it.effect("lists a machine that missed any read with its last-seen time", () =>
+    Effect.gen(function* () {
+      const laptop = machine(LAPTOP, "MacBook", "offline", "2026-10-03T11:00:00Z");
+      const result = yield* ask(
+        { spend: { groupBy: "model", range: "24h" } },
+        { ledger: () => fleetRead([[LOCAL, ledger([], totals(0, 0))]], [laptop]) },
+      );
+      assert.isTrue(result.partial);
+      assert.deepStrictEqual(result.missingMachines, [
+        { label: "MacBook", lastSeenAt: at("2026-10-03T11:00:00Z") },
+      ]);
+    }),
+  );
+});
+
+const consumer = (kind: UsageConsumer["kind"], key: string): UsageConsumer => ({
+  kind,
+  key,
+  label: null,
+  threadId: null,
+  initiative: kind === "initiative" ? key : null,
+});
+
+const row = (
+  who: UsageConsumer,
+  accountKey: AccountKey,
+  windowCostUsd: number,
+  costPerHourUsd: number,
+  activeSessions = 1,
+): UsageActivityResult["rows"][number] => ({
+  consumer: who,
+  accounts: [{ accountKey, windowCostUsd, costPerHourUsd }],
+  activeSessions,
+});
+
+const checkout = consumer("initiative", "checkout");
+const homebase = consumer("initiative", "homebase");
+const chat = consumer("thread", "thread-chat");
+const rollout = consumer("initiative", "rollout");
+
+const activityBody = (rows: UsageActivityResult["rows"]): UsageReadBody => ({
+  _tag: "activity",
+  result: { windows: [], rows },
+});
+
+const activity = fleetRead([
+  [
+    LOCAL,
+    activityBody([
+      row(homebase, WORK, 3, 1),
+      row(chat, WORK, 1, 9),
+      row(checkout, WORK, 4, 3),
+      row(rollout, PLUS, 5, 2),
+    ]),
+  ],
+  [PEER, activityBody([row(checkout, WORK, 2, 1)])],
+]);
+
+const burning = (
+  who: UsageConsumer,
+  poolKey: AccountPoolKey,
+  windowSharePercent: number,
+  costPerHourUsd: number,
+  extra: { activeSessions?: number; pauseCandidate?: boolean; pauseCommand?: string } = {},
+) => ({
+  consumer: who,
+  poolKey,
+  windowSharePercent,
+  estimated: true as const,
+  costPerHourUsd,
+  activeSessions: 1,
+  pauseCandidate: false,
+  pauseCommand: null,
+  ...extra,
+});
+
+describe("usageToolAnswer burning", () => {
+  it.effect("ranks consumers per pool and marks the pause candidate on the gapped pool", () =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { burning: true },
+        {
+          activity,
+          live: summaryLive([
+            { initiative: "checkout", command: "dp pause checkout" },
+            { initiative: "homebase", command: null },
+            { initiative: "thread-chat", command: "dp pause thread-chat" },
+          ]),
+        },
+      );
+      assert.deepStrictEqual(result.burning, [
+        burning(checkout, WORK_POOL, 60, 4, {
+          activeSessions: 2,
+          pauseCandidate: true,
+          pauseCommand: "dp pause checkout",
+        }),
+        burning(homebase, WORK_POOL, 30, 1),
+        // Spends faster than checkout, but only an initiative can be paused.
+        burning(chat, WORK_POOL, 10, 9),
+        burning(rollout, CODEX_POOL, 100, 2),
+      ]);
+    }),
+  );
+
+  it.effect("stops waiting for a plugin summary that is never published", () =>
+    Effect.gen(function* () {
+      const subscribed = yield* Deferred.make<void>();
+      const never = Stream.fromEffect(
+        Deferred.succeed(subscribed, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      const answer = yield* ask({ burning: true, pool: WORK_POOL }, { activity, live: never }).pipe(
+        Effect.forkChild,
+      );
+      yield* Deferred.await(subscribed);
+      yield* TestClock.adjust("2 seconds");
+      const result = yield* Fiber.join(answer);
+      assert.deepStrictEqual(
+        result.burning!.map((entry) => [entry.consumer.key, entry.pauseCommand]),
+        [
+          ["checkout", null],
+          ["homebase", null],
+          ["thread-chat", null],
+        ],
+      );
+    }),
+  );
+
+  it.effect("answers without pause commands when the plugin summary cannot be read", () =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { burning: true, pool: WORK_POOL },
+        { activity, live: Stream.fail(new PluginCardError({ reason: "dp-failed" })) },
+      );
+      assert.deepStrictEqual(
+        result.burning!.map((entry) => [entry.consumer.key, entry.pauseCommand]),
+        [
+          ["checkout", null],
+          ["homebase", null],
+          ["thread-chat", null],
+        ],
+      );
+    }),
+  );
+});
+
+const THREAD = ThreadId.make("thread-1");
+const RESET = "2026-10-03T16:20:00.000Z";
+
+const shell = (overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+  ({
+    id: THREAD,
+    providerInstanceId: ProviderInstanceId.make("claude_work"),
+    latestRunId: "run-2",
+    lastErrorClass: "usage_limit",
+    usageLimitResetAt: RESET,
+    ...overrides,
+  }) as OrchestrationV2ThreadShell;
+
+const limitedProvider = {
+  instanceId: ProviderInstanceId.make("claude_work"),
+  driver: ProviderDriverKind.make("claudeAgent"),
+  usageLimits: {
+    checkedAt: "2026-10-03T13:59:00.000Z",
+    windows: [
+      { id: "five_hour", kind: "session", label: "5-hour", usedPercent: 100, resetsAt: RESET },
+    ],
+  },
+} as unknown as ServerProvider;
+
+const recovery = (overrides: object = {}) =>
+  ({ runId: "run-2", resetAt: RESET, autoResume: true, ...overrides }) as NonNullable<
+    OrchestrationV2ThreadShell["limitRecovery"]
+  >;
+
+const askThread = (stubs: World) =>
+  ask(
+    { threadId: THREAD },
+    {
+      providers: [limitedProvider],
+      shell: (id) => (id === THREAD ? Effect.succeed(shell()) : unexpected(`shell ${id}`)),
+      ...stubs,
+    },
+  );
+
+describe("usageToolAnswer thread", () => {
+  it.effect("returns a limited thread's account and reset, and never that it can switch", () =>
+    Effect.gen(function* () {
+      const result = yield* askThread({});
+      assert.deepStrictEqual(result.thread, {
+        threadId: THREAD,
+        accountKey: WORK,
+        limitedUntil: at(RESET),
+        canSwitch: false,
+        recoveryState: "waitingForReset",
+      });
+    }),
+  );
+
+  it.effect("names the account the instance is actually signed into", () =>
+    Effect.gen(function* () {
+      const result = yield* askThread({
+        registry: { ...registry, signIns: [signIn(WORK, "claude_work", "mismatch", SPARE)] },
+      });
+      assert.strictEqual(result.thread!.accountKey, SPARE);
+    }),
+  );
+
+  it.effect("names a signed-in account the registry has no entry for", () =>
+    Effect.gen(function* () {
+      const stranger = AccountKey.make("claudeAgent:stranger");
+      const result = yield* askThread({
+        registry: { ...registry, signIns: [signIn(WORK, "claude_work", "mismatch", stranger)] },
+      });
+      assert.strictEqual(result.thread!.accountKey, stranger);
+    }),
+  );
+
+  it.effect.each<{ name: string; shell: Partial<OrchestrationV2ThreadShell>; state: string }>([
+    {
+      name: "no failure",
+      shell: { lastErrorClass: null, limitRecovery: recovery() },
+      state: "none",
+    },
+    {
+      name: "another failure",
+      shell: { lastErrorClass: "transport_error", limitRecovery: recovery() },
+      state: "none",
+    },
+    { name: "resume armed", shell: { limitRecovery: recovery() }, state: "resumeScheduled" },
+    {
+      name: "resume off",
+      shell: { limitRecovery: recovery({ autoResume: false }) },
+      state: "waitingForReset",
+    },
+    {
+      name: "resume for an older run",
+      shell: { limitRecovery: recovery({ runId: "run-1" }) },
+      state: "waitingForReset",
+    },
+    {
+      name: "resume for an older reset",
+      shell: { limitRecovery: recovery({ resetAt: "2026-10-03T11:00:00.000Z" }) },
+      state: "waitingForReset",
+    },
+  ])("reports recovery as $state with $name", ({ shell: overrides, state }) =>
+    Effect.gen(function* () {
+      const result = yield* askThread({ shell: () => Effect.succeed(shell(overrides)) });
+      assert.strictEqual(result.thread!.recoveryState, state);
+    }),
+  );
+
+  it.effect.each([
+    { name: "a thread that does not exist", read: Effect.succeed(null), code: "thread_not_found" },
+    {
+      name: "a thread that cannot be read",
+      read: Effect.fail({ _tag: "OrchestratorProjectionError" } as never),
+      code: "orchestration_error",
+    },
+  ])("refuses $name", ({ read, code }) =>
+    Effect.gen(function* () {
+      const failure = yield* askThread({ shell: () => read }).pipe(Effect.flip);
+      assert.strictEqual(failure.code, code);
+    }),
+  );
+});
+
+describe("usageToolAnswer spend", () => {
+  it.effect("totals spend by initiative over 7 days as the sum of its groups", () =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { spend: { groupBy: "initiative", range: "7d" } },
+        {
+          ledger: (query) => {
+            assert.deepStrictEqual(query, {
+              start: at("2026-09-26T14:00:00Z"),
+              end: NOW,
+              bucket: "day",
+              groupBy: "initiative",
+              filter: {},
+              compareWithPrevious: false,
+            });
+            return fleetRead([
+              [
+                LOCAL,
+                ledger(
+                  [
+                    ["checkout", totals(5, 2)],
+                    ["none", totals(1, 1, 1)],
+                  ],
+                  { ...totals(6, 3, 1), sessions: 2, activeHours: 1 },
+                ),
+              ],
+              [PEER, ledger([["checkout", totals(2, 1, 1)]], totals(2, 1, 1))],
+            ]);
+          },
+        },
+      );
+      const group = (key: string, value: UsageTotals, costSource: string) => ({
+        key,
+        label: null,
+        totals: value,
+        costSource,
+        own: null,
+        children: null,
+      });
+      const checkoutTotals = {
+        ...totals(7, 3, 1),
+        sessions: 2,
+        activeHours: 1,
+      };
+      assert.deepStrictEqual(result.spend, {
+        range: "7d",
+        groupBy: "initiative",
+        totals: { ...totals(8, 4, 2), sessions: 3, activeHours: 1.5 },
+        groups: [
+          group("checkout", checkoutTotals, "mixed"),
+          group("none", totals(1, 1, 1), "unpriced"),
+        ] as never,
+      });
+    }),
+  );
+
+  it.effect("folds everything past the 19 costliest groups into other", () =>
+    Effect.gen(function* () {
+      // Costs 25 down to 1, so the six cheapest (6..1) fold into one group of 21.
+      const groups = Array.from(
+        { length: 25 },
+        (_, index) => [`model-${25 - index}`, totals(25 - index)] as const,
+      );
+      const result = yield* ask(
+        { spend: { groupBy: "model", range: "30d" } },
+        { ledger: () => fleetRead([[LOCAL, ledger(groups, totals(325, 25))]]) },
+      );
+      const spend = result.spend!;
+      assert.strictEqual(spend.groups.length, 20);
+      assert.strictEqual(spend.groups[18]!.key, "model-7");
+      assert.strictEqual(spend.groups[19]!.key, "other");
+      assert.strictEqual(spend.groups[19]!.totals.costUsd, 21);
+      assert.strictEqual(spend.groups[19]!.totals.requests, 6);
+      assert.strictEqual(spend.groups[19]!.costSource, "modelPriced");
+    }),
+  );
+
+  it.effect.each([
+    { range: "5h" as const, start: "2026-10-03T09:00:00Z", bucket: "hour" },
+    { range: "24h" as const, start: "2026-10-02T14:00:00Z", bucket: "hour" },
+    { range: "30d" as const, start: "2026-09-03T14:00:00Z", bucket: "day" },
+  ])("reads $range back from now with the asked filters", ({ range, start, bucket }) =>
+    Effect.gen(function* () {
+      const seen: Array<UsageLedgerQuery> = [];
+      yield* ask(
+        { spend: { groupBy: "source", range, initiative: "checkout", threadId: THREAD } },
+        {
+          ledger: (query) => {
+            seen.push(query);
+            return fleetRead([[LOCAL, ledger([], totals(0, 0))]]);
+          },
+        },
+      );
+      assert.deepStrictEqual(seen, [
+        {
+          start: at(start),
+          end: NOW,
+          bucket: bucket as "hour" | "day",
+          groupBy: "source",
+          filter: { initiatives: ["checkout"], threadIds: [THREAD] },
+          compareWithPrevious: false,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("splits thread groups into their own and their delegated threads' requests", () =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { spend: { groupBy: "thread", range: "24h", initiative: "checkout" } },
+        {
+          children: { "thread-parent": ["child-1", "child-2"], "thread-solo": [] },
+          ledger: (query) => {
+            if (query.filter.threadIds === undefined) {
+              return fleetRead([
+                [
+                  LOCAL,
+                  ledger(
+                    [
+                      ["thread-parent", totals(9)],
+                      ["thread-solo", totals(4)],
+                      ["none", totals(1)],
+                    ],
+                    totals(14, 3),
+                  ),
+                ],
+              ]);
+            }
+            assert.deepStrictEqual(query.filter, {
+              initiatives: ["checkout"],
+              threadIds: ["child-1", "child-2"],
+            });
+            assert.strictEqual(query.groupBy, "thread");
+            return fleetRead([
+              [LOCAL, ledger([["child-1", totals(2)]], totals(2))],
+              [PEER, ledger([["child-2", totals(3)]], totals(3))],
+            ]);
+          },
+        },
+      );
+      assert.deepStrictEqual(
+        result.spend!.groups.map((group) => [
+          group.key,
+          group.totals.costUsd,
+          group.own?.costUsd,
+          group.children?.costUsd,
+          group.children?.requests,
+        ]),
+        [
+          ["thread-parent", 9, 9, 5, 2],
+          ["thread-solo", 4, 4, 0, 0],
+          ["none", 1, undefined, undefined, undefined],
+        ],
+      );
+      assert.strictEqual(result.spend!.totals.costUsd, 14);
+    }),
+  );
+});

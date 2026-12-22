@@ -76,6 +76,7 @@ import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestr
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
+import { limitedUntilFor } from "@t3tools/shared/usageInsights";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
@@ -3097,6 +3098,7 @@ const make = Effect.gen(function* () {
       const inherited = parent?.thread.modelSelection;
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const now = yield* DateTime.now;
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3154,6 +3156,7 @@ const make = Effect.gen(function* () {
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
+            limitedUntil: limitedUntilFor(provider.usageLimits, now),
           };
         }),
         features: {

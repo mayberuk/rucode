@@ -44,6 +44,12 @@ side lists and revokes it in Sharing & access like any other session, and owns i
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
+- **Usage reads answer per machine, with no hub.** `POST /api/links/usage/read` returns one
+  machine's usage ledger and limit readings. It is read-only and admitted through the same checks
+  as the link thread routes: the link's own bearer, a link session, and the Linked environments
+  setting on. A fleet view asks each linked peer directly and merges the answers, so no single
+  machine has to be on for the others to be seen. A peer that does not answer is listed as offline
+  with the time the link was last reached, instead of failing the whole view.
 
 ## Same-machine links
 

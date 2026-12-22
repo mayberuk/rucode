@@ -8,6 +8,7 @@ import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
+import { UsageToolkit } from "./toolkits/usage/tools.ts";
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
@@ -180,5 +181,34 @@ it("advertises each coordinator union tool as one object listing every branch's 
   expect(advertisedShape(CoordinatorToolkit.tools.coordinator_standing_order)).toEqual({
     properties: ["codexShare", "retire", "scope", "text"],
     required: [],
+  });
+});
+
+it("advertises the usage tool's five arguments, all of them optional", () => {
+  expect(advertisedShape(UsageToolkit.tools.usage_read)).toEqual({
+    properties: ["burning", "headroomPercent", "pool", "spend", "threadId"],
+    required: undefined,
+  });
+  expect(advertisedJsonSchema(UsageToolkit.tools.usage_read)).toMatchObject({
+    properties: {
+      spend: {
+        properties: {
+          groupBy: {
+            enum: [
+              "account",
+              "model",
+              "machine",
+              "project",
+              "thread",
+              "initiative",
+              "source",
+              "day",
+            ],
+          },
+          range: { enum: ["5h", "24h", "7d", "30d"] },
+        },
+        required: ["groupBy", "range"],
+      },
+    },
   });
 });
