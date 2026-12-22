@@ -538,6 +538,20 @@ describe("holds, snoozes and effects", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a question from a final message wakes once with its text", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const asked = { runId: RunId.make("run:asks"), text: "Keep the old name?" };
+      yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+      ]);
+      yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a rule set to batch waits for the cache window instead of waking now", () =>
     Effect.gen(function* () {
       const { rules, scheduler, rig } = yield* begin;

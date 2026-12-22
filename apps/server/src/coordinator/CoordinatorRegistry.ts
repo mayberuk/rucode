@@ -65,7 +65,13 @@ export type RegistryChange =
       readonly runId: RunId;
       readonly continuationRunId: RunId;
     }
-  | { readonly kind: "thread-needs-input"; readonly threadId: ThreadId }
+  | {
+      readonly kind: "thread-needs-input";
+      readonly threadId: ThreadId;
+      /** Set when the thread asked in its final message instead of through a request. */
+      readonly asked?: { readonly runId: RunId; readonly text: string };
+    }
+  | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
   | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
   | { readonly kind: "status-reported"; readonly threadId: ThreadId; readonly needs: StatusNeeds }

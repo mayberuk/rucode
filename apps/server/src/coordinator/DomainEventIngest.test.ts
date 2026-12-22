@@ -1150,6 +1150,62 @@ describe("thread facts from events", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a question in the final message of a thread it runs is reported once per run", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      const asks = (name: string, overseer: ThreadId | null, runs: ReadonlyArray<string>) => {
+        const event = threadCreated(worker, { type: "thread.metadata-updated" });
+        return write({
+          ...event,
+          id: EventId.make(`event:asks:${name}`),
+          payload: {
+            ...event.payload,
+            overseenByThreadId: overseer,
+            openQuestions: runs.map((runId) => ({
+              key: `key-${runId}`,
+              text: `Question of ${runId}?`,
+              summary: `Question of ${runId}?`,
+              kind: "needs-your-call" as const,
+              firstAskedAt: at(START),
+              runId: RunId.make(runId),
+            })),
+          },
+        });
+      };
+      yield* asks("unmarked", null, ["run-0"]);
+      yield* asks("first", coordinator, ["run-1"]);
+      yield* asks("unchanged", coordinator, ["run-1"]);
+      yield* asks("second", coordinator, ["run-1", "run-2"]);
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+        {
+          kind: "thread-needs-input",
+          threadId: worker,
+          asked: { runId: RunId.make("run-1"), text: "Question of run-1?" },
+        },
+        {
+          kind: "thread-needs-input",
+          threadId: worker,
+          asked: { runId: RunId.make("run-2"), text: "Question of run-2?" },
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("tells when the person writes to the coordinator, but not when an agent does", () =>
+    Effect.gen(function* () {
+      const { changes } = yield* started;
+      yield* write(
+        userMessage(coordinator, "wake", "2026-12-13T10:00:01.000Z", { createdBy: "agent" }),
+        userMessage(coordinator, "ask", "2026-12-13T10:00:02.000Z"),
+        userMessage(worker, "end", "2026-12-13T10:00:03.000Z"),
+      );
+      assert.deepStrictEqual(yield* Queue.takeN(changes, 2), [
+        { kind: "coordinator-addressed", threadId: coordinator },
+        personMessage(worker, "2026-12-13T10:00:03.000Z"),
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("an agent's message is not a person message", () =>
     Effect.gen(function* () {
       const { changes } = yield* started;

@@ -441,10 +441,18 @@ const make = Effect.gen(function* () {
           threadId: change.threadId,
           threadTitle: yield* titleOf(change.threadId),
           kind: "question",
-          text: "is waiting for an answer to its question",
+          text:
+            change.asked === undefined
+              ? "is waiting for an answer to its question"
+              : `asks: ${change.asked.text}`,
           source: "rucode-events",
           observedAt: yield* nowIso,
+          ...(change.asked === undefined
+            ? {}
+            : { onceKey: `${change.threadId}:${change.asked.runId}` }),
         });
+      case "coordinator-addressed":
+        return yield* scheduler.replan;
       case "status-reported": {
         if (change.needs === "nothing") return;
         const remote = yield* store
