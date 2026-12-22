@@ -207,13 +207,15 @@ export function nextQuestionAlertId(
 }
 
 /**
- * The thread's questions as one pending request. `answeringRunId` is the run taking up the person's
- * latest message: until its own questions are recorded, the earlier ones count as answered.
+ * The thread's questions as one pending request, or null while the thread is settled.
+ * `answeringRunId` is the run taking up the person's latest message: until its own questions are
+ * recorded, the earlier ones count as answered.
  */
 export function pendingQuestionRequest(
-  thread: Pick<OrchestrationV2AppThread, "openQuestions" | "questionAlertId">,
+  thread: Pick<OrchestrationV2AppThread, "openQuestions" | "questionAlertId" | "settledOverride">,
   answeringRunId: RunId | null,
 ) {
+  if (thread.settledOverride === "settled") return null;
   const newest = thread.openQuestions?.findLast(
     ({ runId }) => answeringRunId === null || runId === undefined || runId === answeringRunId,
   );

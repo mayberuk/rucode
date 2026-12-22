@@ -11785,6 +11785,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       -- Questions have no index. Skip JSON parsing for threads without the field.
       OR CASE WHEN instr(t.payload_json, '"openQuestions"') > 0
         THEN json_type(t.payload_json, '$.openQuestions[0]') IS NOT NULL
+          AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
         ELSE 0 END
       -- Same predicates as the shell's pending item and link reads, for their partial indexes.
       OR t.thread_id IN (

@@ -11,7 +11,15 @@ import {
 } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
-import { EnvironmentId, ProjectId, RunId, SlackChannelId, ThreadId } from "@t3tools/contracts";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  SlackChannelId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS, type SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -334,8 +342,18 @@ it.each([
   async ({ path, seeded, loaded }) => {
     const { app, router, seedThreads } = setup({ path, placement: "header" });
     if (seeded) {
+      const latest = makeThreadFixture({ environmentId, id: threadId });
       seedThreads([
-        { ...makeThreadFixture({ environmentId, id: threadId }), hasPendingUserInput: !loaded },
+        loaded
+          ? latest
+          : presentThreadShell(environmentId, {
+              ...latest.source,
+              pendingRuntimeRequest: {
+                id: RuntimeRequestId.make("request:input"),
+                kind: "user_input",
+                createdAt: latest.source.createdAt,
+              },
+            }),
       ]);
     }
     if (loaded) answering.threadIds.add(threadId);

@@ -8575,6 +8575,42 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("stops asking an open question while the thread is settled", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:question:settled");
+      yield* store.apply(recordsThreadCreated(threadId));
+      yield* recordQuestions(threadId, questionMetadata);
+      const thread = yield* store.getThread(threadId);
+      for (const [settledOverride, pending] of [
+        ["settled", null],
+        ["active", newestQuestionRequest],
+      ] as const) {
+        yield* store.apply({
+          id: EventId.make(`event:question:${settledOverride}`),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: recordsAt(5),
+          payload: {
+            ...thread,
+            settledOverride,
+            settledAt: settledOverride === "settled" ? recordsAt(5) : null,
+          },
+        });
+        for (const shell of yield* questionShells(threadId)) {
+          assert.deepEqual(shell.pendingRuntimeRequest, pending, settledOverride);
+        }
+        const index = yield* store.listActiveShellIndex();
+        assert.equal(
+          index.find((entry) => entry.id === threadId)?.mayBeLive,
+          pending !== null,
+          settledOverride,
+        );
+        yield* assertShellIndexCoversShells();
+      }
+    }),
+  );
+
   const openQuestionShells = Effect.fn("openQuestionShells")(function* (threadId: ThreadId) {
     const shells = yield* questionShells(threadId);
     for (const shell of shells) {

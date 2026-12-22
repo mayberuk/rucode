@@ -192,6 +192,14 @@ export function isLeftToCoordinator(thread: CoordinatedThreadFields): boolean {
   );
 }
 
+/** `hasPendingUserInput` without recorded questions, which the next ordinary message answers. */
+export function isHeldForInput(
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "pendingBackgroundTasks">,
+): boolean {
+  const request = thread.pendingRuntimeRequest;
+  return (request?.kind === "user_input" && !isRecordedQuestion(request.id)) || waitsOnUser(thread);
+}
+
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 export function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {

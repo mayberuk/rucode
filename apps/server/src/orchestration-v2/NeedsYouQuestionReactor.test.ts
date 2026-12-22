@@ -84,13 +84,14 @@ const writeRun = Effect.fnUntraced(function* (
   prompt: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId"> = {
     createdBy: "user",
   },
+  owner = threadId,
 ) {
   const eventSink = yield* EventSink.EventSinkV2;
   const { id: runId, completedAt } = completion(ordinal);
   const startedAt = DateTime.subtract(completedAt, { seconds: 10 });
   const run: OrchestrationV2Run = {
     id: runId,
-    threadId,
+    threadId: owner,
     ordinal,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
@@ -131,14 +132,14 @@ const writeRun = Effect.fnUntraced(function* (
       {
         id: EventId.make(`${runId}:answer`),
         type: "turn-item.updated",
-        threadId,
+        threadId: owner,
         runId,
         occurredAt: startedAt,
         payload: {
           type: "assistant_message",
           id: TurnItemId.make(`${runId}:answer`),
           messageId: MessageId.make(`${runId}:answer`),
-          threadId,
+          threadId: owner,
           runId,
           nodeId: null,
           providerThreadId: null,
@@ -159,7 +160,7 @@ const writeRun = Effect.fnUntraced(function* (
       {
         id: EventId.make(`${runId}:finished`),
         type: "run.updated",
-        threadId,
+        threadId: owner,
         runId,
         occurredAt: completedAt,
         payload: run,
@@ -322,6 +323,43 @@ it.effect.each(["failed", "interrupted"] as const)(
         ]),
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("leaves a delegated child's question to its parent, so the child can still settle", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const parent = yield* readThread("read the parent");
+    const childId = ThreadId.make("thread:needs-you-questions:child");
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("create:child"),
+          type: "thread.created",
+          threadId: childId,
+          occurredAt: completion(0).completedAt,
+          payload: {
+            ...parent,
+            id: childId,
+            lineage: {
+              parentThreadId: threadId,
+              relationshipToParent: "subagent",
+              rootThreadId: threadId,
+            },
+          },
+        },
+      ],
+    });
+    yield* writeRun(1, decision, "completed", undefined, childId);
+    // The reaction to the child's run starts before this one, whose record ends the wait.
+    yield* completeRun(2, confirmation);
+
+    const { thread } = yield* projections.getThreadRecords(childId, []);
+    expect(thread.openQuestions).toBeUndefined();
+    const candidates = yield* projections.getSettlementCandidates();
+    expect(candidates.map(({ id }) => id)).toEqual([childId]);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("ignores a late question record from an older completed run", () =>

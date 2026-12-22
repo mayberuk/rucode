@@ -394,7 +394,7 @@ describe("the pending request", () => {
       questionAlertId: nextQuestionAlertId(second, [older]),
     };
     const requests = [first, second, newerAnswered].map((thread) =>
-      pendingQuestionRequest(thread, null),
+      pendingQuestionRequest({ ...thread, settledOverride: null }, null),
     );
     expect(requests[1]?.id).not.toBe(requests[0]?.id);
     expect(requests[2]?.id).toBe(requests[1]?.id);
