@@ -1,5 +1,6 @@
 import {
   AccountKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
@@ -14,10 +15,11 @@ import {
   type UsageWindowForecast,
   type UsageWindowResult,
 } from "@t3tools/contracts";
-import type {
-  AccountFleet,
-  AccountFleetAccount,
-  AccountFleetSignIn,
+import {
+  effectivePoolKey,
+  type AccountFleet,
+  type AccountFleetAccount,
+  type AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,10 +33,13 @@ import {
   consumerTarget,
   contributorRows,
   dayClockText,
+  fleetPool,
   forecastLanes,
   gapWaitText,
+  handOffText,
   liveReadings,
   poolSentence,
+  poolSwitching,
   readingStatusText,
   redactAddresses,
   selectedLoad,
@@ -304,6 +309,33 @@ describe("readingStatusText", () => {
     expect(readingStatusText({ kind: "live", window, ...patch }, now, clock, false)).toBe(expected);
   });
 
+  it.each([
+    [
+      "idle, where Next replaces the unused forecast",
+      { activeSessions: 0, forecast: { kind: "unused", percent: 19.6 } },
+      "Next",
+    ],
+    [
+      "in use, keeping its agents before Next",
+      { activeSessions: 9, forecast: { kind: "runsOut", at: at("2026-12-17T15:10:00Z") } },
+      "In use · 9 · Next",
+    ],
+  ] as const)("reads the account new threads start on %s", (_name, patch, expected) => {
+    expect(
+      readingStatusText({ kind: "live", window, ...patch }, now, clock, false, undefined, true),
+    ).toBe(expected);
+  });
+
+  it("keeps a stale reading's age before Next", () => {
+    const stale = {
+      kind: "stale" as const,
+      window: forecast({ usedPercent: 58, stale: true, observedAt: at("2026-12-16T21:10:00Z") }),
+    };
+    expect(readingStatusText(stale, now, clock, false, undefined, true)).toBe(
+      "Last 42% left, yesterday · Next",
+    );
+  });
+
   it("says when a stale reading was taken, in the owner's terms", () => {
     const stale = {
       kind: "stale" as const,
@@ -378,6 +410,156 @@ describe("poolSentence", () => {
 
   it("says nothing without a reading", () => {
     expect(poolSentence({ coveredUntil: null, gap: null, waiting: [] }, now, clock)).toBeNull();
+  });
+});
+
+describe("poolSwitching", () => {
+  // Thursday 14:05 as the mock draws Personal Claude, on Codex accounts because only Codex
+  // switches automatically: Main runs out at 15:10 and refills at 15:40, Spare is idle.
+  const codex = (entry: AccountFleetAccount): AccountFleetAccount => ({
+    ...entry,
+    provider: "codex",
+  });
+  const main = codex(
+    account("acct-main", "Main", [signIn(devbox, "codex-main", "signedIn", "acct-main")]),
+  );
+  const spare = codex(
+    account("acct-spare", "Spare", [signIn(devbox, "codex-spare", "signedIn", "acct-spare")]),
+  );
+  const fleet = fleetOf(main, spare);
+  const pool = fleetPool(
+    { key: effectivePoolKey(main), provider: "codex", scope: "personal" },
+    fleet,
+  );
+  const weekly = (patch: Partial<UsageWindowForecast>) =>
+    forecast({
+      windowId: "seven_day",
+      kind: "weekly",
+      label: "Weekly",
+      windowDurationMins: 10_080,
+      ...patch,
+    });
+  const readings = [
+    reading(
+      "acct-main",
+      [
+        forecast({
+          usedPercent: 88,
+          pointsPerHour: 10.5,
+          runsOutAt: at("2026-12-17T15:10:00Z"),
+        }),
+        weekly({
+          usedPercent: 71,
+          resetsAt: at("2026-12-18T09:00:00Z"),
+          pointsPerHour: 1,
+          unusedAtResetPercent: 10,
+        }),
+      ],
+      9,
+    ),
+    reading("acct-spare", [
+      forecast({
+        usedPercent: 12,
+        resetsAt: at("2026-12-17T18:10:00Z"),
+        pointsPerHour: 0,
+        unusedAtResetPercent: 88,
+      }),
+      weekly({
+        usedPercent: 38,
+        resetsAt: at("2026-12-21T11:00:00Z"),
+        pointsPerHour: 0,
+        unusedAtResetPercent: 20,
+      }),
+    ]),
+  ];
+  const gap = {
+    coveredUntil: null,
+    gap: { start: at("2026-12-17T15:10:00Z"), end: at("2026-12-17T15:40:00Z") },
+    waiting: [AccountKey.make("acct-main")],
+  };
+
+  it("covers the pool until the weekly reset by moving Main's agents to Spare at 5% left", () => {
+    const switching = poolSwitching(pool, fleet, readings, DEFAULT_ACCOUNT_SWITCHING_SETTINGS, now);
+    expect(switching).toEqual({
+      state: "automatic",
+      coverage: { coveredUntil: at("2026-12-18T09:00:00Z"), gap: null, waiting: [] },
+      next: AccountKey.make("acct-spare"),
+      moves: [
+        {
+          fromAccountKey: AccountKey.make("acct-main"),
+          toAccountKey: AccountKey.make("acct-spare"),
+          moveAtLeftPercent: 5,
+          at: at("2026-12-17T14:45:00Z"),
+        },
+      ],
+    });
+    expect(poolSentence(switching.coverage, now, clock)?.text).toBe(
+      "Covered until the weekly reset · Fri 09:00",
+    );
+  });
+
+  it("states Main's gap with switching off, and plans no move and no Next", () => {
+    const switching = poolSwitching(
+      pool,
+      fleet,
+      readings,
+      { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
+      now,
+    );
+    expect(switching).toEqual({ state: "off", coverage: gap, next: null, moves: [] });
+    expect(poolSentence(switching.coverage, now, clock)?.text).toBe("Gap 15:10–15:40 · 30m");
+  });
+
+  it("forecasts without switching until a machine sends its rules", () => {
+    expect(poolSwitching(pool, fleet, readings, null, now)).toEqual({
+      state: null,
+      coverage: gap,
+      next: null,
+      moves: [],
+    });
+  });
+
+  it("never switches a Claude pool, so its gap stands with switching on", () => {
+    const claudeFleet = fleetOf(
+      { ...main, provider: "claudeAgent" },
+      { ...spare, provider: "claudeAgent" },
+    );
+    const claudePool = fleetPool(
+      {
+        key: effectivePoolKey({ ...main, provider: "claudeAgent" }),
+        provider: "claudeAgent",
+        scope: "personal",
+      },
+      claudeFleet,
+    );
+    expect(
+      poolSwitching(claudePool, claudeFleet, readings, DEFAULT_ACCOUNT_SWITCHING_SETTINGS, now),
+    ).toEqual({ state: "providerNotSwitchable", coverage: gap, next: null, moves: [] });
+  });
+});
+
+describe("handOffText", () => {
+  const move = {
+    fromAccountKey: AccountKey.make("acct-main"),
+    toAccountKey: AccountKey.make("acct-spare"),
+    moveAtLeftPercent: 5,
+    at: at("2026-12-17T14:45:00Z"),
+  };
+
+  it.each([
+    ["with its time today", move, "Hands off to Spare at 5% left, about 14:45"],
+    [
+      "with its day when it falls on another",
+      { ...move, moveAtLeftPercent: 2, at: at("2026-12-18T08:30:00Z") },
+      "Hands off to Spare at 2% left, about Fri 08:30",
+    ],
+    [
+      "without a time when the pace is unknown",
+      { ...move, at: null },
+      "Hands off to Spare at 5% left",
+    ],
+  ])("names the destination and threshold %s", (_name, entry, expected) => {
+    expect(handOffText(entry, "Spare", now, clock)).toBe(expected);
   });
 });
 

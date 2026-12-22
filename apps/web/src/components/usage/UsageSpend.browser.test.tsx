@@ -1,7 +1,11 @@
 import {
   AccountKey,
+  AccountPoolKey,
   EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
   type AccountColor,
+  type AccountSwitchRecord,
   type UsageActivityResult,
   type UsageLedgerGroup,
   type UsageLedgerQuery,
@@ -30,6 +34,8 @@ const state = vi.hoisted(() => ({
   accountFleet: null as unknown,
   environments: [] as ReadonlyArray<unknown>,
   presentations: new Map<string, unknown>(),
+  switches: [] as ReadonlyArray<unknown>,
+  switchListArgs: [] as Array<readonly [unknown, unknown]>,
 }));
 
 vi.mock(import("../../state/usageInsights"), async (original) => {
@@ -53,6 +59,23 @@ vi.mock(import("../../state/usageInsights"), async (original) => {
     refreshAccountReads: state.refreshAccountReads as never,
   };
 });
+vi.mock(import("../../state/accountSwitchList"), async (original) => ({
+  ...(await original()),
+  useAccountSwitchList: ((environmentIds: unknown, input: unknown) => {
+    state.switchListArgs.push([environmentIds, input]);
+    return { switches: state.switches, pending: false, failedEnvironments: [] };
+  }) as never,
+}));
+vi.mock(import("../settings/accountsSettingsView"), async (original) => ({
+  ...(await original()),
+  useSwitchingRulesSource: (() => ({
+    sourceId: null,
+    settings: null,
+    connected: true,
+    loading: false,
+    error: null,
+  })) as never,
+}));
 vi.mock(import("../../state/accounts"), async (original) => ({
   ...(await original()),
   useAccountFleet: (() => state.accountFleet) as never,
@@ -252,6 +275,8 @@ function setup(ledger: (query: UsageLedgerQuery) => UsageFleetView<UsageLedgerRe
   state.retryNow.mockReset();
   state.environments = [];
   state.presentations = new Map();
+  state.switches = [];
+  state.switchListArgs = [];
   state.accountFleet = {
     fleet,
     load: { snapshots: [], loading: [], failed: [] },
@@ -894,6 +919,124 @@ describe("the page's environments", () => {
       expect(DateTime.formatIso(query.start)).toBe("2026-12-16T00:00:00.000Z");
       expect(DateTime.formatIso(query.end)).toBe("2026-12-17T00:00:00.000Z");
     }
+  });
+
+  const switchRecord = (
+    switchId: string,
+    iso: string,
+    from: string,
+    to: string,
+    threadTitle: string,
+  ): AccountSwitchRecord => ({
+    switchId,
+    threadId: ThreadId.make(`thread-${switchId}`),
+    environmentId: biruk,
+    runId: null,
+    threadTitle,
+    provider: "claudeAgent",
+    poolKey: AccountPoolKey.make("claudeAgent:personal"),
+    fromAccountKey: AccountKey.make(from),
+    toAccountKey: AccountKey.make(to),
+    fromInstanceId: ProviderInstanceId.make(`claude-${from}`),
+    toInstanceId: ProviderInstanceId.make(`claude-${to}`),
+    at: DateTime.makeUnsafe(iso),
+    reason: "fiveHourLow",
+    trigger: null,
+    method: "nativeResume",
+    contextTokens: null,
+    compactedFromTokens: null,
+    savedMinutes: null,
+    firstTurnCacheWriteTokens: null,
+    settledAt: null,
+  });
+  // The mock's switch history up to Thursday 14:05, and a Codex move Main took no part in.
+  const switchHistory = [
+    switchRecord(
+      "upstream",
+      "2026-12-17T10:41:00Z",
+      "acct-spare",
+      "acct-main",
+      "Upstream sync dry run",
+    ),
+    switchRecord(
+      "docs",
+      "2026-12-17T09:30:00Z",
+      "acct-plus",
+      "acct-pro",
+      "Fix the docs link checker",
+    ),
+    switchRecord(
+      "migration",
+      "2026-12-16T21:14:00Z",
+      "acct-main",
+      "acct-spare",
+      "Review the usage ledger migration",
+    ),
+    switchRecord(
+      "wave",
+      "2026-12-16T18:02:00Z",
+      "acct-main",
+      "acct-spare",
+      "account-fleet · wave 1, phase 4",
+    ),
+  ];
+  const switchRows = () =>
+    Array.from(document.querySelectorAll("tr[data-switch]"), (row) =>
+      Array.from(row.querySelectorAll("td"), (cell) => cell.textContent?.trim() ?? ""),
+    );
+
+  it("lists an account's switches this week in its Cost detail, each linking to its thread", async () => {
+    setup(fullFleet);
+    environment(biruk, "devbox · biruk", "connected");
+    state.switches = switchHistory;
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-17T14:05:00Z"));
+    await using _screen = await render(<UsagePage />, {
+      router: "/usage?view=cost&detail=account%3Aacct-main",
+    });
+    await expect.element(page.getByRole("heading", { name: "Switches this week" })).toBeVisible();
+    await expect.element(page.getByText("3 switches", { exact: true })).toBeVisible();
+    const rows = switchRows();
+    expect(rows.map(([, thread, move]) => [thread, move])).toEqual([
+      ["Upstream sync dry run", "Spare → Main"],
+      ["Review the usage ledger migration", "Main → Spare"],
+      ["account-fleet · wave 1, phase 4", "Main → Spare"],
+    ]);
+    // The page formats in the browser's own zone and clock, so only the shape is fixed.
+    for (const [time] of rows) expect(time).toMatch(/\d{1,2}:\d{2}( [AP]M)?$/);
+    await expect
+      .element(page.getByRole("link", { name: "Review the usage ledger migration" }))
+      .toHaveAttribute("href", "/devbox-biruk/thread-migration");
+    expect(state.switchListArgs.at(-1)).toEqual([
+      [biruk],
+      {
+        since: DateTime.makeUnsafe("2026-12-10T14:05:00Z"),
+        accountKeys: [AccountKey.make("acct-main")],
+        limit: 200,
+      },
+    ]);
+  });
+
+  it("reads None under an account's empty period when it made no switch this week", async () => {
+    setup(() => view({ ...result([]), totals: { ...totals(0, 0), requests: 0 } }));
+    environment(biruk, "devbox · biruk", "connected");
+    await using _screen = await render(<UsagePage />, {
+      router: "/usage?view=cost&detail=account%3Aacct-main",
+    });
+    await expect.element(page.getByText(/^No usage in the past/)).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Switches this week" })).toBeVisible();
+    await expect.element(page.getByText("None", { exact: true })).toBeVisible();
+    expect(switchRows()).toEqual([]);
+  });
+
+  it("lists no switches in a detail that is not an account's", async () => {
+    setup(() => view(result([group("2026-12-16", 120, 400_000)])));
+    environment(biruk, "devbox · biruk", "connected");
+    state.switches = switchHistory;
+    await using _screen = await render(<UsagePage />, {
+      router: "/usage?view=cost&group=day&detail=day%3A2026-12-16",
+    });
+    await expect.element(page.getByRole("heading", { name: "Hourly cost" })).toBeVisible();
+    expect(page.getByRole("heading", { name: "Switches this week" }).elements()).toEqual([]);
   });
 
   it("reads the accounts again only after a machine has new limits", async () => {

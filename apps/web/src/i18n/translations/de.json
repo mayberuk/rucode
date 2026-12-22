@@ -24568,6 +24568,7 @@
   ],
   "86df1eb66c363a5b": "Noch keine Messung",
   "9575aa48b3b1fdd7": [["account"], " in den Einstellungen prüfen"],
+  "ca01a40b263ef580": "Als Nächstes",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · hat nicht gemeldet"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · zuletzt gemeldet ", ["when"]],
@@ -24585,6 +24586,7 @@
   "06a908c5a35c6f84": "Die Nutzung konnte nicht gelesen werden.",
   "8f096e5f87d59e9e": "Unbekanntes Konto",
   "f6765fba335da2f8": ["Nicht aktualisiert · Messwerte von ", ["time"]],
+  "4bcb2fc283f9a1de": "Wechsel einschalten",
   "6cc72c6d77565861": "Im Board öffnen",
   "b71eaf03454f3176": "Der Anbieterfilter blendet alle registrierten Konten aus.",
   "f4bea0ec5b3f7c68": [
@@ -24858,6 +24860,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Wechsel auf ", ["machines"], " konnten nicht gelesen werden."],
+  "53c02bbcd9ed5d2d": "Letzte Wechsel",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " weiterer"],
+        "other": [["count"], " weitere"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Frühere Wechsel",
+  "91ef5a791108fe89": "Wechsel in diesem Zeitfenster",
+  "e07560ae81afab1c": "Keine",
+  "9af30506fb3e6f7c": "Zeit",
+  "e6ae9cf78840e65f": "Wechsel",
+  "f56965a6e4b84bff": "Wechsel diese Woche",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Wechsel"],
+        "other": [["count"], " Wechsel"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " von ", ["total"], " Rechnern melden"],
   "10f8c0146d6b1962": "Dein Verlauf wird gelesen…",
   "1970dd579f8318a4": "Verarbeitete Tokens",
@@ -24886,16 +24916,6 @@
   "5358338967bf07b2": "Kontext",
   "d2ab31a194e6bdba": "Cache-Treffer",
   "32bf681a6f915d10": "Komprimierungen",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " weiterer"],
-        "other": [["count"], " weitere"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Keine Nutzung an diesem Tag.",
   "5c7b778c245f9341": "Keine Nutzung in den letzten 24 Stunden.",
   "d800db6a1b94f80c": ["Keine Nutzung in den letzten ", ["days"], " Tagen."],
@@ -24954,6 +24974,15 @@
   "1ef7e3b4aa5c43b9": "Reicht über das Zurücksetzen hinaus",
   "b2dda1d775455894": ["Lücke ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Abgedeckt bis zum wöchentlichen Zurücksetzen · ", ["when"]],
+  "0f31ed992c5bf69e": ["Übergibt bei ", ["percent"], "% verbleibend an ", ["account"]],
+  "9c4e1e8b52f5c52b": [
+    "Übergibt bei ",
+    ["percent"],
+    "% verbleibend an ",
+    ["account"],
+    ", etwa ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -25008,6 +25037,7 @@
   "e13121c85b52f04a": "Unbekanntes Projekt",
   "015b46f93bba0611": ["Einblicke für ", ["name"], " öffnen"],
   "1c4f3c2e7bda2d12": ["Einblicke für ", ["name"], " öffnen"],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Ohne Speichern verlassen? Deine Änderungen an dieser Datei gehen verloren.",
   "b2b0196ed100a298": "Ungespeicherte Änderungen",
   "e2c568e32501dd8e": "Gespeichert und aktiv",

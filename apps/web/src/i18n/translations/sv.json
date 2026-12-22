@@ -24312,6 +24312,7 @@
   "542d2f130ef0b100": ["Vad använde ", ["account"], "s ", ["window"], "-fönster? ", ["percent"]],
   "86df1eb66c363a5b": "Ingen avläsning än",
   "9575aa48b3b1fdd7": ["Granska ", ["account"], " i inställningarna"],
+  "ca01a40b263ef580": "Nästa",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · har inte rapporterat"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · senast rapporterad ", ["when"]],
@@ -24329,6 +24330,7 @@
   "06a908c5a35c6f84": "Användningen kunde inte läsas.",
   "8f096e5f87d59e9e": "Okänt konto",
   "f6765fba335da2f8": ["Inte uppdaterad · avläsningar från ", ["time"]],
+  "4bcb2fc283f9a1de": "Slå på byte",
   "6cc72c6d77565861": "Öppna i tavlan",
   "b71eaf03454f3176": "Leverantörsfiltret döljer alla registrerade konton.",
   "f4bea0ec5b3f7c68": [
@@ -24602,6 +24604,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Byten på ", ["machines"], " kunde inte läsas."],
+  "53c02bbcd9ed5d2d": "Senaste byten",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " till"],
+        "other": [["count"], " till"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Tidigare byten",
+  "91ef5a791108fe89": "Byten i det här fönstret",
+  "e07560ae81afab1c": "Inga",
+  "9af30506fb3e6f7c": "Tid",
+  "e6ae9cf78840e65f": "Byte",
+  "f56965a6e4b84bff": "Byten den här veckan",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " byte"],
+        "other": [["count"], " byten"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " av ", ["total"], " datorer rapporterar"],
   "10f8c0146d6b1962": "Läser din historik…",
   "1970dd579f8318a4": "Bearbetade token",
@@ -24630,16 +24660,6 @@
   "5358338967bf07b2": "Kontext",
   "d2ab31a194e6bdba": "Cacheträff",
   "32bf681a6f915d10": "Komprimeringar",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " till"],
-        "other": [["count"], " till"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Ingen användning den här dagen.",
   "5c7b778c245f9341": "Ingen användning de senaste 24 timmarna.",
   "d800db6a1b94f80c": ["Ingen användning de senaste ", ["days"], " dagarna."],
@@ -24698,6 +24718,15 @@
   "1ef7e3b4aa5c43b9": "Räcker förbi återställningen",
   "b2dda1d775455894": ["Lucka ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Täckt till veckoåterställningen · ", ["when"]],
+  "0f31ed992c5bf69e": ["Lämnar över till ", ["account"], " vid ", ["percent"], " % kvar"],
+  "9c4e1e8b52f5c52b": [
+    "Lämnar över till ",
+    ["account"],
+    " vid ",
+    ["percent"],
+    " % kvar, omkring ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -24752,6 +24781,7 @@
   "e13121c85b52f04a": "Okänt projekt",
   "015b46f93bba0611": ["Öppna detaljer för ", ["name"]],
   "1c4f3c2e7bda2d12": ["Öppna detaljer för ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
   "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",

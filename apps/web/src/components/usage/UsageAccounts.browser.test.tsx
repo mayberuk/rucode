@@ -1,9 +1,13 @@
 import {
   AccountKey,
+  AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
   type AccountColor,
+  type AccountSwitchingSettings,
+  type AccountSwitchRecord,
   type AccountIconName,
   type AccountRegistrySnapshot,
   type AccountSignInStatus,
@@ -30,8 +34,10 @@ import "~/index.css";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { accountEnvironment } from "../../state/accounts";
+import type { AccountSwitchListView } from "../../state/accountSwitchList";
 import type { UsageFleetView } from "../../state/usageInsights";
 
+const devboxId = vi.hoisted(() => "devbox-biruk");
 const state = vi.hoisted(() => ({
   accounts: null as unknown,
   activity: null as unknown,
@@ -42,6 +48,12 @@ const state = vi.hoisted(() => ({
   threadRefs: [] as ReadonlyArray<unknown>,
   canManage: true,
   dialogs: [] as Array<{ readonly open: boolean; readonly mode: unknown }>,
+  switchList: null as unknown,
+  switchListArgs: [] as Array<readonly [unknown, unknown]>,
+  refreshSwitchList: vi.fn(),
+  rules: null as unknown,
+  rulesConnected: true,
+  updateRules: vi.fn(),
 }));
 
 vi.mock(import("../../state/usageInsights"), async (original) => ({
@@ -80,6 +92,28 @@ vi.mock(import("../../state/presentation"), async (original) => {
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useThreadRefs: (() => state.threadRefs) as never,
+}));
+vi.mock(import("../../state/accountSwitchList"), async (original) => ({
+  ...(await original()),
+  useAccountSwitchList: ((environmentIds: unknown, input: unknown) => {
+    state.switchListArgs.push([environmentIds, input]);
+    return state.switchList;
+  }) as never,
+  refreshAccountSwitchList: state.refreshSwitchList as never,
+}));
+vi.mock(import("../settings/accountsSettingsView"), async (original) => ({
+  ...(await original()),
+  useSwitchingRulesSource: (() => ({
+    sourceId: devboxId,
+    settings: state.rules,
+    connected: state.rulesConnected,
+    loading: false,
+    error: null,
+  })) as never,
+}));
+vi.mock(import("../../state/accountSwitching"), async (original) => ({
+  ...(await original()),
+  useUpdateAccountSwitchingSettings: (() => state.updateRules) as never,
 }));
 vi.mock(import("../settings/AddAccountDialog"), async (original) => ({
   ...(await original()),
@@ -473,16 +507,115 @@ const fiveHourLimits = (
   ...patch,
 });
 
+// Personal Claude's numbers from the mock on Codex accounts, since only Codex switches
+// automatically: Main hands off at 5% left at 14:45, and without switching runs out at 15:10.
+const switchingFleet = (): AccountFleet => {
+  const fleet = fleetWith();
+  return {
+    ...fleet,
+    accounts: fleet.accounts
+      .filter((entry) => entry.provider === "claudeAgent")
+      .map((entry) =>
+        entry.key === "acct-main" || entry.key === "acct-spare"
+          ? { ...entry, provider: "codex" as const }
+          : entry,
+      ),
+  };
+};
+const switchingReadings: ReadonlyArray<UsageAccountReading> = readings.map((entry) =>
+  entry.accountKey === "acct-main"
+    ? reading(
+        "acct-main",
+        [
+          window("session", 88, "2026-12-17T15:40:00Z", {
+            pointsPerHour: 10.5,
+            runsOutAt: at("2026-12-17T15:10:00Z"),
+          }),
+          window("weekly", 71, "2026-12-18T09:00:00Z", {
+            pointsPerHour: 1,
+            unusedAtResetPercent: 10,
+          }),
+        ],
+        9,
+      )
+    : entry,
+);
+
+const switchRecord = (
+  switchId: string,
+  iso: string,
+  from: string,
+  to: string,
+  threadTitle: string | null,
+): AccountSwitchRecord => ({
+  switchId,
+  threadId: ThreadId.make(`thread-${switchId}`),
+  environmentId: devbox,
+  runId: null,
+  threadTitle,
+  provider: "claudeAgent",
+  poolKey: AccountPoolKey.make("claudeAgent:personal"),
+  fromAccountKey: AccountKey.make(from),
+  toAccountKey: AccountKey.make(to),
+  fromInstanceId: ProviderInstanceId.make(`claude-${from}`),
+  toInstanceId: ProviderInstanceId.make(`claude-${to}`),
+  at: at(iso),
+  reason: "fiveHourLow",
+  trigger: null,
+  method: "nativeResume",
+  contextTokens: null,
+  compactedFromTokens: null,
+  savedMinutes: null,
+  firstTurnCacheWriteTokens: null,
+  settledAt: null,
+});
+// The mock's switch history up to Thursday 14:05, newest first, plus an older move on Monday.
+const switchHistory: ReadonlyArray<AccountSwitchRecord> = [
+  switchRecord(
+    "upstream",
+    "2026-12-17T10:41:00Z",
+    "acct-spare",
+    "acct-main",
+    "Upstream sync dry run",
+  ),
+  switchRecord(
+    "migration",
+    "2026-12-16T21:14:00Z",
+    "acct-main",
+    "acct-spare",
+    "Review the usage ledger migration",
+  ),
+  switchRecord(
+    "wave",
+    "2026-12-16T18:02:00Z",
+    "acct-main",
+    "acct-spare",
+    "account-fleet · wave 1, phase 4",
+  ),
+  switchRecord("monday", "2026-12-14T16:30:00Z", "acct-spare", "acct-main", null),
+];
+function switchListView(
+  switches: ReadonlyArray<AccountSwitchRecord>,
+  patch: Partial<AccountSwitchListView> = {},
+): AccountSwitchListView {
+  return { switches, pending: false, failedEnvironments: [], ...patch };
+}
+
 function setup({
   fleet = fleetWith(),
   accounts = fleetView(readings),
   loading = [] as ReadonlyArray<EnvironmentId>,
   failed = [] as ReadonlyArray<EnvironmentId>,
+  rules = null as AccountSwitchingSettings | null,
+  switchList = switchListView([]),
 }: {
   readonly fleet?: AccountFleet;
   readonly accounts?: UsageFleetView<ReadonlyArray<UsageAccountReading>>;
   readonly loading?: ReadonlyArray<EnvironmentId>;
   readonly failed?: ReadonlyArray<EnvironmentId>;
+  /** Null until a machine sends its switching rules. */
+  readonly rules?: AccountSwitchingSettings | null;
+  readonly switchList?: AccountSwitchListView;
 } = {}) {
   state.accounts = accounts;
   state.activity = fleetView(activity);
@@ -495,6 +628,12 @@ function setup({
   ];
   state.canManage = true;
   state.dialogs = [];
+  state.rules = rules;
+  state.rulesConnected = true;
+  state.updateRules.mockReset();
+  state.switchList = switchList;
+  state.switchListArgs = [];
+  state.refreshSwitchList.mockReset();
   state.accountFleet = {
     fleet,
     load: { snapshots: registrySnapshots(fleet), loading, failed },
@@ -1140,14 +1279,201 @@ describe("UsageAccountsView", () => {
     },
   );
 
+  it("covers a switching pool until the weekly reset, marks Spare Next and names Main's hand-off", async () => {
+    setup({
+      fleet: switchingFleet(),
+      accounts: fleetView(switchingReadings),
+      rules: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+    });
+    await using screen = await renderView();
+    const personal = screen.getByRole("region", { name: "Personal Codex" });
+    await expect.element(personal).toBeVisible();
+    expect(textOf(personal.element().querySelector("[data-pool-sentence]"))).toBe(
+      "Covered until the weekly reset · Fri 09:00",
+    );
+    expect(warningTexts(personal.element() as HTMLElement)).toEqual([]);
+    expect(textOf(accountRow(screen.container, "acct-spare"))).toContain("Next");
+    expect(textOf(accountRow(screen.container, "acct-spare"))).not.toContain("unused at reset");
+    expect(textOf(accountRow(screen.container, "acct-main"))).not.toContain("Next");
+    // Work's pool has one account, so it switches nowhere.
+    expect(textOf(accountRow(screen.container, "acct-work"))).not.toContain("Next");
+    expect(screen.getByRole("button", { name: "Turn on switching" }).elements()).toEqual([]);
+    expect(screen.container.textContent).not.toContain("Hands off");
+
+    await screen.getByRole("button", { name: /^Main/, expanded: false }).click();
+    await expect
+      .element(screen.getByText("Hands off to Spare at 5% left, about 14:45"))
+      .toBeVisible();
+    expect(accountRow(screen.container, "acct-main").textContent).toContain(
+      "Hands off to Spare at 5% left, about 14:45",
+    );
+  });
+
+  it("shows Main's gap with switching off and turns switching on everywhere from one button", async () => {
+    const off = { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false };
+    setup({ fleet: switchingFleet(), accounts: fleetView(switchingReadings), rules: off });
+    await using screen = await renderView();
+    const personal = screen.getByRole("region", { name: "Personal Codex" });
+    await expect.element(personal.getByText("9 agents on Main wait until 15:40")).toBeVisible();
+    expect(textOf(personal.element().querySelector("[data-pool-sentence]"))).toBe(
+      "Gap 15:10–15:40 · 30m",
+    );
+    expect(textOf(accountRow(screen.container, "acct-spare"))).not.toContain("Next");
+    const turnOn = screen.getByRole("button", { name: "Turn on switching" });
+    expect(turnOn.elements()).toHaveLength(1);
+    expect(personal.getByRole("button", { name: "Turn on switching" }).elements()).toHaveLength(1);
+    await turnOn.click();
+    expect(state.updateRules.mock.calls).toEqual([
+      [{ ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: true }],
+    ]);
+  });
+
+  it("offers Turn on switching only where the provider switches, and not while disconnected", async () => {
+    setup({ rules: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false } });
+    await using screen = await renderView();
+    const codex = screen.getByRole("region", { name: "Personal Codex" });
+    await expect.element(codex.getByRole("button", { name: "Turn on switching" })).toBeEnabled();
+    await expect.element(codex.getByText("Switching is off")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Turn on switching" }).elements()).toHaveLength(1);
+
+    // After a save cut off by a dropped connection, the rules the server reports decide.
+    state.rulesConnected = false;
+    await screen.rerender(<UsageAccountsView frame={frame} />);
+    await expect.element(codex.getByRole("button", { name: "Turn on switching" })).toBeDisabled();
+    state.rulesConnected = true;
+    state.rules = DEFAULT_ACCOUNT_SWITCHING_SETTINGS;
+    await screen.rerender(<UsageAccountsView frame={frame} />);
+    expect(screen.getByRole("button", { name: "Turn on switching" }).elements()).toEqual([]);
+    expect(state.updateRules).not.toHaveBeenCalled();
+  });
+
+  it("lists the newest two switches of the week under What's using your accounts, each linking to its thread", async () => {
+    setup({ switchList: switchListView(switchHistory) });
+    await using screen = await renderView();
+    const recent = screen.getByRole("group", { name: "Recent switches" });
+    await expect.element(recent).toBeVisible();
+    expect(
+      Array.from(recent.element().querySelectorAll("p [data-switch]"), (entry) => textOf(entry)),
+    ).toEqual([
+      "10:41Upstream sync dry runSpare → Main",
+      "Wed 21:14Review the usage ledger migrationMain → Spare",
+    ]);
+    await expect
+      .element(recent.getByRole("link", { name: "Upstream sync dry run" }))
+      .toHaveAttribute("href", "/devbox-biruk/thread-upstream");
+    const more = recent.getByRole("button", { name: "2 more" });
+    await expect.element(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    const earlier = recent.getByRole("list", { name: "Earlier switches" });
+    expect(
+      Array.from(earlier.element().querySelectorAll("[data-switch]"), (entry) => textOf(entry)),
+    ).toEqual([
+      "Wed 18:02account-fleet · wave 1, phase 4Main → Spare",
+      "Mon 16:30Untitled threadSpare → Main",
+    ]);
+    await expect
+      .element(earlier.getByRole("link", { name: "Untitled thread" }))
+      .toHaveAttribute("href", "/devbox-biruk/thread-monday");
+    // The section reads one week back from the page's clock.
+    expect(state.switchListArgs.at(-1)).toEqual([
+      [devbox],
+      { since: at("2026-12-10T14:05:00Z"), limit: 200 },
+    ]);
+  });
+
+  it.each([
+    ["while the lists load", switchListView([], { pending: true })],
+    ["when no switch happened this week", switchListView([])],
+  ])("shows no recent switches line %s and the rest of the page", async (_name, list) => {
+    setup({ switchList: list });
+    await using screen = await renderView();
+    await expect.element(screen.getByRole("heading", { name: "Work Claude" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "What's using your accounts" }))
+      .toBeVisible();
+    expect(screen.getByRole("group", { name: "Recent switches" }).elements()).toEqual([]);
+    expect(screen.container.textContent).not.toContain("could not be read");
+  });
+
+  it("adds the recent switches once the lists settle", async () => {
+    setup({ switchList: switchListView([], { pending: true }) });
+    await using screen = await renderView();
+    await expect.element(screen.getByRole("heading", { name: "Work Claude" })).toBeVisible();
+    state.switchList = switchListView(switchHistory.slice(0, 1));
+    await screen.rerender(<UsageAccountsView frame={frame} />);
+    const recent = screen.getByRole("group", { name: "Recent switches" });
+    await expect.element(recent).toBeVisible();
+    expect(
+      Array.from(recent.element().querySelectorAll("p [data-switch]"), (entry) => textOf(entry)),
+    ).toEqual(["10:41Upstream sync dry runSpare → Main"]);
+  });
+
+  it("names a machine whose switch list failed, shows the others' and asks it again", async () => {
+    setup({
+      switchList: switchListView(switchHistory.slice(0, 2), { failedEnvironments: [devboxWork] }),
+    });
+    await using screen = await renderView();
+    const recent = screen.getByRole("group", { name: "Recent switches" });
+    await expect
+      .element(recent.getByText("Switches on devbox · work could not be read."))
+      .toBeVisible();
+    expect(recent.element().querySelectorAll("p [data-switch]")).toHaveLength(2);
+    await recent.getByRole("button", { name: "Try again" }).click();
+    expect(state.refreshSwitchList.mock.calls).toEqual([
+      [[devboxWork], { since: at("2026-12-10T14:05:00Z"), limit: 200 }],
+    ]);
+  });
+
+  it("names a failed machine even when no other machine logged a switch", async () => {
+    setup({ switchList: switchListView([], { failedEnvironments: [devboxWork] }) });
+    await using screen = await renderView();
+    await expect
+      .element(screen.getByText("Switches on devbox · work could not be read."))
+      .toBeVisible();
+  });
+
+  it("lists Main's switch inside its 5-hour window under What used this window", async () => {
+    setup({ switchList: switchListView(switchHistory) });
+    await using screen = await renderView();
+    await screen.getByRole("button", { name: "What used Main's 5-hour window? 12% left" }).click();
+    const popup = page.getByRole("dialog");
+    await expect.element(popup.getByText("Switches in this window")).toBeVisible();
+    // The window opened at 10:40, so Wednesday's moves off Main fall before it.
+    expect(
+      Array.from(popup.element().querySelectorAll("[data-switch]"), (entry) => textOf(entry)),
+    ).toEqual(["10:41Upstream sync dry runSpare → Main"]);
+  });
+
+  it("opens the linked account's row and the linked pool's next six hours", async () => {
+    setup();
+    await using screen = await render(<UsageAccountsView frame={frame} />, {
+      router: "/usage?account=acct-main&lanes=claudeAgent%3Apersonal",
+    });
+    await expect
+      .element(screen.getByRole("button", { name: /^Main/, expanded: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /^Spare/, expanded: false }))
+      .toBeVisible();
+    const personal = screen.getByRole("region", { name: "Personal Claude" });
+    await expect
+      .element(personal.getByRole("button", { name: "Next 6 hours", expanded: true }))
+      .toBeVisible();
+    expect(screen.container.querySelector('[data-lane="acct-main"]')).not.toBeNull();
+    expect(screen.container.querySelector('[data-lane="acct-work"]')).toBeNull();
+  });
+
   it("prints no email address or organization name in any view", async () => {
     setup({
       fleet: fleetWith([
         signIn("acct-work", devboxWork, "claude-work"),
         signIn("acct-work", macbook, "claude-work-mac", "mismatch"),
       ]),
+      rules: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+      switchList: switchListView(switchHistory, { failedEnvironments: [devboxWork] }),
     });
     await using screen = await renderView();
+    await screen.getByRole("button", { name: "2 more" }).click();
     for (const key of ["acct-main", "acct-work", "acct-plus"]) {
       const toggle = accountRow(screen.container, key).querySelector("button[aria-expanded]");
       await act(() => (toggle as HTMLElement).click());

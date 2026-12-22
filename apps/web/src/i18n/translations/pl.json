@@ -26221,6 +26221,7 @@
   "542d2f130ef0b100": ["Co zużyło okno ", ["window"], " konta ", ["account"], "? ", ["percent"]],
   "86df1eb66c363a5b": "Brak odczytu",
   "9575aa48b3b1fdd7": ["Sprawdź ", ["account"], " w ustawieniach"],
+  "ca01a40b263ef580": "Następne",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · brak raportu"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · ostatni raport ", ["when"]],
@@ -26238,6 +26239,7 @@
   "06a908c5a35c6f84": "Nie udało się odczytać użycia.",
   "8f096e5f87d59e9e": "Nieznane konto",
   "f6765fba335da2f8": ["Nie odświeżono · odczyty z ", ["time"]],
+  "4bcb2fc283f9a1de": "Włącz przełączanie",
   "6cc72c6d77565861": "Otwórz na tablicy",
   "b71eaf03454f3176": "Filtr dostawców ukrywa wszystkie zarejestrowane konta.",
   "f4bea0ec5b3f7c68": [
@@ -26518,6 +26520,38 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Nie udało się odczytać przełączeń na ", ["machines"], "."],
+  "53c02bbcd9ed5d2d": "Ostatnie przełączenia",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["jeszcze ", ["count"]],
+        "other": ["jeszcze ", ["count"]],
+        "few": ["jeszcze ", ["count"]],
+        "many": ["jeszcze ", ["count"]]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Wcześniejsze przełączenia",
+  "91ef5a791108fe89": "Przełączenia w tym oknie",
+  "e07560ae81afab1c": "Brak",
+  "9af30506fb3e6f7c": "Czas",
+  "e6ae9cf78840e65f": "Przeniesienie",
+  "f56965a6e4b84bff": "Przełączenia w tym tygodniu",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " przełączenie"],
+        "other": [["count"], " przełączenia"],
+        "few": [["count"], " przełączenia"],
+        "many": [["count"], " przełączeń"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " z ", ["total"], " maszyn raportuje"],
   "10f8c0146d6b1962": "Wczytywanie historii…",
   "1970dd579f8318a4": "Przetworzone tokeny",
@@ -26548,18 +26582,6 @@
   "5358338967bf07b2": "Kontekst",
   "d2ab31a194e6bdba": "Trafienie w cache",
   "32bf681a6f915d10": "Kompakcje",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["jeszcze ", ["count"]],
-        "other": ["jeszcze ", ["count"]],
-        "few": ["jeszcze ", ["count"]],
-        "many": ["jeszcze ", ["count"]]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Brak użycia w tym dniu.",
   "5c7b778c245f9341": "Brak użycia w ciągu ostatnich 24 godzin.",
   "d800db6a1b94f80c": ["Brak użycia w ciągu ostatnich ", ["days"], " dni."],
@@ -26612,6 +26634,15 @@
   "1ef7e3b4aa5c43b9": "Wystarczy do resetu",
   "b2dda1d775455894": ["Luka ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Wystarczy do cotygodniowego resetu · ", ["when"]],
+  "0f31ed992c5bf69e": ["Przekazuje do ", ["account"], " przy ", ["percent"], "% pozostałych"],
+  "9c4e1e8b52f5c52b": [
+    "Przekazuje do ",
+    ["account"],
+    " przy ",
+    ["percent"],
+    "% pozostałych, około ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -26668,6 +26699,7 @@
   "e13121c85b52f04a": "Nieznany projekt",
   "015b46f93bba0611": ["Otwórz szczegóły: ", ["name"]],
   "1c4f3c2e7bda2d12": ["Otwórz szczegóły dla ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Wyjść bez zapisywania? Twoje zmiany w tym pliku zostaną utracone.",
   "b2b0196ed100a298": "Niezapisane zmiany",
   "e2c568e32501dd8e": "Zapisane i uruchomione",

@@ -23,6 +23,10 @@ export interface UsageSearch {
   readonly group?: UsageGroupByOption | undefined;
   readonly detail?: string | undefined;
   readonly filter?: string | undefined;
+  /** An account key whose row opens expanded on the Accounts view. */
+  readonly account?: string | undefined;
+  /** A pool key whose Next 6 hours opens on the Accounts view. */
+  readonly lanes?: string | undefined;
 }
 
 // Long enough for any account key, model id or thread id; a longer value is not one of ours.
@@ -30,6 +34,9 @@ const MAX_KEY_LENGTH = 300;
 
 const oneOf = <T extends string>(options: ReadonlyArray<T>, value: unknown): T | undefined =>
   options.find((option) => option === value);
+
+const keyOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" && value.length <= MAX_KEY_LENGTH ? value : undefined;
 
 export function parseUsageItemRef(value: unknown): UsageItemRef | null {
   if (typeof value !== "string") return null;
@@ -54,5 +61,7 @@ export function usageSearchFromUrl(raw: Record<string, unknown>): UsageSearch {
     group: oneOf(USAGE_GROUP_BY_OPTIONS, raw.group),
     detail: detail === null ? undefined : formatUsageItemRef(detail),
     filter: filter === null ? undefined : formatUsageItemRef(filter),
+    account: keyOf(raw.account),
+    lanes: keyOf(raw.lanes),
   };
 }

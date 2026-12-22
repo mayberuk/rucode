@@ -22,6 +22,7 @@ import {
   type UsageFleetView,
 } from "../../state/usageInsights";
 import { poolDisplayName } from "../settings/addAccountDialog.logic";
+import { useSwitchingRulesSource } from "../settings/accountsSettingsView";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -428,6 +429,7 @@ function InitiativeNow({
   const locale = useLocale();
   const activity = useUsageActivity(frame.environmentIds);
   const accounts = useUsageAccounts(frame.environmentIds);
+  const rules = useSwitchingRulesSource().settings;
   const now = DateTime.makeUnsafe(`${useNowMinute()}:00Z`);
   const row = activity.value?.rows.find(
     (entry) => entry.consumer.kind === "initiative" && entry.consumer.key === slug,
@@ -446,7 +448,7 @@ function InitiativeNow({
   const pause =
     activity.value === null || accounts.value === null
       ? null
-      : pauseCandidateFor(slug, fleet, accounts.value, activity.value, now);
+      : pauseCandidateFor(slug, fleet, accounts.value, activity.value, now, rules);
   return (
     <section className="flex min-w-0 flex-col gap-2">
       <SectionHeading
@@ -503,7 +505,7 @@ function InitiativeNow({
 
 /**
  * One grouped item: its total, one chart, by model, by token type and its top threads or agents.
- * `afterSections` is where the switching part adds the account's switches.
+ * `afterSections` follows them, and the empty period too, since it is not read from the ledger.
  */
 export function UsageDetailView({
   frame,
@@ -562,9 +564,10 @@ export function UsageDetailView({
       >
         {(result) =>
           result.totals.requests === 0 ? (
-            shown.backfilling ? null : (
-              <EmptyPeriod window={window} />
-            )
+            <>
+              {shown.backfilling ? null : <EmptyPeriod window={window} />}
+              {afterSections}
+            </>
           ) : (
             <>
               <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">

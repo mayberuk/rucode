@@ -24136,6 +24136,7 @@
   "542d2f130ef0b100": ["What used ", ["account"], "'s ", ["window"], " window? ", ["percent"]],
   "86df1eb66c363a5b": "No reading yet",
   "9575aa48b3b1fdd7": ["Review ", ["account"], " in Settings"],
+  "ca01a40b263ef580": "Next",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · has not reported"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · last reported ", ["when"]],
@@ -24153,6 +24154,7 @@
   "06a908c5a35c6f84": "Usage could not be read.",
   "8f096e5f87d59e9e": "Unknown account",
   "f6765fba335da2f8": ["Not refreshed · readings from ", ["time"]],
+  "4bcb2fc283f9a1de": "Turn on switching",
   "6cc72c6d77565861": "Open in Board",
   "b71eaf03454f3176": "Every registered account is hidden by the provider filter.",
   "f4bea0ec5b3f7c68": [
@@ -24419,6 +24421,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Switches on ", ["machines"], " could not be read."],
+  "53c02bbcd9ed5d2d": "Recent switches",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more"],
+        "other": [["count"], " more"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Earlier switches",
+  "91ef5a791108fe89": "Switches in this window",
+  "e07560ae81afab1c": "None",
+  "9af30506fb3e6f7c": "Time",
+  "e6ae9cf78840e65f": "Move",
+  "f56965a6e4b84bff": "Switches this week",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " switch"],
+        "other": [["count"], " switches"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " of ", ["total"], " machines reporting"],
   "10f8c0146d6b1962": "Reading your history…",
   "1970dd579f8318a4": "Processed tokens",
@@ -24447,16 +24477,6 @@
   "5358338967bf07b2": "Context",
   "d2ab31a194e6bdba": "Cache hit",
   "32bf681a6f915d10": "Compactions",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " more"],
-        "other": [["count"], " more"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "No usage on this day.",
   "5c7b778c245f9341": "No usage in the past 24 hours.",
   "d800db6a1b94f80c": ["No usage in the past ", ["days"], " days."],
@@ -24515,6 +24535,15 @@
   "1ef7e3b4aa5c43b9": "Lasts past reset",
   "b2dda1d775455894": ["Gap ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Covered until the weekly reset · ", ["when"]],
+  "0f31ed992c5bf69e": ["Hands off to ", ["account"], " at ", ["percent"], "% left"],
+  "9c4e1e8b52f5c52b": [
+    "Hands off to ",
+    ["account"],
+    " at ",
+    ["percent"],
+    "% left, about ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -24569,6 +24598,7 @@
   "e13121c85b52f04a": "Unknown project",
   "015b46f93bba0611": ["Open ", ["name"], "'s insights"],
   "1c4f3c2e7bda2d12": ["Open insights for ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
   "b2b0196ed100a298": "Unsaved changes",
   "e2c568e32501dd8e": "Saved and running",

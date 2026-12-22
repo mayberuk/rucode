@@ -24459,6 +24459,7 @@
   ],
   "86df1eb66c363a5b": "Aún sin lectura",
   "9575aa48b3b1fdd7": ["Revisar ", ["account"], " en Ajustes"],
+  "ca01a40b263ef580": "Siguiente",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · no ha informado"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · último informe ", ["when"]],
@@ -24476,6 +24477,7 @@
   "06a908c5a35c6f84": "No se pudo leer el uso.",
   "8f096e5f87d59e9e": "Cuenta desconocida",
   "f6765fba335da2f8": ["Sin actualizar · lecturas de las ", ["time"]],
+  "4bcb2fc283f9a1de": "Activar el cambio",
   "6cc72c6d77565861": "Abrir en el tablero",
   "b71eaf03454f3176": "El filtro de proveedores oculta todas las cuentas registradas.",
   "f4bea0ec5b3f7c68": [
@@ -24755,6 +24757,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["No se pudieron leer los cambios en ", ["machines"], "."],
+  "53c02bbcd9ed5d2d": "Cambios recientes",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " más"],
+        "other": [["count"], " más"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Cambios anteriores",
+  "91ef5a791108fe89": "Cambios en esta ventana",
+  "e07560ae81afab1c": "Ninguno",
+  "9af30506fb3e6f7c": "Hora",
+  "e6ae9cf78840e65f": "Cambio",
+  "f56965a6e4b84bff": "Cambios esta semana",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cambio"],
+        "other": [["count"], " cambios"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " de ", ["total"], " máquinas informan"],
   "10f8c0146d6b1962": "Leyendo tu historial…",
   "1970dd579f8318a4": "Tokens procesados",
@@ -24783,16 +24813,6 @@
   "5358338967bf07b2": "Contexto",
   "d2ab31a194e6bdba": "Acierto de caché",
   "32bf681a6f915d10": "Compactaciones",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " más"],
-        "other": [["count"], " más"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Sin uso en este día.",
   "5c7b778c245f9341": "Sin uso en las últimas 24 horas.",
   "d800db6a1b94f80c": ["Sin uso en los últimos ", ["days"], " días."],
@@ -24851,6 +24871,15 @@
   "1ef7e3b4aa5c43b9": "Dura más allá del restablecimiento",
   "b2dda1d775455894": ["Hueco ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Cubierto hasta el restablecimiento semanal · ", ["when"]],
+  "0f31ed992c5bf69e": ["Pasa a ", ["account"], " al quedar un ", ["percent"], "%"],
+  "9c4e1e8b52f5c52b": [
+    "Pasa a ",
+    ["account"],
+    " al quedar un ",
+    ["percent"],
+    "%, hacia las ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -24909,6 +24938,7 @@
   "e13121c85b52f04a": "Proyecto desconocido",
   "015b46f93bba0611": ["Abrir los detalles de ", ["name"]],
   "1c4f3c2e7bda2d12": ["Abrir detalles de ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "¿Salir sin guardar? Se perderán tus cambios en este archivo.",
   "b2b0196ed100a298": "Cambios sin guardar",
   "e2c568e32501dd8e": "Guardado y en ejecución",

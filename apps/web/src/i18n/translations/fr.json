@@ -24598,6 +24598,7 @@
   ],
   "86df1eb66c363a5b": "Pas encore de relevé",
   "9575aa48b3b1fdd7": ["Vérifier ", ["account"], " dans les réglages"],
+  "ca01a40b263ef580": "Suivant",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · n’a pas répondu"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · dernier relevé ", ["when"]],
@@ -24615,6 +24616,7 @@
   "06a908c5a35c6f84": "Impossible de lire l’utilisation.",
   "8f096e5f87d59e9e": "Compte inconnu",
   "f6765fba335da2f8": ["Non actualisé · relevés de ", ["time"]],
+  "4bcb2fc283f9a1de": "Activer le changement",
   "6cc72c6d77565861": "Ouvrir dans le tableau",
   "b71eaf03454f3176": "Le filtre des fournisseurs masque tous les comptes enregistrés.",
   "f4bea0ec5b3f7c68": [
@@ -24888,6 +24890,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Les changements sur ", ["machines"], " n'ont pas pu être lus."],
+  "53c02bbcd9ed5d2d": "Changements récents",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " de plus"],
+        "other": [["count"], " de plus"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Changements précédents",
+  "91ef5a791108fe89": "Changements dans cette fenêtre",
+  "e07560ae81afab1c": "Aucun",
+  "9af30506fb3e6f7c": "Heure",
+  "e6ae9cf78840e65f": "Changement",
+  "f56965a6e4b84bff": "Changements cette semaine",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " changement"],
+        "other": [["count"], " changements"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " machines sur ", ["total"], " répondent"],
   "10f8c0146d6b1962": "Lecture de votre historique…",
   "1970dd579f8318a4": "Tokens traités",
@@ -24916,16 +24946,6 @@
   "5358338967bf07b2": "Contexte",
   "d2ab31a194e6bdba": "Succès de cache",
   "32bf681a6f915d10": "Compactages",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " de plus"],
-        "other": [["count"], " de plus"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Aucune utilisation ce jour-là.",
   "5c7b778c245f9341": "Aucune utilisation au cours des dernières 24 heures.",
   "d800db6a1b94f80c": ["Aucune utilisation au cours des ", ["days"], " derniers jours."],
@@ -24984,6 +25004,8 @@
   "1ef7e3b4aa5c43b9": "Tient jusqu’à la réinitialisation",
   "b2dda1d775455894": ["Creux ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Couvert jusqu’à la réinitialisation hebdomadaire · ", ["when"]],
+  "0f31ed992c5bf69e": ["Passe à ", ["account"], " à ", ["percent"], " % restants"],
+  "9c4e1e8b52f5c52b": ["Passe à ", ["account"], " à ", ["percent"], " % restants, vers ", ["time"]],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -25042,6 +25064,7 @@
   "e13121c85b52f04a": "Projet inconnu",
   "015b46f93bba0611": ["Ouvrir les détails de ", ["name"]],
   "1c4f3c2e7bda2d12": ["Ouvrir les détails pour ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
   "b2b0196ed100a298": "Modifications non enregistrées",
   "e2c568e32501dd8e": "Enregistré et en service",

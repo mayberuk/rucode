@@ -4,6 +4,7 @@ import {
   USAGE_GROUP_OTHER,
   UsageRecordSource,
   type AccountColor,
+  type AccountSwitchingSettings,
   type UsageLedgerFilter,
   type UsageLedgerGroup,
   type UsageLedgerQuery,
@@ -15,11 +16,14 @@ import {
   type UsageTokenSplit,
   type UsageTotals,
 } from "@t3tools/contracts";
-import type {
-  AccountFleet,
-  AccountFleetAccount,
-  AccountFleetPool,
+import {
+  effectivePoolKey,
+  poolScopeOf,
+  type AccountFleet,
+  type AccountFleetAccount,
+  type AccountFleetPool,
 } from "@t3tools/shared/accountRegistry";
+import { forecastSwitchingCoverage } from "@t3tools/shared/accountSwitching";
 import { formatDayShort } from "@t3tools/shared/usageFormat";
 import {
   forecastPoolCoverage,
@@ -33,6 +37,7 @@ import { msg, type Msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { UsageFleetView } from "../../state/usageInsights";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
+import { fleetPool } from "./usageAccounts.logic";
 import type { UsageGroupByOption, UsageItemRef } from "./usageSearch";
 
 const HOUR_MS = 3_600_000;
@@ -592,16 +597,30 @@ export function tokenTypeRows(tokens: UsageTokenSplit): ReadonlyArray<TokenTypeR
   ];
 }
 
-/** The pool whose forecast gap the shared helper would close by pausing this initiative. */
+/**
+ * The pool whose forecast gap the shared helper would close by pausing this initiative. Pools and
+ * gaps are the Accounts view's: every account's pool, and with the switching rules known, the gap
+ * left after planned moves.
+ */
 export function pauseCandidateFor(
   slug: string,
   fleet: AccountFleet,
   readings: ReadonlyArray<UsageAccountReading>,
   activity: UsageActivityResult,
   now: DateTime.Utc,
+  rules: AccountSwitchingSettings | null,
 ): { readonly pool: AccountFleetPool; readonly gap: NonNullable<PoolCoverage["gap"]> } | null {
-  for (const pool of fleet.pools) {
-    const coverage = forecastPoolCoverage(pool, fleet, readings, now);
+  const pools = new Map(
+    fleet.accounts.map((account) => {
+      const key = effectivePoolKey(account);
+      return [key, fleetPool({ key, provider: account.provider, scope: poolScopeOf(key) }, fleet)];
+    }),
+  );
+  for (const pool of pools.values()) {
+    const coverage =
+      rules === null
+        ? forecastPoolCoverage(pool, fleet, readings, now)
+        : forecastSwitchingCoverage(pool, fleet, readings, rules, now);
     const candidate = pickPauseCandidate(coverage, activity);
     if (coverage.gap !== null && candidate?.kind === "initiative" && candidate.key === slug) {
       return { pool, gap: coverage.gap };
