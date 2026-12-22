@@ -3,9 +3,12 @@ import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   AccountKey,
   AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
   type AccountPool,
+  type AccountSwitchingSettings,
   type AccountRegistryEntry,
   type AccountRegistrySnapshot,
   type AccountSignIn,
@@ -21,6 +24,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import "../../index.css";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 
 type Command = (request: {
@@ -40,6 +44,12 @@ const mocks = vi.hoisted(() => ({
     throw new Error("renamePoolEverywhere was not expected");
   },
   refreshes: {} as Record<string, number>,
+  readings: [] as ReadonlyArray<unknown>,
+}));
+
+vi.mock(import("../../state/usageInsights"), async (original) => ({
+  ...(await original()),
+  useUsageAccounts: (() => ({ value: mocks.readings, pending: [] })) as never,
 }));
 
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
@@ -97,7 +107,7 @@ vi.mock(import("./AddAccountDialog"), async (original) => ({
     ) : null) as never,
 }));
 
-import { AccountsSettings } from "./AccountsSettings";
+import { AccountsHeaderAction, AccountsSettings } from "./AccountsSettings";
 
 const devboxBiruk = EnvironmentId.make("devbox-biruk");
 const devboxWork = EnvironmentId.make("devbox-work");
@@ -111,6 +121,8 @@ const spareKey = AccountKey.make("claudeAgent:2222222222222222:none");
 const workKey = AccountKey.make(`claudeAgent:3333333333333333:${ORGANIZATION_ID}`);
 const proKey = AccountKey.make("codex:6666666666666666:none");
 const plusKey = AccountKey.make("codex:7777777777777777:none");
+const defaultRules = DEFAULT_ACCOUNT_SWITCHING_SETTINGS;
+const emptyParts = { accounts: [], pools: [], signIns: [] };
 const NOW = Date.parse("2026-12-17T14:05:00Z");
 const at = (offsetMs: number) => DateTime.makeUnsafe(NOW + offsetMs);
 const HOUR = 3_600_000;
@@ -294,6 +306,7 @@ function setup(
     Promise.reject(new Error("updateAccountEverywhere was not expected"));
   mocks.renameEverywhere = () => Promise.reject(new Error("renamePoolEverywhere was not expected"));
   mocks.refreshes = {};
+  mocks.readings = [];
   appAtomRegistry.set(environmentsAtom, allMachines);
   for (const environmentId of [devboxBiruk, devboxWork, macBook]) {
     setSnapshot(environmentId, snapshots[environmentId] ?? AsyncResult.initial(true));
@@ -627,4 +640,211 @@ describe("AccountsSettings", () => {
       .element(page.elementLocator(disconnected).getByText("Not connected"))
       .toBeVisible();
   });
+
+  it("opens Switching rules from the header and starts closed on the next visit", async () => {
+    setup();
+    const ui = () => (
+      <AppAtomRegistryProvider>
+        <AccountsHeaderAction />
+        <AccountsSettings />
+      </AppAtomRegistryProvider>
+    );
+    const button = () => page.getByRole("button", { name: "Switching rules", exact: true });
+    const panel = () => page.getByRole("complementary", { name: "Switching rules" });
+    {
+      await using _screen = await render(ui(), { router: "/settings/accounts" });
+      await expect.element(panel()).not.toBeInTheDocument();
+      await userEvent.click(button());
+      await expect.element(panel()).toBeVisible();
+      await expect.element(button()).toHaveAttribute("aria-expanded", "true");
+      await userEvent.click(page.getByRole("button", { name: "Close switching rules" }));
+      await expect.element(panel()).not.toBeInTheDocument();
+      await userEvent.click(button());
+      await expect.element(panel()).toBeVisible();
+    }
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+    await expect.element(button()).toHaveAttribute("aria-expanded", "false");
+    await expect.element(panel()).not.toBeInTheDocument();
+  });
+
+  describe("switching lines", () => {
+    // Pro has 20% left and loses 20 points an hour, so it reaches 5% left in 45 minutes and 10% left
+    // in 30.
+    const forecast = (proStatus: AccountSignIn["status"] = "signedIn") => ({
+      [devboxBiruk]: AsyncResult.success({
+        ...biruk,
+        signIns: [
+          signIn(mainKey, "claudeAgent"),
+          signIn(spareKey, "claudeAgent_account_1"),
+          signIn(proKey, "codex", proStatus, {
+            loginExpiresAt: proStatus === "expiring" ? at(2 * 24 * HOUR) : null,
+          }),
+          signIn(plusKey, "codex_account_1"),
+        ],
+      }),
+      [devboxWork]: AsyncResult.success(workMachine),
+    });
+    const withRules = (rules: AccountSwitchingSettings) =>
+      appAtomRegistry.set(
+        environmentsAtom,
+        allMachines.map((row) => ({
+          ...row,
+          serverConfig: {
+            settings: { ...DEFAULT_SERVER_SETTINGS, accountSwitching: rules },
+          },
+        })),
+      );
+    const shown = (offsetMs: number) =>
+      formatDayAwareTimestamp(DateTime.formatIso(at(offsetMs)), "locale", NOW);
+    const rowOf = (container: HTMLElement, title: string) =>
+      Array.from(container.querySelectorAll("[data-slot=settings-row]")).find((row) =>
+        row.querySelector("h3")?.textContent?.startsWith(title),
+      )?.textContent ?? "";
+
+    it.each([
+      ["signedIn", true],
+      ["expiring", false],
+    ] as const)(
+      "says where each pool's work goes, unless a %s sign-in needs the line",
+      async (proStatus, showsMove) => {
+        setup(forecast(proStatus));
+        withRules(defaultRules);
+        mocks.readings = [
+          reading(proKey, { usedPercent: 80, pointsPerHour: 20, activeSessions: 1 }),
+          reading(plusKey, { usedPercent: 10, pointsPerHour: 0, activeSessions: 0 }),
+        ];
+        await using screen = await render(page_(), { router: "/settings/accounts" });
+
+        await expect.element(page.getByText("Personal accounts · Automatic")).toBeVisible();
+        await expect.element(page.getByText("Personal accounts · Manual")).toBeVisible();
+        await expect.element(page.getByText("Work org · One account")).toBeVisible();
+        const text = screen.container.textContent ?? "";
+        expect(text.match(/New threads/g) ?? []).toHaveLength(1);
+        expect(rowOf(screen.container, "Plus")).toContain("New threads");
+        expect(rowOf(screen.container, "Pro")).not.toContain("New threads");
+        const proRow = rowOf(screen.container, "Pro");
+        if (showsMove) {
+          expect(proRow).toContain(`To Plus · at 5% left · about ${shown(45 * 60_000)}`);
+        } else {
+          expect(proRow).not.toContain("To Plus");
+        }
+      },
+    );
+
+    it("sends new threads to whichever account has the most left", async () => {
+      setup(forecast());
+      withRules(defaultRules);
+      mocks.readings = [
+        reading(proKey, { usedPercent: 10, pointsPerHour: 0, activeSessions: 0 }),
+        reading(plusKey, { usedPercent: 80, pointsPerHour: 0, activeSessions: 0 }),
+      ];
+      await using screen = await render(page_(), { router: "/settings/accounts" });
+
+      await expect.poll(() => rowOf(screen.container, "Pro")).toContain("New threads");
+      expect(rowOf(screen.container, "Plus")).not.toContain("New threads");
+    });
+
+    it("forecasts the move at the saved threshold", async () => {
+      setup(forecast());
+      withRules({ ...defaultRules, moveAtFiveHourLeftPercent: 10 });
+      mocks.readings = [
+        reading(proKey, { usedPercent: 80, pointsPerHour: 20, activeSessions: 1 }),
+        reading(plusKey, { usedPercent: 10, pointsPerHour: 0, activeSessions: 0 }),
+      ];
+      await using screen = await render(page_(), { router: "/settings/accounts" });
+
+      await expect
+        .poll(() => rowOf(screen.container, "Pro"))
+        .toContain(`To Plus · at 10% left · about ${shown(30 * 60_000)}`);
+    });
+  });
+
+  describe("when no pool can switch", () => {
+    const nothingSwitches = () =>
+      page.getByText("Nothing switches until a pool has a second account.");
+    const pools = (claudeAccounts: ReadonlyArray<AccountRegistryEntry>) => {
+      const claude = claudeAccounts.map((entry) => entry.key);
+      return AsyncResult.success(
+        snapshot(devboxBiruk, "personal", {
+          accounts: [...claudeAccounts, pro],
+          pools: [pool(personalClaude, claude), pool(personalCodex, [proKey])],
+          signIns: [
+            ...claude.map((key, index) => signIn(key, `claudeAgent_account_${index}`)),
+            signIn(proKey, "codex"),
+          ],
+        }),
+      );
+    };
+    const only = (result: SnapshotResult) => ({
+      [devboxBiruk]: result,
+      [devboxWork]: AsyncResult.success(snapshot(devboxWork, "work", emptyParts)),
+      [macBook]: AsyncResult.success(snapshot(macBook, "work", emptyParts)),
+    });
+
+    it("says so for several one-account pools, until one gains a second account", async () => {
+      setup(only(pools([main])));
+      await using _screen = await render(page_(), { router: "/settings/accounts" });
+
+      await expect.element(nothingSwitches()).toBeVisible();
+      setSnapshot(devboxBiruk, pools([main, spare]));
+      await expect.element(nothingSwitches()).not.toBeInTheDocument();
+    });
+
+    it("still opens the rules from the header when the fleet has no accounts", async () => {
+      setup({
+        [devboxBiruk]: AsyncResult.success(snapshot(devboxBiruk, "personal", emptyParts)),
+        [devboxWork]: AsyncResult.success(snapshot(devboxWork, "work", emptyParts)),
+        [macBook]: AsyncResult.success(snapshot(macBook, "work", emptyParts)),
+      });
+      appAtomRegistry.set(
+        environmentsAtom,
+        allMachines.map((row) => ({
+          ...row,
+          serverConfig: { settings: DEFAULT_SERVER_SETTINGS },
+        })),
+      );
+      await using _screen = await render(
+        <AppAtomRegistryProvider>
+          <AccountsHeaderAction />
+          <AccountsSettings />
+        </AppAtomRegistryProvider>,
+        { router: "/settings/accounts" },
+      );
+
+      await expect.element(page.getByText("No accounts yet")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Switching rules", exact: true }));
+      await expect
+        .element(page.getByRole("complementary", { name: "Switching rules" }))
+        .toBeVisible();
+      await expect.element(page.getByRole("textbox", { name: "5-hour window" })).toHaveValue("5");
+    });
+  });
 });
+
+function reading(
+  accountKey: AccountKey,
+  usage: { usedPercent: number; pointsPerHour: number; activeSessions: number },
+) {
+  return {
+    accountKey,
+    providerInstanceIds: [],
+    windows: [
+      {
+        windowId: "five_hour",
+        kind: "session",
+        label: "5-hour",
+        usedPercent: usage.usedPercent,
+        resetsAt: at(3 * HOUR),
+        windowDurationMins: 300,
+        observedAt: at(0),
+        stale: false,
+        pointsPerHour: usage.pointsPerHour,
+        pace: null,
+        runsOutAt: null,
+      },
+    ],
+    limitedUntil: null,
+    activeSessions: usage.activeSessions,
+    lastReadingAt: at(0),
+  };
+}

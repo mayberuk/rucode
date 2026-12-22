@@ -75,6 +75,7 @@ import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
+import * as AccountSwitchReactor from "./accounts/switching/AccountSwitchReactor.ts";
 import * as AccountTurnPlanner from "./accounts/switching/AccountTurnPlanner.ts";
 import * as ClaudeTranscriptOverlay from "./accounts/switching/ClaudeTranscriptOverlay.ts";
 import * as ProviderLoginIdentity from "./accounts/ProviderLoginIdentity.ts";
@@ -1011,7 +1012,9 @@ const layerUsageLedger = Layer.mergeAll(
 ).pipe(Layer.provideMerge(layerRuntimeCoreDependenciesBase));
 
 // Over the ledger: the orchestration runtime below reaches the planner through its slot.
-const layerAccountSwitching = AccountTurnPlanner.layer.pipe(
+const layerAccountSwitching = AccountSwitchReactor.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provideMerge(AccountTurnPlanner.layer),
   Layer.provideMerge(
     AccountSwitchingState.layer.pipe(Layer.provide(ClaudeTranscriptOverlay.layer)),
   ),

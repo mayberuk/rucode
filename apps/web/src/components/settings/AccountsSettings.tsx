@@ -1,4 +1,4 @@
-import { RegistryContext, useAtomRefresh } from "@effect/atom-react";
+import { RegistryContext, useAtom, useAtomRefresh } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AccountFleetCommands, renamePoolEverywhere } from "@t3tools/client-runtime/state/accounts";
 import {
@@ -8,6 +8,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type AccountColor,
+  type AccountKey,
+  type AccountSwitchingSettings,
+  type UsageAccountReading,
   type EnvironmentId,
   type AccountIconName,
   type AccountPoolKey,
@@ -22,6 +25,11 @@ import {
   type AccountFleetAccount,
   type AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
+import {
+  expectedPoolMoves,
+  newThreadAccount,
+  poolSwitchingState,
+} from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -33,6 +41,7 @@ import {
   HourglassIcon,
   MonitorIcon,
   PlusIcon,
+  SlidersHorizontalIcon,
   TriangleAlertIcon,
   UsersRoundIcon,
 } from "lucide-react";
@@ -42,6 +51,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { m } from "../../i18n/messages";
 import { accountEnvironment, updateAccountOnMachines, useAccountFleet } from "../../state/accounts";
+import { useAccountFleetWithReadings } from "../../state/accountSwitching";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -92,8 +102,12 @@ import {
   poolGroups,
   type MachineSnapshotResult,
   type PoolGroup,
+  accountSwitchingLine,
+  poolLine,
 } from "./accountsSettings.logic";
+import { switchingRulesOpenAtom, useSwitchingRulesSource } from "./accountsSettingsView";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SwitchingRulesPanel } from "./SwitchingRulesPanel";
 
 function renamePoolOnMachines(
   registry: AtomRegistry.AtomRegistry,
@@ -142,8 +156,20 @@ function useFanOutReport(labelOf: (environmentId: EnvironmentId) => string) {
 export function AccountsHeaderAction() {
   const { fleet } = useAccountFleet();
   const [open, setOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useAtom(switchingRulesOpenAtom);
   return (
     <>
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-expanded={rulesOpen}
+        onClick={() => setRulesOpen(!rulesOpen)}
+      >
+        <SlidersHorizontalIcon className="size-3.5" />
+        <span className="max-sm:sr-only">
+          <T>Switching rules</T>
+        </span>
+      </Button>
       <Button size="xs" onClick={() => setOpen(true)}>
         <PlusIcon className="size-3.5" />
         <T>Add account</T>
@@ -168,6 +194,9 @@ export function AccountsSettings() {
   const state = fleetPageState(load, connected.length);
   const attention = state === "ready" ? collectAccountAttention(fleet, now) : [];
   const groups = poolGroups(fleet, resolve);
+  const [rulesOpen, setRulesOpen] = useAtom(switchingRulesOpenAtom);
+  const rules = useSwitchingRulesSource().settings;
+  const { readings } = useAccountFleetWithReadings();
   const when = (at: DateTime.Utc) =>
     formatDayAwareTimestamp(
       DateTime.formatIso(at),
@@ -178,98 +207,109 @@ export function AccountsSettings() {
     );
 
   return (
-    <AccountsPageContainer>
-      {state === "loading" ? (
-        <SettingsSection title={gt`Accounts`} hideTitle>
-          <div role="status" aria-label={gt`Loading accounts`} className="grid gap-3 px-4 py-3">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
-          </div>
-        </SettingsSection>
-      ) : null}
-      {state === "empty" || state === "noMachines" ? (
-        <Empty className="min-h-52">
-          <EmptyMedia variant="icon">
-            <UsersRoundIcon />
-          </EmptyMedia>
-          <EmptyHeader>
-            <EmptyTitle>
-              {state === "empty" ? <T>No accounts yet</T> : <T>No machine connected</T>}
-            </EmptyTitle>
-            <EmptyDescription>
-              {state === "empty"
-                ? gt`Sign in to Claude or Codex on one of your machines.`
-                : gt`Connect a machine to see its Claude and Codex accounts.`}
-            </EmptyDescription>
-          </EmptyHeader>
-          {state === "empty" ? (
-            <EmptyContent>
-              <Button size="sm" variant="outline" onClick={() => openDialog({ kind: "add" })}>
-                <PlusIcon className="size-3.5" />
-                <T>Add account</T>
-              </Button>
-            </EmptyContent>
-          ) : null}
-        </Empty>
-      ) : null}
-      {attention.length > 0 ? (
-        <SettingsSection title={gt`Needs attention`}>
-          {attention.map((item) => (
-            <AttentionRow
-              key={`${item.environmentId}:${item.instanceId}`}
-              item={item}
-              fleet={fleet}
-              now={now}
-              when={when}
-              machine={labelOf(item.environmentId)}
-              canManage={manageable.has(item.environmentId)}
-              onOpenDialog={openDialog}
-            />
-          ))}
-        </SettingsSection>
-      ) : null}
-      {state !== "loading" && enabled.length > 0 ? (
-        <SettingsSection title={gt`Machines`}>
-          {enabled.map((environment) => (
-            <MachineRow
-              key={environment.environmentId}
-              environment={environment}
-              result={
-                results.find((result) => result.environmentId === environment.environmentId)
-                  ?.result ?? null
-              }
-              count={machineAccountCount(fleet, environment.environmentId)}
-              canManage={manageable.has(environment.environmentId)}
-            />
-          ))}
-        </SettingsSection>
-      ) : null}
-      {state === "ready"
-        ? groups.map((group) => (
-            <PoolSection
-              key={group.key}
-              group={group}
-              fleet={fleet}
-              groups={groups}
-              now={now}
-              holders={environmentsHolding(load.snapshots, { poolKey: group.key })}
-              accountHolders={(account) =>
-                environmentsHolding(load.snapshots, { accountKey: account.key })
-              }
-              manageable={manageable}
-              labelOf={labelOf}
-              onOpenDialog={openDialog}
-            />
-          ))
-        : null}
-      <AddAccountDialog
-        open={dialog.open}
-        onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
-        mode={dialog.mode}
-        fleet={fleet}
-      />
-    </AccountsPageContainer>
+    <div className="relative flex min-h-0 flex-1">
+      <AccountsPageContainer>
+        {state === "loading" ? (
+          <SettingsSection title={gt`Accounts`} hideTitle>
+            <div role="status" aria-label={gt`Loading accounts`} className="grid gap-3 px-4 py-3">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-8 w-full" />
+            </div>
+          </SettingsSection>
+        ) : null}
+        {state === "empty" || state === "noMachines" ? (
+          <Empty className="min-h-52">
+            <EmptyMedia variant="icon">
+              <UsersRoundIcon />
+            </EmptyMedia>
+            <EmptyHeader>
+              <EmptyTitle>
+                {state === "empty" ? <T>No accounts yet</T> : <T>No machine connected</T>}
+              </EmptyTitle>
+              <EmptyDescription>
+                {state === "empty"
+                  ? gt`Sign in to Claude or Codex on one of your machines.`
+                  : gt`Connect a machine to see its Claude and Codex accounts.`}
+              </EmptyDescription>
+            </EmptyHeader>
+            {state === "empty" ? (
+              <EmptyContent>
+                <Button size="sm" variant="outline" onClick={() => openDialog({ kind: "add" })}>
+                  <PlusIcon className="size-3.5" />
+                  <T>Add account</T>
+                </Button>
+              </EmptyContent>
+            ) : null}
+          </Empty>
+        ) : null}
+        {attention.length > 0 ? (
+          <SettingsSection title={gt`Needs attention`}>
+            {attention.map((item) => (
+              <AttentionRow
+                key={`${item.environmentId}:${item.instanceId}`}
+                item={item}
+                fleet={fleet}
+                now={now}
+                when={when}
+                machine={labelOf(item.environmentId)}
+                canManage={manageable.has(item.environmentId)}
+                onOpenDialog={openDialog}
+              />
+            ))}
+          </SettingsSection>
+        ) : null}
+        {state !== "loading" && enabled.length > 0 ? (
+          <SettingsSection title={gt`Machines`}>
+            {enabled.map((environment) => (
+              <MachineRow
+                key={environment.environmentId}
+                environment={environment}
+                result={
+                  results.find((result) => result.environmentId === environment.environmentId)
+                    ?.result ?? null
+                }
+                count={machineAccountCount(fleet, environment.environmentId)}
+                canManage={manageable.has(environment.environmentId)}
+              />
+            ))}
+          </SettingsSection>
+        ) : null}
+        {state === "ready" && groups.every((group) => group.accounts.length < 2) ? (
+          <p className="px-3 text-xs text-muted-foreground sm:px-4">
+            <T>Nothing switches until a pool has a second account.</T>
+          </p>
+        ) : null}
+        {state === "ready"
+          ? groups.map((group) => (
+              <PoolSection
+                key={group.key}
+                group={group}
+                fleet={fleet}
+                groups={groups}
+                now={now}
+                holders={environmentsHolding(load.snapshots, { poolKey: group.key })}
+                accountHolders={(account) =>
+                  environmentsHolding(load.snapshots, { accountKey: account.key })
+                }
+                manageable={manageable}
+                labelOf={labelOf}
+                onOpenDialog={openDialog}
+                rules={rules}
+                readings={readings}
+                when={when}
+              />
+            ))
+          : null}
+        <AddAccountDialog
+          open={dialog.open}
+          onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
+          mode={dialog.mode}
+          fleet={fleet}
+        />
+      </AccountsPageContainer>
+      {rulesOpen ? <SwitchingRulesPanel onClose={() => setRulesOpen(false)} /> : null}
+    </div>
   );
 }
 
@@ -280,7 +320,7 @@ export function AccountsSettings() {
 function AccountsPageContainer({ children }: { readonly children: ReactNode }) {
   return (
     <div
-      className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
+      className="topbar-scroll-fade scrollbar-gutter-both min-w-0 flex-1 overflow-y-auto"
       data-settings-page-scroll
     >
       <WorkspacePageContainer width="readable" className="gap-8">
@@ -710,6 +750,9 @@ function PoolSection({
   manageable,
   labelOf,
   onOpenDialog,
+  rules,
+  readings,
+  when,
 }: {
   readonly group: PoolGroup;
   readonly fleet: AccountFleet;
@@ -720,8 +763,13 @@ function PoolSection({
   readonly manageable: ReadonlySet<EnvironmentId>;
   readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly onOpenDialog: (mode: AddAccountMode) => void;
+  /** Null until a machine has sent its settings. */
+  readonly rules: AccountSwitchingSettings | null;
+  readonly readings: ReadonlyArray<UsageAccountReading>;
+  readonly when: (at: DateTime.Utc) => string;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const registry = useContext(RegistryContext);
   const report = useFanOutReport(labelOf);
   const [renaming, setRenaming] = useState(false);
@@ -729,6 +777,22 @@ function PoolSection({
   const [saving, setSaving] = useState(false);
   const canRename = holders.some((environmentId) => manageable.has(environmentId));
   const ProviderIcon = group.provider === "codex" ? OpenAI : ClaudeAI;
+  const pool = {
+    key: group.key,
+    provider: group.provider,
+    scope: group.scope,
+    organizationId: null,
+    name: null,
+    nameUpdatedAt: null,
+    accountKeys: group.accounts.map((account) => account.key),
+  };
+  const moves = rules === null ? [] : expectedPoolMoves(pool, fleet, readings, rules, now);
+  const newThreadKey =
+    rules === null ? null : newThreadAccount(pool, fleet, readings, rules, null, now);
+  const nameOf = (accountKey: AccountKey) => {
+    const account = group.accounts.find((entry) => entry.key === accountKey);
+    return account ? accountDisplayLabel(account, fleet, resolve) : "";
+  };
   const save = async () => {
     const name = draft.trim();
     setSaving(true);
@@ -746,7 +810,12 @@ function PoolSection({
     <SettingsSection
       title={group.name}
       icon={<ProviderIcon aria-hidden className="size-4 shrink-0" />}
-      description={group.scope === "personal" ? gt`Personal accounts` : gt`Work org`}
+      description={poolLine(
+        group.scope,
+        rules === null ? null : poolSwitchingState(pool, fleet, rules),
+        group.accounts.length,
+        resolve,
+      )}
       headerAction={
         <Menu>
           <MenuTrigger
@@ -824,6 +893,10 @@ function PoolSection({
           manageable={manageable}
           labelOf={labelOf}
           onOpenDialog={onOpenDialog}
+          switchingLine={accountSwitchingLine(
+            { accountKey: account.key, newThreadKey, moves, nameOf, when },
+            resolve,
+          )}
         />
       ))}
     </SettingsSection>
@@ -844,6 +917,7 @@ function AccountRow({
   manageable,
   labelOf,
   onOpenDialog,
+  switchingLine,
 }: {
   readonly account: AccountFleetAccount;
   readonly fleet: AccountFleet;
@@ -853,6 +927,8 @@ function AccountRow({
   readonly manageable: ReadonlySet<EnvironmentId>;
   readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly onOpenDialog: (mode: AddAccountMode) => void;
+  /** Shown only while the account has no sign-in status to report. */
+  readonly switchingLine: string | null;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -911,6 +987,8 @@ function AccountRow({
           >
             {status.text}
           </StatusText>
+        ) : switchingLine !== null ? (
+          <StatusText attention={false}>{switchingLine}</StatusText>
         ) : null
       }
       control={

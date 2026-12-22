@@ -2627,7 +2627,7 @@ it.effect.each([
       environmentId: EnvironmentId.make("environment:source"),
       threadId: ThreadId.make("thread:source"),
       title: "Source thread",
-      file: "/tmp/handoffs/source.md",
+      file: "/handoffs/source.md",
     };
     const handedOffTo = {
       environmentId: EnvironmentId.make("environment:target"),
@@ -9471,6 +9471,64 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* applyRun("failed", NodeId.make("new-attempt-root"));
       yield* assertSummary(null, null);
     }),
+  );
+
+  it.effect.each([
+    { name: "no reset time", resetAt: undefined },
+    { name: "a reset time with auto-resume and snooze off", resetAt: "2099-01-01T00:00:00.000Z" },
+  ])(
+    "limit candidates with crossAccount include a fresh unarmed failure with $name",
+    ({ resetAt }) =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* addRolledBackRecoveryCandidate("cross-limit");
+        const original = (yield* store.getThreadProjection(threadId)).runs[0]!;
+        const now = yield* DateTime.now;
+        yield* store.apply({
+          id: EventId.make("event:cross-limit:error"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make("cross-limit:error"),
+            threadId,
+            runId: original.id,
+            nodeId: original.rootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "failed",
+            title: "Usage limit reached",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "error",
+            failure: {
+              class: "usage_limit",
+              message: "Plan limit reached.",
+              ...(resetAt === undefined ? {} : { resetAt }),
+              code: "usageLimitExceeded",
+              retryable: null,
+            },
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("event:cross-limit:run-failed"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...original, status: "failed", completedAt: now },
+        });
+        const options = { now, autoResume: false, snooze: false };
+        const idsFor = (query: Parameters<typeof store.getLimitRecoveryCandidates>[0]) =>
+          Effect.map(store.getLimitRecoveryCandidates(query), (rows) => rows.map((row) => row.id));
+        assert.deepEqual(yield* idsFor(options), []);
+        assert.deepEqual(yield* idsFor({ ...options, crossAccount: true }), [threadId]);
+        const later = DateTime.add(now, { hours: 25 });
+        assert.deepEqual(yield* idsFor({ ...options, now: later, crossAccount: true }), []);
+      }),
   );
 
   it.effect("projects one shared provider session into multiple thread bindings", () =>

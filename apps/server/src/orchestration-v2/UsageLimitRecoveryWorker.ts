@@ -1,9 +1,17 @@
-import { CommandId, MessageId, type OrchestrationV2Command } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  resolveProjectProviderInstanceEnabled,
+  RunId,
+  type OrchestrationV2Command,
+  type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -14,6 +22,32 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+
+const CONTINUATION_TEXT = "Continue where you left off.";
+const UNFINISHED_RUN_STATUSES = ["queued", "preparing", "starting", "running", "waiting"] as const;
+
+const isUnarmed = (thread: ProjectionStore.ProjectionLimitRecoveryCandidate) =>
+  thread.limitRecovery?.runId !== thread.latestRunId ||
+  thread.limitRecovery.resetAt !== thread.usageLimitResetAt;
+
+function crossAccountContinuationCommand(
+  thread: Pick<ProjectionStore.ProjectionLimitRecoveryCandidate, "id">,
+  failedRunId: RunId,
+): OrchestrationV2Command {
+  const identity = `limit-cross-account:${thread.id}:${failedRunId}`;
+  return {
+    type: "message.dispatch",
+    commandId: CommandId.make(identity),
+    messageId: MessageId.make(identity),
+    threadId: thread.id,
+    usageLimitContinuationOfRunId: failedRunId,
+    text: CONTINUATION_TEXT,
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "agent",
+    creationSource: "server",
+  };
+}
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
@@ -71,7 +105,7 @@ export function limitRecoveryCommand(
     ...(recovery.requestId === undefined
       ? {}
       : { usageLimitRecoveryRequestId: recovery.requestId }),
-    text: "Continue where you left off.",
+    text: CONTINUATION_TEXT,
     attachments: [],
     dispatchMode: { type: "start_immediately" },
     createdBy: "agent",
@@ -93,7 +127,59 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const planner = yield* AccountTurnPlannerSlot;
   const due = DueHint.make();
+  // A continuation another account already took, or that the orchestrator declined, is not resent.
+  const continued = new Set<string>();
+
+  const movesToAnotherAccount = Effect.fn("UsageLimitRecoveryWorker.movesToAnotherAccount")(
+    function* (
+      thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+      failedRunId: RunId,
+      preferences: ServerSettingsValue,
+    ) {
+      const active = planner.current;
+      if (active === null) return false;
+      const { activeProviderThreadId } = yield* projections.getThread(thread.id);
+      const providerThreadIds = activeProviderThreadId === null ? [] : [activeProviderThreadId];
+      const records = yield* projections.getThreadRecords(
+        thread.id,
+        ["runs", "providerThreads", "providerTurns", "turnItems"],
+        {
+          runStatuses: UNFINISHED_RUN_STATUSES,
+          includeLatestExecutedRun: true,
+          providerThreadIds,
+          providerTurnThreadIds: providerThreadIds,
+          latestProviderTurnUsageOnly: true,
+          turnItemTypes: ["account_switch", "error"],
+          turnItemRunIds: [failedRunId],
+        },
+      );
+      // A run that began on a limited move is the continuation's own retry, so its limit waits.
+      if (
+        records.turnItems.some(
+          (item) =>
+            item.type === "account_switch" &&
+            item.switch.runId === failedRunId &&
+            item.switch.reason === "limited",
+        )
+      )
+        return false;
+      const decision = yield* active.planTurnStart({
+        thread: { ...records, messages: [] },
+        run: {
+          id: RunId.make(`cross-account:${failedRunId}`),
+          modelSelection: records.thread.modelSelection,
+          usageLimitContinuationOfRunId: failedRunId,
+          message: { text: CONTINUATION_TEXT, createdBy: "agent", creationSource: "server" },
+        },
+        isInstanceDisabled: (instanceId) =>
+          !resolveProjectProviderInstanceEnabled(preferences, records.thread.projectId, instanceId),
+      });
+      return decision._tag === "move";
+    },
+  );
+
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
       affectsLimitRecovery(event) ? due.invalidate : Effect.void,
@@ -106,13 +192,46 @@ const makeSweep = Effect.gen(function* () {
     if (yield* due.isIdle(nowMs)) return;
     const readVersion = yield* due.version;
     const preferences = yield* settings.getSettings;
+    const crossAccount = planner.current !== null && preferences.accountSwitching.automatic;
     const candidates = yield* projections.getLimitRecoveryCandidates({
       now,
       autoResume: preferences.autoResumeLimitedThreads,
       snooze: preferences.snoozeLimitedThreads,
+      crossAccount,
     });
     let acted = false;
     for (const thread of candidates) {
+      if (
+        crossAccount &&
+        thread.latestRunId !== null &&
+        isUnarmed(thread) &&
+        !continued.has(`${thread.id}:${thread.latestRunId}`)
+      ) {
+        const moved = yield* movesToAnotherAccount(thread, thread.latestRunId, preferences).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.limit-recovery.cross-account-plan-failed", {
+              threadId: thread.id,
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        if (moved) {
+          acted = true;
+          const sent = yield* threads
+            .dispatch(crossAccountContinuationCommand(thread, thread.latestRunId))
+            .pipe(
+              Effect.as(true),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("orchestration-v2.limit-recovery.dispatch-failed", {
+                  threadId: thread.id,
+                  cause,
+                }).pipe(Effect.as(false)),
+              ),
+            );
+          if (sent) continued.add(`${thread.id}:${thread.latestRunId}`);
+          continue;
+        }
+      }
       const command = limitRecoveryCommand(
         thread,
         preferences.autoResumeLimitedThreads,

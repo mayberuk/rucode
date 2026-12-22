@@ -1,0 +1,648 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderThreadId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+  type AccountRegistryEntry,
+  type AccountRegistrySnapshot,
+  type AccountSignIn,
+  type AccountSwitchRecord,
+  type AccountSwitchingSettings,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ServerCommand,
+  type UsageAccountReading,
+  type UsageTokenSplit,
+  type UsageWindowForecast,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../../config.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import * as UsageLedgerIngest from "../../usage/ledger/UsageLedgerIngest.ts";
+import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
+import * as AccountSwitchingState from "./AccountSwitchingState.ts";
+import * as AccountSwitchReactor from "./AccountSwitchReactor.ts";
+import * as AccountTurnPlanner from "./AccountTurnPlanner.ts";
+
+const MINUTE = 60_000;
+const nowMs = Date.parse("2026-12-22T10:00:00.000Z");
+const at = (offsetMs = 0) => DateTime.makeUnsafe(nowMs + offsetMs);
+const environmentId = EnvironmentId.make("environment:devbox");
+const poolKey = AccountPoolKey.make("codex:personal");
+const mainKey = AccountKey.make("codex:main");
+const spareKey = AccountKey.make("codex:spare");
+const mainInstance = ProviderInstanceId.make("codex");
+const spareInstance = ProviderInstanceId.make("codex_account_1");
+const threadId = ThreadId.make("thread:reactor");
+const projectId = ProjectId.make("project:reactor");
+const providerThreadId = ProviderThreadId.make("provider-thread:reactor");
+const runId = RunId.make("run:reactor:1");
+const messageId = MessageId.make("message:reactor:1");
+
+const entry = (key: AccountKey, label: string): AccountRegistryEntry => ({
+  key,
+  provider: "codex",
+  organizationId: null,
+  planKind: "individual",
+  plan: "pro",
+  scope: "personal",
+  label,
+  icon: "house",
+  color: "#9a5bd8",
+  poolOverride: null,
+  createdAt: at(),
+  updatedAt: at(),
+});
+
+const signIn = (
+  instanceId: ProviderInstanceId,
+  accountKey: AccountKey,
+  status: AccountSignIn["status"],
+): AccountSignIn => ({
+  instanceId,
+  accountKey,
+  origin: "addAccount",
+  status,
+  mismatchKind: status === "mismatch" ? "otherAccount" : null,
+  observedAccountKey: null,
+  loginExpiresAt: null,
+  boundaryOverride: false,
+  eligibleForAutomatic: status === "signedIn",
+  checkedAt: at(),
+});
+
+const registry = (mainStatus: AccountSignIn["status"] = "signedIn"): AccountRegistrySnapshot => ({
+  environmentId,
+  machineScope: "any",
+  accounts: [entry(mainKey, "Main"), entry(spareKey, "Spare")],
+  pools: [
+    {
+      key: poolKey,
+      provider: "codex",
+      scope: "personal",
+      organizationId: null,
+      name: null,
+      nameUpdatedAt: null,
+      accountKeys: [mainKey, spareKey],
+    },
+  ],
+  signIns: [signIn(mainInstance, mainKey, mainStatus), signIn(spareInstance, spareKey, "signedIn")],
+});
+
+const window = (kind: "session" | "weekly", usedPercent: number): UsageWindowForecast => ({
+  windowId: kind,
+  kind,
+  label: kind === "session" ? "5-hour" : "Weekly",
+  usedPercent,
+  resetsAt: kind === "session" ? at(90 * MINUTE) : at(4 * 24 * 60 * MINUTE),
+  windowDurationMins: kind === "session" ? 300 : 10_080,
+  observedAt: at(),
+  stale: false,
+  pointsPerHour: null,
+  pace: null,
+  runsOutAt: null,
+  unusedAtResetPercent: null,
+});
+
+const reading = (
+  accountKey: AccountKey,
+  sessionUsed: number,
+  weeklyUsed: number,
+  limitedUntil: DateTime.Utc | null = null,
+): UsageAccountReading => ({
+  accountKey,
+  providerInstanceIds: [],
+  windows: [window("session", sessionUsed), window("weekly", weeklyUsed)],
+  limitedUntil,
+  activeSessions: 0,
+  lastReadingAt: at(),
+});
+
+// Main is at its 5-hour move point (5% left); Spare has room.
+const mainAtFivePercent = [reading(mainKey, 95, 30), reading(spareKey, 10, 10)];
+
+const run = (
+  id: RunId,
+  ordinal: number,
+  fields: { status?: string; userMessageId?: MessageId; instanceId?: ProviderInstanceId } = {},
+) => ({
+  id,
+  threadId,
+  ordinal,
+  providerInstanceId: fields.instanceId ?? mainInstance,
+  modelSelection: { instanceId: fields.instanceId ?? mainInstance, model: "gpt-5.1-codex" },
+  providerThreadId,
+  userMessageId: fields.userMessageId ?? MessageId.make(`message:${id}`),
+  rootNodeId: null,
+  activeAttemptId: null,
+  status: fields.status ?? "completed",
+  requestedAt: at(-10 * MINUTE),
+  startedAt: at(-10 * MINUTE),
+  completedAt: fields.status === "queued" ? null : at(),
+  checkpointId: null,
+  contextHandoffId: null,
+});
+
+interface ThreadSpec {
+  readonly contextTokens?: number;
+  /** Omitted: the provider reported no cache expiry. */
+  readonly cacheExpiresInMs?: number | null;
+  readonly text?: string;
+  readonly queued?: boolean;
+  readonly instanceId?: ProviderInstanceId;
+  readonly turnItems?: ReadonlyArray<unknown>;
+}
+
+const threadData = (spec: ThreadSpec) => {
+  const instanceId = spec.instanceId ?? mainInstance;
+  const completed = run(runId, 1, { userMessageId: messageId, instanceId });
+  const cacheExpiresInMs =
+    spec.cacheExpiresInMs === undefined ? 30 * MINUTE : spec.cacheExpiresInMs;
+  const usage = {
+    usedTokens: spec.contextTokens ?? 231_000,
+    ...(cacheExpiresInMs === null
+      ? {}
+      : { promptCacheExpiresAt: DateTime.formatIso(at(cacheExpiresInMs)) }),
+    updatedAt: DateTime.formatIso(at()),
+  };
+  const thread = {
+    id: threadId,
+    projectId,
+    title: "Fix the flaky test",
+    providerInstanceId: instanceId,
+    modelSelection: { instanceId, model: "gpt-5.1-codex" },
+    activeProviderThreadId: providerThreadId,
+    archivedAt: null,
+    deletedAt: null,
+  };
+  return {
+    completed,
+    thread,
+    records: {
+      thread,
+      runs: spec.queued
+        ? [completed, run(RunId.make("run:reactor:2"), 2, { status: "queued", instanceId })]
+        : [completed],
+      messages: [
+        {
+          id: messageId,
+          threadId,
+          runId,
+          role: "user",
+          text: spec.text ?? "Explain this code",
+          attachments: [],
+        },
+      ],
+      providerThreads: [
+        {
+          id: providerThreadId,
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: instanceId,
+          contextUsage: { usedTokens: usage.usedTokens },
+        },
+      ],
+      providerTurns: [{ providerThreadId, tokenUsage: usage }],
+      turnItems: spec.turnItems ?? [],
+    },
+  };
+};
+
+const settingsWithAccounts = {
+  ...DEFAULT_SERVER_SETTINGS,
+  providerInstances: {
+    [mainInstance]: { driver: ProviderDriverKind.make("codex"), enabled: true, config: {} },
+    [spareInstance]: { driver: ProviderDriverKind.make("codex"), enabled: true, config: {} },
+  },
+} as unknown as typeof DEFAULT_SERVER_SETTINGS;
+
+const REACTOR_SPANS = new Set([
+  "AccountSwitchReactor.compactBeforeMove",
+  "AccountSwitchReactor.settle",
+]);
+
+/** Runs the reactor over one completed or failed run and returns what it dispatched. */
+const runReactor = (input: {
+  readonly data: ReturnType<typeof threadData>;
+  readonly event?: ReturnType<typeof run>;
+  readonly readings: ReadonlyArray<UsageAccountReading>;
+  readonly registry?: AccountRegistrySnapshot;
+  readonly switching?: AccountSwitchingSettings;
+  readonly ledger?: Layer.Layer<UsageLedgerStore.UsageLedgerStore>;
+  readonly ingested?: Effect.Effect<void>;
+}) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(nowMs);
+    const completed = input.event ?? input.data.completed;
+    const dispatched: Array<OrchestrationV2ServerCommand> = [];
+    const done = yield* Deferred.make<void>();
+    // Every completed run is checked for both a compaction and a settle; a failed one only settles.
+    let pendingSpans = completed.status === "completed" ? 2 : 1;
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        const end = span.end.bind(span);
+        span.end = (...args) => {
+          end(...args);
+          if (REACTOR_SPANS.has(span.name) && --pendingSpans === 0) {
+            Deferred.doneUnsafe(done, Effect.void);
+          }
+        };
+        return span;
+      },
+    });
+    const state = Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
+      snapshot: Effect.succeed({
+        registry: input.registry ?? registry(),
+        readings: input.readings,
+        settings: input.switching ?? DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+        readAt: at(),
+      }),
+      refresh: () => Effect.die("The reactor never asks the state to refresh."),
+    });
+    const dependencies = Layer.mergeAll(
+      AccountTurnPlanner.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        streamDomainEvents: Stream.make({
+          id: EventId.make(`updated-${completed.id}`),
+          type: "run.updated",
+          threadId,
+          runId: completed.id,
+          occurredAt: at(),
+          payload: completed,
+        } as unknown as OrchestrationV2DomainEvent),
+        dispatch: (command) =>
+          Effect.sync(() => {
+            dispatched.push(command);
+            return { sequence: dispatched.length, storedEvents: [] };
+          }),
+      }),
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThread: () => Effect.succeed(input.data.thread as never),
+        getThreadRecords: () => Effect.succeed(input.data.records as never),
+      }),
+      Layer.mock(ServerSettings.ServerSettingsService)({
+        getSettings: Effect.succeed(settingsWithAccounts),
+      }),
+      Layer.succeed(UsageLedgerIngest.UsageLedgerIngest, {
+        ingestNow: () => input.ingested ?? Effect.void,
+        status: () => Effect.die("The reactor never reads the ingest status."),
+      }),
+      input.ledger ??
+        Layer.mock(UsageLedgerStore.UsageLedgerStore)({
+          query: () => Effect.die("A compaction check never reads the ledger."),
+        }),
+    ).pipe(Layer.provideMerge(state));
+    yield* Effect.gen(function* () {
+      yield* Layer.build(AccountSwitchReactor.layer);
+      yield* Deferred.await(done);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(dependencies),
+      Effect.withTracer(tracer),
+      Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+    );
+    return dispatched;
+  });
+
+const compactCommand = {
+  type: "message.dispatch",
+  commandId: `server:switch-compact:${threadId}:${runId}`,
+  messageId: `switch-compact:${threadId}:${runId}`,
+  threadId,
+  text: "/compact",
+  attachments: [],
+  createdBy: "agent",
+  creationSource: "server",
+  idleCompaction: "beforeAccountSwitch",
+  dispatchMode: { type: "start_immediately" },
+};
+
+it.effect.each([
+  {
+    name: "compacts a 231k thread on Main at 5% left with a warm cache",
+    spec: {},
+    readings: mainAtFivePercent,
+    compacts: true,
+  },
+  {
+    name: "compacts a thread exactly at the compaction size",
+    spec: { contextTokens: 200_000 },
+    readings: mainAtFivePercent,
+    compacts: true,
+  },
+  {
+    name: "does not compact one token under the compaction size",
+    spec: { contextTokens: 199_999 },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact an 84k thread",
+    spec: { contextTokens: 84_000 },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "compacts over the compaction size the Switching rules set",
+    spec: { contextTokens: 120_000 },
+    readings: mainAtFivePercent,
+    switching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, compactOverTokens: 100_000 },
+    compacts: true,
+  },
+  {
+    name: "does not compact when the cache has expired",
+    spec: { cacheExpiresInMs: -MINUTE },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact when the cache expires this instant",
+    spec: { cacheExpiresInMs: 0 },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact when the provider reported no cache expiry",
+    spec: { cacheExpiresInMs: null },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact when the old account has no room left in a window",
+    spec: {},
+    readings: [reading(mainKey, 100, 30), reading(spareKey, 10, 10)],
+    compacts: false,
+  },
+  {
+    name: "does not compact when the old account is limited",
+    spec: {},
+    readings: [reading(mainKey, 60, 30, at(30 * MINUTE)), reading(spareKey, 10, 10)],
+    compacts: false,
+  },
+  {
+    name: "does not compact when the old account has no reading",
+    spec: {},
+    readings: [reading(spareKey, 10, 10)],
+    compacts: false,
+  },
+  {
+    name: "does not compact a thread with a queued message",
+    spec: { queued: true },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact when the next turn stays",
+    spec: {},
+    readings: [reading(mainKey, 50, 30), reading(spareKey, 10, 10)],
+    compacts: false,
+  },
+  {
+    name: "does not compact after a compaction",
+    spec: { text: "/compact" },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact on a login that is signed in as another account",
+    spec: {},
+    readings: mainAtFivePercent,
+    registry: registry("mismatch"),
+    compacts: false,
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  spec: ThreadSpec;
+  readings: ReadonlyArray<UsageAccountReading>;
+  registry?: AccountRegistrySnapshot;
+  switching?: AccountSwitchingSettings;
+  compacts: boolean;
+}>)("the reactor $name", ({ spec, readings, compacts, ...rest }) =>
+  Effect.gen(function* () {
+    const dispatched = yield* runReactor({
+      data: threadData(spec),
+      readings,
+      ...("registry" in rest ? { registry: rest.registry } : {}),
+      ...("switching" in rest ? { switching: rest.switching } : {}),
+    });
+    assert.deepEqual(dispatched as ReadonlyArray<unknown>, compacts ? [compactCommand] : []);
+  }),
+);
+
+const switchRunId = RunId.make("run:reactor:spare");
+const switchId = "8a0c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d";
+const otherThreadId = ThreadId.make("thread:other");
+
+const switchRecord = (settledAt: DateTime.Utc | null = null): AccountSwitchRecord => ({
+  switchId,
+  threadId,
+  environmentId,
+  runId: switchRunId,
+  threadTitle: "Fix the flaky test",
+  provider: "codex",
+  poolKey,
+  fromAccountKey: mainKey,
+  toAccountKey: spareKey,
+  fromInstanceId: mainInstance,
+  toInstanceId: spareInstance,
+  at: at(-10 * MINUTE),
+  reason: "fiveHourLow",
+  trigger: { windowKind: "session", leftPercent: 5, resetsAt: at(90 * MINUTE) },
+  method: "nativeResume",
+  contextTokens: 120_000,
+  compactedFromTokens: null,
+  savedMinutes: 100,
+  firstTurnCacheWriteTokens: null,
+  settledAt,
+});
+
+const switchItem = (settledAt: DateTime.Utc | null = null) => ({
+  id: TurnItemId.make("item:account-switch"),
+  threadId,
+  runId: switchRunId,
+  type: "account_switch",
+  status: "completed",
+  switch: switchRecord(settledAt),
+});
+
+// The first run on Spare ran from ten minutes ago until now.
+const spareRun = (status: "completed" | "failed" = "completed") =>
+  run(switchRunId, 2, { status, instanceId: spareInstance });
+
+const settledThread = (settledAt: DateTime.Utc | null = null) =>
+  threadData({ instanceId: spareInstance, turnItems: [switchItem(settledAt)] });
+
+const settleCommand = (tokens: number | null) => ({
+  type: "thread.account-switch.settle",
+  commandId: `server:account-switch-settle:${switchId}`,
+  threadId,
+  switchId,
+  firstTurnCacheWriteTokens: tokens,
+  settledAt: at(),
+});
+
+const tokens = (split: Partial<UsageTokenSplit>): UsageTokenSplit => ({
+  input: 0,
+  cacheWrite5m: 0,
+  cacheWrite1h: 0,
+  cacheRead: 0,
+  output: 0,
+  reasoning: 0,
+  ...split,
+});
+
+const ledgerRecord = (
+  requestId: string,
+  offsetMs: number,
+  fields: {
+    readonly accountKey?: AccountKey;
+    readonly threadId?: ThreadId;
+    readonly tokens: UsageTokenSplit;
+  },
+): UsageLedgerStore.LedgerRecord => ({
+  provider: "codex",
+  requestId,
+  at: at(offsetMs),
+  model: "gpt-5.1-codex",
+  sessionId: null,
+  accountKey: fields.accountKey ?? spareKey,
+  providerAccountHash: null,
+  providerInstanceId: null,
+  environmentId,
+  origin: "transcript",
+  source: "thread",
+  projectId: null,
+  threadId: fields.threadId ?? threadId,
+  initiative: null,
+  folder: null,
+  tokens: fields.tokens,
+  costUsd: 0,
+  costSource: "modelPriced",
+  rateModel: null,
+  speed: "standard",
+});
+
+// 60k + 30k + 6k written on Spare in this thread during the run; the rest is outside it.
+const spareRunRecords = [
+  ledgerRecord("in-run-1", -9 * MINUTE, {
+    tokens: tokens({ cacheWrite5m: 60_000, cacheWrite1h: 30_000 }),
+  }),
+  ledgerRecord("in-run-2", -5 * MINUTE, {
+    tokens: tokens({ cacheWrite5m: 6_000, cacheRead: 80_000 }),
+  }),
+  ledgerRecord("main-account", -8 * MINUTE, {
+    accountKey: mainKey,
+    tokens: tokens({ cacheWrite5m: 50_000 }),
+  }),
+  ledgerRecord("other-thread", -7 * MINUTE, {
+    threadId: otherThreadId,
+    tokens: tokens({ cacheWrite5m: 70_000 }),
+  }),
+  ledgerRecord("before-start", -11 * MINUTE, { tokens: tokens({ cacheWrite5m: 20_000 }) }),
+  ledgerRecord("at-end", 0, { tokens: tokens({ cacheWrite1h: 40_000 }) }),
+];
+
+const testEnv = ServerConfig.layerTest(process.cwd(), { prefix: "t3-switch-reactor-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+
+/** A real ledger on disk; the stub ingest pass writes `records` into it when asked. */
+const withLedger = <A, E>(
+  records: ReadonlyArray<UsageLedgerStore.LedgerRecord>,
+  body: (
+    ledger: Layer.Layer<UsageLedgerStore.UsageLedgerStore>,
+    ingested: Effect.Effect<void>,
+  ) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    const store = Context.get(
+      yield* Layer.build(UsageLedgerStore.layer),
+      UsageLedgerStore.UsageLedgerStore,
+    );
+    const ingested = store.insertRecords(records).pipe(Effect.orDie, Effect.asVoid);
+    return yield* body(Layer.succeed(UsageLedgerStore.UsageLedgerStore, store), ingested);
+  }).pipe(Effect.scoped, Effect.provide(testEnv));
+
+it.effect.each(["completed", "failed"] as const)(
+  "the settle fills 96k written on the new account when its first run %s",
+  (status) =>
+    withLedger(spareRunRecords, (ledger, ingested) =>
+      Effect.gen(function* () {
+        const dispatched = yield* runReactor({
+          data: settledThread(),
+          event: spareRun(status),
+          readings: mainAtFivePercent,
+          ledger,
+          ingested,
+        });
+        assert.deepEqual(dispatched as ReadonlyArray<unknown>, [settleCommand(96_000)]);
+      }),
+    ),
+);
+
+it.effect("the settle records an unknown cost when the ledger has no record of the run", () =>
+  withLedger([spareRunRecords[2]!, spareRunRecords[3]!], (ledger, ingested) =>
+    Effect.gen(function* () {
+      const dispatched = yield* runReactor({
+        data: settledThread(),
+        event: spareRun(),
+        readings: mainAtFivePercent,
+        ledger,
+        ingested,
+      });
+      assert.deepEqual(dispatched as ReadonlyArray<unknown>, [settleCommand(null)]);
+    }),
+  ),
+);
+
+it.effect("the settle records an unknown cost when the ledger is unavailable", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* runReactor({
+      data: settledThread(),
+      event: spareRun(),
+      readings: mainAtFivePercent,
+      ledger: Layer.mock(UsageLedgerStore.UsageLedgerStore)({
+        query: () =>
+          Effect.fail(new UsageLedgerStore.UsageLedgerUnavailableError({ reason: "openFailed" })),
+      }),
+    });
+    assert.deepEqual(dispatched as ReadonlyArray<unknown>, [settleCommand(null)]);
+  }),
+);
+
+it.effect("the settle leaves a switch that has already settled alone", () =>
+  withLedger(spareRunRecords, (ledger, ingested) =>
+    Effect.gen(function* () {
+      const dispatched = yield* runReactor({
+        data: settledThread(at(-MINUTE)),
+        event: spareRun(),
+        readings: mainAtFivePercent,
+        ledger,
+        ingested,
+      });
+      assert.deepEqual(dispatched, []);
+    }),
+  ),
+);

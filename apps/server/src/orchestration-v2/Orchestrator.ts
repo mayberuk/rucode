@@ -8602,23 +8602,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
-      if (
-        run?.id !== command.usageLimitContinuationOfRunId ||
-        failure?.class !== "usage_limit" ||
-        threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
-        !recovery?.autoResume ||
-        recovery.requestId !== command.usageLimitRecoveryRequestId ||
-        recovery.runId !== run.id ||
-        recovery.resetAt !== failure.resetAt ||
-        Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        projection.thread.settledOverride === "settled" ||
-        projection.thread.providerInstanceId !== run.providerInstanceId ||
-        projection.runtimeRequests.some((request) => request.status === "pending") ||
-        (projection.thread.snoozedUntil != null &&
-          DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now))
-      ) {
+      const snoozed =
+        projection.thread.snoozedUntil != null &&
+        DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now);
+      const continuable =
+        run?.id === command.usageLimitContinuationOfRunId &&
+        failure?.class === "usage_limit" &&
+        threadShellFromProjection(projection).lastErrorClass === "usage_limit" &&
+        projection.thread.archivedAt === null &&
+        projection.thread.deletedAt === null &&
+        projection.thread.settledOverride !== "settled" &&
+        projection.thread.providerInstanceId === run.providerInstanceId &&
+        !projection.runtimeRequests.some((request) => request.status === "pending");
+      const armedDue =
+        continuable &&
+        recovery?.autoResume === true &&
+        recovery.requestId === command.usageLimitRecoveryRequestId &&
+        recovery.runId === run.id &&
+        recovery.resetAt === failure.resetAt &&
+        Date.parse(recovery.resetAt) <= DateTime.toEpochMillis(now) &&
+        !snoozed;
+      // A limited account's reset is not waited for when the planner has another account to run on.
+      const movesAccount =
+        !armedDue &&
+        continuable &&
+        !snoozed &&
+        (yield* planAccountTurn(
+          projection,
+          {
+            id: idAllocator.derive.run({
+              threadId: command.threadId,
+              ordinal: nextRunOrdinal(projection),
+            }),
+            modelSelection: projection.thread.modelSelection,
+            usageLimitContinuationOfRunId: run.id,
+            message: command,
+          },
+          projection.providerThreads.find(
+            (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+          )?.providerInstanceId,
+        ))._tag === "move";
+      if (!armedDue && !movesAccount) {
         yield* emit(
           events,
           command,

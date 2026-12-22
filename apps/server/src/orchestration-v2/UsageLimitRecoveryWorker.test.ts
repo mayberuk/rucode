@@ -1,5 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RunId, ThreadId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import {
+  AccountKey,
+  CommandId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2DomainEvent,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -8,6 +16,12 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  AccountTurnPlannerSlot,
+  type AccountTurnPlanner,
+  type TurnStartDecision,
+  type TurnStartInput,
+} from "../accounts/switching/AccountTurnPlanner.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -104,4 +118,195 @@ describe("limitRecoveryCommand arming", () => {
     const arm = limitRecoveryCommand(thread, true, nowMs);
     assert.equal(arm?.type, "thread.metadata.update");
   });
+});
+
+describe("cross-account retry", () => {
+  const limitedRunId = RunId.make("run:limited");
+  const move = { _tag: "move", record: { reason: "limited" } } as unknown as TurnStartDecision;
+
+  const sweepOnce = (options: {
+    readonly candidate: ProjectionStore.ProjectionLimitRecoveryCandidate;
+    readonly decision: TurnStartDecision | null;
+    readonly autoResume: boolean;
+    readonly automatic?: boolean;
+    readonly afterLimitedSwitch?: boolean;
+    readonly declined?: boolean;
+  }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const queries: Array<{ readonly crossAccount: boolean | undefined }> = [];
+      const dispatched: Array<OrchestrationV2ServerCommand> = [];
+      const armed: Array<unknown> = [];
+      const planned: Array<TurnStartInput> = [];
+      const planner =
+        options.decision === null
+          ? null
+          : ({
+              planTurnStart: (input: TurnStartInput) =>
+                Effect.sync(() => {
+                  planned.push(input);
+                  return options.decision!;
+                }),
+            } as unknown as AccountTurnPlanner["Service"]);
+      const layer = UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Scheduler.layer,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getLimitRecoveryCandidates: (query) =>
+                Effect.sync(() => {
+                  queries.push({ crossAccount: query.crossAccount });
+                  return dispatched.length > 0 && options.declined !== true
+                    ? []
+                    : [options.candidate];
+                }),
+              getLimitRecoveryWakeAt: () => Effect.succeed(null),
+              getThread: () => Effect.succeed({ activeProviderThreadId: null } as never),
+              getThreadRecords: () =>
+                Effect.succeed({
+                  thread: {
+                    id: options.candidate.id,
+                    projectId: ProjectId.make("project:limited"),
+                    modelSelection: { instanceId: "codex", model: "gpt-5.1-codex" },
+                  },
+                  runs: [],
+                  messages: [],
+                  providerThreads: [],
+                  providerTurns: [],
+                  turnItems: options.afterLimitedSwitch
+                    ? [
+                        {
+                          type: "account_switch",
+                          runId: limitedRunId,
+                          switch: {
+                            runId: limitedRunId,
+                            reason: "limited",
+                            fromAccountKey: AccountKey.make("account:main"),
+                          },
+                        },
+                      ]
+                    : [],
+                } as never),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: (command) => Effect.sync(() => void dispatched.push(command)) as never,
+            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              streamDomainEvents: Stream.never,
+              autoArmLimitRecovery: (command) => Effect.sync(() => void armed.push(command)),
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed({
+                autoResumeLimitedThreads: options.autoResume,
+                snoozeLimitedThreads: false,
+                accountSwitching: { automatic: options.automatic ?? true },
+                providerInstances: {},
+                projectSettingsOverrides: {},
+              } as never),
+              streamChanges: Stream.never,
+            }),
+          ),
+        ),
+      );
+      // Three ticks: a sweep that acted re-checks on the next one, and must not resend.
+      yield* TestClock.adjust("15 seconds").pipe(
+        Effect.provide(layer),
+        Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
+      );
+      return { queries, dispatched, armed, planned };
+    });
+
+  const unarmed = (resetAgoMs: number | null) => ({
+    ...failedThread(HOUR_MS, resetAgoMs ?? 0),
+    usageLimitResetAt:
+      resetAgoMs === null ? null : DateTime.formatIso(DateTime.makeUnsafe(nowMs - resetAgoMs)),
+  });
+
+  it.effect.each([
+    { name: "no reset time and auto-resume off", resetAgoMs: null, autoResume: false },
+    {
+      name: "a reset that already passed and auto-resume on",
+      resetAgoMs: HOUR_MS / 2,
+      autoResume: true,
+    },
+  ])("continues once on another account now with $name", ({ resetAgoMs, autoResume }) =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(resetAgoMs),
+        decision: move,
+        autoResume,
+      });
+      assert.isTrue(result.queries.every((query) => query.crossAccount === true));
+      assert.deepEqual(result.armed, []);
+      assert.lengthOf(result.dispatched, 1);
+      const command = result.dispatched[0]!;
+      assert.strictEqual(command.type, "message.dispatch");
+      if (command.type !== "message.dispatch") return;
+      assert.strictEqual(command.usageLimitContinuationOfRunId, limitedRunId);
+      assert.strictEqual(command.text, "Continue where you left off.");
+      assert.deepEqual(command.dispatchMode, { type: "start_immediately" });
+      assert.strictEqual(
+        command.commandId,
+        CommandId.make("limit-cross-account:thread:limited:run:limited"),
+      );
+      assert.strictEqual(command.messageId, "limit-cross-account:thread:limited:run:limited");
+      assert.lengthOf(result.planned, 1);
+      assert.strictEqual(result.planned[0]!.run.usageLimitContinuationOfRunId, limitedRunId);
+    }),
+  );
+
+  it.effect("does not resend when the orchestrator declined the continuation", () =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(null),
+        decision: move,
+        autoResume: false,
+        declined: true,
+      });
+      assert.lengthOf(result.dispatched, 1);
+      assert.lengthOf(result.planned, 1);
+    }),
+  );
+
+  it.effect("arms as today when the failed run is the first run after a limited switch", () =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(HOUR_MS / 2),
+        decision: move,
+        autoResume: true,
+        afterLimitedSwitch: true,
+      });
+      assert.deepEqual(result.dispatched, []);
+      assert.isAbove(result.armed.length, 0);
+    }),
+  );
+
+  it.effect("arms as today when the planner keeps the thread where it is", () =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(HOUR_MS / 2),
+        decision: { _tag: "stay" },
+        autoResume: true,
+      });
+      assert.deepEqual(result.dispatched, []);
+      assert.isAbove(result.armed.length, 0);
+    }),
+  );
+
+  it.effect.each([
+    { name: "there is no planner", decision: null, automatic: true },
+    { name: "automatic switching is off", decision: move, automatic: false },
+  ])("arms as today when $name", ({ decision, automatic }) =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(HOUR_MS / 2),
+        decision,
+        automatic,
+        autoResume: true,
+      });
+      assert.isTrue(result.queries.every((query) => query.crossAccount !== true));
+      assert.deepEqual(result.dispatched, []);
+      assert.isAbove(result.armed.length, 0);
+    }),
+  );
 });

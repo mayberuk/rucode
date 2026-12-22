@@ -12,6 +12,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
   type ThreadAccountMode,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -888,5 +889,108 @@ it.effect.each([
     assert.deepEqual(projection.thread.modelSelection, mainSelection);
     assert.deepEqual(projection.thread.accountMode, dueReturn);
     assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
+  }).pipe(withPlanner(planner));
+});
+
+const limitContinuation = {
+  type: "message.dispatch",
+  commandId: CommandId.make("limit-cross-account:continue"),
+  messageId: MessageId.make("limit-cross-account:continue"),
+  threadId,
+  text: "Continue where you left off.",
+  attachments: [],
+  dispatchMode: { type: "start_immediately" },
+  createdBy: "agent",
+  creationSource: "server",
+} as const;
+
+const failWithUsageLimit = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+  const now = yield* DateTime.now;
+  yield* projections.apply({
+    id: EventId.make("event:limit-cross-account:error"),
+    type: "turn-item.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: TurnItemId.make("item:limit-cross-account:error"),
+      threadId,
+      runId: run!.id,
+      nodeId: run!.rootNodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 50,
+      status: "failed",
+      title: "Usage limit reached",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "error",
+      failure: {
+        class: "usage_limit",
+        message: "Plan limit reached.",
+        code: "usageLimitExceeded",
+        retryable: null,
+      },
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make("event:limit-cross-account:run-failed"),
+    type: "run.updated",
+    threadId,
+    occurredAt: now,
+    payload: { ...run!, status: "failed", completedAt: now },
+  });
+  return run!;
+});
+
+it.effect("a usage-limit continuation the planner moves runs on the other account unarmed", () => {
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare, moveToSpare] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    const failed = yield* failWithUsageLimit;
+    assert.isUndefined((yield* orchestrator.getThreadProjection(threadId)).thread.limitRecovery);
+
+    yield* orchestrator.dispatch({
+      ...limitContinuation,
+      usageLimitContinuationOfRunId: failed.id,
+    });
+
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.lengthOf(projection.runs, 2);
+    const continued = projection.runs.find((run) => run.id !== failed.id)!;
+    assert.strictEqual(continued.providerInstanceId, spareInstanceId);
+    assert.strictEqual(continued.usageLimitContinuationOfRunId, failed.id);
+    assert.isTrue(
+      projection.turnItems.some(
+        (item) => item.type === "account_switch" && item.runId === continued.id,
+      ),
+    );
+    assert.strictEqual(planner.turnStarts[1]!.run.usageLimitContinuationOfRunId, failed.id);
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a usage-limit continuation the planner keeps in place is not sent unarmed", () => {
+  const planner = stubPlanner({});
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    const failed = yield* failWithUsageLimit;
+
+    yield* orchestrator.dispatch({
+      ...limitContinuation,
+      usageLimitContinuationOfRunId: failed.id,
+    });
+
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.lengthOf(projection.runs, 1);
+    assert.strictEqual(projection.runs[0]!.id, failed.id);
   }).pipe(withPlanner(planner));
 });
