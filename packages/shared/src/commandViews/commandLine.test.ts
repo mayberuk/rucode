@@ -298,6 +298,7 @@ describe("analyzeCommandLine on compound commands", () => {
       "| grep x",
     ],
     ["jq", `${MR} | jq .`, [], "| jq ."],
+    ["sort and uniq with flags", `${MR} | sort -k 2 | uniq -c`, [], "| sort -k 2 | uniq -c"],
     ["jq without spaces", `${MR}|jq .`, [], "|jq ."],
     ["jq then head", `${MR} | jq -r .title | head -1`, [], "| jq -r .title | head -1"],
     [
@@ -329,6 +330,10 @@ describe("analyzeCommandLine on compound commands", () => {
     ["input from a pipe", `cat f | ${MR}`],
     ["a filter with a redirect", `${MR} | grep x 2>&1`],
     ["a filter writing to a file", `${MR} | grep x > out`],
+    ["sort writing to a file", `${MR} | sort -o out`],
+    ["sort with joined flags writing to a file", `${MR} | sort -uo out`],
+    ["sort --output", `${MR} | sort --output=out`],
+    ["uniq writing to a file", `${MR} | uniq - out`],
     ["a command after the filter", `${MR} | grep x && echo done`],
     ["an empty stage", `${MR} |`],
   ])("rejects a pipe outside the filter list: %s", (_case, command) => {

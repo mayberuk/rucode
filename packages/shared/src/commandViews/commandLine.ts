@@ -228,13 +228,17 @@ function isPrelude(command: SimpleCommand): boolean {
   }
 }
 
+/** `sort -o FILE` and `uniq IN OUT` write a file without a redirect. */
+function filterWritesFile(program: string, args: ReadonlyArray<string>): boolean {
+  if (program === "sort") return args.some((arg) => /^(?:-[^-]*o|--o)/.test(arg));
+  return program === "uniq" && args.filter((arg) => !/^-./.test(arg)).length > 1;
+}
+
 function isFilterStage(command: SimpleCommand): boolean {
-  const program = command.words[0]?.text;
-  return (
-    command.redirects.length === 0 &&
-    program !== undefined &&
-    FILTER_PROGRAMS.has(basename(program))
-  );
+  const [path, ...args] = texts(command);
+  if (command.redirects.length > 0 || path === undefined) return false;
+  const program = basename(path);
+  return FILTER_PROGRAMS.has(program) && !filterWritesFile(program, args);
 }
 
 function isNoOpFallback(command: SimpleCommand): boolean {
