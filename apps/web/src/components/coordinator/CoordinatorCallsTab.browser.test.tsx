@@ -792,7 +792,10 @@ describe("Desk call ask why", () => {
     await using screen = await renderTab();
     await screen.getByRole("button", { name: /Decided for you/ }).click();
 
-    await screen.getByRole("button", { name: "Ask why" }).click();
+    // The group slides open and can carry the button away between mouse down and mouse up.
+    const askWhy = screen.getByRole("button", { name: "Ask why" });
+    await expect.element(askWhy).toBeInViewport({ ratio: 1 });
+    await askWhy.click();
     await screen.getByRole("textbox", { name: "Ask about this call" }).fill("Why not Docker?");
     await screen.getByRole("button", { name: "Send question" }).click();
 
