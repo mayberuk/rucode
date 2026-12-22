@@ -3,6 +3,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import { m } from "~/i18n/messages";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -544,7 +545,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     {
       childThreadInputs,
       parentAwaitingUser: Boolean(
-        activePendingApproval || activePendingUserInput || activeThreadShell?.hasPendingUserInput,
+        activePendingApproval ||
+        activePendingUserInput ||
+        (activeThreadShell && isHeldForInput(activeThreadShell.source)),
       ),
       onOpenThread: onOpenRelatedThreadStable,
     },

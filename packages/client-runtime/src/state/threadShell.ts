@@ -156,8 +156,20 @@ const requestOf = (thread: OrchestrationV2ThreadShell): PendingSubagentRequest |
 };
 
 // A wait only the user can end has no card and outlives the child's run; its end wakes the child.
-const waitsOnUser = (thread: OrchestrationV2ThreadShell) =>
+const waitsOnUser = (thread: Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>) =>
   backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
+
+/** Whether a pending request is a question recorded from a final message, not one a run waits on. */
+export const isRecordedQuestion = (requestId: string | null): requestId is string =>
+  requestId !== null && requestId.startsWith("question:");
+
+/** `hasPendingUserInput` without recorded questions, which the next ordinary message answers. */
+export function isHeldForInput(
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "pendingBackgroundTasks">,
+): boolean {
+  const request = thread.pendingRuntimeRequest;
+  return (request?.kind === "user_input" && !isRecordedQuestion(request.id)) || waitsOnUser(thread);
+}
 
 /** Provider-native
     subagents ask on their parent, so they are skipped. */

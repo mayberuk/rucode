@@ -3,6 +3,7 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import {
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
   type EnvironmentId,
@@ -99,14 +100,14 @@ export function mentionComposerTarget(
 
 /**
  * A composer with a pending question shows the answer box, whose text never carries a Slack record.
- * The shell flag answers for a thread whose details are not loaded; it also covers secret requests.
+ * The shell answers for a thread whose details are not loaded; it also covers secret requests.
  */
 export function isAnsweringQuestion(
   projection: Pick<ThreadStructure, "runtimeRequests" | "turnItems"> | null,
-  shell: Pick<EnvironmentThreadShell, "hasPendingUserInput"> | null,
+  shell: Pick<EnvironmentThreadShell, "source"> | null,
 ): boolean {
   return (
-    shell?.hasPendingUserInput === true ||
+    (shell !== null && isHeldForInput(shell.source)) ||
     (projection !== null && derivePendingThreadRequests(projection).userInputs.length > 0)
   );
 }

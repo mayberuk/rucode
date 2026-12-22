@@ -1,6 +1,7 @@
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 import { T, useGT } from "gt-react-native";
@@ -136,7 +137,8 @@ function McpAppFullscreen({
   if (derived?.attachmentId !== app?.attachmentId) setApp(derived);
   const conversation = useThreadShell(scopeThreadRef(environmentId, conversationThreadId));
   const awaitingUser =
-    conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
+    conversation !== null &&
+    (conversation.hasPendingApprovals || isHeldForInput(conversation.source));
   // A request for the user is server state with no local handler to react in.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused screen through the navigator when the server asks the user for input or approval
   useEffect(() => {
