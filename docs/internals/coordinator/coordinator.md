@@ -124,6 +124,13 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
 - A failed dispatch wave wakes the coordinator only once the driver stalls: no newer launch and no
   heartbeat for the same wave within the longer of 10 minutes and three heartbeat intervals.
   Drivers usually retry a failed wave themselves.
+- Cost, Codex share and machine load are watched by rules, not by a standing instruction to audit
+  every thread on each wake. For a week an "efficiency" order had only that instruction behind it
+  and nobody acted: the overview is too large to re-read each time, and each overload alarm on its
+  own looked like a passing burst. So an alarm says when the condition lasts or repeats, and what to
+  do about it.
+- A standing order is free text that no rule reads. An order about Codex is only checked when it
+  carries `codexShare`, and the coordinator's context says so while none does.
 
 ## Calls
 

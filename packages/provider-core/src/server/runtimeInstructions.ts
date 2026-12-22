@@ -108,6 +108,7 @@ export function buildWorkspaceInstructions(
 
 /** @public */
 export const COORDINATOR_APP_CONTEXT_KEY = "rucode_coordinator";
+export const COORDINATOR_MANDATE_CONTEXT_KEY = "rucode_coordinator_mandate";
 
 // Codex truncates context entries over 4,000 bytes; this leaves headroom under that.
 export const COORDINATOR_CONTEXT_MAX_BYTES = 3_500;
@@ -133,6 +134,12 @@ export const COORDINATOR_ROLE_INSTRUCTIONS = [
   "RuCode rotates your session, so never hand over for context size. `coordinator_handover` can still arm a successor note.",
   "Never hand Biruk a command to run.",
   RUCODE_FLAG_INSTRUCTION,
+].join("\n");
+
+/** Opens the mandate entry: the role text has no room left beside the waiting calls. */
+export const COORDINATOR_OVERSIGHT_INSTRUCTIONS = [
+  "You answer for what your threads cost. On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders. Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.",
+  "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.",
 ].join("\n");
 
 /**

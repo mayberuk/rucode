@@ -83,6 +83,19 @@ it.effect("gives the coordinator thread the role text as its rucode_coordinator 
   ),
 );
 
+it.effect("gives the coordinator its mandate as a second entry of its own", () =>
+  Effect.gen(function* () {
+    const layer = Layer.mock(CoordinatorService.CoordinatorService)({
+      turnContextFor: () =>
+        Effect.succeed({ ...turnContext("role"), overseer: null, mandate: "orders" }),
+    });
+    assert.deepEqual(yield* installed(layer, TurnContextModule.forProvider(COORDINATOR)), [
+      { key: "rucode_coordinator", text: "role" },
+      { key: "rucode_coordinator_mandate", text: "orders" },
+    ]);
+  }),
+);
+
 it.effect("ends the coordinator entry with the friction line exactly once", () =>
   Effect.gen(function* () {
     const [entry] = yield* installed(
