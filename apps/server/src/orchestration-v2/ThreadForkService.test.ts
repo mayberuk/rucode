@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -191,8 +192,10 @@ it.effect.each([
           runId: sourceRunId,
         },
       ],
+      questionAlertId: RuntimeRequestId.make("question:81657b22af3ba842:1"),
       dismissedQuestionKeys: ["597db1aa530b6910"],
       possibleQuestionAt: snoozedAt,
+      overseenByThreadId: ThreadId.make("thread:coordinator"),
     };
     const sourceRun = makeSourceRun("completed");
     const result = yield* planFork(sourceRun, {
@@ -212,6 +215,8 @@ it.effect.each([
     assert.notProperty(result.targetThread, "handedOffTo");
     assert.isUndefined(result.targetThread.handoff);
     assert.notProperty(result.targetThread, "openQuestions");
+    assert.notProperty(result.targetThread, "questionAlertId");
+    assert.notProperty(result.targetThread, "overseenByThreadId");
     assert.notProperty(result.targetThread, "dismissedQuestionKeys");
     assert.notProperty(result.targetThread, "possibleQuestionAt");
     assert.equal(result.targetThread.historyOrigin, "v1_import");
