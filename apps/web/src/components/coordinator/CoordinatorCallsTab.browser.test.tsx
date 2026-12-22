@@ -671,7 +671,7 @@ describe("Desk call decisions", () => {
 });
 
 describe("Desk reviewed today", () => {
-  it("shows action and time for each reviewed call, and Undo only for today's", async () => {
+  it("shows action and time for each reviewed call, Undo only for today's, and why one was superseded", async () => {
     setup();
     await setFeed(
       liveFeed(
@@ -679,6 +679,10 @@ describe("Desk reviewed today", () => {
           reviewedToday: [
             summary("k1", "kept", localIso(14, 13, 49), "Kept one?"),
             summary("d1", "declined", localIso(13, 23, 30), "Yesterday's?"),
+            {
+              ...summary("s1", "superseded", localIso(14, 13, 50), "Outdated one?"),
+              note: "The pull request merged",
+            },
           ],
         }),
       ),
@@ -693,6 +697,11 @@ describe("Desk reviewed today", () => {
     expect(earlier.textContent).toContain("Declined at");
     expect(today.textContent).toContain("Undo");
     expect(earlier.textContent).not.toContain("Undo");
+
+    const superseded = screen.container.querySelector('[data-reviewed-call="call_s1"]')!;
+    expect(superseded.textContent).toMatch(/Superseded at (1:50|13:50)/);
+    expect(superseded.textContent).toContain("The pull request merged");
+    expect(superseded.textContent).not.toContain("Undo");
   });
 
   it("sends undo for the reviewed call", async () => {

@@ -105,6 +105,7 @@ function ReviewedRow({
   const time = formatDayAwareTimestamp(summary.at, timestampFormat, now.getTime(), undefined, m);
   const action = m(CALL_STATUS_LABELS[summary.status]);
   const today = new Date(summary.at).toDateString() === now.toDateString();
+  const superseded = summary.status === "superseded";
 
   return (
     <div data-reviewed-call={summary.id} className="rounded-lg px-2.5 py-1.5 hover:bg-foreground/5">
@@ -112,8 +113,11 @@ function ReviewedRow({
         <div id={detailsId} className="min-w-0 flex-1">
           <p className="wrap-anywhere text-sm text-foreground/85">{summary.question}</p>
           <p className="text-xs text-muted-foreground tabular-nums">{gt`${{ action }} at ${{ time }}`}</p>
+          {superseded && summary.note !== undefined ? (
+            <p className="wrap-anywhere text-xs text-muted-foreground">{summary.note}</p>
+          ) : null}
         </div>
-        {today ? (
+        {today && !superseded ? (
           <ReconnectingGate lost={reconnecting}>
             <Button
               size="compact"
