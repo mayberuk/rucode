@@ -504,9 +504,7 @@ describe("while the machine's connection is down", () => {
     const shell = state.shell as { accountMode: ThreadAccountMode | undefined };
     state.shell = { ...shell, accountMode: { _tag: "pinned", accountKey: SPARE } };
     {
-      await using _sibling = await render(
-        <Composer onModeChange={() => {}} threadId={sibling} />,
-      );
+      await using _sibling = await render(<Composer onModeChange={() => {}} threadId={sibling} />);
       await expect
         .element(page.getByRole("button", { name: "Account: Main, pinned to Spare", exact: true }))
         .toBeVisible();
