@@ -17337,8 +17337,80 @@
     },
     ". O RuCode nunca vê sua senha."
   ],
+  "7649181bd2173f19": "Automático",
+  "1139bcab5a0969ae": "Troca desativada",
+  "a0d235e2e38f9a13": "Modo manual",
+  "ec89520753822bc2": "Uma conta",
+  "717e6a5f980a6fc6": ["Solte em uma máquina para entrar com ", ["account"], " lá"],
+  "81cc91e981c9ad63": ["Entrar com ", ["account"], " em ", ["machine"]],
+  "303c69171465a529": ["Entrar novamente com ", ["account"], " em ", ["machine"]],
+  "82c292a215e760c5": "Não é possível entrar aqui",
+  "a108dd0be3f09fd9": [
+    ["machine"],
+    " é uma máquina de trabalho. Contas pessoais não são oferecidas lá."
+  ],
+  "0f5d48792f47f0ce": [
+    ["machine"],
+    " é uma máquina pessoal. Contas de trabalho não são oferecidas lá."
+  ],
+  "012ec9227b6e1f3a": "Solte para entrar",
+  "effa10e441241bfa": "Solte para entrar novamente",
+  "3590e89600f73e95": "Somente contas de trabalho",
+  "c68534b01324b1b4": "Somente contas pessoais",
+  "cd59489645d99ba7": "Tela de máquinas e contas",
+  "d689ed00c59a4157": "As linhas são logins. Cada pool lista suas contas. As setas movem o cartão em foco; com Shift, mais longe. Mais e menos aplicam zoom, zero ajusta. Esc limpa a seleção.",
+  "60c53bebdaf79848": ["Com ", ["percent"], "% restantes"],
+  "79d6f24b752a8016": ["Com ", ["percent"], "% restantes · por volta de ", ["time"]],
+  "d9df1c86437f6f4a": [["from"], " passa para ", ["to"], ": ", ["when"], ". Abrir regras de troca"],
+  "f20e67a8e715b9db": [["account"], ": ", ["status"]],
+  "4c60e49157d88978": "Controles da tela",
+  "355888dd870327db": "Ajustar à tela",
+  "d9f260cc96022b2d": "Sair da janela inteira",
+  "147f4181eb7ead3b": "Expandir tela",
+  "56b0e64b1cf03345": "Como usar a tela",
+  "b9a07af86d5bc4a9": "As linhas são logins. Uma linha com rótulo merece atenção.",
+  "024841b850c71214": "Contas marcadas recebem as novas conversas. As setas mostram a próxima troca esperada.",
+  "31170060b3780026": "Arraste o mais de uma conta para uma máquina para entrar lá.",
+  "d5052ed14ac91b09": "Arraste um cartão, ou foque nele e use as setas, para movê-lo.",
+  "b8f048d9ca82ccb9": "Arraste um espaço vazio ou role para mover. Mais e menos aplicam zoom, zero ajusta.",
+  "d28722845b0056e7": "Não foi possível carregar as contas",
+  "5b4e100bf1ecb304": "Carregando contas…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Nenhum agente",
+        "one": [["count"], " agente"],
+        "other": [["count"], " agentes"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Carregar novamente as contas de ", ["machine"]],
+  "cb298350eb4c2cba": ["5 horas: ", ["percent"], "% restantes"],
+  "d822e0a1cc449631": ["5 horas: ", ["percent"], "% restantes · reinicia ", ["time"]],
+  "253d6feac8b8221c": ["Entrar com ", ["account"], " em outra máquina"],
+  "289f9e106b00e160": [["account"], " não pode entrar em ", ["machine"]],
+  "fc540a9dce858292": ["Entrar com ", ["account"], " em ", ["machine"], " mesmo assim?"],
+  "91b6e44a06862db8": ["Entrar novamente com ", ["account"], " em ", ["machine"], "?"],
+  "3b6fa321347d14f2": [
+    "O login ficaria em uma máquina de trabalho, onde ferramentas de trabalho podem lê-lo. Conversas de trabalho continuam nunca usando ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "O login ficaria em uma máquina pessoal. Conversas pessoais continuam nunca usando ",
+    ["account"],
+    "."
+  ],
+  "f37445c93f099886": "Redefinir layout",
+  "7227fa8bd55c5c1e": "Novas threads",
+  "ee30eb1ca80a2245": "Entrar mesmo assim…",
+  "28c9510ff8e94893": "Entrar mesmo assim",
+  "32111e0efc4c768e": "Entrar novamente",
   "d2e3935596086f7e": "Não alterado em todas as máquinas",
   "080f091b98fdb3b0": [["machines"], " não aplicou a alteração."],
+  "eba58f63e54a4b26": "Mostrar contas como",
   "99dc2bc33b72657d": "Contas",
   "23dcf9b0aeab1d6b": "Carregando contas",
   "96276ed1e7c293e8": "Entre no Claude ou no Codex em uma das suas máquinas.",
@@ -17346,8 +17418,15 @@
   "969c6dfdfacd5f51": "Precisa de atenção",
   "ca4c9a2f87404e30": "Máquinas",
   "2bfe5134101b5279": ["As threads de lá não podem usar ", ["account"], "."],
-  "c68534b01324b1b4": "Somente contas pessoais",
-  "3590e89600f73e95": "Somente contas de trabalho",
+  "d87f14c8d9a1e099": "Visão geral",
+  "11ab8e23fbe0596a": [
+    "Trocar com ",
+    ["percent"],
+    "% restantes · compactar acima de ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "A troca automática está desativada",
   "b60cc938ddd3c388": "Qualquer conta",
   "b0cee0ecb3b88d96": ["Não foi possível carregar as contas: ", ["reason"]],
   "891c403933a23309": [
@@ -17371,11 +17450,13 @@
   "1da983651778a4f3": "Threads pessoais poderiam então passar para esta conta de trabalho, levando o histórico junto.",
   "8dfca7a51581ee93": ["Mover para ", ["pool"], " mesmo assim"],
   "4fcd2d2de45a10e9": "Regras de troca",
+  "03fddeaabe389f94": "Tela",
+  "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Adicionar conta",
   "795b4237872c1386": "Nenhuma conta ainda",
   "bbbb1d67ba13c56f": "Nenhuma máquina conectada",
   "42a1cdfded79dbd2": "Nada é trocado até um grupo ter uma segunda conta.",
-  "32111e0efc4c768e": "Entrar novamente",
+  "57886ae9c159ba86": "Precisa de atenção",
   "e39a57514be028e9": "Revisar",
   "ce29e376510a40f0": "Registrada",
   "2f1374c97bc95825": "Conectada agora",
@@ -17557,7 +17638,6 @@
     },
     " não está conectada."
   ],
-  "28c9510ff8e94893": "Entrar mesmo assim",
   "7c56f79945b8c2fe": "Adicionar mesmo assim",
   "80bbda74ee500b82": "Máquina",
   "2319644ed3463020": "Nenhuma máquina aqui pode adicionar contas.",
@@ -17590,7 +17670,6 @@
     " mesmo assim…"
   ],
   "f510356291976f4f": "Desfazer",
-  "ee30eb1ca80a2245": "Entrar mesmo assim…",
   "89ae21822aa2dc7e": "Conectado agora mesmo",
   "0bc312b763816730": "Conectado a outra conta",
   "858dcecbe8550cec": "Iniciando login…",
@@ -19483,7 +19562,6 @@
   "d4345c90894a3220": "Abrir keybindings.json",
   "e56a8d51219efaa0": "Nenhum atalho de teclado corresponde à sua pesquisa.",
   "67b629d0f2dcabdb": "Quando eu pedir",
-  "7649181bd2173f19": "Automático",
   "a0027242afc82925": "Os agentes não enviam feedback para a equipe do T3.",
   "c78934e1585176fc": "Quando você pede, os agentes mostram um breve relatório sobre o RuCode e o enviam para a equipe do T3 se você aprovar.",
   "e1243dba2445b8a0": "Os agentes também relatam por conta própria os problemas que encontram no RuCode, como uma ferramenta do T3 que falhou.",
@@ -21150,7 +21228,6 @@
   "bb3c7c70d30c7891": "Cada parágrafo ou bloco de código aparece assim que é concluído.",
   "83690272e2be1308": "Última mensagem do usuário",
   "a5c1aee697204304": "Data de criação",
-  "a0d235e2e38f9a13": "Modo manual",
   "cf75eca753221a56": "12 horas",
   "c9c17730fd1e34cc": "24 horas",
   "b20f155f055c7bce": "Empilhado",
@@ -23077,11 +23154,6 @@
   "f679a90b37c71003": "Criação",
   "c7dc5fc7033b8b8f": "Branches do Git",
   "b4e2508071ea7a6b": "Expira em breve",
-  "9052ec822facbcc8": "Login expirado",
-  "6ac112d1fd762a45": "Desconectada",
-  "e15cd61017247408": "Outra organização",
-  "ebd138034bbee6f9": "Outra conta",
-  "da240aea90636e95": "Não foi possível verificar",
   "e1260998fdfd3dd5": "Expira em menos de um dia",
   "03620c7b7897054d": [
     [
@@ -23093,6 +23165,11 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Desconectada",
+  "e15cd61017247408": "Outra organização",
+  "ebd138034bbee6f9": "Outra conta",
+  "da240aea90636e95": "Não foi possível verificar",
+  "9052ec822facbcc8": "Login expirado",
   "c0805785fc913f83": "Sem login em nenhuma máquina",
   "cf69e6aa254d5e70": [
     [
@@ -23124,8 +23201,6 @@
   "8c00c3ad5d82749c": ["Não foi possível verificar ", ["account"], " em ", ["machine"]],
   "cc3ca0c6619d8bc9": "Contas pessoais",
   "d66086d9134cb0be": "Organização de trabalho",
-  "ec89520753822bc2": "Uma conta",
-  "1139bcab5a0969ae": "Troca desativada",
   "36fc86777e2b1d76": ["Para ", ["account"], " · com ", ["percent"], "% restante"],
   "9ae92489357f619a": [
     "Para ",

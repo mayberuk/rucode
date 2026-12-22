@@ -18,7 +18,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { page, userEvent } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -107,7 +107,14 @@ vi.mock(import("./AddAccountDialog"), async (original) => ({
     ) : null) as never,
 }));
 
+import { AppRouteModal } from "../AppRouteModal";
+import { CANVAS_POSITIONS_STORAGE_KEY } from "./AccountsCanvas";
 import { AccountsHeaderAction, AccountsSettings } from "./AccountsSettings";
+import {
+  ACCOUNTS_PATH,
+  ACCOUNTS_VIEW_STORAGE_KEY,
+  useAccountsExpanded,
+} from "./accountsSettingsView";
 
 const devboxBiruk = EnvironmentId.make("devbox-biruk");
 const devboxWork = EnvironmentId.make("devbox-work");
@@ -817,6 +824,213 @@ describe("AccountsSettings", () => {
         .element(page.getByRole("complementary", { name: "Switching rules" }))
         .toBeVisible();
       await expect.element(page.getByRole("textbox", { name: "5-hour window" })).toHaveValue("5");
+    });
+  });
+
+  describe("on a wide window", () => {
+    /** Desktop width with no remembered view or layout; the narrow default returns on dispose. */
+    const wideWindow = async (): Promise<AsyncDisposable> => {
+      localStorage.removeItem(ACCOUNTS_VIEW_STORAGE_KEY);
+      localStorage.removeItem(CANVAS_POSITIONS_STORAGE_KEY);
+      await page.viewport(1280, 800);
+      return { [Symbol.asyncDispose]: () => page.viewport(414, 896) };
+    };
+
+    const withHeader = () => (
+      <AppAtomRegistryProvider>
+        <div className="flex h-[760px] flex-col">
+          <header className="flex gap-2">
+            <AccountsHeaderAction />
+          </header>
+          <AccountsSettings />
+        </div>
+      </AppAtomRegistryProvider>
+    );
+    const machineNode = (label: string) =>
+      page.getByRole("group", { name: "Canvas of machines and accounts" }).getByRole("button", {
+        name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} `),
+      });
+    const withDefaultRules = () =>
+      appAtomRegistry.set(
+        environmentsAtom,
+        allMachines.map((row) => ({
+          ...row,
+          serverConfig: { settings: DEFAULT_SERVER_SETTINGS },
+        })),
+      );
+
+    it("opens on the canvas with the overview beside it, and nothing private", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      withDefaultRules();
+      await using screen = await render(withHeader(), { router: "/settings/accounts" });
+
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Canvas", exact: true }))
+        .toHaveAttribute("aria-pressed", "true");
+      const overview = page.getByRole("complementary", { name: "Overview" });
+      await expect.element(overview).toBeVisible();
+      expect(overview.element().querySelector("h4")?.textContent).toBe("Needs attention · 3");
+      expect(
+        Array.from(
+          overview.element().querySelectorAll("button .font-medium"),
+          (title) => title.textContent,
+        ),
+      ).toEqual([
+        "MacBook signed in to a different organization",
+        expect.stringMatching(/^Plus sign-in expired .+/),
+        "Work expires in 2 days",
+        "Switching rules",
+      ]);
+      await expect.element(overview.getByText("Move at 5% left · compact over 200k")).toBeVisible();
+      expect(screen.container.querySelector("section h2")).toBeNull();
+
+      const text = document.body.textContent ?? "";
+      const labels = Array.from(document.querySelectorAll("[aria-label]"), (node) =>
+        node.getAttribute("aria-label"),
+      ).join(" ");
+      for (const shown of [text, labels]) {
+        expect(shown).not.toContain(ORGANIZATION_ID);
+        expect(shown).not.toContain("org-other");
+        expect(shown).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
+      }
+    });
+
+    it("shows the same accounts as rows on List, and remembers the choice", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      {
+        await using first = await render(withHeader(), { router: "/settings/accounts" });
+        await expect.element(machineNode("MacBook")).toBeVisible();
+
+        await userEvent.click(page.getByRole("button", { name: "List", exact: true }));
+
+        await expect.element(page.getByRole("heading", { name: "Personal Claude" })).toBeVisible();
+        expect(sections(first.container).map(([heading]) => heading)).toEqual([
+          "Needs attention",
+          "Machines",
+          "Personal Claude",
+          "Personal Codex",
+          "Work Claude",
+        ]);
+        expect(first.container.querySelector("[data-canvas-machine]")).toBeNull();
+      }
+
+      await using _second = await render(withHeader(), { router: "/settings/accounts" });
+      await expect.element(page.getByRole("heading", { name: "Personal Claude" })).toBeVisible();
+    });
+
+    it("shows the canvas skeleton while loading, then settles on the canvas", async () => {
+      await using _wide = await wideWindow();
+      setup({});
+      await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+      await expect.element(page.getByRole("status", { name: "Loading accounts" })).toBeVisible();
+
+      await act(async () => {
+        setSnapshot(devboxBiruk, AsyncResult.success(biruk));
+        setSnapshot(devboxWork, AsyncResult.success(workMachine));
+        setSnapshot(macBook, AsyncResult.success(macBookMachine));
+      });
+
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await expect
+        .element(page.getByRole("status", { name: "Loading accounts" }))
+        .not.toBeInTheDocument();
+    });
+
+    it("shows a machine's failed snapshot on its node, and retries it", async () => {
+      await using _wide = await wideWindow();
+      setup({
+        [devboxBiruk]: AsyncResult.success(biruk),
+        [devboxWork]: AsyncResult.success(workMachine),
+        [macBook]: AsyncResult.failure(Cause.fail(new Error("Connection lost"))),
+      });
+      await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      expect(machineNode("MacBook").element().textContent).toBe("MacBookCouldn't load accounts");
+      const refreshes = mocks.refreshes[macBook] ?? 0;
+      await userEvent.click(page.getByRole("button", { name: "Load accounts on MacBook again" }));
+      await expect.poll(() => mocks.refreshes[macBook]).toBe(refreshes + 1);
+    });
+
+    it("opens the sign-in with the override after a refused drop is confirmed twice", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      const card = document.querySelector<HTMLElement>(`[data-canvas-account="${mainKey}"]`)!;
+      const handle = document.querySelector<HTMLElement>(`[data-canvas-handle="${mainKey}"]`)!;
+
+      await userEvent.hover(page.elementLocator(card));
+      await userEvent.hover(page.elementLocator(handle));
+      await commands.pointerDown();
+      try {
+        await userEvent.hover(machineNode("MacBook"));
+      } finally {
+        await commands.pointerUp();
+      }
+      await expect
+        .element(
+          page.getByText("MacBook is a work machine. Personal accounts aren't offered there."),
+        )
+        .toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Sign in anyway…" }));
+      await expect
+        .element(page.getByRole("dialog", { name: "Account dialog" }))
+        .not.toBeInTheDocument();
+      await userEvent.click(page.getByRole("button", { name: "Sign in anyway", exact: true }));
+
+      expect(dialogMode()).toEqual({
+        kind: "signInElsewhere",
+        accountKey: mainKey,
+        environmentId: macBook,
+        boundaryOverride: true,
+      });
+    });
+
+    it("expands to the full window without the Settings nav, and Escape brings both back", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      function ExpandableSettings() {
+        const { expanded, onKeyDown } = useAccountsExpanded(ACCOUNTS_PATH);
+        return (
+          <AppRouteModal label="Settings" fullWindow={expanded}>
+            <div className="relative flex min-h-0 flex-1" onKeyDown={onKeyDown}>
+              {expanded ? null : <nav aria-label="Settings sections">Accounts</nav>}
+              <AccountsSettings />
+            </div>
+          </AppRouteModal>
+        );
+      }
+      await using _screen = await render(
+        <AppAtomRegistryProvider>
+          <ExpandableSettings />
+        </AppAtomRegistryProvider>,
+        { router: "/settings/accounts" },
+      );
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .toBeVisible();
+
+      await userEvent.click(page.getByRole("button", { name: "Expand canvas" }));
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .not.toBeInTheDocument();
+      await vi.waitFor(() => {
+        const { left, top, right, bottom } = settings.element().getBoundingClientRect();
+        expect({ left, top, right, bottom }).toEqual({ left: 0, top: 0, right: 1280, bottom: 800 });
+      });
+
+      await userEvent.keyboard("{Escape}");
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .toBeVisible();
+      await expect.element(settings).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Expand canvas" })).toBeVisible();
     });
   });
 });

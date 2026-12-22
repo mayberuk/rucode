@@ -17321,8 +17321,86 @@
     },
     ". RuCode nunca ve tu contraseña."
   ],
+  "7649181bd2173f19": "Automático",
+  "1139bcab5a0969ae": "Cambio desactivado",
+  "a0d235e2e38f9a13": "Modo manual",
+  "ec89520753822bc2": "Una cuenta",
+  "717e6a5f980a6fc6": ["Suelta en una máquina para iniciar sesión con ", ["account"], " allí"],
+  "81cc91e981c9ad63": ["Iniciar sesión con ", ["account"], " en ", ["machine"]],
+  "303c69171465a529": ["Volver a iniciar sesión con ", ["account"], " en ", ["machine"]],
+  "82c292a215e760c5": "No se puede iniciar sesión aquí",
+  "a108dd0be3f09fd9": [
+    ["machine"],
+    " es una máquina de trabajo. Allí no se ofrecen cuentas personales."
+  ],
+  "0f5d48792f47f0ce": [
+    ["machine"],
+    " es una máquina personal. Allí no se ofrecen cuentas de trabajo."
+  ],
+  "012ec9227b6e1f3a": "Suelta para iniciar sesión",
+  "effa10e441241bfa": "Suelta para volver a iniciar sesión",
+  "3590e89600f73e95": "Solo cuentas de trabajo",
+  "c68534b01324b1b4": "Solo cuentas personales",
+  "cd59489645d99ba7": "Lienzo de máquinas y cuentas",
+  "d689ed00c59a4157": "Las líneas son inicios de sesión. Cada grupo lista sus cuentas. Las flechas mueven la tarjeta enfocada; con Mayús, más lejos. Más y menos hacen zoom, cero ajusta. Escape borra la selección.",
+  "60c53bebdaf79848": ["Al quedar ", ["percent"], " %"],
+  "79d6f24b752a8016": ["Al quedar ", ["percent"], " % · hacia ", ["time"]],
+  "d9df1c86437f6f4a": [["from"], " pasa a ", ["to"], ": ", ["when"], ". Abrir reglas de cambio"],
+  "f20e67a8e715b9db": [["account"], ": ", ["status"]],
+  "4c60e49157d88978": "Controles del lienzo",
+  "355888dd870327db": "Ajustar a la vista",
+  "d9f260cc96022b2d": "Salir de ventana completa",
+  "147f4181eb7ead3b": "Expandir lienzo",
+  "56b0e64b1cf03345": "Cómo usar el lienzo",
+  "b9a07af86d5bc4a9": "Las líneas son inicios de sesión. Una línea con etiqueta merece un vistazo.",
+  "024841b850c71214": "Las cuentas marcadas reciben los hilos nuevos. Las flechas muestran el próximo cambio previsto.",
+  "31170060b3780026": "Arrastra el más de una cuenta a una máquina para iniciar sesión allí.",
+  "d5052ed14ac91b09": "Arrastra una tarjeta, o enfócala y usa las flechas, para moverla.",
+  "b8f048d9ca82ccb9": "Arrastra un espacio vacío o desplázate para moverte. Más y menos hacen zoom, cero ajusta.",
+  "d28722845b0056e7": "No se pudieron cargar las cuentas",
+  "5b4e100bf1ecb304": "Cargando cuentas…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Sin agentes",
+        "one": [["count"], " agente"],
+        "other": [["count"], " agentes"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Volver a cargar las cuentas de ", ["machine"]],
+  "cb298350eb4c2cba": ["5 horas: queda ", ["percent"], " %"],
+  "d822e0a1cc449631": ["5 horas: queda ", ["percent"], " % · se restablece ", ["time"]],
+  "253d6feac8b8221c": ["Iniciar sesión con ", ["account"], " en otra máquina"],
+  "289f9e106b00e160": [["account"], " no puede iniciar sesión en ", ["machine"]],
+  "fc540a9dce858292": [
+    "¿Iniciar sesión con ",
+    ["account"],
+    " en ",
+    ["machine"],
+    " de todos modos?"
+  ],
+  "91b6e44a06862db8": ["¿Volver a iniciar sesión con ", ["account"], " en ", ["machine"], "?"],
+  "3b6fa321347d14f2": [
+    "Su sesión quedaría en una máquina de trabajo, donde las herramientas de trabajo pueden leerla. Los hilos de trabajo seguirán sin usar ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Su sesión quedaría en una máquina personal. Los hilos personales seguirán sin usar ",
+    ["account"],
+    "."
+  ],
+  "f37445c93f099886": "Restablecer diseño",
+  "7227fa8bd55c5c1e": "Nuevos hilos",
+  "ee30eb1ca80a2245": "Iniciar sesión de todos modos…",
+  "28c9510ff8e94893": "Iniciar sesión de todos modos",
+  "32111e0efc4c768e": "Volver a iniciar sesión",
   "d2e3935596086f7e": "No se cambió en todas las máquinas",
   "080f091b98fdb3b0": [["machines"], " no aplicó el cambio."],
+  "eba58f63e54a4b26": "Mostrar cuentas como",
   "99dc2bc33b72657d": "Cuentas",
   "23dcf9b0aeab1d6b": "Cargando cuentas",
   "96276ed1e7c293e8": "Inicia sesión en Claude o Codex en una de tus máquinas.",
@@ -17330,8 +17408,15 @@
   "969c6dfdfacd5f51": "Requiere atención",
   "ca4c9a2f87404e30": "Máquinas",
   "2bfe5134101b5279": ["Los hilos de allí no pueden usar ", ["account"], "."],
-  "c68534b01324b1b4": "Solo cuentas personales",
-  "3590e89600f73e95": "Solo cuentas de trabajo",
+  "d87f14c8d9a1e099": "General",
+  "11ab8e23fbe0596a": [
+    "Cambiar al quedar ",
+    ["percent"],
+    " % · compactar por encima de ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "El cambio automático está desactivado",
   "b60cc938ddd3c388": "Cualquier cuenta",
   "b0cee0ecb3b88d96": ["No se pudieron cargar las cuentas: ", ["reason"]],
   "891c403933a23309": [
@@ -17355,11 +17440,13 @@
   "1da983651778a4f3": "Los hilos personales podrían pasar a esta cuenta de trabajo y llevarse su historial.",
   "8dfca7a51581ee93": ["Mover a ", ["pool"], " de todos modos"],
   "4fcd2d2de45a10e9": "Reglas de cambio",
+  "03fddeaabe389f94": "Lienzo",
+  "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Añadir cuenta",
   "795b4237872c1386": "Aún no hay cuentas",
   "bbbb1d67ba13c56f": "Ninguna máquina conectada",
   "42a1cdfded79dbd2": "Nada cambia hasta que un grupo tenga una segunda cuenta.",
-  "32111e0efc4c768e": "Volver a iniciar sesión",
+  "57886ae9c159ba86": "Requiere atención",
   "e39a57514be028e9": "Revisar",
   "ce29e376510a40f0": "Registrada",
   "2f1374c97bc95825": "Sesión actual",
@@ -17541,7 +17628,6 @@
     },
     " no está conectada."
   ],
-  "28c9510ff8e94893": "Iniciar sesión de todos modos",
   "7c56f79945b8c2fe": "Añadir de todos modos",
   "80bbda74ee500b82": "Máquina",
   "2319644ed3463020": "Ninguna máquina de aquí puede añadir cuentas.",
@@ -17574,7 +17660,6 @@
     " de todos modos…"
   ],
   "f510356291976f4f": "Deshacer",
-  "ee30eb1ca80a2245": "Iniciar sesión de todos modos…",
   "89ae21822aa2dc7e": "Sesión iniciada ahora mismo",
   "0bc312b763816730": "Sesión iniciada con otra cuenta",
   "858dcecbe8550cec": "Iniciando sesión…",
@@ -19463,7 +19548,6 @@
   "d4345c90894a3220": "Abrir keybindings.json",
   "e56a8d51219efaa0": "Ningún atajo de teclado coincide con tu búsqueda.",
   "67b629d0f2dcabdb": "Cuando lo pida",
-  "7649181bd2173f19": "Automático",
   "a0027242afc82925": "Los agentes no envían comentarios al equipo de T3.",
   "c78934e1585176fc": "Cuando lo pides, los agentes te muestran un breve informe sobre RuCode y lo envían al equipo de T3 si lo apruebas.",
   "e1243dba2445b8a0": "Los agentes también informan por su cuenta de los problemas que encuentran en RuCode, como una herramienta de T3 que falla.",
@@ -21147,7 +21231,6 @@
   "bb3c7c70d30c7891": "Cada párrafo o bloque de código aparece en cuanto está completo.",
   "83690272e2be1308": "Último mensaje",
   "a5c1aee697204304": "Fecha de creación",
-  "a0d235e2e38f9a13": "Modo manual",
   "cf75eca753221a56": "12 horas",
   "c9c17730fd1e34cc": "24 horas",
   "b20f155f055c7bce": "Apilado",
@@ -23067,11 +23150,6 @@
   "f679a90b37c71003": "Creación",
   "c7dc5fc7033b8b8f": "Ramas",
   "b4e2508071ea7a6b": "Caduca pronto",
-  "9052ec822facbcc8": "Sesión caducada",
-  "6ac112d1fd762a45": "Sesión cerrada",
-  "e15cd61017247408": "Otra organización",
-  "ebd138034bbee6f9": "Otra cuenta",
-  "da240aea90636e95": "No se pudo comprobar",
   "e1260998fdfd3dd5": "Caduca en menos de un día",
   "03620c7b7897054d": [
     [
@@ -23083,6 +23161,11 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Sesión cerrada",
+  "e15cd61017247408": "Otra organización",
+  "ebd138034bbee6f9": "Otra cuenta",
+  "da240aea90636e95": "No se pudo comprobar",
+  "9052ec822facbcc8": "Sesión caducada",
   "c0805785fc913f83": "Sin sesión en ninguna máquina",
   "cf69e6aa254d5e70": [
     [
@@ -23114,8 +23197,6 @@
   "8c00c3ad5d82749c": ["No se pudo comprobar ", ["account"], " en ", ["machine"]],
   "cc3ca0c6619d8bc9": "Cuentas personales",
   "d66086d9134cb0be": "Organización de trabajo",
-  "ec89520753822bc2": "Una cuenta",
-  "1139bcab5a0969ae": "Cambio desactivado",
   "36fc86777e2b1d76": ["A ", ["account"], " · al quedar ", ["percent"], "%"],
   "9ae92489357f619a": ["A ", ["account"], " · al quedar ", ["percent"], "% · hacia ", ["time"]],
   "cab65567f044fa62": ["Trabajo ", ["ordinal"]],

@@ -17399,8 +17399,80 @@
     },
     " aus. RuCode sieht dein Passwort nie."
   ],
+  "7649181bd2173f19": "Automatisch",
+  "1139bcab5a0969ae": "Wechseln aus",
+  "a0d235e2e38f9a13": "Manuell",
+  "ec89520753822bc2": "Ein Konto",
+  "717e6a5f980a6fc6": ["Auf einem Rechner ablegen, um ", ["account"], " dort anzumelden"],
+  "81cc91e981c9ad63": [["account"], " auf ", ["machine"], " anmelden"],
+  "303c69171465a529": [["account"], " auf ", ["machine"], " erneut anmelden"],
+  "82c292a215e760c5": "Hier nicht anmeldbar",
+  "a108dd0be3f09fd9": [
+    ["machine"],
+    " ist ein Arbeitsrechner. Persönliche Konten werden dort nicht angeboten."
+  ],
+  "0f5d48792f47f0ce": [
+    ["machine"],
+    " ist ein persönlicher Rechner. Arbeitskonten werden dort nicht angeboten."
+  ],
+  "012ec9227b6e1f3a": "Ablegen zum Anmelden",
+  "effa10e441241bfa": "Ablegen zum erneuten Anmelden",
+  "3590e89600f73e95": "Nur Arbeitskonten",
+  "c68534b01324b1b4": "Nur persönliche Konten",
+  "cd59489645d99ba7": "Arbeitsfläche mit Rechnern und Konten",
+  "d689ed00c59a4157": "Linien sind Anmeldungen. Jeder Pool listet seine Konten. Pfeiltasten verschieben die fokussierte Karte, mit Umschalt weiter. Plus und Minus zoomen, Null passt ein. Escape hebt die Auswahl auf.",
+  "60c53bebdaf79848": ["Bei ", ["percent"], " % übrig"],
+  "79d6f24b752a8016": ["Bei ", ["percent"], " % übrig · etwa ", ["time"]],
+  "d9df1c86437f6f4a": [["from"], " wechselt zu ", ["to"], ": ", ["when"], ". Wechselregeln öffnen"],
+  "f20e67a8e715b9db": [["account"], ": ", ["status"]],
+  "4c60e49157d88978": "Steuerung der Arbeitsfläche",
+  "355888dd870327db": "Einpassen",
+  "d9f260cc96022b2d": "Vollfenster verlassen",
+  "147f4181eb7ead3b": "Arbeitsfläche erweitern",
+  "56b0e64b1cf03345": "So nutzt du die Arbeitsfläche",
+  "b9a07af86d5bc4a9": "Linien sind Anmeldungen. Eine beschriftete Linie braucht einen Blick.",
+  "024841b850c71214": "Markierte Konten übernehmen neue Threads. Pfeile zeigen den nächsten erwarteten Wechsel.",
+  "31170060b3780026": "Ziehe das Plus eines Kontos auf einen Rechner, um es dort anzumelden.",
+  "d5052ed14ac91b09": "Ziehe eine Karte oder fokussiere sie und nutze die Pfeiltasten, um sie zu verschieben.",
+  "b8f048d9ca82ccb9": "Ziehe auf freier Fläche oder scrolle zum Verschieben. Plus und Minus zoomen, Null passt ein.",
+  "d28722845b0056e7": "Konten konnten nicht geladen werden",
+  "5b4e100bf1ecb304": "Konten werden geladen…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Keine Agenten",
+        "one": [["count"], " Agent"],
+        "other": [["count"], " Agenten"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Konten auf ", ["machine"], " erneut laden"],
+  "cb298350eb4c2cba": ["5 Stunden: ", ["percent"], " % übrig"],
+  "d822e0a1cc449631": ["5 Stunden: ", ["percent"], " % übrig · Reset ", ["time"]],
+  "253d6feac8b8221c": [["account"], " auf einem anderen Rechner anmelden"],
+  "289f9e106b00e160": [["account"], " kann sich auf ", ["machine"], " nicht anmelden"],
+  "fc540a9dce858292": [["account"], " trotzdem auf ", ["machine"], " anmelden?"],
+  "91b6e44a06862db8": [["account"], " auf ", ["machine"], " erneut anmelden?"],
+  "3b6fa321347d14f2": [
+    "Die Anmeldung läge auf einem Arbeitsrechner, wo Arbeitstools sie lesen können. Arbeitsthreads nutzen ",
+    ["account"],
+    " trotzdem nie."
+  ],
+  "03029b80dd09a636": [
+    "Die Anmeldung läge auf einem persönlichen Rechner. Persönliche Threads nutzen ",
+    ["account"],
+    " trotzdem nie."
+  ],
+  "f37445c93f099886": "Layout zurücksetzen",
+  "7227fa8bd55c5c1e": "Neue Threads",
+  "ee30eb1ca80a2245": "Trotzdem anmelden…",
+  "28c9510ff8e94893": "Trotzdem anmelden",
+  "32111e0efc4c768e": "Erneut anmelden",
   "d2e3935596086f7e": "Nicht auf jedem Rechner geändert",
   "080f091b98fdb3b0": [["machines"], " hat die Änderung nicht übernommen."],
+  "eba58f63e54a4b26": "Konten anzeigen als",
   "99dc2bc33b72657d": "Konten",
   "23dcf9b0aeab1d6b": "Konten werden geladen",
   "96276ed1e7c293e8": "Melde dich auf einem deiner Rechner bei Claude oder Codex an.",
@@ -17408,8 +17480,15 @@
   "969c6dfdfacd5f51": "Erfordert Aufmerksamkeit",
   "ca4c9a2f87404e30": "Rechner",
   "2bfe5134101b5279": ["Threads dort können ", ["account"], " nicht verwenden."],
-  "c68534b01324b1b4": "Nur persönliche Konten",
-  "3590e89600f73e95": "Nur Arbeitskonten",
+  "d87f14c8d9a1e099": "Übersicht",
+  "11ab8e23fbe0596a": [
+    "Wechsel bei ",
+    ["percent"],
+    " % übrig · komprimieren über ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "Automatischer Wechsel ist aus",
   "b60cc938ddd3c388": "Jedes Konto",
   "b0cee0ecb3b88d96": ["Konten konnten nicht geladen werden: ", ["reason"]],
   "891c403933a23309": [
@@ -17433,11 +17512,13 @@
   "1da983651778a4f3": "Persönliche Threads könnten dann samt ihrem Verlauf auf dieses Arbeitskonto wechseln.",
   "8dfca7a51581ee93": ["Trotzdem nach ", ["pool"], " verschieben"],
   "4fcd2d2de45a10e9": "Wechselregeln",
+  "03fddeaabe389f94": "Arbeitsfläche",
+  "dc6de46021f4f9ec": "Liste",
   "6d8e4ebc889bace9": "Konto hinzufügen",
   "795b4237872c1386": "Noch keine Konten",
   "bbbb1d67ba13c56f": "Kein Rechner verbunden",
   "42a1cdfded79dbd2": "Nichts wird gewechselt, bis ein Pool ein zweites Konto hat.",
-  "32111e0efc4c768e": "Erneut anmelden",
+  "57886ae9c159ba86": "Erfordert Aufmerksamkeit",
   "e39a57514be028e9": "Review",
   "ce29e376510a40f0": "Registriert",
   "2f1374c97bc95825": "Jetzt angemeldet",
@@ -17621,7 +17702,6 @@
     },
     " ist nicht verbunden."
   ],
-  "28c9510ff8e94893": "Trotzdem anmelden",
   "7c56f79945b8c2fe": "Trotzdem hinzufügen",
   "80bbda74ee500b82": "Rechner",
   "2319644ed3463020": "Kein Rechner hier kann Konten hinzufügen.",
@@ -17654,7 +17734,6 @@
     " hinzufügen…"
   ],
   "f510356291976f4f": "Rückgängig",
-  "ee30eb1ca80a2245": "Trotzdem anmelden…",
   "89ae21822aa2dc7e": "Gerade angemeldet",
   "0bc312b763816730": "Bei einem anderen Konto angemeldet",
   "858dcecbe8550cec": "Anmeldung wird gestartet…",
@@ -19569,7 +19648,6 @@
   "d4345c90894a3220": "keybindings.json öffnen",
   "e56a8d51219efaa0": "Keine Tastenkürzel entsprechen deiner Suche.",
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
-  "7649181bd2173f19": "Automatisch",
   "a0027242afc82925": "Agenten senden kein Feedback an das T3-Team.",
   "c78934e1585176fc": "Wenn du darum bittest, zeigen Agenten dir einen kurzen Bericht über RuCode und senden ihn mit deiner Zustimmung an das T3-Team.",
   "e1243dba2445b8a0": "Agenten melden auch selbstständig Probleme mit RuCode, auf die sie stoßen, etwa ein fehlgeschlagenes T3-Tool.",
@@ -21228,7 +21306,6 @@
   "bb3c7c70d30c7891": "Jeder Absatz oder Codeblock erscheint, sobald er vollständig ist.",
   "83690272e2be1308": "Letzte eigene Nachricht",
   "a5c1aee697204304": "Erstellungsdatum",
-  "a0d235e2e38f9a13": "Manuell",
   "cf75eca753221a56": "12-Stunden-Format",
   "c9c17730fd1e34cc": "24-Stunden-Format",
   "b20f155f055c7bce": "Untereinander",
@@ -23170,11 +23247,6 @@
   "f679a90b37c71003": "Erstellung",
   "c7dc5fc7033b8b8f": "Branches",
   "b4e2508071ea7a6b": "Läuft bald ab",
-  "9052ec822facbcc8": "Anmeldung abgelaufen",
-  "6ac112d1fd762a45": "Abgemeldet",
-  "e15cd61017247408": "Andere Organisation",
-  "ebd138034bbee6f9": "Anderes Konto",
-  "da240aea90636e95": "Prüfung fehlgeschlagen",
   "e1260998fdfd3dd5": "Läuft in weniger als einem Tag ab",
   "03620c7b7897054d": [
     [
@@ -23186,6 +23258,11 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Abgemeldet",
+  "e15cd61017247408": "Andere Organisation",
+  "ebd138034bbee6f9": "Anderes Konto",
+  "da240aea90636e95": "Prüfung fehlgeschlagen",
+  "9052ec822facbcc8": "Anmeldung abgelaufen",
   "c0805785fc913f83": "Auf keinem Rechner angemeldet",
   "cf69e6aa254d5e70": [
     [
@@ -23217,8 +23294,6 @@
   "8c00c3ad5d82749c": [["account"], " auf ", ["machine"], " konnte nicht geprüft werden"],
   "cc3ca0c6619d8bc9": "Persönliche Konten",
   "d66086d9134cb0be": "Arbeitsorganisation",
-  "ec89520753822bc2": "Ein Konto",
-  "1139bcab5a0969ae": "Wechseln aus",
   "36fc86777e2b1d76": ["Zu ", ["account"], " · bei ", ["percent"], "% übrig"],
   "9ae92489357f619a": ["Zu ", ["account"], " · bei ", ["percent"], "% übrig · etwa ", ["time"]],
   "cab65567f044fa62": ["Arbeit ", ["ordinal"]],

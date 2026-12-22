@@ -30,6 +30,33 @@ describe("AppRouteModal", () => {
     expect(onCommit).toHaveBeenCalledWith("Keep titles short");
   });
 
+  it.each<[boolean, string]>([
+    [false, "inset from every edge"],
+    [true, "edge to edge"],
+  ])("full window %s draws the modal %s", async (fullWindow) => {
+    await page.viewport(1280, 800);
+    await using _screen = await render(
+      <AppRouteModal label="Settings" fullWindow={fullWindow}>
+        <p>Accounts</p>
+      </AppRouteModal>,
+      { router: "/settings/accounts" },
+    );
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect.element(dialog).toBeVisible();
+    // The opening scale settles within 150 ms; a scaled popup reports a smaller box.
+    await vi.waitFor(() => {
+      const { left, top, right, bottom } = dialog.element().getBoundingClientRect();
+      if (fullWindow)
+        expect({ left, top, right, bottom }).toEqual({ left: 0, top: 0, right: 1280, bottom: 800 });
+      else {
+        expect(left).toBeGreaterThan(0);
+        expect(top).toBeGreaterThan(0);
+        expect(right).toBeLessThan(1280);
+        expect(bottom).toBeLessThan(800);
+      }
+    });
+  });
+
   // regression: #42075. Navigation: Back (mod+[) leaves the Settings route without closing the dialog.
   it("commits a focused field when the route goes back", async () => {
     const onCommit = vi.fn();

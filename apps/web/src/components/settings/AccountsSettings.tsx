@@ -1,6 +1,7 @@
 import { RegistryContext, useAtom, useAtomRefresh } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AccountFleetCommands, renamePoolEverywhere } from "@t3tools/client-runtime/state/accounts";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -36,6 +37,7 @@ import { AtomRegistry } from "effect/reactivity";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
+  ChevronRightIcon,
   ClockIcon,
   EllipsisIcon,
   HourglassIcon,
@@ -50,7 +52,9 @@ import { useContext, useState, type ReactNode } from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { m } from "../../i18n/messages";
+import { cn } from "../../lib/utils";
 import { accountEnvironment, updateAccountOnMachines, useAccountFleet } from "../../state/accounts";
+import { useQuietThreadShells } from "../../state/entities";
 import { useAccountFleetWithReadings } from "../../state/accountSwitching";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { formatEnvironmentQueryError } from "../../state/query";
@@ -105,7 +109,16 @@ import {
   accountSwitchingLine,
   poolLine,
 } from "./accountsSettings.logic";
-import { switchingRulesOpenAtom, useSwitchingRulesSource } from "./accountsSettingsView";
+import {
+  ACCOUNTS_PATH,
+  switchingRulesOpenAtom,
+  useAccountsExpanded,
+  useAccountsView,
+  useSwitchingRulesSource,
+} from "./accountsSettingsView";
+import { AccountsCanvas, type CanvasMachine } from "./AccountsCanvas";
+import type { CanvasFocus } from "./accountsCanvas.logic";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { SwitchingRulesPanel } from "./SwitchingRulesPanel";
 
@@ -157,6 +170,8 @@ export function AccountsHeaderAction() {
   const { fleet } = useAccountFleet();
   const [open, setOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useAtom(switchingRulesOpenAtom);
+  const { view, narrow, setView } = useAccountsView();
+  const gt = useGT();
   return (
     <>
       <Button
@@ -170,6 +185,24 @@ export function AccountsHeaderAction() {
           <T>Switching rules</T>
         </span>
       </Button>
+      {narrow ? null : (
+        <ToggleGroup
+          aria-label={gt`Show accounts as`}
+          variant="segmented"
+          value={[view]}
+          onValueChange={(next) => {
+            const value = next[0];
+            if (value === "canvas" || value === "list") setView(value);
+          }}
+        >
+          <Toggle value="canvas">
+            <T>Canvas</T>
+          </Toggle>
+          <Toggle value="list">
+            <T>List</T>
+          </Toggle>
+        </ToggleGroup>
+      )}
       <Button size="xs" onClick={() => setOpen(true)}>
         <PlusIcon className="size-3.5" />
         <T>Add account</T>
@@ -205,6 +238,87 @@ export function AccountsSettings() {
       undefined,
       resolve,
     );
+  const { view } = useAccountsView();
+  const { expanded, setExpanded } = useAccountsExpanded(ACCOUNTS_PATH);
+  const [selection, setSelection] = useState<CanvasFocus | null>(null);
+  const shells = useQuietThreadShells();
+  const dialogElement = (
+    <AddAccountDialog
+      open={dialog.open}
+      onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
+      mode={dialog.mode}
+      fleet={fleet}
+    />
+  );
+
+  if (view === "canvas" && state !== "empty" && state !== "noMachines") {
+    const machines = enabled.map((environment): CanvasMachine => {
+      const result =
+        results.find((candidate) => candidate.environmentId === environment.environmentId)
+          ?.result ?? null;
+      return {
+        environmentId: environment.environmentId,
+        label: environment.label,
+        runningThreads: shells.filter(
+          (shell) =>
+            shell.environmentId === environment.environmentId &&
+            threadRuntimeIsActive(shell.runtime),
+        ).length,
+        load:
+          result === null
+            ? { kind: "disconnected" }
+            : result._tag === "Failure"
+              ? { kind: "failed", reason: formatEnvironmentQueryError(result.cause, resolve) }
+              : result._tag === "Initial"
+                ? { kind: "loading" }
+                : { kind: "ready" },
+      };
+    });
+    const accountAttention = collectAccountAttention(fleet, now);
+    return (
+      <>
+        {state === "loading" ? (
+          <CanvasSkeleton />
+        ) : (
+          <AccountsCanvas
+            fleet={fleet}
+            groups={groups}
+            machines={machines}
+            manageable={manageable}
+            readings={readings}
+            rules={rules}
+            now={now}
+            when={when}
+            selection={selection}
+            onSelect={setSelection}
+            rulesOpen={rulesOpen}
+            onOpenRules={() => setRulesOpen(true)}
+            onCloseRules={() => setRulesOpen(false)}
+            onOpenDialog={openDialog}
+            expanded={expanded}
+            onExpandedChange={setExpanded}
+            inspector={
+              rulesOpen ? (
+                <SwitchingRulesPanel onClose={() => setRulesOpen(false)} />
+              ) : (
+                <CanvasOverview
+                  attention={accountAttention}
+                  fleet={fleet}
+                  now={now}
+                  when={when}
+                  labelOf={labelOf}
+                  rules={rules}
+                  onSelect={setSelection}
+                  onOpenRules={() => setRulesOpen(true)}
+                />
+              )
+            }
+          />
+        )}
+        {dialogElement}
+      </>
+    );
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -301,12 +415,7 @@ export function AccountsSettings() {
               />
             ))
           : null}
-        <AddAccountDialog
-          open={dialog.open}
-          onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
-          mode={dialog.mode}
-          fleet={fleet}
-        />
+        {dialogElement}
       </AccountsPageContainer>
       {rulesOpen ? <SwitchingRulesPanel onClose={() => setRulesOpen(false)} /> : null}
     </div>
@@ -327,6 +436,141 @@ function AccountsPageContainer({ children }: { readonly children: ReactNode }) {
         {children}
       </WorkspacePageContainer>
     </div>
+  );
+}
+
+function CanvasSkeleton() {
+  const gt = useGT();
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div
+        role="status"
+        aria-label={gt`Loading accounts`}
+        className="relative grid min-w-0 flex-1 grid-cols-[11rem_13.5rem] content-center justify-center gap-x-40 gap-y-4 bg-background/50 p-8"
+      >
+        <Skeleton className="h-11" />
+        <Skeleton className="row-span-2 h-40" />
+        <Skeleton className="h-11" />
+        <Skeleton className="h-11" />
+        <Skeleton className="h-28" />
+      </div>
+      <aside className="w-80 shrink-0 border-s bg-background px-4 pt-3.5">
+        <Skeleton className="h-4 w-32" />
+      </aside>
+    </div>
+  );
+}
+
+const overviewRow =
+  "flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset dark:hover:bg-white/[0.08]";
+
+function CanvasOverview({
+  attention,
+  fleet,
+  now,
+  when,
+  labelOf,
+  rules,
+  onSelect,
+  onOpenRules,
+}: {
+  readonly attention: ReadonlyArray<AccountAttentionItem>;
+  readonly fleet: AccountFleet;
+  readonly now: DateTime.Utc;
+  readonly when: (at: DateTime.Utc) => string;
+  readonly labelOf: (environmentId: EnvironmentId) => string;
+  readonly rules: AccountSwitchingSettings | null;
+  readonly onSelect: (focus: CanvasFocus) => void;
+  readonly onOpenRules: () => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const items = attention.flatMap((item) => {
+    const account = fleet.accounts.find((candidate) => candidate.key === item.accountKey);
+    if (account === undefined) return [];
+    const label = accountDisplayLabel(account, fleet, resolve);
+    const machine = labelOf(item.environmentId);
+    const mismatchKind =
+      account.signIns.find(
+        (signIn) =>
+          signIn.environmentId === item.environmentId && signIn.instanceId === item.instanceId,
+      )?.mismatchKind ?? null;
+    const copy = attentionCopy(item, { account: label, machine, mismatchKind, now, when }, resolve);
+    return [
+      {
+        item,
+        title: copy.title,
+        detail:
+          item.kind === "mismatch" ? gt`Threads there can't use ${{ account: label }}.` : machine,
+      },
+    ];
+  });
+  return (
+    <aside
+      aria-label={gt`Overview`}
+      className="flex w-80 shrink-0 flex-col overflow-y-auto overscroll-contain border-s bg-background text-xs"
+    >
+      {items.length > 0 ? (
+        <section className="px-4 pt-3.5 pb-3">
+          <h4 className="mb-1.5 flex items-center gap-1.5 font-medium text-muted-foreground">
+            <T>Needs attention</T>{" "}
+            <span className="font-normal tabular-nums">· {items.length}</span>
+          </h4>
+          <div className="-mx-2.5 flex flex-col">
+            {items.map(({ item, title, detail }) => (
+              <button
+                key={`${item.environmentId}:${item.instanceId}`}
+                type="button"
+                className={overviewRow}
+                onClick={() =>
+                  onSelect(
+                    item.kind === "mismatch"
+                      ? { kind: "machine", environmentId: item.environmentId }
+                      : { kind: "account", accountKey: item.accountKey },
+                  )
+                }
+              >
+                {item.kind === "expiring" ? (
+                  <ClockIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+                ) : (
+                  <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-foreground/90">
+                    {title}
+                  </span>
+                  <span className="block truncate text-muted-foreground">{detail}</span>
+                </span>
+                <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <div className={cn("px-4 py-1.5", items.length > 0 && "border-t border-border/60")}>
+        <div className="-mx-2.5">
+          <button type="button" className={overviewRow} onClick={onOpenRules}>
+            <SlidersHorizontalIcon
+              aria-hidden
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-foreground/90">
+                <T>Switching rules</T>
+              </span>
+              {rules === null ? null : (
+                <span className="block truncate text-muted-foreground">
+                  {rules.automatic
+                    ? gt`Move at ${{ percent: rules.moveAtFiveHourLeftPercent }}% left · compact over ${{ tokens: Math.round(rules.compactOverTokens / 1000) }}k`
+                    : gt`Automatic switching is off`}
+                </span>
+              )}
+            </span>
+            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
 

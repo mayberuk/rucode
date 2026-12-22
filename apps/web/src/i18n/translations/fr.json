@@ -17412,8 +17412,87 @@
     },
     ". RuCode ne voit jamais votre mot de passe."
   ],
+  "7649181bd2173f19": "Automatique",
+  "1139bcab5a0969ae": "Bascule désactivée",
+  "a0d235e2e38f9a13": "Manuel",
+  "ec89520753822bc2": "Un compte",
+  "717e6a5f980a6fc6": ["Déposez sur une machine pour y connecter ", ["account"]],
+  "81cc91e981c9ad63": ["Connecter ", ["account"], " sur ", ["machine"]],
+  "303c69171465a529": ["Reconnecter ", ["account"], " sur ", ["machine"]],
+  "82c292a215e760c5": "Connexion impossible ici",
+  "a108dd0be3f09fd9": [
+    ["machine"],
+    " est une machine professionnelle. Les comptes personnels n’y sont pas proposés."
+  ],
+  "0f5d48792f47f0ce": [
+    ["machine"],
+    " est une machine personnelle. Les comptes professionnels n’y sont pas proposés."
+  ],
+  "012ec9227b6e1f3a": "Déposez pour vous connecter",
+  "effa10e441241bfa": "Déposez pour vous reconnecter",
+  "3590e89600f73e95": "Comptes professionnels uniquement",
+  "c68534b01324b1b4": "Comptes personnels uniquement",
+  "cd59489645d99ba7": "Canevas des machines et des comptes",
+  "d689ed00c59a4157": "Les lignes sont des connexions. Chaque pool liste ses comptes. Les flèches déplacent la carte active, Maj la déplace plus loin. Plus et moins zooment, zéro ajuste. Échap efface la sélection.",
+  "60c53bebdaf79848": ["À ", ["percent"], " % restants"],
+  "79d6f24b752a8016": ["À ", ["percent"], " % restants · vers ", ["time"]],
+  "d9df1c86437f6f4a": [
+    ["from"],
+    " bascule vers ",
+    ["to"],
+    " : ",
+    ["when"],
+    ". Ouvrir les règles de bascule"
+  ],
+  "f20e67a8e715b9db": [["account"], " : ", ["status"]],
+  "4c60e49157d88978": "Commandes du canevas",
+  "355888dd870327db": "Ajuster à la vue",
+  "d9f260cc96022b2d": "Quitter la fenêtre entière",
+  "147f4181eb7ead3b": "Agrandir le canevas",
+  "56b0e64b1cf03345": "Utiliser le canevas",
+  "b9a07af86d5bc4a9": "Les lignes sont des connexions. Une ligne étiquetée mérite un coup d’œil.",
+  "024841b850c71214": "Les comptes marqués prennent les nouveaux fils. Les flèches montrent la prochaine bascule prévue.",
+  "31170060b3780026": "Faites glisser le plus d’un compte sur une machine pour l’y connecter.",
+  "d5052ed14ac91b09": "Faites glisser une carte, ou sélectionnez-la et utilisez les flèches, pour la déplacer.",
+  "b8f048d9ca82ccb9": "Faites glisser un espace vide ou défilez pour vous déplacer. Plus et moins zooment, zéro ajuste.",
+  "d28722845b0056e7": "Impossible de charger les comptes",
+  "5b4e100bf1ecb304": "Chargement des comptes…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Aucun agent",
+        "one": [["count"], " agent"],
+        "other": [["count"], " agents"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Recharger les comptes de ", ["machine"]],
+  "cb298350eb4c2cba": ["5 heures : ", ["percent"], " % restants"],
+  "d822e0a1cc449631": ["5 heures : ", ["percent"], " % restants · réinitialisation ", ["time"]],
+  "253d6feac8b8221c": ["Connecter ", ["account"], " sur une autre machine"],
+  "289f9e106b00e160": [["account"], " ne peut pas se connecter sur ", ["machine"]],
+  "fc540a9dce858292": ["Connecter ", ["account"], " sur ", ["machine"], " quand même ?"],
+  "91b6e44a06862db8": ["Reconnecter ", ["account"], " sur ", ["machine"], " ?"],
+  "3b6fa321347d14f2": [
+    "Sa connexion resterait sur une machine professionnelle, où les outils de travail peuvent la lire. Les fils professionnels n’utiliseront toujours pas ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Sa connexion resterait sur une machine personnelle. Les fils personnels n’utiliseront toujours pas ",
+    ["account"],
+    "."
+  ],
+  "f37445c93f099886": "Réinitialiser la disposition",
+  "7227fa8bd55c5c1e": "Nouveaux fils",
+  "ee30eb1ca80a2245": "Se connecter quand même…",
+  "28c9510ff8e94893": "Se connecter quand même",
+  "32111e0efc4c768e": "Se reconnecter",
   "d2e3935596086f7e": "Non modifié sur toutes les machines",
   "080f091b98fdb3b0": [["machines"], " n’a pas pris en compte la modification."],
+  "eba58f63e54a4b26": "Afficher les comptes en",
   "99dc2bc33b72657d": "Comptes",
   "23dcf9b0aeab1d6b": "Chargement des comptes",
   "96276ed1e7c293e8": "Connectez-vous à Claude ou Codex sur l’une de vos machines.",
@@ -17421,8 +17500,15 @@
   "969c6dfdfacd5f51": "Requiert votre attention",
   "ca4c9a2f87404e30": "Machines",
   "2bfe5134101b5279": ["Les fils de cette machine ne peuvent pas utiliser ", ["account"], "."],
-  "c68534b01324b1b4": "Comptes personnels uniquement",
-  "3590e89600f73e95": "Comptes professionnels uniquement",
+  "d87f14c8d9a1e099": "Vue d’ensemble",
+  "11ab8e23fbe0596a": [
+    "Bascule à ",
+    ["percent"],
+    " % restants · compactage au-delà de ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "La bascule automatique est désactivée",
   "b60cc938ddd3c388": "Tout compte",
   "b0cee0ecb3b88d96": ["Impossible de charger les comptes : ", ["reason"]],
   "891c403933a23309": [
@@ -17446,11 +17532,13 @@
   "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
   "8dfca7a51581ee93": ["Déplacer vers ", ["pool"], " quand même"],
   "4fcd2d2de45a10e9": "Règles de bascule",
+  "03fddeaabe389f94": "Canevas",
+  "dc6de46021f4f9ec": "Liste",
   "6d8e4ebc889bace9": "Ajouter un compte",
   "795b4237872c1386": "Aucun compte pour l’instant",
   "bbbb1d67ba13c56f": "Aucune machine connectée",
   "42a1cdfded79dbd2": "Rien ne bascule tant qu’aucun groupe n’a un deuxième compte.",
-  "32111e0efc4c768e": "Se reconnecter",
+  "57886ae9c159ba86": "Requiert votre attention",
   "e39a57514be028e9": "Consulter",
   "ce29e376510a40f0": "Enregistré",
   "2f1374c97bc95825": "Connecté maintenant",
@@ -17635,7 +17723,6 @@
     },
     " n’est pas connectée."
   ],
-  "28c9510ff8e94893": "Se connecter quand même",
   "7c56f79945b8c2fe": "Ajouter quand même",
   "80bbda74ee500b82": "Machine",
   "2319644ed3463020": "Aucune machine ici ne peut ajouter de comptes.",
@@ -17668,7 +17755,6 @@
     "…"
   ],
   "f510356291976f4f": "Annuler",
-  "ee30eb1ca80a2245": "Se connecter quand même…",
   "89ae21822aa2dc7e": "Connecté à l’instant",
   "0bc312b763816730": "Connecté à un autre compte",
   "858dcecbe8550cec": "Démarrage de la connexion…",
@@ -19572,7 +19658,6 @@
   "d4345c90894a3220": "Ouvrir keybindings.json",
   "e56a8d51219efaa0": "Aucun raccourci clavier ne correspond à votre recherche.",
   "67b629d0f2dcabdb": "À ma demande",
-  "7649181bd2173f19": "Automatique",
   "a0027242afc82925": "Les agents n'envoient aucun retour à l'équipe T3.",
   "c78934e1585176fc": "À votre demande, les agents vous présentent un court rapport sur RuCode et l'envoient à l'équipe T3 si vous l'approuvez.",
   "e1243dba2445b8a0": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans RuCode, comme un outil T3 qui échoue.",
@@ -21264,7 +21349,6 @@
   "bb3c7c70d30c7891": "Chaque paragraphe ou bloc de code apparaît dès qu’il est complet.",
   "83690272e2be1308": "Dernier message envoyé",
   "a5c1aee697204304": "Date de création",
-  "a0d235e2e38f9a13": "Manuel",
   "cf75eca753221a56": "12 heures",
   "c9c17730fd1e34cc": "24 heures",
   "b20f155f055c7bce": "Empilé",
@@ -23210,11 +23294,6 @@
   "f679a90b37c71003": "Création",
   "c7dc5fc7033b8b8f": "Branches",
   "b4e2508071ea7a6b": "Expire bientôt",
-  "9052ec822facbcc8": "Connexion expirée",
-  "6ac112d1fd762a45": "Déconnecté",
-  "e15cd61017247408": "Autre organisation",
-  "ebd138034bbee6f9": "Autre compte",
-  "da240aea90636e95": "Vérification impossible",
   "e1260998fdfd3dd5": "Expire dans moins d’un jour",
   "03620c7b7897054d": [
     [
@@ -23226,6 +23305,11 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Déconnecté",
+  "e15cd61017247408": "Autre organisation",
+  "ebd138034bbee6f9": "Autre compte",
+  "da240aea90636e95": "Vérification impossible",
+  "9052ec822facbcc8": "Connexion expirée",
   "c0805785fc913f83": "Connecté sur aucune machine",
   "cf69e6aa254d5e70": [
     [
@@ -23257,8 +23341,6 @@
   "8c00c3ad5d82749c": ["Impossible de vérifier ", ["account"], " sur ", ["machine"]],
   "cc3ca0c6619d8bc9": "Comptes personnels",
   "d66086d9134cb0be": "Organisation professionnelle",
-  "ec89520753822bc2": "Un compte",
-  "1139bcab5a0969ae": "Bascule désactivée",
   "36fc86777e2b1d76": ["Vers ", ["account"], " · à ", ["percent"], "% restants"],
   "9ae92489357f619a": ["Vers ", ["account"], " · à ", ["percent"], "% restants · vers ", ["time"]],
   "cab65567f044fa62": ["Pro ", ["ordinal"]],
