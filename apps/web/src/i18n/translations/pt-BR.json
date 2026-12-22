@@ -12123,6 +12123,7 @@
   "f58c57aa3e838e78": "A troca está desativada",
   "510ce1f52b12085b": "Nenhuma outra conta neste grupo",
   "3b3a92528dd6d6de": ["Começa em ", ["account"]],
+  "653906b51a7e3437": ["Agora em ", ["account"], "; permanece nela a menos que você escolha outra"],
   "84cfac92889f0c74": [
     ["account"],
     " está esgotada até ",

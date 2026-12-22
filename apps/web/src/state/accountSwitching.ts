@@ -11,9 +11,10 @@ import {
 } from "@t3tools/contracts";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
+import * as Equal from "effect/Equal";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { accountChipView, type AccountChip } from "../components/chat/composerAccountChip.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
@@ -46,14 +47,26 @@ export function useUpdateAccountSwitchingSettings(): (next: AccountSwitchingSett
  * @public
  */
 export function useAccountFleetWithReadings() {
-  const { connected, fleet } = useAccountFleet();
+  const { connected, fleet, load } = useAccountFleet();
   // usage.read needs diagnostics:read; asking without it fails instead of reading.
   const readable = useEnvironmentsWithScope(connected, AuthDiagnosticsReadScope);
   const environmentIds = connected
     .map((environment) => environment.environmentId)
     .filter((environmentId) => readable.has(environmentId));
   const accounts = useUsageAccounts(environmentIds);
-  return { fleet, readings: accounts.value ?? [], pending: accounts.pending, environmentIds };
+  const settledEnvironmentIds = connected
+    .map((environment) => environment.environmentId)
+    .filter(
+      (environmentId) =>
+        !load.loading.includes(environmentId) && !load.failed.includes(environmentId),
+    );
+  return {
+    fleet,
+    readings: accounts.value ?? [],
+    pending: accounts.pending,
+    environmentIds,
+    settledEnvironmentIds,
+  };
 }
 
 // Well past the 30 s a live read stays fresh: each read asks every machine, and a chat can stay open
@@ -136,7 +149,7 @@ export function useThreadAccountChip(target: AccountChipTarget | null): AccountC
       : target.kind === "thread"
         ? target.threadRef.environmentId
         : target.environmentId;
-  const { fleet, readings, environmentIds } = useAccountFleetWithReadings();
+  const { fleet, readings, environmentIds, settledEnvironmentIds } = useAccountFleetWithReadings();
   // Each machine applies its own copy of the shared rules to its own threads.
   const environmentSettings = useAtomValue(
     environmentId === null ? NO_SETTINGS : serverEnvironment.settingsValueAtom(environmentId),
@@ -174,9 +187,33 @@ export function useThreadAccountChip(target: AccountChipTarget | null): AccountC
           },
           messages,
         );
-  useAccountReadingsRefresh(environmentIds, chip !== null, subject?.lastRunEndedAt ?? null);
-  return chip;
+  const keptKey =
+    target === null || subject === null
+      ? null
+      : `${environmentId}:${subject.instanceId}:${target.kind === "thread" ? target.threadRef.threadId : "draft"}`;
+  const settled = environmentId !== null && settledEnvironmentIds.includes(environmentId);
+  const [kept, setKept] = useState<{ readonly key: string; readonly chip: AccountChip } | null>(
+    null,
+  );
+  // While the machine is not connected, or its accounts are being read again, its sign-ins leave
+  // the fleet. The thread's own mode still arrives from the shell, so only the pool is carried over.
+  const shown =
+    chip ??
+    (settled || subject === null || kept?.key !== keptKey
+      ? null
+      : { ...kept.chip, mode: subject.mode ?? AUTOMATIC_MODE, announcement: null });
+  if (
+    chip !== null &&
+    keptKey !== null &&
+    (kept?.key !== keptKey || !Equal.equals(kept.chip, chip))
+  ) {
+    setKept({ key: keptKey, chip });
+  }
+  useAccountReadingsRefresh(environmentIds, shown !== null, subject?.lastRunEndedAt ?? null);
+  return shown;
 }
+
+const AUTOMATIC_MODE: ThreadAccountMode = { _tag: "automatic" };
 
 function settledChip(
   input: Parameters<typeof accountChipView>[0],
@@ -197,7 +234,7 @@ function settledChip(
 /**
  * The pin a draft launches with. A pin its machine cannot run still goes, so the server refuses it
  * where the chip's banner has already said so, rather than starting on another account unannounced.
- * With no chip because the accounts are loading or could not be read, the stored pin goes as it is;
+ * With no chip because this machine's accounts are loading or could not be read, the stored pin goes as it is;
  * `unverifiedPin` is set for the unreadable case, which the banner must say.
  */
 export function useDraftLaunchAccountMode(
@@ -214,7 +251,7 @@ export function useDraftLaunchAccountMode(
   }
   const unreadable = load.failed.includes(environmentId);
   return {
-    mode: unreadable || load.loading.length > 0 ? storedMode : undefined,
+    mode: unreadable || load.loading.includes(environmentId) ? storedMode : undefined,
     unverifiedPin: unreadable ? storedMode : undefined,
   };
 }

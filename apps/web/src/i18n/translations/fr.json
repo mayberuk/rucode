@@ -12172,6 +12172,11 @@
   "f58c57aa3e838e78": "Le changement est désactivé",
   "510ce1f52b12085b": "Aucun autre compte dans ce groupe",
   "3b3a92528dd6d6de": ["Démarre sur ", ["account"]],
+  "653906b51a7e3437": [
+    "Actuellement sur ",
+    ["account"],
+    " ; reste dessus sauf si vous en choisissez un autre"
+  ],
   "84cfac92889f0c74": [
     ["account"],
     " est épuisé jusqu’à ",

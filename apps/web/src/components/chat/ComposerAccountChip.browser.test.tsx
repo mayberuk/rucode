@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   accounts: { value: null, pending: true } as { value: unknown; pending: boolean },
   automatic: true,
   minute: "",
+  connected: true,
   loading: [] as ReadonlyArray<string>,
   failed: [] as ReadonlyArray<string>,
   refresh: vi.fn(),
@@ -43,7 +44,7 @@ vi.mock(import("../../state/usageInsights"), async (original) => ({
 vi.mock(import("../../state/accounts"), async (original) => ({
   ...(await original()),
   useAccountFleet: (() => ({
-    connected: [{ environmentId: "devbox-biruk" }],
+    connected: state.connected ? [{ environmentId: "devbox-biruk" }] : [],
     fleet: state.fleet,
     load: { loading: state.loading, failed: state.failed },
   })) as never,
@@ -208,6 +209,7 @@ function setup(options: {
       ? { value: null, pending: true }
       : { value: options.readings ?? readings(7), pending: false };
   state.automatic = options.automatic ?? true;
+  state.connected = true;
   state.loading = [];
   state.failed = [];
   state.refresh.mockClear();
@@ -384,7 +386,7 @@ describe("ComposerAccountChip", () => {
     await userEvent.click(page.getByRole("button", { name: "Account: Spare", exact: true }));
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Automatic/ }))
-      .toMatchTextContent("Moves this thread to Main near Spare's limit");
+      .toMatchTextContent("On Spare now; stays there unless you choose");
     const main = page.getByRole("menuitemradio", { name: /^Pin to Main/ });
     await expect.element(main).toMatchTextContent(/waits for/);
     await expect.element(main).toMatchTextContent(RESET_TIME);
@@ -405,6 +407,65 @@ describe("ComposerAccountChip", () => {
     const back = page.getByRole("menuitemradio", { name: /^Returns to Main at/ });
     await expect.element(back).toMatchTextContent(RESET_TIME);
     await expect.element(back).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("while the machine's connection is down", () => {
+  const dropConnection = () => {
+    state.connected = false;
+    state.fleet = mergeAccountFleet([]);
+    state.accounts = { value: [], pending: false };
+  };
+
+  it("keeps the last mode the server confirmed, then shows the settled one after re-sync", async () => {
+    setup({ mode: { _tag: "pinned", accountKey: MAIN } });
+    await using screen = await render(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+
+    dropConnection();
+    await screen.rerender(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
+
+    state.connected = true;
+    state.loading = ["devbox-biruk"];
+    await screen.rerender(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main, pinned", exact: true }))
+      .toBeVisible();
+
+    state.loading = [];
+    state.fleet = fleet();
+    state.accounts = { value: readings(40), pending: false };
+    state.shell = { ...(state.shell as object), accountMode: { _tag: "automatic" } };
+    await screen.rerender(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main", exact: true }))
+      .toBeVisible();
+  });
+
+  it("follows the mode the thread reports while the connection is down", async () => {
+    setup({ mode: { _tag: "pinned", accountKey: MAIN } });
+    await using screen = await render(<Composer onModeChange={() => {}} />);
+    dropConnection();
+    state.shell = { ...(state.shell as object), accountMode: { _tag: "automatic" } };
+    await screen.rerender(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main", exact: true }))
+      .toBeVisible();
+  });
+
+  it("shows no chip when the thread's account is gone from a machine that is connected", async () => {
+    setup({});
+    await using screen = await render(<Composer onModeChange={() => {}} />);
+    await expect.element(chipButton()).toBeVisible();
+    state.fleet = mergeAccountFleet([]);
+    await screen.rerender(<Composer onModeChange={() => {}} />);
+    await expect.element(chipButton()).not.toBeInTheDocument();
   });
 });
 
@@ -649,6 +710,15 @@ describe("a draft's pin", () => {
 
     state.loading = [];
     await screen.rerender(<DraftComposer />);
+    await expect.element(launched()).toHaveTextContent("null");
+  });
+
+  it("drops the stored pin for an unbound instance while only another machine is loading", async () => {
+    setup({});
+    state.loading = ["workstation"];
+    await using _screen = await render(
+      <DraftComposer instanceId={ProviderInstanceId.make("grok")} />,
+    );
     await expect.element(launched()).toHaveTextContent("null");
   });
 

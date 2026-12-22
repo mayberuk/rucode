@@ -13148,6 +13148,11 @@
   "f58c57aa3e838e78": "Przełączanie jest wyłączone",
   "510ce1f52b12085b": "Brak innego konta w tej puli",
   "3b3a92528dd6d6de": ["Zaczyna na koncie ", ["account"]],
+  "653906b51a7e3437": [
+    "Teraz na koncie ",
+    ["account"],
+    "; zostaje na nim, dopóki nie wybierzesz innego"
+  ],
   "84cfac92889f0c74": [
     "Konto ",
     ["account"],

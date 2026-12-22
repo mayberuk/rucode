@@ -11924,6 +11924,7 @@
   "f58c57aa3e838e78": "Switching is off",
   "510ce1f52b12085b": "No other account in this pool",
   "3b3a92528dd6d6de": ["Starts on ", ["account"]],
+  "653906b51a7e3437": ["On ", ["account"], " now; stays there unless you choose"],
   "84cfac92889f0c74": [
     ["account"],
     " is out until ",

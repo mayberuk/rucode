@@ -411,8 +411,9 @@ const providerThreadId = ProviderThreadId.make("provider-thread:planner");
 
 interface RunSpec {
   readonly id: RunId;
-  readonly status: "completed" | "failed";
+  readonly status: "completed" | "failed" | "cancelled";
   readonly completedAt: DateTime.Utc;
+  readonly startedAt?: DateTime.Utc | null;
   readonly userMessageId?: MessageId;
 }
 
@@ -431,6 +432,7 @@ const turnThread = (input: {
     },
     runs: (input.runs ?? []).map((run) => ({
       userMessageId: MessageId.make(`message:${run.id}`),
+      startedAt: run.completedAt,
       ...run,
     })),
     messages: input.messages ?? [],
@@ -774,6 +776,72 @@ it.effect.each([
       if (decision._tag === "move") assert.strictEqual(decision.record.reason, "idleLow");
     }),
   ),
+);
+
+it.effect(
+  "turn start counts idle time from the last run that started, not a cancelled queued one",
+  () =>
+    withPlanner(layerFor({ readings: mainIdleLow }), (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
+          thread: turnThread({
+            runs: [
+              { id: previousRunId, status: "completed", completedAt: minutesFromNow(-120) },
+              {
+                id: limitedRunId,
+                status: "cancelled",
+                startedAt: null,
+                completedAt: minutesFromNow(-1),
+              },
+            ],
+          }),
+          run: turnRun(),
+        });
+        if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+        assert.strictEqual(decision.record.reason, "idleLow");
+      }),
+    ),
+);
+
+it.effect(
+  "turn start reads the compaction of the last run that started after a cancelled queued one",
+  () =>
+    withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
+          thread: turnThread({
+            runs: [
+              { id: previousRunId, status: "completed", completedAt: minutesFromNow(-2) },
+              {
+                id: limitedRunId,
+                status: "cancelled",
+                startedAt: null,
+                completedAt: minutesFromNow(-1),
+              },
+            ],
+            messages: [
+              {
+                id: MessageId.make(`message:${previousRunId}`),
+                idleCompaction: "beforeAccountSwitch",
+              },
+            ],
+            turnItems: [
+              item("compaction", previousRunId, {
+                driver: "codex",
+                beforeTokenCount: 250_000,
+                afterTokenCount: 40_000,
+              }),
+            ],
+          }),
+          run: turnRun(),
+        });
+        if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+        assert.strictEqual(decision.record.contextTokens, 40_000);
+        assert.strictEqual(decision.record.compactedFromTokens, 250_000);
+      }),
+    ),
 );
 
 // Main has room on both windows, so only a mid-turn limit moves it.

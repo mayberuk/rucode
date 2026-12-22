@@ -1686,7 +1686,7 @@ export default function ChatView(props: ChatViewProps) {
   const draftLaunchAccount = useDraftLaunchAccountMode(
     accountChip,
     environmentId,
-    draftThread?.accountMode,
+    multipleModelSelections === null ? draftThread?.accountMode : undefined,
   );
   const setThreadAccountMode = useOrchestrationCommand(
     threadEnvironment.setAccountMode,

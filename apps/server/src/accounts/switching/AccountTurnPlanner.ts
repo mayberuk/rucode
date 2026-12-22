@@ -307,7 +307,11 @@ const make = Effect.gen(function* () {
     );
     const otherRuns = thread.runs.filter((candidate) => candidate.id !== run.id);
     const lastEnded = otherRuns
-      .filter((candidate) => candidate.completedAt !== null)
+      .filter(
+        (candidate) =>
+          candidate.completedAt !== null &&
+          !(candidate.status === "cancelled" && candidate.startedAt === null),
+      )
       .reduce<(typeof otherRuns)[number] | null>(
         (latest, candidate) =>
           latest === null ||

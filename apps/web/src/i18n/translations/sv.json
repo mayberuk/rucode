@@ -12052,6 +12052,7 @@
   "f58c57aa3e838e78": "Byte är avstängt",
   "510ce1f52b12085b": "Inget annat konto i den här poolen",
   "3b3a92528dd6d6de": ["Startar på ", ["account"]],
+  "653906b51a7e3437": ["Just nu på ", ["account"], "; stannar där om du inte väljer något annat"],
   "84cfac92889f0c74": [
     ["account"],
     " är slut till ",

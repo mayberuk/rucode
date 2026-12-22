@@ -12100,6 +12100,7 @@
   "f58c57aa3e838e78": "El cambio está desactivado",
   "510ce1f52b12085b": "No hay otra cuenta en este grupo",
   "3b3a92528dd6d6de": ["Empieza en ", ["account"]],
+  "653906b51a7e3437": ["Ahora en ", ["account"], "; se queda ahí salvo que elijas otra"],
   "84cfac92889f0c74": [
     ["account"],
     " está agotada hasta ",

@@ -12228,6 +12228,7 @@
   "f58c57aa3e838e78": "Wechsel ist aus",
   "510ce1f52b12085b": "Kein anderes Konto in diesem Pool",
   "3b3a92528dd6d6de": ["Startet auf ", ["account"]],
+  "653906b51a7e3437": ["Aktuell auf ", ["account"], "; bleibt dort, bis du etwas anderes wählst"],
   "84cfac92889f0c74": [
     ["account"],
     " ist bis ",

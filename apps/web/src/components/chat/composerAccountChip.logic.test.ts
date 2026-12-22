@@ -212,7 +212,7 @@ describe("accountMenu", () => {
       now: AFTER,
     });
     const menu = accountMenu(chip, false, formatTime);
-    expect(menu.automaticDescription).toBe("Moves this thread to Main near Spare's limit");
+    expect(menu.automaticDescription).toBe("On Spare now; stays there unless you choose");
     expect(pinRows(chip)).toEqual([
       {
         value: "pin:claudeAgent:main",
@@ -294,6 +294,67 @@ describe("accountMenu", () => {
     expect(accountMenu(chip, false, formatTime).automaticDescription).toBe(
       "Main is out until 15:40; moves this thread to another account",
     );
+  });
+
+  it.each([
+    {
+      name: "is not signed in on this machine",
+      chip: () => chipFor({ fleet: fleet({ spareSignedIn: false }), readings: readings(40) }),
+    },
+    {
+      name: "is itself out",
+      chip: () =>
+        chipFor({
+          readings: readings(40).map((reading) =>
+            reading.accountKey === SPARE ? { ...reading, limitedUntil: at("16:30") } : reading,
+          ),
+        }),
+    },
+  ])("does not name a destination that $name", ({ chip }) => {
+    expect(accountMenu(chip(), false, formatTime).automaticDescription).toBe(
+      "On Main now; stays there unless you choose",
+    );
+  });
+
+  it("names the one account the thread can move to when others cannot take it", () => {
+    const chip = chipFor({
+      fleet: fleet({ reserve: true, spareSignedIn: false }),
+      readings: readings(40),
+    });
+    expect(accountMenu(chip, false, formatTime).automaticDescription).toBe(
+      "Moves this thread to Reserve near Main's limit",
+    );
+  });
+
+  it("shows an account's weekly figure when it has no five-hour reading", () => {
+    const chip = chipFor({
+      readings: readings(40).map((reading) =>
+        reading.accountKey === SPARE
+          ? { ...reading, windows: reading.windows.filter((entry) => entry.kind === "weekly") }
+          : reading,
+      ),
+    });
+    expect(pinRows(chip).map((row) => row.detail)).toEqual([
+      "40% left in 5 h",
+      "62% left this week",
+    ]);
+  });
+
+  it("shows an account's weekly figure when its weekly allowance is at its move point", () => {
+    const chip = chipFor({
+      readings: readings(40).map((reading) =>
+        reading.accountKey === SPARE
+          ? {
+              ...reading,
+              windows: reading.windows.map((entry) =>
+                entry.kind === "weekly" ? window("weekly", 2, at("23:00")) : entry,
+              ),
+            }
+          : reading,
+      ),
+    });
+    expect(accountMenu(chip, false, formatTime).pins[1]?.detail).toBe("2% left this week");
+    expect(accountMenu(chip, false, formatTime).pins[0]?.detail).toBe("40% left in 5 h");
   });
 
   it("names the window both the pin row and the banner measure", () => {

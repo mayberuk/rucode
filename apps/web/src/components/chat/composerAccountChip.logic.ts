@@ -14,42 +14,62 @@ import { msg } from "gt-react";
 import type { DraftAccountMode } from "../../composerDraftStore";
 import { m, type MessageResolver } from "../../i18n/messages";
 
-/** The usage window the pin rows and the banner's destination both report, so their figures agree. */
+/** The usage window a figure is read from. */
 export type AccountLeftWindow = "session" | "weekly";
 
-/** The chip data with every option's `leftPercent` read from one named window. */
-export interface AccountChip extends ThreadAccountChipData {
+type SharedChipOption = ThreadAccountChipData["options"][number];
+
+export interface AccountChipOption extends SharedChipOption {
+  /** The window `leftPercent` is read from. */
   readonly leftWindow: AccountLeftWindow;
 }
 
+export interface AccountChip extends Omit<ThreadAccountChipData, "options"> {
+  readonly options: ReadonlyArray<AccountChipOption>;
+}
+
 /**
- * The window a move is announced on, or the five-hour one while none is. Options are read again
- * from that window alone because the shared chip data reports each account's tighter window, which
- * differs between accounts and from the window that triggers a move.
+ * Each option's figure from one named window, because the shared chip data reports each account's
+ * tighter window, which differs between accounts and from the window that triggers a move. The
+ * five-hour window is shown unless the account has no reading in it, its weekly allowance is at or
+ * below the weekly move point, or the announced move is a weekly one.
  */
 export function accountChipView(
   input: Parameters<typeof threadAccountChipData>[0],
 ): AccountChip | null {
   const chip = threadAccountChipData(input);
   if (chip === null) return null;
-  const leftWindow: AccountLeftWindow =
-    chip.announcement?.windowKind === "weekly" ? "weekly" : "session";
-  const inWindow = threadAccountChipData({
-    ...input,
-    readings: input.readings.map((reading) => ({
-      ...reading,
-      windows: reading.windows.filter((window) => window.kind === leftWindow),
-    })),
-  });
+  const inWindow = (kind: AccountLeftWindow) =>
+    threadAccountChipData({
+      ...input,
+      readings: input.readings.map((reading) => ({
+        ...reading,
+        windows: reading.windows.filter((window) => window.kind === kind),
+      })),
+    });
+  const session = inWindow("session");
+  const weekly = inWindow("weekly");
+  const announcedWeekly = chip.announcement?.windowKind === "weekly";
   return {
     ...chip,
-    leftWindow,
-    options: chip.options.map((option) => ({
-      ...option,
-      leftPercent:
-        inWindow?.options.find((entry) => entry.accountKey === option.accountKey)?.leftPercent ??
-        null,
-    })),
+    options: chip.options.map((option) => {
+      const sessionLeft =
+        session?.options.find((entry) => entry.accountKey === option.accountKey)?.leftPercent ??
+        null;
+      const weeklyLeft =
+        weekly?.options.find((entry) => entry.accountKey === option.accountKey)?.leftPercent ??
+        null;
+      const showWeekly =
+        weeklyLeft !== null &&
+        (announcedWeekly ||
+          sessionLeft === null ||
+          weeklyLeft <= input.settings.moveAtWeeklyLeftPercent);
+      return {
+        ...option,
+        leftWindow: showWeekly ? "weekly" : "session",
+        leftPercent: showWeekly ? weeklyLeft : sessionLeft,
+      };
+    }),
   };
 }
 
@@ -105,15 +125,21 @@ function automaticDescription(
   if (chip.options.length < 2) return resolve(msg("No other account in this pool"));
   const current = labelOf(chip, chip.accountKey, resolve);
   if (isDraft) return resolve(msg`Starts on ${{ account: current }}`);
+  const usable = chip.options.filter(
+    (option) =>
+      option.accountKey !== chip.accountKey && option.signedInHere && option.limitedUntil === null,
+  );
+  if (usable.length === 0) {
+    return resolve(msg`On ${{ account: current }} now; stays there unless you choose`);
+  }
   const limitedUntil = chip.options.find((option) => option.current)?.limitedUntil ?? null;
   if (limitedUntil !== null) {
     return resolve(
       msg`${{ account: current }} is out until ${{ time: formatTime(limitedUntil) }}; moves this thread to another account`,
     );
   }
-  const others = chip.options.filter((option) => option.accountKey !== chip.accountKey);
   const destination =
-    chip.announcement?.toAccountKey ?? (others.length === 1 ? others[0]!.accountKey : null);
+    chip.announcement?.toAccountKey ?? (usable.length === 1 ? usable[0]!.accountKey : null);
   return destination === null
     ? resolve(msg`Moves this thread to another account near ${{ account: current }}'s limit`)
     : resolve(
@@ -121,14 +147,14 @@ function automaticDescription(
       );
 }
 
-const leftIn = (chip: AccountChip, value: number, resolve: MessageResolver) =>
-  chip.leftWindow === "weekly"
+const leftIn = (window: AccountLeftWindow, value: number, resolve: MessageResolver) =>
+  window === "weekly"
     ? resolve(msg`${{ percent: percent(value) }}% left this week`)
     : resolve(msg`${{ percent: percent(value) }}% left in 5 h`);
 
 function pinDetail(
   chip: AccountChip,
-  option: ThreadAccountChipData["options"][number],
+  option: AccountChipOption,
   formatTime: FormatAccountTime,
   resolve: MessageResolver,
 ): string | null {
@@ -140,7 +166,7 @@ function pinDetail(
     return resolve(msg`waits for ${{ time: formatTime(option.resetsAt) }} when out`);
   }
   if (option.leftPercent === null) return null;
-  return leftIn(chip, option.leftPercent, resolve);
+  return leftIn(option.leftWindow, option.leftPercent, resolve);
 }
 
 export function accountMenu(
@@ -217,16 +243,17 @@ export function accountSwitchNotice(
   if (announcement === null) return null;
   const from = labelOf(chip, announcement.fromAccountKey, resolve);
   const destination = labelOf(chip, announcement.toAccountKey, resolve);
-  const destinationLeft =
-    chip.options.find((option) => option.accountKey === announcement.toAccountKey)?.leftPercent ??
-    null;
+  const destinationOption = chip.options.find(
+    (option) => option.accountKey === announcement.toAccountKey,
+  );
+  const destinationLeft = destinationOption?.leftPercent ?? null;
   const description = !announcement.imminent
     ? resolve(
         msg`Moves to ${{ destination }} at ${{ percent: percent(announcement.moveAtLeftPercent) }}% left`,
       )
     : destinationLeft === null
       ? resolve(msg`Next turn moves to ${{ destination }}`)
-      : chip.leftWindow === "weekly"
+      : destinationOption?.leftWindow === "weekly"
         ? resolve(
             msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left this week`,
           )
