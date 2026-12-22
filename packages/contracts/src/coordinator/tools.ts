@@ -150,7 +150,7 @@ export const CompleteCallParameters = Schema.Union([
     Schema.makeFilter(
       (input) =>
         input.done === "answered-in-chat" ||
-        input.note !== undefined ||
+        (input.note !== undefined && input.note.trim() !== "") ||
         "A note is required after applying, reversing or withdrawing a call.",
     ),
   ),

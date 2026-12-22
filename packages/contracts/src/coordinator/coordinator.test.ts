@@ -21,6 +21,7 @@ import {
   CoordinatorSetSettingsInput,
   CoordinatorSnapshot,
   CoordinatorStage,
+  CompleteCallParameters,
   CompleteDeletionParameters,
   CompleteDeletionResult,
   MarkDeadLetterReadParameters,
@@ -785,6 +786,13 @@ describe("coordinator contracts", () => {
       });
       assert.isTrue(refuses(MarkDeadLetterReadParameters, {}));
       assert.deepStrictEqual(roundTrip(MarkDeadLetterReadResult, {}), {});
+    });
+
+    it("refuses to withdraw a card without a reason", () => {
+      const withdrawal = { callId: "call_1", done: "withdrawn" };
+      for (const note of [{}, { note: "" }, { note: " \n" }])
+        assert.isTrue(refuses(CompleteCallParameters, { ...withdrawal, ...note }));
+      assert.isFalse(refuses(CompleteCallParameters, { ...withdrawal, note: "Merged by hand." }));
     });
 
     it("refuses a routing share above 1 and a hold reason over 200 characters", () => {
