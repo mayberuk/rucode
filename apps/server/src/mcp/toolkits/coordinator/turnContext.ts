@@ -1,6 +1,7 @@
 import type { CoordinatorError, ThreadId } from "@t3tools/contracts";
 import {
   COORDINATOR_APP_CONTEXT_KEY,
+  COORDINATOR_MANDATE_CONTEXT_KEY,
   RUCODE_FLAG_INSTRUCTION,
   byteLength,
   coordinatorContextText,
@@ -52,6 +53,14 @@ const providerFor =
       if (turnContext.overseer === null) {
         return [
           { key: COORDINATOR_APP_CONTEXT_KEY, text: coordinatorContextText(turnContext.text) },
+          ...(turnContext.mandate === undefined
+            ? []
+            : [
+                {
+                  key: COORDINATOR_MANDATE_CONTEXT_KEY,
+                  text: coordinatorContextText(turnContext.mandate),
+                },
+              ]),
         ];
       }
       // The friction line is reserved before the cut so it is never the part dropped.

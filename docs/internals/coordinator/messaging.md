@@ -26,6 +26,9 @@ accident. The tools live in
   `appContext` entry keyed `rucode_coordinator`, built at each turn start. Session instructions
   were rejected: they are built once per provider session, and a session outlives a change to the
   standing orders, so a live thread would keep stale ones.
+- The coordinator gets a second entry, `rucode_coordinator_mandate`, with its cost duty, permissions and
+  standing orders. It is separate because the first entry changes with every waiting call and is
+  near the size cap; an entry is sent again only when its own text changes.
 - A steer does not carry the entry. It reaches the thread at its next turn start.
 - A steer that carries MCP app notes replaces Claude's map of delivered digests
   (`deliveredAppContext` in
@@ -69,6 +72,8 @@ and treated as no entries so it can never stop a turn from starting.
   turn on the full old context, which is the cost the swap exists to avoid. A model call after
   arming moves the lapse later, so the send time is re-read before it fires. With the window
   unknown it waits the longest window there is.
+- An automatic swap carries no file the coordinator kept for itself. A duty that lived only in such a
+  file was lost on nearly every swap, so anything lasting belongs in a standing order.
 - The automatic note is built from the coordinator's store. A handover the coordinator arms
   itself carries its own note instead, and reads live state through the overview and
   handover-context tools. The person's **Start fresh** carries no note.

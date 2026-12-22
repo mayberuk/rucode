@@ -109,6 +109,7 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
   "pull-request-green-in-grant": "batch",
   "deadline-passed": "batch",
   "routing-drift": "batch",
+  "thread-spend": "batch",
   "person-messaged-thread": "batch",
   "agent-message": "batch",
   "watch-due": "batch",
@@ -128,6 +129,14 @@ const DISK_OVERLOADED = 0.95;
 const UNDER_SHARE = 0.25;
 const UNDER_SHARE_MS = 10 * 60_000;
 const TOP_JOBS = 3;
+const HOUR_MS = 60 * 60_000;
+const OVERLOAD_LASTING_MS = 15 * 60_000;
+const OVERLOADS_PER_HOUR = 3;
+/** The model mix covers 24 hours, so a correction shows in full only after that long. */
+const DRIFT_REPEAT_MS = 24 * HOUR_MS;
+/** Of 74 threads recorded by 2026-12-22, 48 cost under $30 and 24 passed this. */
+const FIRST_SPEND_MARK_USD = 50;
+const CEILING_NEAR = 0.8;
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const clock = (iso: string) =>
@@ -657,9 +666,14 @@ const make = Effect.gen(function* () {
   });
 
   let loadHighSince: number | null = null;
-  let overloaded = false;
+  let overloadedSince: number | null = null;
+  let overloadStarts: ReadonlyArray<number> = [];
+  let overloadRepeatedAt: number | null = null;
+  let lastSampleAt: number | null = null;
   const underShareSince = new Map<string, number>();
-  let drifting = false;
+  let driftFiredAt: number | null = null;
+  /** Until the first reading after a start, when the last alarm is read back from the store. */
+  let driftUnknown = true;
 
   const checkMachine = Effect.fnUntraced(function* (machine: Fact<HostView>, nowMs: number) {
     const reading = readFact(machine, [], DateTime.toDateUtc(DateTime.makeUnsafe(nowMs)));
@@ -680,7 +694,27 @@ const make = Effect.gen(function* () {
         ? [`disk ${percent(host.disk.usedFraction)} used`]
         : []),
     ];
-    if (reasons.length > 0 && !overloaded) {
+    const started = reasons.length > 0 && overloadedSince === null;
+    // The machine is only sampled while a run is open or someone watches, so a gap proves nothing.
+    const unbroken = lastSampleAt !== null && sampledAt - lastSampleAt <= LOAD_SUSTAINED_MS;
+    lastSampleAt = sampledAt;
+    if (reasons.length === 0) overloadedSince = null;
+    else if (overloadedSince === null || !unbroken) overloadedSince = sampledAt;
+    overloadStarts = [...overloadStarts, ...(started ? [sampledAt] : [])].filter(
+      (at) => sampledAt - at < HOUR_MS,
+    );
+    const lasting = overloadedSince !== null && sampledAt - overloadedSince >= OVERLOAD_LASTING_MS;
+    const pattern =
+      reasons.length === 0 ||
+      (overloadRepeatedAt !== null && sampledAt - overloadRepeatedAt < HOUR_MS)
+        ? null
+        : lasting
+          ? "overloaded for 15 min"
+          : overloadStarts.length >= OVERLOADS_PER_HOUR
+            ? `overloaded ${overloadStarts.length} times in an hour`
+            : null;
+    if (started || pattern !== null) {
+      if (pattern !== null) overloadRepeatedAt = sampledAt;
       const top = host.jobs
         .toSorted((left, right) => (right.use.cpus ?? 0) - (left.use.cpus ?? 0))
         .slice(0, TOP_JOBS)
@@ -690,12 +724,11 @@ const make = Effect.gen(function* () {
         threadId: null,
         threadTitle: null,
         kind: "machine",
-        text: `${reasons.join(", ")}${top.length === 0 ? "" : `; top jobs: ${top.join(", ")}`}`,
+        text: `${pattern === null ? "" : `${pattern}, hold new parallel work until it clears; `}${reasons.join(", ")}${top.length === 0 ? "" : `; top jobs: ${top.join(", ")}`}`,
         source: machine.source,
         observedAt: machine.observedAt,
       });
     }
-    overloaded = reasons.length > 0;
 
     const present = new Set<string>();
     for (const job of host.jobs) {
@@ -762,8 +795,17 @@ const make = Effect.gen(function* () {
     if (reading.kind === "unknown") return;
     const { codexShare, target } = reading.value;
     if (codexShare === null || target === null) return;
-    const drift = Math.abs(codexShare - target.codexShare) > target.tolerance;
-    if (drift && !drifting) {
+    if (target.codexShare - codexShare <= target.tolerance) {
+      driftUnknown = false;
+      driftFiredAt = null;
+      return;
+    }
+    if (driftUnknown) {
+      const { lastFiredAt } = (yield* readRuleState("routing-drift")).state;
+      driftFiredAt = lastFiredAt === null ? null : Date.parse(lastFiredAt);
+      driftUnknown = false;
+    }
+    if (driftFiredAt === null || nowMs - driftFiredAt >= DRIFT_REPEAT_MS) {
       yield* fire({
         ruleId: "routing-drift",
         threadId: null,
@@ -773,8 +815,8 @@ const make = Effect.gen(function* () {
         source: mix.source,
         observedAt: mix.observedAt,
       });
+      driftFiredAt = nowMs;
     }
-    drifting = drift;
   });
 
   const checkWatches = Effect.fnUntraced(function* (nowMs: number) {
@@ -795,8 +837,48 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const checkSpend = Effect.fnUntraced(function* (record: CoordinatorThreadRecord) {
+    const spend = record.spend.value;
+    if (spend === null || record.group === "done") return;
+    const { usd, helpersUsd, ceilingUsd } = spend;
+    const doublings = Math.floor(Math.log2(usd / FIRST_SPEND_MARK_USD));
+    const mark = usd < FIRST_SPEND_MARK_USD ? null : FIRST_SPEND_MARK_USD * 2 ** doublings;
+    const ceiling =
+      ceilingUsd === null || usd < ceilingUsd * CEILING_NEAR
+        ? null
+        : usd < ceilingUsd
+          ? "near"
+          : "over";
+    const model = record.provider.value?.model ?? record.provider.value?.providerKind;
+    const spent = `$${Math.round(usd)} spent, $${Math.round(helpersUsd)} of it by helpers${model === undefined ? "" : `, on ${model}`}`;
+    const crossed = [
+      ...(mark === null ? [] : [{ key: `${mark}`, text: `${spent}; passed $${mark}` }]),
+      ...(ceiling === null
+        ? []
+        : [
+            {
+              key: `${ceiling}:${ceilingUsd}`,
+              text: `${spent}; ${ceiling === "near" ? "close to" : "over"} its $${ceilingUsd} ceiling`,
+            },
+          ]),
+    ];
+    for (const { key, text } of crossed) {
+      yield* fire({
+        ruleId: "thread-spend",
+        threadId: record.threadId,
+        threadTitle: record.title,
+        kind: "spend",
+        text,
+        source: record.spend.source,
+        observedAt: record.spend.observedAt,
+        onceKey: `${record.threadId}:${key}`,
+      });
+    }
+  });
+
   const checkRecords = Effect.fnUntraced(function* (nowMs: number) {
     for (const record of yield* registry.records) {
+      yield* checkSpend(record);
       const due = record.nextExpected.value;
       if (due !== null && Date.parse(due.dueAt) <= nowMs) {
         yield* fire({

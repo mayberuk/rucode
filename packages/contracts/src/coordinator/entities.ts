@@ -536,6 +536,8 @@ export const CallSummary = Schema.Struct({
 });
 export type CallSummary = typeof CallSummary.Type;
 
+const CodexShare = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+
 export const StandingOrder = Schema.Struct({
   id: StandingOrderId,
   text: Text(500),
@@ -543,6 +545,8 @@ export const StandingOrder = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("all-overseen") }),
     Schema.Struct({ kind: Schema.Literal("threads"), threadIds: Schema.Array(ThreadId) }),
   ]),
+  /** The least share of Claude and Codex spend this order wants Codex to take. */
+  codexShare: Schema.optionalKey(CodexShare),
   createdAt: IsoDateTime,
   createdBy: Schema.Literals(["person", "coordinator"]),
   retiredAt: Schema.NullOr(IsoDateTime),
@@ -571,23 +575,26 @@ export const Creation = Schema.Struct({
 export type Creation = typeof Creation.Type;
 
 export const RoutingTarget = Schema.Struct({
-  codexShare: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  codexShare: CodexShare,
   tolerance: Schema.Number,
 });
 export type RoutingTarget = typeof RoutingTarget.Type;
 
 const TURN_CONTEXT_MAX_BYTES = 3500;
+const TurnContextText = Schema.String.check(
+  Schema.makeFilter(
+    (text: string) => new TextEncoder().encode(text).length <= TURN_CONTEXT_MAX_BYTES,
+    {
+      expected: `at most ${TURN_CONTEXT_MAX_BYTES} bytes`,
+    },
+  ),
+);
 
 export const TurnContext = Schema.Struct({
   key: Schema.Literal("rucode_coordinator"),
-  text: Schema.String.check(
-    Schema.makeFilter(
-      (text: string) => new TextEncoder().encode(text).length <= TURN_CONTEXT_MAX_BYTES,
-      {
-        expected: `at most ${TURN_CONTEXT_MAX_BYTES} bytes`,
-      },
-    ),
-  ),
+  text: TurnContextText,
+  /** The coordinator's own permissions and standing orders; absent for overseen threads. */
+  mandate: Schema.optionalKey(TurnContextText),
   overseer: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
   standingOrders: Schema.Array(StandingOrder),
 });
@@ -606,6 +613,7 @@ export const RuleId = Schema.Literals([
   "pause-reached-end",
   "deadline-passed",
   "routing-drift",
+  "thread-spend",
   "person-messaged-thread",
   "agent-message",
   "person-acted-on-call",

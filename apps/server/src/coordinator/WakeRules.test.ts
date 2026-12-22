@@ -609,6 +609,7 @@ describe("holds, snoozes and effects", () => {
         "pause-reached-end": "panel",
         "deadline-passed": "batch",
         "routing-drift": "batch",
+        "thread-spend": "batch",
         "person-messaged-thread": "batch",
         "agent-message": "batch",
         "person-acted-on-call": "now",
@@ -1288,6 +1289,44 @@ describe("the machine view", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("overload that lasts or keeps coming back asks to hold new work, once an hour", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const busy = host({ memory: { totalBytes: 100, usedBytes: 95, agentsBytes: null } });
+      const burst = Effect.gen(function* () {
+        yield* Ref.set(rig.machine, busy);
+        yield* ticks(1);
+        yield* Ref.set(rig.machine, host());
+        yield* ticks(1);
+        return linesOf((yield* nextMessage).text)[0]!.split(" [")[0];
+      });
+      assert.strictEqual(yield* burst, "- host: memory 95% used");
+      assert.strictEqual(yield* burst, "- host: memory 95% used");
+      assert.strictEqual(
+        yield* burst,
+        "- host: overloaded 3 times in an hour, hold new parallel work until it clears; memory 95% used",
+      );
+      assert.strictEqual(yield* burst, "- host: memory 95% used");
+
+      yield* ticks(130);
+      yield* Ref.set(rig.machine, busy);
+      yield* ticks(1);
+      assert.strictEqual(
+        linesOf((yield* nextMessage).text)[0]!.split(" [")[0],
+        "- host: memory 95% used",
+      );
+      yield* ticks(29);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.strictEqual(
+        linesOf((yield* nextMessage).text)[0]!.split(" [")[0],
+        "- host: overloaded for 15 min, hold new parallel work until it clears; memory 95% used",
+      );
+      yield* ticks(100);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("memory above 90% or disk above 95% wakes now; exactly at the limits does not", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
@@ -1463,6 +1502,156 @@ describe("clock-driven rules", () => {
       yield* ticks(3);
       yield* sentinel;
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:31")]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a gap in machine readings does not count as lasting overload", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const busy = host({ memory: { totalBytes: 100, usedBytes: 95, agentsBytes: null } });
+      yield* Ref.set(rig.machine, busy);
+      yield* ticks(1);
+      yield* nextMessage;
+      yield* Ref.set(rig.machine, null);
+      yield* ticks(40);
+      yield* Ref.set(rig.machine, busy);
+      yield* ticks(30);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.include((yield* nextMessage).text, "overloaded for 15 min");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a restart does not repeat a routing-drift alarm fired within the last day", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putRecord({
+        kind: "rule-state",
+        id: "routing-drift",
+        status: null,
+        threadId: null,
+        createdAt: at(-3600),
+        updatedAt: at(-3600),
+        body: {
+          id: "routing-drift",
+          effect: "batch",
+          defaultEffect: "batch",
+          snoozedUntil: null,
+          lastFiredAt: at(-3600),
+        },
+      });
+      const { rig, rules } = yield* begin;
+      yield* Ref.set(rig.mix, {
+        window: "24h",
+        claude: 0.8,
+        codex: 0.2,
+        other: 0,
+        codexShare: 0.2,
+        target: { codexShare: 0.5, tolerance: 0.1 },
+      });
+      yield* ticks(3);
+      assert.strictEqual((yield* firesOf(rules, "routing-drift")).lastFiredAt, at(-3600));
+      yield* ticks(23 * 120);
+      assert.notStrictEqual((yield* firesOf(rules, "routing-drift")).lastFiredAt, at(-3600));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("spend wakes once at $50, at each doubling and near and over a ceiling", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const spend = (
+        usd: number,
+        ceilingUsd: number | null = null,
+        overrides: Partial<CoordinatorThreadRecord> = {},
+      ) =>
+        Ref.set(
+          rig.records,
+          new Map([
+            [
+              worker,
+              record(worker, {
+                provider: fact({ providerKind: "claudeAgent", model: "claude-opus-5-5" }),
+                spend: fact(
+                  {
+                    usd,
+                    ceilingUsd,
+                    ceilingSource: ceilingUsd === null ? null : ("status-tool" as const),
+                    driverUsd: usd - 20,
+                    helpersUsd: 20,
+                    unpricedTurns: 0,
+                  },
+                  "usage-pricing",
+                ),
+                ...overrides,
+              }),
+            ],
+            [other, record(other)],
+          ]),
+        );
+      const wake = Effect.gen(function* () {
+        yield* ticks(2);
+        yield* sentinel;
+        return linesOf((yield* nextMessage).text)
+          .filter((line) => line.includes("[thread-spend"))
+          .map((line) => line.split(" [")[0]);
+      });
+      yield* spend(49.9);
+      assert.deepStrictEqual(yield* wake, []);
+      yield* spend(60);
+      assert.deepStrictEqual(yield* wake, [
+        "- Fix the sidebar: $60 spent, $20 of it by helpers, on claude-opus-5-5; passed $50",
+      ]);
+      yield* spend(99);
+      assert.deepStrictEqual(yield* wake, []);
+      yield* spend(253);
+      assert.deepStrictEqual(yield* wake, [
+        "- Fix the sidebar: $253 spent, $20 of it by helpers, on claude-opus-5-5; passed $200",
+      ]);
+      yield* spend(253, 300);
+      assert.deepStrictEqual(yield* wake, [
+        "- Fix the sidebar: $253 spent, $20 of it by helpers, on claude-opus-5-5; close to its $300 ceiling",
+      ]);
+      yield* spend(300, 300);
+      assert.deepStrictEqual(yield* wake, [
+        "- Fix the sidebar: $300 spent, $20 of it by helpers, on claude-opus-5-5; over its $300 ceiling",
+      ]);
+      yield* spend(900, null, { group: "done" });
+      assert.deepStrictEqual(yield* wake, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("routing-drift stays quiet above the target and repeats daily while short of it", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const mix = (codexShare: number): ModelMix => ({
+        window: "24h",
+        claude: 1 - codexShare,
+        codex: codexShare,
+        other: 0,
+        codexShare,
+        target: { codexShare: 0.5, tolerance: 0.1 },
+      });
+      const drifts = Effect.gen(function* () {
+        yield* sentinel;
+        return linesOf((yield* nextMessage).text).filter((line) => line.includes("[routing-drift"))
+          .length;
+      });
+      yield* Ref.set(rig.mix, mix(0.9));
+      yield* ticks(3);
+      assert.strictEqual(yield* drifts, 0);
+      yield* Ref.set(rig.mix, mix(0.2));
+      yield* ticks(3);
+      assert.strictEqual(yield* drifts, 1);
+      yield* ticks(3);
+      assert.strictEqual(yield* drifts, 0);
+      yield* ticks(24 * 120);
+      yield* sentinel;
+      const sent = [yield* nextMessage, ...(yield* Queue.clear(rig.sent))];
+      assert.strictEqual(
+        sent.flatMap(({ text }) => linesOf(text)).filter((line) => line.includes("[routing-drift"))
+          .length,
+        1,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
