@@ -611,7 +611,8 @@ const OrchestrationV2OpenQuestionSummary = Schema.Struct({
 export const OrchestrationV2OpenQuestion = Schema.Struct({
   ...OrchestrationV2OpenQuestionSummary.fields,
   text: Schema.String.check(Schema.isMaxLength(500)),
-  runId: RunId,
+  /** Absent for a coordinator's call card, which waits for the person whatever its runs do. */
+  runId: Schema.optional(RunId),
 });
 export type OrchestrationV2OpenQuestion = typeof OrchestrationV2OpenQuestion.Type;
 
