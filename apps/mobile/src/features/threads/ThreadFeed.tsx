@@ -2243,6 +2243,8 @@ function renderFeedEntry(
     );
   }
 
+  if (entry.type === "account-switch") return null;
+
   if (entry.type === "html-render") {
     return (
       <ThreadHtmlRender
