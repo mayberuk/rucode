@@ -273,6 +273,8 @@ interface Fire {
   readonly panelOnly?: boolean;
 }
 
+const onceRecordId = (ruleId: RuleId, onceKey: string) => `fire_once:${ruleId}:${onceKey}`;
+
 type RuleState = CoordinatorStore.CoordinatorRecordBody<"rule-state">;
 
 const make = Effect.gen(function* () {
@@ -386,7 +388,7 @@ const make = Effect.gen(function* () {
     const recordId =
       input.onceKey === undefined
         ? `fire_${NodeCrypto.randomUUID()}`
-        : `fire_once:${input.ruleId}:${input.onceKey}`;
+        : onceRecordId(input.ruleId, input.onceKey);
     if (input.onceKey !== undefined) {
       const seen = yield* store.getRecord("rule-fire", recordId).pipe(Effect.mapError(storeFailed));
       if (Option.isSome(seen)) return;
@@ -656,17 +658,27 @@ const make = Effect.gen(function* () {
         return yield* askAfterHold(change.threadId);
       case "thread-idle": {
         const record = yield* recordOf(change.threadId);
-        if (record === null || record.stage.value?.stage === "done") return;
-        // A driver's quiet is judged by its dispatch work, which can run on between its turns.
+        if (record === null || !(yield* listensTo(record))) return;
+        // A driver's dispatch work can run on between its turns, and then speaks for the driver.
         const nowMs = yield* Clock.currentTimeMillis;
-        const work = yield* latestWork(yield* dispatchRuns, yield* findDriver, nowMs);
-        if (work.has(change.threadId)) return;
+        const latest = yield* latestWork(yield* dispatchRuns, yield* findDriver, nowMs);
+        const work = latest.get(change.threadId);
+        const merged = work !== undefined && allPartsMerged(work.runs);
+        if (work?.open) return;
+        if (work !== undefined && !merged) {
+          if (yield* standstillCovers(record, work.runs[0]!, change.since)) return;
+        }
+        const quiet = merged
+          ? "nothing running and every part started so far merged"
+          : record.stage.value?.stage === "done"
+            ? "no background work and no pause"
+            : "no background work, no pause and its stage not done";
         return yield* fire({
           ruleId: "idle-nothing-to-wait-on",
           threadId: change.threadId,
           threadTitle: record.title,
           kind: "idle",
-          text: `idle since ${clock(change.since)} with no background work, no pause and its stage not done`,
+          text: `idle since ${clock(change.since)} with ${quiet}`,
           source: "rucode-events",
           observedAt: yield* nowIso,
         });
@@ -825,6 +837,22 @@ const make = Effect.gen(function* () {
   const paceKey = (driver: CoordinatorThreadRecord, ...parts: ReadonlyArray<string | number>) =>
     JSON.stringify([driver.link.overseerThreadId, ...parts]);
 
+  const standstillKey = (driver: CoordinatorThreadRecord, newest: DispatchRunView, mark: number) =>
+    paceKey(driver, workOf(newest), newest.lastRowAt, mark);
+
+  /** Whether the last standstill line is still due, or went out after the driver stopped. */
+  const standstillCovers = Effect.fnUntraced(function* (
+    driver: CoordinatorThreadRecord,
+    newest: DispatchRunView,
+    stoppedAt: IsoDateTime,
+  ) {
+    const last = standstillKey(driver, newest, STANDSTILL_MARKS_MS.at(-1)!);
+    const told = yield* store
+      .getRecord("rule-fire", onceRecordId("idle-nothing-to-wait-on", last))
+      .pipe(Effect.mapError(storeFailed));
+    return Option.isNone(told) || told.value.createdAt >= stoppedAt;
+  });
+
   const checkDecisions = Effect.fnUntraced(function* (
     runs: ReadonlyArray<DispatchRunView>,
     driverOf: FindDriver,
@@ -898,7 +926,6 @@ const make = Effect.gen(function* () {
       const still = nowMs - Date.parse(newest.lastRowAt);
       const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
       if (open || mark === undefined || allPartsMerged(work)) continue;
-      if (driver.stage.value?.stage === "done") continue;
       const state = yield* inputs.threadState(driver.threadId);
       if (state?.turnRunning !== false) continue;
       // A finished task starts the driver's next turn; one that outlasts the next mark may be stuck.
@@ -919,7 +946,7 @@ const make = Effect.gen(function* () {
         text: `no run or gate for ${duration(still)}; last: ${lastStep(newest)}${decisions}`,
         source: "dispatch-feed",
         observedAt: yield* nowIso,
-        onceKey: paceKey(driver, workOf(newest), newest.lastRowAt, mark),
+        onceKey: standstillKey(driver, newest, mark),
       });
     }
   });

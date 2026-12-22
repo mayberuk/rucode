@@ -1084,8 +1084,8 @@ describe("thread changes", () => {
               parent,
               record(parent, {
                 stage: fact(
-                  { stage: "done", step: null, stageSource: "dispatch" },
-                  "dispatch-feed",
+                  { stage: "done", step: null, stageSource: "status-tool" },
+                  "status-tool",
                 ),
               }),
             ],
@@ -1379,6 +1379,15 @@ describe("dispatch runs", () => {
       yield* ticks(400);
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
       assert.deepStrictEqual(yield* scheduler.pending, []);
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(6900) });
+      for (const since of [at(18_000), at(18_600)]) {
+        yield* publish({ kind: "thread-idle", threadId: worker, since });
+        yield* sentinel;
+        assert.deepStrictEqual(yield* nextLines, [
+          `- Fix the sidebar: idle since ${since.slice(11, 16)}Z with no background work, no pause and its stage not done [idle-nothing-to-wait-on; rucode-events at 15:50Z]`,
+          SENTINEL_LINE("15:50"),
+        ]);
+      }
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1431,7 +1440,6 @@ describe("dispatch runs", () => {
   );
 
   it.effect.each([
-    ["done, as dispatch says once a part merges", setRecord(worker, done("dispatch"))],
     ["in the middle of a turn", setState(worker, { turnRunning: true })],
     [
       "waiting for another driver's gate in the same initiative",
@@ -1441,13 +1449,6 @@ describe("dispatch runs", () => {
       "running other work",
       put(gate(-60, "passed", [], { initiative: "other-work", state: "open", outcome: null })),
     ],
-    [
-      "finished, every part merged",
-      put(
-        gate(-900, "passed", [], { part: "part-1", outcome: "part-merged" }),
-        gate(0, "passed", [], { outcome: "part-merged" }),
-      ),
-    ],
   ] as const)("no standstill is reported for a driver that is %s", ([, arrange]) =>
     Effect.gen(function* () {
       const { rig, scheduler } = yield* begin;
@@ -1456,6 +1457,30 @@ describe("dispatch runs", () => {
       yield* ticks(130);
       assert.deepStrictEqual(yield* scheduler.pending, []);
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a driver dispatch calls done after one part merged is still reported", () =>
+    Effect.gen(function* () {
+      const { rig, scheduler } = yield* begin;
+      yield* setRecord(worker, done("dispatch"));
+      yield* put(gate(-900, "passed", [], { part: "part-1", outcome: "part-merged" }));
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(-600) });
+      yield* sentinel;
+      assert.deepStrictEqual(yield* nextLines, [
+        "- Fix the sidebar: idle since 10:20Z with nothing running and every part started so far merged [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
+        SENTINEL_LINE(),
+      ]);
+      yield* ticks(300);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+
+      yield* put(gate(9000, "failed", ["coverage"]));
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(9000) });
+      yield* ticks(60);
+      assert.deepStrictEqual(yield* nextLines, [
+        "- Fix the sidebar: no run or gate for 30 min; last: gate failed (coverage) [idle-nothing-to-wait-on; dispatch-feed at 13:30Z]",
+      ]);
     }).pipe(Effect.provide(testLayer)),
   );
 
