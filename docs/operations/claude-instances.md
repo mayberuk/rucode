@@ -4,7 +4,7 @@ On the default 400,000-token window, the Dec 9–19 baseline recorded median com
 
 ## Configure the instances
 
-- Claude Code reserves 33,000 tokens inside the configured window. A 333,000-token window therefore gives a 300,000-token compaction threshold. [Claude adapter](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts#L317)
+- Claude Code reserves 33,000 tokens inside the configured window. A 333,000-token window therefore gives a 300,000-token compaction threshold, but only on a model whose context is larger than 333,000 tokens. On a smaller one, such as a 200,000-token model, the setting never applies. [Claude adapter](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts#L317)
 - A non-empty instance `autoCompactWindow` takes precedence over `--settings '{"autoCompactWindow":300000}'` in the launch arguments, which takes precedence over Claude's user settings file. Disabling compaction takes priority over the window. [Window resolution](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts#L6901)
 - Merge these three entries into `providerInstances` in `<stateDir>/settings.json` (`~/.t3/userdata/settings.json` on the devbox). Keep `autoCompactWindow` a string. RuCode re-reads the file within a second. New sessions pick up the change without a server restart. [Settings watcher](../../apps/server/src/serverSettings.ts#L1686)
 
@@ -45,6 +45,8 @@ On the default 400,000-token window, the Dec 9–19 baseline recorded median com
 ## Verify after applying
 
 Take a SQLite snapshot so the copy includes committed writes from the write-ahead log. Run the checks against the copy with the connection open read-only. Leaving the SQLite shell deletes the copy, which holds full conversations.
+
+The copy stops at the moment you take it. The checks below wait for something to happen, such as a compaction, a delegate's first call or a handover. After each one happens, leave the shell and take a new snapshot before you query it.
 
 ```sh
 (
