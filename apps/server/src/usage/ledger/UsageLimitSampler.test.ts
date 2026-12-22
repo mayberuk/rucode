@@ -235,6 +235,26 @@ it.effect("does not repeat an unchanged window after a restart", () =>
   }).pipe(Effect.scoped, Effect.provide(testEnv)),
 );
 
+it.effect("reads a stored sample once for an unchanged window after a restart", () =>
+  Effect.gen(function* () {
+    const { store, publish } = yield* setup;
+    yield* publish([yield* reading(claude, [session(10)])]);
+    yield* TestClock.adjust("2 minutes");
+    let reads = 0;
+    const restarted = yield* start({
+      ...store,
+      limitSamples: (query) => {
+        reads++;
+        return store.limitSamples(query);
+      },
+    });
+    yield* restarted([yield* reading(claude, [session(10)])]);
+    yield* TestClock.adjust("2 minutes");
+    yield* restarted([yield* reading(claude, [session(10)])]);
+    assert.strictEqual(reads, 1);
+  }).pipe(Effect.scoped, Effect.provide(testEnv)),
+);
+
 it.effect("stores nothing for an unbound instance, another provider or an unreadable reading", () =>
   Effect.gen(function* () {
     const { store, publish } = yield* setup;

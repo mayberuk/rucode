@@ -384,24 +384,30 @@ const make = Effect.gen(function* () {
         return {
           accountKey,
           providerInstanceIds: instanceIds,
-          windows: readings.map(({ window, observedAt }) =>
-            forecastWindow(
-              samples.flatMap((sample) =>
-                sample.windowId === window.id
-                  ? [
-                      {
-                        at: sample.observedAt,
-                        usedPercent: sample.usedPercent,
-                        resetsAt: sample.resetsAt,
-                      },
-                    ]
-                  : [],
-              ),
-              window,
-              observedAt,
-              now,
-            ),
-          ),
+          windows: readings.map(({ window, observedAt }) => {
+            const points = samples.flatMap((sample) =>
+              sample.windowId === window.id
+                ? [
+                    {
+                      at: sample.observedAt,
+                      usedPercent: sample.usedPercent,
+                      resetsAt: sample.resetsAt,
+                    },
+                  ]
+                : [],
+            );
+            // The sampler drops unchanged readings, so a flat stretch leaves no stored points.
+            if (
+              !points.some((point) => point.at.epochMilliseconds === observedAt.epochMilliseconds)
+            ) {
+              points.push({
+                at: observedAt,
+                usedPercent: window.usedPercent,
+                resetsAt: window.resetsAt === undefined ? null : parseUtc(window.resetsAt),
+              });
+            }
+            return forecastWindow(points, window, observedAt, now);
+          }),
           limitedUntil:
             newest === null
               ? null

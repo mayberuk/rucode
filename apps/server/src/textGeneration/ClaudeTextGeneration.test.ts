@@ -530,6 +530,24 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     }),
   );
 
+  it.effect("records nothing for a run made without --no-session-persistence", () =>
+    Effect.gen(function* () {
+      const { result, runs } = yield* recording(
+        withFakeClaudeEnv(
+          {
+            output: JSON.stringify({ structured_output: { title: "Name it" }, usage }),
+            rejectsNoSessionPersistence: true,
+            instanceId,
+          },
+          (textGeneration) => textGeneration.generateThreadTitle(titleInput),
+        ),
+      );
+
+      expect(result.title).toBe(sanitizeThreadTitle("Name it"));
+      expect(runs).toEqual([]);
+    }),
+  );
+
   it.effect("returns the title and logs when the usage ledger cannot be written", () =>
     Effect.gen(function* () {
       const logged: Array<unknown> = [];

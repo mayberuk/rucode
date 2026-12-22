@@ -381,10 +381,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )}\n`
         : undefined;
 
+    // A run that may have written a transcript is left to the transcript ingest.
+    let mayHaveTranscript = false;
     const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
       noSessionPersistence: boolean,
       withImages: boolean,
     ) {
+      if (!noSessionPersistence) mayHaveTranscript = true;
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
@@ -546,7 +549,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       }),
     );
     const usage = claudeRunUsage(rawStdout, apiModelId);
-    if (instanceId !== undefined && usage !== undefined) {
+    if (instanceId !== undefined && usage !== undefined && !mayHaveTranscript) {
       yield* usageRecorder.recordNoFileRun({
         provider: "claude",
         providerInstanceId: instanceId,

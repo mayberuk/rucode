@@ -49,14 +49,15 @@ const make = Effect.gen(function* () {
           const key = `${accountKey}\0${window.id}`;
           const resetsAt =
             window.resetsAt === undefined ? null : DateTime.makeUnsafe(window.resetsAt);
-          const last =
-            fresh.get(key) ??
-            newest.get(key) ??
-            (yield* store.limitSamples({
+          let last = fresh.get(key) ?? newest.get(key);
+          if (last === undefined) {
+            last = (yield* store.limitSamples({
               accountKey,
               windowId: window.id,
               since: DateTime.subtractDuration(observedAt, SAMPLE_LOOKBACK),
             })).at(-1);
+            if (last !== undefined) newest.set(key, last);
+          }
           if (
             last &&
             ((last.usedPercent === window.usedPercent &&

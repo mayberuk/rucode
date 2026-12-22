@@ -335,7 +335,7 @@ const usageInstancesOf = Effect.fn("UsageService.usageInstances")(function* <Con
   driver: ProviderDriver<Config, unknown, unknown>,
   settings: ServerSettingsValue,
   hostEnvironment: NodeJS.ProcessEnv,
-  access: "allowed" | "unasked" = "allowed",
+  access: "allowed" | "unasked" | "any" = "allowed",
 ) {
   const entries = Object.entries(settings.providerInstances).filter(
     ([, instance]) => instance.driver === driver.driverKind,
@@ -352,9 +352,10 @@ const usageInstancesOf = Effect.fn("UsageService.usageInstances")(function* <Con
     entries.filter(
       ([, instance]) =>
         resolveProviderInstanceEnabled(instance) &&
-        (access === "allowed"
-          ? instance.usageAccess === "allowed"
-          : instance.usageAccess === undefined),
+        (access === "any" ||
+          (access === "allowed"
+            ? instance.usageAccess === "allowed"
+            : instance.usageAccess === undefined)),
     ),
     Effect.fnUntraced(function* ([id, instance]) {
       const instanceConfig: ProviderUsageInstance<Config> = {
@@ -369,7 +370,8 @@ const usageInstancesOf = Effect.fn("UsageService.usageInstances")(function* <Con
 });
 
 /**
- * Every transcript directory each allowed provider instance reports, unresolved and undeduplicated.
+ * Every transcript directory each allowed provider instance reports, unresolved and undeduplicated;
+ * `includeUnallowed` adds the enabled instances whose access is denied or unasked.
  * @public
  */
 export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptDirectories")(
@@ -377,6 +379,7 @@ export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptD
     settings: ServerSettingsValue,
     hostEnvironment: NodeJS.ProcessEnv,
     awaitRefresh: boolean,
+    includeUnallowed = false,
   ) {
     const path = yield* Path.Path;
     const sources: Array<{
@@ -391,7 +394,12 @@ export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptD
     }> = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
       Effect.gen(function* () {
         const directories = yield* Effect.forEach(
-          yield* usageInstancesOf(driver, settings, hostEnvironment),
+          yield* usageInstancesOf(
+            driver,
+            settings,
+            hostEnvironment,
+            includeUnallowed ? "any" : "allowed",
+          ),
           (instance) =>
             reader
               .directories(instance, { awaitRefresh })
@@ -413,7 +421,7 @@ export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptD
       Object.entries(settings.providerInstances).filter(
         ([, instance]) =>
           instance.driver === "grok" &&
-          instance.usageAccess === "allowed" &&
+          (includeUnallowed || instance.usageAccess === "allowed") &&
           grokInstanceEnabled(instance),
       ),
       ([id, instance]) =>
@@ -445,6 +453,8 @@ export interface UsageTranscriptDirectory {
   readonly instanceId: ProviderInstanceId;
   readonly dir: string;
   readonly fileName?: string;
+  /** Enabled instances, allowed or not, that report this directory. */
+  readonly instanceCount: number;
 }
 
 interface PricedOrigin {
@@ -2617,16 +2627,20 @@ export const make = Effect.gen(function* () {
 
   const transcriptSources = Effect.fn("UsageService.transcriptSources")(function* () {
     const settings = yield* readSettings;
-    const sources = yield* listTranscriptDirectories(settings, hostEnvironment, false).pipe(
+    const sources = yield* listTranscriptDirectories(settings, hostEnvironment, false, true).pipe(
       Effect.provideContext(readerContext),
     );
-    const resolved: Array<UsageTranscriptDirectory> = [];
+    const resolved: Array<Omit<UsageTranscriptDirectory, "instanceCount">> = [];
+    const owners = new Map<string, Set<ProviderInstanceId>>();
     for (const { provider, format, directories } of sources) {
       for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
         if (refreshing) continue;
         const dir = yield* fileSystem
           .realPath(directory)
           .pipe(Effect.orElseSucceed(() => directory));
+        const dirKey = `${provider}\0${dir}`;
+        owners.set(dirKey, (owners.get(dirKey) ?? new Set()).add(instanceId));
+        if (settings.providerInstances[instanceId]?.usageAccess !== "allowed") continue;
         resolved.push({
           provider,
           format,
@@ -2636,7 +2650,10 @@ export const make = Effect.gen(function* () {
         });
       }
     }
-    return resolved;
+    return resolved.map((source): UsageTranscriptDirectory => ({
+      ...source,
+      instanceCount: owners.get(`${source.provider}\0${source.dir}`)!.size,
+    }));
   });
 
   const currentRates = Effect.suspend(() => ensureRates(false)).pipe(Effect.map(() => rates));

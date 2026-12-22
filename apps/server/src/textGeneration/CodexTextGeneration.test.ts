@@ -213,6 +213,7 @@ function withFakeCodexEnv<A, E, R>(
     customModels?: ReadonlyArray<string>;
     managedRuntime?: boolean;
     cliVersion?: string | null;
+    instanceId?: ProviderInstanceId;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -245,6 +246,7 @@ function withFakeCodexEnv<A, E, R>(
             revision: "test",
           })
         : undefined,
+      input.instanceId,
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
@@ -299,6 +301,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           ...(defaultModel ? { defaultModel } : {}),
           requireArg: `--model ${expected}`,
           forbidArg: "--json",
+          instanceId: ProviderInstanceId.make("codex"),
         },
         (textGeneration) =>
           Effect.gen(function* () {

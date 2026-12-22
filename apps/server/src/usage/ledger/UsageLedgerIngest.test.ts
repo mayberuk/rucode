@@ -16,6 +16,7 @@ import {
   type AccountRegistrySnapshot,
   type AccountSignIn,
   type AccountSignInStatus,
+  type ProviderUsageAccess,
 } from "@t3tools/contracts";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
@@ -104,6 +105,8 @@ const requestLine = (input: {
   readonly sessionId: string;
   readonly cwd: string;
   readonly sidechain?: boolean;
+  readonly inputTokens?: number;
+  readonly iterations?: ReadonlyArray<unknown>;
 }) =>
   json({
     type: "assistant",
@@ -116,7 +119,11 @@ const requestLine = (input: {
       id: `msg-${input.requestId ?? "none"}`,
       model: MODEL,
       content: [{ type: "text", text: RESPONSE }],
-      usage: { input_tokens: 10, output_tokens: 5 },
+      usage: {
+        input_tokens: input.inputTokens ?? 10,
+        output_tokens: 5,
+        ...(input.iterations === undefined ? {} : { iterations: input.iterations }),
+      },
     },
   });
 
@@ -163,15 +170,20 @@ interface LedgerRow {
   readonly [column: string]: unknown;
 }
 
-const instance = (driver: string, config: Record<string, unknown>) => ({
+const instance = (
+  driver: string,
+  config: Record<string, unknown>,
+  usageAccess: ProviderUsageAccess = "allowed",
+) => ({
   driver: ProviderDriverKind.make(driver),
   enabled: true,
-  usageAccess: "allowed" as const,
+  usageAccess,
   config,
 });
 
 const makeWorld = (options: {
   readonly signIns?: ReadonlyArray<AccountSignIn>;
+  readonly deniedInstances?: ReadonlyArray<ProviderInstanceId>;
   readonly ratesGate?: Deferred.Deferred<void>;
 }) =>
   Effect.gen(function* () {
@@ -211,10 +223,16 @@ const makeWorld = (options: {
         [ProviderInstanceId.make("codex")]: instance("codex", {
           homePath: NodePath.join(home, "codex"),
         }),
-        [ProviderInstanceId.make("codex_account_1")]: instance("codex", {
-          homePath: NodePath.join(home, "codex"),
-          shadowHomePath: NodePath.join(home, "codex-shadow"),
-        }),
+        [ProviderInstanceId.make("codex_account_1")]: instance(
+          "codex",
+          {
+            homePath: NodePath.join(home, "codex"),
+            shadowHomePath: NodePath.join(home, "codex-shadow"),
+          },
+          options.deniedInstances?.includes(ProviderInstanceId.make("codex_account_1"))
+            ? "denied"
+            : "allowed",
+        ),
       },
     };
     const mainSql = NodeSqliteClient.layer({ filename: mainDbPath });
@@ -696,6 +714,44 @@ describe("UsageLedgerIngest", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("does not learn a second hash for a bound account before the mismatch is seen", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({ signIns: [signIn(SPARE_CLAUDE, MAIN)] });
+      const cwd = NodePath.join(world.home, "dev", "rucode");
+      const line = (requestId: string, minutes: number) =>
+        requestLine({ requestId, atMs: T0 + minutes * MINUTE, sessionId: "s-stale", cwd });
+      const file = yield* world.write(
+        "claude-spare/projects/rucode/s-stale.jsonl",
+        ownerLine(ACCOUNT, ORG_ONE) + line("req-t1", 1),
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* world.ingest.ingestNow();
+      yield* world.append(file, ownerLine(ACCOUNT, ORG_TWO) + line("req-t2", 3));
+      yield* TestClock.adjust("2 minutes");
+      yield* world.ingest.ingestNow();
+      yield* world.setSignIns([signIn(SPARE_CLAUDE, MAIN, "mismatch", WORK)]);
+      yield* world.ingest.ingestNow();
+      yield* world.append(file, line("req-t3", 5));
+      yield* TestClock.adjust("2 minutes");
+      yield* world.ingest.ingestNow();
+      assert.deepStrictEqual(
+        world.rows().map((row) => pick(row, ["request_id", "account_key"])),
+        [
+          { request_id: "req-t1", account_key: MAIN },
+          { request_id: "req-t2", account_key: MAIN },
+          { request_id: "req-t3", account_key: WORK },
+        ],
+      );
+      assert.deepStrictEqual(
+        (yield* world.store.aliases()).toSorted((a, b) => a.accountKey.localeCompare(b.accountKey)),
+        [
+          { provider: "claude", providerAccountHash: specHash(ACCOUNT, ORG_ONE), accountKey: MAIN },
+          { provider: "claude", providerAccountHash: specHash(ACCOUNT, ORG_TWO), accountKey: WORK },
+        ],
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("keeps one Claude login in two organizations as two accounts", () =>
     Effect.gen(function* () {
       const world = yield* makeWorld({
@@ -828,6 +884,46 @@ describe("UsageLedgerIngest", () => {
   );
 
   it.effect(
+    "leaves the instance null for a Codex sessions folder shared with a denied instance",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld({
+          signIns: [signIn(ProviderInstanceId.make("codex"), PRO)],
+          deniedInstances: [ProviderInstanceId.make("codex_account_1")],
+        });
+        yield* world.write(
+          "codex/sessions/2026/12/01/rollout-2026-12-01-cx-denied.jsonl",
+          json({
+            type: "session_meta",
+            timestamp: iso(T0),
+            payload: { id: "cx-denied", creator_account_id: CREATOR },
+          }) +
+            json({
+              type: "turn_context",
+              timestamp: iso(T0),
+              payload: { turn_id: "turn-1", model: "gpt-5.5" },
+            }) +
+            json({
+              type: "token_usage_record",
+              timestamp: iso(T0 + MINUTE),
+              payload: {
+                response_id: "resp-denied",
+                usage: { input_tokens: 70, output_tokens: 9 },
+              },
+            }),
+        );
+        yield* world.ingest.ingestNow();
+        assert.deepStrictEqual(
+          world
+            .rows()
+            .map((row) => pick(row, ["request_id", "account_key", "provider_instance_id"])),
+          [{ request_id: "resp-denied", account_key: null, provider_instance_id: null }],
+        );
+        assert.deepStrictEqual(yield* world.store.aliases(), []);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "stores a request found in two files once and skips Claude records without a request id",
     () =>
       Effect.gen(function* () {
@@ -933,6 +1029,54 @@ describe("UsageLedgerIngest", () => {
             compactions: 0,
           },
         ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "sets a session's context size from its own requests, not a subagent's or advisor's",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld({});
+        const cwd = NodePath.join(world.home, "dev", "rucode");
+        yield* world.write(
+          "claude-main/projects/rucode/s-context.jsonl",
+          requestLine({
+            requestId: "req-c1",
+            atMs: T0 + MINUTE,
+            sessionId: "s-context",
+            cwd,
+            inputTokens: 10,
+          }) +
+            requestLine({
+              requestId: "req-c2",
+              atMs: T0 + 3 * MINUTE,
+              sessionId: "s-context",
+              cwd,
+              inputTokens: 30,
+              iterations: [
+                { type: "advisor_message", model: "claude-opus-4-1", input_tokens: 900 },
+              ],
+            }),
+        );
+        yield* world.write(
+          "claude-main/projects/rucode/s-context/subagents/agent-1.jsonl",
+          requestLine({
+            requestId: "req-c3",
+            atMs: T0 + 4 * MINUTE,
+            sessionId: "s-context",
+            cwd,
+            sidechain: true,
+            inputTokens: 700,
+          }),
+        );
+        yield* world.ingest.ingestNow();
+        assert.strictEqual(world.rows().length, 4);
+        assert.deepStrictEqual(
+          world.withLedger((db) =>
+            db.prepare("SELECT last_at, latest_context_tokens FROM usage_sessions").all(),
+          ),
+          [{ last_at: T0 + 4 * MINUTE, latest_context_tokens: 30 }],
+        );
       }).pipe(Effect.scoped),
   );
 

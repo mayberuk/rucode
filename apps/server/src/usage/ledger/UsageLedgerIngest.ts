@@ -118,6 +118,20 @@ const promptTokens = (record: ParsedUsageRecord) =>
   record.totals.cachedInputTokens +
   record.totals.cacheCreationTokens;
 
+// A bound account has one hash, so a second hash under the binding means the sign-in has moved on.
+const hasOtherAlias = (
+  aliases: ReadonlyMap<string, AccountKey>,
+  provider: UsageProviderKind,
+  hash: string,
+  accountKey: AccountKey,
+) => {
+  const own = `${provider}\0${hash}`;
+  for (const [alias, key] of aliases) {
+    if (key === accountKey && alias !== own && alias.startsWith(`${provider}\0`)) return true;
+  }
+  return false;
+};
+
 const codexResponseId = (dedupeKey: string | null): string | null => {
   if (dedupeKey === null) return null;
   try {
@@ -289,14 +303,9 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
-    const owners = new Map<string, Set<ProviderInstanceId>>();
     const listings = new Map<string, UsageService.UsageTranscriptDirectory>();
     for (const source of sources) {
-      const dirKey = `${source.provider}\0${source.dir}`;
-      const instances = owners.get(dirKey) ?? new Set();
-      instances.add(source.instanceId);
-      owners.set(dirKey, instances);
-      const listingKey = `${dirKey}\0${source.fileName ?? ""}`;
+      const listingKey = `${source.provider}\0${source.dir}\0${source.fileName ?? ""}`;
       if (!listings.has(listingKey)) listings.set(listingKey, source);
     }
     const seenPaths = new Set<string>();
@@ -309,8 +318,7 @@ const make = Effect.gen(function* () {
           source.fileName === undefined ? undefined : { fileName: source.fileName },
         ),
       );
-      const instances = owners.get(`${source.provider}\0${source.dir}`)!;
-      const directoryInstanceId = instances.size === 1 ? [...instances][0]! : null;
+      const directoryInstanceId = source.instanceCount === 1 ? source.instanceId : null;
       for (const file of listed.files) {
         if (seenPaths.has(file.path)) continue;
         seenPaths.add(file.path);
@@ -415,6 +423,7 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     const records: Array<LedgerRecord> = [];
     const sessions = new Map<string, LedgerSession>();
+    const contextAt = new Map<string, DateTime.Utc>();
     const learned: Array<{ readonly provider: UsageProviderKind; readonly hash: string }> = [];
     let withoutRequestId = 0;
 
@@ -460,7 +469,12 @@ const make = Effect.gen(function* () {
           projects: context.projects,
           homeDirectory,
         });
-        if (aliasKey === null && bindingKey !== null && hash !== null) {
+        if (
+          aliasKey === null &&
+          bindingKey !== null &&
+          hash !== null &&
+          !hasOtherAlias(context.aliases, record.provider, hash, bindingKey)
+        ) {
           const outcome = yield* store.learnAlias({
             provider: record.provider,
             providerAccountHash: hash,
@@ -514,6 +528,12 @@ const make = Effect.gen(function* () {
           const key = `${record.provider}\0${record.sessionId}`;
           const previous = sessions.get(key);
           const later = previous === undefined || !DateTime.isLessThan(at, previous.lastAt);
+          const lastContextAt = contextAt.get(key);
+          const ownRequest =
+            recordFacts?.sidechain !== true &&
+            !(record.dedupeKey?.includes(ADVISOR_SUFFIX) ?? false) &&
+            (lastContextAt === undefined || !DateTime.isLessThan(at, lastContextAt));
+          if (ownRequest) contextAt.set(key, at);
           sessions.set(key, {
             provider: record.provider,
             sessionId: record.sessionId,
@@ -523,7 +543,9 @@ const make = Effect.gen(function* () {
                 ? at
                 : previous.firstAt,
             lastAt: later ? at : previous.lastAt,
-            latestContextTokens: later ? promptTokens(record) : previous.latestContextTokens,
+            latestContextTokens: ownRequest
+              ? promptTokens(record)
+              : (previous?.latestContextTokens ?? null),
             compactions: Math.max(previous?.compactions ?? 0, endFacts?.compactions ?? 0),
           });
         }

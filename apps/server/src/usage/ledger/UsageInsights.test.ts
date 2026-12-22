@@ -404,7 +404,7 @@ insightsTest(
           accountKey: main,
           windowId: "five_hour",
           observedAt: at(-45 * MINUTE),
-          usedPercent: 40,
+          usedPercent: 38,
           resetsAt: at(3 * HOUR),
           environmentId: env,
         },
@@ -412,7 +412,7 @@ insightsTest(
           accountKey: main,
           windowId: "five_hour",
           observedAt: at(-15 * MINUTE),
-          usedPercent: 55,
+          usedPercent: 53,
           resetsAt: at(3 * HOUR),
           environmentId: env,
         },
@@ -465,7 +465,7 @@ insightsTest(
               windowDurationMins: 300,
               observedAt: at(-MINUTE),
               stale: false,
-              // 40% to 55% over the 30 minutes between samples.
+              // 38% to 53% over 30 minutes, and 60% at the current reading 14 minutes on.
               pointsPerHour: 30,
               // 60% used with 2 of 5 hours gone is more than 5 points ahead of even pace.
               pace: "ahead",
@@ -518,6 +518,51 @@ insightsTest(
         },
       ]);
     }),
+);
+
+insightsTest("accounts view counts the current reading as the newest pace sample", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    yield* store.recordBinding({
+      providerInstanceId: instance("claude-a"),
+      accountKey: main,
+      at: at(-DAY),
+    });
+    // A burst, then idle: the sampler stores nothing while the reading stays at 40%.
+    yield* store.insertLimitSamples(
+      [
+        [-60 * MINUTE, 10],
+        [-30 * MINUTE, 40],
+      ].map(([offset, usedPercent]) => ({
+        accountKey: main,
+        windowId: "five_hour",
+        observedAt: at(offset!),
+        usedPercent: usedPercent!,
+        resetsAt: at(3 * HOUR),
+        environmentId: env,
+      })),
+    );
+    const insights = yield* openInsights(
+      store,
+      collaborators({
+        signIns: [{ id: "claude-a", accountKey: main }],
+        providers: [
+          provider("claude-a", {
+            checkedAt: iso(0),
+            windows: [fiveHour({ usedPercent: 40 })],
+          }),
+        ],
+      }),
+    );
+
+    const answer = yield* readWith(insights, { _tag: "accounts" });
+    assert(answer.body._tag === "accounts");
+    const [forecast] = answer.body.result[0]?.windows ?? [];
+    // 10% at minute 0, 40% at 30 and 40% at 60 of the lookback fit 30 points per hour.
+    assert.strictEqual(forecast?.pointsPerHour, 30);
+    // 60 points left at 30 per hour.
+    assert.deepStrictEqual(forecast?.runsOutAt, at(2 * HOUR));
+  }),
 );
 
 insightsTest(
