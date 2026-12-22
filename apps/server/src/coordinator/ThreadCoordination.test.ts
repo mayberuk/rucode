@@ -14,13 +14,17 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -50,6 +54,20 @@ const testLayer = callsLayer.pipe(
   Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
   Layer.provideMerge(ServerConfig.layerTest("/work/main", { prefix: "coordination-test-" })),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const orchestratedLayer = ThreadManagement.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      CommandReceiptStore.layer,
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "thread-coordination" },
+        ProviderAdapterRegistry.layerFromAdapters([]),
+        { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+      ),
+    ),
+  ),
+  Layer.provideMerge(testLayer),
 );
 
 const thread = (id: ThreadId, createdBy: "user" | "agent"): OrchestrationV2AppThread => {
@@ -190,6 +208,46 @@ it.effect("a card shows on the coordinator's thread for exactly as long as it wa
     yield* calls.complete(second.id, { done: "withdrawn", note: "The bucket is already gone." });
     yield* shows();
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("the orchestrator turns a raised card into what the coordinator's shell waits on", () =>
+  Effect.gen(function* () {
+    const { calls, raise } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const pendingAfter = Effect.fnUntraced(function* <A, E>(change: Effect.Effect<A, E>) {
+      const afterSequence = yield* sink.latestSequence({ threadId: coordinator });
+      yield* change;
+      yield* sink
+        .stream({ threadId: coordinator, afterSequence, eventType: "thread.metadata-updated" })
+        .pipe(Stream.runHead);
+      const shell = yield* projections.getThreadShell(coordinator);
+      const push = yield* projections.getAgentAwarenessSnapshot(coordinator);
+      assert.deepStrictEqual(push.threads[0]?.pendingRuntimeRequest, shell?.pendingRuntimeRequest);
+      return { request: shell?.pendingRuntimeRequest, asks: shell?.openQuestions };
+    });
+    yield* Layer.build(ThreadCoordination.layer);
+
+    const raised = yield* pendingAfter(raise("Publish the release now?"));
+    assert.match(raised.request?.id ?? "", /^question:call-/);
+    assert.deepInclude(raised.request, {
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(START),
+      blocking: false,
+      callCardsOnly: true,
+    });
+    assert.deepStrictEqual(
+      raised.asks?.map(({ summary }) => summary),
+      ["Publish the release now?"],
+    );
+
+    const decided = yield* pendingAfter(
+      Effect.flatMap(calls.open, ([call]) =>
+        calls.decide({ kind: "person" }, call!.id, { action: "approve", option: "yes" }),
+      ),
+    );
+    assert.deepStrictEqual(decided, { request: null, asks: [] });
+  }).pipe(Effect.scoped, Effect.provide(orchestratedLayer)),
 );
 
 it.effect("open cards follow a handover, also one made just before a restart", () =>
