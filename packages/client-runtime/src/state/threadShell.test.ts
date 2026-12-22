@@ -25,6 +25,7 @@ import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
   dismissibleQuestionKeys,
+  dismissibleQuestionsThrough,
 } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
@@ -911,29 +912,32 @@ describe("v2 thread shell lists", () => {
 });
 
 it("offers recorded questions for dismissal, never beside a request a provider waits on", () => {
+  const newestAskedAt = DateTime.add(v2Now, { minutes: 5 });
   const openQuestions = ["date", "footer"].map((key) => ({
     key,
     summary: key,
     kind: "needs-your-call" as const,
     firstAskedAt: v2Now,
   }));
-  const keys = (id: string | null) =>
-    dismissibleQuestionKeys({
+  const offered = (id: string | null) => {
+    const thread = {
       openQuestions,
       pendingRuntimeRequest:
         id === null
           ? null
           : {
               id: RuntimeRequestId.make(id),
-              kind: "user_input",
-              createdAt: v2Now,
+              kind: "user_input" as const,
+              createdAt: newestAskedAt,
               blocking: false,
             },
-    });
+    };
+    return [dismissibleQuestionKeys(thread), dismissibleQuestionsThrough(thread)];
+  };
 
-  expect(keys("question:footer:1782000000000")).toEqual(["date", "footer"]);
-  expect(keys("provider-request-1")).toEqual([]);
-  expect(keys(null)).toEqual([]);
+  expect(offered("question:footer:1782000000000")).toEqual([["date", "footer"], newestAskedAt]);
+  expect(offered("provider-request-1")).toEqual([[], null]);
+  expect(offered(null)).toEqual([[], null]);
 });
 
 describe("a coordinator's open call card", () => {

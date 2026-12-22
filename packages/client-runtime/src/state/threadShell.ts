@@ -14,6 +14,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
 
@@ -170,6 +171,20 @@ export const dismissibleQuestionKeys = (
   isRecordedQuestion(thread.pendingRuntimeRequest?.id ?? null)
     ? (thread.openQuestions ?? []).map(({ key }) => key)
     : [];
+
+/**
+ * When the newest question a person can dismiss was asked, or null when there is none. The shell
+ * lists only the oldest few questions, so a dismissal of them all goes by this time.
+ */
+export const dismissibleQuestionsThrough = (
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "openQuestions">,
+): DateTime.Utc | null => {
+  const request = thread.pendingRuntimeRequest;
+  if (request === null || !isRecordedQuestion(request.id)) return null;
+  return (thread.openQuestions ?? [])
+    .map(({ firstAskedAt }) => firstAskedAt)
+    .reduce((newest, askedAt) => DateTime.max(newest, askedAt), request.createdAt);
+};
 
 export interface CoordinatedThreadFields {
   readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &

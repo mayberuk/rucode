@@ -11,7 +11,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
-import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
+import { dismissibleQuestionsThrough } from "@t3tools/client-runtime/state/threads";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -1125,7 +1125,7 @@ export function useThreadActions() {
       environmentId: target.environmentId,
       input: {
         threadId: target.threadId,
-        questionKeys: source ? dismissibleQuestionKeys(source) : [],
+        askedThrough: source ? dismissibleQuestionsThrough(source) : null,
       },
     });
   };

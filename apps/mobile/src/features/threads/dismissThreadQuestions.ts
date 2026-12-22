@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
+import { dismissibleQuestionsThrough } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
@@ -28,7 +28,7 @@ export async function dismissThreadQuestions(thread: EnvironmentThreadShell): Pr
     threadEnvironment.dismissQuestions,
     {
       environmentId: thread.environmentId,
-      input: { threadId: thread.id, questionKeys: dismissibleQuestionKeys(thread.source) },
+      input: { threadId: thread.id, askedThrough: dismissibleQuestionsThrough(thread.source) },
     },
     { reportFailure: false },
   );
