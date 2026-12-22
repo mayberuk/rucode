@@ -4,6 +4,7 @@ import {
   EventId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type OrchestrationV2AppThread,
   type OverseenReason,
@@ -27,10 +28,14 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ProcessRunner } from "../processRunner.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
+import { CoordinatorInputs, inputsLayer } from "./CoordinatorService.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as ThreadCoordination from "./ThreadCoordination.ts";
 
@@ -178,6 +183,7 @@ const setup = Effect.gen(function* () {
   return {
     registry,
     calls,
+    write,
     raise: (question: string) =>
       calls.raise({ kind: "thread", threadId: coordinator }, card(question)),
     addThread: (id: ThreadId, createdBy: "user" | "agent") =>
@@ -248,6 +254,46 @@ it.effect("the orchestrator turns a raised card into what the coordinator's shel
     );
     assert.deepStrictEqual(decided, { request: null, asks: [] });
   }).pipe(Effect.scoped, Effect.provide(orchestratedLayer)),
+);
+
+it.effect("reads what a thread asks for the coordinator that runs it, only while it waits", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const inputs = yield* CoordinatorInputs;
+    const asking: OrchestrationV2AppThread = {
+      ...thread(driver, "agent"),
+      overseenByThreadId: coordinator,
+      openQuestions: [
+        {
+          key: "keep-the-name",
+          text: "Keep the old name?",
+          summary: "Keep the old name?",
+          kind: "needs-your-call",
+          firstAskedAt: DateTime.makeUnsafe(START),
+          runId: RunId.make("run:asks"),
+        },
+      ],
+    };
+    yield* write("thread.created", asking);
+    const asked = [{ runId: RunId.make("run:asks"), text: "Keep the old name?" }];
+    assert.deepStrictEqual(yield* inputs.openQuestions(driver, coordinator), asked);
+    assert.deepStrictEqual(yield* inputs.openQuestions(driver, successor), []);
+    yield* write("thread.metadata-updated", { ...asking, settledOverride: "settled" });
+    assert.deepStrictEqual(yield* inputs.openQuestions(driver, coordinator), []);
+  }).pipe(
+    Effect.provide(
+      inputsLayer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ProcessRunner)({}),
+            Layer.mock(HostResources)({}),
+            Layer.mock(ProviderRegistry)({}),
+          ),
+        ),
+        Layer.provideMerge(testLayer),
+      ),
+    ),
+  ),
 );
 
 it.effect("open cards follow a handover, also one made just before a restart", () =>
