@@ -1,6 +1,6 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { Outlet, createFileRoute, redirect, useLocation, useRouter } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -28,6 +28,12 @@ import {
   isSettingsSearchScopeAvailable,
   movedSettingsPath,
 } from "../components/settings/settingsSearch";
+
+const AccountsHeaderAction = lazy(() =>
+  import("../components/settings/AccountsSettings").then((module) => ({
+    default: module.AccountsHeaderAction,
+  })),
+);
 
 function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
@@ -114,10 +120,12 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
     );
   }
   // Scheduled tasks shows disconnected machines itself and must keep an open editor's draft.
+  // Accounts spans every machine and shows each one's connection on its own row.
   if (
     SETTINGS_DEVICE_ONLY_PATHS.has(pathname) ||
     pathname === "/settings/projects" ||
-    pathname === "/settings/scheduled-tasks"
+    pathname === "/settings/scheduled-tasks" ||
+    pathname === "/settings/accounts"
   ) {
     return children;
   }
@@ -170,6 +178,11 @@ function SettingsContentLayout() {
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
                 />
+              ) : null}
+              {pathname === "/settings/accounts" ? (
+                <Suspense fallback={null}>
+                  <AccountsHeaderAction />
+                </Suspense>
               ) : null}
               <AppRouteModalClose />
             </div>

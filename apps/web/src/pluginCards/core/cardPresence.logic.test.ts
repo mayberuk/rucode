@@ -96,6 +96,12 @@ const plan = (actions: ReadonlyArray<PluginCardAction>): PluginCard => ({
   },
 });
 
+const initiative = (title: string | null, reviewStage: number | null): PluginCard => ({
+  ...shell("dispatch.initiative:checkout"),
+  kind: "dispatch.initiative",
+  data: { slug: "checkout", title, reviewStage },
+});
+
 const verify = (states: ReadonlyArray<"pass" | "fail" | "running">): PluginCard => ({
   ...shell("dispatch.verify:v"),
   kind: "dispatch.verify",
@@ -326,6 +332,8 @@ describe("cardPresence", () => {
     ["a superseded decision", decision({ state: "superseded" }), "background"],
     ["a plan with the approve footer", plan([approve]), "needs-you"],
     ["a plan without a footer", plan([]), "background"],
+    ["an initiative awaiting stage review", initiative("Checkout retries", 2), "needs-you"],
+    ["an initiative without a review stage", initiative(null, null), "needs-you"],
     ["a gitty conflict with resolutions", conflict(2), "needs-you"],
     ["a gitty conflict without resolutions", conflict(0), "background"],
     ["a failed run", run("r1", { outcome: "failed" }), "failed"],
@@ -389,9 +397,14 @@ describe("cardRendersAsLine", () => {
     ["an open ordinary decision", decision({}), true],
     ["a needs-person decision", decision({ needsPerson: true, defaultKey: null }), true],
     ["a failed run", run("r1", { outcome: "failed" }), false],
+    ["an initiative without a review stage", initiative(null, null), false],
     ["a page-opened card, so it mounts when it arrives", pageOpened, false],
   ] as const)("shows %s as a line: %s", (_label, card, line) => {
     expect(cardRendersAsLine(card, cardPresence(card, [card]))).toBe(line);
+  });
+
+  it("keeps an initiative as a full card even with background presence", () => {
+    expect(cardRendersAsLine(initiative(null, null), "background")).toBe(false);
   });
 });
 

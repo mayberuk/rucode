@@ -507,6 +507,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     settings.textGenerationModelSelection ?? null,
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
   );
+  const isThreadRecapModelDirty = !Equal.equals(
+    settings.threadRecapModelSelection ?? null,
+    DEFAULT_UNIFIED_SETTINGS.threadRecapModelSelection ?? null,
+  );
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
@@ -663,6 +667,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.confirmQuit !== DEFAULT_UNIFIED_SETTINGS.confirmQuit ? [gt`Quit shortcut`] : []),
     ...(isTextGenerationModelDirty ? [gt`Text generation model`] : []),
+    ...(isThreadRecapModelDirty ? [gt`Recap model`] : []),
+    ...(settings.threadRecapOfferAfter !== DEFAULT_UNIFIED_SETTINGS.threadRecapOfferAfter
+      ? [gt`Offer a recap when you return after`]
+      : []),
     ...(settings.threadTitleInstructions !== DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions
       ? [gt`Thread title instructions`]
       : []),
@@ -780,6 +788,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
+      threadRecapModelSelection: DEFAULT_UNIFIED_SETTINGS.threadRecapModelSelection,
+      threadRecapOfferAfter: DEFAULT_UNIFIED_SETTINGS.threadRecapOfferAfter,
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,
       sidebarRowLayout: DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout,
       ...RESET_THREAD_DETAILS_ITEMS,

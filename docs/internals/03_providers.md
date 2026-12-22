@@ -74,6 +74,19 @@ and permission claims match what the protocol can enforce.
   bypass a provider's sandbox or approval rules.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
   keep turns working if that server is unreachable.
+- **Account registry.** Each environment keeps its own registry in a fork-owned file, never in
+  `settings.json`. Account identity comes only from the CLIs' own status commands
+  (`claude auth status --json` and Codex's app-server `account/read`), never from credential or
+  account files such as `.credentials.json`, `.claude.json` or `auth.json`. Codex's
+  `account/rateLimits/read` supplies the organization ID, and only after `config/read` confirms
+  native OpenAI routing; a Codex login routed elsewhere is not registered, since its workspace
+  cannot be verified.
+  The registry never persists email addresses or sends them over the `accounts.*` stream.
+  Settings → Providers still shows each provider instance's sign-in email through the provider feed,
+  and that feed reaches read-only paired clients too, with the Claude organization name. This is
+  upstream's behaviour for default instances, kept on purpose; each added account adds one more.
+  A pasted sign-in callback is forwarded only to the flow's own loopback redirect, so the paste
+  field cannot reach other local ports.
 
 ## Model manifest
 

@@ -13,7 +13,9 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 
 ## Multiple accounts and presets
 
-Isolate separate Claude accounts or router presets with distinct `CLAUDE_CONFIG_DIR` directories:
+To add a second Claude account, use **Add account** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). It signs in to its own folder for you.
+
+To do it by hand, or to isolate router presets, use a distinct `CLAUDE_CONFIG_DIR` directory:
 
 ```bash
 mkdir -p ~/.claude_personal

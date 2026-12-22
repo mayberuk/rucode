@@ -29,6 +29,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/accounts"
   | "/settings/tools"
   | "/settings/threads"
   | "/settings/browser"
@@ -112,6 +113,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/accounts": msg("Accounts"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -162,6 +164,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/accounts",
       "/settings/tools",
       "/settings/threads",
       "/settings/browser",
@@ -411,6 +414,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Chat width"),
     to: "/settings/appearance",
     searchTerms: [msg("wide full width column layout messages composer monitor")],
+  },
+  {
+    id: "thread-recap-offer-after",
+    title: msg("Offer a recap when you return after"),
+    to: "/settings/appearance",
+    searchTerms: [msg("thread recap summary catch up away idle return minutes hour day off")],
   },
   {
     id: "html-preview-width",
@@ -1248,6 +1257,15 @@ const SETTINGS_SEARCH_ITEMS = [
     textGeneratorsOnly: true,
   },
   {
+    id: "thread-recap-model",
+    title: msg("Recap model"),
+    to: "/settings/providers",
+    scope: "environment",
+    searchTerms: [msg("thread recap summary catch up model haiku text generation")],
+    providerSettingsOnly: true,
+    textGeneratorsOnly: true,
+  },
+  {
     id: "provider-health-check-interval",
     title: msg("Health check interval"),
     to: "/settings/providers",
@@ -1736,6 +1754,16 @@ const SETTINGS_SEARCH_ITEMS = [
     secretProvidersOnly: true,
   },
   {
+    id: "accounts",
+    title: msg("Accounts"),
+    to: "/settings/accounts",
+    searchTerms: [
+      msg(
+        "claude codex sign in login subscription plan pool personal work organization expired label colour color",
+      ),
+    ],
+  },
+  {
     id: "archive",
     title: msg("Archived threads"),
     to: "/settings/archived",
@@ -1758,6 +1786,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/accounts": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,

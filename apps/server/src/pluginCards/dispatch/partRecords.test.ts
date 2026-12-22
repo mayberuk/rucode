@@ -5,19 +5,26 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import type { DispatchLiveInitiative } from "./liveRegistry.ts";
 import {
   partWorktree,
+  planPathCandidates,
   readPairSummary,
+  readPlanFile,
   readSpecPhases,
   readSpendCeiling,
   readWorktreeBranch,
+  repoRootFor,
 } from "./partRecords.ts";
 
 const partId = "part-a";
+const scopedPlanPaths = (root: string, ...paths: Array<string>) => ({
+  rootsByPath: new Map(paths.map((path) => [path, root])),
+});
 
 const files = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -54,7 +61,7 @@ const phaseOutput = JSON.stringify([
 ]);
 
 const expectedPhases = [
-  { id: "phase-b", name: "Read records", wave: 2 },
+  { id: "phase-b", name: "Read records", wave: 2, tier: "standard" },
   { id: "phase-a", name: "Find worktrees", wave: 0 },
   { id: "phase-c", name: "Read phases", wave: 12 },
 ];
@@ -429,6 +436,411 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
       }),
   );
 
+  it.effect("matches a registry repo by its root basename", () =>
+    Effect.gen(function* () {
+      const { path, root } = yield* files;
+      const app = path.join(root, "checkouts", "app");
+      const repos = registry([
+        { root: path.join(root, "app-tools"), worktrees: [] },
+        { root: app, worktrees: [] },
+      ]);
+
+      assert.strictEqual(repoRootFor(repos, "app"), app);
+      assert.strictEqual(repoRootFor(repos, "checkouts/app"), null);
+      assert.strictEqual(repoRootFor(registry(undefined), "app"), null);
+      assert.strictEqual(repoRootFor(null, "app"), null);
+    }),
+  );
+
+  it.effect("orders both ledger spec candidates before the default plan paths", () =>
+    Effect.gen(function* () {
+      const { path, root, worktree, plan } = yield* files;
+      const repoRoot = path.join(root, "repo");
+
+      assert.deepStrictEqual(
+        [
+          ...(yield* planPathCandidates({
+            partId,
+            ledgerSpec: "plans/chosen.md",
+            worktree,
+            repoRoot,
+          })),
+        ],
+        [
+          path.join(worktree, "plans", "chosen.md"),
+          path.join(repoRoot, "plans", "chosen.md"),
+          plan,
+          path.join(repoRoot, ".claude", "plans", "part-a.md"),
+        ],
+      );
+    }),
+  );
+
+  it.effect.each([
+    { name: "an escaping path", spec: "../escape.md" },
+    { name: "an escaping path with the same root prefix", spec: "../repo-other/escape.md" },
+    { name: "an absolute path outside the repository", spec: "absolute" },
+    { name: "a non-Markdown path", spec: "plan.txt" },
+  ])("omits the ledger spec for $name", ({ spec }) =>
+    Effect.gen(function* () {
+      const { path, root, worktree, plan } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const ledgerSpec = spec === "absolute" ? path.join(root, "outside.md") : spec;
+
+      assert.deepStrictEqual(
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }))],
+        [plan, path.join(repoRoot, ".claude", "plans", "part-a.md")],
+      );
+    }),
+  );
+
+  it.effect("prefers the worktree copy of an absolute ledger plan", () =>
+    Effect.gen(function* () {
+      const { path, root, worktree, write } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const planningWorktree = path.join(root, "planning");
+      const tail = path.join(".claude", "plans", "initiative.md");
+      const ledgerSpec = path.join(planningWorktree, tail);
+      const copy = path.join(worktree, tail);
+      const markdown = "# Worktree copy\n";
+      const planningAdmin = path.join(repoRoot, ".git", "worktrees", "planning");
+      yield* write(ledgerSpec, "# Original plan\n");
+      yield* write(copy, markdown);
+      yield* write(path.join(planningAdmin, "gitdir"), `${path.join(planningWorktree, ".git")}\n`);
+      yield* write(path.join(planningWorktree, ".git"), `gitdir: ${planningAdmin}\n`);
+
+      const candidates = yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot });
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
+        found: true,
+        path: copy,
+        markdown,
+      });
+    }),
+  );
+
+  it.effect.each([
+    { repo: "main checkout", source: "planning checkout" },
+    { repo: "linked checkout", source: "planning checkout" },
+    { repo: "linked checkout", source: "main checkout" },
+  ])(
+    "reads an absolute ledger plan from $source using the $repo as repo root",
+    ({ repo, source }) =>
+      Effect.gen(function* () {
+        const { path, root, write, fs } = yield* files;
+        const realRoot = yield* fs.realPath(root);
+        const repoRoot = path.join(realRoot, repo);
+        const planningWorktree = path.join(realRoot, "planning checkout");
+        const ledgerSpec = path.join(realRoot, source, ".claude", "plans", "initiative.md");
+        const markdown = "# Held branch plan\n";
+        yield* write(ledgerSpec, markdown);
+        const commonDir = path.join(realRoot, "main checkout", ".git");
+        const worktreeRecords = path.join(commonDir, "worktrees");
+        const planningAdmin = path.join(worktreeRecords, "planning");
+        const adminAlias = path.join(realRoot, "planning admin");
+        yield* write(path.join(commonDir, "config"), "[core]\n\tbare = false\n");
+        yield* fs.makeDirectory(path.join(worktreeRecords, "missing"), { recursive: true });
+        yield* write(
+          path.join(planningAdmin, "gitdir"),
+          `${path.join(planningWorktree, ".git")}\n`,
+        );
+        yield* fs.symlink(planningAdmin, adminAlias);
+        yield* write(
+          path.join(planningWorktree, ".git"),
+          `gitdir: ${path.relative(planningWorktree, adminAlias)}\n`,
+        );
+        if (repo === "linked checkout") {
+          const linkedAdmin = path.join(worktreeRecords, "linked");
+          yield* write(
+            path.join(repoRoot, ".git"),
+            `gitdir: ${path.relative(repoRoot, linkedAdmin)}\n`,
+          );
+          yield* write(path.join(linkedAdmin, "commondir"), "../..\n");
+        }
+
+        const candidates = yield* planPathCandidates({
+          partId,
+          ledgerSpec,
+          worktree: null,
+          repoRoot,
+        });
+        assert.deepStrictEqual(yield* readPlanFile(candidates), {
+          found: true,
+          path: ledgerSpec,
+          markdown,
+        });
+      }),
+  );
+
+  it.effect(
+    "finds plans through a symlinked Git admin directory without inferring a bare checkout",
+    () =>
+      Effect.gen(function* () {
+        const { path, fs, root, write } = yield* files;
+        const main = yield* fs.realPath(root);
+        const common = path.join(main, "container", ".git");
+        const admin = path.join(common, "worktrees", "current");
+        const alias = path.join(main, "admin-alias");
+        const repoRoot = path.join(main, "current");
+        const sibling = path.join(main, "sibling");
+        const siblingAdmin = path.join(common, "worktrees", "sibling");
+        const siblingPlan = path.join(sibling, "held-plan.md");
+        const parentPlan = path.join(path.dirname(common), "held-plan.md");
+        const config = path.join(common, "config");
+        yield* write(path.join(admin, "commondir"), "../..\n");
+        yield* fs.symlink(admin, alias);
+        yield* write(path.join(repoRoot, ".git"), `gitdir: ${alias}\n`);
+        yield* write(path.join(siblingAdmin, "gitdir"), `${path.join(sibling, ".git")}\n`);
+        yield* write(path.join(sibling, ".git"), `gitdir: ${siblingAdmin}\n`);
+        yield* write(siblingPlan, "# Sibling plan\n");
+        yield* write(parentPlan, "# Main worktree plan\n");
+        const hasPlan = (ledgerSpec: string) =>
+          planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot }).pipe(
+            Effect.map((candidates) => candidates.rootsByPath.has(ledgerSpec)),
+          );
+
+        yield* write(config, "[core]\n\tbare = false\n");
+        assert.isTrue(yield* hasPlan(parentPlan));
+        yield* write(config, "[core]\n\tbare = true\n");
+        assert.isFalse(yield* hasPlan(parentPlan));
+        assert.isTrue(yield* hasPlan(siblingPlan));
+      }),
+  );
+
+  it.effect("finds a registered main-checkout plan through a symlinked checkout prefix", () =>
+    Effect.gen(function* () {
+      const { path, fs, root, write } = yield* files;
+      const checkouts = path.join(root, "checkouts");
+      const alias = path.join(root, "short");
+      const repoRoot = path.join(root, "topic");
+      const common = path.join(checkouts, "main", ".git");
+      const admin = path.join("main", ".git", "worktrees", "topic");
+      const relativePlan = path.join("plans", "held", "initiative.md");
+      const ledgerSpec = path.join(alias, "main", relativePlan);
+      const markdown = "# Held branch plan\n";
+      yield* write(path.join(common, "config"), "[core]\n\tbare = false\n");
+      yield* write(path.join(checkouts, admin, "commondir"), "../..\n");
+      yield* fs.symlink(checkouts, alias);
+      yield* write(path.join(repoRoot, ".git"), `gitdir: ${path.join(alias, admin)}\n`);
+      const input = { partId, ledgerSpec, worktree: null, repoRoot };
+
+      const missing = yield* planPathCandidates(input);
+      assert.include(
+        [...missing.rootsByPath].map(([candidate, checkout]) => path.relative(checkout, candidate)),
+        relativePlan,
+      );
+
+      yield* write(ledgerSpec, markdown);
+      assert.deepStrictEqual(yield* readPlanFile(yield* planPathCandidates(input)), {
+        found: true,
+        path: yield* fs.realPath(ledgerSpec),
+        markdown,
+      });
+    }),
+  );
+
+  it.effect.each(["missing", "a directory", "pointing elsewhere"] as const)(
+    "ignores a worktree record when the checkout's .git file is %s",
+    (backlink) =>
+      Effect.gen(function* () {
+        const { path, root, write, fs } = yield* files;
+        const repoRoot = path.join(root, "repo");
+        const checkout = path.join(root, "old checkout");
+        const ledgerSpec = path.join(checkout, ".claude", "plans", "initiative.md");
+        const dotGit = path.join(checkout, ".git");
+        const records = path.join(repoRoot, ".git", "worktrees");
+        yield* write(ledgerSpec, "# Outside the repository\n");
+        yield* write(path.join(records, "old", "gitdir"), `${dotGit}\n`);
+        if (backlink === "a directory") yield* fs.makeDirectory(dotGit);
+        if (backlink === "pointing elsewhere") {
+          const otherAdmin = path.join(records, "other");
+          yield* fs.makeDirectory(otherAdmin);
+          yield* write(dotGit, `gitdir: ${otherAdmin}\n`);
+        }
+
+        const candidates = yield* planPathCandidates({
+          partId,
+          ledgerSpec,
+          worktree: null,
+          repoRoot,
+        });
+        assert.isFalse(candidates.rootsByPath.has(ledgerSpec));
+        assert.isFalse((yield* readPlanFile(candidates)).found);
+      }),
+  );
+
+  it.effect("refuses the original absolute path from an unregistered checkout", () =>
+    Effect.gen(function* () {
+      const { path, root, worktree, write } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const ledgerSpec = path.join(root, "unregistered", ".claude", "plans", "initiative.md");
+      yield* write(ledgerSpec, "# Outside the repository\n");
+
+      const candidates = yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot });
+      assert.isFalse(candidates.rootsByPath.has(ledgerSpec));
+      assert.isFalse((yield* readPlanFile(candidates)).found);
+    }),
+  );
+
+  it.effect("de-duplicates resolved paths and uses the available root", () =>
+    Effect.gen(function* () {
+      const { path, worktree, plan } = yield* files;
+      const repoRoot = path.join(worktree, ".");
+      const ledgerSpec = "./.claude/plans/part-a.md";
+
+      assert.deepStrictEqual(
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree, repoRoot }))],
+        [plan],
+      );
+      assert.deepStrictEqual(
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot }))],
+        [plan],
+      );
+      assert.deepStrictEqual(
+        [...(yield* planPathCandidates({ partId, ledgerSpec: null, worktree, repoRoot: null }))],
+        [plan],
+      );
+      assert.deepStrictEqual(
+        [...(yield* planPathCandidates({ partId, ledgerSpec, worktree: null, repoRoot: null }))],
+        [],
+      );
+    }),
+  );
+
+  it.effect("skips missing and non-regular candidates and reads the first regular UTF-8 file", () =>
+    Effect.gen(function* () {
+      const { fs, path, root, plan, write } = yield* files;
+      const missing = path.join(root, "missing.md");
+      const directory = path.join(root, "directory.md");
+      const last = path.join(root, "later.md");
+      const markdown = "# Café\n\nRead the plan.\n";
+      yield* fs.makeDirectory(directory);
+      yield* write(plan, markdown);
+      yield* write(last, "# Later\n");
+
+      assert.deepStrictEqual(
+        yield* readPlanFile(scopedPlanPaths(root, missing, directory, plan, last)),
+        {
+          found: true,
+          path: plan,
+          markdown,
+        },
+      );
+    }),
+  );
+
+  it.effect("requires symlink targets to stay inside the candidate's canonical root", () =>
+    Effect.gen(function* () {
+      const { fs, path, root, worktree, plan, write } = yield* files;
+      const repoRoot = path.join(root, "repo");
+      const outside = path.join(repoRoot, "outside.md");
+      const inside = path.join(worktree, "inside.md");
+      const ledgerSpec = "ledger.md";
+      const linkedRoot = path.join(root, "linked-worktree");
+      const markdown = "# Inside the worktree\n";
+      yield* write(outside, "# Outside the worktree\n");
+      yield* write(inside, markdown);
+      yield* fs.makeDirectory(path.dirname(plan), { recursive: true });
+      yield* fs.symlink(outside, path.join(worktree, ledgerSpec));
+      yield* fs.symlink(worktree, linkedRoot);
+
+      const candidates = yield* planPathCandidates({
+        partId,
+        ledgerSpec,
+        worktree: linkedRoot,
+        repoRoot,
+      });
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
+        found: false,
+        path: path.join(linkedRoot, ledgerSpec),
+        cause: "outside the repository",
+      });
+      yield* fs.symlink(inside, plan);
+      assert.deepStrictEqual(yield* readPlanFile(candidates), {
+        found: true,
+        path: path.join(linkedRoot, ".claude", "plans", "part-a.md"),
+        markdown,
+      });
+    }),
+  );
+
+  it.effect("reports the first missing path and its filesystem error", () =>
+    Effect.gen(function* () {
+      const { fs, path, root, plan } = yield* files;
+      const directory = path.join(root, "directory.md");
+      yield* fs.makeDirectory(directory);
+
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, plan, directory)), {
+        found: false,
+        path: plan,
+        cause: `NotFound: FileSystem.stat (${plan})`,
+      });
+    }),
+  );
+
+  it.effect("refuses a directory in place of a plan", () =>
+    Effect.gen(function* () {
+      const { root } = yield* files;
+
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, root)), {
+        found: false,
+        path: root,
+        cause: "not a regular file",
+      });
+    }),
+  );
+
+  it.effect("reports the open error when a plan is removed before opening it", () =>
+    Effect.gen(function* () {
+      const { fs, root, plan, write } = yield* files;
+      yield* write(plan, "# Plan\n");
+      const realPlan = yield* fs.realPath(plan);
+
+      const result = yield* readPlanFile(scopedPlanPaths(root, plan)).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          stream: (file, options) =>
+            Stream.unwrap(fs.remove(file).pipe(Effect.as(fs.stream(file, options)))),
+        }),
+      );
+      assert.deepStrictEqual(result, {
+        found: false,
+        path: plan,
+        cause: `NotFound: FileSystem.open (${realPlan})`,
+      });
+    }),
+  );
+
+  it.effect("returns no path or cause when there are no candidates", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* readPlanFile({ rootsByPath: new Map() }), {
+        found: false,
+        path: null,
+        cause: null,
+      });
+    }),
+  );
+
+  it.effect("accepts exactly 1 MiB of UTF-8 and refuses another byte", () =>
+    Effect.gen(function* () {
+      const { path, root, plan, write } = yield* files;
+      const oversized = path.join(root, "oversized.md");
+      const markdown = "é".repeat(524_288);
+      yield* write(plan, markdown);
+      yield* write(oversized, `${markdown}x`);
+
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, oversized)), {
+        found: false,
+        path: oversized,
+        cause: "too large",
+      });
+      assert.deepStrictEqual(yield* readPlanFile(scopedPlanPaths(root, oversized, plan)), {
+        found: true,
+        path: plan,
+        markdown,
+      });
+    }),
+  );
+
   it.effect.each(["conventional", "explicit"] as const)(
     "reads phases from the %s spec path",
     (kind) =>
@@ -523,6 +935,12 @@ it.layer(NodeServices.layer)("dispatch part records", (it) => {
     ["a blank wave", '[{"id":"phase-a","name":"Read records","wave":" "}]', 0, null],
     ["a non-finite wave", '[{"id":"phase-a","name":"Read records","wave":"1e309"}]', 0, null],
     ["an empty phase list", "[]", 0, []],
+    [
+      "a phase with tier and risk",
+      '[{"id":"phase-a","name":"Read records","wave":"1","tier":"complex","risk":"high"}]',
+      0,
+      [{ id: "phase-a", name: "Read records", wave: 1, tier: "complex", risk: "high" }],
+    ],
   ] as const)("reads the expected phases for %s", ([name, stdout, code, expected]) =>
     Effect.gen(function* () {
       const { worktree, plan, write } = yield* files;

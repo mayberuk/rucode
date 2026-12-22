@@ -159,6 +159,7 @@ import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBan
 import { useJarvisTellBannerItem } from "../jarvis/jarvisTellBanner";
 import { ReviewAskPanel } from "../reviewAsk/ReviewAskPanel";
 import { useReviewAskBanner } from "../reviewAsk/useReviewAskBanner";
+import { ThreadRecapCard } from "./ThreadRecapCard";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
@@ -4573,6 +4574,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
           ) : null}
+          <ThreadRecapCard threadRef={routeThreadRef} gitCwd={gitCwd} />
           <ReviewAskPanel threadRef={routeThreadRef} threadPullRequests={threadPullRequests} />
         </ComposerBanner.Column>
         <ComposerStashBadge

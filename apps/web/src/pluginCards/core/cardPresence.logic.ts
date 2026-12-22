@@ -50,6 +50,8 @@ export function cardPresence(card: PluginCard, cards: ReadonlyArray<PluginCard>)
         : "background";
     case "dispatch.plan":
       return hasPlanFooter(card) ? "needs-you" : "background";
+    case "dispatch.initiative":
+      return "needs-you";
     case "gitty.conflict":
       return card.data.resolutions.length > 0 ? "needs-you" : "background";
     case "jarvis.proposal":
@@ -83,7 +85,7 @@ export function cardPresence(card: PluginCard, cards: ReadonlyArray<PluginCard>)
  * because it opens the review when it mounts and a collapsed row does not mount it.
  */
 export function cardRendersAsLine(card: PluginCard, presence: CardPresence): boolean {
-  if (isPageOpenedCard(card)) return false;
+  if (card.kind === "dispatch.initiative" || isPageOpenedCard(card)) return false;
   return card.kind === "dispatch.decision" || presence === "background";
 }
 
@@ -152,6 +154,11 @@ export function cardSummary(
           : { label: tierLabel(status.label), tone: status.tone },
       };
     }
+    case "dispatch.initiative":
+      return {
+        label: resolve(msg`${{ title: card.data.title ?? card.data.slug }}`),
+        outcome: null,
+      };
     case "dispatch.runProgress":
       return {
         label: [

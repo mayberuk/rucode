@@ -12,6 +12,7 @@ export type CoordinatorMenuId = "coordinate-thread" | "stop-coordinating";
 
 export type ThreadActionMenuId =
   | "find"
+  | "recap"
   | "popout"
   | "new-thread-on-branch"
   | "filter-by-project"
@@ -126,6 +127,8 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  /** Absent where no chat view can show a recap; false while the thread has no messages to recap. */
+  readonly canRecap?: boolean;
   /** Labs pop-out windows are on and this surface can open one. */
   readonly canPopout?: boolean;
   readonly isPoppedOut?: boolean;
@@ -368,6 +371,16 @@ export function buildThreadActionMenuItems(
   const ownItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    ...(state.canRecap !== undefined
+      ? [
+          {
+            id: "recap" as const,
+            label: resolve(msg({ context: "verb, writes a short summary of the thread" })`Recap`),
+            icon: "scroll-text",
+            disabled: !state.canRecap,
+          },
+        ]
       : []),
     ...(state.canPopout
       ? [

@@ -15,7 +15,9 @@ If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_
 
 ## Use multiple accounts
 
-Configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
+To add a second Codex account, use **Add account** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). It gives the new account its own folder for its sign-in and keeps sessions shared with your existing Codex setup.
+
+To do it by hand, configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
 
 ```bash
 mkdir -p ~/.codex_personal

@@ -101,7 +101,7 @@ import {
 } from "./readers/FlagsReader.ts";
 import { sampleAccountUsage, withSampledAccounts } from "./readers/AccountGroups.ts";
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
-import { StandingOrders, coordinatorTurnContext } from "./StandingOrders.ts";
+import { StandingOrders, coordinatorMandate, coordinatorTurnContext } from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
 import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
@@ -468,6 +468,8 @@ const EMIT_WINDOW = "1 second";
 const SWEEP_EVERY = "15 seconds";
 const MACHINE_EVERY = "15 seconds";
 const SLOW_READS_EVERY = "60 seconds";
+/** One large Claude run can move a day's share by several points without the routing being wrong. */
+const ORDER_CODEX_TOLERANCE = 0.1;
 const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
 const holdsStage = (stage: CoordinatorStage | null | undefined) =>
@@ -687,10 +689,20 @@ const makeReads = Effect.gen(function* () {
     });
   });
 
+  const routingTarget = Effect.gen(function* () {
+    const chosen = yield* setting("routingTarget");
+    if (chosen !== null) return chosen;
+    const orders = yield* store
+      .listRecords({ kind: "standing-order", status: "active", limit: 500 })
+      .pipe(Effect.orElseSucceed(() => []));
+    const codexShare = orders.find(({ body }) => body.codexShare !== undefined)?.body.codexShare;
+    return codexShare === undefined ? null : { codexShare, tolerance: ORDER_CODEX_TOLERANCE };
+  });
+
   const refreshSpendAndMix = Effect.gen(function* () {
     const dailyBudgetUsd =
       (yield* setting("coordinatorProfile"))?.dailyBudgetUsd ?? DEFAULT_DAILY_BUDGET_USD;
-    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* setting("routingTarget")));
+    yield* Ref.set(modelMix, yield* inputs.modelMix(yield* routingTarget));
     yield* Ref.set(
       spend,
       yield* inputs.spend({ threadId: yield* registry.coordinatorThreadId, dailyBudgetUsd }),
@@ -1853,11 +1865,26 @@ const make = Effect.gen(function* () {
     return yield* evidence.attach(caller.threadId, input);
   });
 
+  const mandate = Effect.gen(function* () {
+    const active = yield* orders.list;
+    const chosen = yield* store.getSetting("routingTarget").pipe(Effect.mapError(storeFailed));
+    const hasCodexTarget =
+      Option.getOrNull(chosen) !== null || active.some((order) => order.codexShare !== undefined);
+    return { mandate: coordinatorMandate(yield* grant.entries, active, hasCodexTarget) };
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Failed to read the coordinator's permissions and orders.", {
+        error,
+      }).pipe(Effect.as({})),
+    ),
+  );
+
   const turnContextFor = Effect.fn("CoordinatorService.turnContextFor")(function* (
     threadId: ThreadId,
   ) {
     if (threadId === (yield* registry.coordinatorThreadId)) {
       return {
+        ...(yield* mandate),
         key: "rucode_coordinator",
         text: coordinatorTurnContext(
           yield* calls.open.pipe(Effect.orElseSucceed(() => [])),

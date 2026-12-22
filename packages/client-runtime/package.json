@@ -476,6 +476,10 @@
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
     },
+    "./state/accounts": {
+      "types": "./src/state/accounts.ts",
+      "default": "./src/state/accounts.ts"
+    },
     "./state/source-control": {
       "types": "./src/state/sourceControl.ts",
       "default": "./src/state/sourceControl.ts"
@@ -527,6 +531,10 @@
     "./state/thread-status": {
       "types": "./src/state/threadStatus.ts",
       "default": "./src/state/threadStatus.ts"
+    },
+    "./state/thread-recap": {
+      "types": "./src/state/threadRecap.ts",
+      "default": "./src/state/threadRecap.ts"
     },
     "./state/thread-list-environments": {
       "types": "./src/state/threadListEnvironments.ts",

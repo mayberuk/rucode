@@ -20,7 +20,7 @@ import {
   toProgressData,
   toResultData,
 } from "./livecheckRun.ts";
-import { commandSegments, resolvePath } from "./shared/commandText.ts";
+import { commandTokens, resolvePath } from "./shared/commandText.ts";
 import { makeDirectoryWatcher } from "./shared/directoryWatcher.ts";
 import { runLocalCommand } from "./shared/runLocal.ts";
 import { makeUpdatedAtStamper } from "./shared/updatedAtStamper.ts";
@@ -68,9 +68,9 @@ export const livecheckSource: PluginCardSourceFactory = Effect.gen(function* () 
     if (!text.includes("scripts/run-dir/") && !text.includes(".livecheck/runs/")) return [];
     const runDirs = new Set<string>();
     let lastCwd = command.cwd;
-    for (const segment of commandSegments(text, command.cwd)) {
-      for (const word of segment.words) runDirsIn(word, segment.cwd, runDirs);
-      lastCwd = segment.cwd;
+    for (const { word, cwd } of commandTokens(text, command.cwd)) {
+      runDirsIn(word, cwd, runDirs);
+      lastCwd = cwd;
     }
     if (runDirs.size === 0 && command.output !== null) {
       const listed = new Set<string>();

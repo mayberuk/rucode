@@ -115,6 +115,17 @@ describe("buildThreadActionMenuItems", () => {
     expect(continueItem({ continueInTerminal: claude, canOperate: false })?.disabled).toBe(true);
   });
 
+  it("offers Recap where a chat view can show it, disabled without a message or operate", () => {
+    const recap = (state: Partial<ThreadActionMenuState>) =>
+      buildThreadActionMenuItems({ ...baseState, ...state }).find((item) => item.id === "recap");
+    expect(recap({})).toBeUndefined();
+    expect(recap({ canRecap: true })).toMatchObject({ label: "Recap", icon: "scroll-text" });
+    expect(recap({ canRecap: true })?.disabled).toBeFalsy();
+    expect(recap({ canRecap: false })?.disabled).toBe(true);
+    expect(recap({ canRecap: true, canOperate: false })?.disabled).toBe(true);
+    expect(threadActionRequiresOperate("recap")).toBe(true);
+  });
+
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,

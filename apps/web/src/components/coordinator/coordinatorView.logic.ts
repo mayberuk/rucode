@@ -372,6 +372,7 @@ export const RULE_LABELS: Record<RuleId, string | Msg> = {
   "pause-reached-end": msg({ context: "coordinator wake rule name" })`Pause reached its end`,
   "deadline-passed": msg({ context: "coordinator wake rule name" })`Deadline passed`,
   "routing-drift": msg({ context: "coordinator wake rule name" })`Routing drifted from target`,
+  "thread-spend": msg({ context: "coordinator wake rule name" })`Thread spend passed a mark`,
   "person-messaged-thread": msg({ context: "coordinator wake rule name" })`You messaged a thread`,
   "agent-message": msg({ context: "coordinator wake rule name" })`Agent messages`,
   "person-acted-on-call": msg({ context: "coordinator wake rule name" })`You acted on a call`,

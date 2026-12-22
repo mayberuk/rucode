@@ -27,7 +27,10 @@ import {
   t3SystemAppend,
   withDevices,
 } from "./run.ts";
-import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
+  COORDINATOR_ROLE_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
@@ -978,6 +981,12 @@ it("gives a coordinator or overseen thread its context entry before the prompt",
   );
   assert.equal(coordinator.at(-1), "Wave 3 is merged.");
   assert.include(coordinator.at(-2), "smith-flag rucode --area");
+  assert.equal(
+    firstTurn(
+      coordinatorCase({ coordinatorRole: "coordinator", coordinatorContext: "Codex first." }),
+    ).at(-2),
+    `<external_rucode_coordinator_mandate>${COORDINATOR_OVERSIGHT_INSTRUCTIONS}\nCodex first.</external_rucode_coordinator_mandate>`,
+  );
 
   const overseen = firstTurn(
     coordinatorCase({

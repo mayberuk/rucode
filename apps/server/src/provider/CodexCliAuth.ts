@@ -3,17 +3,25 @@ import {
   type ProviderAuthMethod,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 
 import { withCodexAppServerClient } from "./CodexProvider.ts";
+import {
+  classifyPastedSignIn,
+  FOREIGN_CALLBACK_DETAIL,
+  forwardLoopbackCallback,
+  LoopbackCallbackInstanceId,
+} from "./loopbackCallback.ts";
 
 const METHODS: ReadonlyArray<ProviderAuthMethod> = [
   { id: "chatgpt", name: "ChatGPT account", description: null, type: "agent" },
@@ -49,6 +57,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   readonly onChanged: Effect.Effect<void>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const httpClient = yield* HttpClient.HttpClient;
   const failure = (operation: string, detail: string, cause?: unknown) =>
     new ProviderSetupError({
       instanceId: options.instanceId,
@@ -57,10 +66,14 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       ...(cause === undefined ? {} : { cause }),
     });
 
-  const openClient = (operation: string) =>
+  const openAppServerClient = () =>
     withCodexAppServerClient({ ...options.launch, cwd: process.cwd() }).pipe(
       Effect.map(({ client }) => client),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+
+  const openClient = (operation: string) =>
+    openAppServerClient().pipe(
       Effect.mapError((cause) =>
         isSpawnError(cause)
           ? failure(operation, "Codex is not installed. Install Codex, then sign in.", cause)
@@ -106,7 +119,6 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     yield* client.handleServerNotification("account/login/completed", (notification) =>
       Queue.offer(completions, notification).pipe(Effect.asVoid),
     );
-    // Only a client on this machine (server mode) can reach the CLI's localhost callback.
     const started = yield* client
       .request(
         "account/login/start",
@@ -133,14 +145,25 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     if (!SIGN_IN_URL.test(url))
       return yield* failure("start", "Codex returned an invalid sign-in link.");
     if (started.type === "chatgpt") {
-      // The callback is a localhost port on this machine, which the client shares in server mode.
-      yield* context.setInteraction({
-        type: "browser",
-        id: "browser",
-        url,
-        requiresConsent: false,
-        acceptsCallback: false,
-      });
+      yield* context.setInteraction(
+        { type: "browser", id: "browser", url, requiresConsent: false, acceptsCallback: true },
+        undefined,
+        Effect.fnUntraced(function* (pasted: string) {
+          const submission = classifyPastedSignIn(pasted, url);
+          if (submission._tag !== "callback") {
+            return yield* failure(
+              "complete",
+              submission._tag === "foreignAddress"
+                ? FOREIGN_CALLBACK_DETAIL
+                : "Paste the address the browser ended on.",
+            );
+          }
+          yield* forwardLoopbackCallback(submission.url, submission.redirect).pipe(
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.provideService(LoopbackCallbackInstanceId, options.instanceId),
+          );
+        }),
+      );
     } else {
       const userCode = started.userCode.trim();
       if (!userCode || userCode.length > 256)
@@ -216,7 +239,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     Effect.as("Signed out of Codex."),
   );
 
-  return yield* ProviderAuthFlow.make({
+  const controller = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: { owner: "provider", key: options.credentialKey },
     methods: Effect.succeed(METHODS),
@@ -224,4 +247,15 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     authenticate,
     logout,
   });
+  return { ...controller, openAppServerClient };
 });
+
+export function hasCodexCliLaunch(
+  auth: ProviderAuthController | undefined,
+): auth is Effect.Success<ReturnType<typeof makeCodexCliAuth>> {
+  return (
+    auth !== undefined &&
+    "openAppServerClient" in auth &&
+    typeof auth.openAppServerClient === "function"
+  );
+}

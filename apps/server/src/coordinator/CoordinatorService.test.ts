@@ -21,6 +21,7 @@ import {
   type CoordinatorSnapshot,
   type CoordinatorSpend,
   type RuleEffect,
+  type RoutingTarget,
   type RuleId,
   type SourceHealth,
 } from "@t3tools/contracts";
@@ -187,6 +188,7 @@ interface Lifecycle {
   endedBeforeInterrupt?: boolean;
   usedTokens?: number;
   budget?: number;
+  routingTarget?: RoutingTarget | null;
 }
 
 class Rig extends Context.Service<
@@ -242,7 +244,11 @@ const inputs = Layer.effect(
         sources: [],
       }),
       flags: () => Effect.succeed(null),
-      modelMix: () => Effect.succeed(fact<ModelMix>(null, "usage-pricing", 600)),
+      modelMix: (target) =>
+        Effect.sync(() => {
+          rig.lifecycle.routingTarget = target;
+          return fact<ModelMix>(null, "usage-pricing", 600);
+        }),
       spend: ({ dailyBudgetUsd }) =>
         Effect.sync(() => {
           rig.lifecycle.budget = dailyBudgetUsd;
@@ -2428,7 +2434,10 @@ it.effect(
 it.effect("renders waiting calls and the linked coordinator on the coordinator's own turn", () =>
   Effect.gen(function* () {
     const service = yield* CoordinatorService;
-    assert.deepStrictEqual(yield* service.turnContextFor(coordinator), {
+    const { mandate, ...entry } = (yield* service.turnContextFor(coordinator))!;
+    assert.include(mandate, "\n- Measure before scaling:");
+    assert.include(mandate, "No order carries a codexShare");
+    assert.deepStrictEqual(entry, {
       key: "rucode_coordinator",
       overseer: null,
       standingOrders: [],
@@ -2448,6 +2457,48 @@ it.effect("renders waiting calls and the linked coordinator on the coordinator's
       ),
     ),
   ),
+);
+it.effect("takes the routing target from the newest order that carries a Codex share", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const { lifecycle } = yield* Rig;
+    const target = () => lifecycle.routingTarget;
+    const refresh = service.setSettings(person, { flagsFilePath: null });
+    yield* refresh;
+    assert.isNull(target());
+    const order = yield* service.upsertStandingOrder(
+      { kind: "thread", threadId: coordinator },
+      { text: "Codex first.", scope: { kind: "all-overseen" }, codexShare: 0.6 },
+    );
+    yield* refresh;
+    assert.deepStrictEqual(target(), { codexShare: 0.6, tolerance: 0.1 });
+    assert.notInclude(
+      (yield* service.turnContextFor(coordinator))?.mandate,
+      "No order carries a codexShare",
+    );
+    yield* service.upsertStandingOrder(person, {
+      id: order.id,
+      text: "Codex first, reworded.",
+      scope: { kind: "all-overseen" },
+    });
+    yield* refresh;
+    assert.strictEqual(target()?.codexShare, 0.6);
+    yield* TestClock.adjust("1 minute");
+    const newer = yield* service.upsertStandingOrder(person, {
+      text: "Codex for everything.",
+      scope: { kind: "all-overseen" },
+      codexShare: 0.8,
+    });
+    yield* refresh;
+    assert.strictEqual(target()?.codexShare, 0.8);
+    yield* service.setSettings(person, { routingTarget: { codexShare: 0.3, tolerance: 0.05 } });
+    assert.deepStrictEqual(target(), { codexShare: 0.3, tolerance: 0.05 });
+    yield* (yield* CoordinatorStore.CoordinatorStore).putSetting("routingTarget", null, at(60));
+    yield* service.retireStandingOrder(person, newer.id);
+    yield* service.retireStandingOrder(person, order.id);
+    yield* refresh;
+    assert.isNull(target());
+  }).pipe(Effect.provide(contextLayer([]))),
 );
 it.effect("keeps the role and peers when waiting calls cannot be read", () =>
   Effect.gen(function* () {

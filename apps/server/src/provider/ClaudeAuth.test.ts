@@ -7,7 +7,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -15,9 +18,12 @@ import { claudeSignInUrl, makeClaudeAuth } from "./ClaudeAuth.ts";
 
 const testLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const owner = "session-1";
+const instanceId = ProviderInstanceId.make("claudeAgent");
 const PRINTED_URL = "https://claude.ai/oauth/authorize?abc123";
 const OPENED_URL =
   "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s";
+const CALLBACK_QUERY = "?code=good%2Bcode&state=s&part=1&part=2";
+const CALLBACK_URL = `http://localhost:40123/callback${CALLBACK_QUERY}`;
 
 // Mirrors `claude auth` 2.1.337 over pipes: a link, a prompt, then the code on stdin.
 // In "browser" mode it opens $BROWSER and waits for the localhost callback, a FIFO here.
@@ -51,9 +57,10 @@ esac
 `;
 
 const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
-  options: { readonly statusSaysSignedOut?: boolean } = {},
+  options: { readonly statusSaysSignedOut?: boolean; readonly expectCallback?: boolean } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-auth-" });
   const binaryPath = `${dir}/claude`;
   const script = fakeClaude(dir);
@@ -62,16 +69,46 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
     options.statusSaysSignedOut ? script.replace('touch "$dir/signed-in"', ":") : script,
     { mode: 0o755 },
   );
+  const requests: Array<{ method: string; url: string }> = [];
+  const stdin: string[] = [];
+  const http = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      assert.isTrue(options.expectCallback === true, "unexpected callback request");
+      assert.deepEqual(
+        { method: request.method, url: url.href },
+        { method: "GET", url: CALLBACK_URL },
+      );
+      requests.push({ method: request.method, url: url.href });
+      return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
+    }),
+  );
+  const recordingSpawner = ChildProcessSpawner.make((command) =>
+    spawner.spawn(command).pipe(
+      Effect.map((child) =>
+        ChildProcessSpawner.makeHandle({
+          ...child,
+          stdin: Sink.mapInput(child.stdin, (chunk: Uint8Array) => {
+            stdin.push(new TextDecoder().decode(chunk));
+            return chunk;
+          }),
+        }),
+      ),
+    ),
+  );
   let changes = 0;
   const controller = yield* makeClaudeAuth({
-    instanceId: ProviderInstanceId.make("claudeAgent"),
+    instanceId,
     credentialKey: `claude:home:${dir}`,
     binaryPath,
     environment: { PATH: "/usr/bin:/bin", HOME: dir },
     onChanged: Effect.sync(() => {
       changes++;
     }),
-  }).pipe(Effect.provideService(HostProcess.HomeDirectory, dir));
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, http),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner),
+    Effect.provideService(HostProcess.HomeDirectory, dir),
+  );
   const waitFor = (predicate: (state: ProviderAuthState) => boolean) =>
     controller
       .subscribe(owner)
@@ -81,14 +118,14 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
       state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled",
   );
   const waiting = waitFor((state) => state.phase === "waiting");
-  return { fs, dir, controller, waiting, finished, changes: () => changes };
+  return { fs, dir, controller, waiting, finished, requests, stdin, changes: () => changes };
 });
 
 // The fixtures are /bin/sh scripts.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code sign-in", () => {
   it.live("passes the pasted code to the CLI and checks auth status", () =>
     Effect.gen(function* () {
-      const { fs, dir, controller, waiting, finished, changes } = yield* makeHarness();
+      const { fs, dir, controller, waiting, finished, requests, changes } = yield* makeHarness();
       yield* controller.start(owner, Effect.void, "console", undefined, "client");
       const prompt = yield* waiting;
       assert.deepInclude(prompt.interaction, {
@@ -99,6 +136,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: " good-code " });
       assert.strictEqual((yield* finished).phase, "succeeded");
       assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
+      assert.deepEqual(requests, []);
       assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--console");
       assert.strictEqual(changes(), 1);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -111,11 +149,65 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       yield* spawner.exitCode(ChildProcess.make("mkfifo", [`${dir}/callback`]));
       yield* controller.start(owner, Effect.void, undefined, undefined, "server");
       const prompt = yield* waiting;
-      assert.deepInclude(prompt.interaction, { url: OPENED_URL, acceptsCallback: false });
+      assert.deepInclude(prompt.interaction, { url: OPENED_URL, acceptsCallback: true });
       // The browser follows the link and claude.ai redirects to the CLI's own listener.
       yield* fs.writeFileString(`${dir}/callback`, "done\n");
       assert.strictEqual((yield* finished).phase, "succeeded");
       assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--claudeai");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("forwards the pasted callback once and waits for Claude to finish", () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const { fs, dir, controller, waiting, finished, requests, stdin } = yield* makeHarness({
+        expectCallback: true,
+      });
+      assert.strictEqual(
+        yield* spawner.exitCode(ChildProcess.make("mkfifo", [`${dir}/callback`])),
+        0,
+      );
+      yield* controller.start(owner, Effect.void, undefined, undefined, "server");
+      const prompt = yield* waiting;
+      assert.deepInclude(prompt.interaction, { url: OPENED_URL, acceptsCallback: true });
+      const submitted = yield* controller.complete(owner, {
+        flowId: prompt.flowId!,
+        callbackUrl: CALLBACK_URL,
+      });
+      assert.deepEqual(submitted, prompt);
+      assert.deepEqual(requests, [{ method: "GET", url: CALLBACK_URL }]);
+      yield* fs.writeFileString(`${dir}/callback`, "done\n");
+      assert.strictEqual((yield* finished).phase, "succeeded");
+      assert.deepEqual(stdin, []);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live.each([
+    ["another loopback port", "http://localhost:40124/callback?code=wrong-port"],
+    ["a non-loopback host", "http://example.test:40123/callback?code=wrong-host"],
+  ] as const)("refuses a pasted address on %s and keeps waiting", ([, callbackUrl]) =>
+    Effect.gen(function* () {
+      const { fs, dir, controller, waiting, finished, requests, stdin } = yield* makeHarness();
+      yield* controller.start(owner, Effect.void, undefined, undefined, "server");
+      const prompt = yield* waiting;
+      const error = yield* Effect.flip(
+        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl }),
+      );
+      assert.deepEqual(
+        { instanceId: error.instanceId, operation: error.operation, detail: error.detail },
+        {
+          instanceId,
+          operation: "complete",
+          detail:
+            "That address isn't this sign-in's callback. Paste the code, or the address the browser ended on.",
+        },
+      );
+      assert.deepEqual(yield* waiting, prompt);
+      assert.deepEqual(requests, []);
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
+      assert.strictEqual((yield* finished).phase, "succeeded");
+      assert.deepEqual(stdin, ["good-code\n"]);
+      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

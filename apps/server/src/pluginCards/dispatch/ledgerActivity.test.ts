@@ -9,7 +9,12 @@ const created = (title: string, at = "2026-11-01T09:00:00Z") =>
 
 describe("ledger activity", () => {
   it("reports an empty ledger as untitled, unclosed and without activity", () => {
-    expect(readLedgerActivity("")).toEqual({ title: null, lastEventAt: null, closure: null });
+    expect(readLedgerActivity("")).toEqual({
+      title: null,
+      lastEventAt: null,
+      closure: null,
+      specs: new Map(),
+    });
   });
 
   it("takes the title from the initiative-created event and the latest at over every event", () => {
@@ -22,6 +27,7 @@ describe("ledger activity", () => {
       title: "Board triage",
       lastEventAt: "2026-11-03T10:00:00.000Z",
       closure: null,
+      specs: new Map(),
     });
   });
 
@@ -39,7 +45,12 @@ describe("ledger activity", () => {
         line({ type: "nod", at: "not a time" }) +
         line({ type: "nod", at: 1_800_000_000 }),
     );
-    expect(activity).toEqual({ title: "Untimed", lastEventAt: null, closure: null });
+    expect(activity).toEqual({
+      title: "Untimed",
+      lastEventAt: null,
+      closure: null,
+      specs: new Map(),
+    });
   });
 
   it("skips malformed lines and still reads the rest of the ledger", () => {
@@ -56,6 +67,7 @@ describe("ledger activity", () => {
       title: "Survives",
       lastEventAt: "2026-11-04T00:00:00.000Z",
       closure: null,
+      specs: new Map(),
     });
   });
 
@@ -192,5 +204,39 @@ describe("ledger activity", () => {
       at: "2026-11-07T08:00:00.000Z",
       note: "second",
     });
+  });
+
+  it("keeps the last spec-emitted path per part, as written", () => {
+    const { specs } = readLedgerActivity(
+      line({ type: "spec-emitted", part: "core", spec: "old.md", at: "2026-11-20T10:00:00Z" }) +
+        line({ type: "spec-emitted", part: "docs", spec: "/repo/docs.md" }) +
+        '{"type":"spec-emitted"\n' +
+        line({
+          type: "spec-emitted",
+          part: "core",
+          spec: " ./plans/core update.md ",
+          at: "2026-11-20T09:00:00Z",
+        }),
+    );
+
+    expect(specs).toEqual(
+      new Map([
+        ["core", " ./plans/core update.md "],
+        ["docs", "/repo/docs.md"],
+      ]),
+    );
+  });
+
+  it.each([
+    { name: "no spec", row: { type: "spec-emitted", part: "core" } },
+    { name: "a non-string spec", row: { type: "spec-emitted", part: "core", spec: 42 } },
+    { name: "no part", row: { type: "spec-emitted", spec: "other.md" } },
+    { name: "a different event type", row: { type: "gate-pass", part: "core", spec: "other.md" } },
+  ])("ignores a row with $name when collecting spec paths", ({ row }) => {
+    const { specs } = readLedgerActivity(
+      line({ type: "spec-emitted", part: "core", spec: "core.md" }) + line(row),
+    );
+
+    expect(specs).toEqual(new Map([["core", "core.md"]]));
   });
 });

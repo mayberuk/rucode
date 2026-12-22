@@ -9744,6 +9744,7 @@
   "f5abe37d221769d7": "Nowa grupa…",
   "78b96e6088c4cb45": "Usuń z grupy",
   "4764ea56fa675e1b": "Znajdź w wątku",
+  "48ff2049dfba0f4e": "Podsumowanie",
   "4e4aef4304d3d46b": "Wróć do głównego okna",
   "fdce7a834dd0dc4e": "Otwórz w osobnym oknie",
   "b0ee53f27b5d15c8": ["Nowy wątek na ", ["branch"]],
@@ -10527,6 +10528,7 @@
   "19002185afc9bed1": "Publikowanie repozytorium",
   "a77f3a8c8a54e566": "Przygotowywanie wątku pull requesta",
   "516ba3b741c07f77": "Nieprawidłowe dane wejściowe uruchomienia terminala",
+  "463c593d253f26fb": "Model nie odpowiedział na czas.",
   "49413c094f376c9d": "To środowisko nie mogło zgłosić użycia.",
   "78a3c5c5e2ef4710": "To połączenie nie może zmieniać wątków ani projektów.",
   "6299380f954608f7": "Nie udało się dotrzeć do tego środowiska. Spróbuj ponownie.",
@@ -11610,6 +11612,34 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "be8f34b3eb795bd9": "Nie udało się wczytać pracy. Kliknij, aby ponowić.",
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
+  "f3b3a921185ccbeb": ["Wybudzony o ", ["time"], " · poprosił o decyzję"],
+  "48a59c8f565a92a9": ["Wybudzony o ", ["time"], " · poprosił o decyzję: ", ["question"]],
+  "9049e73379158cf8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Wybudzony o ", ["time"], " · pracuje…"],
+        "few": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"],
+        "many": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"],
+        "other": ["Wybudzony ", ["count"], " razy od ", ["time"], " · pracuje…"]
+      }
+    ]
+  ],
+  "99d18ba2c5347a2e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Wybudzony o ", ["time"], " · nic dla ciebie"],
+        "few": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"],
+        "many": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"],
+        "other": ["Wybudzony ", ["count"], " razy od ", ["time"], " · nic dla ciebie"]
+      }
+    ]
+  ],
+  "3cd3d1a123ae1e51": "Poprosił o decyzję",
+  "e630bd8b8df43ab3": ["Poprosił o decyzję: ", ["question"]],
   "70267e0b78c1df51": "Wyślij wiadomość, aby rozpocząć rozmowę.",
   "8c2d81e40e6a8454": [
     {
@@ -12499,6 +12529,106 @@
   ],
   "14172f88d51d8511": "Niepowodzenie",
   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
+  "23a96e7ad66a8477": "Nie przeczytano jeszcze tego wątku",
+  "ee1652f7956879e3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cię nie było ", ["count"], " minutę"],
+        "few": ["Cię nie było ", ["count"], " minuty"],
+        "many": ["Cię nie było ", ["count"], " minut"],
+        "other": ["Cię nie było ", ["count"], " minuty"]
+      }
+    ]
+  ],
+  "57a10cead23c3372": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cię nie było ", ["count"], " godzinę"],
+        "few": ["Cię nie było ", ["count"], " godziny"],
+        "many": ["Cię nie było ", ["count"], " godzin"],
+        "other": ["Cię nie było ", ["count"], " godziny"]
+      }
+    ]
+  ],
+  "96a426bf38b558d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cię nie było ", ["count"], " dzień"],
+        "few": ["Cię nie było ", ["count"], " dni"],
+        "many": ["Cię nie było ", ["count"], " dni"],
+        "other": ["Cię nie było ", ["count"], " dnia"]
+      }
+    ]
+  ],
+  "9145a516edab8a43": "Nie teraz",
+  "8d5ef40f11556e4c": "Podsumowanie wątku",
+  "4063f6adcbf2dd66": "od tego czasu zakończył się przebieg",
+  "634eb93a5118e176": "Napisz ponownie",
+  "43f4c9d9aa5c8aa8": "Zamknij podsumowanie",
+  "394cbd505b1672f6": "Podsumowanie",
+  "37c043761e678270": "Aktualny stan wątku",
+  "a9f8856a80cad2be": "W wątku są nowe wiadomości od tego podsumowania.",
+  "67d2a63f7e9cb961": "Działa teraz",
+  "88fce8f2c6539650": ["Trwa teraz · ", ["duration"]],
+  "896813f56d959f03": ["Ostatni przebieg zakończył się błędem ", ["age"]],
+  "3d2c428af660d91d": ["Ostatni przebieg zatrzymano ", ["age"]],
+  "792a4e76c6b92e51": ["Ostatni przebieg zakończył się ", ["age"]],
+  "ef5edd2b47698b04": "Czeka na Twoją odpowiedź",
+  "7a097e5c2aabb48f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik bez commita"],
+        "few": [["count"], " pliki bez commita"],
+        "many": [["count"], " plików bez commita"],
+        "other": [["count"], " pliku bez commita"]
+      }
+    ]
+  ],
+  "a47b852425d1385a": "Scalone",
+  "bcdbd67c1aa33eca": "Zamknięte",
+  "5fff69737b24d87d": "Wersja robocza",
+  "5c1d2b6a4c2adc66": "Sprawdzenia zaliczone",
+  "157fff4c984665e4": "Sprawdzenia nieudane",
+  "e4069c27c3532b77": "Sprawdzenia trwają",
+  "1ceb909f7022a14e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pomocnik nadal działa"],
+        "few": [["count"], " pomocników nadal działa"],
+        "many": [["count"], " pomocników nadal działa"],
+        "other": [["count"], " pomocnika nadal działa"]
+      }
+    ]
+  ],
+  "652a6e24e21048bd": "Piszę podsumowanie…",
+  "01179d2aa5c52a02": "Nie ma jeszcze czego podsumowywać.",
+  "de3ee7c848cfbe16": "Nie udało się napisać podsumowania: brak dostępnego modelu tekstowego.",
+  "c8346b2f2a799251": "Nie udało się napisać podsumowania.",
+  "cf7fc396a3345959": "Wybierz model w Ustawieniach",
+  "850caedf0da1b88a": "Ustalone",
+  "6211d05a4af6b790": "Otwarte",
+  "daae57d051e8c38a": "Twoja prośba",
+  "86176b65bc5c3501": "Odpowiedź agenta",
+  "c8eb598e26b54e00": [
+    "Napisane przez ",
+    ["model"],
+    " na podstawie ",
+    ["count"],
+    " z ",
+    ["total"],
+    " wiadomości. Wcześniejsze wiadomości pominięto."
+  ],
+  "c9a25a2d13104a90": ["Napisane przez ", ["model"], " na podstawie całego wątku."],
   "46a1f59b084a6fbe": "Rozpoczynanie",
   "9d5919ee08628e3e": "W toku",
   "e5a415ec6e6134ad": "W kolejce",
@@ -13850,7 +13980,6 @@
   "981cd824de3bcc4f": "Koordynator odpowiada…",
   "ac9ef65379bd3f1c": "Zapytaj o tę decyzję",
   "8b78112ac757c7c0": "Wyślij pytanie",
-  "9145a516edab8a43": "Nie teraz",
   "116a20e288273e2d": "Cofnij",
   "5e258cadc58568b4": "Dlaczego",
   "298141e4bd07819b": "Zapytaj dlaczego",
@@ -14062,6 +14191,7 @@
   "e530716d0235ae77": "Pauza dobiegła końca",
   "40e17ce68a72bcf3": "Termin minął",
   "4998dfca7dfa8cb1": "Routing odszedł od celu",
+  "6b0d6a064c306c74": "Wydatki wątku przekroczyły próg",
   "669415a090fdbfef": "Napisałeś do wątku",
   "ce3575ba126f9ebd": "Wiadomości od agentów",
   "7032840dbd3e9a0c": "Zareagowano na decyzję",
@@ -17982,9 +18112,6 @@
     "."
   ],
   "c25af012d8b60677": "Otwarte",
-  "5fff69737b24d87d": "Wersja robocza",
-  "bcdbd67c1aa33eca": "Zamknięte",
-  "a47b852425d1385a": "Scalone",
   "1b604ba15b1939c0": "Otwórz na hoście",
   "90affb45e8855742": ["Otwórz na ", ["host"]],
   "3e8600bbd366d3b6": "Kopiuj link",
@@ -18287,6 +18414,163 @@
   "e747678bca485d48": ["Kopiuj wersję ", ["version"]],
   "18040c4f55f3b533": "Wersja",
   "fd1d2853467e6195": "Kopiuj wersję",
+  "b647f53a6b1b9128": "Ikona",
+  "1c3c6cba83fa1fa9": "Ikona konta",
+  "42c550438a206e01": "Kolor",
+  "26880aa2e980d51a": "Kolor konta",
+  "14f378d42dca1e75": [["color"], ", używany przez ", ["account"]],
+  "31a728cab4d3dc13": ["Używany przez ", ["account"]],
+  "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
+  "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
+  "73395c448cbb9d95": "Nie udało się skopiować do schowka.",
+  "e65d3e4e6a7680af": "Logowanie nie zostało ukończone.",
+  "21ed11c81a6d836a": "Skopiuj link logowania",
+  "c943cb9a79d665ba": "Wklej kod albo adres, na którym zatrzymała się przeglądarka",
+  "fcd446b0e36e827c": "Adres, na którym zatrzymała się przeglądarka",
+  "154075b1257e7369": [
+    "Rozpoczynanie logowania na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a02068b866c8a982": [
+    "Zalogowano na ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "069e5f83bd765bff": [
+    "Link zwrotny · kończenie logowania na ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ac169f1348f8fe39": [
+    "Kończenie logowania na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "cc3ba9e67fbfaf2b": [
+    "Wpisz kod",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "w przeglądarce."
+  ],
+  "7630254587b609c8": "Czekamy, aż skończysz w przeglądarce",
+  "6efa332c94daa959": "Przeglądarka zatrzymała się na localhost:1455? Wklej zamiast tego adres",
+  "6b6b3da2011ee8a7": "Przeglądarka zatrzymała się na localhost? Wklej zamiast tego adres",
+  "a8b563c9ef3ecc62": "Jeśli strona się nie wczytała (localhost:…), skopiuj jej adres z paska adresu.",
+  "f2b60a6239ecc4f9": [
+    "Nowy folder na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    }
+  ],
+  "b44ef23fcecc22a6": [
+    "RuCode uruchamia niezmodyfikowane logowanie CLI na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". RuCode nigdy nie widzi Twojego hasła."
+  ],
+  "d2e3935596086f7e": "Nie zmieniono na wszystkich komputerach",
+  "080f091b98fdb3b0": [["machines"], ": zmiana nie została zastosowana."],
+  "99dc2bc33b72657d": "Konta",
+  "23dcf9b0aeab1d6b": "Wczytywanie kont",
+  "96276ed1e7c293e8": "Zaloguj się do Claude lub Codex na jednym ze swoich komputerów.",
+  "367280f294c12f25": "Połącz komputer, aby zobaczyć jego konta Claude i Codex.",
+  "969c6dfdfacd5f51": "Wymaga uwagi",
+  "ca4c9a2f87404e30": "Komputery",
+  "2bfe5134101b5279": ["Wątki na nim nie mogą używać ", ["account"], "."],
+  "c68534b01324b1b4": "Tylko konta prywatne",
+  "3590e89600f73e95": "Tylko konta służbowe",
+  "b60cc938ddd3c388": "Dowolne konto",
+  "b0cee0ecb3b88d96": ["Nie udało się wczytać kont: ", ["reason"]],
+  "891c403933a23309": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Brak kont",
+        "one": [["count"], " konto"],
+        "few": [["count"], " konta"],
+        "many": [["count"], " kont"],
+        "other": [["count"], " konta"]
+      }
+    ]
+  ],
+  "78bb6168707da8fb": ["Dozwolone konta na ", ["machine"], ": ", ["scope"]],
+  "cc3ca0c6619d8bc9": "Konta prywatne",
+  "d66086d9134cb0be": "Organizacja służbowa",
+  "c984aef70c0ee594": ["Działania dla ", ["pool"]],
+  "3a43422d09cf215a": "Zostaw puste, aby użyć nazwy domyślnej.",
+  "69edf46f7754d190": ["Działania dla ", ["account"]],
+  "c70047f777e18919": ["Zaloguj się ponownie na ", ["machine"]],
+  "a8afc13575606610": ["Wyloguj się na ", ["machine"]],
+  "2f256507b47f3a54": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem ze swoją historią.",
+  "1da983651778a4f3": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem ze swoją historią.",
+  "8dfca7a51581ee93": ["Mimo to przenieś do ", ["pool"]],
+  "6d8e4ebc889bace9": "Dodaj konto",
+  "795b4237872c1386": "Nie ma jeszcze kont",
+  "bbbb1d67ba13c56f": "Brak połączonego komputera",
+  "32111e0efc4c768e": "Zaloguj się ponownie",
+  "e39a57514be028e9": "Przegląd",
+  "ce29e376510a40f0": "Zarejestrowane",
+  "2f1374c97bc95825": "Teraz zalogowane",
+  "65f0cf7f5bb6f35d": "Inna organizacja",
+  "34f92dad67eaa32c": "Inne konto",
+  "f868e5b3d0a59111": "Użyj jako nowego konta",
+  "78a1a02732fc74e8": "Wyloguj się",
+  "d1fc9b0696400c3a": [
+    "Wylogować ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agenci, którzy tam z niego korzystają, zostaną zatrzymani."
+  ],
+  "f4c9ed38c1d2b868": "Wczytywanie kont…",
+  "1bffb4298d6653cb": "Dozwolone tu konta",
+  "1874bdb4f9e4ea01": "Zmień nazwę puli",
+  "c8082be0c021ff1a": "Wyjątek",
+  "948361f82de000b7": "Edytuj etykietę, ikonę i kolor",
+  "f144d93555a47fe2": "Przenieś do puli",
+  "5d7213b6f0205d15": "Zaloguj się na innym komputerze…",
+  "09f1dfae9e766719": "To jest konto prywatne",
+  "fc7acaa1ee7156a7": "To jest konto służbowe",
+  "12213bee093a9859": "Etykieta",
   "9b43664a04147b5d": "Nie udało się przygotować ACP.",
   "c1700d02d01e7577": "Szukaj w rejestrze ACP",
   "63d9d513f86087ec": "Szukaj agentów…",
@@ -18368,6 +18652,161 @@
   "357990deea2bcf58": "Dostawcy agentów",
   "615119bd425385a3": "Skonfiguruj routing bez sekretów. Nagłówki są tylko do zapisu.",
   "ab5a2a5731282a75": "Wyłącz",
+  "cbd08db4d076393a": "To konto nie jest już zarejestrowane.",
+  "423bf0fb5c489b8d": "Potwierdź",
+  "662068a6068ce0d9": "Inne komputery",
+  "76beac94201e5558": ["Zaloguj się ponownie · ", ["account"]],
+  "eb74009d42b99298": ["Zaloguj się na ", ["machine"], " tym samym kontem."],
+  "a3481fb647e81589": ["Zaloguj się na innym komputerze · ", ["account"]],
+  "cab8c3b895a146f4": "Każdy komputer loguje się osobno, we własnym folderze.",
+  "783bc75769839629": "Dodaj konto",
+  "cb64bc22a9413bcb": [
+    ["pool"],
+    " zawiera tylko konta służbowe, więc wątki nigdy nie przechodzą między logowaniami służbowymi i prywatnymi."
+  ],
+  "2c8a4860010c365f": [
+    ["pool"],
+    " zawiera tylko konta prywatne, więc wątki nigdy nie przechodzą między logowaniami służbowymi i prywatnymi."
+  ],
+  "793ab4af60d82148": [["machine"], " przyjmuje tylko konta służbowe"],
+  "726f02a495a57855": [["machine"], " przyjmuje tylko konta prywatne"],
+  "4d2a5aef3f647bd0": "Jego dane logowania trafiłyby na komputery służbowe, gdzie pracodawca może mieć do nich wgląd. Wątki służbowe i tak nigdy z niego nie korzystają.",
+  "e2fdcab8d506a8de": "Jego dane logowania trafiłyby do Twojego prywatnego folderu domowego. Wątki prywatne i tak nigdy z niego nie korzystają.",
+  "5b24e9f6f1efa5e8": "To konto prywatne nie jest tam dodawane.",
+  "e95fc060d8bb5f3a": "To konto służbowe nie jest tam dodawane.",
+  "57ca1ddd8bed013a": ["Mimo to zaloguj się na ", ["machine"]],
+  "d8e90bdc36644028": ["Zaloguj się na ", ["machine"]],
+  "1412494282123447": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["machines"],
+          " przyjmują tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "many": [
+          ["machines"],
+          " przyjmują tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "one": [
+          ["machines"],
+          " przyjmuje tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "other": [
+          ["machines"],
+          " przyjmują tylko konta służbowe, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "55ecbfce4140e189": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["machines"],
+          " przyjmują tylko konta prywatne, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "many": [
+          ["machines"],
+          " przyjmują tylko konta prywatne, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "one": [
+          ["machines"],
+          " przyjmuje tylko konta prywatne, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ],
+        "other": [
+          ["machines"],
+          " przyjmują tylko konta prywatne, więc nie proponujemy tam puli ",
+          ["pool"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "7a15c0b6a979dc5b": [["machines"], ": nie przyjęto nowej etykiety, ikony, koloru ani puli."],
+  "dba4b6fedf76b3fe": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie jest połączony."
+  ],
+  "28c9510ff8e94893": "Mimo to zaloguj się",
+  "7c56f79945b8c2fe": "Mimo to dodaj",
+  "80bbda74ee500b82": "Komputer",
+  "2319644ed3463020": "Żaden komputer tutaj nie może dodawać kont.",
+  "ccdb98d61fb2c4c3": "Połącz komputer, na którym ta sesja może zarządzać dostawcami, a potem spróbuj ponownie.",
+  "983d5f90afa2dd09": [
+    "Dalej tworzy nowy folder dla tego logowania na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "a6c718267800ca80": "Odczytywanie konta…",
+  "d0b73c9b354152d6": "Konto prywatne",
+  "2510bfa026efbf31": "Organizacja służbowa",
+  "a1cec310e8d9e10c": "Pula",
+  "7ae64169e7158c7c": [
+    "Użyj ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b478a170bf5ae40e": [
+    "Mimo to dodaj do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "f510356291976f4f": "Cofnij",
+  "ee30eb1ca80a2245": "Mimo to zaloguj się…",
+  "89ae21822aa2dc7e": "Zalogowano przed chwilą",
+  "0bc312b763816730": "Zalogowano na inne konto",
+  "858dcecbe8550cec": "Rozpoczynanie logowania…",
+  "38d3565cfd312db9": [
+    "dodano do ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6361c7149878aaf8": "Każdy komputer loguje się osobno, we własnym folderze. Wątki przechodzą na to konto tylko na komputerach, na których jest zalogowane.",
+  "370cfb8d75267631": "Zasady kont nie zostały jeszcze wczytane",
+  "708155e7eec379a1": "Mimo to zaloguj się tam…",
+  "5d5b877ee4f1691e": "Dodawanie nowego konta…",
+  "75d46c20a6b05255": "Zalogowano ponownie",
+  "fc81b0b38cef24c7": "Dodano jako nowe konto",
+  "c516593ce8ae1615": "To jest inne konto",
+  "7ee4779e3cb19d21": [
+    "Logowanie na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " należy do innego konta."
+  ],
   "6a2ffa44596f88ca": "Osobiste",
   "ec1861cb511607a6": "Dodaj konto ChatGPT",
   "2586a4f199e1b2ab": "Każde konto ma własną instancję Codex i własne logowanie. Wybierz inne konto na stronie logowania.",
@@ -18505,6 +18944,11 @@
   "e1ade8e1d15f6e0d": "Grafika Nightly",
   "e37677a15b1dc4dc": "Grafika deweloperska",
   "83e9890e28774019": "Plakietka wersji",
+  "30744965b7824336": "Wyłączone",
+  "40eb267f079ffd5e": "30 minut",
+  "51bc0e376d49308f": "1 godzina",
+  "2d48e20fc158d905": "4 godziny",
+  "e2eda3619661f16f": "1 dzień",
   "fa19d6dfe885a810": "Komfortowe",
   "82489df317cb56f7": "Szerokie",
   "238e97d628be7d44": "Pełne",
@@ -18538,6 +18982,9 @@
   "b39959839820cb3f": "Składaj matematykę LaTeX, taką jak $x^2$ albo \\[x^2\\], w wiadomościach i podglądach Markdown. Edytor zachowuje edytowalne źródło TeX.",
   "fbf55f7b88a7ed01": "Przywróć domyślne renderowanie matematyki",
   "742e09370bcf1022": "Renderowanie matematyki",
+  "25328c456908f6cb": "Pokaż podsumowanie jednym kliknięciem, gdy wracasz do wątku po takiej nieobecności.",
+  "3756b89992f4f03a": "Przywróć domyślną propozycję podsumowania",
+  "92f61f319d86bcf1": "Proponuj podsumowanie po powrocie po",
   "d63c0bde4186681f": "Ustaw, jak szybko panele się otwierają i zamykają.",
   "a7bf434e6b31c8fd": "Czas trwania animacji paneli",
   "2d88cd7fbd517a40": "Przywróć domyślne animacje paneli",
@@ -19048,13 +19495,6 @@
   "04d1b655740efd75": "Ten wybór dotyczy tylko tego urządzenia. Wybierz Wyłączone, aby przestać udostępniać.",
   "7c34683f9c12650d": "Usuń klucz…",
   "0e8b39933f68ff59": "Usuń klucz",
-  "7ae64169e7158c7c": [
-    "Użyj ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "a875ca0320fde4a2": "Konto ChatGPT",
   "96e0b0d8c9ffbc58": "Przygotowywanie logowania.",
   "94906bc2c1703d86": "Konfiguracja Codex nie powiodła się. Spróbuj ponownie.",
@@ -20172,7 +20612,6 @@
   "a2d95d39d3398bda": "Poświadczenie odrzucone",
   "9eae463720500113": "Przechowywane na serwerze.",
   "b6e27ab2537ef874": "Utwórz jeden",
-  "6d8e4ebc889bace9": "Dodaj konto",
   "efcff280a5c896b4": "Wyczyść wszystkie warunki",
   "f9acaf4dcbd2ad74": "Usuń warunek",
   "5e4f65d543e41b85": "Usuń grupę i jej warunki",
@@ -20244,6 +20683,7 @@
   "f3d8f81de0f3f663": "Wątek: Dokończ",
   "81af34b9e2bb4ed7": "Wątek: Przypnij",
   "8298dd9ebe225f36": "Wątek: Wygeneruj ponownie tytuł",
+  "4a12f847ee422885": "Wątek: Podsumowanie",
   "e1fd2948276c18e3": "Wątek: Cofnij",
   "a3bcedcc70a86ee9": "Użycie: Koszt",
   "b8816b28178657f0": "Użycie: Tokeny",
@@ -20313,7 +20753,6 @@
   "d3866ead082d14e5": "Dodaj skrót klawiszowy",
   "d4345c90894a3220": "Otwórz keybindings.json",
   "e56a8d51219efaa0": "Żaden skrót nie pasuje do Twojego wyszukiwania.",
-  "30744965b7824336": "Wyłączone",
   "67b629d0f2dcabdb": "Kiedy o to poproszę",
   "7649181bd2173f19": "Automatyczne",
   "a0027242afc82925": "Agenci nie wysyłają zespołowi T3 żadnych informacji zwrotnych.",
@@ -20395,7 +20834,6 @@
   "9cab5bd6475291cf": "Sprawdź ten adres",
   "03ce9bea5f88ddbd": "Ta aplikacja nie może potwierdzić, że to jeden z Twoich komputerów. Wklejany kod parowania jest tam wysyłany.",
   "30b696434167411f": "Powiązany",
-  "80bbda74ee500b82": "Komputer",
   "613383a88d730855": "Powiąż kilka środowisk",
   "5b94e4df777b5267": ["Powiąż kilka komputerów z ", ["source"]],
   "7a06c344a44a1337": "Odznacz wszystko",
@@ -20553,7 +20991,6 @@
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
   "13d82488bcde6314": "Nie znaleziono adresu zwrotnego na tym komputerze.",
-  "ca4c9a2f87404e30": "Komputery",
   "ec19ebee886e7a4d": "Szukanie innych kont",
   "04d8e12c180de9e5": [
     [
@@ -20937,12 +21374,9 @@
   "706a381ab54273c1": "Aplikacja nie oferuje logowania w aplikacji. Dokończ konfigurację zgodnie z dokumentacją dostawcy.",
   "381447d7c9182f7e": ["Połącz się na ", ["environment"], ", aby załadować modele."],
   "3447b7e316cd3161": ["Zaloguj się na ", ["environment"], "."],
-  "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
-  "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Metoda logowania",
   "1327f20ad8a52cb1": "Domyślne dostawcy",
-  "21ed11c81a6d836a": "Skopiuj link logowania",
   "d1ed830af3585884": "Nie udało się skopiować linku logowania.",
   "e3149348ae6d1a75": "Anuluj logowanie",
   "dee7577532a78229": "Zmień konto",
@@ -20969,21 +21403,6 @@
   "366e370da9d8b04c": "Otwórz przeglądarkę",
   "50c877d9fa8db3ec": "Skopiuj link logowania",
   "663df6ba60de573b": "Otwórz dokumentację",
-  "78a1a02732fc74e8": "Wyloguj się",
-  "cc3ba9e67fbfaf2b": [
-    "Wpisz kod",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "w przeglądarce."
-  ],
   "a11d2816a2b3106c": "Ładowanie terminala logowania…",
   "b2f7638eb3def111": "Jeśli końcowa strona localhost się nie ładuje, wklej jej pełny adres URL tutaj.",
   "c47139011d99f0e2": "Aktualizowanie",
@@ -22129,6 +22548,7 @@
   "ce96b983f10b7034": "Potwierdzenie zamknięcia terminala",
   "e339939e626a458a": "Potwierdzenie usunięcia",
   "37332cedde655a07": "Skrót wyjścia",
+  "33aa8dc75812eeec": "Model podsumowań",
   "80689a0dc7d82e6c": "Instrukcje tytułów wątków",
   "3536e53c8aeccfaa": "Przywrócić ustawienia domyślne?",
   "921adb918d97c345": ["To zresetuje: ", ["settings"], "."],
@@ -22270,7 +22690,6 @@
   "689e49118f287674": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera RuCode.",
   "839480a750be0623": ["Jak przetwarzamy Twoje dane. ", ["telemetryOff"]],
   "e5c8162be357745f": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez RuCode.",
-  "e39a57514be028e9": "Przegląd",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Najnowsza",
@@ -23355,6 +23774,8 @@
   "797a847b60405422": "Dodaj API modelu, aby pisać tytuły wątków, komunikaty commitów i inne krótkie teksty bez uruchamiania agenta kodującego.",
   "6cd8b646b9e46f4f": "Wył. · ",
   "9f06f839d33cb550": ["Więcej akcji dla ", ["name"]],
+  "3ef27822b0c7e3a2": "Domyślnie podsumowania używają Haiku 5.5, gdy Claude jest skonfigurowany, a w przeciwnym razie Twojego modelu generowania tekstu.",
+  "2cd16062b9d698f0": "Użyj osobnego modelu podsumowań",
   "0faf99576edf98ea": "Dodaj generator tekstu",
   "cb48e98d00817f82": "Pisze tytuły wątków, komunikaty commitów i inne krótkie teksty bez uruchamiania agenta kodującego. Twój klucz API jest przechowywany w tym środowisku.",
   "cb36fd455e309749": "Usługa",
@@ -23984,6 +24405,67 @@
   "d013fecdabd3c75f": "Domyślnie zaczynaj nowe worktree od zdalnego repo",
   "f679a90b37c71003": "Tworzenie",
   "c7dc5fc7033b8b8f": "Gałęzie",
+  "b4e2508071ea7a6b": "Wkrótce wygaśnie",
+  "9052ec822facbcc8": "Logowanie wygasło",
+  "6ac112d1fd762a45": "Wylogowano",
+  "e15cd61017247408": "Inna organizacja",
+  "ebd138034bbee6f9": "Inne konto",
+  "da240aea90636e95": "Nie udało się sprawdzić",
+  "e1260998fdfd3dd5": "Wygaśnie za mniej niż dzień",
+  "03620c7b7897054d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wygaśnie za ", ["count"], " dzień"],
+        "few": ["Wygaśnie za ", ["count"], " dni"],
+        "many": ["Wygaśnie za ", ["count"], " dni"],
+        "other": ["Wygaśnie za ", ["count"], " dnia"]
+      }
+    ]
+  ],
+  "c0805785fc913f83": "Niezalogowane na żadnym komputerze",
+  "cf69e6aa254d5e70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " problem z logowaniem"],
+        "few": [["count"], " problemy z logowaniem"],
+        "many": [["count"], " problemów z logowaniem"],
+        "other": [["count"], " problemu z logowaniem"]
+      }
+    ]
+  ],
+  "3ceec42fdf4ed019": ["Logowanie ", ["account"], " wygasło"],
+  "a6ac8f96415486d2": ["Logowanie ", ["account"], " wygasło ", ["when"]],
+  "e4623a34709cf90b": [["account"], ": wkrótce wygaśnie"],
+  "f3924b24b3956267": [["account"], ": wygaśnie za mniej niż dzień"],
+  "9400315be6634519": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["account"], ": wygaśnie za ", ["count"], " dzień"],
+        "few": [["account"], ": wygaśnie za ", ["count"], " dni"],
+        "many": [["account"], ": wygaśnie za ", ["count"], " dni"],
+        "other": [["account"], ": wygaśnie za ", ["count"], " dnia"]
+      }
+    ]
+  ],
+  "9cf41752fc0e65a0": [["machine"], ": zalogowano do innej organizacji"],
+  "5e4f3d5303935140": [["machine"], ": zalogowano na inne konto"],
+  "5a8662f560def0a8": [["account"], ": wylogowano na ", ["machine"]],
+  "8c00c3ad5d82749c": ["Nie udało się sprawdzić ", ["account"], " na ", ["machine"]],
+  "53f9c8e2d790a3a5": "Służbowe",
+  "cab65567f044fa62": ["Służbowe ", ["ordinal"]],
+  "88551498e6060c8b": ["Prywatne ", ["ordinal"]],
+  "40a189972b572d80": "Codex prywatny",
+  "f3ae68a986ee77fa": "Claude prywatny",
+  "dbb737765d017d77": "Codex służbowy",
+  "b35e7442e5f7b0fd": ["Codex służbowy ", ["ordinal"]],
+  "6ff937d5ac5a8508": "Claude służbowy",
+  "4a6995a17e06f17a": ["Claude służbowy ", ["ordinal"]],
   "91cc78b8513ee55c": [["domains"], " i ", ["last"]],
   "ef7f1a8e77e6e07d": [
     [
@@ -24057,7 +24539,6 @@
   "f07b905ec4f8c3cb": "Nie wykryto CLI w PATH.",
   "08edaeb8f59af541": ["Brak uwierzytelnienia · ", ["method"]],
   "95ed222ecd6d69b3": "Zainstalowano · logowanie niesprawdzone",
-  "969c6dfdfacd5f51": "Wymaga uwagi",
   "847d799e8022d258": "Dostawca jest zainstalowany, ale serwer nie mógł go w pełni zweryfikować.",
   "93195db6f63012c0": "Niedostępne",
   "0beaafddbbdc15ea": "Dostawca nie przeszedł sprawdzeń startowych.",
@@ -24173,6 +24654,7 @@
   "b6ed2aab885b4c44": "przezroczystość przezroczyste pełne menu dialogi composer",
   "621bd3cfb98d4ac9": "czerwony zielony niebieski pomarańczowy dodania usunięcia zmiany liczby paleta daltonizm",
   "a85e5014889a9732": "szeroki pełna szerokość kolumnowy układ wiadomości composer monitor",
+  "80ac2e6a3fe96b84": "wątek podsumowanie recap nadrobić nieobecność bezczynność powrót minuty godzina dzień wyłączone",
   "43641551d79f7e37": "szeroko pełna szerokość w linii strona renderowanie wykres kokpit artefakt wyśrodkowany",
   "817c75fd131771b6": "dostosuj pokaż ukryj panel karta środowisko edytor skrypty gałąź pull request zmiany gita serwery automatyzacje pochodzenie limity użycia 5 godzin tygodniowy limit tokeny okno kontekstowe",
   "b5c67211f1634ede": "dostosuj układ pasek boczny wątek wiersz karta linia gałąź worktree środowisko maszyna projekt pull request zgłoszenia terminale agenci ukryj przenieś",
@@ -24296,6 +24778,7 @@
   "5adabd515ad931c3": "użycie źródła CLIProxyAPI CLI proxy hub limit subskrypcja limity zarządzanie klucz dodaj usuń",
   "9064800223f7e641": "Generatory tekstu",
   "4789486105d5b4aa": "model api klucz api openai openrouter anthropic ollama lm studio własny punkt końcowy bazowy url tytuły wątków komunikaty commitów",
+  "ff4fa236a31d46fc": "wątek podsumowanie recap nadrobić model haiku generowanie tekstu",
   "ba742ef27be1950e": "Interwał sprawdzania stanu",
   "17705d2a5c2f4986": "odśwież dostępność wersje stan uwierzytelniania modele sondy w tle sekundy wyłączone",
   "d0a704131bf21945": "narzędzia tools mcp serwer dodaj edytuj usuń zaloguj wyloguj oauth brama konektor token unieważnij",
@@ -24374,6 +24857,7 @@
   "59dec694d3e79544": "1password sejf poświadczenia klucz api",
   "1530004d22f67c92": "Dodaj dostawcę sekretów",
   "f1d6eafab620f7a8": "nowy 1password sejf op cli konto",
+  "49c1360275a5dc4a": "claude codex logowanie login subskrypcja plan pula prywatne służbowe organizacja wygasło etykieta kolor",
   "3ef2f40a87c9dfca": "Zarchiwizowane wątki",
   "bdf0ae3b21ae39bf": "przywróć otwórz ponownie usunięte historia projekty",
   "848e3a957d60d93d": "Nadaj hostowi etykietę.",
@@ -26248,6 +26732,17 @@
   "d9c568382521ee69": "niewypchnięte",
   "ddd3d3555e0097ad": "Wersja robocza",
   "1d694421a246aa23": "Merge request",
+  "f052734cb17b60f7": ["Otwórz plan dla „", ["title"], "”"],
+  "c14b607e164a5c24": "Otwórz plan",
+  "0515863fbd84d463": "Szczegóły gałęzi",
+  "86a5a25af11e746c": "Otwórz szczegóły bramki",
+  "38660e96f35d643a": ["Gałęzie w etapie ", ["number"], " inicjatywy"],
+  "f26a6d1557aef643": "Wczytywanie inicjatywy",
+  "f073326fb5a58901": "Obecnie nie można odczytać szczegółów inicjatywy",
+  "dfeec23604b16c93": "Inicjatywa nie ma jeszcze żadnych gałęzi",
+  "024442645216465d": "Inicjatywę zamknięto, zanim scalono wszystkie jej gałęzie",
+  "13564d3156c941db": "Scalono jedyny etap inicjatywy",
+  "7613ede245e360c5": ["Scalono wszystkie etapy inicjatywy (łącznie ", ["total"], ")"],
   "ab2f698eb696e0b2": "Nie udało się otworzyć strony",
   "6fcb1d116697a388": "Podgląd jest niedostępny w tym wątku.",
   "f6cbffb19f8b1ae0": "To nie jest adres strony iter8.",
@@ -26350,6 +26845,68 @@
       }
     ]
   ],
+  "042fe6e0fb51a6b0": "Plan w opracowaniu",
+  "0f9084f8ae91e792": "Plan opracowany",
+  "d60b6b409d88cae5": "Scalone",
+  "13ce6c0e941af539": "Bramka nieudana",
+  "567b7e680b2e530f": ["W toku · krok ", ["current"], " z ", ["total"]],
+  "a9aa3cec035efa0b": "Zaplanowane",
+  "efd975aaf5beab3f": [
+    [
+      "tasks",
+      "plural",
+      {
+        "few": [["tasks"], " zadania"],
+        "many": [["tasks"], " zadań"],
+        "one": [["tasks"], " zadanie"],
+        "other": [["tasks"], " zadania"]
+      }
+    ]
+  ],
+  "211bb8638cf8d929": [
+    [
+      "steps",
+      "plural",
+      {
+        "few": [["steps"], " kroki"],
+        "many": [["steps"], " kroków"],
+        "one": [["steps"], " krok"],
+        "other": [["steps"], " kroku"]
+      }
+    ]
+  ],
+  "b0106f0c4af5da6a": ["Z ryzykiem: ", ["risky"]],
+  "8d6c7105cc042170": ["Próba ", ["attempt"]],
+  "e4bc57de8573e8f6": [["summary"], " · próba ", ["attempt"]],
+  "0416aaa34927c726": [
+    [
+      "total",
+      "plural",
+      {
+        "few": [["total"], " gałęzie"],
+        "many": [["total"], " gałęzi"],
+        "one": [["total"], " gałąź"],
+        "other": [["total"], " gałęzi"]
+      }
+    ],
+    " · plany zatwierdzone przez koordynatora"
+  ],
+  "3cc356872f4f0700": [
+    [
+      "total",
+      "plural",
+      {
+        "few": [["total"], " gałęzie"],
+        "many": [["total"], " gałęzi"],
+        "one": [["total"], " gałąź"],
+        "other": [["total"], " gałęzi"]
+      }
+    ],
+    " · plany w opracowaniu"
+  ],
+  "1054a8a8caac7e71": ["Scalono ", ["merged"], " z ", ["total"]],
+  "caa800da9b756014": ["Etap ", ["number"], " inicjatywy"],
+  "2407ddf25343082e": [["title"], " · ", ["state"]],
   "d15fadbf6f0ff926": ["Notatka ", ["id"]],
   "1ac78e4c8e36d066": "Wypchnij",
   "0818d9b33318930d": "Wypychanie",
@@ -26378,6 +26935,7 @@
   "9ddb289647a7ac78": ["krok ", ["current"], " z ", ["total"]],
   "89c0dfa999c2369d": ["krok ", ["current"]],
   "ac27691990dae05b": "Oczekuje",
+  "56b78bc5ac8dbb8e": [["title"]],
   "fad43e7696c3df84": "Kontrola na żywo",
   "94c42625e67e608e": ["Sprawdzanie: ", ["target"]],
   "f43e4d5376054714": "Nie udało się odczytać danych z reviewdesk",
@@ -26470,7 +27028,6 @@
   "88331679d036b1aa": "Wydatki",
   "4cb2157c0816268b": ["Fala ", ["current"], " z ", ["total"]],
   "9ed5417cdc5e0496": "Brak",
-  "1054a8a8caac7e71": ["Scalono ", ["merged"], " z ", ["total"]],
   "9c67c83e6e009e33": "Agenci",
   "3bd9d52f46f07044": "Agenci pracujący teraz",
   "fdfb9198e4f60a48": "Decyzje",
@@ -26698,7 +27255,6 @@
   "d66931fd37a74223": ["Pipeline #", ["id"]],
   "4bc361c630d97cea": "Otwórz merge request",
   "7b0aa21dde485b57": "Otwarte",
-  "d60b6b409d88cae5": "Scalone",
   "e8fcf70960200c95": "Dozwolone niepowodzenie",
   "8b442b36e4dd2d70": ["Otwórz log ", ["job"]],
   "4fe33dcf7d2554b8": "Otwórz log",
@@ -27652,7 +28208,6 @@
   "9311682f95850abb": "Propozycja",
   "c98a684f9ec2f2b6": "Opublikuj odpowiedź",
   "e72fde0355deef79": "Wyślij odpowiedź",
-  "423bf0fb5c489b8d": "Potwierdź",
   "174f17107d60d4bc": ["Opublikowano w ", ["source"]],
   "afaf1b27d053c9c7": ["Dostarczono · ", ["title"]],
   "fd6d30414deeb68f": ["Niepowodzenie · ", ["title"]],
@@ -27783,6 +28338,128 @@
   "6961a35efe006f21": "Czekanie na otwarcie następnej fali.",
   "4473c03320b419f0": ["Czekanie na rozpoczęcie ", ["part"], "."],
   "a2621f7b31adc16c": "Każda część jest zakończona.",
+  "e8136595a7195393": "Ukryj podejście",
+  "8da4ce92982cbe07": "Pokaż podejście",
+  "e610cbffc6bcd78b": "Zadanie bez nazwy",
+  "09aa37b5d965fc2e": "Wysokie ryzyko",
+  "3d7c31730036b724": [
+    [
+      "files",
+      "plural",
+      {
+        "few": [["files"], " pliki"],
+        "many": [["files"], " plików"],
+        "one": [["files"], " plik"],
+        "other": [["files"], " pliku"]
+      }
+    ]
+  ],
+  "916d651290c896fc": "Kryteria ukończenia",
+  "7fad0856c5752e42": "Pliki przypisane do tego zadania",
+  "3b599db736884bc5": "Sprawdź",
+  "a0a521cf9915686d": "Skopiuj polecenia weryfikacji",
+  "24ee39ebbe0c731c": "Cel",
+  "903ff34c7a4f7d3f": "Podejście",
+  "941ebaade5cf62ef": "Kroki w planie",
+  "25bf1b9d11a3216d": "Ustalenia",
+  "d87e7a2bb3c542f4": "Testowanie",
+  "1333f4304fea1b4b": "Kroki do wykonania przez człowieka",
+  "b10705a45ea7c02a": "Poza zakresem",
+  "7a3ecdbd47bd6023": "Nieaktualne",
+  "ed4a6c28d6722d2c": "Przejdź do sekcji",
+  "80205590439560e4": "Nie udało się otworzyć pliku planu",
+  "c7ba969887c5e337": "Podczas otwierania pliku planu wystąpił błąd.",
+  "bb4e3497576ec5b3": [
+    [
+      "tasksCount",
+      "plural",
+      {
+        "few": [["tasksCount"], " zadania"],
+        "many": [["tasksCount"], " zadań"],
+        "one": [["tasksCount"], " zadanie"],
+        "other": [["tasksCount"], " zadania"]
+      }
+    ],
+    " · ",
+    [
+      "stepsCount",
+      "plural",
+      {
+        "few": [["stepsCount"], " kroki"],
+        "many": [["stepsCount"], " kroków"],
+        "one": [["stepsCount"], " krok"],
+        "other": [["stepsCount"], " kroku"]
+      }
+    ]
+  ],
+  "caed938b3b5aea24": [
+    "Otwórz plik · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "few": [["lines"], " wiersze"],
+        "many": [["lines"], " wierszy"],
+        "one": [["lines"], " wiersz"],
+        "other": [["lines"], " wiersza"]
+      }
+    ]
+  ],
+  "134239623ee29259": [
+    "Otwórz plik · ",
+    ["path"],
+    " · ",
+    [
+      "lines",
+      "plural",
+      {
+        "few": [["lines"], " wiersze"],
+        "many": [["lines"], " wierszy"],
+        "one": [["lines"], " wiersz"],
+        "other": [["lines"], " wiersza"]
+      }
+    ],
+    " · ",
+    ["costTotal"]
+  ],
+  "54c5e0bf78cb5a18": "Skopiuj plan jako Markdown",
+  "d7bb213488cb02ac": "W tym planie nie ma zadań",
+  "5dfd596e461a357a": [
+    "Krok ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " zadania"],
+        "many": [["count"], " zadań"],
+        "one": [["count"], " zadanie"],
+        "other": [["count"], " zadania"]
+      }
+    ],
+    " · ukończono ",
+    ["done"],
+    " z ",
+    ["count"]
+  ],
+  "1815636a04e9dda4": [
+    "Krok ",
+    ["number"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " zadania"],
+        "many": [["count"], " zadań"],
+        "one": [["count"], " zadanie"],
+        "other": [["count"], " zadania"]
+      }
+    ]
+  ],
   "5c973bc9f8a8c096": ["Odrzucić ", ["title"], "?"],
   "82e64e23dc2561d9": ["Zamknąć ", ["title"], "?"],
   "6c4164f24180e0ec": ["W środowisku ", ["environment"]],
@@ -27805,6 +28482,7 @@
   "bf0261edfdd4d676": "Tablica odświeży się po ponownym połączeniu serwera.",
   "42ed18a3253c14b6": "Serwer nie zwrócił tablicy tej inicjatywy.",
   "6ea2085f126c9e85": "Wszystkie inicjatywy",
+  "0c5b23622c52df93": "Nie ma jeszcze gałęzi",
   "3b41f1538b4f5da6": [
     [
       "count",
@@ -27824,7 +28502,6 @@
   "a548384d56f61512": [["role"], " przy ", ["part"]],
   "9b9672d6ded3e4fd": ["×", ["count"]],
   "ecabb85152ba88bb": "Nic teraz nie działa",
-  "67d2a63f7e9cb961": "Działa teraz",
   "68527a6ca93cab76": "Dotychczasowe uruchomienia agentów",
   "eabbd4ed213a2269": [
     [
@@ -27881,29 +28558,42 @@
   "bb551bd43b8051b9": ["Kontynuowanie z ", ["option"]],
   "c8e76b1d902e4465": "Prosi o potwierdzenie w swoim czacie",
   "c47cc159805a484d": "Odpowiedz tam, gdzie zadano pytanie",
-  "a9aa3cec035efa0b": "Zaplanowane",
   "b76dfd80cb2d7746": "Opisane",
-  "82dcafa9eb74c97c": "Specyfikacja napisana",
-  "ec45aa4c7ab36bd5": [
-    "Specyfikacja napisana · ",
+  "7d5edb3074f2071c": [
+    "Plan opracowany · ",
     [
       "count",
       "plural",
       {
-        "few": [["count"], " fazy"],
-        "many": [["count"], " faz"],
-        "one": [["count"], " faza"],
-        "other": [["count"], " fazy"]
+        "few": [["count"], " zadania"],
+        "many": [["count"], " zadań"],
+        "one": [["count"], " zadanie"],
+        "other": [["count"], " zadania"]
       }
     ]
   ],
   "453a001b3505691b": "Następne",
-  "529149678d8c2d3e": ["Faza ", ["index"], " z ", ["total"]],
-  "24bad8e6465ac31d": ["Faza ", ["index"], " z ", ["total"], " · ", ["name"]],
-  "a4ba87803a0e7477": [["where"], ": niepowodzenie"],
-  "6ed3751cdb8207fe": [["where"], " · faza ", ["failed"], ": niepowodzenie"],
+  "ea3f678911f0361e": [
+    "W toku · krok ",
+    ["current"],
+    " z ",
+    ["total"],
+    " · zadanie ",
+    ["failed"],
+    " nie powiodło się"
+  ],
+  "596527d2f5cfb537": ["W toku · zadanie ", ["index"], " z ", ["total"]],
+  "0c018e473f21cfff": ["W toku · zadanie ", ["index"], " z ", ["total"], " nie powiodło się"],
+  "2da3ee47f31aaf38": [
+    "W toku · zadanie ",
+    ["index"],
+    " z ",
+    ["total"],
+    " · zadanie ",
+    ["failed"],
+    " nie powiodło się"
+  ],
   "5c7d127ad8ba5fe5": "Uruchamianie bramki",
-  "13ce6c0e941af539": "Bramka nieudana",
   "57570ad89a399a3b": [
     [
       "count",
@@ -27923,47 +28613,72 @@
   "4c11a723493a6c91": "MR po bramce",
   "0921f28641c3b4f6": [["part"], ", ", ["status"]],
   "adf57d9f524c3dc4": [["title"], ", ", ["status"], ". Otwórz szczegóły"],
-  "bb260b414d34fe40": ["Ukończono ", ["done"], " z ", ["total"], " faz"],
+  "ec2635bc2b88b7ba": ["Ukończono ", ["done"], " z ", ["total"], " zadań"],
   "31035321e526d81f": [["done"], "/", ["total"]],
   "83c8b1cd47559c36": [["cost"], " · ", ["age"]],
-  "7a3ecdbd47bd6023": "Nieaktualne",
-  "69f51cd8de1c5a3c": ["Fazy · ukończono ", ["done"], " z ", ["total"]],
+  "4aa0b311eebc57ec": ["Zadania · ukończono ", ["done"], " z ", ["total"]],
   "5eb8c8980296dbfb": "Dalej",
+  "09bd77fe55fb2a4d": ["Zadanie ", ["number"]],
   "c24b3da1144e3da6": [["status"], " · próba ", ["attempt"]],
   "9c1eef8d76737d7d": ["Bramka · ", ["state"]],
   "7071813d688702e4": ["Bramka · ", ["state"], " · ", ["age"]],
   "4df6bc4723d89e38": "Brak szczegółów kontroli",
-  "952011964368fd9c": ["Fala ", ["number"], " · ", ["wave"], " · ", ["status"]],
-  "15acbdd27654d20e": "Tworzone po rozpoczęciu części",
-  "b61f298d226b0ff1": "Otwiera się po przejściu bramki",
+  "995271a766e668bf": "Gałąź i żądanie scalenia powstaną po rozpoczęciu pracy",
   "d9e1765307098ba6": "Rozpoczęto",
   "fd0a7c2b18ce228b": "Nie rozpoczęto",
   "d1dd092aa7be747d": "Brak aktywności",
   "a6d75dea6219c522": "Jeszcze nic nie wydano",
-  "67fed16ba0d6a03e": "Kopiuj gałąź",
+  "de7e392d7b7d2113": [
+    "Plan tej gałęzi powstaje podczas kończenia etapu ",
+    ["previous"],
+    " inicjatywy"
+  ],
+  "fb53b58b958fa827": "Trwa opracowywanie planu dla tej gałęzi inicjatywy",
+  "44ce529153eec145": ["Plany etapu ", ["number"], " · opracowano ", ["written"], " z ", ["total"]],
+  "c9746203ebe859a9": "Pozycja w rejestrze zadań",
+  "dc458f82c2532d35": "Nie zapisano wyniku",
+  "931ceeb630e6fe9e": "Zależy od",
+  "f41af2885e3db279": "Brak zależności",
+  "bcdedbef18cbf7fc": "Nie udało się otworzyć folderu planu",
+  "be02709045b54bb9": "Podczas otwierania folderu planu wystąpił błąd.",
+  "b3ce911ccc3716df": "Nie można odczytać planu dla tej gałęzi",
+  "27b9a112d9b6e47e": "Serwer nie znalazł pliku planu, który można odczytać.",
+  "4a2bad8c7cc9ecbd": "Otwórz folder",
+  "ea97d8f901ea8d5e": "Wczytywanie planu",
+  "f1e1dc74eb233c16": "Plan",
+  "7a25c78ab42579d2": [
+    "Gałąź w etapie ",
+    ["number"],
+    " inicjatywy · ",
+    ["repo"],
+    " · ",
+    ["status"]
+  ],
+  "3a9c375627fd71c5": ["Gałąź w etapie ", ["number"], " inicjatywy · ", ["status"]],
   "0e9520e0800933ef": "Otwórz MR",
   "5c8dfb4143b0f7a2": ["Ponownie otwarto ", ["title"]],
   "7361415dbddb0076": ["Otworzyć ponownie ", ["title"], "?"],
   "d6dc7906c924ab8d": "RuCode nie zdołał potwierdzić ponownego otwarcia. Sprawdź tablicę przed kolejną próbą.",
   "8ed6d8ff6dd26275": "Otwórz ponownie inicjatywę",
-  "3e4a8d99e3627e5a": [
+  "fc67e6a2bd5cfcdc": [
     ["name"],
     " i ",
     [
       "count",
       "plural",
       {
-        "few": [["count"], " kolejne części"],
-        "many": [["count"], " kolejnych części"],
-        "one": [["count"], " kolejna część"],
-        "other": [["count"], " kolejnej części"]
+        "few": ["jeszcze ", ["count"], " gałęzie"],
+        "many": ["jeszcze ", ["count"], " gałęzi"],
+        "one": ["jeszcze ", ["count"], " gałąź"],
+        "other": ["jeszcze ", ["count"], " gałęzi"]
       }
     ]
   ],
   "6f61b499d44413cb": "w toku",
   "0322b1988e813dfd": ["czeka na ", ["name"]],
   "18e3948d7b68a0e3": [["settled"], " z ", ["total"], " zakończonych"],
-  "8ea80056903bae35": ["Fala ", ["number"], " z ", ["total"], " · ", ["state"]],
+  "646074373e5e7682": ["Etap ", ["number"], " inicjatywy · ", ["title"]],
+  "86d9b39b3c565398": ["· ", ["state"]],
   "cd10398cd5606b7c": "Odłożone",
   "0652a3683a341a9d": "Później",
   "5bd04ca785a1f391": "Dalej",
@@ -27972,6 +28687,8 @@
   "2389a341f7962b64": "Checkout tej inicjatywy zmienił się, gdy okno dialogowe było otwarte, więc powyższe polecenie jest nieaktualne. Zamknij je i sprawdź odświeżoną kartę.",
   "0de7fe488e7bb021": "RuCode nie mógł potwierdzić, czy dispatch ją zamknął. Karta przesunie się dopiero, gdy dispatch zapisze zamknięcie.",
   "e4a8231595b1df3b": "Dowód",
+  "13d2f7b27eaf3dc6": "Przekroczono limit czasu pobierania planu.",
+  "3865af300f625e31": "Nie udało się pobrać planu.",
   "836b74819b1ee5ce": "Podsumowanie Dispatch",
   "c7f5b5951c634a57": ["Zaktualizowano ", ["age"]],
   "5a5ab073eb54a544": ["Kopia z pamięci podręcznej środowiska ", ["environment"]],

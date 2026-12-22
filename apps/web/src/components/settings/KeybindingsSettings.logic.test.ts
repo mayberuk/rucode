@@ -150,6 +150,13 @@ describe("KeybindingsSettings.logic", () => {
     });
   });
 
+  it("labels Thread: Recap through the translation table, not the generated fallback", () => {
+    expect(commandLabel("thread.recap")).toBe("Thread: Recap");
+    expect(commandLabel("thread.recap", (() => "Fil : Récap") as MessageResolver)).toBe(
+      "Fil : Récap",
+    );
+  });
+
   it("captures platform-specific mod shortcuts", () => {
     expect(
       keybindingFromKeyboardEvent(
