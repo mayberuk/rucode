@@ -72,6 +72,12 @@ For a call the coordinator already made:
 
 Each call says whether it can be undone, sometimes with a rough cost. Hover over that chip to read what undoing would involve.
 
+## When work stops moving
+
+RuCode tells the coordinator when work it oversees goes quiet, when a decision is left waiting, or when the same check keeps failing. The coordinator answers what your permissions cover, gets the work going again, or pauses the thread and records why.
+
+You hear about it only when something is yours to decide or do. When a piece of work has steps only you can take, they come on one card.
+
 ## Messages from agents
 
 What you type reaches the coordinator at once. Messages from agents are held and delivered together at its next wake, or right after your own message, and the sender is told when that is. An agent that is blocked raises a question instead.
@@ -80,7 +86,7 @@ What you type reaches the coordinator at once. Messages from agents are held and
 
 Under **Settings → Coordinators and machines**:
 
-- **Rules** lists standing orders and watches, and when each one last fired. Rules also wake the coordinator when a thread's spend passes $50 and each doubling after that, when it nears the ceiling the thread gave, and when the machine stays overloaded.
+- **Rules** lists standing orders and watches, and when each one last fired. Rules also wake the coordinator when a thread's spend passes $50 and each doubling after that, when it nears the ceiling the thread gave, when the machine stays overloaded, and when work [stops moving](#when-work-stops-moving).
 - **Permissions** lists what the coordinator may do without asking, and what is still yours, such as merging, publishing, using secrets and posting in your name.
 
 You set these. Agents can read them but can't change them.
