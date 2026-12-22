@@ -22,6 +22,7 @@ import {
   type AccountSwitchingSettings,
   type ThreadAccountMode,
   type ThreadId,
+  type UsageFleetRead,
   type UsageMachine,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -80,55 +81,6 @@ const connectedIdsAtom = Atom.make((get) =>
     .join("\n"),
 ).pipe(Atom.withLabel("mobile-accounts:connected"));
 
-const idsOf = (key: string) =>
-  key === "" ? [] : key.split("\n").map((id) => EnvironmentId.make(id));
-
-const fleetAtom = Atom.family((key: string) =>
-  Atom.make((get) => {
-    const entries = idsOf(key).flatMap((environmentId) => {
-      // Only success, failure and waiting matter here, not which error a failure carries.
-      const result = get(accountEnvironment.snapshot(environmentId)) as AsyncResult.AsyncResult<
-        AccountRegistrySnapshot,
-        AccountRegistryError
-      >;
-      return lacksMethod(result, WS_METHODS.accountsSubscribe) ? [] : [{ environmentId, result }];
-    });
-    return {
-      ...combineAccountSnapshots(entries),
-      // An open subscription stays `waiting` after every snapshot, so only a missing first one is pending.
-      pending: entries.some(
-        ({ result }) =>
-          !AsyncResult.isSuccess(result) && (AsyncResult.isInitial(result) || result.waiting),
-      ),
-    };
-  }).pipe(Atom.withLabel(`mobile-accounts:fleet:${key}`)),
-);
-
-const readingsAtom = Atom.family((key: string) =>
-  Atom.make((get) => {
-    const combined = combineFleetReads(
-      idsOf(key).flatMap((environmentId) => {
-        const result = get(readingsAtomFor(environmentId));
-        return lacksMethod(result, WS_METHODS.usageRead) ? [] : [{ environmentId, result }];
-      }),
-    );
-    return {
-      readings: accountReadingsOf(combined.read),
-      pending: combined.pending,
-      partial: combined.read?.partial === true,
-      machines: combined.read?.machines ?? ([] as ReadonlyArray<UsageMachine>),
-      failedEnvironments: combined.failedEnvironments,
-    };
-  }).pipe(Atom.withLabel(`mobile-accounts:readings:${key}`)),
-);
-
-interface SwitchingTarget {
-  readonly environmentId: EnvironmentId;
-  readonly presentation: SettingsTarget;
-  readonly settings: AccountSwitchingSettings;
-  readonly canWrite: boolean;
-}
-
 // A cached server config can predate this session, so only a connection seen this session vouches
 // for it. Disabling a machine forgets it: its cached settings stay out once it is enabled again.
 const connectedThisSessionAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
@@ -144,23 +96,156 @@ const connectedThisSessionAtom = Atom.make((get): ReadonlySet<EnvironmentId> => 
   );
 }).pipe(Atom.keepAlive, Atom.withLabel("mobile-accounts:connected-this-session"));
 
+const sessionIdsAtom = Atom.make((get) => [...get(connectedThisSessionAtom)].join("\n")).pipe(
+  Atom.withLabel("mobile-accounts:session-ids"),
+);
+
+const inSessionAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => get(connectedThisSessionAtom).has(environmentId)),
+);
+
+const phaseConnectedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(environmentPresentations.presentationsAtom).get(environmentId)?.connection.phase ===
+      "connected",
+  ),
+);
+
+const idsOf = (key: string) =>
+  key === "" ? [] : key.split("\n").map((id) => EnvironmentId.make(id));
+
+// A machine that dropped keeps what it last reported, so its pools and the toggle stay. The memory
+// lives in a plain atom, not a keepAlive one, which would hold every machine's stream open.
+const lastSnapshotAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): AccountRegistrySnapshot | null => {
+    if (!get(inSessionAtom(environmentId))) return null;
+    const result = get(accountEnvironment.snapshot(environmentId)) as AsyncResult.AsyncResult<
+      AccountRegistrySnapshot,
+      AccountRegistryError
+    >;
+    if (AsyncResult.isSuccess(result)) return result.value;
+    return Option.getOrElse(get.self<AccountRegistrySnapshot | null>(), () => null);
+  }),
+);
+
+const lastReadAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): UsageFleetRead | null => {
+    if (!get(inSessionAtom(environmentId))) return null;
+    const result = get(readingsAtomFor(environmentId));
+    if (AsyncResult.isSuccess(result)) return result.value;
+    return Option.getOrElse(get.self<UsageFleetRead | null>(), () => null);
+  }),
+);
+
+const asStale = (read: UsageFleetRead): UsageFleetRead => ({
+  ...read,
+  answers: read.answers.map((answer) =>
+    answer.body._tag === "accounts"
+      ? {
+          ...answer,
+          body: {
+            ...answer.body,
+            result: answer.body.result.map((reading) => ({
+              ...reading,
+              windows: reading.windows.map((window) => ({ ...window, stale: true })),
+            })),
+          },
+        }
+      : answer,
+  ),
+});
+
+/**
+ * Whether a machine in the session still owes its first answer, and whether it is named as not
+ * reporting. One that dropped, or that has data from before, never leaves the screen waiting.
+ */
+function machineStatus(
+  result: AsyncResult.AsyncResult<unknown, unknown>,
+  connected: boolean,
+  hasLast: boolean,
+) {
+  return {
+    pending:
+      connected &&
+      !hasLast &&
+      !AsyncResult.isSuccess(result) &&
+      (AsyncResult.isInitial(result) || result.waiting),
+    failed: !connected || AsyncResult.isFailure(result),
+  };
+}
+
+const fleetAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const entries = idsOf(key).flatMap((environmentId) => {
+      // Only success, failure and waiting matter here, not which error a failure carries.
+      const result = get(accountEnvironment.snapshot(environmentId)) as AsyncResult.AsyncResult<
+        AccountRegistrySnapshot,
+        AccountRegistryError
+      >;
+      if (lacksMethod(result, WS_METHODS.accountsSubscribe)) return [];
+      const last = get(lastSnapshotAtom(environmentId));
+      const status = machineStatus(result, get(phaseConnectedAtom(environmentId)), last !== null);
+      return [
+        { environmentId, result: last === null ? result : AsyncResult.success(last), status },
+      ];
+    });
+    return {
+      ...combineAccountSnapshots(entries),
+      // An open subscription stays `waiting` after every snapshot, so only a missing first one is pending.
+      pending: entries.some(({ status }) => status.pending),
+      failedEnvironments: entries.flatMap(({ environmentId, status }) =>
+        status.failed ? [environmentId] : [],
+      ),
+    };
+  }).pipe(Atom.withLabel(`mobile-accounts:fleet:${key}`)),
+);
+
+const readingsAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const entries = idsOf(key).flatMap((environmentId) => {
+      const result = get(readingsAtomFor(environmentId));
+      if (lacksMethod(result, WS_METHODS.usageRead)) return [];
+      const last = get(lastReadAtom(environmentId));
+      const connected = get(phaseConnectedAtom(environmentId));
+      const status = machineStatus(result, connected, last !== null);
+      const shown =
+        last === null || (connected && AsyncResult.isSuccess(result))
+          ? result
+          : AsyncResult.success(asStale(last));
+      return [{ environmentId, result: shown, status }];
+    });
+    const combined = combineFleetReads(entries);
+    return {
+      readings: accountReadingsOf(combined.read),
+      pending: entries.some(({ status }) => status.pending),
+      partial: combined.read?.partial === true,
+      machines: combined.read?.machines ?? ([] as ReadonlyArray<UsageMachine>),
+      failedEnvironments: entries.flatMap(({ environmentId, status }) =>
+        status.failed ? [environmentId] : [],
+      ),
+    };
+  }).pipe(Atom.withLabel(`mobile-accounts:readings:${key}`)),
+);
+
+interface SwitchingTarget {
+  readonly environmentId: EnvironmentId;
+  readonly presentation: SettingsTarget;
+  readonly settings: AccountSwitchingSettings;
+  readonly canWrite: boolean;
+}
+
 const switchingTargetsAtom = Atom.make((get): ReadonlyArray<SwitchingTarget> => {
   const connectedThisSession = get(connectedThisSessionAtom);
   return [...get(environmentPresentations.presentationsAtom)].flatMap(
     ([environmentId, presentation]) => {
       const serverConfig = presentation.serverConfig;
       if (serverConfig === null) return [];
-      const phase = presentation.connection.phase;
       // A machine that dropped keeps its last synced value so the toggle does not flicker, but takes
       // no write. One that is disabled or has not connected this session contributes nothing.
-      if (
-        !connectedThisSession.has(environmentId) ||
-        (phase !== "connected" && phase !== "connecting" && phase !== "reconnecting")
-      ) {
-        return [];
-      }
+      if (!connectedThisSession.has(environmentId)) return [];
       const canWrite =
-        phase === "connected" &&
+        presentation.connection.phase === "connected" &&
         sessionHasScope(
           get(environmentSession.sessionStateAtom(environmentId)),
           AuthSettingsWriteScope,
@@ -199,13 +284,13 @@ function useVisible() {
 
 export function useAccountFleet() {
   const visible = useVisible();
-  const key = useAtomValueWhileVisible(connectedIdsAtom, visible);
+  const key = useAtomValueWhileVisible(sessionIdsAtom, visible);
   return useAtomValueWhileVisible(fleetAtom(key), visible);
 }
 
 export function useAccountReadings() {
   const visible = useVisible();
-  const key = useAtomValueWhileVisible(connectedIdsAtom, visible);
+  const key = useAtomValueWhileVisible(sessionIdsAtom, visible);
   return useAtomValueWhileVisible(readingsAtom(key), visible);
 }
 

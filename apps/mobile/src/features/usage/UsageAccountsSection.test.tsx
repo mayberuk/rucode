@@ -488,7 +488,8 @@ fake.sessionAtom = (id) => {
 const presentationsAtom = Atom.make(new Map<EnvironmentId, unknown>());
 fake.presentationsAtom = presentationsAtom;
 
-const registry = AtomRegistry.make();
+// Each test gets its own registry: a machine's last known data would otherwise carry over.
+let registry = AtomRegistry.make();
 
 function presentation(environmentId: EnvironmentId, value: Machine) {
   return {
@@ -570,6 +571,7 @@ const on = DEFAULT_ACCOUNT_SWITCHING_SETTINGS;
 const off = { ...on, automatic: false };
 
 afterEach(() => {
+  registry = AtomRegistry.make();
   fake.snapshotReads = [];
   fake.usageReads = [];
 });
@@ -1153,6 +1155,117 @@ describe("UsageAccountsSection", () => {
       using screen = render(withWorkbox({}));
       screen.update(withWorkbox({ connected: false }));
       expect(fake.toggle).toMatchObject({ value: null, disabled: false });
+    });
+  });
+
+  describe("a machine that dropped keeps its last snapshot and readings, shown as stale", () => {
+    const lastKnown = (key: AccountKey, left: number) => [
+      reading(key, [window("session", left, "Thu 15:40"), window("weekly", 29, "Fri 09:00")]),
+    ];
+    const connectedSole = (left = 12): Record<EnvironmentId, Machine> => ({
+      [devbox]: {
+        snapshot: live(switchableDevbox),
+        read: ok(fleetRead(devbox, lastKnown(codexMain, left))),
+        settings: off,
+      },
+    });
+    const offline = (
+      extra: Pick<Machine, "snapshot" | "read">,
+    ): Record<EnvironmentId, Machine> => ({
+      [devbox]: { ...extra, settings: off, connected: false },
+    });
+    const failed = <A,>(): Result<A> => AsyncResult.failure(Cause.fail(new Error("dropped")));
+    const toggleSection = [
+      "Automatic switching",
+      "This connection cannot change settings.",
+      "devbox · biruk isn't reporting",
+      "Retry",
+    ];
+
+    it("keeps the pools, the toggle and its last value, and names the machine with Retry", () => {
+      using screen = render(connectedSole());
+      screen.update(offline({ snapshot: failed(), read: failed() }));
+      const [toggle, pool] = sections(screen.container);
+      expect(toggle).toEqual(toggleSection);
+      expect(fake.toggle).toMatchObject({ value: false, disabled: true });
+      expect(pool?.[0]).toBe("Personal Codex");
+      expect(pool).toEqual(expect.arrayContaining(["Main", "Spare"]));
+      expect(pool).toContain("5h 12% left · As of 14:00");
+      expect(pool).toContain("Week 29% left · As of 14:00");
+      expect(pool).not.toContain("Loading usage…");
+      expect(screen.container.querySelector('button[aria-label="Retry devbox · biruk"]')).not.toBe(
+        null,
+      );
+    });
+
+    it("settles instead of waiting forever when the dropped machine's results reset to initial", () => {
+      using screen = render(connectedSole());
+      screen.update(
+        offline({ snapshot: AsyncResult.initial(true), read: AsyncResult.initial(true) }),
+      );
+      const [toggle, pool] = sections(screen.container);
+      expect(toggle).toEqual(toggleSection);
+      expect(pool).toContain("5h 12% left · As of 14:00");
+      expect(texts(screen.container)).not.toContain("Loading usage…");
+    });
+
+    it("keeps a dropped machine's snapshot when only its readings are lost", () => {
+      using screen = render(connectedSole());
+      screen.update(offline({ snapshot: live(switchableDevbox), read: failed() }));
+      const [toggle, pool] = sections(screen.container);
+      expect(toggle).toEqual(toggleSection);
+      expect(pool).toEqual(expect.arrayContaining(["Main", "Spare", "5h 12% left · As of 14:00"]));
+    });
+
+    it("clears the Retry line and shows fresh data once it reconnects", () => {
+      using screen = render(connectedSole());
+      screen.update(offline({ snapshot: failed(), read: failed() }));
+      screen.update({
+        [devbox]: { ...connectedSole(40)[devbox]!, settings: off },
+      });
+      const [toggle, pool] = sections(screen.container);
+      expect(toggle).toEqual(["Automatic switching"]);
+      expect(fake.toggle).toMatchObject({ value: false, disabled: false });
+      expect(pool).toContain("5h 40% left · 15:40");
+      expect(pool?.some((text) => text.includes("As of"))).toBe(false);
+      expect(screen.container.querySelector("button")).toBeNull();
+    });
+
+    it("keeps the other machines showing and names only the one that dropped", () => {
+      using screen = render(mockFleet());
+      screen.update({
+        ...mockFleet(),
+        [macBook]: { snapshot: failed(), read: failed(), settings: on, connected: false },
+      });
+      const [toggle, ...pools] = sections(screen.container);
+      expect(toggle).toEqual(["Automatic switching", "MacBook isn't reporting", "Retry"]);
+      expect(pools.map((pool) => pool[0])).toEqual([
+        "Personal Claude",
+        "Personal Codex",
+        "Work Claude",
+      ]);
+      expect(pools.flat()).toContain("Different account on MacBook");
+    });
+
+    it("shows nothing for a machine that never connected this session", () => {
+      using screen = render(offline({ snapshot: failed(), read: failed() }));
+      expect(sections(screen.container)).toEqual([]);
+      expect(texts(screen.container)).toEqual([]);
+      expect(hasToggle(screen.container)).toBe(false);
+      expect(screen.container.querySelector("[data-limits]")).not.toBeNull();
+    });
+
+    it("shows nothing for a machine the owner disabled, even once it is enabled again but not yet connected", () => {
+      using screen = render(connectedSole());
+      screen.update({
+        [devbox]: { ...offline({ snapshot: failed(), read: failed() })[devbox]!, enabled: false },
+      });
+      expect(sections(screen.container)).toEqual([]);
+      expect(hasToggle(screen.container)).toBe(false);
+      screen.update({
+        [devbox]: { ...offline({ snapshot: failed(), read: failed() })[devbox]!, enabled: true },
+      });
+      expect(sections(screen.container)).toEqual([]);
     });
   });
 
