@@ -457,10 +457,12 @@ export function AccountsCanvas({
     place(id, next);
   };
 
-  const onEscape = (event: KeyboardEvent<HTMLDivElement>) => {
-    // Popups portal outside this element and close themselves first.
-    if (event.key !== "Escape" || !(event.target instanceof Node)) return;
-    if (!event.currentTarget.contains(event.target)) return;
+  const onEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== "Escape" || canvas === null || !(event.target instanceof Node)) return;
+    // Focus can sit on the body or on a header control after Expand. Popups portal outside the
+    // Settings dialog and close themselves first.
+    const scope = canvas.closest('[role="dialog"]') ?? canvas;
+    if (event.target !== document.body && !scope.contains(event.target)) return;
     const step = canvasEscapeStep({
       menu: helpOpen,
       confirm: confirm !== null,
@@ -483,7 +485,12 @@ export function AccountsCanvas({
       onSelect(null);
       onCloseRules();
     } else onExpandedChange(false);
-  };
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape must be caught before the modal's own document listener, which runs wherever focus is
+  useEffect(() => {
+    document.addEventListener("keydown", onEscape, true);
+    return () => document.removeEventListener("keydown", onEscape, true);
+  }, []);
 
   const linkAccount = link === null ? undefined : accountOf(link.accountKey);
   const linkLabel = linkAccount === undefined ? "" : labelOfAccount(linkAccount);
@@ -546,7 +553,7 @@ export function AccountsCanvas({
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1" onKeyDown={onEscape}>
+    <div className="relative flex min-h-0 flex-1">
       <div
         ref={setCanvas}
         role="group"

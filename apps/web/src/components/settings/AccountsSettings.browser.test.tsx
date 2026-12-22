@@ -990,26 +990,32 @@ describe("AccountsSettings", () => {
       });
     });
 
+    function ExpandableSettings() {
+      const { expanded, onKeyDown } = useAccountsExpanded(ACCOUNTS_PATH);
+      return (
+        <AppRouteModal label="Settings" fullWindow={expanded}>
+          <div className="relative flex min-h-0 flex-1" onKeyDown={onKeyDown}>
+            {expanded ? null : <nav aria-label="Settings sections">Accounts</nav>}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <header className="flex gap-2">
+                <AccountsHeaderAction />
+              </header>
+              <AccountsSettings />
+            </div>
+          </div>
+        </AppRouteModal>
+      );
+    }
+    const expandableSettings = () => (
+      <AppAtomRegistryProvider>
+        <ExpandableSettings />
+      </AppAtomRegistryProvider>
+    );
+
     it("expands to the full window without the Settings nav, and Escape brings both back", async () => {
       await using _wide = await wideWindow();
       setup();
-      function ExpandableSettings() {
-        const { expanded, onKeyDown } = useAccountsExpanded(ACCOUNTS_PATH);
-        return (
-          <AppRouteModal label="Settings" fullWindow={expanded}>
-            <div className="relative flex min-h-0 flex-1" onKeyDown={onKeyDown}>
-              {expanded ? null : <nav aria-label="Settings sections">Accounts</nav>}
-              <AccountsSettings />
-            </div>
-          </AppRouteModal>
-        );
-      }
-      await using _screen = await render(
-        <AppAtomRegistryProvider>
-          <ExpandableSettings />
-        </AppAtomRegistryProvider>,
-        { router: "/settings/accounts" },
-      );
+      await using _screen = await render(expandableSettings(), { router: "/settings/accounts" });
       const settings = page.getByRole("dialog", { name: "Settings" });
       await expect.element(machineNode("MacBook")).toBeVisible();
       await expect
@@ -1031,6 +1037,45 @@ describe("AccountsSettings", () => {
         .toBeVisible();
       await expect.element(settings).toBeVisible();
       await expect.element(page.getByRole("button", { name: "Expand canvas" })).toBeVisible();
+    });
+
+    it("steps back from the full window on Escape when focus has left the page", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      await using _screen = await render(expandableSettings(), { router: "/settings/accounts" });
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Expand canvas" }));
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .not.toBeInTheDocument();
+
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).toBe(document.body);
+      await userEvent.keyboard("{Escape}");
+
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .toBeVisible();
+      await expect.element(settings).toBeVisible();
+    });
+
+    it("leaves the full window when the view switches to List", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      await using _screen = await render(expandableSettings(), { router: "/settings/accounts" });
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Expand canvas" }));
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .not.toBeInTheDocument();
+
+      await userEvent.click(page.getByRole("button", { name: "List", exact: true }));
+
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .toBeVisible();
+      await expect.element(page.getByRole("heading", { name: "Personal Claude" })).toBeVisible();
     });
   });
 });

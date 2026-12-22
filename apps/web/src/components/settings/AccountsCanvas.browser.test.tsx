@@ -560,6 +560,26 @@ describe("AccountsCanvas", () => {
     await expect.element(page.getByLabelText("Expanded")).toHaveTextContent("false");
   });
 
+  it("steps Escape back the same way when focus is not inside the canvas", async () => {
+    await page.viewport(1280, 800);
+    await using _screen = await render(<Harness />);
+    await page.getByRole("button", { name: "Expand canvas" }).click();
+    await machineNode("devbox · work").click();
+    await commands.resetPointer();
+    await expect
+      .element(page.getByLabelText("Selection"))
+      .toHaveTextContent(JSON.stringify({ kind: "machine", environmentId: devboxWork }));
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByLabelText("Selection")).toHaveTextContent("null");
+    await expect.element(page.getByLabelText("Expanded")).toHaveTextContent("true");
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByLabelText("Expanded")).toHaveTextContent("false");
+  });
+
   it("shows a machine's snapshot failure on its node", async () => {
     await page.viewport(1280, 800);
     await using _screen = await render(

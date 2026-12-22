@@ -40,7 +40,9 @@ const NEVER_EXPANDED = Atom.make(false);
 export function useAccountsExpanded(pathname: string) {
   const onAccounts = pathname === ACCOUNTS_PATH;
   const [expanded, setExpanded] = useAtom(onAccounts ? accountsExpandedAtom : NEVER_EXPANDED);
-  const shown = onAccounts && expanded;
+  // The Expand control is on the canvas only, so a list has no way back out of it.
+  const { view } = useAccountsView();
+  const shown = onAccounts && expanded && view === "canvas";
   return {
     expanded: shown,
     setExpanded,

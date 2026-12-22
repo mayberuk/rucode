@@ -171,6 +171,7 @@ export function AccountsHeaderAction() {
   const [open, setOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useAtom(switchingRulesOpenAtom);
   const { view, narrow, setView } = useAccountsView();
+  const { setExpanded } = useAccountsExpanded(ACCOUNTS_PATH);
   const gt = useGT();
   return (
     <>
@@ -193,6 +194,7 @@ export function AccountsHeaderAction() {
           onValueChange={(next) => {
             const value = next[0];
             if (value === "canvas" || value === "list") setView(value);
+            if (value === "list") setExpanded(false);
           }}
         >
           <Toggle value="canvas">
