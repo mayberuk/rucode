@@ -207,6 +207,9 @@ export const DispatchRunView = Schema.Struct({
       kind: Schema.String,
       personOnly: Schema.NullOr(Schema.Literals(["secret", "outside-grant"])),
       needsPerson: Schema.Boolean,
+      /** The folder it was raised in, which can differ from the run's. */
+      dir: Schema.optionalKey(Schema.String),
+      raisedAt: Schema.optionalKey(IsoDateTime),
     }),
   ),
   resolvedDecisions: Schema.Array(
@@ -217,9 +220,12 @@ export const DispatchRunView = Schema.Struct({
       chosenBy: Schema.String,
       chosenVia: Schema.NullOr(Schema.String),
       at: IsoDateTime,
+      dir: Schema.optionalKey(Schema.String),
     }),
   ).check(Schema.isMaxLength(10)),
   silenceConfirmed: Schema.NullOr(Schema.Literals(["alive", "gone", "unknown"])),
+  /** The driving thread. Never derive its stage from this: one merged part does not end its work. */
+  threadId: Schema.optionalKey(ThreadId),
 });
 export type DispatchRunView = typeof DispatchRunView.Type;
 
