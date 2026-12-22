@@ -100,9 +100,11 @@ and permission claims match what the protocol can enforce.
   across the pool, while the credential key is the real path of the config folder, which still differs.
   So the existing transition policy picks a native resume only where transcripts are shared, and a
   summary handoff everywhere else. Linking rather than copying keeps one transcript per conversation.
-  Nothing reads, moves or copies a credential or transcript file; the only filesystem change is that
-  symlink, made where a home's `projects` entry is missing or an empty folder. Switching decisions
-  live in `@t3tools/shared/accountSwitching`. Only the server's turn planner acts on `planTurnAccount`;
+  Nothing reads, moves or copies a credential or transcript file. The overlay only touches each
+  home's `projects` entry: it creates the anchor home's folder when missing, and removes an empty
+  folder in another home to put the symlink in its place. A home that already holds transcripts is left
+  unlinked and falls back to a summary. Switching decisions live in
+  `@t3tools/shared/accountSwitching`. Only the server's turn planner acts on `planTurnAccount`;
   the chip, banner, Usage forecasts and Canvas call other functions of that module, so a rule changes
   in one place. `AUTOMATIC_SWITCHING_PROVIDERS` limits automatic moves to Codex, while pins and Return
   at a time work for every provider. Account modes and switch items ride thread events, so the feature

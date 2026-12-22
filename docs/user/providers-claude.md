@@ -40,7 +40,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 ## Steering, usage limits, and tasks
 
 - **Steering**: Steered messages wait until Claude finishes its active tool calls, then enter the same turn (or queue for the next turn if Claude exits or drops them).
-- **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later. RuCode does not retry a Claude turn on another account; pin the thread to another account if you want it to continue now.
+- **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later. RuCode never picks another account for a Claude thread. Pinning the thread to another account sends its next turn there, but the pin is not a resume: the stopped turn continues when you send a message or press **Resume**, or at the reset if **Resume after usage limits** is on. See [Accounts](./accounts.md#when-a-thread-hits-a-usage-limit).
 - **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
 - **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
 
