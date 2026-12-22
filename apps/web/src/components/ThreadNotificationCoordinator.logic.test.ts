@@ -10,6 +10,7 @@ import {
 const working: ThreadNotificationObservation = {
   attention: null,
   requestId: null,
+  card: null,
   settled: false,
   completedAt: null,
   backgroundWake: false,
@@ -17,6 +18,7 @@ const working: ThreadNotificationObservation = {
 const completed = (at: number): ThreadNotificationObservation => ({
   attention: null,
   requestId: null,
+  card: null,
   settled: true,
   completedAt: at,
   backgroundWake: false,
@@ -26,7 +28,7 @@ const woke = (at: number): ThreadNotificationObservation => ({
   ...completed(at),
   backgroundWake: true,
 });
-const visible = { archived: false, quiet: false, snoozed: false };
+const visible = { unlisted: false, quiet: false, snoozed: false };
 const snoozed = { ...visible, snoozed: true };
 
 function fakeTimers(): Disposable {
@@ -112,6 +114,38 @@ describe("createThreadNotificationGate", () => {
     ]);
   });
 
+  it("notifies a recorded question once, though the next run hides it and asks it again", () => {
+    const { notify, observe } = harness();
+    const question = (id: string) => ({ ...working, attention: `input:${id}`, requestId: id });
+    observe(working);
+    observe(question("question:older"));
+    observe(working);
+    observe(question("question:older"));
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+    observe(question("question:newer"));
+    expect(notify).toHaveBeenCalledTimes(2);
+    observe(working);
+    observe(question("question:older"));
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("notifies a call card once and never in place of how a run beside it ended", () => {
+    const { notify, observe } = harness();
+    const card = "input:question:call-1";
+    observe(working);
+    observe({ ...completed(1), card });
+    expect(notify.mock.calls).toEqual([
+      ["thread", "card"],
+      ["thread", "completion"],
+    ]);
+    observe({ ...working, card });
+    observe({ ...working, attention: "run-2:failed", card });
+    expect(notify.mock.calls.slice(2)).toEqual([["thread", "input"]]);
+    observe({ ...working, attention: "run-2:failed" });
+    observe({ ...working, attention: "run-2:failed", card });
+    expect(notify).toHaveBeenCalledTimes(3);
+  });
+
   it("never notifies existing, archived or stopped completions, including when unarchived", () => {
     const { notify, observe } = harness();
     observe(completed(1));
@@ -119,7 +153,7 @@ describe("createThreadNotificationGate", () => {
     observe(completed(2), { ...visible, quiet: true });
     observe(completed(2));
     observe(working);
-    observe(completed(3), { ...visible, archived: true });
+    observe(completed(3), { ...visible, unlisted: true });
     observe(completed(3));
     expect(notify).not.toHaveBeenCalled();
     observe(working);

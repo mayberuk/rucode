@@ -722,6 +722,16 @@
   "646a8bc95b317f8c": "Kopiera tråd",
   "90b4f7b247511d54": "Kopiera tråd-id",
   "37217296b2d03faf": "Flytta till projekt…",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Stäng frågan",
+        "other": "Stäng frågorna"
+      }
+    ]
+  ],
   "08a29ac62ed7b44d": "Lossa",
   "a0e3354bdf2fe7d5": "Fäst",
   "662e3aee2fab6995": "Beteende för automatisk markering som klar",
@@ -804,6 +814,7 @@
   "69b2b255571329bf": "Kunde inte väcka tråden",
   "15addf845885ce67": "Miljöns server stöder inte snooze än. Uppdatera servern för att väcka tråden.",
   "62e60c21801387a4": "Tråden kunde inte väckas.",
+  "7ee3a433a4fd81bb": "Det gick inte att stänga frågan",
   "f82afa7fcd46d6f0": "Kunde inte fästa tråden",
   "9ade536105186bfc": "Den här miljöns server stöder inte fästning än. Uppdatera servern för att använda Fäst.",
   "621572aad5273a78": "Tråden kunde inte fästas.",

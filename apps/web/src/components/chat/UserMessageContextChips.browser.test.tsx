@@ -14,7 +14,7 @@ import { remapComposerContextAttachments } from "@t3tools/shared/composerContext
 import { AtomRegistry } from "effect/reactivity";
 import type { ComponentProps, ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { buildMessageContext } from "~/lib/composerContextRecords";
@@ -489,7 +489,8 @@ it("opens the preview when the mouse rests on the chip", async () => {
   const chip = screen.getByRole("button", { name: `Note, ${title}` });
 
   expect(chip.element()).not.toHaveAttribute("data-popup-open");
-  await userEvent.hover(chip);
+  // Vitest advances fake time while a real hover is pending, which can use up the delay.
+  await act(() => chip.element().dispatchEvent(new MouseEvent("mouseenter")));
   await act(() => vi.advanceTimersByTimeAsync(349));
   expect(previewPopups()).toHaveLength(0);
   await act(() => vi.advanceTimersByTimeAsync(1));

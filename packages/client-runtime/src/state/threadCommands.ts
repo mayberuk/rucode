@@ -51,6 +51,7 @@ import {
   linkThreadIssue,
   respondToThreadApproval,
   respondToThreadUserInput,
+  dismissThreadQuestions,
   dismissThreadUserInput,
   revertThreadCheckpoint,
   setThreadInteractionMode,
@@ -471,6 +472,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     dismissUserInput: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:dismiss-user-input",
       execute: dismissThreadUserInput,
+      scheduler,
+      concurrency,
+    }),
+    dismissQuestions: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:dismiss-questions",
+      execute: dismissThreadQuestions,
       scheduler,
       concurrency,
     }),

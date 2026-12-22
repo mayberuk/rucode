@@ -84,6 +84,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunCompletedAt: "null",
   latestRunStopRequested: { default: false },
   latestRunBackgroundWake: { default: false },
+  latestRunQuietWake: { default: false },
   activeRunId: "null",
   activityRunStartedAt: "null",
   activityRunStatus: "null",
@@ -113,6 +114,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   unsettledAt: "null",
   snoozedUntil: "null",
   snoozedAt: "null",
+  overseenByThreadId: "null",
   openQuestions: "empty-array",
   openQuestionCount: { default: 0 },
   possibleQuestionAt: "null",
@@ -188,7 +190,12 @@ const THREAD_SHELL_DEFAULTS = compilePolicyDefaults(THREAD_SHELL_WIRE_POLICY);
 // Older compact shells omit these fields. Expanding their defaults would change those rows.
 const THREAD_SHELL_EXPANSION_DEFAULTS = compilePolicyDefaults(
   THREAD_SHELL_WIRE_POLICY,
-  new Set<keyof ThreadShellEncoded>(["openQuestions", "openQuestionCount", "possibleQuestionAt"]),
+  new Set<keyof ThreadShellEncoded>([
+    "openQuestions",
+    "openQuestionCount",
+    "possibleQuestionAt",
+    "overseenByThreadId",
+  ]),
 );
 const PROJECT_SHELL_DEFAULTS = compilePolicyDefaults(PROJECT_SHELL_WIRE_POLICY);
 const LINEAGE_NULL_KEYS: ReadonlyArray<keyof ThreadLineageEncoded> = [

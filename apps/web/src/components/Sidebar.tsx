@@ -41,11 +41,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   deriveThreadListShelves,
-  filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
   searchThreadList,
+  splitThreadListThreads,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -79,6 +79,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import {
+  dismissibleQuestionKeys,
   resolveListedAncestorThreadRef,
   unloadedOlderSettledCount,
 } from "@t3tools/client-runtime/state/threads";
@@ -486,6 +487,7 @@ interface SidebarThreadPartitionInput {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
+  readonly routeRowThreadKey: string | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -635,6 +637,7 @@ function useSidebarThreads(input: {
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
+    routeRowThreadKey,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -744,6 +747,7 @@ function useSidebarThreads(input: {
           scopes: olderSettledScopes,
           threads: [
             ...partition.visibleThreads,
+            ...partition.coordinatedThreads,
             ...input.coordinatorThreads,
             ...missingCoordinatorThreads,
           ],
@@ -824,6 +828,7 @@ function useSidebarThreads(input: {
       ...snoozedThreads,
       ...settledThreads,
       ...partition.nestedPairSeats,
+      ...(waitingFilterOn ? EMPTY_THREADS : partition.coordinatedThreads),
     ],
     settledVisibleCount,
     settledCount,
@@ -882,6 +887,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
+    routeRowThreadKey,
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
@@ -889,10 +895,15 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     pairSeatKeys,
   } = input;
   const preciseNow = new Date().toISOString();
-  const listed =
+  const split =
     pairSeatKeys.size > 0
-      ? filterVisibleThreadListThreads(threads, { scopedProjectKeys, delegatedUnderParent })
+      ? splitThreadListThreads(threads, {
+          scopedProjectKeys,
+          delegatedUnderParent,
+          openThreadKey: routeRowThreadKey,
+        })
       : null;
+  const listed = split?.visibleThreads ?? null;
   const visible = listed === null ? threads : withoutNestedPairSeats(listed, pairSeatKeys);
   const nestedPairSeats =
     listed === null
@@ -910,6 +921,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     now: preciseNow,
     scopedProjectKeys,
     delegatedUnderParent,
+    openThreadKey: routeRowThreadKey,
     snoozeEnvironmentIds: serverConfigs,
     settlementEnvironmentIds: serverConfigs,
     workingShelfEnabled,
@@ -978,6 +990,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
+    coordinatedThreads: split?.coordinatedThreads ?? partition.coordinatedThreads,
     nestedPairSeats,
     snoozeNow: preciseNow,
     earlierJarvisThreadKeys: earlierJarvis,
@@ -1284,6 +1297,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    dismissThreadQuestions,
     pinThread,
     unpinThread,
     confirmAndUnpinThread,
@@ -3496,6 +3510,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               autoSettleEnabled: thread.autoSettleDisabledAt == null,
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+              dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
               isRegeneratingTitle,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
@@ -3613,6 +3628,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unsnooze":
             attemptUnsnooze(threadRef);
             return;
+          case "dismiss-question": {
+            const result = await dismissThreadQuestions(threadRef);
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              const error = squashAtomCommandFailure(result);
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt`Failed to dismiss question`,
+                  description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+                }),
+              );
+            }
+            return;
+          }
           case "pin":
             attemptPin(threadRef);
             return;

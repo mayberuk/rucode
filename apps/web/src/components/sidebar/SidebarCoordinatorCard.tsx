@@ -24,7 +24,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   callsBadgeTooltip,
-  callsToReview,
+  callsNeedingYou,
   coordinatorCardDatum,
   coordinatorCardRows,
   overseenCount,
@@ -51,27 +51,14 @@ function useCardFormat(now: Date) {
   };
 }
 
-export function CoordinatorCallsBadge({
-  count,
-  waitsForYou,
-}: {
-  readonly count: number;
-  readonly waitsForYou: number;
-}) {
+export function CoordinatorCallsBadge({ count }: { readonly count: number }) {
   const m = useMessages();
   if (count <= 0) return null;
   return (
     <Tooltip>
       <TooltipTrigger
         delay={200}
-        render={
-          <Badge
-            size="sm"
-            variant={waitsForYou > 0 ? "warning" : "secondary"}
-            data-calls-badge={waitsForYou > 0 ? "warning" : "normal"}
-            className="shrink-0"
-          />
-        }
+        render={<Badge size="sm" variant="warning" data-calls-badge="" className="shrink-0" />}
       >
         <InboxIcon aria-hidden />
         {count > 99 ? "99+" : String(count)}
@@ -267,7 +254,6 @@ export function SidebarCoordinatorCard({
     );
   } else if (settled !== null) {
     const { attention, rest } = coordinatorCardRows(settled, now);
-    const calls = callsToReview(settled);
     const row = (record: CoordinatorThreadRecord) => (
       <CardRow
         key={record.threadId}
@@ -290,9 +276,7 @@ export function SidebarCoordinatorCard({
         </div>
         <div className="mx-2 mt-1 h-px bg-foreground/8" />
         <div className="flex items-center gap-2 px-3 pt-2">
-          {vouched ? (
-            <CoordinatorCallsBadge count={calls.count} waitsForYou={calls.waitsForYou} />
-          ) : null}
+          {vouched ? <CoordinatorCallsBadge count={callsNeedingYou(settled)} /> : null}
           <Button size="xs" variant="ghost" className="ms-auto" onClick={onReview}>
             {gt({ context: "open the coordinator's calls to review" })`Review`}
           </Button>

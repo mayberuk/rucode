@@ -6,9 +6,11 @@ import {
   MessageId,
   ProjectId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   WatchId,
   type CacheWindow,
+  type CoordinatorCall,
   type CoordinatorThreadRecord,
   type CoordinatorWatch,
   type DispatchRunView,
@@ -41,7 +43,12 @@ import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
-import { WakeInputs, WakeRules, layer as rulesLayer } from "./WakeRules.ts";
+import {
+  WakeInputs,
+  WakeRules,
+  layer as rulesLayer,
+  type OpenThreadQuestion,
+} from "./WakeRules.ts";
 import {
   CacheWindowSource,
   WakeDelivery,
@@ -159,6 +166,11 @@ class Rig extends Context.Service<
     readonly recovery: Ref.Ref<"launch" | "heartbeat" | "unknown" | null>;
     readonly dispatch: PubSub.PubSub<DispatchFeedChange>;
     readonly calls: PubSub.PubSub<CallChange>;
+    readonly openCalls: Ref.Ref<ReadonlyArray<CoordinatorCall>>;
+    readonly superseded: Queue.Queue<readonly [string, string, string | null]>;
+    readonly runs: Ref.Ref<ReadonlyArray<DispatchRunView>>;
+    readonly workerAsks: Ref.Ref<ReadonlyArray<OpenThreadQuestion>>;
+    readonly workerRequest: Ref.Ref<RuntimeRequestId | null>;
     readonly watches: Ref.Ref<ReadonlyArray<CoordinatorWatch>>;
     readonly machine: Ref.Ref<HostView | null>;
     readonly flags: Ref.Ref<ReadonlyArray<FrictionFlag> | null>;
@@ -179,6 +191,11 @@ const rigLayer = Layer.effect(
       recovery: yield* Ref.make<"launch" | "heartbeat" | "unknown" | null>(null),
       dispatch: yield* PubSub.unbounded<DispatchFeedChange>(),
       calls: yield* PubSub.unbounded<CallChange>(),
+      openCalls: yield* Ref.make<ReadonlyArray<CoordinatorCall>>([]),
+      superseded: yield* Queue.unbounded<readonly [string, string, string | null]>(),
+      runs: yield* Ref.make<ReadonlyArray<DispatchRunView>>([]),
+      workerAsks: yield* Ref.make<ReadonlyArray<OpenThreadQuestion>>([]),
+      workerRequest: yield* Ref.make<RuntimeRequestId | null>(null),
       watches: yield* Ref.make<ReadonlyArray<CoordinatorWatch>>([]),
       machine: yield* Ref.make<HostView | null>(null),
       flags: yield* Ref.make<ReadonlyArray<FrictionFlag> | null>(null),
@@ -220,6 +237,7 @@ const doubles = Layer.unwrap(
       Layer.mock(DispatchFeedIngest)({
         changes: Stream.fromPubSub(rig.dispatch),
         refresh: Effect.void,
+        runs: Ref.get(rig.runs),
         latestLaunchAfter: (dir, part, wave, after, until) =>
           Effect.map(Ref.get(rig.recovery), (recovery) => {
             if (recovery === "unknown") return undefined;
@@ -232,7 +250,12 @@ const doubles = Layer.unwrap(
             return recovery === null ? null : { kind: recovery, at: at(120) };
           }),
       }),
-      Layer.mock(CoordinatorCalls)({ changes: Stream.fromPubSub(rig.calls) }),
+      Layer.mock(CoordinatorCalls)({
+        changes: Stream.fromPubSub(rig.calls),
+        open: Ref.get(rig.openCalls),
+        supersedeForDecision: (dir, decisionId, choice) =>
+          Queue.offer(rig.superseded, [dir, decisionId, choice]).pipe(Effect.as([])),
+      }),
       Layer.mock(StandingOrders)({
         watches: Ref.get(rig.watches),
         markWatchFired: (id) =>
@@ -259,6 +282,12 @@ const doubles = Layer.unwrap(
         WakeInputs,
         WakeInputs.of({
           thread: (threadId) => Effect.succeed(threads.get(threadId) ?? null),
+          openQuestions: (threadId, coordinatorThreadId) =>
+            threadId === worker && coordinatorThreadId === coordinator
+              ? Ref.get(rig.workerAsks)
+              : Effect.succeed([]),
+          pendingInputRequest: (threadId) =>
+            threadId === worker ? Ref.get(rig.workerRequest) : Effect.succeed(null),
           machine: Effect.flatMap(Ref.get(rig.machine), (value) =>
             observedNow(value, "referee", 30),
           ),
@@ -495,6 +524,75 @@ describe("holds, snoozes and effects", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("what a thread still asks when its hold ends wakes the coordinator once", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      const setHold = (hold: CoordinatorThreadRecord["hold"]) =>
+        Ref.update(rig.records, (records) =>
+          new Map(records).set(worker, record(worker, { hold })),
+        );
+      const asks = Effect.fnUntraced(function* (runId: string, text: string) {
+        const asked = { runId: RunId.make(runId), text };
+        yield* Ref.set(rig.workerAsks, [asked]);
+        yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
+      });
+      const hold = { until: at(3600), reason: "waiting on review", setBy: "person" } as const;
+
+      yield* setHold(hold);
+      yield* asks("run:lifted", "Keep the old name?");
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+      yield* setHold(null);
+      yield* publish({ kind: "hold-ended", threadId: worker });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+      ]);
+
+      yield* setHold({ ...hold, until: at(45) });
+      yield* asks("run:expired", "Drop the flag?");
+      yield* ticks(2);
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: asks: Drop the flag? [thread-asks-question; rucode-events at 10:31Z]",
+      ]);
+
+      yield* setHold(null);
+      yield* publish({ kind: "hold-ended", threadId: worker });
+      yield* ticks(2);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:32")]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a question still blocking a thread when its hold ends wakes the coordinator once",
+    () =>
+      Effect.gen(function* () {
+        const { rig } = yield* begin;
+        const setHold = (hold: CoordinatorThreadRecord["hold"]) =>
+          Ref.update(rig.records, (records) =>
+            new Map(records).set(worker, record(worker, { hold })),
+          );
+        const requestId = RuntimeRequestId.make("request:keep-the-name");
+        yield* setHold({ until: at(3600), reason: "waiting on review", setBy: "person" });
+        yield* Ref.set(rig.workerRequest, requestId);
+        yield* publish({ kind: "thread-needs-input", threadId: worker, requestId });
+        yield* sentinel;
+        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+
+        const asked = { runId: RunId.make("run:asks"), text: "Keep the old name?" };
+        yield* Ref.set(rig.workerAsks, [asked]);
+        yield* setHold(null);
+        yield* publish({ kind: "hold-ended", threadId: worker });
+        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+          "- Fix the sidebar: is waiting for an answer to its question [thread-asks-question; rucode-events at 10:30Z]",
+        ]);
+
+        yield* publish({ kind: "hold-ended", threadId: worker });
+        yield* sentinel;
+        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a snoozed rule records its fires and never wakes until the snooze is lifted", () =>
     Effect.gen(function* () {
       const { rules } = yield* begin;
@@ -522,6 +620,20 @@ describe("holds, snoozes and effects", () => {
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
         "- Fix the sidebar: is waiting for an answer to its question [thread-asks-question; rucode-events at 10:30Z]",
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a question from a final message wakes once with its text", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const asked = { runId: RunId.make("run:asks"), text: "Keep the old name?" };
+      yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
+        "- Fix the sidebar: asks: Keep the old name? [thread-asks-question; rucode-events at 10:30Z]",
+      ]);
+      yield* publish({ kind: "thread-needs-input", threadId: worker, asked });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1096,6 +1208,66 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("an answer in dispatch supersedes the linked card, also one read before the rules", () =>
+  Effect.gen(function* () {
+    const rig = yield* Rig;
+    const card = (id: string, dispatchDecision: CoordinatorCall["dispatchDecision"]) => ({
+      id: CoordinatorCallId.make(id),
+      createdAt: at(0),
+      threadId: worker,
+      class: "direction" as const,
+      status: "waits-for-you" as const,
+      question: "Merge now?",
+      options: [],
+      recommended: "merge",
+      chosen: null,
+      why: [],
+      rejected: [],
+      reverse: { reversible: true, how: "Revert it.", cost: "None", undoEstimate: "1 min" },
+      evidence: [],
+      evidenceNote: "none" as const,
+      grantEntryId: null,
+      outsideGrant: true,
+      comparison: null,
+      actedAt: null,
+      reviewedAt: null,
+      previousStatus: null,
+      askWhy: [],
+      dispatchDecision,
+      helperThreadId: null,
+    });
+    yield* Ref.set(rig.openCalls, [
+      card("call_answered", { dir: "/work/sidebar", id: "d-1" }),
+      card("call_reused-id", { dir: "/work/sidebar", id: "d-2" }),
+      card("call_open", { dir: "/work/sidebar", id: "d-3" }),
+      card("call_unlinked", null),
+    ]);
+    const answer = (id: string, seconds: number) => ({
+      id,
+      kind: "merge",
+      state: "answered" as const,
+      chosenBy: "person",
+      chosenVia: null,
+      at: at(seconds),
+    });
+    yield* Ref.set(rig.runs, [run({ resolvedDecisions: [answer("d-1", 5), answer("d-2", -5)] })]);
+    yield* begin;
+    yield* PubSub.publish<DispatchFeedChange>(rig.dispatch, {
+      kind: "decision-resolved",
+      dir: "/work/sidebar",
+      decisionId: "d-3",
+      choice: "wait",
+    });
+    assert.deepStrictEqual(
+      yield* Effect.all([Queue.take(rig.superseded), Queue.take(rig.superseded)]),
+      [
+        ["/work/sidebar", "d-1", null],
+        ["/work/sidebar", "d-3", "wait"],
+      ],
+    );
+  }).pipe(Effect.provide(testLayer)),
+);
 
 it.effect("batches snoozed, panel and held messages once and only wakes urgently for now", () =>
   Effect.gen(function* () {

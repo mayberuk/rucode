@@ -13,6 +13,7 @@ import { layer as ingestLayer } from "./DispatchFeedIngest.ts";
 import { layer as evidenceLayer } from "./EvidenceHelper.ts";
 import { layer as ordersLayer } from "./StandingOrders.ts";
 import * as PeerStatusForward from "./PeerStatusForward.ts";
+import * as ThreadCoordination from "./ThreadCoordination.ts";
 import * as ThreadHygiene from "./ThreadHygiene.ts";
 import { layer as rulesLayer } from "./WakeRules.ts";
 import {
@@ -45,7 +46,7 @@ export const CoordinatorLive = Layer.merge(
   Layer.provideMerge(schedulerLayer),
   Layer.provideMerge(CoordinatorService.wakeInputsLayer),
   Layer.provideMerge(readings),
-  Layer.provideMerge(ThreadHygiene.layer),
+  Layer.provideMerge(Layer.merge(ThreadHygiene.layer, ThreadCoordination.layer)),
   Layer.provideMerge(foundation),
   Layer.provideMerge(directory),
   Layer.provideMerge(CoordinatorStore.layer),

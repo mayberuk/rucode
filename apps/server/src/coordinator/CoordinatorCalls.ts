@@ -86,13 +86,14 @@ export class CoordinatorCalls extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
     /** Waits-for-you first, then to-review, newest first within each. */
     readonly open: Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
-    /** Calls the person decided on today, newest decision first. */
+    /** Calls decided or superseded today, newest first. */
     readonly reviewedToday: Effect.Effect<ReadonlyArray<CallSummary>, CoordinatorError>;
     readonly implementationToday: Effect.Effect<ReadonlyArray<CallSummary>, CoordinatorError>;
     /** Marks waiting calls linked to a dispatch decision that was answered elsewhere. */
     readonly supersedeForDecision: (
       dir: string,
       decisionId: string,
+      choice: string | null,
     ) => Effect.Effect<ReadonlyArray<CoordinatorCall>, CoordinatorError>;
     readonly changes: Stream.Stream<CallChange>;
   }
@@ -100,14 +101,22 @@ export class CoordinatorCalls extends Context.Service<
 
 const OPEN_LIMIT = 50;
 const SCAN_LIMIT = 500;
-const REVIEWED_STATUSES: ReadonlyArray<CallStatus> = ["approved", "declined", "kept", "reversed"];
-const UNDOABLE: ReadonlyArray<CallStatus> = REVIEWED_STATUSES;
+const UNDOABLE: ReadonlyArray<CallStatus> = ["approved", "declined", "kept", "reversed"];
+const REVIEWED_STATUSES: ReadonlyArray<CallStatus> = [...UNDOABLE, "superseded"];
+const NOTE_MAX = 280;
 
 const normalizeQuestion = (question: string) =>
   question.toLowerCase().replace(/\p{P}/gu, "").replace(/\s+/g, " ").trim();
 
 const refused = (detail: string) =>
   new CoordinatorError({ reason: "call_transition_refused", detail });
+
+export const superseded = (call: CoordinatorCall, now: IsoDateTime): CoordinatorCall => ({
+  ...call,
+  status: "superseded",
+  previousStatus: call.status,
+  reviewedAt: now,
+});
 
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore.CoordinatorStore;
@@ -416,6 +425,7 @@ const make = Effect.gen(function* () {
           ),
         });
       }
+      const note = input.note === undefined ? {} : { note: input.note };
       if (input.done === "answered-in-chat") {
         if (current.status !== "waits-for-you")
           return Effect.fail(
@@ -434,10 +444,17 @@ const make = Effect.gen(function* () {
           status: "approved" as const,
           chosen: input.optionId ?? null,
           answeredIn: "chat" as const,
-          ...(input.note === undefined ? {} : { note: input.note }),
+          ...note,
           previousStatus: current.status,
           reviewedAt: now,
         });
+      }
+      if (input.done === "withdrawn") {
+        return current.status === "waits-for-you"
+          ? Effect.succeed({ ...superseded(current, now), ...note })
+          : Effect.fail(
+              refused(`Only waits-for-you calls can be withdrawn. This call is ${current.status}.`),
+            );
       }
       if (input.done === "reversed") {
         return current.status === "reversed"
@@ -471,6 +488,7 @@ const make = Effect.gen(function* () {
     status: call.status,
     at,
     threadId: call.threadId,
+    ...(call.note === undefined ? {} : { note: call.note }),
   });
 
   const reviewedToday = Effect.gen(function* () {
@@ -497,24 +515,27 @@ const make = Effect.gen(function* () {
   const supersedeForDecision = Effect.fn("CoordinatorCalls.supersedeForDecision")(function* (
     dir: string,
     decisionId: string,
+    choice: string | null,
   ) {
     const waiting = yield* listBy({ status: "waits-for-you", limit: SCAN_LIMIT });
     const linked = waiting.filter(
       (call) => call.dispatchDecision?.dir === dir && call.dispatchDecision.id === decisionId,
     );
-    const superseded: CoordinatorCall[] = [];
+    const note = truncate(
+      choice === null ? "Settled in dispatch" : `Settled in dispatch: ${choice}`,
+      NOTE_MAX,
+    );
+    const answered: CoordinatorCall[] = [];
     for (const { id } of linked) {
-      const call = yield* modify(id, (current) =>
+      const call = yield* modify(id, (current, now) =>
         Effect.succeed(
-          current.status === "waits-for-you"
-            ? { ...current, status: "superseded" as const, previousStatus: current.status }
-            : current,
+          current.status === "waits-for-you" ? { ...superseded(current, now), note } : current,
         ),
       );
-      superseded.push(call);
+      answered.push(call);
       yield* emit({ kind: "call-changed", callId: id });
     }
-    return superseded;
+    return answered;
   });
 
   return {

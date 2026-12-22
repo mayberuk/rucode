@@ -15,6 +15,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
   type ScopedThreadRef,
@@ -115,6 +116,7 @@ export function useThreadActionMenu(input: {
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    dismissThreadQuestions,
     pinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
@@ -198,6 +200,7 @@ export function useThreadActionMenu(input: {
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
       canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
+      dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
       isRegeneratingTitle,
       isRunning: !threadRuntimeCanArchive(thread.runtime),
       hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
@@ -325,6 +328,11 @@ export function useThreadActionMenu(input: {
           return;
         case "unsnooze":
           await reportFailure(m(msg("Failed to wake thread")), () => unsnoozeThread(threadRef));
+          return;
+        case "dismiss-question":
+          await reportFailure(m(msg("Failed to dismiss question")), () =>
+            dismissThreadQuestions(threadRef),
+          );
           return;
         case "pin":
           await reportFailure(m(msg("Failed to pin thread")), () => pinThread(threadRef));

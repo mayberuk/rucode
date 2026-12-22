@@ -5,14 +5,23 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  isLeftToCoordinator,
+  isShownUnderParent,
+  withoutCallCards,
+} from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -23,9 +32,12 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { readThreadRouteRef, subscribeThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { isWindowsPlatform } from "../lib/utils";
+import { useRightPanelStore } from "../rightPanelStore";
+import { coordinatorSnapshotAtomFamily } from "../rpc/coordinator";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
+import { resolveCoordinatorThreadId } from "../threadRoutes";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -52,6 +64,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
+  /** Leaves out open call cards, which `card` holds. */
   readonly status: ThreadListStatus;
 }
 
@@ -86,12 +99,14 @@ export function startThreadNotifications(
 
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
+  // A card keeps its own notification, so the end of the run that raised it does not replace it.
+  const cardTag = (tag: string) => `${tag}-card`;
   const trackNotification = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
+    tag: string,
     notification: Notification,
   ) => {
-    const tag = threadNotificationTag(environmentId, thread.id);
     pending.get(tag)?.notification.close();
     pending.set(tag, {
       environmentId,
@@ -103,12 +118,14 @@ export function startThreadNotifications(
   };
   // Visits are only recorded while a window is focused, so a later visit means another client read it.
   const closeVisitedPending = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
-    const tag = threadNotificationTag(environmentId, thread.id);
-    const entry = pending.get(tag);
-    if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
-    entry.notification.close();
-    pending.delete(tag);
-    setNotificationBadge(pending.size);
+    const threadTag = threadNotificationTag(environmentId, thread.id);
+    for (const tag of [threadTag, cardTag(threadTag)]) {
+      const entry = pending.get(tag);
+      if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) continue;
+      entry.notification.close();
+      pending.delete(tag);
+      setNotificationBadge(pending.size);
+    }
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
   const openToasts = new Map<string, Array<ToastId>>();
@@ -154,12 +171,33 @@ export function startThreadNotifications(
     setNotificationBadge(0);
   };
 
+  const openThread = (threadRef: ScopedThreadRef) => {
+    const { environmentId, threadId } = threadRef;
+    const snapshot = registry.get(coordinatorSnapshotAtomFamily({ environmentId, input: {} }));
+    if (
+      !AsyncResult.isSuccess(snapshot) ||
+      resolveCoordinatorThreadId(snapshot.value) !== threadId
+    ) {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId },
+      });
+      return;
+    }
+    // A narrow window shows the desk, where the cards are, only as a popover.
+    if (snapshot.value.calls.counts.waitsForYou > 0) {
+      useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", true);
+    }
+    void router.navigate({ to: "/coordinator/$environmentId", params: { environmentId } });
+  };
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
     kind: ThreadNotificationKind,
   ) => {
-    const { thread, status } = state;
+    const { thread } = state;
+    const status = kind === "card" ? "input" : state.status;
     if (
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -181,7 +219,7 @@ export function startThreadNotifications(
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
+      void playNotificationSound(kind === "completion" ? kind : "input", () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
@@ -223,10 +261,7 @@ export function startThreadNotifications(
           onClick: () => {
             toastManager.close(toastId);
             if (revealThreadPopout(threadRef)) return;
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
+            openThread(threadRef);
           },
         },
       });
@@ -241,7 +276,8 @@ export function startThreadNotifications(
     )
       return;
     const windows = isWindowsPlatform(navigator.platform);
-    const tag = threadNotificationTag(environmentId, thread.id);
+    const threadTag = threadNotificationTag(environmentId, thread.id);
+    const tag = kind === "card" ? cardTag(threadTag) : threadTag;
     try {
       const notification = new Notification(title, {
         body: thread.title,
@@ -252,16 +288,13 @@ export function startThreadNotifications(
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && windows,
       });
-      trackNotification(environmentId, thread, notification);
+      trackNotification(environmentId, thread, tag, notification);
       notification.addEventListener("click", () => {
         notification.close();
         if (revealThreadPopout(threadRef)) return;
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        openThread(threadRef);
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
@@ -302,15 +335,17 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
-      let status = resolveThreadListStatus(thread);
+      const run = withoutCallCards(thread) ?? thread;
+      let status = resolveThreadListStatus(run);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
-        status === "input" ||
+        // Left unrecorded, a question still open when the coordinator lets go is announced then.
+        (status === "input" && !isLeftToCoordinator(thread)) ||
         status === "request" ||
         status === "approval" ||
         status === "failed" ||
         status === "limited";
-      const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
+      const requestId = needsAttention ? resolveBackgroundThreadRequest(run).requestId : null;
       // Queued messages become the latest run while a request stays pending, so a request
       // with an id is keyed by that id alone and announces once.
       const attention = !needsAttention
@@ -329,6 +364,7 @@ export function startThreadNotifications(
         status,
         attention,
         requestId,
+        card: run === thread ? null : `input:${rawThread.pendingRuntimeRequest?.id}`,
         settled,
         completedAt: settled ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
@@ -343,8 +379,8 @@ export function startThreadNotifications(
     const now = Date.now();
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
-        archived: state.thread.archivedAt !== null,
-        quiet: state.raw.latestRunStopRequested === true,
+        unlisted: state.thread.archivedAt !== null || isLeftToCoordinator(state.thread),
+        quiet: state.raw.latestRunStopRequested === true || state.raw.latestRunQuietWake === true,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

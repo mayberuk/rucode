@@ -32,10 +32,22 @@ import {
 } from "./runFeed/RunFeedReader.ts";
 import type { RunFeedRow } from "./runFeed/runFeedRows.ts";
 
-export interface DispatchFeedChange {
-  readonly kind: "run-failed" | "run-silent" | "decision-opened" | "gate-settled" | "run-changed";
-  readonly run: DispatchRunView;
-}
+export type DispatchFeedChange =
+  | {
+      readonly kind:
+        | "run-failed"
+        | "run-silent"
+        | "decision-opened"
+        | "gate-settled"
+        | "run-changed";
+      readonly run: DispatchRunView;
+    }
+  | {
+      readonly kind: "decision-resolved";
+      readonly dir: string;
+      readonly decisionId: string;
+      readonly choice: string | null;
+    };
 
 /** dp's default heartbeat interval; three of them are the 180 s liveness budget. */
 const DEFAULT_EVERY_SECONDS = 60;
@@ -390,6 +402,12 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
         break;
       }
       case "decision-resolved": {
+        changes.push({
+          kind: "decision-resolved",
+          dir: row.dir,
+          decisionId: row.id,
+          choice: row.choice ?? null,
+        });
         const members = group(row.dir, row.part, count(row.wave));
         if (members.length === 0) break;
         const resolved = {

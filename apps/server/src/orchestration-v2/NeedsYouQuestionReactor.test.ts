@@ -5,6 +5,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   ProjectId,
   ProviderInstanceId,
@@ -49,27 +50,28 @@ const runScenario = (name: string, commands: ReadonlyArray<OrchestrationV2Comman
 const readThread = (name: string) =>
   runScenario(name).pipe(Effect.map((result) => result.projections.get(threadId)!.thread));
 
-const setup = Effect.gen(function* () {
-  yield* runScenario("create the thread", [
-    {
-      type: "thread.create",
-      commandId: CommandId.make("create:needs-you-questions"),
-      threadId,
-      projectId: ProjectId.make("project:needs-you-questions"),
-      title: "Release planning",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
-    },
-  ]);
-  yield* NeedsYouQuestionReactor.NeedsYouQuestionReactor.use((reactor) => reactor.start()).pipe(
-    Effect.provide(NeedsYouQuestionReactor.layer),
-  );
-});
+const createThread = runScenario("create the thread", [
+  {
+    type: "thread.create",
+    commandId: CommandId.make("create:needs-you-questions"),
+    threadId,
+    projectId: ProjectId.make("project:needs-you-questions"),
+    title: "Release planning",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  },
+]);
+
+const startReactor = NeedsYouQuestionReactor.NeedsYouQuestionReactor.use((reactor) =>
+  reactor.start(),
+).pipe(Effect.provide(NeedsYouQuestionReactor.layer));
+
+const setup = Effect.andThen(createThread, startReactor);
 
 const completion = (ordinal: number) => ({
   id: RunId.make(`run:needs-you-questions:${ordinal}`),
@@ -80,6 +82,9 @@ const writeRun = Effect.fnUntraced(function* (
   ordinal: number,
   text: string,
   status: "completed" | "failed" | "interrupted" = "completed",
+  prompt: Pick<OrchestrationV2ConversationMessage, "createdBy" | "senderThreadId"> = {
+    createdBy: "user",
+  },
   owner = threadId,
 ) {
   const eventSink = yield* EventSink.EventSinkV2;
@@ -104,6 +109,27 @@ const writeRun = Effect.fnUntraced(function* (
   };
   yield* eventSink.write({
     events: [
+      {
+        id: EventId.make(`${runId}:prompt`),
+        type: "message.updated",
+        threadId,
+        runId,
+        occurredAt: startedAt,
+        payload: {
+          ...prompt,
+          creationSource: prompt.createdBy === "user" ? "web" : "mcp",
+          id: run.userMessageId,
+          threadId,
+          runId,
+          nodeId: null,
+          role: "user",
+          text: "Continue",
+          attachments: [],
+          streaming: false,
+          createdAt: startedAt,
+          updatedAt: startedAt,
+        },
+      },
       {
         id: EventId.make(`${runId}:answer`),
         type: "turn-item.updated",
@@ -144,15 +170,21 @@ const writeRun = Effect.fnUntraced(function* (
   });
 });
 
-const completeRun = Effect.fnUntraced(function* (ordinal: number, text: string) {
+const untilRecorded = Effect.fnUntraced(function* <E, R>(
+  label: string,
+  trigger: Effect.Effect<void, E, R>,
+) {
   const eventSink = yield* EventSink.EventSinkV2;
   const afterSequence = yield* eventSink.latestSequence({ threadId });
-  yield* writeRun(ordinal, text);
+  yield* trigger;
   yield* eventSink
     .stream({ threadId, afterSequence, eventType: "thread.metadata-updated" })
     .pipe(Stream.runHead);
-  return yield* readThread(`read questions after run ${ordinal}`);
+  return yield* readThread(`read questions after ${label}`);
 });
+
+const completeRun = (ordinal: number, text: string, prompt?: Parameters<typeof writeRun>[3]) =>
+  untilRecorded(`run ${ordinal}`, writeRun(ordinal, text, "completed", prompt));
 
 it.effect("records both question formats with the run's completion time", () =>
   Effect.gen(function* () {
@@ -189,6 +221,47 @@ it.effect("keeps the first-asked time for a repeated question and clears an omit
         firstAskedAt: completion(1).completedAt,
       }),
     ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps the person's questions through an agent's run, until the overseer answers", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const coordinator = ThreadId.make("thread:coordinator");
+    yield* completeRun(1, decision);
+    const fromAgent = { createdBy: "agent" as const, senderThreadId: coordinator };
+    const woken = yield* completeRun(2, confirmation, fromAgent);
+    expect(woken.openQuestions?.map(({ text }) => text)).toEqual([
+      "Keep the existing name?",
+      "Ship this on Friday?",
+    ]);
+
+    yield* orchestrator.dispatch({
+      type: "thread.coordination.sync",
+      commandId: CommandId.make("oversee:needs-you-questions"),
+      threadId,
+      overseenByThreadId: coordinator,
+      waitingCalls: [],
+    });
+    const overseen = yield* completeRun(3, "Done.", fromAgent);
+    expect(overseen.overseenByThreadId).toBe(coordinator);
+    expect(overseen.openQuestions).toEqual([]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps a question waiting when the person's next run ends without a reply", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* completeRun(1, decision);
+    const before = yield* projections.getThreadShell(threadId);
+    expect(before?.pendingRuntimeRequest).toMatchObject({ kind: "user_input" });
+
+    const thread = yield* completeRun(2, "");
+    expect(thread.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
+    const after = yield* projections.getThreadShell(threadId);
+    expect(after?.pendingRuntimeRequest).toEqual(before?.pendingRuntimeRequest);
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -281,7 +354,7 @@ it.effect("leaves a delegated child's question to its parent, so the child can s
         },
       ],
     });
-    yield* writeRun(1, decision, "completed", childId);
+    yield* writeRun(1, decision, "completed", undefined, childId);
     // The reaction to the child's run starts before this one, whose record ends the wait.
     yield* completeRun(2, confirmation);
 
@@ -364,5 +437,124 @@ it.effect("rejects dismissal of an unknown key without changing the thread", () 
     });
     expect(yield* eventSink.latestSequence({ threadId })).toBe(sequence);
     expect(yield* readThread("read after a rejected dismissal")).toEqual(before);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("records at startup the question of a run that ended just before the last stop", () =>
+  Effect.gen(function* () {
+    yield* createThread;
+    yield* writeRun(1, decision);
+    const asked = yield* untilRecorded("the start", startReactor);
+    expect(asked.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
+
+    yield* runScenario("dismiss the question", [
+      {
+        type: "thread.question.dismiss",
+        commandId: CommandId.make("dismiss:before-restart"),
+        threadId,
+        questionKey: asked.openQuestions![0]!.key,
+      },
+    ]);
+    yield* startReactor;
+    const later = yield* completeRun(2, confirmation, { createdBy: "agent" });
+    expect(later.openQuestions?.map(({ text }) => text)).toEqual(["Ship this on Friday?"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["a settled thread's last question", { settled: true, rolledBack: false }],
+  ["the question of a run rolled back before the stop", { settled: false, rolledBack: true }],
+] as const)("leaves %s alone at startup", ([, { settled, rolledBack }]) =>
+  Effect.gen(function* () {
+    yield* createThread;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const quietId = ThreadId.make("thread:needs-you-questions:quiet");
+    const { id: runId, completedAt } = completion(1);
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("create:quiet"),
+          type: "thread.created",
+          threadId: quietId,
+          occurredAt: completion(0).completedAt,
+          payload: {
+            ...(yield* readThread("read the source")),
+            id: quietId,
+            ...(settled ? { settledOverride: "settled", settledAt: completedAt } : {}),
+          },
+        },
+      ],
+    });
+    yield* writeRun(1, decision, "completed", undefined, quietId);
+    if (rolledBack) {
+      const run = (yield* projections.getRun(quietId, runId))!;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("rolled-back:1"),
+            type: "run.updated",
+            threadId: quietId,
+            runId,
+            occurredAt: completion(2).completedAt,
+            payload: { ...run, status: "rolled_back" },
+          },
+        ],
+      });
+    }
+    // The quiet thread's reaction starts before this one, whose record ends the wait.
+    yield* writeRun(2, confirmation);
+    yield* untilRecorded("the start", startReactor);
+
+    const { thread } = yield* projections.getThreadRecords(quietId, []);
+    expect(thread.settledOverride).toBe(settled ? "settled" : null);
+    expect(thread.openQuestions).toBeUndefined();
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.live("records a question whose first attempt was rejected", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const { id, completedAt } = completion(1);
+    yield* eventSink.commitRejectedCommand({
+      commandId: CommandId.make(`server:record-questions:${id}:${DateTime.formatIso(completedAt)}`),
+      threadId,
+      commandType: "thread.questions.record",
+      rejectedAt: completedAt,
+      error: "database is locked",
+    });
+    const thread = yield* completeRun(1, decision);
+    expect(thread.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("holds automatic settlement for a question, before and after it is recorded", () =>
+  Effect.gen(function* () {
+    yield* createThread;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* writeRun(1, decision);
+    const { updatedAt } = yield* readThread("read the sweep's snapshot");
+    const autoSettle = (attempt: string) =>
+      orchestrator.dispatch({
+        type: "thread.auto-settle",
+        commandId: CommandId.make(`server:auto-settle:${attempt}`),
+        threadId,
+        snapshotAt: updatedAt,
+      });
+    const refusal = { cause: `Thread ${threadId} is asking a question.` };
+    expect(yield* autoSettle("before the record").pipe(Effect.flip)).toMatchObject(refusal);
+
+    const { openQuestions } = yield* untilRecorded("the start", startReactor);
+    expect(yield* autoSettle("after the record").pipe(Effect.flip)).toMatchObject(refusal);
+
+    yield* orchestrator.dispatch({
+      type: "thread.question.dismiss",
+      commandId: CommandId.make("dismiss:before-settle"),
+      threadId,
+      questionKey: openQuestions![0]!.key,
+    });
+    yield* autoSettle("after the dismissal");
+    expect((yield* readThread("read the settled thread")).settledOverride).toBe("settled");
   }).pipe(Effect.provide(layerTest)),
 );

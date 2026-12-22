@@ -99,6 +99,9 @@ On web and desktop, your answers stay with the question block while you write yo
 You can edit an option or add a note in the block. When you send your message, your answers
 go with any text you type in the composer.
 
+A thread shows **Input** until you answer the questions in its last reply. To set them aside
+without answering, choose **Dismiss question** from the thread's menu.
+
 ## Recall a sent prompt
 
 On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.

@@ -12,7 +12,7 @@ import type { CoordinatorFeed, SettledFeed } from "../coordinator/coordinatorVie
 import {
   RUN_MARKS_SHOWN,
   callsBadgeTooltip,
-  callsToReview,
+  callsNeedingYou,
   coordinatedMark,
   coordinatorCardDatum,
   coordinatorCardRows,
@@ -221,23 +221,24 @@ describe("run summaries", () => {
   it("names every count in the row's label", () => {
     expect(
       coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1), calls: 2 }),
-    ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale, 2 calls to review");
+    ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale, 2 calls need you");
     expect(
       coordinatorRowLabel("Personal", { kind: "runs", summary: summary(1, 0, 0, 0), calls: 1 }),
-    ).toBe("Personal, pinned, 1 run, 0 need you, 0 stale, 1 call to review");
+    ).toBe("Personal, pinned, 1 run, 0 need you, 0 stale, 1 call needs you");
   });
 
-  it("leaves the review count out of the label when no count can be vouched for", () => {
+  it("leaves the call count out of the label when no count can be vouched for", () => {
     expect(
       coordinatorRowLabel("Personal", { kind: "runs", summary: summary(9, 1, 1, 1), calls: null }),
     ).toBe("Personal, pinned, 9 runs, 1 needs you, 1 stale");
   });
 
   it.each([
-    ["loading", "Personal, pinned"],
-    ["empty", "Personal, pinned, nothing to oversee"],
-  ] as const)("labels the %s row", (kind, label) => {
-    expect(coordinatorRowLabel("Personal", { kind })).toBe(label);
+    [{ kind: "loading" }, "Personal, pinned"],
+    [{ kind: "empty", calls: 0 }, "Personal, pinned, nothing to oversee"],
+    [{ kind: "empty", calls: 1 }, "Personal, pinned, nothing to oversee, 1 call needs you"],
+  ] as const)("labels the row for %o", (state, label) => {
+    expect(coordinatorRowLabel("Personal", state)).toBe(label);
   });
 
   it("names the loss time on an unknown row", () => {
@@ -246,16 +247,11 @@ describe("run summaries", () => {
     );
   });
 
-  it("counts both the calls that wait for the person and those to review", () => {
-    expect(callsToReview(feedOf([], "live", { waitsForYou: 1, toReview: 2 }))).toEqual({
-      count: 3,
-      waitsForYou: 1,
-    });
-    expect(callsToReview(feedOf([], "live", { waitsForYou: 0, toReview: 0 }))).toEqual({
-      count: 0,
-      waitsForYou: 0,
-    });
-    expect(callsBadgeTooltip(2)).toBe("2 of the coordinator's calls to review");
+  it("counts only the calls that wait for the person, not those to review", () => {
+    expect(callsNeedingYou(feedOf([], "live", { waitsForYou: 1, toReview: 2 }))).toBe(1);
+    expect(callsNeedingYou(feedOf([], "live", { waitsForYou: 0, toReview: 3 }))).toBe(0);
+    expect(callsBadgeTooltip(1)).toBe("1 of the coordinator's calls needs you");
+    expect(callsBadgeTooltip(2)).toBe("2 of the coordinator's calls need you");
   });
 });
 

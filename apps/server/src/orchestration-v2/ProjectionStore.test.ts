@@ -1691,6 +1691,125 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a coordinator's successful wake is quiet unless it hides the end of earlier work", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    // The earlier run ends at minute 2 and the wake at minute 4.
+    for (const [name, requestedAt, status, steered, helper, quiet] of [
+      ["after-the-run", 3, "completed", false, null, true],
+      ["queued-behind-the-run", 1, "completed", false, null, false],
+      ["steered-by-the-person", 3, "completed", true, null, false],
+      ["failed", 3, "failed", false, null, false],
+      ["helper-ended-before-the-wake", 3, "completed", false, { endedAt: 2.5 }, true],
+      ["helper-ended-during-the-wake", 3, "completed", false, { endedAt: 3.5 }, false],
+      ["helper-of-an-earlier-wake", 3, "completed", false, { endedAt: 3.5, ofWake: true }, true],
+    ] as const) {
+      const threadId = yield* addRolledBackRecoveryCandidate(name);
+      const original = (yield* store.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      const at = (minutes: number) => DateTime.add(original.requestedAt, { minutes });
+      const wakeRunId = RunId.make(`run:${name}:wake`);
+      const wakeMessageId = MessageId.make(`message:coordinator-wake:${name}`);
+      const earlierWakeMessageId = MessageId.make(`message:coordinator-wake:${name}:earlier`);
+      const ofWake = helper !== null && "ofWake" in helper;
+      const message = (id: MessageId, createdBy: "agent" | "user", runId: RunId | null) =>
+        store.apply({
+          id: EventId.make(`event:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at(3),
+          payload: {
+            id,
+            threadId,
+            runId,
+            nodeId: null,
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "server",
+            role: "user",
+            text: "Wake",
+            attachments: [],
+            streaming: false,
+            createdAt: at(3),
+            updatedAt: at(3),
+          },
+        });
+      yield* store.apply({
+        id: EventId.make(`event:${name}:run-ended`),
+        type: "run.updated",
+        threadId,
+        occurredAt: at(2),
+        payload: {
+          ...original,
+          status: "completed",
+          completedAt: at(2),
+          ...(ofWake ? { userMessageId: earlierWakeMessageId } : {}),
+        },
+      });
+      if (ofWake) yield* message(earlierWakeMessageId, "agent", null);
+      if (helper !== null) {
+        yield* store.apply({
+          id: EventId.make(`event:${name}:helper-ended`),
+          type: "turn-item.updated",
+          threadId,
+          runId: original.id,
+          driver,
+          occurredAt: at(helper.endedAt),
+          payload: {
+            id: TurnItemId.make(`item:${name}:helper`),
+            threadId,
+            runId: original.id,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "completed",
+            title: "Helper",
+            startedAt: at(1),
+            completedAt: at(helper.endedAt),
+            updatedAt: at(helper.endedAt),
+            type: "subagent",
+            subagentId: NodeId.make(`node:${name}:helper`),
+            origin: "app_owned",
+            driver,
+            providerInstanceId,
+            childThreadId: null,
+            prompt: "Help",
+            result: "done",
+          },
+        });
+      }
+      yield* message(wakeMessageId, "agent", null);
+      yield* store.apply({
+        id: EventId.make(`event:${name}:wake`),
+        type: "run.created",
+        threadId,
+        runId: wakeRunId,
+        occurredAt: at(4),
+        payload: {
+          ...original,
+          id: wakeRunId,
+          ordinal: original.ordinal + 1,
+          userMessageId: wakeMessageId,
+          status,
+          requestedAt: at(requestedAt),
+          startedAt: at(3),
+          completedAt: at(4),
+        },
+      });
+      if (steered) yield* message(MessageId.make(`message:${name}:steer`), "user", wakeRunId);
+
+      const shell = (yield* store.getShellSnapshot()).threads.find(({ id }) => id === threadId);
+      assert.equal(shell?.latestRunId, wakeRunId);
+      assert.equal(shell?.latestRunQuietWake, quiet, name);
+      const projection = yield* store.getThreadProjection(threadId);
+      const memoryShell = ProjectionStore.threadShellFromProjection(projection);
+      assert.equal(memoryShell.latestRunQuietWake, quiet, name);
+    }
+    yield* assertShellIndexCoversShells();
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL queue readiness skips held runs without bypassing active work", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -8519,10 +8638,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     ],
     dismissedQuestionKeys: ["597db1aa530b6910"],
   };
-  const oldestQuestionRequest = {
-    id: RuntimeRequestId.make("question:81657b22af3ba842"),
+  const newestQuestionRequest = {
+    id: RuntimeRequestId.make(`question:495f0d454e96ac9f:${DateTime.toEpochMillis(recordsAt(2))}`),
     kind: "user_input" as const,
-    createdAt: recordsAt(1),
+    createdAt: recordsAt(2),
     blocking: false,
   };
   const recordQuestions = Effect.fn("recordQuestions")(function* (
@@ -8584,7 +8703,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const thread = yield* store.getThread(threadId);
       for (const [settledOverride, pending] of [
         ["settled", null],
-        ["active", oldestQuestionRequest],
+        ["active", newestQuestionRequest],
       ] as const) {
         yield* store.apply({
           id: EventId.make(`event:question:${settledOverride}`),
@@ -8622,7 +8741,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     return shells;
   });
 
-  it.effect("folds the oldest open question until a link card needs the user", () =>
+  it.effect("folds the newest open question until a link card needs the user", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make("thread:question:idle");
@@ -8630,7 +8749,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* recordQuestions(threadId, questionMetadata);
       for (const shell of yield* openQuestionShells(threadId)) {
         assert.isNull(shell.activeRunId);
-        assert.deepEqual(shell.pendingRuntimeRequest, oldestQuestionRequest);
+        assert.deepEqual(shell.pendingRuntimeRequest, newestQuestionRequest);
       }
       yield* assertShellIndexCoversShells();
 
@@ -8674,12 +8793,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect.each(["running", "waiting"] as const)(
-    "uses the shell active run to decide whether to fold questions while %s",
-    (status) =>
+  it.effect.each([
+    ["running", "agent", true],
+    ["running", "user", false],
+    ["completed", "user", false],
+    ["failed", "user", true],
+  ] as const)(
+    "a %s run on a message by the %s leaves earlier questions waiting: %s",
+    ([status, createdBy, waits]) =>
       Effect.gen(function* () {
         const store = yield* ProjectionStore.ProjectionStoreV2;
-        const threadId = ThreadId.make(`thread:question:${status}`);
+        const threadId = ThreadId.make(`thread:question:${status}:${createdBy}`);
         yield* store.apply(recordsThreadCreated(threadId));
         yield* recordQuestions(threadId, questionMetadata);
         const runId = RunId.make(`run:${threadId}`);
@@ -8704,17 +8828,35 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             status,
             requestedAt: recordsAt(4),
             startedAt: recordsAt(4),
-            completedAt: null,
+            completedAt: status === "running" ? null : recordsAt(5),
             checkpointId: null,
             contextHandoffId: null,
           },
         });
+        yield* store.apply({
+          id: EventId.make(`event:${threadId}:message`),
+          type: "message.updated",
+          threadId,
+          runId,
+          occurredAt: recordsAt(4),
+          payload: {
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+            id: MessageId.make(`message:${threadId}`),
+            threadId,
+            runId,
+            nodeId: null,
+            role: "user",
+            text: "Continue",
+            attachments: [],
+            streaming: false,
+            createdAt: recordsAt(4),
+            updatedAt: recordsAt(4),
+          },
+        });
         for (const shell of yield* openQuestionShells(threadId)) {
           assert.equal(shell.activeRunId, status === "running" ? runId : null);
-          assert.deepEqual(
-            shell.pendingRuntimeRequest,
-            status === "running" ? null : oldestQuestionRequest,
-          );
+          assert.deepEqual(shell.pendingRuntimeRequest, waits ? newestQuestionRequest : null);
         }
       }),
   );
@@ -11785,11 +11927,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       yield* recordQuestions(threadId, questionMetadata);
       for (const shell of yield* openQuestionShells(threadId)) {
-        assert.deepEqual(shell.pendingRuntimeRequest, oldestQuestionRequest);
+        assert.deepEqual(shell.pendingRuntimeRequest, newestQuestionRequest);
         assert.deepEqual(shell.pendingBackgroundTasks, watchTasks);
         const presented = presentThreadShell(environmentId, shell);
         assert.isTrue(presented.hasPendingUserInput);
-        assert.equal(presented.pendingUserInputAt, "2026-01-01T00:00:01.000Z");
+        assert.equal(presented.pendingUserInputAt, "2026-01-01T00:00:02.000Z");
         assert.isFalse(isThreadWorking(presented));
       }
       assert.equal(yield* phase, "waiting_for_input");

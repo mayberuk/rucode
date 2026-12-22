@@ -1,5 +1,6 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
+import { withoutCallCards } from "./threadShell.ts";
 
 export type ThreadListStatus =
   | "connecting"
@@ -27,6 +28,10 @@ export type ThreadListStatusInput = Pick<
   | "remoteWorking"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+  readonly source?: Pick<
+    EnvironmentThreadShell["source"],
+    "pendingBackgroundTasks" | "pendingRuntimeRequest"
+  >;
 };
 
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
@@ -54,7 +59,9 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     return "approval";
   }
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-    return "input";
+    const run = withoutCallCards(thread);
+    const runStatus = run === null ? null : resolveThreadListStatus(run);
+    return runStatus === "failed" || runStatus === "limited" ? runStatus : "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
@@ -84,12 +91,13 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   return "ready";
 }
 
-/** Row status: a failure the user has already opened settles to ready, like Done. */
+/** Row status: a failure the user has already opened settles, like Done, unless a card still waits. */
 export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): ThreadListStatus {
   const status = resolveThreadListStatus(thread);
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread) ? status : "ready";
+  if (hasUnseenRunFailure(thread)) return status;
+  return thread.hasPendingUserInput ? "input" : "ready";
 }
 
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */

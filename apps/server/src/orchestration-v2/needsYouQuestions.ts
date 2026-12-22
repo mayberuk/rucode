@@ -1,7 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off - loaded by plain Node scripts outside the Effect runtime, so it hashes with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
-import type { OrchestrationV2OpenQuestion, RunId } from "@t3tools/contracts";
+import {
+  type CoordinatorCallId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2OpenQuestion,
+  type OrchestrationV2TurnItem,
+  type RunId,
+  RuntimeRequestId,
+} from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
 
 export interface DetectedQuestion {
@@ -27,6 +34,8 @@ const QUESTION_NUMBER = /^\d+\.[ \t]+/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const QUESTION_TEXT_LENGTH = 500;
+export const CALL_KEY = "call-";
+const REQUEST_PREFIX = "question:";
 
 function summarizeQuestion(text: string): string {
   if (text.length <= SUMMARY_LENGTH) return text;
@@ -87,31 +96,147 @@ export function detectAsks(finalMessage: string): DetectedAsks {
   };
 }
 
+/** What a completed run asks in its answer, and whether it ended without one. */
+export function detectRunAsks(turnItems: ReadonlyArray<OrchestrationV2TurnItem>) {
+  const messages = turnItems.filter((item) => item.type === "assistant_message");
+  const answer =
+    messages.findLast((item) => item.phase === "final_answer") ??
+    messages.findLast((item) => item.delivery !== "async");
+  return { ...detectAsks(answer?.text ?? ""), noReply: !answer?.text.trim() };
+}
+
+const isCallKey = (key: string) => key.startsWith(CALL_KEY);
+
+const oldestFirst = (questions: ReadonlyArray<OrchestrationV2OpenQuestion>) =>
+  questions.toSorted((a, b) => a.firstAskedAt.epochMilliseconds - b.firstAskedAt.epochMilliseconds);
+
+/** `answered` says the run took up the person's message, so what it no longer asks is settled. */
 export function recordAsks(
   previous: QuestionState,
   asks: DetectedAsks,
-  runId: RunId,
-  completedAt: DateTime.Utc,
+  run: {
+    readonly runId: RunId;
+    readonly completedAt: DateTime.Utc;
+    readonly answered: boolean;
+  },
 ): QuestionState {
+  const { runId, completedAt, answered } = run;
   const dismissedKeys = new Set(previous.dismissedQuestionKeys);
   const askedKeys = new Set(asks.questions.map((question) => question.key));
   const firstAskedAtByKey = new Map(
     previous.openQuestions.map((question) => [question.key, question.firstAskedAt]),
   );
-  const openQuestions = asks.questions
+  const asked = asks.questions
     .filter((question) => !dismissedKeys.has(question.key))
     .map((question) => ({
       ...question,
       text: question.text.slice(0, QUESTION_TEXT_LENGTH),
       firstAskedAt: firstAskedAtByKey.get(question.key) ?? completedAt,
       runId,
-    }))
-    .sort((a, b) => a.firstAskedAt.epochMilliseconds - b.firstAskedAt.epochMilliseconds);
+    }));
+  const kept = previous.openQuestions.filter(
+    ({ key }) => !askedKeys.has(key) && (!answered || isCallKey(key)),
+  );
+  const openPossibleQuestionAt = asks.possibleQuestion
+    ? (previous.possibleQuestionAt ?? completedAt)
+    : null;
 
   return {
-    openQuestions,
-    dismissedQuestionKeys: previous.dismissedQuestionKeys.filter((key) => askedKeys.has(key)),
-    possibleQuestionAt: asks.possibleQuestion ? (previous.possibleQuestionAt ?? completedAt) : null,
+    openQuestions: oldestFirst([...kept, ...asked]),
+    dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(
+      (key) => !answered || askedKeys.has(key) || isCallKey(key),
+    ),
+    possibleQuestionAt: answered
+      ? openPossibleQuestionAt
+      : (openPossibleQuestionAt ?? previous.possibleQuestionAt),
+  };
+}
+
+/** Takes the questions over into a run that ended without a reply, or they would count as answered by it. */
+export function carryQuestions(previous: QuestionState, runId: RunId): QuestionState {
+  return {
+    ...previous,
+    openQuestions: previous.openQuestions.map((question) =>
+      isCallKey(question.key) ? question : { ...question, runId },
+    ),
+  };
+}
+
+export function callQuestion(call: {
+  readonly id: CoordinatorCallId;
+  readonly question: string;
+  readonly createdAt: DateTime.Utc;
+}): OrchestrationV2OpenQuestion {
+  const digest = NodeCrypto.createHash("sha256").update(call.id).digest("hex");
+  return {
+    key: `${CALL_KEY}${digest}`.slice(0, 16),
+    text: call.question.slice(0, QUESTION_TEXT_LENGTH),
+    summary: summarizeQuestion(call.question),
+    kind: "needs-your-call",
+    firstAskedAt: call.createdAt,
+  };
+}
+
+/** Swaps the call cards for the ones waiting now; a card dismissed in the thread stays quiet. */
+export function syncCalls(
+  previous: QuestionState,
+  waiting: ReadonlyArray<OrchestrationV2OpenQuestion>,
+): QuestionState {
+  const waitingKeys = new Set(waiting.map(({ key }) => key));
+  const dismissedKeys = new Set(previous.dismissedQuestionKeys);
+  return {
+    ...previous,
+    openQuestions: oldestFirst([
+      ...previous.openQuestions.filter(({ key }) => !isCallKey(key)),
+      ...waiting.filter(({ key }) => !dismissedKeys.has(key)),
+    ]),
+    dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(
+      (key) => !isCallKey(key) || waitingKeys.has(key),
+    ),
+  };
+}
+
+const questionRequestId = ({ key, firstAskedAt }: OrchestrationV2OpenQuestion) =>
+  RuntimeRequestId.make(`${REQUEST_PREFIX}${key}:${firstAskedAt.epochMilliseconds}`);
+
+/** The question key a pending-request id stands for, or null for a provider's own request. */
+export const questionKeyOfRequest = (requestId: string) =>
+  requestId.startsWith(REQUEST_PREFIX)
+    ? (requestId.slice(REQUEST_PREFIX.length).split(":", 1)[0] ?? null)
+    : null;
+
+/** Clients announce a request whose id changed, so only a newly opened question changes it. */
+export function nextQuestionAlertId(
+  previous: Pick<OrchestrationV2AppThread, "openQuestions" | "questionAlertId">,
+  openQuestions: ReadonlyArray<OrchestrationV2OpenQuestion>,
+) {
+  const known = new Set(previous.openQuestions?.map(({ key }) => key));
+  const opened = openQuestions.findLast(({ key }) => !known.has(key));
+  if (opened !== undefined) return questionRequestId(opened);
+  return openQuestions.length === 0 ? null : (previous.questionAlertId ?? null);
+}
+
+/**
+ * The thread's questions as one pending request, or null while the thread is settled.
+ * `answeringRunId` is the run taking up the person's latest message: until its own questions are
+ * recorded, the earlier ones count as answered.
+ */
+export function pendingQuestionRequest(
+  thread: Pick<OrchestrationV2AppThread, "openQuestions" | "questionAlertId" | "settledOverride">,
+  answeringRunId: RunId | null,
+) {
+  if (thread.settledOverride === "settled") return null;
+  const waiting = (thread.openQuestions ?? []).filter(
+    ({ runId }) => answeringRunId === null || runId === undefined || runId === answeringRunId,
+  );
+  const newest = waiting.at(-1);
+  if (newest === undefined) return null;
+  return {
+    id: thread.questionAlertId ?? questionRequestId(newest),
+    kind: "user_input" as const,
+    createdAt: newest.firstAskedAt,
+    blocking: false,
+    ...(waiting.every(({ key }) => isCallKey(key)) ? { callCardsOnly: true } : {}),
   };
 }
 

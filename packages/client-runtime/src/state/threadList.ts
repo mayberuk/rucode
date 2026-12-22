@@ -17,7 +17,12 @@ import {
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
+import {
+  type CoordinatedThreadFields,
+  isLeftToCoordinator,
+  isShownUnderParent,
+  movedThreadCopyKeys,
+} from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
@@ -37,15 +42,18 @@ export interface EnvironmentLookup {
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
   "archivedAt" | "environmentId" | "id" | "lineage"
-> & {
-  readonly projectId: string;
-  readonly handoff?: EnvironmentThreadShell["handoff"];
-};
+> &
+  CoordinatedThreadFields & {
+    readonly projectId: string;
+    readonly handoff?: EnvironmentThreadShell["handoff"];
+  };
 
 export interface FilterVisibleThreadListOptions {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
+  /** Scoped key of the thread on screen. It keeps its row when a coordinator takes it over. */
+  readonly openThreadKey?: string | null | undefined;
 }
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
@@ -94,15 +102,10 @@ export function createMemoizedSettledThreadSorter<
   };
 }
 
-/**
- * Visible threads for a thread list: unarchived, not shown under a listed parent
- * (subagents, side chats, or delegated tasks in `delegatedUnderParent`), within
- * the optional environment/project scope, and without departed handoff copies
- * whose continuation is also listed.
- */
-export function filterVisibleThreadListThreads<T extends VisibleThreadListThread>(
+/** Threads in the list's scope, before the ones a coordinator runs are left out. */
+function filterThreadsInScope<T extends VisibleThreadListThread>(
   threads: readonly T[],
-  options: FilterVisibleThreadListOptions = {},
+  options: FilterVisibleThreadListOptions,
 ): T[] {
   const delegatedUnderParent = options.delegatedUnderParent ?? EMPTY_KEYS;
   const environmentId = options.environmentId ?? null;
@@ -128,6 +131,35 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
         threadEntityKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
   );
+}
+
+/** Threads in the list's scope, split into the ones it lists and the ones left to a coordinator. */
+export function splitThreadListThreads<T extends VisibleThreadListThread>(
+  threads: readonly T[],
+  options: FilterVisibleThreadListOptions = {},
+): { readonly visibleThreads: T[]; readonly coordinatedThreads: T[] } {
+  const visibleThreads: T[] = [];
+  const coordinatedThreads: T[] = [];
+  for (const thread of filterThreadsInScope(threads, options)) {
+    const leftOff =
+      isLeftToCoordinator(thread) &&
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) !== options.openThreadKey;
+    (leftOff ? coordinatedThreads : visibleThreads).push(thread);
+  }
+  return { visibleThreads, coordinatedThreads };
+}
+
+/**
+ * Visible threads for a thread list: unarchived, not shown under a listed parent
+ * (subagents, side chats, or delegated tasks in `delegatedUnderParent`), within
+ * the optional environment/project scope, not left to a coordinator, and without
+ * departed handoff copies whose continuation is also listed.
+ */
+export function filterVisibleThreadListThreads<T extends VisibleThreadListThread>(
+  threads: readonly T[],
+  options: FilterVisibleThreadListOptions = {},
+): T[] {
+  return splitThreadListThreads(threads, options).visibleThreads;
 }
 
 export function resolveThreadListSection(input: {
@@ -174,9 +206,8 @@ export type PartitionableThread = Pick<
   | "unsettledAt"
   | "updatedAt"
   | "activeOrderKey"
-> & {
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
-};
+> &
+  Pick<CoordinatedThreadFields, "source">;
 
 export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly threads: readonly T[];
@@ -184,6 +215,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
+  /** Scoped key of the thread on screen. It keeps its row when a coordinator takes it over. */
+  readonly openThreadKey?: string | null | undefined;
   readonly snoozeEnvironmentIds?: EnvironmentLookup | undefined;
   readonly settlementEnvironmentIds?: EnvironmentLookup | undefined;
   /** Settled threads with queued offline outbox messages stay out of Settled. */
@@ -209,6 +242,8 @@ export interface ThreadListPartition<T> {
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
+  /** Threads in scope that a coordinator runs: in no section, but still found by search. */
+  readonly coordinatedThreads: readonly T[];
   readonly searchableThreads: readonly T[];
   readonly nextSnoozeWakeAt: string | null;
 }
@@ -216,11 +251,7 @@ export interface ThreadListPartition<T> {
 export function partitionThreadList<T extends PartitionableThread>(
   input: PartitionThreadListInput<T>,
 ): ThreadListPartition<T> {
-  const visibleThreads = filterVisibleThreadListThreads(input.threads, {
-    environmentId: input.environmentId,
-    scopedProjectKeys: input.scopedProjectKeys,
-    delegatedUnderParent: input.delegatedUnderParent,
-  });
+  const { visibleThreads, coordinatedThreads } = splitThreadListThreads(input.threads, input);
   const workingShelfEnabled = input.workingShelfEnabled === true;
   const checkWorking = input.isWorking ?? isThreadWorking;
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
@@ -292,12 +323,14 @@ export function partitionThreadList<T extends PartitionableThread>(
     workingThreads,
     snoozedThreads,
     settledThreads,
+    coordinatedThreads,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
       ...snoozedThreads,
       ...settledThreads,
+      ...coordinatedThreads,
     ],
     nextSnoozeWakeAt,
   };

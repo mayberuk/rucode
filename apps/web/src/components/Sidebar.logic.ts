@@ -4,7 +4,12 @@ import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  isLeftToCoordinator,
+  isShownUnderParent,
+  withoutCallCards,
+  type CoordinatedThreadFields,
+} from "@t3tools/client-runtime/state/threads";
 import {
   filterVisibleThreadListThreads,
   type ThreadListSection,
@@ -906,11 +911,12 @@ type ThreadStatusInput = Pick<
   | "runtime"
   | "connectionPhase"
   | "remoteWorking"
-> & {
-  lastVisitedAt?: string | null | undefined;
-  pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
-  blockedOnThreadWait?: boolean | undefined;
-};
+> &
+  Pick<ThreadListStatusInput, "source"> & {
+    lastVisitedAt?: string | null | undefined;
+    pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
+    blockedOnThreadWait?: boolean | undefined;
+  };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
 export function threadShortcutContext(routeThreadRef: ScopedThreadRef | null) {
@@ -1470,6 +1476,8 @@ export function resolveThreadStatusPill(input: {
   }
 
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+    const run = withoutCallCards(thread);
+    if (run !== null && hasUnseenRunFailure(run)) return resolveThreadStatusPill({ thread: run });
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",
@@ -1581,6 +1589,7 @@ export function getFallbackThreadIdAfterDelete<
   > &
     ThreadSortInput &
     ThreadSnoozeShell &
+    CoordinatedThreadFields &
     Pick<Thread, "environmentId">,
 >(input: {
   threads: readonly T[];
@@ -1606,6 +1615,7 @@ export function getFallbackThreadIdAfterDelete<
           !deletedThreadIds?.has(thread.id) &&
           thread.settledOverride !== "settled" &&
           !effectiveSnoozed(thread, { now }) &&
+          !isLeftToCoordinator(thread) &&
           !isShownUnderParent(
             { environmentId: thread.environmentId, threadId: thread.id },
             thread.lineage,

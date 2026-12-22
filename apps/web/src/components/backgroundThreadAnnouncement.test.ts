@@ -5,6 +5,7 @@ import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
   nextBackgroundThreadAnnouncement,
+  resolveBackgroundThreadRunStatus,
 } from "./backgroundThreadAnnouncement";
 
 const firstRun = RunId.make("run-1");
@@ -23,7 +24,7 @@ function thread(
     runId: firstRun,
     runStatus: "running",
     activeRunId: null,
-    snoozed: false,
+    quiet: false,
     ...state,
   };
 }
@@ -67,6 +68,35 @@ describe("nextBackgroundThreadAnnouncement", () => {
       "Failed: Fix login redirect",
       "Stopped: Fix login redirect",
     ]);
+  });
+
+  it("announces a recorded question once, though the next run hides it and asks it again", () => {
+    const asking = (requestId: string) => login({ request: "input", requestId });
+    expect(
+      speak([
+        { threads: [login()] },
+        { threads: [asking("question:older")] },
+        { threads: [login()] },
+        { threads: [asking("question:older")] },
+        { threads: [asking("question:newer")] },
+        { threads: [asking("question:older")] },
+      ]),
+    ).toEqual(["Needs your input: Fix login redirect", "Needs your input: Fix login redirect"]);
+  });
+
+  it("leaves out a coordinator's automatic wake that succeeded, but not one that failed", () => {
+    const wake = (status: "completed" | "failed") =>
+      resolveBackgroundThreadRunStatus({
+        latestRun: { status },
+        pendingBackgroundTasks: [],
+        source: {
+          latestRunBackgroundWake: true,
+          latestRunQuietWake: status === "completed",
+          pendingBackgroundTasks: [],
+        },
+      });
+    expect(wake("completed")).toBeNull();
+    expect(wake("failed")).toBe("failed");
   });
 
   it("announces each run's ending once", () => {

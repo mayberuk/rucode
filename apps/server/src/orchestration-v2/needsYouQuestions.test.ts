@@ -1,12 +1,16 @@
-import { RunId } from "@t3tools/contracts";
+import { CoordinatorCallId, RunId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  callQuestion,
   detectAsks,
   dismissQuestion,
+  nextQuestionAlertId,
+  pendingQuestionRequest,
   recordAsks,
   shellQuestions,
+  syncCalls,
   type DetectedQuestion,
   type QuestionState,
 } from "./needsYouQuestions.ts";
@@ -187,8 +191,7 @@ describe("recordAsks", () => {
     const recorded = recordAsks(
       previous,
       { questions: [preview, deploy, watching], possibleQuestion: false },
-      nextRun,
-      later,
+      { runId: nextRun, completedAt: later, answered: true },
     );
     expect(recorded).toStrictEqual({
       ...empty,
@@ -199,7 +202,11 @@ describe("recordAsks", () => {
       ],
     });
     expect(
-      recordAsks(recorded, { questions: [], possibleQuestion: false }, nextRun, later),
+      recordAsks(
+        recorded,
+        { questions: [], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
     ).toStrictEqual(empty);
   });
 
@@ -208,8 +215,7 @@ describe("recordAsks", () => {
     const repeated = recordAsks(
       previous,
       { questions: [deploy, watching], possibleQuestion: false },
-      nextRun,
-      later,
+      { runId: nextRun, completedAt: later, answered: true },
     );
     expect(repeated).toStrictEqual({
       ...empty,
@@ -217,7 +223,11 @@ describe("recordAsks", () => {
       dismissedQuestionKeys: [deploy.key],
     });
     expect(
-      recordAsks(repeated, { questions: [preview], possibleQuestion: false }, nextRun, later),
+      recordAsks(
+        repeated,
+        { questions: [preview], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
     ).toStrictEqual({
       ...empty,
       openQuestions: [{ ...preview, firstAskedAt: later, runId: nextRun }],
@@ -226,18 +236,55 @@ describe("recordAsks", () => {
 
   it("sets the possible question time, retains it across repeats, and clears it on explicit questions", () => {
     const possible = { questions: [], possibleQuestion: true };
-    const first = recordAsks(empty, possible, firstRun, earlier);
+    const first = recordAsks(empty, possible, {
+      runId: firstRun,
+      completedAt: earlier,
+      answered: true,
+    });
     expect(first).toStrictEqual({ ...empty, possibleQuestionAt: earlier });
-    const repeated = recordAsks(first, possible, nextRun, later);
+    const repeated = recordAsks(first, possible, {
+      runId: nextRun,
+      completedAt: later,
+      answered: true,
+    });
     expect(repeated).toStrictEqual({ ...empty, possibleQuestionAt: earlier });
     expect(
-      recordAsks(repeated, { questions: [], possibleQuestion: false }, nextRun, later),
+      recordAsks(
+        repeated,
+        { questions: [], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
     ).toStrictEqual(empty);
     expect(
-      recordAsks(repeated, { questions: [preview], possibleQuestion: false }, nextRun, later),
+      recordAsks(
+        repeated,
+        { questions: [preview], possibleQuestion: false },
+        { runId: nextRun, completedAt: later, answered: true },
+      ),
     ).toStrictEqual({
       ...empty,
       openQuestions: [{ ...preview, firstAskedAt: later, runId: nextRun }],
+    });
+  });
+
+  it("keeps open and dismissed questions through a run the person did not start", () => {
+    const previous: QuestionState = {
+      openQuestions: [{ ...deploy, firstAskedAt: earlier, runId: firstRun }],
+      dismissedQuestionKeys: [shipping.key],
+      possibleQuestionAt: earlier,
+    };
+    const run = { runId: nextRun, completedAt: later, answered: false };
+    expect(recordAsks(previous, { questions: [], possibleQuestion: false }, run)).toStrictEqual(
+      previous,
+    );
+    expect(
+      recordAsks(previous, { questions: [shipping, preview], possibleQuestion: false }, run),
+    ).toStrictEqual({
+      ...previous,
+      openQuestions: [
+        { ...deploy, firstAskedAt: earlier, runId: firstRun },
+        { ...preview, firstAskedAt: later, runId: nextRun },
+      ],
     });
   });
 
@@ -249,7 +296,11 @@ describe("recordAsks", () => {
       kind: "just-confirm",
     } as const;
     expect(
-      recordAsks(empty, { questions: [question], possibleQuestion: false }, firstRun, earlier),
+      recordAsks(
+        empty,
+        { questions: [question], possibleQuestion: false },
+        { runId: firstRun, completedAt: earlier, answered: true },
+      ),
     ).toStrictEqual({
       ...empty,
       openQuestions: [
@@ -288,6 +339,83 @@ describe("dismissQuestion", () => {
       dismissedQuestionKeys: [watching.key, deploy.key],
       possibleQuestionAt: earlier,
     });
+  });
+});
+
+describe("call cards", () => {
+  const card = callQuestion({
+    id: CoordinatorCallId.make("call_merge"),
+    question: "Merge the release?",
+    createdAt: earlier,
+  });
+
+  it("stay open through any run and leave only when the card stops waiting", () => {
+    const waiting = syncCalls(
+      { ...empty, openQuestions: [{ ...preview, firstAskedAt: later, runId: firstRun }] },
+      [card],
+    );
+    expect(waiting.openQuestions.map(({ text }) => text)).toEqual([
+      "Merge the release?",
+      "Use the preview?",
+    ]);
+    const answered = recordAsks(
+      waiting,
+      { questions: [], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: true },
+    );
+    expect(answered.openQuestions).toEqual([card]);
+    expect(syncCalls(answered, [])).toStrictEqual(empty);
+  });
+
+  it("stay quiet once dismissed while they wait, whatever the thread runs", () => {
+    const dismissed = dismissQuestion(syncCalls(empty, [card]), card.key)!;
+    const later1 = recordAsks(
+      dismissed,
+      { questions: [], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: true },
+    );
+    expect(syncCalls(later1, [card]).openQuestions).toEqual([]);
+    expect(syncCalls(later1, [])).toStrictEqual(empty);
+  });
+});
+
+describe("the pending request", () => {
+  const older = { ...deploy, firstAskedAt: earlier, runId: firstRun };
+  const newer = { ...preview, firstAskedAt: later, runId: nextRun };
+
+  it("changes id for a new question and keeps it when the new one is answered first", () => {
+    const first = { openQuestions: [older], questionAlertId: nextQuestionAlertId({}, [older]) };
+    const second = {
+      openQuestions: [older, newer],
+      questionAlertId: nextQuestionAlertId(first, [older, newer]),
+    };
+    const newerAnswered = {
+      openQuestions: [older],
+      questionAlertId: nextQuestionAlertId(second, [older]),
+    };
+    const requests = [first, second, newerAnswered].map((thread) =>
+      pendingQuestionRequest({ ...thread, settledOverride: null }, null),
+    );
+    expect(requests[1]?.id).not.toBe(requests[0]?.id);
+    expect(requests[2]?.id).toBe(requests[1]?.id);
+    expect(requests.map((request) => request?.createdAt)).toEqual([earlier, later, earlier]);
+    const askedAgain = { ...newer, firstAskedAt: DateTime.add(later, { minutes: 1 }) };
+    expect(nextQuestionAlertId(newerAnswered, [older, askedAgain])).not.toBe(requests[1]?.id);
+    expect(nextQuestionAlertId(newerAnswered, [])).toBeNull();
+  });
+
+  it("says when nothing but call cards waits", () => {
+    const card = callQuestion({
+      id: CoordinatorCallId.make("call_merge"),
+      question: "Merge the release?",
+      createdAt: earlier,
+    });
+    const cardsOnly = (openQuestions: QuestionState["openQuestions"], answering: RunId | null) =>
+      pendingQuestionRequest({ openQuestions, settledOverride: null }, answering)?.callCardsOnly;
+    expect(cardsOnly([card], null)).toBe(true);
+    expect(cardsOnly([card, newer], null)).toBeUndefined();
+    expect(cardsOnly([card, newer], firstRun)).toBe(true);
+    expect(cardsOnly([card, newer], nextRun)).toBeUndefined();
   });
 });
 

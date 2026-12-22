@@ -25,6 +25,9 @@ export type AgentAwarenessPhase =
   | "failed"
   | "stale";
 
+/** Starts the request id of a question recorded from a final message or a call card. */
+const RECORDED_QUESTION_PREFIX = "question:";
+
 export interface SubagentRequestAwareness {
   /** Stable for one wait, so each wait alerts once. */
   readonly requestId: string;
@@ -160,13 +163,20 @@ export interface ProjectThreadAwarenessV2Input {
   readonly project: Pick<Project, "title">;
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
+    | "activityRunStartedAt"
     | "activityRunStatus"
     | "delegatedFrom"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
+    | "latestRunCompletedAt"
+    | "latestRunQuietWake"
+    | "latestRunRequestedAt"
+    | "latestRunStartedAt"
     | "latestRunStopRequested"
+    | "latestUserAuthoredMessageAt"
     | "modelSelection"
+    | "overseenByThreadId"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
     | "settledOverride"
@@ -178,17 +188,86 @@ export interface ProjectThreadAwarenessV2Input {
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
 }
 
+/** Whether the thread waits for the person, not only for a question its coordinator can answer. */
+function waitsForPerson(thread: ProjectThreadAwarenessV2Input["thread"]): boolean {
+  const request = thread.pendingRuntimeRequest;
+  return (
+    (request !== null &&
+      request.kind !== "auth_refresh" &&
+      !request.id.startsWith(RECORDED_QUESTION_PREFIX)) ||
+    backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])
+  );
+}
+
+/** Whether the latest run took up the person's own message, not a wake's or another agent's. */
+function startedByPerson(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "latestRunBackgroundWake" | "latestRunRequestedAt" | "latestUserAuthoredMessageAt"
+  >,
+): boolean {
+  return (
+    thread.latestRunBackgroundWake !== true &&
+    thread.latestRunRequestedAt != null &&
+    thread.latestUserAuthoredMessageAt != null &&
+    !DateTime.isGreaterThan(thread.latestRunRequestedAt, thread.latestUserAuthoredMessageAt)
+  );
+}
+
+/**
+ * Whether the latest run speaks for the thread although a call card is open. A phone shows one
+ * state per thread, so only a later failure or a later run of the person's may hide the card.
+ */
+export function runFollowsCards(
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    | "activityRunStartedAt"
+    | "activityRunStatus"
+    | "latestRunBackgroundWake"
+    | "latestRunCompletedAt"
+    | "latestRunRequestedAt"
+    | "latestRunStartedAt"
+    | "latestRunStopRequested"
+    | "latestUserAuthoredMessageAt"
+    | "pendingRuntimeRequest"
+    | "status"
+  >,
+): boolean {
+  const request = thread.pendingRuntimeRequest;
+  if (request?.callCardsOnly !== true) return false;
+  const afterCard = (at: DateTime.Utc | null | undefined) =>
+    at != null && DateTime.isGreaterThan(at, request.createdAt);
+  if (thread.activityRunStatus != null) {
+    return startedByPerson(thread) && afterCard(thread.activityRunStartedAt);
+  }
+  if (thread.status === "failed") return afterCard(thread.latestRunCompletedAt);
+  return (
+    thread.status === "completed" &&
+    thread.latestRunStopRequested !== true &&
+    startedByPerson(thread) &&
+    afterCard(thread.latestRunStartedAt)
+  );
+}
+
 export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
   if (!isListedThreadLineage(thread.lineage)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
+  if (thread.overseenByThreadId != null && subagentRequest === null && !waitsForPerson(thread)) {
+    return null;
+  }
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   if (phase === null) {
     return null;
   }
-  if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  if (
+    phase === "completed" &&
+    (thread.latestRunStopRequested === true || thread.latestRunQuietWake === true)
+  ) {
+    return null;
+  }
   // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
   if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
     return null;
@@ -234,13 +313,9 @@ function resolveThreadAwarenessPhaseV2(
   thread: ProjectThreadAwarenessV2Input["thread"],
   subagentRequest: SubagentRequestAwareness | null,
 ): AgentAwarenessPhase | null {
-  if (thread.pendingRuntimeRequest?.kind === "user_input") return "waiting_for_input";
-  if (
-    thread.pendingRuntimeRequest !== null &&
-    thread.pendingRuntimeRequest.kind !== "auth_refresh"
-  ) {
-    return "waiting_for_approval";
-  }
+  const request = runFollowsCards(thread) ? null : thread.pendingRuntimeRequest;
+  if (request?.kind === "user_input") return "waiting_for_input";
+  if (request !== null && request.kind !== "auth_refresh") return "waiting_for_approval";
   if (backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? [])) {
     return "waiting_for_input";
   }

@@ -39,6 +39,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -264,6 +265,12 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
+}
+
+export interface DismissThreadQuestionsInput {
+  readonly threadId: ThreadId;
+  /** Questions asked later stay open: the person has not seen them. Null dismisses none. */
+  readonly askedThrough: DateTime.Utc | null;
 }
 
 export interface RevertThreadCheckpointInput extends ThreadCommandInput {
@@ -1140,6 +1147,33 @@ export const dismissThreadUserInput = Effect.fn("EnvironmentCommands.dismissThre
       threadId: input.threadId,
       requestId: input.requestId,
     });
+  },
+);
+
+export const dismissThreadQuestions = Effect.fn("EnvironmentCommands.dismissThreadQuestions")(
+  function* ({ threadId, askedThrough }: DismissThreadQuestionsInput) {
+    if (askedThrough === null) return;
+    const readOpenQuestions = getProjection(threadId, { fields: [] }).pipe(
+      Effect.map(({ thread }) => thread.openQuestions ?? []),
+    );
+    for (const { key, firstAskedAt } of yield* readOpenQuestions) {
+      if (DateTime.isGreaterThan(firstAskedAt, askedThrough)) continue;
+      yield* dispatch({
+        type: "thread.question.dismiss",
+        commandId: yield* allocateCommandId({}),
+        threadId,
+        questionKey: key,
+      }).pipe(
+        // The server refuses a question already closed elsewhere, which leaves nothing to dismiss.
+        Effect.catch((error) =>
+          readOpenQuestions.pipe(
+            Effect.flatMap((open) =>
+              open.some((question) => question.key === key) ? Effect.fail(error) : Effect.void,
+            ),
+          ),
+        ),
+      );
+    }
   },
 );
 

@@ -8088,6 +8088,7 @@
   "fda0450ccea561e4": "Isso apaga permanentemente o histórico de conversa dessas threads.",
   "2f1902bea5d4da3c": "Falha ao excluir as threads",
   "d8110806b37e275e": "Não foi possível criar a thread",
+  "744ca4e4ed63b3f1": "Não foi possível dispensar a pergunta",
   "d83ad0e030e11756": "Projeto criado",
   "34a59f5a86403a52": "Não foi possível transformar a thread em projeto",
   "47ceb9578c6420dc": "Falha ao atualizar a conclusão automática",
@@ -8865,6 +8866,17 @@
   "62430a10261a50af": "Concluir thread",
   "b4ed06cfd051c3f4": "Despertar thread",
   "05c1a270adf3cba8": "Adiar",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Dispensar pergunta",
+        "many": "Dispensar perguntas",
+        "other": "Dispensar perguntas"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Renomear thread",
   "3c857a9759c68dc6": "Gerando novamente…",
   "a63790d180d14271": "Gerar título novamente",
@@ -10637,6 +10649,7 @@
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
   "f3b3a921185ccbeb": ["Acordou às ", ["time"], " · levantou uma decisão"],
   "48a59c8f565a92a9": ["Acordou às ", ["time"], " · levantou uma decisão: ", ["question"]],
+  "96083b0efb5d1c64": ["Acordou às ", ["time"], " · fez uma pergunta a você"],
   "9049e73379158cf8": [
     [
       "count",
@@ -17385,6 +17398,7 @@
   "89ae21822aa2dc7e": "Conectado agora mesmo",
   "0bc312b763816730": "Conectado a outra conta",
   "858dcecbe8550cec": "Iniciando login…",
+  "370cfb8d75267631": "A política de contas ainda não foi carregada",
   "38d3565cfd312db9": [
     "adicionada a ",
     {
@@ -17393,7 +17407,6 @@
     }
   ],
   "6361c7149878aaf8": "Cada máquina faz login por conta própria, na sua própria pasta. As threads só passam para esta conta nas máquinas em que ela está conectada.",
-  "370cfb8d75267631": "A política de contas ainda não foi carregada",
   "708155e7eec379a1": "Entrar lá mesmo assim…",
   "5d5b877ee4f1691e": "Adicionando a nova conta…",
   "75d46c20a6b05255": "Conectado novamente",
@@ -23794,29 +23807,29 @@
   ],
   "809e875b6292fcef": [["count"], " desatualizados"],
   "bfe23aa1c53a03d3": [["count"], " pausados"],
-  "8647483564166521": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " das decisões do coordenador para revisar"],
-        "other": [["count"], " das decisões do coordenador para revisar"]
+        "one": [["count"], " decisão precisa de você"],
+        "other": [["count"], " decisões precisam de você"]
+      }
+    ]
+  ],
+  "b932aa269fc194b0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " das decisões do coordenador precisa de você"],
+        "other": [["count"], " das decisões do coordenador precisam de você"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", fixado"],
   "48226f66b6defdeb": [["name"], ", desconhecido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada para supervisionar",
-  "3e18f92afab956f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " decisão para revisar"],
-        "other": [["count"], " decisões para revisar"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agentes",
   "02f9e17806d85ea4": "Outros",
   "4d87f6eff49e8826": "Usado",
@@ -25304,6 +25317,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Consultando ", ["command"]],
+  "1d4dd864aa1cb12d": [["command"], " consultado"],
   "4093bd424482c0c3": "Chamando o gateway…",
   "f6d1f3079070417c": "Gateway chamado",
   "6e332e76fd320060": ["Consultando ", ["services"], "…"],
@@ -25318,8 +25333,6 @@
   "c147c6eb2c1206ce": ["executado como ", ["user"]],
   "2cdf29189c4c73cc": ["saída filtrada por ", ["filter"]],
   "359ba545c57e988e": ["saída ", ["code"]],
-  "ddc12e37a4aab4fe": ["Consultando ", ["command"]],
-  "1d4dd864aa1cb12d": [["command"], " consultado"],
   "41e22664a7902fd5": ["Não foi possível consultar ", ["command"]],
   "34db35b6e76c229b": [
     [

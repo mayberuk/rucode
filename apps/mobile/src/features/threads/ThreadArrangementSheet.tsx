@@ -4,6 +4,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { isLeftToCoordinator } from "@t3tools/client-runtime/state/threads";
 import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
@@ -227,7 +228,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     const active = getThreadListV2OrderedSection({ ...shared, section: "active" });
     const visible = new Set([...pinned, ...active].map(keyOf));
     const parked = threads.filter(
-      (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
+      (thread) =>
+        thread.archivedAt === null && !visible.has(keyOf(thread)) && !isLeftToCoordinator(thread),
     );
     return {
       pinned,

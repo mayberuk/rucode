@@ -8096,6 +8096,7 @@
   "fda0450ccea561e4": "Esto borra de forma permanente el historial de conversación de estos hilos.",
   "2f1902bea5d4da3c": "No se pudieron eliminar los hilos",
   "d8110806b37e275e": "No se pudo crear el hilo",
+  "744ca4e4ed63b3f1": "No se pudo descartar la pregunta",
   "d83ad0e030e11756": "Proyecto creado",
   "34a59f5a86403a52": "No se pudo convertir el hilo en un proyecto",
   "47ceb9578c6420dc": "No se pudo actualizar la resolución automática",
@@ -8845,6 +8846,17 @@
   "62430a10261a50af": "Resolver hilo",
   "b4ed06cfd051c3f4": "Reactivar hilo",
   "05c1a270adf3cba8": "Posponer",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Descartar pregunta",
+        "many": "Descartar preguntas",
+        "other": "Descartar preguntas"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Cambiar nombre del hilo",
   "3c857a9759c68dc6": "Regenerando…",
   "a63790d180d14271": "Regenerar título",
@@ -10610,6 +10622,7 @@
   "af6bc7ae73374c91": "Cargando el historial de trabajo",
   "f3b3a921185ccbeb": ["Despertó a las ", ["time"], " · planteó una decisión"],
   "48a59c8f565a92a9": ["Despertó a las ", ["time"], " · planteó una decisión: ", ["question"]],
+  "96083b0efb5d1c64": ["Despertó a las ", ["time"], " · te hizo una pregunta"],
   "9049e73379158cf8": [
     [
       "count",
@@ -17358,6 +17371,7 @@
   "89ae21822aa2dc7e": "Sesión iniciada ahora mismo",
   "0bc312b763816730": "Sesión iniciada con otra cuenta",
   "858dcecbe8550cec": "Iniciando sesión…",
+  "370cfb8d75267631": "La política de cuentas aún no se ha cargado",
   "38d3565cfd312db9": [
     "añadida a ",
     {
@@ -17366,7 +17380,6 @@
     }
   ],
   "6361c7149878aaf8": "Cada máquina inicia sesión por su cuenta, en su propia carpeta. Los hilos solo pasan a esta cuenta en las máquinas donde tiene la sesión iniciada.",
-  "370cfb8d75267631": "La política de cuentas aún no se ha cargado",
   "708155e7eec379a1": "Iniciar sesión allí de todos modos…",
   "5d5b877ee4f1691e": "Añadiendo la cuenta nueva…",
   "75d46c20a6b05255": "Sesión iniciada de nuevo",
@@ -23777,29 +23790,29 @@
   ],
   "809e875b6292fcef": [["count"], " desactualizados"],
   "bfe23aa1c53a03d3": [["count"], " en pausa"],
-  "8647483564166521": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " de las decisiones del coordinador por revisar"],
-        "other": [["count"], " de las decisiones del coordinador por revisar"]
+        "one": [["count"], " decisión te necesita"],
+        "other": [["count"], " decisiones te necesitan"]
+      }
+    ]
+  ],
+  "b932aa269fc194b0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " de las decisiones del coordinador te necesita"],
+        "other": [["count"], " de las decisiones del coordinador te necesitan"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", fijado"],
   "48226f66b6defdeb": [["name"], ", desconocido desde ", ["time"]],
   "2ddb2ef9dd9de5de": "nada que supervisar",
-  "3e18f92afab956f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " decisión por revisar"],
-        "other": [["count"], " decisiones por revisar"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agentes",
   "02f9e17806d85ea4": "Otros",
   "4d87f6eff49e8826": "Usado",
@@ -25292,6 +25305,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Buscando ", ["command"]],
+  "1d4dd864aa1cb12d": ["Se consultó ", ["command"]],
   "4093bd424482c0c3": "Llamando al gateway…",
   "f6d1f3079070417c": "Gateway llamado",
   "6e332e76fd320060": ["Consultando ", ["services"], "…"],
@@ -25306,8 +25321,6 @@
   "c147c6eb2c1206ce": ["ejecutado como ", ["user"]],
   "2cdf29189c4c73cc": ["salida filtrada por ", ["filter"]],
   "359ba545c57e988e": ["salida ", ["code"]],
-  "ddc12e37a4aab4fe": ["Buscando ", ["command"]],
-  "1d4dd864aa1cb12d": ["Se consultó ", ["command"]],
   "41e22664a7902fd5": ["No se pudo consultar ", ["command"]],
   "34db35b6e76c229b": [
     [

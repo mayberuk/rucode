@@ -657,6 +657,40 @@ describe("asking why and completing a call", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("withdraws a waiting card for good, keeping the reason on today's list", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const waiting = yield* raised(calls, outside);
+      const review = yield* raised(calls, { question: "Merge the guide?" });
+      const withdraw = { done: "withdrawn", note: "The docs were merged by hand." } as const;
+
+      const withdrawn = yield* calls.complete(waiting.id, withdraw);
+      assert.deepStrictEqual(
+        [withdrawn.status, withdrawn.chosen, withdrawn.note],
+        ["superseded", null, "The docs were merged by hand."],
+      );
+      assert.deepStrictEqual(yield* calls.reviewedToday, [
+        {
+          id: waiting.id,
+          question: waiting.question,
+          status: "superseded",
+          at: START,
+          threadId: worker,
+          note: "The docs were merged by hand.",
+        },
+      ]);
+      const refusals = yield* Effect.all([
+        calls.complete(review.id, withdraw).pipe(Effect.flip),
+        calls.decide(person, waiting.id, { action: "undo" }).pipe(Effect.flip),
+      ]);
+      assert.deepStrictEqual(
+        refusals.map((error) => error.reason),
+        ["call_transition_refused", "call_transition_refused"],
+      );
+      assert.deepEqual(yield* calls.open, [review]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("refuses a chat answer on a to-review call", () =>
     Effect.gen(function* () {
       const { calls } = yield* begin;
@@ -862,11 +896,15 @@ describe("a dispatch decision answered elsewhere", () => {
       assert.equal(repeat.call.id, linked.id);
       const acted = yield* raised(calls, { dispatchDecision: { dir: "/work/a", id: "d1" } });
 
-      const superseded = yield* calls.supersedeForDecision("/work/a", "d1");
+      const superseded = yield* calls.supersedeForDecision("/work/a", "d1", "merge");
 
       assert.deepStrictEqual(
         superseded.map((call) => [call.id, call.status, call.previousStatus]),
         [[linked.id, "superseded", "waits-for-you"]],
+      );
+      assert.deepStrictEqual(
+        (yield* calls.reviewedToday).map(({ id, note }) => [id, note]),
+        [[linked.id, "Settled in dispatch: merge"]],
       );
       const statuses = Object.fromEntries(
         (yield* calls.list({ limit: 10 })).map((call) => [call.id, call.status]),
@@ -878,7 +916,7 @@ describe("a dispatch decision answered elsewhere", () => {
         [unlinked.id]: "waits-for-you",
         [acted.id]: "to-review",
       });
-      assert.deepStrictEqual(yield* calls.supersedeForDecision("/work/a", "d1"), []);
+      assert.deepStrictEqual(yield* calls.supersedeForDecision("/work/a", "d1", null), []);
     }).pipe(Effect.provide(testLayer)),
   );
 });

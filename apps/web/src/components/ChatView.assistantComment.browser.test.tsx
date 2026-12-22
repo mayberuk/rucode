@@ -328,6 +328,7 @@ it("disables empty and blank drafts, and sends typed text with no held sections"
   await view.type("Typed");
   await userEvent.click(button("Submit message"));
   await vi.waitFor(() => expect(dispatchTexts()).toEqual(["Typed"]));
+  await expect.element(button("Answers, 0 of 3")).not.toBeInTheDocument();
 });
 
 it("counts duplicate passages once per reply, caps the list and restores all numbered rows after collapse", async () => {

@@ -70,7 +70,7 @@ export function coordinatorTurnContext(
   if (waiting.length > 0) {
     lines.push("Waiting for the person:");
     const close =
-      "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat";
+      "If the person answered one in chat, close it with coordinator_complete_call done answered-in-chat; if events overtook one, done withdrawn with the reason";
     const prefixes = waiting.map((call) => `- ${singleLine(call.id)}: `);
     const fixed = byteLength([...lines, ...prefixes, close].join("\n"));
     const room = COORDINATOR_CONTEXT_MAX_BYTES - fixed;

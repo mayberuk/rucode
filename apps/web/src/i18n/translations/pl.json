@@ -8874,6 +8874,7 @@
   "fda0450ccea561e4": "To trwale czyści historię konwersacji tych wątków.",
   "2f1902bea5d4da3c": "Nie udało się usunąć wątków",
   "d8110806b37e275e": "Nie udało się utworzyć wątku",
+  "744ca4e4ed63b3f1": "Nie udało się odrzucić pytania",
   "d83ad0e030e11756": "Projekt utworzony",
   "34a59f5a86403a52": "Nie udało się przekształcić wątku w projekt",
   "47ceb9578c6420dc": "Nie udało się zaktualizować automatycznego dokańczania",
@@ -9754,6 +9755,18 @@
   "62430a10261a50af": "Dokończ wątek",
   "b4ed06cfd051c3f4": "Wybudź wątek",
   "05c1a270adf3cba8": "Uśpij",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Odrzuć pytanie",
+        "few": "Odrzuć pytania",
+        "many": "Odrzuć pytania",
+        "other": "Odrzuć pytania"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Zmień nazwę wątku",
   "3c857a9759c68dc6": "Ponowne generowanie…",
   "a63790d180d14271": "Wygeneruj ponownie tytuł",
@@ -11614,6 +11627,7 @@
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
   "f3b3a921185ccbeb": ["Wybudzony o ", ["time"], " · poprosił o decyzję"],
   "48a59c8f565a92a9": ["Wybudzony o ", ["time"], " · poprosił o decyzję: ", ["question"]],
+  "96083b0efb5d1c64": ["Wybudzony o ", ["time"], " · zadał ci pytanie"],
   "9049e73379158cf8": [
     [
       "count",
@@ -18785,6 +18799,7 @@
   "89ae21822aa2dc7e": "Zalogowano przed chwilą",
   "0bc312b763816730": "Zalogowano na inne konto",
   "858dcecbe8550cec": "Rozpoczynanie logowania…",
+  "370cfb8d75267631": "Zasady kont nie zostały jeszcze wczytane",
   "38d3565cfd312db9": [
     "dodano do ",
     {
@@ -18793,7 +18808,6 @@
     }
   ],
   "6361c7149878aaf8": "Każdy komputer loguje się osobno, we własnym folderze. Wątki przechodzą na to konto tylko na komputerach, na których jest zalogowane.",
-  "370cfb8d75267631": "Zasady kont nie zostały jeszcze wczytane",
   "708155e7eec379a1": "Mimo to zaloguj się tam…",
   "5d5b877ee4f1691e": "Dodawanie nowego konta…",
   "75d46c20a6b05255": "Zalogowano ponownie",
@@ -25491,33 +25505,33 @@
   ],
   "809e875b6292fcef": [["count"], " nieaktualne"],
   "bfe23aa1c53a03d3": [["count"], " wstrzymane"],
-  "8647483564166521": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " z decyzji koordynatora do przeglądu"],
-        "few": [["count"], " z decyzji koordynatora do przeglądu"],
-        "many": [["count"], " z decyzji koordynatora do przeglądu"],
-        "other": [["count"], " z decyzji koordynatora do przeglądu"]
+        "one": [["count"], " decyzja czeka na ciebie"],
+        "few": [["count"], " decyzje czekają na ciebie"],
+        "many": [["count"], " decyzji czeka na ciebie"],
+        "other": [["count"], " decyzji czeka na ciebie"]
+      }
+    ]
+  ],
+  "b932aa269fc194b0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " z decyzji koordynatora czeka na ciebie"],
+        "few": [["count"], " z decyzji koordynatora czekają na ciebie"],
+        "many": [["count"], " z decyzji koordynatora czeka na ciebie"],
+        "other": [["count"], " z decyzji koordynatora czeka na ciebie"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", przypięty"],
   "48226f66b6defdeb": [["name"], ", nieznane od ", ["time"]],
   "2ddb2ef9dd9de5de": "nic do nadzorowania",
-  "3e18f92afab956f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " decyzja do przeglądu"],
-        "few": [["count"], " decyzje do przeglądu"],
-        "many": [["count"], " decyzji do przeglądu"],
-        "other": [["count"], " decyzji do przeglądu"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agenci",
   "02f9e17806d85ea4": "Inne",
   "4d87f6eff49e8826": "Użyte",
@@ -27065,6 +27079,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": ["Wyszukiwanie ", ["command"]],
+  "1d4dd864aa1cb12d": ["Wyszukano ", ["command"]],
   "4093bd424482c0c3": "Wywoływanie bramy…",
   "f6d1f3079070417c": "Wywołano bramę",
   "6e332e76fd320060": ["Sprawdzanie: ", ["services"], "…"],
@@ -27079,8 +27095,6 @@
   "c147c6eb2c1206ce": ["uruchomiono jako ", ["user"]],
   "2cdf29189c4c73cc": ["wynik przefiltrowano przez ", ["filter"]],
   "359ba545c57e988e": ["kod wyjścia ", ["code"]],
-  "ddc12e37a4aab4fe": ["Wyszukiwanie ", ["command"]],
-  "1d4dd864aa1cb12d": ["Wyszukano ", ["command"]],
   "41e22664a7902fd5": ["Nie udało się wyszukać ", ["command"]],
   "34db35b6e76c229b": [
     [

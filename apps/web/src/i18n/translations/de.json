@@ -8153,6 +8153,7 @@
   "fda0450ccea561e4": "Dadurch wird der Gesprächsverlauf dieser Threads dauerhaft gelöscht.",
   "2f1902bea5d4da3c": "Threads konnten nicht gelöscht werden",
   "d8110806b37e275e": "Thread konnte nicht erstellt werden",
+  "744ca4e4ed63b3f1": "Frage konnte nicht verworfen werden",
   "d83ad0e030e11756": "Projekt erstellt",
   "34a59f5a86403a52": "Thread konnte nicht in ein Projekt umgewandelt werden",
   "47ceb9578c6420dc": "Automatisches Erledigen konnte nicht aktualisiert werden",
@@ -8895,6 +8896,16 @@
   "62430a10261a50af": "Thread erledigen",
   "b4ed06cfd051c3f4": "Thread wecken",
   "05c1a270adf3cba8": "Zurückstellen",
+  "48b3118ed1051e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Frage verwerfen",
+        "other": "Fragen verwerfen"
+      }
+    ]
+  ],
   "8b6b79702f5776bd": "Thread umbenennen",
   "3c857a9759c68dc6": "Wird neu erzeugt…",
   "a63790d180d14271": "Titel neu erzeugen",
@@ -10702,6 +10713,7 @@
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
   "f3b3a921185ccbeb": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt"],
   "48a59c8f565a92a9": ["Um ", ["time"], " aufgewacht · Entscheidung angefragt: ", ["question"]],
+  "96083b0efb5d1c64": ["Um ", ["time"], " aufgewacht · Frage an dich"],
   "9049e73379158cf8": [
     [
       "count",
@@ -17425,6 +17437,7 @@
   "89ae21822aa2dc7e": "Gerade angemeldet",
   "0bc312b763816730": "Bei einem anderen Konto angemeldet",
   "858dcecbe8550cec": "Anmeldung wird gestartet…",
+  "370cfb8d75267631": "Kontorichtlinie noch nicht geladen",
   "38d3565cfd312db9": [
     "zu ",
     {
@@ -17434,7 +17447,6 @@
     " hinzugefügt"
   ],
   "6361c7149878aaf8": "Jeder Rechner meldet sich selbst an, in seinem eigenen Ordner. Threads wechseln nur auf Rechnern zu diesem Konto, auf denen es angemeldet ist.",
-  "370cfb8d75267631": "Kontorichtlinie noch nicht geladen",
   "708155e7eec379a1": "Trotzdem dort anmelden…",
   "5d5b877ee4f1691e": "Neues Konto wird hinzugefügt…",
   "75d46c20a6b05255": "Erneut angemeldet",
@@ -23865,29 +23877,29 @@
   ],
   "809e875b6292fcef": [["count"], " veraltet"],
   "bfe23aa1c53a03d3": [["count"], " pausiert"],
-  "8647483564166521": [
+  "fba9dbebad2bdc50": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " der Entscheidungen des Koordinators zur Prüfung"],
-        "other": [["count"], " der Entscheidungen des Koordinators zur Prüfung"]
+        "one": [["count"], " Entscheidung braucht dich"],
+        "other": [["count"], " Entscheidungen brauchen dich"]
+      }
+    ]
+  ],
+  "b932aa269fc194b0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " der Entscheidungen des Koordinators braucht dich"],
+        "other": [["count"], " der Entscheidungen des Koordinators brauchen dich"]
       }
     ]
   ],
   "3180111372b93b0d": [["profileName"], ", angeheftet"],
   "48226f66b6defdeb": [["name"], ", unbekannt seit ", ["time"]],
   "2ddb2ef9dd9de5de": "nichts zu beaufsichtigen",
-  "3e18f92afab956f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Entscheidung zur Prüfung"],
-        "other": [["count"], " Entscheidungen zur Prüfung"]
-      }
-    ]
-  ],
   "413f762ab29551ad": "Agenten",
   "02f9e17806d85ea4": "Sonstiges",
   "4d87f6eff49e8826": "Genutzt",
@@ -25376,6 +25388,8 @@
       }
     ]
   ],
+  "ddc12e37a4aab4fe": [["command"], " wird nachgeschlagen"],
+  "1d4dd864aa1cb12d": [["command"], " nachgeschlagen"],
   "4093bd424482c0c3": "Gateway wird aufgerufen…",
   "f6d1f3079070417c": "Gateway aufgerufen",
   "6e332e76fd320060": [["services"], " wird abgefragt…"],
@@ -25390,8 +25404,6 @@
   "c147c6eb2c1206ce": ["ausgeführt als ", ["user"]],
   "2cdf29189c4c73cc": ["Ausgabe gefiltert durch ", ["filter"]],
   "359ba545c57e988e": ["Exit ", ["code"]],
-  "ddc12e37a4aab4fe": [["command"], " wird nachgeschlagen"],
-  "1d4dd864aa1cb12d": [["command"], " nachgeschlagen"],
   "41e22664a7902fd5": [["command"], " konnte nicht nachgeschlagen werden"],
   "34db35b6e76c229b": [
     [

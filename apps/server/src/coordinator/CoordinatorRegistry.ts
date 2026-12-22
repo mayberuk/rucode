@@ -18,6 +18,7 @@ import {
   type OverseenReason,
   type ReportStatusParameters,
   type ReportStatusResult,
+  type RuntimeRequestId,
   type SourceHealth,
   type StageValue,
   type StatusNeeds,
@@ -65,7 +66,14 @@ export type RegistryChange =
       readonly runId: RunId;
       readonly continuationRunId: RunId;
     }
-  | { readonly kind: "thread-needs-input"; readonly threadId: ThreadId }
+  | {
+      readonly kind: "thread-needs-input";
+      readonly threadId: ThreadId;
+      readonly requestId?: RuntimeRequestId;
+      /** Set when the thread asked in its final message instead of through a request. */
+      readonly asked?: { readonly runId: RunId; readonly text: string };
+    }
+  | { readonly kind: "coordinator-addressed"; readonly threadId: ThreadId }
   | { readonly kind: "thread-idle"; readonly threadId: ThreadId; readonly since: IsoDateTime }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
   | { readonly kind: "status-reported"; readonly threadId: ThreadId; readonly needs: StatusNeeds }
@@ -175,6 +183,8 @@ export class CoordinatorRegistry extends Context.Service<
       input: { readonly label: string; readonly dueAt: IsoDateTime },
     ) => Effect.Effect<{ readonly nextExpected: Fact<NextExpectedEvent> }, CoordinatorError>;
     readonly overseenThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
+    /** Why the thread is overseen, or null when it is not. */
+    readonly overseenReason: (threadId: ThreadId) => Effect.Effect<OverseenReason | null>;
     readonly hygieneFor: (threadId: ThreadId) => Effect.Effect<
       {
         readonly hold: Hold | null;
@@ -1070,11 +1080,8 @@ const make = Effect.gen(function* () {
       const now = yield* nowIso;
       const since =
         threadId === null ? null : threadId === coordinatorThreadId ? coordinatorSince : now;
-      const released = releaseLinks
-        ? [...links.values()]
-            .filter((link) => link.releasedAt === null)
-            .map((link) => ({ ...link, releasedAt: now }))
-        : [];
+      const active = [...links.values()].filter((link) => link.releasedAt === null);
+      const released = releaseLinks ? active.map((link) => ({ ...link, releasedAt: now })) : [];
       const value = yield* store
         .inTransaction(
           Effect.gen(function* () {
@@ -1090,10 +1097,14 @@ const make = Effect.gen(function* () {
             error._tag === "CoordinatorError" ? error : storeFailed(error),
           ),
         );
+      const previous = coordinatorThreadId;
       coordinatorThreadId = threadId;
       coordinatorSince = since;
       for (const link of released) links.set(link.threadId, link);
-      for (const link of released) yield* emit({ kind: "record-changed", threadId: link.threadId });
+      const handedOver = previous === threadId ? [] : [previous, threadId];
+      const changed = handedOver.length === 0 ? released : active;
+      for (const id of [...handedOver, ...changed.map((link) => link.threadId)])
+        if (id !== null) yield* emit({ kind: "record-changed", threadId: id });
       return value;
     },
     Effect.uninterruptible,
@@ -1378,6 +1389,9 @@ const make = Effect.gen(function* () {
     }),
     overseenThreadIds: Effect.sync(() =>
       Array.from(links.keys()).filter((id) => activeLink(id) !== undefined),
+    ),
+    overseenReason: Effect.fn("CoordinatorRegistry.overseenReason")((threadId) =>
+      Effect.sync(() => activeLink(threadId)?.reason ?? null),
     ),
     hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
       if (activeLink(threadId) === undefined) return null;
