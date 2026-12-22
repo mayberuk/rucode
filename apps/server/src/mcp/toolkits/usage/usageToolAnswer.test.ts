@@ -246,6 +246,7 @@ const totals = (costUsd: number, requests = 1, unpricedRequests = 0): UsageTotal
     reasoning: 0,
   },
   costUsd,
+  costByType: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, other: costUsd },
   requests,
   unpricedRequests,
   sessions: 1,
