@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ThreadHistoryPage,
   ProjectId,
   ServerSettings as ServerSettingsValue,
+  ThreadAccountMode,
   ThreadGroup,
 } from "@t3tools/contracts";
 import {
@@ -4529,6 +4530,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nativeThreadId: ref.nativeId,
     });
 
+  const planNewThreadSelection = Effect.fn("Orchestrator.planNewThreadSelection")(function* (
+    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    modelSelection: ModelSelection,
+    accountMode: ThreadAccountMode | undefined,
+  ) {
+    const planner = accountPlanner.current;
+    if (planner === null) return modelSelection;
+    const planned = yield* planner.planThreadCreate({ modelSelection, accountMode }).pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: error.message,
+          }),
+      ),
+    );
+    return planned.modelSelection;
+  });
+
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -4565,26 +4586,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
-    const planner = accountPlanner.current;
     // A native import resumes a conversation stored in the named instance's home.
     const modelSelection =
-      planner === null || command.importedNativeThread !== undefined
-        ? command.modelSelection
-        : (yield* planner
-            .planThreadCreate({
-              modelSelection: command.modelSelection,
-              accountMode: command.accountMode,
-            })
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorDispatchError({
-                    commandId: command.commandId,
-                    commandType: command.type,
-                    cause: error.message,
-                  }),
-              ),
-            )).modelSelection;
+      command.importedNativeThread === undefined
+        ? yield* planNewThreadSelection(command, command.modelSelection, command.accountMode)
+        : command.modelSelection;
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -11376,12 +11382,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
-      const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+      const modelSelection = yield* planNewThreadSelection(
+        command,
+        command.modelSelection,
+        undefined,
+      );
+      const targetAdapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestratorProviderAdapterError({
               commandId: command.commandId,
-              providerInstanceId: command.modelSelection.instanceId,
+              providerInstanceId: modelSelection.instanceId,
               cause,
             }),
         ),
@@ -11412,8 +11423,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           childThreadId,
           parentNodeId: taskNodeId,
           activeProviderThreadId: null,
-          providerInstanceId: command.modelSelection.instanceId,
-          modelSelection: command.modelSelection,
+          providerInstanceId: modelSelection.instanceId,
+          modelSelection,
           title: taskTitle,
           now,
           createdBy: command.createdBy,
@@ -11431,14 +11442,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         origin: "app_owned",
         createdBy: command.createdBy,
         driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         providerThreadId: null,
         childThreadId,
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,
-        model: command.modelSelection.model,
-        modelSelection: command.modelSelection,
+        model: modelSelection.model,
+        modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
         status: "running",
         result: null,
@@ -11483,7 +11494,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         subagentId: taskNodeId,
         origin: "app_owned",
         driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         childThreadId,
         prompt: command.task,
         result: null,
@@ -11494,7 +11505,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         type: "thread.created",
         threadId: childThreadId,
         driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: childThread,
       });
@@ -11504,7 +11515,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: parentRun.id,
         nodeId: taskNodeId,
         driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: taskNode,
       });
@@ -11514,7 +11525,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: parentRun.id,
         nodeId: taskNodeId,
         driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: task,
       });
@@ -11524,7 +11535,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: parentRun.id,
         nodeId: taskNodeId,
         driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: taskTurnItem,
       });
@@ -11539,7 +11550,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: childMessageId,
         text: command.task,
         attachments: [],
-        modelSelection: command.modelSelection,
+        modelSelection,
         dispatchMode:
           command.workspaceStrategy === undefined
             ? { type: "start_immediately" }
@@ -11574,7 +11585,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
         basePoint: null,
         sourceProviderInstanceId: parentRun.providerInstanceId,
-        targetProviderInstanceId: command.modelSelection.instanceId,
+        targetProviderInstanceId: modelSelection.instanceId,
         targetRunId: childRun.id,
         status: "consumed",
         resolution: null,
@@ -11588,7 +11599,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         type: "context-transfer.created",
         threadId: childThreadId,
         runId: childRun.id,
-        providerInstanceId: command.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: spawnTransfer,
       });

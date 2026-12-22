@@ -106,21 +106,37 @@ interface StubPlanner {
   readonly service: AccountTurnPlanner["Service"];
   readonly turnStarts: Array<TurnStartInput>;
   readonly validated: Array<{ readonly modelSelection: ModelSelection; mode: ThreadAccountMode }>;
+  readonly creates: Array<{
+    readonly modelSelection: ModelSelection;
+    readonly accountMode: ThreadAccountMode | undefined;
+  }>;
 }
 
 const stubPlanner = (options: {
   readonly turnStarts?: ReadonlyArray<TurnStartDecision>;
   readonly create?: Effect.Effect<ModelSelection, AccountSwitchRefusedError>;
+  readonly pick?: (input: {
+    readonly modelSelection: ModelSelection;
+    readonly accountMode: ThreadAccountMode | undefined;
+  }) => ModelSelection;
   readonly validate?: Effect.Effect<void, AccountSwitchRefusedError>;
 }): StubPlanner => {
   const turnStarts: Array<TurnStartInput> = [];
   const validated: StubPlanner["validated"] = [];
+  const creates: StubPlanner["creates"] = [];
   return {
     turnStarts,
     validated,
+    creates,
     service: {
       planThreadCreate: (input) =>
-        (options.create ?? Effect.succeed(input.modelSelection)).pipe(
+        Effect.suspend(() => {
+          creates.push(input);
+          return (
+            options.create ??
+            Effect.succeed(options.pick === undefined ? input.modelSelection : options.pick(input))
+          );
+        }).pipe(
           Effect.map((modelSelection) => ({ modelSelection, accountMode: input.accountMode })),
         ),
       planTurnStart: (input) =>
@@ -380,6 +396,52 @@ it.effect("a new thread starts on the instance the planner picks", () => {
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(shell?.modelSelection, spareSelection);
     assert.deepEqual(shell?.accountMode, { _tag: "automatic" });
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a delegated child starts on the instance the planner picks", () => {
+  const planner = stubPlanner({
+    pick: (input) =>
+      input.accountMode === undefined && input.modelSelection.instanceId === mainInstanceId
+        ? spareSelection
+        : input.modelSelection,
+  });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* orchestrator.dispatch(create({ _tag: "pinned", accountKey: mainKey }));
+    yield* orchestrator.dispatch(send);
+    const parentRun = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate:account-switching"),
+      parentThreadId: threadId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Research the sources",
+      modelSelection: mainSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const parent = yield* projections.getThreadProjection(threadId);
+    const task = parent.subagents[0]!;
+    const child = yield* projections.getThreadProjection(task.childThreadId!);
+    assert.deepEqual(parent.thread.modelSelection, mainSelection);
+    assert.deepEqual(child.thread.modelSelection, spareSelection);
+    assert.strictEqual(child.thread.providerInstanceId, spareInstanceId);
+    assert.strictEqual(child.runs[0]?.providerInstanceId, spareInstanceId);
+    assert.strictEqual(task.providerInstanceId, spareInstanceId);
+    assert.deepEqual(task.modelSelection, spareSelection);
+    assert.deepEqual(
+      parent.contextTransfers.map((transfer) => transfer.targetProviderInstanceId),
+      [spareInstanceId],
+    );
+    assert.deepEqual(planner.creates.at(-1), {
+      modelSelection: mainSelection,
+      accountMode: undefined,
+    });
   }).pipe(withPlanner(planner));
 });
 
