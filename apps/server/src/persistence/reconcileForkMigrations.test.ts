@@ -51,7 +51,9 @@ const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => 
 const upstream133: ReadonlyArray<Row> = migrationManifest.map(([id, name]) => ({ id, name }));
 const slackRow: Row = { id: 134, name: "SlackLocalCopy" };
 const coordinatorRow: Row = { id: 135, name: "Coordinator" };
+const callOutputRow: Row = { id: 136, name: "CoordinatorCallInlineWorkOutput" };
 const live = [...upstream133, slackRow, coordinatorRow];
+const liveWithCallOutput = [...live, callOutputRow];
 const renamedAt = (id: number, name: string) =>
   upstream133.map((row) => (row.id === id ? { id, name } : row));
 
@@ -88,7 +90,8 @@ const tableNames = (names: ReadonlyArray<string>) =>
 const forkNamedRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql`
-    SELECT migration_id FROM effect_sql_migrations WHERE name IN ('SlackLocalCopy', 'Coordinator')
+    SELECT migration_id FROM effect_sql_migrations
+    WHERE name IN ('SlackLocalCopy', 'Coordinator', 'CoordinatorCallInlineWorkOutput')
   `;
 });
 
@@ -99,11 +102,12 @@ const createObjects = (schema: typeof slackLocalCopySchema) =>
   });
 
 // The fork builds recorded these through the migrator, which also stamps created_at.
-const recordForkMigrations = (withCoordinator: boolean) =>
+const recordForkMigrations = (last: 134 | 135 | 136) =>
   Migrator.make({})({
     loader: Migrator.fromRecord({
       "134_SlackLocalCopy": createObjects(slackLocalCopySchema),
-      ...(withCoordinator ? { "135_Coordinator": createObjects(coordinatorSchema) } : {}),
+      ...(last >= 135 ? { "135_Coordinator": createObjects(coordinatorSchema) } : {}),
+      ...(last >= 136 ? { "136_CoordinatorCallInlineWorkOutput": Effect.void } : {}),
     }),
   });
 
@@ -151,11 +155,38 @@ const tableContents = (tables: ReadonlyArray<string>) =>
     return contents;
   });
 
-const seedLiveShape = Effect.gen(function* () {
-  yield* runMigrations({ toMigrationInclusive: 133 });
-  yield* recordForkMigrations(true);
-  yield* seedSlackRows;
-  yield* seedCoordinatorRows;
+const seedForkShape = (last: 135 | 136) =>
+  Effect.gen(function* () {
+    yield* runMigrations({ toMigrationInclusive: 133 });
+    yield* recordForkMigrations(last);
+    yield* seedSlackRows;
+    yield* seedCoordinatorRows;
+  });
+const seedLiveShape = seedForkShape(135);
+
+const seedTurnItems = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const items = [
+    ["raised", "dynamic_tool", "mcp__t3-code__coordinator_raise_call", 0],
+    ["raised-bare-name", "dynamic_tool", "coordinator_raise_call", 0],
+    ["other-tool", "dynamic_tool", "mcp__t3-code__coordinator_status", 0],
+    ["not-a-tool", "assistant_message", "mcp__t3-code__coordinator_raise_call", 0],
+    ["already-inline", "dynamic_tool", "mcp__t3-code__delegate_task", 1],
+  ] as const;
+  for (const [index, [id, type, toolName, inline]] of items.entries()) {
+    yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, ordinal,
+        type, status, updated_at, payload_json, inline_work_output)
+      VALUES (${id}, 't1', ${index}, ${type}, 'completed', '2026-12-21T09:00:00.000Z',
+        ${JSON.stringify({ id, toolName })}, ${inline})`;
+  }
+});
+
+const inlineFlags = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ turn_item_id: string; inline_work_output: number }>`
+    SELECT turn_item_id, inline_work_output FROM orchestration_v2_projection_turn_items
+  `;
+  return Object.fromEntries(rows.map((row) => [row.turn_item_id, row.inline_work_output]));
 });
 
 const insertLedgerRows = (rows: ReadonlyArray<Row>) =>
@@ -241,12 +272,67 @@ describe("fork ledger repair", () => {
     }).pipe(Effect.provide(database())),
   );
 
+  it.effect("removes all three fork rows and keeps every fork table row", () =>
+    Effect.gen(function* () {
+      yield* seedForkShape(136);
+      const before = yield* tableContents(FORK_TABLES);
+      const upstreamBefore = (yield* ledgerWithTimes).slice(0, 133);
+      assert.isTrue(yield* hasPendingMigrations());
+
+      assert.deepStrictEqual(yield* reconcileForkMigrations(), [
+        "134_SlackLocalCopy",
+        "135_Coordinator",
+        "136_CoordinatorCallInlineWorkOutput",
+      ]);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+
+      assert.deepStrictEqual(yield* ledgerWithTimes, upstreamBefore);
+      assert.deepStrictEqual(yield* tableContents(FORK_TABLES), before);
+      assert.isFalse(yield* hasPendingMigrations());
+    }).pipe(Effect.provide(database())),
+  );
+
+  it.effect.each([{ last: 134 as const }, { last: 135 as const }])(
+    "marks earlier coordinator calls as inline output when the ledger ends at $last",
+    ({ last }) =>
+      Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: 133 });
+        yield* recordForkMigrations(last);
+        yield* seedTurnItems;
+
+        yield* runMigrations();
+
+        assert.deepStrictEqual(yield* inlineFlags, {
+          raised: 1,
+          "raised-bare-name": 1,
+          "other-tool": 0,
+          "not-a-tool": 0,
+          "already-inline": 1,
+        });
+      }).pipe(Effect.provide(database())),
+  );
+
+  it.effect("keeps the fork rows when marking earlier coordinator calls fails", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedLiveShape;
+      yield* seedTurnItems;
+      yield* sql`CREATE TRIGGER refuse_update BEFORE UPDATE ON orchestration_v2_projection_turn_items
+        BEGIN SELECT RAISE(ABORT, 'refused'); END`;
+      const before = yield* ledgerWithTimes;
+
+      yield* Effect.flip(reconcileForkMigrations());
+
+      assert.deepStrictEqual(yield* ledgerWithTimes, before);
+    }).pipe(Effect.provide(database())),
+  );
+
   it.effect(
     "removes the Slack row alone, keeps the Slack rows, and creates the coordinator tables",
     () =>
       Effect.gen(function* () {
         yield* runMigrations({ toMigrationInclusive: 133 });
-        yield* recordForkMigrations(false);
+        yield* recordForkMigrations(134);
         yield* seedSlackRows;
         const slackBefore = yield* tableContents(SLACK_TABLES);
         assert.deepStrictEqual(yield* tableNames(COORDINATOR_TABLES), []);
@@ -299,6 +385,21 @@ describe("fork ledger repair", () => {
       label: "the coordinator row without the Slack row",
       shape: insertLedgerRows([coordinatorRow]),
       named: ["135_Coordinator"],
+    },
+    {
+      label: "the call output row alone",
+      shape: insertLedgerRows([callOutputRow]),
+      named: ["136_CoordinatorCallInlineWorkOutput"],
+    },
+    {
+      label: "the call output row without the coordinator row",
+      shape: insertLedgerRows([slackRow, callOutputRow]),
+      named: ["134_SlackLocalCopy", "136_CoordinatorCallInlineWorkOutput"],
+    },
+    {
+      label: "the call output row without the Slack row",
+      shape: insertLedgerRows([coordinatorRow, callOutputRow]),
+      named: ["135_Coordinator", "136_CoordinatorCallInlineWorkOutput"],
     },
     {
       label: "both fork rows and an unknown row at 136",
@@ -381,6 +482,26 @@ describe("reconciledForkHistory", () => {
     { label: "an empty history", history: [], expected: [] },
     { label: "upstream through 133", history: upstream133, expected: upstream133 },
     { label: "the live fork shape", history: live, expected: upstream133 },
+    {
+      label: "the live shape with the call output row",
+      history: liveWithCallOutput,
+      expected: upstream133,
+    },
+    {
+      label: "the call output row alone",
+      history: [...upstream133, callOutputRow],
+      expected: null,
+    },
+    {
+      label: "the call output row without the coordinator row",
+      history: [...upstream133, slackRow, callOutputRow],
+      expected: null,
+    },
+    {
+      label: "the call output row without the Slack row",
+      history: [...upstream133, coordinatorRow, callOutputRow],
+      expected: null,
+    },
     { label: "the Slack-only shape", history: [...upstream133, slackRow], expected: upstream133 },
     {
       label: "an upstream name at 134",
@@ -428,6 +549,19 @@ describe("skippedV2Migrations", () => {
       "134_SlackLocalCopy (fork schema entry the startup repair does not recognise)",
     ]);
   });
+
+  it.each([
+    { label: "alone", rows: [callOutputRow] },
+    { label: "without the coordinator row", rows: [slackRow, callOutputRow] },
+    { label: "without the Slack row", rows: [coordinatorRow, callOutputRow] },
+  ])("reports the call output row left $label", ({ rows }) => {
+    assert.deepStrictEqual(
+      skippedV2Migrations([...upstream133, ...rows]),
+      rows.map(
+        (row) => `${row.id}_${row.name} (fork schema entry the startup repair does not recognise)`,
+      ),
+    );
+  });
 });
 
 it.layer(NodeServices.layer)("read-only readers of a fork database file", (it) => {
@@ -463,6 +597,15 @@ it.layer(NodeServices.layer)("read-only readers of a fork database file", (it) =
         version: "9.8.7",
         launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
       });
+    }),
+  );
+
+  it.effect("reads all three fork rows as upstream through 133 and the preflight is ready", () =>
+    Effect.gen(function* () {
+      const databasePath = yield* writeDatabase(liveWithCallOutput);
+      assert.deepStrictEqual(recordedMigrations(databasePath), upstream133);
+      assert.strictEqual(databaseMigrationHead(databasePath), 133);
+      assert.strictEqual(preflight(databasePath).status, "ready");
     }),
   );
 

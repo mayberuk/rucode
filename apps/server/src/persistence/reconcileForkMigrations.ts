@@ -7,10 +7,12 @@ import { skippedV2Migrations } from "./Migrations.ts";
 
 type MigrationRow = { readonly id: number; readonly name: string };
 
-/** Ledger rows earlier fork builds recorded for schema that is now created outside the ledger. */
+/** Ledger rows earlier fork builds recorded, in id order. Each build recorded every row up to its
+ * last, so only a leading run of this list is a shape a fork build could have written. */
 export const FORK_LEDGER_ROWS: ReadonlyArray<MigrationRow> = [
   { id: 134, name: "SlackLocalCopy" },
   { id: 135, name: "Coordinator" },
+  { id: 136, name: "CoordinatorCallInlineWorkOutput" },
 ];
 
 const FORK_NAMES = FORK_LEDGER_ROWS.map((row) => row.name);
@@ -30,7 +32,8 @@ export function reconciledForkHistory(
   const forkNamed = history.filter(isForkNamed);
   if (forkNamed.length === 0) return history;
   if (!forkNamed.every(isForkRow)) return null;
-  if (!forkNamed.some((row) => row.id === FIRST_FORK_ID)) return null;
+  const leadingRows = FORK_LEDGER_ROWS.slice(0, forkNamed.length);
+  if (!leadingRows.every((fork) => forkNamed.some((row) => row.id === fork.id))) return null;
   const remaining = history.filter((row) => !isForkNamed(row));
   if (remaining.some((row) => row.id >= FIRST_FORK_ID)) return null;
   return skippedV2Migrations(remaining).length === 0 ? remaining : null;
@@ -47,7 +50,20 @@ const unrecognisedRows = (history: ReadonlyArray<MigrationRow>) => {
 const sameHistory = (a: ReadonlyArray<MigrationRow>, b: ReadonlyArray<MigrationRow>) =>
   a.length === b.length && a.every((row, index) => label(row) === label(b[index]!));
 
-/** Removes the fork ledger rows in one write transaction; returns them as `id_name`. */
+// Migration 095's backfill predates coordinator calls; keep in step with ProjectionStore's INLINE_TOOL_NAME.
+const markCoordinatorCallsInline = Effect.fn("markCoordinatorCallsInline")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    UPDATE orchestration_v2_projection_turn_items
+    SET inline_work_output = 1
+    WHERE type = 'dynamic_tool'
+      AND inline_work_output = 0
+      AND payload_json LIKE '%"toolName":"%coordinator_raise_call"%'
+  `;
+});
+
+/** Removes the fork ledger rows in one write transaction; returns them as `id_name`. A database
+ * without the CoordinatorCallInlineWorkOutput row gets that row's data update in the same transaction. */
 export const reconcileForkMigrations = Effect.fn("reconcileForkMigrations")(
   function* (): Effect.fn.Return<
     ReadonlyArray<string>,
@@ -93,6 +109,9 @@ export const reconcileForkMigrations = Effect.fn("reconcileForkMigrations")(
             kind: "BadState",
             message: `Removing the RuCode fork entries ${removed.map(label).join(", ")} from this database's migration history left an unexpected history, so the change was rolled back. The database was not changed. Restore the backup taken before the update, or start the build that wrote the database.`,
           });
+        }
+        if (!removed.some((row) => row.name === "CoordinatorCallInlineWorkOutput")) {
+          yield* markCoordinatorCallsInline();
         }
         return removed.map(label);
       }),
