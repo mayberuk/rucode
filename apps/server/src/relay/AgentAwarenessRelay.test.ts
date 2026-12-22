@@ -176,6 +176,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly subscribeLive?: PluginCards.PluginCards["Service"]["subscribeLive"];
     readonly publishingEnabled?: boolean;
     readonly projectMissing?: boolean;
+    readonly promptByRun?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const values = new Map<string, Uint8Array>(
@@ -246,7 +247,15 @@ const makeTestRelay = Effect.fnUntraced(function* (
     getRunCount: () => Effect.die("unused run count"),
     getMessagesById: () => Effect.die("unused messages by id"),
     getTurnItem: () => Effect.die("unused turn item read"),
-    getThreadRecords: () => Effect.die("unused record read"),
+    getThreadRecords: (_threadId, _fields, filter) =>
+      options.promptByRun === undefined
+        ? Effect.die("unused record read")
+        : Effect.succeed({
+            runs: (filter?.runIds ?? []).map((id) => ({
+              id,
+              userMessageId: options.promptByRun?.[id],
+            })),
+          } as never),
     getWorkspaceMoveBlocker: unused,
     hasUnsettledCheckpointCapture: unused,
     awaitActiveSteerDelivery: unused,
@@ -1403,6 +1412,44 @@ describe("AgentAwarenessRelay", () => {
       assert.deepEqual(
         publications.map((publication) => publication.state?.phase),
         ["running", "completed"],
+      );
+    }),
+  );
+
+  it.effect.each([
+    [
+      "publishes a held completion before a coordinator's wake that replaces it",
+      "message:coordinator-wake:1",
+      true,
+      ["running", "completed", "running", null],
+    ],
+    [
+      "announces once when background work resumes the agent during the hold",
+      "message:background-work",
+      false,
+      ["running", "completed"],
+    ],
+  ] as const)("%s", ([, prompt, latestRunQuietWake, phases]) =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        promptByRun: { "run-2": prompt },
+      });
+      const next = { latestRunId: RunId.make("run-2"), latestRunBackgroundWake: true };
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(currentShell, shell({ status: "completed" }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("2 seconds");
+      yield* Ref.set(currentShell, shell(next));
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      yield* Ref.set(currentShell, shell({ ...next, status: "completed", latestRunQuietWake }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        [...phases],
       );
     }),
   );
