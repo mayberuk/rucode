@@ -368,7 +368,10 @@ const usageInstancesOf = Effect.fn("UsageService.usageInstances")(function* <Con
   );
 });
 
-/** Every transcript directory each allowed provider instance reports, unresolved and undeduplicated. */
+/**
+ * Every transcript directory each allowed provider instance reports, unresolved and undeduplicated.
+ * @public
+ */
 export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptDirectories")(
   function* (
     settings: ServerSettingsValue,
@@ -476,6 +479,10 @@ export class UsageLedgerInputs extends Context.Service<
     >;
     /** The rate table usage summaries price with, fetched first when none is loaded yet. */
     readonly currentRates: Effect.Effect<RateTable>;
+    /** The speeds a provider's own history gives requests parsed with an unresolved service tier. */
+    readonly resolveServiceTiers: (
+      records: ReadonlyArray<UsageRecord>,
+    ) => Effect.Effect<ReadonlyMap<UsageRecord, UsageSpeed>>;
   }
 >()("t3/usage/UsageService/UsageLedgerInputs") {}
 
@@ -587,6 +594,24 @@ export const make = Effect.gen(function* () {
   const correctedRecord = (record: UsageRecord) => resolvedRecords.get(record) ?? record;
   const correctedBatch = (records: readonly UsageRecord[]) =>
     records.some((record) => resolvedRecords.has(record)) ? records.map(correctedRecord) : records;
+  const resolveServiceTiers = Effect.fn("UsageService.resolveServiceTiers")(function* (
+    records: ReadonlyArray<UsageRecord>,
+  ) {
+    const speeds = new Map<UsageRecord, UsageSpeed>();
+    for (const { reader } of transcriptReaders) {
+      if (reader.resolveServiceTiers === undefined) continue;
+      const pending = records.filter(
+        (record) =>
+          record.provider === reader.provider && record.unresolvedServiceTierTurnId !== undefined,
+      );
+      if (pending.length === 0) continue;
+      const resolved = yield* reader
+        .resolveServiceTiers(pending)
+        .pipe(Effect.provideContext(readerContext));
+      for (const [record, speed] of resolved) speeds.set(record, speed);
+    }
+    return speeds;
+  });
   const sourceCache = new Map<string, typeof CachedSource.Type>();
   // Earliest window start a complete scan read each transcript directory from.
   const coveredSince = new Map<string, number>();
@@ -2132,9 +2157,7 @@ export const make = Effect.gen(function* () {
         }
       }
       if (pending.size === 0) continue;
-      const resolved = yield* reader
-        .resolveServiceTiers([...pending])
-        .pipe(Effect.provideContext(readerContext));
+      const resolved = yield* resolveServiceTiers([...pending]);
       for (const [record, speed] of resolved) {
         const { unresolvedServiceTierTurnId: _turnId, ...rest } = record;
         resolvedRecords.set(record, { ...rest, speed });
@@ -2624,6 +2647,7 @@ export const make = Effect.gen(function* () {
     refreshRates,
     transcriptSources,
     currentRates,
+    resolveServiceTiers,
     awaitPersisted,
   } as const;
 });
@@ -2657,6 +2681,7 @@ export const layer = Layer.effectContext(
         UsageLedgerInputs.of({
           transcriptSources: service.transcriptSources,
           currentRates: service.currentRates,
+          resolveServiceTiers: service.resolveServiceTiers,
         }),
       ),
     ),

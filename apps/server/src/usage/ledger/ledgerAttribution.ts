@@ -79,6 +79,7 @@ export function recordInstanceId(
   return input.session?.providerInstanceId ?? input.directoryInstanceId;
 }
 
+/** @public */
 export function projectForFolder(
   folder: string,
   projects: ReadonlyArray<ProjectRoot>,

@@ -67,7 +67,16 @@ const RESPONSE = "RESPONSE-SECRET-here-you-go";
 const TOOL_OUTPUT = "TOOL-OUTPUT-SECRET-ls-result";
 const MODEL = "claude-sonnet-4-5";
 // Per-token prices for MODEL; a 10-in, 5-out request costs 10 * 3e-6 + 5 * 1.5e-5.
-const RATES = { [MODEL]: { input_cost_per_token: 3e-6, output_cost_per_token: 1.5e-5 } };
+const CODEX_MODEL = "gpt-5.5";
+const RATES = {
+  [MODEL]: { input_cost_per_token: 3e-6, output_cost_per_token: 1.5e-5 },
+  [CODEX_MODEL]: {
+    input_cost_per_token: 2e-6,
+    output_cost_per_token: 1e-5,
+    input_cost_per_token_priority: 4e-6,
+    output_cost_per_token_priority: 2e-5,
+  },
+};
 const REQUEST_COST = 10 * 3e-6 + 5 * 1.5e-5;
 
 // The rule names the input: first 16 hex of SHA-256 over "<account id>:<organization id or none>".
@@ -179,7 +188,9 @@ const makeWorld = (options: {
     const mainDb = new NodeSqlite.DatabaseSync(mainDbPath);
     mainDb.exec(`
       CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT NOT NULL);
-      CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, payload_json TEXT NOT NULL);
+      CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, provider_thread_id TEXT, payload_json TEXT NOT NULL);
+      CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, provider_thread_id TEXT, run_attempt_id TEXT, payload_json TEXT NOT NULL);
+      CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, aggregate_kind TEXT NOT NULL, stream_id TEXT NOT NULL, event_type TEXT NOT NULL, application_event_version INTEGER NOT NULL, payload_json TEXT NOT NULL);
       CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL);
       CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL, deleted_at TEXT);
     `);
@@ -521,6 +532,168 @@ describe("UsageLedgerIngest", () => {
           ],
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("prices a Codex request with no recorded tier by the tier RuCode ran the turn on", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({});
+      const insert = (table: string, row: Record<string, string | number | null>) =>
+        world.mainDb
+          .prepare(
+            `INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row)
+              .map(() => "?")
+              .join(", ")})`,
+          )
+          .run(...Object.values(row));
+      insert("orchestration_v2_projection_run_attempts", {
+        attempt_id: "attempt-fast",
+        thread_id: "thread-fast",
+        run_id: "run-fast",
+        provider_thread_id: "provider-thread-fast",
+        payload_json: JSON.stringify({ nativeThreadId: "cx-fast" }),
+      });
+      insert("orchestration_v2_projection_provider_turns", {
+        provider_turn_id: "turn-row-fast",
+        thread_id: "thread-fast",
+        provider_thread_id: "provider-thread-fast",
+        run_attempt_id: "attempt-fast",
+        payload_json: JSON.stringify({
+          nativeTurnRef: { driver: "codex", nativeId: "turn-fast", strength: "strong" },
+        }),
+      });
+      insert("orchestration_events", {
+        aggregate_kind: "thread",
+        stream_id: "thread-fast",
+        event_type: "run.updated",
+        application_event_version: 2,
+        payload_json: JSON.stringify({
+          id: "run-fast",
+          activeAttemptId: "attempt-fast",
+          status: "running",
+          modelSelection: {
+            instanceId: "codex",
+            model: CODEX_MODEL,
+            options: [{ id: "serviceTier", value: "fast" }],
+          },
+        }),
+      });
+      yield* world.write(
+        "codex/sessions/2026/12/01/rollout-2026-12-01-cx-fast.jsonl",
+        json({
+          type: "session_meta",
+          timestamp: iso(T0),
+          payload: { id: "cx-fast", model_provider: "openai" },
+        }) +
+          json({
+            type: "turn_context",
+            timestamp: iso(T0),
+            payload: { turn_id: "turn-fast", model: CODEX_MODEL },
+          }) +
+          json({
+            type: "token_usage_record",
+            timestamp: iso(T0 + MINUTE),
+            payload: {
+              response_id: "resp-fast",
+              usage: { input_tokens: 100, output_tokens: 10 },
+            },
+          }),
+      );
+      yield* world.ingest.ingestNow();
+      const [row] = world.rows();
+      assert.strictEqual(row?.speed, "fast");
+      assert.closeTo(Number(row?.cost_usd), 100 * 4e-6 + 10 * 2e-5, 1e-12);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives rows the account of an alias learned before the pass that stopped filling", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({});
+      const cwd = NodePath.join(world.home, "dev", "rucode");
+      yield* world.write(
+        "claude-main/projects/rucode/s-stopped.jsonl",
+        ownerLine(ACCOUNT, ORG_ONE) +
+          requestLine({ requestId: "req-s1", atMs: T0 + MINUTE, sessionId: "s-stopped", cwd }),
+      );
+      yield* world.ingest.ingestNow();
+      assert.strictEqual(world.rows()[0]?.account_key, null);
+      yield* world.store.learnAlias({
+        provider: "claude",
+        providerAccountHash: specHash(ACCOUNT, ORG_ONE),
+        accountKey: MAIN,
+        learnedAt: DateTime.makeUnsafe(T0),
+      });
+      yield* TestClock.adjust("1 minute");
+      yield* world.ingest.ingestNow();
+      assert.deepStrictEqual(
+        world.rows().map((row) => pick(row, ["request_id", "account_key"])),
+        [{ request_id: "req-s1", account_key: MAIN }],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("attributes requests after a rebind by the new owner line of the session", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({ signIns: [signIn(SPARE_CLAUDE, MAIN)] });
+      const cwd = NodePath.join(world.home, "dev", "rucode");
+      const file = yield* world.write(
+        "claude-spare/projects/rucode/s-owned-rebind.jsonl",
+        ownerLine(ACCOUNT, ORG_ONE) +
+          requestLine({ requestId: "req-o1", atMs: T0 + MINUTE, sessionId: "s-owned-rebind", cwd }),
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* world.setSignIns([signIn(SPARE_CLAUDE, SPARE)]);
+      yield* world.ingest.ingestNow();
+      yield* world.append(
+        file,
+        ownerLine(ACCOUNT, ORG_TWO) +
+          requestLine({
+            requestId: "req-o2",
+            atMs: T0 + 3 * MINUTE,
+            sessionId: "s-owned-rebind",
+            cwd,
+          }),
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* world.ingest.ingestNow();
+      assert.deepStrictEqual(
+        world.rows().map((row) => pick(row, ["request_id", "account_key"])),
+        [
+          { request_id: "req-o1", account_key: MAIN },
+          { request_id: "req-o2", account_key: SPARE },
+        ],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("attributes a mismatched home with owner lines to the observed account", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({ signIns: [signIn(SPARE_CLAUDE, MAIN)] });
+      const cwd = NodePath.join(world.home, "dev", "rucode");
+      const line = (requestId: string, minutes: number) =>
+        requestLine({ requestId, atMs: T0 + minutes * MINUTE, sessionId: "s-owned-mismatch", cwd });
+      const file = yield* world.write(
+        "claude-spare/projects/rucode/s-owned-mismatch.jsonl",
+        ownerLine(ACCOUNT, ORG_ONE) + line("req-w1", 1),
+      );
+      yield* TestClock.adjust("2 minutes");
+      yield* world.setSignIns([signIn(SPARE_CLAUDE, MAIN, "mismatch", WORK)]);
+      yield* world.ingest.ingestNow();
+      yield* world.append(file, ownerLine(ACCOUNT, ORG_TWO) + line("req-w2", 3));
+      yield* TestClock.adjust("2 minutes");
+      yield* world.setSignIns([signIn(SPARE_CLAUDE, MAIN)]);
+      yield* world.ingest.ingestNow();
+      yield* world.append(file, ownerLine(ACCOUNT, ORG_ONE) + line("req-w3", 5));
+      yield* TestClock.adjust("2 minutes");
+      yield* world.ingest.ingestNow();
+      assert.deepStrictEqual(
+        world.rows().map((row) => pick(row, ["request_id", "account_key"])),
+        [
+          { request_id: "req-w1", account_key: MAIN },
+          { request_id: "req-w2", account_key: WORK },
+          { request_id: "req-w3", account_key: MAIN },
+        ],
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.effect("keeps one Claude login in two organizations as two accounts", () =>

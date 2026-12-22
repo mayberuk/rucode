@@ -1,39 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
 
-import {
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type UsageTokenSplit,
-} from "@t3tools/contracts";
-import * as Context from "effect/Context";
-import type * as DateTime from "effect/DateTime";
+import { ProviderDriverKind } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as UsageService from "../UsageService.ts";
+import { UsageLedgerRecorder, type NoFileRun } from "./noFileRun.ts";
 import * as UsageLedgerStore from "./UsageLedgerStore.ts";
 
-/** A model run RuCode started that leaves no transcript or session file to scan. */
-export interface NoFileRun {
-  readonly provider: "claude" | "codex";
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly model: string;
-  readonly tokens: UsageTokenSplit;
-  readonly reportedCostUsd: number | null;
-  readonly at: DateTime.Utc;
-}
-
-/**
- * A reference so that provider drivers, and everything that builds them, need no recorder in their
- * environment; without `layer` nothing is recorded.
- */
-export class UsageLedgerRecorder extends Context.Reference<{
-  readonly recordNoFileRun: (run: NoFileRun) => Effect.Effect<void>;
-}>("t3/usage/ledger/UsageLedgerRecorder", {
-  defaultValue: () => ({ recordNoFileRun: () => Effect.void }),
-}) {}
+export { UsageLedgerRecorder, type NoFileRun };
 
 const DRIVERS = {
   claude: ProviderDriverKind.make("claudeAgent"),

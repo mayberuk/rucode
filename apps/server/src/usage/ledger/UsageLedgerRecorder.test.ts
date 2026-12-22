@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import { execFileSync } from "node:child_process";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -211,3 +214,23 @@ it.effect("logs a failed write and succeeds", () =>
     assert.deepStrictEqual(yield* rows, []);
   }).pipe(Effect.scoped, Effect.provide(testEnv)),
 );
+
+const DRIVER_ENTRY_POINTS = [
+  "provider/Drivers/ClaudeDriver.ts",
+  "provider/Drivers/CodexDriver.ts",
+  "provider/builtInDrivers.ts",
+  "provider/ProviderInstanceRegistryHydration.ts",
+];
+
+// Each entry point is the first import of a fresh process: a module cycle only throws for the
+// import order that enters it from the wrong side, and vitest's shared registry hides that.
+it.each(DRIVER_ENTRY_POINTS)("%s loads as the first import", (entry) => {
+  const url = new URL(`../../${entry}`, import.meta.url).href;
+  execFileSync(
+    process.execPath,
+    ["--input-type=module", "-e", `await import(${JSON.stringify(url)})`],
+    {
+      stdio: "pipe",
+    },
+  );
+});

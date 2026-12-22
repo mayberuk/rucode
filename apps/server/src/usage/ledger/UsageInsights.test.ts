@@ -801,6 +801,47 @@ insightsTest(
 );
 
 insightsTest(
+  "activity view tells terminal from unknown by source, as the ledger's attribution does",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      yield* bindActivityAccounts(store);
+      yield* store.insertRecords([
+        record("bare-terminal", { source: "terminal", at: at(-30 * MINUTE), costUsd: 1 }),
+        record("foldered-subagent", {
+          source: "subagent",
+          folder: "~/dev/homebase",
+          at: at(-20 * MINUTE),
+          costUsd: 2,
+        }),
+        record("projected-unknown", {
+          source: "unknown",
+          projectId: RUCODE,
+          at: at(-10 * MINUTE),
+          costUsd: 4,
+        }),
+      ]);
+      const insights = yield* openInsights(store, collaborators(activityFixture));
+
+      const answer = yield* readWith(insights, { _tag: "activity" });
+      assert(answer.body._tag === "activity");
+      assert.deepStrictEqual(
+        answer.body.result.rows
+          .map(({ consumer, accounts }) => [
+            consumer.kind,
+            consumer.key,
+            accounts[0]?.windowCostUsd,
+          ])
+          .toSorted(),
+        [
+          ["terminal", "terminal", 1],
+          ["unknown", "unknown", 6],
+        ],
+      );
+    }),
+);
+
+insightsTest(
   "window view gives the period's first and newest used percent and each contributor's cost",
   () =>
     Effect.gen(function* () {

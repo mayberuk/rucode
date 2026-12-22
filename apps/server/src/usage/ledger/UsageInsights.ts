@@ -95,7 +95,7 @@ const sourcesExcept = (...excluded: ReadonlyArray<UsageRecordSource>) =>
   UsageRecordSource.literals.filter((source) => !excluded.includes(source));
 
 /**
- * Attribution rule 7 as five disjoint ledger queries whose union is every record: the store groups
+ * Attribution rule 7 as six disjoint ledger queries whose union is every record: the store groups
  * by one column, and a consumer depends on initiative, source, thread and folder together.
  */
 const CONSUMER_PARTITIONS: ReadonlyArray<{
@@ -138,12 +138,21 @@ const CONSUMER_PARTITIONS: ReadonlyArray<{
     filter: {
       initiatives: [USAGE_GROUP_NONE],
       threadIds: [USAGE_GROUP_NONE],
-      sources: sourcesExcept("coordinator", "textGeneration"),
+      sources: ["terminal"],
     },
     consumer: ({ key, label }) =>
       key === USAGE_GROUP_NONE
-        ? consumer("unknown", "unknown")
+        ? consumer("terminal", "terminal")
         : consumer("terminal", key, { label }),
+  },
+  {
+    groupBy: "source",
+    filter: {
+      initiatives: [USAGE_GROUP_NONE],
+      threadIds: [USAGE_GROUP_NONE],
+      sources: sourcesExcept("coordinator", "textGeneration", "terminal"),
+    },
+    consumer: () => consumer("unknown", "unknown"),
   },
 ];
 

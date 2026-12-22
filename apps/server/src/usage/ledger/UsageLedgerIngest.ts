@@ -402,6 +402,16 @@ const make = Effect.gen(function* () {
         Effect.provideService(Path.Path, path),
       );
 
+    const resolvedSpeeds = yield* usage.resolveServiceTiers(
+      files.flatMap(({ parsed }) =>
+        parsed.records.filter(
+          (record) =>
+            record.timestampMs >= context.sinceMs &&
+            record.unresolvedServiceTierTurnId !== undefined,
+        ),
+      ),
+    );
+
     const now = yield* DateTime.now;
     const records: Array<LedgerRecord> = [];
     const sessions = new Map<string, LedgerSession>();
@@ -462,11 +472,15 @@ const make = Effect.gen(function* () {
             learned.push({ provider: record.provider, hash });
           }
         }
-        const mapped = mapUsageRecordModel(record, {
-          rates: context.rates,
-          modelAliases: context.modelAliases,
-          rateModel: UsageService.providerRateModelFor,
-        });
+        const speed = resolvedSpeeds.get(record) ?? record.speed;
+        const mapped = mapUsageRecordModel(
+          { ...record, speed },
+          {
+            rates: context.rates,
+            modelAliases: context.modelAliases,
+            rateModel: UsageService.providerRateModelFor,
+          },
+        );
         const priced = priceUsage(context.rates, mapped, context.overrides);
         const cacheWrite1h = Math.min(
           record.cacheCreation1hTokens ?? 0,
@@ -478,7 +492,7 @@ const make = Effect.gen(function* () {
           at,
           model: mapped.model,
           rateModel: mapped.rateModel ?? null,
-          speed: record.speed,
+          speed,
           ...(record.modelCalls === undefined ? {} : { modelCalls: record.modelCalls }),
           sessionId: record.sessionId.length === 0 ? null : record.sessionId,
           providerAccountHash: hash,
@@ -592,18 +606,21 @@ const make = Effect.gen(function* () {
     const rates = yield* usage.currentRates;
     const overridesKey = encodeJson(settings.usagePriceOverrides);
     const overrides = createOverrideRateTable(settings.usagePriceOverrides);
+    const knownAliases = yield* store.aliases();
     const context = {
       rates,
       overrides,
       modelAliases: resolveModelAliases(settings.usageModelAliases),
       projects: yield* readProjects,
       aliases: new Map(
-        (yield* store.aliases()).map(
+        knownAliases.map(
           (alias) => [`${alias.provider}\0${alias.providerAccountHash}`, alias.accountKey] as const,
         ),
       ),
       sinceMs,
     };
+    // A pass that stopped after learning an alias never filled the rows stored under it.
+    for (const alias of knownAliases) yield* store.fillAccountKey(alias);
     const files = yield* listFiles(sinceMs);
     for (const batch of Arr.chunksOf(files, BATCH_FILES)) {
       const read = yield* Effect.forEach(batch, readFile, { concurrency: FILE_CONCURRENCY });
