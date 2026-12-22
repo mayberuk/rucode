@@ -37,6 +37,7 @@ import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
+import { CoordinatorThread } from "../../orchestration-v2/IdleCompaction.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -56,6 +57,7 @@ const spareKey = AccountKey.make("codex:spare");
 const mainInstance = ProviderInstanceId.make("codex");
 const spareInstance = ProviderInstanceId.make("codex_account_1");
 const threadId = ThreadId.make("thread:reactor");
+const otherRootId = ThreadId.make("thread:parent");
 const projectId = ProjectId.make("project:reactor");
 const providerThreadId = ProviderThreadId.make("provider-thread:reactor");
 const runId = RunId.make("run:reactor:1");
@@ -180,6 +182,7 @@ interface ThreadSpec {
   readonly runtimeRequests?: ReadonlyArray<unknown>;
   readonly contextTransfers?: ReadonlyArray<unknown>;
   readonly backgroundTasks?: ReadonlyArray<unknown>;
+  readonly coordinator?: boolean;
 }
 
 const threadData = (spec: ThreadSpec) => {
@@ -206,6 +209,7 @@ const threadData = (spec: ThreadSpec) => {
     settledAt: null,
     settledOverride: null,
     snoozedUntil: null,
+    lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
     ...spec.thread,
   };
   return {
@@ -265,6 +269,7 @@ const runReactor = (input: {
   readonly switching?: AccountSwitchingSettings;
   readonly ledger?: Layer.Layer<UsageLedgerStore.UsageLedgerStore>;
   readonly ingested?: Effect.Effect<void>;
+  readonly coordinator?: boolean;
 }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(nowMs);
@@ -336,6 +341,9 @@ const runReactor = (input: {
       Effect.provide(dependencies),
       Effect.withTracer(tracer),
       Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+      Effect.provideService(CoordinatorThread, {
+        read: Effect.succeed(input.coordinator === true ? threadId : null),
+      }),
     );
     return dispatched;
   });
@@ -466,6 +474,57 @@ it.effect.each([
     compacts: false,
   },
   {
+    name: "does not compact a subagent thread",
+    spec: {
+      thread: {
+        lineage: {
+          rootThreadId: otherRootId,
+          parentThreadId: otherRootId,
+          relationshipToParent: "subagent",
+        },
+      },
+    },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a side chat",
+    spec: {
+      thread: {
+        lineage: {
+          rootThreadId: threadId,
+          parentThreadId: null,
+          relationshipToParent: null,
+          sideChat: true,
+        },
+      },
+    },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact a workflow step",
+    spec: {
+      thread: {
+        lineage: {
+          rootThreadId: threadId,
+          parentThreadId: null,
+          relationshipToParent: null,
+          workflowStep: true,
+        },
+      },
+    },
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
+    name: "does not compact the coordinator thread",
+    spec: {},
+    coordinator: true,
+    readings: mainAtFivePercent,
+    compacts: false,
+  },
+  {
     name: "does not compact a thread with background work",
     spec: { backgroundTasks: [{ taskId: "task:1", kind: "command" }] },
     readings: mainAtFivePercent,
@@ -520,6 +579,7 @@ it.effect.each([
   readings: ReadonlyArray<UsageAccountReading>;
   registry?: AccountRegistrySnapshot;
   switching?: AccountSwitchingSettings;
+  coordinator?: boolean;
   compacts: boolean;
 }>)("the reactor $name", ({ spec, readings, compacts, ...rest }) =>
   Effect.gen(function* () {
@@ -528,6 +588,7 @@ it.effect.each([
       readings,
       ...("registry" in rest ? { registry: rest.registry } : {}),
       ...("switching" in rest ? { switching: rest.switching } : {}),
+      ...("coordinator" in rest ? { coordinator: rest.coordinator } : {}),
     });
     assert.deepEqual(dispatched as ReadonlyArray<unknown>, compacts ? [compactCommand] : []);
   }),

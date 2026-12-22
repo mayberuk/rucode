@@ -81,8 +81,9 @@ export function latestStartedRun<
 }
 
 /**
- * Whether the thread is in a state where a server-sent compaction would be unwelcome: it is
- * archived, settled or snoozed, waits on the user, or still has background work.
+ * Whether a server-sent compaction would be unwelcome: the thread is the coordinator, a subagent,
+ * side chat or workflow step, is archived, settled or snoozed, waits on the user, or still has
+ * background work.
  */
 export function compactionBlockedByThreadState(
   {
@@ -98,7 +99,10 @@ export function compactionBlockedByThreadState(
   >,
   latestRun: (typeof runs)[number],
   nowMs: number,
+  coordinatorThreadId: ThreadId | null,
 ): boolean {
+  if (thread.id === coordinatorThreadId) return true;
+  if (!isListedThreadLineage(thread.lineage)) return true;
   if (thread.deletedAt !== null || thread.archivedAt !== null) return true;
   if (thread.settledAt !== null || thread.settledOverride === "settled") return true;
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
@@ -150,8 +154,6 @@ export function idleCompactionWindow(
   readonly startMs: number;
   readonly endMs: number;
 } | null {
-  if (thread.id === coordinatorThreadId) return null;
-  if (!isListedThreadLineage(thread.lineage)) return null;
   const latestRun = latestStartedRun(runs);
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
@@ -162,6 +164,7 @@ export function idleCompactionWindow(
       { thread, runs, providerThreads, runtimeRequests, turnItems, contextTransfers },
       latestRun,
       nowMs,
+      coordinatorThreadId,
     )
   )
     return null;

@@ -8627,6 +8627,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !armedDue &&
         continuable &&
         !snoozed &&
+        !(yield* stopReachedRun(command, command.threadId, run.id)) &&
         (yield* planAccountTurn(
           projection,
           {

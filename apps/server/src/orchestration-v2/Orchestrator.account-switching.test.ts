@@ -976,6 +976,53 @@ it.effect("a usage-limit continuation the planner moves runs on the other accoun
   }).pipe(withPlanner(planner));
 });
 
+it.effect(
+  "a usage-limit continuation of a run the user stopped is not moved to another account",
+  () => {
+    const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare, moveToSpare] });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* orchestrator.dispatch(create());
+      yield* orchestrator.dispatch(send);
+      const failed = yield* failWithUsageLimit;
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("event:limit-cross-account:stop"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("item:limit-cross-account:stop"),
+          threadId,
+          runId: failed.id,
+          nodeId: failed.rootNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 51,
+          status: "completed",
+          title: "Interrupt requested",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "run_interrupt_request",
+          message: "Stopped by user",
+        },
+      });
+
+      yield* orchestrator.dispatch({
+        ...limitContinuation,
+        usageLimitContinuationOfRunId: failed.id,
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(projection.runs, 1);
+    }).pipe(withPlanner(planner));
+  },
+);
+
 it.effect("a usage-limit continuation the planner keeps in place is not sent unarmed", () => {
   const planner = stubPlanner({});
   return Effect.gen(function* () {

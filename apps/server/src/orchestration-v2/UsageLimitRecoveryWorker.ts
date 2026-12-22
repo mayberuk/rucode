@@ -167,6 +167,7 @@ const makeSweep = Effect.gen(function* () {
         )
       )
         return false;
+      if (yield* projections.hasRunInterruptRequest(thread.id, failedRunId)) return false;
       // Nobody asked for a compaction turn, so its limit must not start a turn of the owner's work.
       if (records.messages.some(isCompactionCommandMessage)) return false;
       const decision = yield* active.planTurnStart({
@@ -234,8 +235,9 @@ const makeSweep = Effect.gen(function* () {
                 }).pipe(Effect.as(false)),
               ),
             );
-          if (sent) continued.add(`${thread.id}:${thread.latestRunId}`);
-          continue;
+          // A rejection replays for the same command id, so the run is not tried again.
+          continued.add(`${thread.id}:${thread.latestRunId}`);
+          if (sent) continue;
         }
       }
       const command = limitRecoveryCommand(

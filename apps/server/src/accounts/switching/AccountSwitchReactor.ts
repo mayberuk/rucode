@@ -21,6 +21,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import {
+  CoordinatorThread,
   compactionBlockedByThreadState,
   IDLE_COMPACTION_RECORD_KEYS,
   idleCompactionRecordFilter,
@@ -62,6 +63,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const ingest = yield* UsageLedgerIngest.UsageLedgerIngest;
   const ledger = yield* UsageLedgerStore.UsageLedgerStore;
+  const coordinator = yield* CoordinatorThread;
   const layerScope = yield* Effect.scope;
 
   const compactBeforeMove = Effect.fn("AccountSwitchReactor.compactBeforeMove")(
@@ -113,7 +115,10 @@ const make = Effect.gen(function* () {
         idleCompactionRecordFilter(completed.id, activeProviderThreadIds),
       );
       const latestRun = latestStartedRun(stateRecords.runs);
-      if (latestRun === null || compactionBlockedByThreadState(stateRecords, latestRun, nowMs))
+      if (
+        latestRun === null ||
+        compactionBlockedByThreadState(stateRecords, latestRun, nowMs, yield* coordinator.read)
+      )
         return;
       const snapshot = yield* state.snapshot;
       const fromSignIn = snapshot.registry.signIns.find(

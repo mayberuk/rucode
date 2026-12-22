@@ -132,6 +132,8 @@ describe("cross-account retry", () => {
     readonly afterLimitedSwitch?: boolean;
     readonly declined?: boolean;
     readonly failedRunText?: string;
+    readonly stopped?: boolean;
+    readonly dispatchFails?: boolean;
   }) =>
     Effect.gen(function* () {
       yield* TestClock.setTime(nowMs);
@@ -162,6 +164,7 @@ describe("cross-account retry", () => {
                     : [options.candidate];
                 }),
               getLimitRecoveryWakeAt: () => Effect.succeed(null),
+              hasRunInterruptRequest: () => Effect.succeed(options.stopped === true),
               getThread: () => Effect.succeed({ activeProviderThreadId: null } as never),
               getThreadRecords: () =>
                 Effect.succeed({
@@ -202,7 +205,12 @@ describe("cross-account retry", () => {
                 } as never),
             }),
             Layer.mock(ThreadManagement.ThreadManagementService)({
-              dispatch: (command) => Effect.sync(() => void dispatched.push(command)) as never,
+              dispatch: (command) =>
+                Effect.sync(() => void dispatched.push(command)).pipe(
+                  Effect.andThen(
+                    options.dispatchFails === true ? Effect.fail("rejected" as const) : Effect.void,
+                  ),
+                ) as never,
             }),
             Layer.mock(Orchestrator.OrchestratorV2)({
               streamDomainEvents: Stream.never,
@@ -309,6 +317,35 @@ describe("cross-account retry", () => {
         failedRunText: "Fix the flaky test",
       });
       assert.lengthOf(result.dispatched, 1);
+    }),
+  );
+
+  it.effect("does not move a failed run the user stopped, and arms it as today", () =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(HOUR_MS / 2),
+        decision: move,
+        autoResume: true,
+        stopped: true,
+      });
+      assert.deepEqual(result.dispatched, []);
+      assert.deepEqual(result.planned, []);
+      assert.isAbove(result.armed.length, 0);
+    }),
+  );
+
+  it.effect("arms as today and does not resend when the continuation is rejected", () =>
+    Effect.gen(function* () {
+      const result = yield* sweepOnce({
+        candidate: unarmed(HOUR_MS / 2),
+        decision: move,
+        autoResume: true,
+        declined: true,
+        dispatchFails: true,
+      });
+      assert.lengthOf(result.dispatched, 1);
+      assert.lengthOf(result.planned, 1);
+      assert.isAbove(result.armed.length, 0);
     }),
   );
 
