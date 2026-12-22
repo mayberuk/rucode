@@ -151,19 +151,41 @@ export const claudeLocalSettingsDirectory = Effect.fn("claudeLocalSettingsDirect
   }
 });
 
+// Only the keys use real paths: the spawn keeps the literal path, which names the Keychain login.
+const canonicalClaudeHomePath = Effect.fnUntraced(function* (
+  config: Pick<ClaudeSettings, "homePath">,
+  environment: NodeJS.ProcessEnv | undefined,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
+  return yield* fileSystem
+    .realPath(resolvedHomePath)
+    .pipe(Effect.orElseSucceed(() => resolvedHomePath));
+});
+
+/** Names the login: two instances share it only when they reach one config folder. */
+export const makeClaudeCredentialKey = Effect.fn("makeClaudeCredentialKey")(function* (
+  config: Pick<ClaudeSettings, "homePath">,
+  environment?: NodeJS.ProcessEnv,
+): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
+  return `claude:home:${yield* canonicalClaudeHomePath(config, environment)}`;
+});
+
+/** Names the transcripts: homes whose `projects` resolve to one folder can resume each other's sessions. */
 export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationGroupKey")(
   function* (
     config: Pick<ClaudeSettings, "homePath">,
     environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
     const fileSystem = yield* FileSystem.FileSystem;
-    const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
-    // Two instances that reach one Claude home through a symlink share sessions, so they can resume.
-    // Only the key uses the real path: the spawn keeps the literal path, which names the Keychain login.
-    const canonicalHomePath = yield* fileSystem
-      .realPath(resolvedHomePath)
-      .pipe(Effect.orElseSucceed(() => resolvedHomePath));
-    return `claude:home:${canonicalHomePath}`;
+    const path = yield* Path.Path;
+    const canonicalHomePath = yield* canonicalClaudeHomePath(config, environment);
+    // Claude creates `projects` on first use; the fallback is the path it will get, so the key holds.
+    const fallback = path.join(canonicalHomePath, "projects");
+    const projectsPath = yield* fileSystem
+      .realPath(fallback)
+      .pipe(Effect.orElseSucceed(() => fallback));
+    return `claude:projects:${projectsPath}`;
   },
 );
 

@@ -2883,6 +2883,11 @@ export function makeClaudeQueryOptions(input: {
       : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null && !restrictedLaunch) extraArgs["plugin-dir"] = null;
+  // Claude refuses to resume a session another account started, which a switch within an account
+  // pool does: the pool's homes share transcripts.
+  if (input.resume && extraArgs["allow-account-switch"] === undefined) {
+    extraArgs["allow-account-switch"] = null;
+  }
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };

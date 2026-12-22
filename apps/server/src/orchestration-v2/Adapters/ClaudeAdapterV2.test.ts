@@ -309,6 +309,30 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it.each([
+    ["a fresh session", false, false, undefined, false],
+    ["a resumed session", true, false, undefined, true],
+    ["a resumed restricted session", true, true, undefined, true],
+    ["a resumed session that already passes the flag", true, false, "--allow-account-switch", true],
+  ] as const)(
+    "passes allow-account-switch only to %s",
+    (_name, resume, restrictedLaunch, launchArgs, expected) => {
+      const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-account-switch",
+        resume,
+        cwd: "/workspace",
+        restrictedLaunch,
+        settings: { ...AUTO_COMPACT_CLAUDE_SETTINGS, launchArgs: launchArgs ?? "" },
+      });
+      const flags = Object.entries(options.extraArgs ?? {}).filter(
+        ([key]) => key === "allow-account-switch",
+      );
+      assert.deepEqual(flags, expected ? [["allow-account-switch", null]] : []);
+      assert.equal(resume ? options.resume : options.sessionId, "native-account-switch");
+    },
+  );
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,

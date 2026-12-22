@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -236,6 +237,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         yield* fs.readFileString(linkedSettingsPath),
       );
       assert.equal(persisted.responseStreamingMode, "paragraph");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("replaces the whole account switching struct and keeps it on a bad patch", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+
+      yield* serverSettings.updateSettings({
+        accountSwitching: {
+          ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+          automatic: false,
+          extraRoomPercent: 40,
+        },
+      });
+      const accountSwitching = { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, idleAfterMinutes: 90 };
+      const next = yield* serverSettings.updateSettings({ accountSwitching });
+      assert.deepEqual(next.accountSwitching, accountSwitching);
+      // A merged key would be stored as only the fields that differ from the defaults.
+      const stored = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
+      assert.deepEqual(stored.accountSwitching, accountSwitching);
+
+      const invalid = { ...accountSwitching, moveAtFiveHourLeftPercent: 51 };
+      const decodeError = yield* Effect.flip(
+        decodeServerSettingsPatch({ accountSwitching: invalid }),
+      );
+      assert.equal(decodeError._tag, "SchemaError");
+      const writeError = yield* Effect.flip(
+        serverSettings.updateSettings({ accountSwitching: invalid }),
+      );
+      assert.equal(writeError._tag, "ServerSettingsError");
+      assert.deepEqual((yield* serverSettings.getSettings).accountSwitching, accountSwitching);
+      assert.deepEqual(
+        JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath)).accountSwitching,
+        accountSwitching,
+      );
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
