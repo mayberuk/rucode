@@ -5,6 +5,7 @@ import {
   type CoordinatorCallId,
   type OrchestrationV2AppThread,
   type OrchestrationV2OpenQuestion,
+  type OrchestrationV2TurnItem,
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
@@ -93,6 +94,15 @@ export function detectAsks(finalMessage: string): DetectedAsks {
     questions: [...questions.values()],
     possibleQuestion: questions.size === 0 && lastProseLine.replace(/[*_\s]+$/, "").endsWith("?"),
   };
+}
+
+/** What a completed run asks in its answer, and whether it ended without one. */
+export function detectRunAsks(turnItems: ReadonlyArray<OrchestrationV2TurnItem>) {
+  const messages = turnItems.filter((item) => item.type === "assistant_message");
+  const answer =
+    messages.findLast((item) => item.phase === "final_answer") ??
+    messages.findLast((item) => item.delivery !== "async");
+  return { ...detectAsks(answer?.text ?? ""), noReply: !answer?.text.trim() };
 }
 
 const isCallKey = (key: string) => key.startsWith(CALL_KEY);

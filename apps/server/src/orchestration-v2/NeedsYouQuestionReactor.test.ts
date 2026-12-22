@@ -511,3 +511,33 @@ it.live("records a question whose first attempt was rejected", () =>
     expect(thread.openQuestions?.map(({ text }) => text)).toEqual(["Keep the existing name?"]);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("holds automatic settlement for a question, before and after it is recorded", () =>
+  Effect.gen(function* () {
+    yield* createThread;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* writeRun(1, decision);
+    const { updatedAt } = yield* readThread("read the sweep's snapshot");
+    const autoSettle = (attempt: string) =>
+      orchestrator.dispatch({
+        type: "thread.auto-settle",
+        commandId: CommandId.make(`server:auto-settle:${attempt}`),
+        threadId,
+        snapshotAt: updatedAt,
+      });
+    const refusal = { cause: `Thread ${threadId} is asking a question.` };
+    expect(yield* autoSettle("before the record").pipe(Effect.flip)).toMatchObject(refusal);
+
+    const { openQuestions } = yield* untilRecorded("the start", startReactor);
+    expect(yield* autoSettle("after the record").pipe(Effect.flip)).toMatchObject(refusal);
+
+    yield* orchestrator.dispatch({
+      type: "thread.question.dismiss",
+      commandId: CommandId.make("dismiss:before-settle"),
+      threadId,
+      questionKey: openQuestions![0]!.key,
+    });
+    yield* autoSettle("after the dismissal");
+    expect((yield* readThread("read the settled thread")).settledOverride).toBe("settled");
+  }).pipe(Effect.provide(layerTest)),
+);

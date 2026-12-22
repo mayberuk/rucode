@@ -10,7 +10,7 @@ import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
 import * as EventSink from "./EventSink.ts";
-import { detectAsks } from "./needsYouQuestions.ts";
+import { detectRunAsks } from "./needsYouQuestions.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -43,18 +43,13 @@ const make = Effect.gen(function* () {
     // The parent agent answers a delegated child, whose open question would keep it from settling.
     if (thread.lineage.relationshipToParent === "subagent") return;
     if (replayed && (thread.settledOverride === "settled" || thread.archivedAt !== null)) return;
-    const messages = turnItems.filter((item) => item.type === "assistant_message");
-    const answer =
-      messages.findLast((item) => item.phase === "final_answer") ??
-      messages.findLast((item) => item.delivery !== "async");
     yield* engine.dispatch({
       type: "thread.questions.record",
       commandId,
       threadId: run.threadId,
       runId: run.id,
       completedAt: completionTime,
-      ...detectAsks(answer?.text ?? ""),
-      noReply: !answer?.text.trim(),
+      ...detectRunAsks(turnItems),
     });
   });
 

@@ -99,6 +99,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   carryQuestions,
+  detectRunAsks,
   dismissQuestion,
   nextQuestionAlertId,
   questionKeyOfRequest,
@@ -942,6 +943,11 @@ function delegatedTasksStopEffect(command: {
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 /** How long automatic settlement waits for a queued turn to start. */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
+/**
+ * How long a run's unrecorded question holds automatic settlement. The record normally lands at
+ * once, or at the next start; a thread from before questions were recorded never gets one.
+ */
+const UNRECORDED_QUESTION_HOLD_MS = 24 * 60 * 60 * 1_000;
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
   "RuCode could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 
@@ -13403,6 +13409,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  // A run's end starts both the record and the sweep, and a record keeps the thread's updatedAt.
+  const threadStillAsks = Effect.fn("Orchestrator.threadStillAsks")(function* (
+    command: OrchestrationV2ServerCommand,
+    thread: OrchestrationV2AppThread,
+    latestRun: OrchestrationV2Run | null,
+  ) {
+    if (thread.openQuestions?.length) return true;
+    if (latestRun?.status !== "completed" || latestRun.completedAt === null) return false;
+    if (thread.lineage.relationshipToParent === "subagent") return false;
+    const age =
+      DateTime.toEpochMillis(yield* DateTime.now) - latestRun.completedAt.epochMilliseconds;
+    if (age >= UNRECORDED_QUESTION_HOLD_MS) return false;
+    const { turnItems } = yield* loadProjectionForCommand(command, ["turnItems"], {
+      turnItemRunId: latestRun.id,
+      turnItemTypes: ["assistant_message"],
+    });
+    const dismissed = new Set(thread.dismissedQuestionKeys);
+    return detectRunAsks(turnItems).questions.some(({ key }) => !dismissed.has(key));
+  });
+
   const dispatchThreadCoordinationSync = Effect.fn("Orchestrator.dispatchThreadCoordinationSync")(
     function* (
       command: Extract<
@@ -17906,7 +17932,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // The completion reaction starts or holds the queue just after a run ends; settling
         // first would cancel an automatic wake it was about to start.
         const { runs } = yield* loadProjectionForCommand(command, ["runs"]);
-        const endedAt = latestExecutedRun(runs)?.completedAt;
+        const latestRun = latestExecutedRun(runs);
+        if (yield* threadStillAsks(command, thread, latestRun)) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Thread ${command.threadId} is asking a question.`,
+          });
+        }
+        const endedAt = latestRun?.completedAt;
         if (
           endedAt != null &&
           runs.some((run) => run.status === "queued") &&
