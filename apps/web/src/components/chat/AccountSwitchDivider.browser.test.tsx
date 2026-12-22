@@ -442,6 +442,9 @@ describe("AccountSwitchDivider", () => {
       .element(page.getByRole("menuitemradio", { name: /^Returns to/ }))
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("menuitemradio", { name: /^Automatic/ }))
+      .not.toBeInTheDocument();
 
     await userEvent.click(pill());
     await userEvent.click(popover().getByRole("button", { name: "Return to Main at 15:40" }));
@@ -454,7 +457,6 @@ describe("AccountSwitchDivider", () => {
     expect(state.commands).toHaveLength(2);
     expect((state.shell as { accountMode: ThreadAccountMode }).accountMode._tag).toBe("automatic");
 
-    await userEvent.click(chip);
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Returns to/ }))
       .not.toBeInTheDocument();
