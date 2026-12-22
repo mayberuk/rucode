@@ -1683,7 +1683,11 @@ export default function ChatView(props: ChatViewProps) {
         }
       : null;
   const accountChip = useThreadAccountChip(accountChipTarget);
-  const draftLaunchAccountMode = useDraftLaunchAccountMode(accountChip, draftThread?.accountMode);
+  const draftLaunchAccount = useDraftLaunchAccountMode(
+    accountChip,
+    environmentId,
+    draftThread?.accountMode,
+  );
   const setThreadAccountMode = useOrchestrationCommand(
     threadEnvironment.setAccountMode,
     "account mode update",
@@ -3186,6 +3190,7 @@ export default function ChatView(props: ChatViewProps) {
       {
         chip: accountChip,
         isDraft: !isServerThread,
+        unverifiedPin: isServerThread ? undefined : draftLaunchAccount.unverifiedPin,
         dismissedKey:
           dismissedAccountSwitch?.threadKey === routeThreadKey
             ? dismissedAccountSwitch.dismissKey
@@ -3556,7 +3561,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
-    draftAccountMode: isServerThread ? undefined : draftLaunchAccountMode,
+    draftAccountMode: isServerThread ? undefined : draftLaunchAccount.mode,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
     currentRouteThreadKeyRef,

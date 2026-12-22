@@ -2,6 +2,7 @@ import {
   AccountKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  JARVIS_THREAD_TAG,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
@@ -17,8 +18,10 @@ import { useReducer, useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import type { DraftAccountMode } from "../../composerDraftStore";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
+import { measureRestingComposerControls } from "./restingComposerControlsMeasurement";
 import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
 const state = vi.hoisted(() => ({
@@ -28,6 +31,7 @@ const state = vi.hoisted(() => ({
   automatic: true,
   minute: "",
   loading: [] as ReadonlyArray<string>,
+  failed: [] as ReadonlyArray<string>,
   refresh: vi.fn(),
 }));
 
@@ -41,7 +45,7 @@ vi.mock(import("../../state/accounts"), async (original) => ({
   useAccountFleet: (() => ({
     connected: [{ environmentId: "devbox-biruk" }],
     fleet: state.fleet,
-    load: { loading: state.loading },
+    load: { loading: state.loading, failed: state.failed },
   })) as never,
 }));
 vi.mock(import("../../state/session"), async (original) => ({
@@ -77,8 +81,10 @@ const AFTER = local(15, 15);
 const RESET = local(15, 40);
 const RESET_TIME = /15:40|3:40\sPM/;
 const DEVBOX = EnvironmentId.make("devbox-biruk");
-const MAIN = AccountKey.make("claudeAgent:main");
-const SPARE = AccountKey.make("claudeAgent:spare");
+// The keys and organization carry an email address and an organization id, which no surface may show.
+const MAIN = AccountKey.make("claudeAgent:ada.lovelace@analytical.example");
+const SPARE = AccountKey.make("claudeAgent:charles.babbage@analytical.example");
+const ORGANIZATION_ID = "org-7f3a9c2e-analytical";
 const MAIN_INSTANCE = ProviderInstanceId.make("claude-main");
 const SPARE_INSTANCE = ProviderInstanceId.make("claude-spare");
 const threadRef = { environmentId: DEVBOX, threadId: ThreadId.make("pool-thread") };
@@ -93,10 +99,10 @@ function account(
   return {
     key,
     provider: "claudeAgent",
-    organizationId: null,
-    planKind: "individual",
+    organizationId: ORGANIZATION_ID,
+    planKind: "organization",
     plan: null,
-    scope: "personal",
+    scope: "work",
     label,
     icon,
     color,
@@ -121,13 +127,13 @@ function signIn(accountKey: AccountKey, instanceId: ProviderInstanceId) {
   };
 }
 
-function fleet(withSpare = true) {
+function fleet(withSpare = true, mainLabel = "Main") {
   return mergeAccountFleet([
     {
       environmentId: DEVBOX,
       machineScope: "any",
       accounts: [
-        account(MAIN, "Main", "house", MAIN_COLOR),
+        account(MAIN, mainLabel, "house", MAIN_COLOR),
         ...(withSpare ? [account(SPARE, "Spare", "leaf", "#4f7ee0")] : []),
       ],
       pools: [],
@@ -182,9 +188,11 @@ function setup(options: {
   readonly at?: DateTime.Utc;
   readonly instanceId?: ProviderInstanceId;
   readonly mode?: ThreadAccountMode;
+  readonly tags?: ReadonlyArray<string>;
   readonly readings?: ReadonlyArray<UsageAccountReading> | null;
   readonly withSpare?: boolean;
   readonly automatic?: boolean;
+  readonly mainLabel?: string;
 }) {
   const at = options.at ?? BEFORE;
   state.minute = DateTime.formatIso(at).slice(0, 16);
@@ -192,14 +200,16 @@ function setup(options: {
     providerInstanceId: options.instanceId ?? MAIN_INSTANCE,
     accountMode: options.mode,
     latestRun: null,
+    source: { tags: options.tags ?? [] },
   };
-  state.fleet = fleet(options.withSpare ?? true);
+  state.fleet = fleet(options.withSpare ?? true, options.mainLabel);
   state.accounts =
     options.readings === null
       ? { value: null, pending: true }
       : { value: options.readings ?? readings(7), pending: false };
   state.automatic = options.automatic ?? true;
   state.loading = [];
+  state.failed = [];
   state.refresh.mockClear();
 }
 
@@ -287,13 +297,22 @@ function Composer({ onModeChange }: { readonly onModeChange: (mode: ThreadAccoun
   );
 }
 
+/** Everything a reader or a screen reader gets: visible text plus names and tooltips. */
+function renderedText() {
+  const names = Array.from(document.body.querySelectorAll("[aria-label], [title]")).flatMap(
+    (element) => [element.getAttribute("aria-label"), element.getAttribute("title")],
+  );
+  return [document.body.textContent, ...names].join("\n");
+}
+const IDENTITY = /@|analytical|org-7f3a9c2e/i;
+
 const chipButton = () => page.getByRole("button", { name: /^Account: / });
 
 describe("ComposerAccountChip", () => {
   it("shows Main with its icon and colour, left of the model picker, and lists the pool", async () => {
     setup({});
     const onModeChange = vi.fn();
-    await using screen = await render(<Composer onModeChange={onModeChange} />);
+    await using _screen = await render(<Composer onModeChange={onModeChange} />);
     const chip = page.getByRole("button", { name: "Account: Main", exact: true });
     await expect.element(chip).toBeVisible();
     await expect.element(chip).toHaveTextContent("Main");
@@ -315,10 +334,11 @@ describe("ComposerAccountChip", () => {
     await expect.element(items.nth(0)).toHaveAttribute("aria-checked", "true");
     await expect.element(items.nth(1)).toMatchTextContent(/Pin to Main.*waits for/);
     await expect.element(items.nth(1)).toMatchTextContent(RESET_TIME);
-    await expect.element(items.nth(2)).toHaveTextContent("Pin to Spare62% left");
+    await expect.element(items.nth(2)).toHaveTextContent("Pin to Spare88% left in 5 h");
     expect(items.elements()).toHaveLength(3);
     await expect.element(page.getByRole("menuitem", { name: "Pool status" })).toBeVisible();
-    expect(screen.container.ownerDocument.body.textContent).not.toMatch(/@/);
+    await expect.element(page.getByText("Main · 7% left", { exact: true })).toBeVisible();
+    expect(renderedText()).not.toMatch(IDENTITY);
 
     await userEvent.click(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }));
     expect(onModeChange).toHaveBeenCalledExactlyOnceWith({ _tag: "pinned", accountKey: SPARE });
@@ -354,7 +374,7 @@ describe("ComposerAccountChip", () => {
     });
   });
 
-  it("at 15:15, on Spare after the move, says it stays and when Main is back", async () => {
+  it("at 15:15, on Spare after the move, says the pool can still move it and when Main is back", async () => {
     setup({
       at: AFTER,
       instanceId: SPARE_INSTANCE,
@@ -364,13 +384,13 @@ describe("ComposerAccountChip", () => {
     await userEvent.click(page.getByRole("button", { name: "Account: Spare", exact: true }));
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Automatic/ }))
-      .toMatchTextContent("On Spare now; stays there unless you choose");
+      .toMatchTextContent("Moves this thread to Main near Spare's limit");
     const main = page.getByRole("menuitemradio", { name: /^Pin to Main/ });
     await expect.element(main).toMatchTextContent(/waits for/);
     await expect.element(main).toMatchTextContent(RESET_TIME);
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }))
-      .toHaveTextContent("Pin to Spare62% left");
+      .toHaveTextContent("Pin to Spare88% left in 5 h");
   });
 
   it("shows the checked return row on a thread moved off a limited account", async () => {
@@ -401,7 +421,9 @@ describe("account switch banner", () => {
     await screen.rerender(<Composer onModeChange={() => {}} />);
     await expect.element(page.getByText("Main · 5% left", { exact: true })).toBeVisible();
     await expect
-      .element(page.getByText("Next turn moves to Spare, which has 88% left", { exact: true }))
+      .element(
+        page.getByText("Next turn moves to Spare, which has 88% left in 5 h", { exact: true }),
+      )
       .toBeVisible();
   });
 
@@ -489,8 +511,26 @@ describe("when the chip has nothing to offer", () => {
     await act(() => screen.rerender(<Composer onModeChange={() => {}} />));
     await expect
       .element(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }))
-      .toHaveTextContent("Pin to Spare62% left");
+      .toHaveTextContent("Pin to Spare88% left in 5 h");
     await expect.element(page.getByText("Main · 7% left", { exact: true })).toBeVisible();
+  });
+
+  it("shows no chip and no banner on a Jarvis thread, whose composer has no chip to unpin from", async () => {
+    setup({ tags: [JARVIS_THREAD_TAG] });
+    await using _screen = await render(<Composer onModeChange={() => {}} />);
+    await expect.element(page.getByRole("button", { name: model, exact: true })).toBeVisible();
+    await expect.element(chipButton()).not.toBeInTheDocument();
+    await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
+  });
+
+  it("measures a long label at the width the chip renders, which caps it", async () => {
+    setup({ mainLabel: "Analytical Engine Research Group" });
+    await using _screen = await render(<Composer onModeChange={() => {}} />);
+    const block = document.querySelector<HTMLElement>("[data-resting-block]")!;
+    const label = block.querySelector<HTMLElement>("[data-composer-control-label]")!;
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    const measured = measureRestingComposerControls(block.parentElement!);
+    expect(measured?.blockWidths[0]).toBeCloseTo(block.getBoundingClientRect().width, 0);
   });
 
   it("leaves the model picker without an Account row", async () => {
@@ -559,18 +599,26 @@ describe("keeping the readings current", () => {
 describe("a draft's pin", () => {
   const pinnedToSpare = { _tag: "pinned", accountKey: SPARE } as const;
 
-  function DraftComposer({ instanceId = MAIN_INSTANCE }: { readonly instanceId?: ProviderInstanceId }) {
-    const [mode, setMode] = useState<ThreadAccountMode | undefined>(pinnedToSpare);
+  function DraftComposer({
+    instanceId = MAIN_INSTANCE,
+    pin = pinnedToSpare,
+  }: {
+    readonly instanceId?: ProviderInstanceId;
+    readonly pin?: DraftAccountMode | null;
+  }) {
+    const storedMode = pin ?? undefined;
+    const [mode, setMode] = useState<ThreadAccountMode | undefined>(storedMode);
     const chip = useThreadAccountChip({
       kind: "draft",
       environmentId: DEVBOX,
       instanceId,
-      accountMode: pinnedToSpare,
+      accountMode: storedMode,
     });
-    const launch = useDraftLaunchAccountMode(chip, pinnedToSpare);
+    const launch = useDraftLaunchAccountMode(chip, DEVBOX, storedMode);
     const banner = accountSwitchBannerItem({
       chip,
       isDraft: true,
+      unverifiedPin: launch.unverifiedPin,
       dismissedKey: null,
       onPin: setMode,
       onDismiss: () => {},
@@ -578,7 +626,7 @@ describe("a draft's pin", () => {
     return (
       <>
         <ComposerBannerStack items={banner === null ? [] : [banner]} />
-        <output data-testid="launch">{JSON.stringify(launch ?? null)}</output>
+        <output data-testid="launch">{JSON.stringify(launch.mode ?? null)}</output>
         <output data-testid="chosen">{JSON.stringify(mode ?? null)}</output>
       </>
     );
@@ -602,6 +650,36 @@ describe("a draft's pin", () => {
     state.loading = [];
     await screen.rerender(<DraftComposer />);
     await expect.element(launched()).toHaveTextContent("null");
+  });
+
+  it("sends the stored pin when this machine's accounts could not be read, and says so", async () => {
+    setup({});
+    state.fleet = mergeAccountFleet([]);
+    state.failed = ["devbox-biruk"];
+    await using _screen = await render(<DraftComposer />);
+    await expect.element(launched()).toHaveTextContent(JSON.stringify(pinnedToSpare));
+    await expect
+      .element(page.getByText("This machine's accounts could not be read", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText("A new thread still starts on the account you pinned", { exact: true }),
+      )
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Use Automatic", exact: true }));
+    await expect
+      .element(page.getByTestId("chosen"))
+      .toHaveTextContent(JSON.stringify({ _tag: "automatic" }));
+  });
+
+  it("sends nothing for a draft with no stored pin when the accounts could not be read", async () => {
+    setup({});
+    state.fleet = mergeAccountFleet([]);
+    state.failed = ["devbox-biruk"];
+    await using _screen = await render(<DraftComposer pin={null} />);
+    await expect.element(launched()).toHaveTextContent("null");
+    await expect.element(page.getByText(/could not be read/)).not.toBeInTheDocument();
   });
 
   it("drops the stored pin for an instance that is bound to no account once loaded", async () => {

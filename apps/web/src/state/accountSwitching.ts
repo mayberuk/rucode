@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthDiagnosticsReadScope,
+  isJarvisThread,
   type AccountSwitchingSettings,
   type EnvironmentId,
   type ProviderInstanceId,
@@ -9,15 +10,12 @@ import {
   type ThreadAccountMode,
 } from "@t3tools/contracts";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
-import {
-  threadAccountChipData,
-  type ThreadAccountChipData,
-} from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useEffect, useRef } from "react";
 
+import { accountChipView, type AccountChip } from "../components/chat/composerAccountChip.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../hooks/useSettings";
@@ -105,10 +103,10 @@ export type AccountChipTarget =
 const NO_SETTINGS = Atom.make<ServerSettings | null>(null);
 
 function withDisplayLabels(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   fleet: AccountFleet,
   resolve: MessageResolver,
-): ThreadAccountChipData {
+): AccountChip {
   const labelOf = (accountKey: string, label: string | null) => {
     if (label !== null) return label;
     const account = fleet.accounts.find((entry) => entry.key === accountKey);
@@ -129,9 +127,7 @@ function withDisplayLabels(
  * instance is not bound to a registered Claude or Codex account. Unnamed accounts get their
  * translated default label.
  */
-export function useThreadAccountChip(
-  target: AccountChipTarget | null,
-): ThreadAccountChipData | null {
+export function useThreadAccountChip(target: AccountChipTarget | null): AccountChip | null {
   const messages = useMessages();
   const shell = useQuietThreadShell(target?.kind === "thread" ? target.threadRef : null);
   const environmentId =
@@ -151,11 +147,14 @@ export function useThreadAccountChip(
     target === null
       ? null
       : target.kind === "thread"
-        ? shell && {
-            instanceId: shell.providerInstanceId,
-            mode: shell.accountMode,
-            lastRunEndedAt: shell.latestRun?.completedAt ?? null,
-          }
+        ? // A Jarvis thread's composer renders no account chip, so it has no banner either.
+          shell !== null && !isJarvisThread(shell.source)
+          ? {
+              instanceId: shell.providerInstanceId,
+              mode: shell.accountMode,
+              lastRunEndedAt: shell.latestRun?.completedAt ?? null,
+            }
+          : null
         : { instanceId: target.instanceId, mode: target.accountMode, lastRunEndedAt: null };
   const chip =
     target === null || environmentId === null || !subject
@@ -175,19 +174,15 @@ export function useThreadAccountChip(
           },
           messages,
         );
-  useAccountReadingsRefresh(
-    environmentIds,
-    chip !== null,
-    subject?.lastRunEndedAt ?? null,
-  );
+  useAccountReadingsRefresh(environmentIds, chip !== null, subject?.lastRunEndedAt ?? null);
   return chip;
 }
 
 function settledChip(
-  input: Parameters<typeof threadAccountChipData>[0],
+  input: Parameters<typeof accountChipView>[0],
   resolve: MessageResolver,
-): ThreadAccountChipData | null {
-  const chip = threadAccountChipData(input);
+): AccountChip | null {
+  const chip = accountChipView(input);
   if (chip === null) return null;
   const pinnedKey = chip.mode._tag === "automatic" ? null : chip.mode.accountKey;
   // A draft pinned before its model moved to another pool is automatic in the new one.
@@ -195,20 +190,31 @@ function settledChip(
     input.isDraft &&
     pinnedKey !== null &&
     !chip.options.some((option) => option.accountKey === pinnedKey);
-  const settled = strayDraftPin ? threadAccountChipData({ ...input, mode: undefined }) : chip;
+  const settled = strayDraftPin ? accountChipView({ ...input, mode: undefined }) : chip;
   return settled === null ? null : withDisplayLabels(settled, input.fleet, resolve);
 }
 
 /**
  * The pin a draft launches with. A pin its machine cannot run still goes, so the server refuses it
  * where the chip's banner has already said so, rather than starting on another account unannounced.
- * Before the accounts have loaded the chip is absent, so the stored pin goes as it is.
+ * With no chip because the accounts are loading or could not be read, the stored pin goes as it is;
+ * `unverifiedPin` is set for the unreadable case, which the banner must say.
  */
 export function useDraftLaunchAccountMode(
-  chip: ThreadAccountChipData | null,
+  chip: AccountChip | null,
+  environmentId: EnvironmentId,
   storedMode: DraftAccountMode | undefined,
-): ThreadAccountMode | undefined {
+): {
+  readonly mode: ThreadAccountMode | undefined;
+  readonly unverifiedPin: DraftAccountMode | undefined;
+} {
   const { load } = useAccountFleet();
-  if (chip !== null) return chip.mode._tag === "pinned" ? chip.mode : undefined;
-  return load.loading.length > 0 ? storedMode : undefined;
+  if (chip !== null) {
+    return { mode: chip.mode._tag === "pinned" ? chip.mode : undefined, unverifiedPin: undefined };
+  }
+  const unreadable = load.failed.includes(environmentId);
+  return {
+    mode: unreadable || load.loading.length > 0 ? storedMode : undefined,
+    unverifiedPin: unreadable ? storedMode : undefined,
+  };
 }

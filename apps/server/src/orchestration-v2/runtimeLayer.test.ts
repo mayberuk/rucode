@@ -98,6 +98,10 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
+import {
+  type AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+} from "../accounts/switching/AccountTurnPlanner.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -13201,6 +13205,65 @@ const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(layerPlatformTest),
 );
+
+it.effect("the account planner is told which instances the thread's project turned off", () => {
+  const seen: Array<readonly [string, ReadonlyArray<boolean>]> = [];
+  const record = (method: string, isInstanceDisabled: (id: ProviderInstanceId) => boolean) =>
+    Effect.sync(() => {
+      seen.push([method, [modelSelection.instanceId, alternateInstanceId].map(isInstanceDisabled)]);
+    });
+  const planner: AccountTurnPlanner["Service"] = {
+    planThreadCreate: ({ modelSelection, accountMode, isInstanceDisabled }) =>
+      record("create", isInstanceDisabled).pipe(Effect.as({ modelSelection, accountMode })),
+    planTurnStart: ({ isInstanceDisabled }) =>
+      record("turnStart", isInstanceDisabled).pipe(Effect.as({ _tag: "stay" })),
+    validateAccountMode: (_thread, _mode, isInstanceDisabled) =>
+      record("accountMode", isInstanceDisabled),
+  };
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("planner-disabled-instance-thread");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`${threadId}:create`),
+      threadId,
+      projectId: queueResumeDisabledInstanceProjectId,
+      title: "Planner disabled instance",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.account-mode.set",
+      commandId: CommandId.make(`${threadId}:mode`),
+      threadId,
+      accountMode: { _tag: "automatic" },
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make(`${threadId}:message`),
+      threadId,
+      messageId: MessageId.make(`${threadId}:message`),
+      text: "Start",
+      attachments: [],
+      dispatchMode: { type: "defer_start" },
+    });
+    assert.deepEqual(seen, [
+      ["create", [false, true]],
+      ["accountMode", [false, true]],
+      ["turnStart", [false, true]],
+    ]);
+  }).pipe(
+    Effect.provide(layerQueueResumeDisabledInstanceTest),
+    Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
+  );
+});
 
 it.layer(layerQueueResumeDisabledInstanceTest)(
   "queue.resume on a project-disabled instance",

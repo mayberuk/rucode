@@ -12228,17 +12228,28 @@
   "f58c57aa3e838e78": "Wechsel ist aus",
   "510ce1f52b12085b": "Kein anderes Konto in diesem Pool",
   "3b3a92528dd6d6de": ["Startet auf ", ["account"]],
+  "84cfac92889f0c74": [
+    ["account"],
+    " ist bis ",
+    ["time"],
+    " erschöpft; verschiebt diesen Thread auf ein anderes Konto"
+  ],
+  "3a0a7d4cfcfe16f5": [
+    "Verschiebt diesen Thread kurz vor dem Limit von ",
+    ["account"],
+    " auf ein anderes Konto"
+  ],
   "4b897ce40f0d200a": [
     "Verschiebt diesen Thread kurz vor dem Limit von ",
     ["account"],
     " zu ",
     ["destination"]
   ],
-  "653906b51a7e3437": ["Jetzt auf ", ["account"], "; bleibt dort, bis du etwas anderes wählst"],
+  "8bc9635fdea302a8": [["percent"], " % übrig diese Woche"],
+  "222867c216caaf7d": [["percent"], " % übrig in 5 Std."],
   "3a4bf729dbbfa0fe": "Auf diesem Rechner nicht angemeldet",
   "4b5923bd58f51f20": ["wartet bis ", ["time"]],
   "a5687bd1f0568861": ["wartet bei Limit bis ", ["time"]],
-  "dc2dba10a4ff852d": [["percent"], " % übrig"],
   "4e5b4ac9d2f9c4d7": ["Kehrt um ", ["time"], " zu ", ["account"], " zurück"],
   "a7daef0d0e9994bc": ["Auf ", ["account"], " festlegen"],
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
@@ -12246,10 +12257,17 @@
   "56aa532137c758b6": ["Konto: ", ["account"], ", festgelegt auf ", ["pinned"]],
   "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
   "9725bbb975462f34": ["Nächste Runde wechselt zu ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "Nächste Runde wechselt zu ",
     ["destination"],
-    ", dort sind ",
+    ", dort sind diese Woche ",
+    ["percent"],
+    " % übrig"
+  ],
+  "157023eb22a1a70d": [
+    "Nächste Runde wechselt zu ",
+    ["destination"],
+    ", dort sind in 5 Std. ",
     ["percent"],
     " % übrig"
   ],
@@ -12257,6 +12275,8 @@
   "20c30f642c1ab015": [["account"], " ist auf diesem Rechner nicht angemeldet"],
   "59443a48d8929f9b": "Ein neuer Thread kann nicht darauf festgelegt starten",
   "18d59891d450104e": "Automatisch verwenden",
+  "122c44461d420374": "Die Konten dieses Rechners konnten nicht gelesen werden",
+  "8e63a06ea19af37f": "Ein neuer Thread startet trotzdem auf dem festgelegten Konto",
   "599230b637e5b1a8": "Warte auf den Server, bevor Dateianhänge gesendet werden können",
   "68c7c2b2ff49a6a3": "Dieser Server nimmt gerade keine Dateianhänge an. Entferne die Dateien, um zu senden.",
   "8c4abc09d27b4a86": "sie ist leer",

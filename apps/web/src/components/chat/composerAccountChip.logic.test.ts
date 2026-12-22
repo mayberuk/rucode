@@ -9,15 +9,16 @@ import {
   type UsageWindowForecast,
 } from "@t3tools/contracts";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
-import { threadAccountChipData } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   accountChipName,
+  accountChipView,
   accountMenu,
   accountModeForValue,
   accountPinUnavailableNotice,
+  accountPinUnverifiedNotice,
   accountSwitchNotice,
 } from "./composerAccountChip.logic";
 
@@ -30,6 +31,8 @@ const MAIN = AccountKey.make("claudeAgent:main");
 const SPARE = AccountKey.make("claudeAgent:spare");
 const MAIN_INSTANCE = ProviderInstanceId.make("claude-main");
 const SPARE_INSTANCE = ProviderInstanceId.make("claude-spare");
+const RESERVE = AccountKey.make("claudeAgent:reserve");
+const RESERVE_INSTANCE = ProviderInstanceId.make("claude-reserve");
 const formatTime = (instant: DateTime.Utc) => DateTime.formatIso(instant).slice(11, 16);
 
 function account(
@@ -69,7 +72,13 @@ function signIn(accountKey: AccountKey, instanceId: ProviderInstanceId) {
   };
 }
 
-function fleet(options: { readonly spare?: boolean; readonly spareSignedIn?: boolean } = {}) {
+function fleet(
+  options: {
+    readonly spare?: boolean;
+    readonly spareSignedIn?: boolean;
+    readonly reserve?: boolean;
+  } = {},
+) {
   const withSpare = options.spare ?? true;
   return mergeAccountFleet([
     {
@@ -78,11 +87,13 @@ function fleet(options: { readonly spare?: boolean; readonly spareSignedIn?: boo
       accounts: [
         account(MAIN, "Main", "house", "#9a5bd8"),
         ...(withSpare ? [account(SPARE, "Spare", "leaf", "#4f7ee0")] : []),
+        ...(options.reserve ? [account(RESERVE, "Reserve", "moon", "#d8a05b")] : []),
       ],
       pools: [],
       signIns: [
         signIn(MAIN, MAIN_INSTANCE),
         ...(withSpare && options.spareSignedIn !== false ? [signIn(SPARE, SPARE_INSTANCE)] : []),
+        ...(options.reserve ? [signIn(RESERVE, RESERVE_INSTANCE)] : []),
       ],
     },
   ]);
@@ -109,14 +120,18 @@ function window(
   };
 }
 
-function readings(mainSessionLeft: number, mainLimitedUntil: DateTime.Utc | null = null) {
+function readings(
+  mainSessionLeft: number,
+  mainLimitedUntil: DateTime.Utc | null = null,
+  mainWeeklyLeft = 29,
+) {
   return [
     {
       accountKey: MAIN,
       providerInstanceIds: [MAIN_INSTANCE],
       windows: [
         window("session", mainSessionLeft, at("15:40")),
-        window("weekly", 29, DateTime.makeUnsafe("2026-12-18T09:00:00.000Z")),
+        window("weekly", mainWeeklyLeft, DateTime.makeUnsafe("2026-12-18T09:00:00.000Z")),
       ],
       limitedUntil: mainLimitedUntil,
       activeSessions: 9,
@@ -145,7 +160,7 @@ function chipFor(input: {
   readonly automatic?: boolean;
   readonly now?: DateTime.Utc;
 }) {
-  const chip = threadAccountChipData({
+  const chip = accountChipView({
     environmentId: DEVBOX,
     instanceId: input.instanceId ?? MAIN_INSTANCE,
     isDraft: input.isDraft ?? false,
@@ -184,7 +199,7 @@ describe("accountMenu", () => {
       {
         value: "pin:claudeAgent:spare",
         label: "Pin to Spare",
-        detail: "62% left",
+        detail: "88% left in 5 h",
         disabled: false,
       },
     ]);
@@ -197,7 +212,7 @@ describe("accountMenu", () => {
       now: AFTER,
     });
     const menu = accountMenu(chip, false, formatTime);
-    expect(menu.automaticDescription).toBe("On Spare now; stays there unless you choose");
+    expect(menu.automaticDescription).toBe("Moves this thread to Main near Spare's limit");
     expect(pinRows(chip)).toEqual([
       {
         value: "pin:claudeAgent:main",
@@ -208,7 +223,7 @@ describe("accountMenu", () => {
       {
         value: "pin:claudeAgent:spare",
         label: "Pin to Spare",
-        detail: "62% left",
+        detail: "88% left in 5 h",
         disabled: false,
       },
     ]);
@@ -261,6 +276,37 @@ describe("accountMenu", () => {
     expect(pinRows(chip).map((row) => row.detail)).toEqual([null, null]);
   });
 
+  it("says the pool moves the thread near its limit while no move is close", () => {
+    expect(
+      accountMenu(chipFor({ readings: readings(40) }), false, formatTime).automaticDescription,
+    ).toBe("Moves this thread to Spare near Main's limit");
+  });
+
+  it("does not name a destination it has not chosen when the pool holds several", () => {
+    const chip = chipFor({ fleet: fleet({ reserve: true }), readings: readings(40) });
+    expect(accountMenu(chip, false, formatTime).automaticDescription).toBe(
+      "Moves this thread to another account near Main's limit",
+    );
+  });
+
+  it("says the thread moves on when its account is out", () => {
+    const chip = chipFor({ readings: readings(0, at("15:40")) });
+    expect(accountMenu(chip, false, formatTime).automaticDescription).toBe(
+      "Main is out until 15:40; moves this thread to another account",
+    );
+  });
+
+  it("names the window both the pin row and the banner measure", () => {
+    const chip = chipFor({ readings: readings(90, null, 4) });
+    expect(accountMenu(chip, false, formatTime).pins[1]?.detail).toBe("62% left this week");
+    expect(accountSwitchNotice(chip)?.description).toBe("Moves to Spare at 2% left");
+    const atMovePoint = chipFor({ readings: readings(90, null, 2) });
+    expect(accountMenu(atMovePoint, false, formatTime).pins[1]?.detail).toBe("62% left this week");
+    expect(accountSwitchNotice(atMovePoint)?.description).toBe(
+      "Next turn moves to Spare, which has 62% left this week",
+    );
+  });
+
   it("names the account a new thread starts on", () => {
     const chip = chipFor({ isDraft: true });
     expect(chip.accountKey).toBe(SPARE);
@@ -309,7 +355,7 @@ describe("accountSwitchNotice", () => {
   it("at the move point, says the next turn moves", () => {
     const notice = accountSwitchNotice(chipFor({ readings: readings(5) }));
     expect(notice?.title).toBe("Main · 5% left");
-    expect(notice?.description).toBe("Next turn moves to Spare, which has 88% left");
+    expect(notice?.description).toBe("Next turn moves to Spare, which has 88% left in 5 h");
     expect(notice?.dismissKey).toBe("claudeAgent:spare:next");
   });
 
@@ -363,5 +409,22 @@ describe("accountPinUnavailableNotice", () => {
     },
   ])("says nothing for $name", ({ chip, isDraft }) => {
     expect(accountPinUnavailableNotice(chip(), isDraft)).toBeNull();
+  });
+});
+
+describe("accountPinUnverifiedNotice", () => {
+  it("tells a draft with a stored pin that its accounts could not be read, and offers Automatic", () => {
+    expect(accountPinUnverifiedNotice({ _tag: "pinned", accountKey: SPARE })).toEqual({
+      variant: "warning",
+      title: "This machine's accounts could not be read",
+      description: "A new thread still starts on the account you pinned",
+      actionLabel: "Use Automatic",
+      actionMode: { _tag: "automatic" },
+      dismissKey: "unverified:claudeAgent:spare",
+    });
+  });
+
+  it("says nothing without a stored pin", () => {
+    expect(accountPinUnverifiedNotice(undefined)).toBeNull();
   });
 });

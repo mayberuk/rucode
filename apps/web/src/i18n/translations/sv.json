@@ -12052,12 +12052,19 @@
   "f58c57aa3e838e78": "Byte är avstängt",
   "510ce1f52b12085b": "Inget annat konto i den här poolen",
   "3b3a92528dd6d6de": ["Startar på ", ["account"]],
+  "84cfac92889f0c74": [
+    ["account"],
+    " är slut till ",
+    ["time"],
+    "; flyttar tråden till ett annat konto"
+  ],
+  "3a0a7d4cfcfe16f5": ["Flyttar tråden till ett annat konto nära gränsen för ", ["account"]],
   "4b897ce40f0d200a": ["Flyttar tråden till ", ["destination"], " nära gränsen för ", ["account"]],
-  "653906b51a7e3437": ["På ", ["account"], " nu; stannar där om du inte väljer annat"],
+  "8bc9635fdea302a8": [["percent"], " % kvar denna vecka"],
+  "222867c216caaf7d": [["percent"], " % kvar på 5 h"],
   "3a4bf729dbbfa0fe": "Inte inloggad på den här datorn",
   "4b5923bd58f51f20": ["väntar till ", ["time"]],
   "a5687bd1f0568861": ["väntar till ", ["time"], " när den tar slut"],
-  "dc2dba10a4ff852d": [["percent"], " % kvar"],
   "4e5b4ac9d2f9c4d7": ["Återgår till ", ["account"], " kl. ", ["time"]],
   "a7daef0d0e9994bc": ["Fäst vid ", ["account"]],
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
@@ -12065,17 +12072,26 @@
   "56aa532137c758b6": ["Konto: ", ["account"], ", fäst vid ", ["pinned"]],
   "4a23a071ba4adb8e": ["Flyttar till ", ["destination"], " vid ", ["percent"], " % kvar"],
   "9725bbb975462f34": ["Nästa omgång flyttar till ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "Nästa omgång flyttar till ",
     ["destination"],
     ", som har ",
     ["percent"],
-    " % kvar"
+    " % kvar denna vecka"
+  ],
+  "157023eb22a1a70d": [
+    "Nästa omgång flyttar till ",
+    ["destination"],
+    ", som har ",
+    ["percent"],
+    " % kvar på 5 h"
   ],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % kvar"],
   "20c30f642c1ab015": [["account"], " är inte inloggat på den här datorn"],
   "59443a48d8929f9b": "En ny tråd kan inte starta fäst vid det",
   "18d59891d450104e": "Använd Automatiskt",
+  "122c44461d420374": "Det gick inte att läsa kontona på den här datorn",
+  "8e63a06ea19af37f": "En ny tråd startar ändå på det fästa kontot",
   "599230b637e5b1a8": "Väntar på servern innan filbilagor kan skickas",
   "68c7c2b2ff49a6a3": "Den här servern tar inte emot filbilagor just nu. Ta bort filerna för att skicka.",
   "8c4abc09d27b4a86": "den är tom",

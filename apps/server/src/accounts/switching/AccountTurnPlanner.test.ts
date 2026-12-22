@@ -204,6 +204,9 @@ const selection = (instanceId: ProviderInstanceId): ModelSelection => ({
   options: [{ id: "reasoningEffort", value: "high" }],
 });
 
+const noneDisabled = () => false;
+const onlySpareDisabled = (instanceId: ProviderInstanceId) => instanceId === spareInstance;
+
 // Main has used most of its week, Spare little of it.
 const mainLowWeek = [reading(mainKey, 10, 80), reading(spareKey, 10, 10)];
 
@@ -253,6 +256,7 @@ it.effect.each([
   withPlanner(layerFor({ readings: mainLowWeek, settings }), (planner) =>
     Effect.gen(function* () {
       const planned = yield* planner.planThreadCreate({
+        isInstanceDisabled: noneDisabled,
         modelSelection: selection(mainInstance),
         accountMode: mode,
       });
@@ -265,6 +269,7 @@ it.effect("thread creation leaves an instance with no registered account alone",
   withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {
       const planned = yield* planner.planThreadCreate({
+        isInstanceDisabled: noneDisabled,
         modelSelection: selection(unboundInstance),
         accountMode: undefined,
       });
@@ -276,21 +281,74 @@ it.effect("thread creation leaves an instance with no registered account alone",
   ),
 );
 
-it.effect("thread creation moves off a mismatched login to another signed-in account", () =>
+it.effect.each([
+  {
+    name: "moves off a mismatched login to another signed-in account",
+    automatic: true,
+    expected: spareInstance,
+  },
+  {
+    name: "keeps a mismatched named instance with the kill switch off",
+    automatic: false,
+    expected: mainInstance,
+  },
+])("thread creation $name", ({ automatic, expected }) =>
   withPlanner(
     layerFor({
       registry: registry({ mainStatus: "mismatch" }),
       readings: mainLowWeek,
-      settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
+      settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic },
     }),
     (planner) =>
       Effect.gen(function* () {
         const planned = yield* planner.planThreadCreate({
+          isInstanceDisabled: noneDisabled,
           modelSelection: selection(mainInstance),
           accountMode: undefined,
         });
-        assert.deepEqual(planned.modelSelection, selection(spareInstance));
+        assert.deepEqual(planned.modelSelection, selection(expected));
       }),
+  ),
+);
+
+it.effect("thread creation keeps the named instance when the project turned the other off", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const planned = yield* planner.planThreadCreate({
+        modelSelection: selection(mainInstance),
+        accountMode: undefined,
+        isInstanceDisabled: onlySpareDisabled,
+      });
+      assert.deepEqual(planned.modelSelection, selection(mainInstance));
+    }),
+  ),
+);
+
+it.effect("a pin to an account the project turned off is refused at creation and on a thread", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const mode: ThreadAccountMode = { _tag: "pinned", accountKey: spareKey };
+      const modelSelection = selection(mainInstance);
+      const errors = [
+        yield* Effect.flip(
+          planner.planThreadCreate({
+            modelSelection,
+            accountMode: mode,
+            isInstanceDisabled: onlySpareDisabled,
+          }),
+        ),
+        yield* Effect.flip(
+          planner.validateAccountMode({ modelSelection }, mode, onlySpareDisabled),
+        ),
+      ];
+      for (const error of errors) {
+        assert.strictEqual(error.reason, "disabledForProject");
+        assert.strictEqual(
+          error.message,
+          "Spare is turned off for this project in Settings → Providers.",
+        );
+      }
+    }),
   ),
 );
 
@@ -333,7 +391,11 @@ it.effect.each([
   withPlanner(layerFor({ registry: snapshot, readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        planner.planThreadCreate({ modelSelection: selection(mainInstance), accountMode: mode }),
+        planner.planThreadCreate({
+          isInstanceDisabled: noneDisabled,
+          modelSelection: selection(mainInstance),
+          accountMode: mode,
+        }),
       );
       assert.strictEqual(error.reason, reason);
       assert.include(error.message, message);
@@ -417,13 +479,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 it.effect("turn start moves a thread at 5% left to Spare with a filled switch record", () =>
   withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
-      const decision = yield* planner.planTurnStart({ thread: turnThread({}), run: turnRun() });
+      const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
+        thread: turnThread({}),
+        run: turnRun(),
+      });
       if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
       assert.match(decision.record.switchId, UUID);
       assert.deepEqual(decision, {
         _tag: "move",
         modelSelection: selection(spareInstance),
         clearsMode: false,
+        canStay: true,
         record: {
           switchId: decision.record.switchId,
           threadId,
@@ -452,11 +519,70 @@ it.effect("turn start moves a thread at 5% left to Spare with a filled switch re
   ),
 );
 
+it.effect.each([
+  { name: "stays at 5% left", mainStatus: "signedIn", expected: "stay" },
+  { name: "refuses a mismatched login", mainStatus: "mismatch", expected: "refuse" },
+] as const)("turn start $name when the project turned Spare off", ({ mainStatus, expected }) =>
+  withPlanner(
+    layerFor({ registry: registry({ mainStatus }), readings: mainAtMovePoint }),
+    (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          thread: turnThread({}),
+          run: turnRun(),
+          isInstanceDisabled: onlySpareDisabled,
+        });
+        assert.strictEqual(decision._tag, expected);
+      }),
+  ),
+);
+
+it.effect.each([
+  { name: "a pin to Spare", mode: { _tag: "pinned", accountKey: spareKey } },
+  { name: "a mismatched login", mainStatus: "mismatch" },
+  { name: "a limited account", limitedUntil: weeklyReset },
+  { name: "a 5-hour window with nothing left", sessionUsed: 100 },
+  {
+    name: "a due return off a limited account",
+    mode: { _tag: "returnAtReset", accountKey: spareKey, at: minutesFromNow(-1) },
+    limitedUntil: weeklyReset,
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  mode?: ThreadAccountMode;
+  mainStatus?: AccountSignIn["status"];
+  limitedUntil?: DateTime.Utc;
+  sessionUsed?: number;
+}>)(
+  "turn start cannot stay instead of moving for $name",
+  ({ mode, mainStatus, limitedUntil, sessionUsed = 50 }) =>
+    withPlanner(
+      layerFor({
+        registry: registry(mainStatus === undefined ? {} : { mainStatus }),
+        readings: [
+          reading(mainKey, sessionUsed, 30, limitedUntil === undefined ? {} : { limitedUntil }),
+          reading(spareKey, 10, 10),
+        ],
+      }),
+      (planner) =>
+        Effect.gen(function* () {
+          const decision = yield* planner.planTurnStart({
+            thread: turnThread(mode === undefined ? {} : { mode }),
+            run: turnRun(),
+            isInstanceDisabled: noneDisabled,
+          });
+          if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+          assert.isFalse(decision.canStay);
+        }),
+    ),
+);
+
 it.effect("turn start takes the moved context from the compaction just before the move", () =>
   withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
       const compactionMessageId = MessageId.make(`message:${previousRunId}`);
       const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
         thread: turnThread({
           runs: [{ id: previousRunId, status: "completed", completedAt: minutesFromNow(-1) }],
           messages: [{ id: compactionMessageId, idleCompaction: "beforeAccountSwitch" }],
@@ -481,6 +607,7 @@ it.effect("turn start ignores a compaction that was not made for the move", () =
   withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
         thread: turnThread({
           runs: [{ id: previousRunId, status: "completed", completedAt: minutesFromNow(-1) }],
           messages: [
@@ -515,6 +642,7 @@ it.effect.each([
     withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
       Effect.gen(function* () {
         const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
           thread: turnThread(mode === undefined ? {} : { mode }),
           run: turnRun({ message: { text } }),
         });
@@ -531,7 +659,11 @@ it.effect("turn start stays with the kill switch off", () =>
     }),
     (planner) =>
       Effect.gen(function* () {
-        const decision = yield* planner.planTurnStart({ thread: turnThread({}), run: turnRun() });
+        const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
+          thread: turnThread({}),
+          run: turnRun(),
+        });
         assert.deepEqual(decision, { _tag: "stay" });
       }),
   ),
@@ -543,6 +675,7 @@ it.effect("turn start refuses a pinned mismatched login, naming the account", ()
     (planner) =>
       Effect.gen(function* () {
         const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
           thread: turnThread({ mode: { _tag: "pinned", accountKey: mainKey } }),
           run: turnRun(),
         });
@@ -566,6 +699,7 @@ it.effect("a refusal names an unlabelled account by its provider", () =>
     (planner) =>
       Effect.gen(function* () {
         const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
           thread: turnThread({ mode: { _tag: "pinned", accountKey: mainKey } }),
           run: turnRun(),
         });
@@ -581,7 +715,11 @@ it.effect("turn start moves an automatic thread off a mismatched login", () =>
     layerFor({ registry: registry({ mainStatus: "mismatch" }), readings: mainLowWeek }),
     (planner) =>
       Effect.gen(function* () {
-        const decision = yield* planner.planTurnStart({ thread: turnThread({}), run: turnRun() });
+        const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
+          thread: turnThread({}),
+          run: turnRun(),
+        });
         if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
         assert.strictEqual(decision.record.reason, "signInLost");
         assert.deepEqual(decision.modelSelection, selection(spareInstance));
@@ -593,6 +731,7 @@ it.effect("turn start returns at reset and clears the mode", () =>
   withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
         thread: turnThread({
           mode: { _tag: "returnAtReset", accountKey: mainKey, at: minutesFromNow(-1) },
         }),
@@ -618,6 +757,7 @@ it.effect.each([
   withPlanner(layerFor({ readings: mainIdleLow }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
         thread: turnThread({
           runs: [
             { id: limitedRunId, status: "completed", completedAt: minutesFromNow(-300) },
@@ -682,6 +822,7 @@ it.effect.each([
   withPlanner(layerFor({ readings: mainWithRoom }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
         thread: turnThread({ runs: [limitedRun], turnItems }),
         run: turnRun({ usageLimitContinuationOfRunId: limitedRunId }),
       });
@@ -695,6 +836,7 @@ it.effect("turn start stays on an instance with no registered account", () =>
   withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
         thread: turnThread({}),
         run: turnRun({ modelSelection: selection(unboundInstance) }),
       });
@@ -719,7 +861,7 @@ it.effect.each([
   "accepts $name",
   ({ instance, mode }) =>
     withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
-      planner.validateAccountMode({ modelSelection: selection(instance) }, mode),
+      planner.validateAccountMode({ modelSelection: selection(instance) }, mode, noneDisabled),
     ),
 );
 
@@ -757,7 +899,7 @@ it.effect.each([
   withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(
-        planner.validateAccountMode({ modelSelection: selection(instance) }, mode),
+        planner.validateAccountMode({ modelSelection: selection(instance) }, mode, noneDisabled),
       );
       assert.strictEqual(error.reason, reason);
     }),

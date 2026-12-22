@@ -13148,17 +13148,25 @@
   "f58c57aa3e838e78": "Przełączanie jest wyłączone",
   "510ce1f52b12085b": "Brak innego konta w tej puli",
   "3b3a92528dd6d6de": ["Zaczyna na koncie ", ["account"]],
+  "84cfac92889f0c74": [
+    "Konto ",
+    ["account"],
+    " jest wyczerpane do ",
+    ["time"],
+    "; przenosi ten wątek na inne konto"
+  ],
+  "3a0a7d4cfcfe16f5": ["Przenosi ten wątek na inne konto blisko limitu konta ", ["account"]],
   "4b897ce40f0d200a": [
     "Przenosi ten wątek na ",
     ["destination"],
     " blisko limitu konta ",
     ["account"]
   ],
-  "653906b51a7e3437": ["Teraz na ", ["account"], "; zostaje tam, dopóki nie wybierzesz inaczej"],
+  "8bc9635fdea302a8": ["pozostało ", ["percent"], "% w tym tygodniu"],
+  "222867c216caaf7d": ["pozostało ", ["percent"], "% w oknie 5 h"],
   "3a4bf729dbbfa0fe": "Niezalogowane na tym komputerze",
   "4b5923bd58f51f20": ["czeka do ", ["time"]],
   "a5687bd1f0568861": ["po wyczerpaniu czeka do ", ["time"]],
-  "dc2dba10a4ff852d": ["pozostało ", ["percent"], "%"],
   "4e5b4ac9d2f9c4d7": ["Wraca na ", ["account"], " o ", ["time"]],
   "a7daef0d0e9994bc": ["Przypnij do ", ["account"]],
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
@@ -13166,10 +13174,17 @@
   "56aa532137c758b6": ["Konto: ", ["account"], ", przypięte do ", ["pinned"]],
   "4a23a071ba4adb8e": ["Przechodzi na ", ["destination"], ", gdy zostanie ", ["percent"], "%"],
   "9725bbb975462f34": ["Następna tura przejdzie na ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "Następna tura przejdzie na ",
     ["destination"],
-    ", gdzie zostało ",
+    ", gdzie w tym tygodniu zostało ",
+    ["percent"],
+    "%"
+  ],
+  "157023eb22a1a70d": [
+    "Następna tura przejdzie na ",
+    ["destination"],
+    ", gdzie w oknie 5 h zostało ",
     ["percent"],
     "%"
   ],
@@ -13177,6 +13192,8 @@
   "20c30f642c1ab015": [["account"], " nie jest zalogowane na tym komputerze"],
   "59443a48d8929f9b": "Nowy wątek nie może zacząć się przypięty do tego konta",
   "18d59891d450104e": "Użyj trybu automatycznego",
+  "122c44461d420374": "Nie udało się odczytać kont na tym komputerze",
+  "8e63a06ea19af37f": "Nowy wątek nadal zacznie na przypiętym koncie",
   "599230b637e5b1a8": "Oczekiwanie na serwer, zanim będzie można wysłać załączniki plików",
   "68c7c2b2ff49a6a3": "Ten serwer nie przyjmuje teraz załączników plików. Usuń pliki, aby wysłać.",
   "8c4abc09d27b4a86": "jest pusta",

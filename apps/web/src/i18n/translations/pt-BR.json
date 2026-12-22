@@ -12123,17 +12123,24 @@
   "f58c57aa3e838e78": "A troca está desativada",
   "510ce1f52b12085b": "Nenhuma outra conta neste grupo",
   "3b3a92528dd6d6de": ["Começa em ", ["account"]],
+  "84cfac92889f0c74": [
+    ["account"],
+    " está esgotada até ",
+    ["time"],
+    "; move esta thread para outra conta"
+  ],
+  "3a0a7d4cfcfe16f5": ["Move esta thread para outra conta perto do limite de ", ["account"]],
   "4b897ce40f0d200a": [
     "Move esta thread para ",
     ["destination"],
     " perto do limite de ",
     ["account"]
   ],
-  "653906b51a7e3437": ["Agora em ", ["account"], "; fica lá a menos que você escolha outra"],
+  "8bc9635fdea302a8": [["percent"], "% restante esta semana"],
+  "222867c216caaf7d": [["percent"], "% restante em 5 h"],
   "3a4bf729dbbfa0fe": "Sem login nesta máquina",
   "4b5923bd58f51f20": ["espera até ", ["time"]],
   "a5687bd1f0568861": ["ao esgotar, espera até ", ["time"]],
-  "dc2dba10a4ff852d": [["percent"], "% restante"],
   "4e5b4ac9d2f9c4d7": ["Volta para ", ["account"], " às ", ["time"]],
   "a7daef0d0e9994bc": ["Fixar em ", ["account"]],
   "b7f3c003eea8fe03": ["Conta: ", ["account"]],
@@ -12141,17 +12148,26 @@
   "56aa532137c758b6": ["Conta: ", ["account"], ", fixada em ", ["pinned"]],
   "4a23a071ba4adb8e": ["Passa para ", ["destination"], " com ", ["percent"], "% restante"],
   "9725bbb975462f34": ["O próximo turno passa para ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "O próximo turno passa para ",
     ["destination"],
     ", que tem ",
     ["percent"],
-    "% restante"
+    "% restante esta semana"
+  ],
+  "157023eb22a1a70d": [
+    "O próximo turno passa para ",
+    ["destination"],
+    ", que tem ",
+    ["percent"],
+    "% restante em 5 h"
   ],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], "% restante"],
   "20c30f642c1ab015": [["account"], " não tem login nesta máquina"],
   "59443a48d8929f9b": "Uma nova thread não pode começar fixada nela",
   "18d59891d450104e": "Usar Automático",
+  "122c44461d420374": "Não foi possível ler as contas desta máquina",
+  "8e63a06ea19af37f": "Uma nova thread ainda começa na conta fixada",
   "599230b637e5b1a8": "Aguardando o servidor para poder enviar anexos de arquivo",
   "68c7c2b2ff49a6a3": "Este servidor não aceita anexos de arquivo no momento. Remova os arquivos para enviar.",
   "8c4abc09d27b4a86": "está vazio",

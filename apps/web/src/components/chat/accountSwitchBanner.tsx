@@ -1,24 +1,32 @@
 import type { ThreadAccountMode } from "@t3tools/contracts";
-import type { ThreadAccountChipData } from "@t3tools/shared/accountSwitching";
 import { msg } from "gt-react";
 import { GaugeIcon, TriangleAlertIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
-import { accountPinUnavailableNotice, accountSwitchNotice } from "./composerAccountChip.logic";
+import type { DraftAccountMode } from "../../composerDraftStore";
+import {
+  accountPinUnavailableNotice,
+  accountPinUnverifiedNotice,
+  accountSwitchNotice,
+  type AccountChip,
+} from "./composerAccountChip.logic";
 
 /** The pool's next move for this thread, or a pin its machine cannot honour; null when neither applies or it was dismissed. */
 export function accountSwitchBannerItem(
   {
     chip,
     isDraft = false,
+    unverifiedPin,
     dismissedKey,
     onPin,
     onDismiss,
   }: {
-    readonly chip: ThreadAccountChipData | null;
+    readonly chip: AccountChip | null;
     readonly isDraft?: boolean;
+    /** A draft's stored pin that goes unchecked because its machine's accounts could not be read. */
+    readonly unverifiedPin?: DraftAccountMode | undefined;
     /** The `dismissKey` of the notice last dismissed on this thread. */
     readonly dismissedKey: string | null;
     readonly onPin: (mode: ThreadAccountMode) => void;
@@ -28,7 +36,7 @@ export function accountSwitchBannerItem(
 ): ComposerBannerStackItem | null {
   const notice =
     chip === null
-      ? null
+      ? accountPinUnverifiedNotice(unverifiedPin, resolve)
       : (accountPinUnavailableNotice(chip, isDraft, resolve) ?? accountSwitchNotice(chip, resolve));
   if (notice === null || notice.dismissKey === dismissedKey) return null;
   return {

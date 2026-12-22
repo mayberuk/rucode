@@ -12100,12 +12100,19 @@
   "f58c57aa3e838e78": "El cambio está desactivado",
   "510ce1f52b12085b": "No hay otra cuenta en este grupo",
   "3b3a92528dd6d6de": ["Empieza en ", ["account"]],
+  "84cfac92889f0c74": [
+    ["account"],
+    " está agotada hasta ",
+    ["time"],
+    "; mueve este hilo a otra cuenta"
+  ],
+  "3a0a7d4cfcfe16f5": ["Mueve este hilo a otra cuenta cerca del límite de ", ["account"]],
   "4b897ce40f0d200a": ["Mueve este hilo a ", ["destination"], " cerca del límite de ", ["account"]],
-  "653906b51a7e3437": ["Ahora en ", ["account"], "; se queda ahí salvo que elijas otra"],
+  "8bc9635fdea302a8": [["percent"], " % restante esta semana"],
+  "222867c216caaf7d": [["percent"], " % restante en 5 h"],
   "3a4bf729dbbfa0fe": "Sin sesión en esta máquina",
   "4b5923bd58f51f20": ["espera hasta ", ["time"]],
   "a5687bd1f0568861": ["si se agota, espera hasta ", ["time"]],
-  "dc2dba10a4ff852d": [["percent"], " % restante"],
   "4e5b4ac9d2f9c4d7": ["Vuelve a ", ["account"], " a las ", ["time"]],
   "a7daef0d0e9994bc": ["Fijar en ", ["account"]],
   "b7f3c003eea8fe03": ["Cuenta: ", ["account"]],
@@ -12113,17 +12120,26 @@
   "56aa532137c758b6": ["Cuenta: ", ["account"], ", fijada en ", ["pinned"]],
   "4a23a071ba4adb8e": ["Pasa a ", ["destination"], " cuando quede un ", ["percent"], " %"],
   "9725bbb975462f34": ["El próximo turno pasa a ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "El próximo turno pasa a ",
     ["destination"],
     ", con ",
     ["percent"],
-    " % restante"
+    " % restante esta semana"
+  ],
+  "157023eb22a1a70d": [
+    "El próximo turno pasa a ",
+    ["destination"],
+    ", con ",
+    ["percent"],
+    " % restante en 5 h"
   ],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % restante"],
   "20c30f642c1ab015": [["account"], " no tiene sesión iniciada en esta máquina"],
   "59443a48d8929f9b": "Un hilo nuevo no puede empezar fijado en ella",
   "18d59891d450104e": "Usar Automático",
+  "122c44461d420374": "No se pudieron leer las cuentas de esta máquina",
+  "8e63a06ea19af37f": "Un hilo nuevo seguirá empezando en la cuenta fijada",
   "599230b637e5b1a8": "Esperando al servidor para poder enviar los archivos adjuntos",
   "68c7c2b2ff49a6a3": "Este servidor no acepta archivos adjuntos ahora mismo. Quita los archivos para enviar.",
   "8c4abc09d27b4a86": "está vacío",

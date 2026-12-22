@@ -1,5 +1,4 @@
 import type { ThreadAccountMode } from "@t3tools/contracts";
-import type { ThreadAccountChipData } from "@t3tools/shared/accountSwitching";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { T, useMessages } from "gt-react";
@@ -24,6 +23,7 @@ import {
   accountChipName,
   accountMenu,
   accountModeForValue,
+  type AccountChip,
   type AccountMenuValue,
 } from "./composerAccountChip.logic";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
@@ -31,7 +31,7 @@ import { useComposerMenuProps } from "./composerEventScope";
 import { useComposerMenuState } from "./useComposerMenuState";
 
 export interface ComposerAccount {
-  readonly chip: ThreadAccountChipData;
+  readonly chip: AccountChip;
   /** A new-thread draft, which starts on the account the pool picks. */
   readonly isDraft: boolean;
   readonly onModeChange: (mode: ThreadAccountMode) => void;

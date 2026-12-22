@@ -4,11 +4,54 @@ import type {
   AccountKey,
   ThreadAccountMode,
 } from "@t3tools/contracts";
-import type { ThreadAccountChipData } from "@t3tools/shared/accountSwitching";
+import {
+  threadAccountChipData,
+  type ThreadAccountChipData,
+} from "@t3tools/shared/accountSwitching";
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
+import type { DraftAccountMode } from "../../composerDraftStore";
 import { m, type MessageResolver } from "../../i18n/messages";
+
+/** The usage window the pin rows and the banner's destination both report, so their figures agree. */
+export type AccountLeftWindow = "session" | "weekly";
+
+/** The chip data with every option's `leftPercent` read from one named window. */
+export interface AccountChip extends ThreadAccountChipData {
+  readonly leftWindow: AccountLeftWindow;
+}
+
+/**
+ * The window a move is announced on, or the five-hour one while none is. Options are read again
+ * from that window alone because the shared chip data reports each account's tighter window, which
+ * differs between accounts and from the window that triggers a move.
+ */
+export function accountChipView(
+  input: Parameters<typeof threadAccountChipData>[0],
+): AccountChip | null {
+  const chip = threadAccountChipData(input);
+  if (chip === null) return null;
+  const leftWindow: AccountLeftWindow =
+    chip.announcement?.windowKind === "weekly" ? "weekly" : "session";
+  const inWindow = threadAccountChipData({
+    ...input,
+    readings: input.readings.map((reading) => ({
+      ...reading,
+      windows: reading.windows.filter((window) => window.kind === leftWindow),
+    })),
+  });
+  return {
+    ...chip,
+    leftWindow,
+    options: chip.options.map((option) => ({
+      ...option,
+      leftPercent:
+        inWindow?.options.find((entry) => entry.accountKey === option.accountKey)?.leftPercent ??
+        null,
+    })),
+  };
+}
 
 /** A radio value in the account menu: the mode it stands for. */
 export type AccountMenuValue = "automatic" | "return" | `pin:${string}`;
@@ -21,7 +64,7 @@ export interface AccountMenuPin {
   readonly label: string;
   readonly icon: AccountIconName;
   readonly color: AccountColor;
-  /** Left in the tighter window, or when a pin on it would wait. */
+  /** Left in the chip's window, or when a pin on it would wait. */
   readonly detail: string | null;
   readonly disabled: boolean;
 }
@@ -37,7 +80,7 @@ export interface AccountMenu {
 
 const percent = (value: number) => Math.round(value);
 
-function labelOf(chip: ThreadAccountChipData, accountKey: AccountKey, resolve: MessageResolver) {
+function labelOf(chip: AccountChip, accountKey: AccountKey, resolve: MessageResolver) {
   return (
     chip.options.find((option) => option.accountKey === accountKey)?.label ??
     (chip.accountKey === accountKey ? chip.label : null) ??
@@ -53,27 +96,38 @@ function checkedValue(mode: ThreadAccountMode): AccountMenuValue {
 }
 
 function automaticDescription(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   isDraft: boolean,
+  formatTime: FormatAccountTime,
   resolve: MessageResolver,
 ): string {
   if (chip.poolState === "off") return resolve(msg("Switching is off"));
   if (chip.options.length < 2) return resolve(msg("No other account in this pool"));
   const current = labelOf(chip, chip.accountKey, resolve);
   if (isDraft) return resolve(msg`Starts on ${{ account: current }}`);
-  const { announcement } = chip;
-  if (announcement !== null) {
+  const limitedUntil = chip.options.find((option) => option.current)?.limitedUntil ?? null;
+  if (limitedUntil !== null) {
     return resolve(
-      msg`Moves this thread to ${{
-        destination: labelOf(chip, announcement.toAccountKey, resolve),
-      }} near ${{ account: labelOf(chip, announcement.fromAccountKey, resolve) }}'s limit`,
+      msg`${{ account: current }} is out until ${{ time: formatTime(limitedUntil) }}; moves this thread to another account`,
     );
   }
-  return resolve(msg`On ${{ account: current }} now; stays there unless you choose`);
+  const others = chip.options.filter((option) => option.accountKey !== chip.accountKey);
+  const destination =
+    chip.announcement?.toAccountKey ?? (others.length === 1 ? others[0]!.accountKey : null);
+  return destination === null
+    ? resolve(msg`Moves this thread to another account near ${{ account: current }}'s limit`)
+    : resolve(
+        msg`Moves this thread to ${{ destination: labelOf(chip, destination, resolve) }} near ${{ account: current }}'s limit`,
+      );
 }
 
+const leftIn = (chip: AccountChip, value: number, resolve: MessageResolver) =>
+  chip.leftWindow === "weekly"
+    ? resolve(msg`${{ percent: percent(value) }}% left this week`)
+    : resolve(msg`${{ percent: percent(value) }}% left in 5 h`);
+
 function pinDetail(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   option: ThreadAccountChipData["options"][number],
   formatTime: FormatAccountTime,
   resolve: MessageResolver,
@@ -86,11 +140,11 @@ function pinDetail(
     return resolve(msg`waits for ${{ time: formatTime(option.resetsAt) }} when out`);
   }
   if (option.leftPercent === null) return null;
-  return resolve(msg`${{ percent: percent(option.leftPercent) }}% left`);
+  return leftIn(chip, option.leftPercent, resolve);
 }
 
 export function accountMenu(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   isDraft: boolean,
   formatTime: FormatAccountTime,
   resolve: MessageResolver = m,
@@ -98,7 +152,7 @@ export function accountMenu(
   const { mode } = chip;
   return {
     checked: checkedValue(mode),
-    automaticDescription: automaticDescription(chip, isDraft, resolve),
+    automaticDescription: automaticDescription(chip, isDraft, formatTime, resolve),
     returnLabel:
       mode._tag === "returnAtReset"
         ? resolve(
@@ -124,7 +178,7 @@ export function accountMenu(
 
 /** The mode a menu choice sets, or null for the return already in place. */
 export function accountModeForValue(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   value: AccountMenuValue,
 ): ThreadAccountMode | null {
   if (value === "automatic") return { _tag: "automatic" };
@@ -134,7 +188,7 @@ export function accountModeForValue(
   return option ? { _tag: "pinned", accountKey: option.accountKey } : null;
 }
 
-export function accountChipName(chip: ThreadAccountChipData, resolve: MessageResolver = m): string {
+export function accountChipName(chip: AccountChip, resolve: MessageResolver = m): string {
   const account = labelOf(chip, chip.accountKey, resolve);
   if (chip.mode._tag !== "pinned") return resolve(msg`Account: ${{ account }}`);
   if (chip.mode.accountKey === chip.accountKey) {
@@ -156,24 +210,29 @@ export interface AccountSwitchNotice {
 }
 
 export function accountSwitchNotice(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   resolve: MessageResolver = m,
 ): AccountSwitchNotice | null {
   const { announcement } = chip;
   if (announcement === null) return null;
   const from = labelOf(chip, announcement.fromAccountKey, resolve);
   const destination = labelOf(chip, announcement.toAccountKey, resolve);
+  const destinationLeft =
+    chip.options.find((option) => option.accountKey === announcement.toAccountKey)?.leftPercent ??
+    null;
   const description = !announcement.imminent
     ? resolve(
         msg`Moves to ${{ destination }} at ${{ percent: percent(announcement.moveAtLeftPercent) }}% left`,
       )
-    : announcement.toLeftPercent === null
+    : destinationLeft === null
       ? resolve(msg`Next turn moves to ${{ destination }}`)
-      : resolve(
-          msg`Next turn moves to ${{ destination }}, which has ${{
-            percent: percent(announcement.toLeftPercent),
-          }}% left`,
-        );
+      : chip.leftWindow === "weekly"
+        ? resolve(
+            msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left this week`,
+          )
+        : resolve(
+            msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left in 5 h`,
+          );
   return {
     variant: "info",
     title: resolve(
@@ -188,7 +247,7 @@ export function accountSwitchNotice(
 
 /** A draft pinned to an account its machine cannot run, which the server would refuse at launch. */
 export function accountPinUnavailableNotice(
-  chip: ThreadAccountChipData,
+  chip: AccountChip,
   isDraft: boolean,
   resolve: MessageResolver = m,
 ): AccountSwitchNotice | null {
@@ -202,8 +261,28 @@ export function accountPinUnavailableNotice(
       msg`${{ account: labelOf(chip, accountKey, resolve) }} is not signed in on this machine`,
     ),
     description: resolve(msg("A new thread cannot start pinned to it")),
-    actionLabel: resolve(msg({ context: "returns a new thread to automatic account choice" })`Use Automatic`),
+    actionLabel: resolve(
+      msg({ context: "returns a new thread to automatic account choice" })`Use Automatic`,
+    ),
     actionMode: { _tag: "automatic" },
     dismissKey: `unavailable:${accountKey}`,
+  };
+}
+
+/** A draft pinned while its machine's accounts could not be read: the pin goes unchecked. */
+export function accountPinUnverifiedNotice(
+  storedMode: DraftAccountMode | undefined,
+  resolve: MessageResolver = m,
+): AccountSwitchNotice | null {
+  if (storedMode === undefined) return null;
+  return {
+    variant: "warning",
+    title: resolve(msg("This machine's accounts could not be read")),
+    description: resolve(msg("A new thread still starts on the account you pinned")),
+    actionLabel: resolve(
+      msg({ context: "returns a new thread to automatic account choice" })`Use Automatic`,
+    ),
+    actionMode: { _tag: "automatic" },
+    dismissKey: `unverified:${storedMode.accountKey}`,
   };
 }

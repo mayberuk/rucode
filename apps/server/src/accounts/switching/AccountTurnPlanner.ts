@@ -38,6 +38,7 @@ export const AccountSwitchRefusalReason = Schema.Literals([
   "signInMismatch",
   "outsidePool",
   "notSignedInHere",
+  "disabledForProject",
   "unboundThread",
 ]);
 export type AccountSwitchRefusalReason = typeof AccountSwitchRefusalReason.Type;
@@ -61,6 +62,8 @@ export class AccountSwitchRefusedError extends Schema.TaggedError<AccountSwitchR
         return `${name} is not in this thread's pool.`;
       case "notSignedInHere":
         return `${name} is not signed in on this machine.`;
+      case "disabledForProject":
+        return `${name} is turned off for this project in Settings → Providers.`;
       case "unboundThread":
         return "This thread's provider is not a registered Claude or Codex account.";
     }
@@ -76,8 +79,13 @@ export type TurnStartDecision =
       readonly modelSelection: ModelSelection;
       readonly record: AccountSwitchRecord;
       readonly clearsMode: boolean;
+      /** The turn can run where it is when making the move now would cost the user something. */
+      readonly canStay: boolean;
     }
   | { readonly _tag: "refuse"; readonly error: AccountSwitchRefusedError };
+
+/** Whether the thread's project, or this machine, turned a provider instance off. */
+type IsInstanceDisabled = (instanceId: ModelSelection["instanceId"]) => boolean;
 
 export interface TurnStartInput {
   readonly thread: Pick<
@@ -90,6 +98,7 @@ export interface TurnStartInput {
     readonly usageLimitContinuationOfRunId?: RunId | undefined;
     readonly message: { readonly text: string; readonly attachments?: ReadonlyArray<unknown> };
   };
+  readonly isInstanceDisabled: IsInstanceDisabled;
 }
 
 export class AccountTurnPlanner extends Context.Service<
@@ -99,6 +108,7 @@ export class AccountTurnPlanner extends Context.Service<
     readonly planThreadCreate: (input: {
       readonly modelSelection: ModelSelection;
       readonly accountMode: ThreadAccountMode | undefined;
+      readonly isInstanceDisabled: IsInstanceDisabled;
     }) => Effect.Effect<
       {
         readonly modelSelection: ModelSelection;
@@ -110,6 +120,7 @@ export class AccountTurnPlanner extends Context.Service<
     readonly validateAccountMode: (
       thread: Pick<OrchestrationV2AppThread, "modelSelection">,
       mode: ThreadAccountMode,
+      isInstanceDisabled: IsInstanceDisabled,
     ) => Effect.Effect<void, AccountSwitchRefusedError>;
   }
 >()("t3/accounts/switching/AccountTurnPlanner") {}
@@ -143,6 +154,16 @@ function boundAccountOf(
   return pool === undefined ? null : { fleet, account, pool, signIn };
 }
 
+const withoutDisabled = (
+  registry: AccountRegistrySnapshot,
+  isInstanceDisabled: IsInstanceDisabled,
+): AccountRegistrySnapshot => ({
+  ...registry,
+  signIns: registry.signIns.map((signIn) =>
+    isInstanceDisabled(signIn.instanceId) ? { ...signIn, eligibleForAutomatic: false } : signIn,
+  ),
+});
+
 const refusal = (reason: AccountSwitchRefusalReason, account: AccountFleetAccount | null) =>
   new AccountSwitchRefusedError({
     reason,
@@ -168,6 +189,7 @@ const make = Effect.gen(function* () {
   const checkTarget = Effect.fnUntraced(function* (
     bound: BoundAccount,
     accountKey: AccountFleetAccount["key"],
+    isInstanceDisabled: IsInstanceDisabled,
   ) {
     const target = poolAccounts(bound.pool, bound.fleet).find(
       (account) => account.key === accountKey,
@@ -178,7 +200,8 @@ const make = Effect.gen(function* () {
         bound.fleet.accounts.find((account) => account.key === accountKey) ?? null,
       );
     }
-    if (!target.signIns.some((signIn) => signIn.eligibleForAutomatic)) {
+    const eligible = target.signIns.filter((signIn) => signIn.eligibleForAutomatic);
+    if (eligible.length === 0) {
       return yield* refusal(
         target.signIns.some((signIn) => signIn.status === "mismatch")
           ? "signInMismatch"
@@ -186,28 +209,36 @@ const make = Effect.gen(function* () {
         target,
       );
     }
+    if (eligible.every((signIn) => isInstanceDisabled(signIn.instanceId))) {
+      return yield* refusal("disabledForProject", target);
+    }
   });
 
   const planThreadCreate = Effect.fn("AccountTurnPlanner.planThreadCreate")(function* (input: {
     readonly modelSelection: ModelSelection;
     readonly accountMode: ThreadAccountMode | undefined;
+    readonly isInstanceDisabled: IsInstanceDisabled;
   }) {
     const { registry, readings, settings } = yield* state.snapshot;
     const bound = boundAccountOf(registry, input.modelSelection.instanceId);
     const mode = input.accountMode;
+    const asNamed = { modelSelection: input.modelSelection, accountMode: mode };
     if (bound === null) {
       if (mode !== undefined && mode._tag !== "automatic") {
         return yield* refusal("unboundThread", null);
       }
-      return input;
+      return asNamed;
     }
-    const { fleet, pool } = bound;
+    // A named login that is signed in as another account is refused when its first turn starts.
+    if (!settings.automatic && mode?._tag !== "pinned") return asNamed;
+    const { pool } = bound;
+    const fleet = mergeAccountFleet([withoutDisabled(registry, input.isInstanceDisabled)]);
     const now = yield* DateTime.now;
     const candidates = poolCandidates(pool, fleet, readings, registry.environmentId);
     const instanceOf = (candidate: PoolCandidate | undefined) => candidate?.instanceId ?? null;
     let instanceId = input.modelSelection.instanceId;
     if (mode?._tag === "pinned") {
-      yield* checkTarget(bound, mode.accountKey);
+      yield* checkTarget(bound, mode.accountKey, input.isInstanceDisabled);
       instanceId =
         instanceOf(candidates.find((candidate) => candidate.accountKey === mode.accountKey)) ??
         instanceId;
@@ -241,21 +272,30 @@ const make = Effect.gen(function* () {
   const validateAccountMode = Effect.fn("AccountTurnPlanner.validateAccountMode")(function* (
     thread: Pick<OrchestrationV2AppThread, "modelSelection">,
     mode: ThreadAccountMode,
+    isInstanceDisabled: IsInstanceDisabled,
   ) {
     const { registry } = yield* state.snapshot;
     const bound = boundAccountOf(registry, thread.modelSelection.instanceId);
     if (bound === null) return yield* refusal("unboundThread", null);
-    if (mode._tag !== "automatic") yield* checkTarget(bound, mode.accountKey);
+    if (mode._tag !== "automatic") {
+      yield* checkTarget(bound, mode.accountKey, isInstanceDisabled);
+    }
   });
 
   const planTurnStart = Effect.fn("AccountTurnPlanner.planTurnStart")(function* ({
     thread,
     run,
+    isInstanceDisabled,
   }: TurnStartInput) {
     const stay: TurnStartDecision = { _tag: "stay" };
     if (isCompactionCommandMessage({ role: "user", ...run.message })) return stay;
     const { registry, readings, settings } = yield* state.snapshot;
-    const bound = boundAccountOf(registry, run.modelSelection.instanceId);
+    const currentInstanceId = run.modelSelection.instanceId;
+    // The current login keeps its standing: turning it off is no lost sign-in to move away from.
+    const bound = boundAccountOf(
+      withoutDisabled(registry, (id) => id !== currentInstanceId && isInstanceDisabled(id)),
+      currentInstanceId,
+    );
     if (bound === null) return stay;
     const { fleet, account, pool, signIn } = bound;
     const now = yield* DateTime.now;
@@ -310,6 +350,12 @@ const make = Effect.gen(function* () {
       return { _tag: "refuse", error: refusal("signInMismatch", account) } as const;
     }
     if (plan._tag !== "move" || plan.to.instanceId === null) return stay;
+    const limitedUntil = candidates.find((candidate) => candidate.accountKey === account.key)
+      ?.reading?.limitedUntil;
+    const limited =
+      midTurnLimit ||
+      plan.trigger?.leftPercent === 0 ||
+      (limitedUntil != null && DateTime.isGreaterThan(limitedUntil, now));
     const compactionMessage =
       lastEnded === null
         ? undefined
@@ -364,6 +410,7 @@ const make = Effect.gen(function* () {
       modelSelection: { ...run.modelSelection, instanceId: plan.to.instanceId },
       record,
       clearsMode: plan.clearsMode,
+      canStay: plan.reason !== "pinned" && !limited && signIn.status !== "mismatch",
     } as const;
   });
 

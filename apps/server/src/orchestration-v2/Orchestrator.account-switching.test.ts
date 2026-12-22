@@ -5,6 +5,7 @@ import {
   type AccountSwitchRecord,
   CommandId,
   EnvironmentId,
+  EventId,
   MessageId,
   type ModelSelection,
   ProjectId,
@@ -18,6 +19,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import {
   AccountSwitchRefusedError,
@@ -29,34 +31,92 @@ import {
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const projectId = ProjectId.make("project:account-switching");
 const mainInstanceId = ProviderInstanceId.make("codex");
 const spareInstanceId = ProviderInstanceId.make("codex_account_1");
+const codexDriver = ProviderDriverKind.make("codex");
 const makeAdapter = (instanceId: ProviderInstanceId) =>
   ({
     instanceId,
-    driver: ProviderDriverKind.make("codex"),
+    driver: codexDriver,
     getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("The effect worker is off, so no provider session opens"),
   }) as ProviderAdapter.ProviderAdapterV2["Service"];
+const makeBusyAdapter = (
+  instanceId: ProviderInstanceId,
+): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  ...makeAdapter(instanceId),
+  openSession: (input) =>
+    Effect.map(
+      DateTime.now,
+      (now) =>
+        ({
+          instanceId,
+          driver: codexDriver,
+          providerSessionId: input.providerSessionId,
+          providerSession: {
+            id: input.providerSessionId,
+            driver: codexDriver,
+            providerInstanceId: instanceId,
+            status: "ready",
+            cwd: "/workspace",
+            model: input.modelSelection.model,
+            capabilities: CodexProviderCapabilitiesV2,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.never,
+          hasPendingBackgroundWorkForThread: () => Effect.succeed(true),
+        }) as Partial<ProviderAdapter.ProviderAdapterV2SessionRuntime> as ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    ),
+});
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerTest = Layer.mergeAll(
-  layerDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
-  EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-  ProviderReplayHarness.layerWithRegistry(
-    { name: "account-switching" },
-    ProviderAdapterRegistry.layerFromAdapters([
-      makeAdapter(mainInstanceId),
-      makeAdapter(spareInstanceId),
-    ]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+const layerFor = (registry: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>) =>
+  Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    ProviderReplayHarness.layerWithRegistry({ name: "account-switching" }, registry, {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+    }),
+  );
+const layerTest = layerFor(
+  ProviderAdapterRegistry.layerFromAdapters([
+    makeAdapter(mainInstanceId),
+    makeAdapter(spareInstanceId),
+  ]),
+);
+// One continuation key for both logins, so a move resumes the native thread and ends its session.
+const layerSharedHistory = layerFor(
+  Layer.effect(
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    Effect.map(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) => ({
+      ...registry,
+      getMetadata: () =>
+        Effect.succeed({
+          driver: codexDriver,
+          continuationKey: "codex:shared-history",
+          enabled: true,
+          capabilities: CodexProviderCapabilitiesV2,
+        }),
+    })),
+  ).pipe(
+    Layer.provide(
+      ProviderAdapterRegistry.layerFromAdapters([
+        makeBusyAdapter(mainInstanceId),
+        makeBusyAdapter(spareInstanceId),
+      ]),
+    ),
   ),
 );
 
@@ -100,6 +160,7 @@ const moveToSpare: TurnStartDecision = {
   modelSelection: spareSelection,
   record: switchRecord,
   clearsMode: true,
+  canStay: true,
 };
 
 interface StubPlanner {
@@ -131,7 +192,10 @@ const stubPlanner = (options: {
     service: {
       planThreadCreate: (input) =>
         Effect.suspend(() => {
-          creates.push(input);
+          creates.push({
+            modelSelection: input.modelSelection,
+            accountMode: input.accountMode,
+          });
           return (
             options.create ??
             Effect.succeed(options.pick === undefined ? input.modelSelection : options.pick(input))
@@ -154,16 +218,20 @@ const stubPlanner = (options: {
 };
 
 const withPlanner =
-  (planner: StubPlanner) =>
+  (planner: StubPlanner, layer = layerTest) =>
   <A, E>(
     effect: Effect.Effect<
       A,
       E,
-      Orchestrator.OrchestratorV2 | ProjectionStore.ProjectionStoreV2 | EffectOutbox.EffectOutboxV2
+      | Orchestrator.OrchestratorV2
+      | ProjectionStore.ProjectionStoreV2
+      | EffectOutbox.EffectOutboxV2
+      | EventSink.EventSinkV2
+      | ProviderSessionManager.ProviderSessionManagerV2
     >,
   ) =>
     effect.pipe(
-      Effect.provide(layerTest),
+      Effect.provide(layer),
       Effect.provideService(AccountTurnPlannerSlot, { current: planner.service }),
     );
 
@@ -253,46 +321,49 @@ it.effect(
   },
 );
 
-it.effect("an immediate send that moves a live session writes the switch, the handoff, then the prompt", () => {
-  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
-  return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    yield* orchestrator.dispatch(create(dueReturn));
-    yield* orchestrator.dispatch(send);
-    const [first] = (yield* projections.getThreadProjection(threadId)).runs;
-    yield* orchestrator.dispatch({
-      type: "run.interrupt",
-      commandId: CommandId.make("interrupt:first"),
-      threadId,
-      runId: first!.id,
-    });
-    yield* orchestrator.dispatch({
-      ...send,
-      commandId: CommandId.make("send:second"),
-      messageId: MessageId.make("message:second"),
-      text: "And now this",
-    });
+it.effect(
+  "an immediate send that moves a live session writes the switch, the handoff, then the prompt",
+  () => {
+    const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* orchestrator.dispatch(create(dueReturn));
+      yield* orchestrator.dispatch(send);
+      const [first] = (yield* projections.getThreadProjection(threadId)).runs;
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt:first"),
+        threadId,
+        runId: first!.id,
+      });
+      yield* orchestrator.dispatch({
+        ...send,
+        commandId: CommandId.make("send:second"),
+        messageId: MessageId.make("message:second"),
+        text: "And now this",
+      });
 
-    const projection = yield* projections.getThreadProjection(threadId);
-    const second = projection.runs.find((run) => run.id !== first!.id)!;
-    assert.strictEqual(second.providerInstanceId, spareInstanceId);
-    assert.lengthOf(planner.turnStarts, 2);
-    const runItems = projection.turnItems
-      .filter((item) => item.runId === second.id)
-      .toSorted((left, right) => left.ordinal - right.ordinal);
-    assert.deepEqual(
-      runItems.map((item) => item.type),
-      ["account_switch", "handoff", "user_message"],
-    );
-    const switchItem = runItems[0]!;
-    assert.deepEqual(switchItem.type === "account_switch" && switchItem.switch, {
-      ...switchRecord,
-      runId: second.id,
-      method: "summaryHandoff",
-    });
-  }).pipe(withPlanner(planner));
-});
+      const projection = yield* projections.getThreadProjection(threadId);
+      const second = projection.runs.find((run) => run.id !== first!.id)!;
+      assert.strictEqual(second.providerInstanceId, spareInstanceId);
+      assert.lengthOf(planner.turnStarts, 2);
+      const runItems = projection.turnItems
+        .filter((item) => item.runId === second.id)
+        .toSorted((left, right) => left.ordinal - right.ordinal);
+      assert.deepEqual(
+        runItems.map((item) => item.type),
+        ["account_switch", "handoff", "user_message"],
+      );
+      const switchItem = runItems[0]!;
+      assert.deepEqual(switchItem.type === "account_switch" && switchItem.switch, {
+        ...switchRecord,
+        runId: second.id,
+        method: "summaryHandoff",
+      });
+    }).pipe(withPlanner(planner));
+  },
+);
 
 it.effect("a stay starts the run on the thread's own instance without a switch item", () => {
   const planner = stubPlanner({});
@@ -358,35 +429,38 @@ it.effect("a refusal fails the run with the planner's message and starts no prov
   }).pipe(withPlanner(planner));
 });
 
-it.effect("a refused deferred start is rejected with the message and leaves no run to release", () => {
-  const planner = stubPlanner({
-    turnStarts: [
-      {
-        _tag: "refuse",
-        error: new AccountSwitchRefusedError({
-          reason: "signInMismatch",
-          accountLabel: "Spare",
-          provider: "codex",
-        }),
-      },
-    ],
-  });
-  return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch(create());
-    const error = yield* Effect.flip(
-      orchestrator.dispatch({ ...send, dispatchMode: { type: "defer_start" } }),
-    );
-    assert.strictEqual(error._tag, "OrchestratorDispatchError");
-    assert.strictEqual(
-      error._tag === "OrchestratorDispatchError" ? error.cause : null,
-      "Spare is signed in as a different account on this machine. Sign in to Spare again in Settings → Accounts.",
-    );
-    const { projection, turnStartRunIds } = yield* readThread;
-    assert.lengthOf(projection.runs, 0);
-    assert.deepEqual(turnStartRunIds, []);
-  }).pipe(withPlanner(planner));
-});
+it.effect(
+  "a refused deferred start is rejected with the message and leaves no run to release",
+  () => {
+    const planner = stubPlanner({
+      turnStarts: [
+        {
+          _tag: "refuse",
+          error: new AccountSwitchRefusedError({
+            reason: "signInMismatch",
+            accountLabel: "Spare",
+            provider: "codex",
+          }),
+        },
+      ],
+    });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch(create());
+      const error = yield* Effect.flip(
+        orchestrator.dispatch({ ...send, dispatchMode: { type: "defer_start" } }),
+      );
+      assert.strictEqual(error._tag, "OrchestratorDispatchError");
+      assert.strictEqual(
+        error._tag === "OrchestratorDispatchError" ? error.cause : null,
+        "Spare is signed in as a different account on this machine. Sign in to Spare again in Settings → Accounts.",
+      );
+      const { projection, turnStartRunIds } = yield* readThread;
+      assert.lengthOf(projection.runs, 0);
+      assert.deepEqual(turnStartRunIds, []);
+    }).pipe(withPlanner(planner));
+  },
+);
 
 it.effect("a new thread starts on the instance the planner picks", () => {
   const planner = stubPlanner({ create: Effect.succeed(spareSelection) });
@@ -642,3 +716,125 @@ it.effect(
     }).pipe(withPlanner(planner));
   },
 );
+
+it.effect("a refused login fails the first queued message and holds the rest", () => {
+  const refuse: TurnStartDecision = {
+    _tag: "refuse",
+    error: new AccountSwitchRefusedError({
+      reason: "signInMismatch",
+      accountLabel: "Main",
+      provider: "codex",
+    }),
+  };
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, refuse, refuse, refuse, refuse] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const events = yield* EventSink.EventSinkV2;
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    for (const name of ["first", "second", "third"]) {
+      yield* orchestrator.dispatch({
+        ...send,
+        commandId: CommandId.make(`send:queued:${name}`),
+        messageId: MessageId.make(`message:queued:${name}`),
+        text: name,
+        dispatchMode: { type: "queue_after_active" },
+      });
+    }
+    const [active, , , third] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const now = yield* DateTime.now;
+    yield* events.write({
+      events: [
+        {
+          id: EventId.make("event:active-completed"),
+          type: "run.updated",
+          threadId,
+          runId: active!.id,
+          occurredAt: now,
+          payload: { ...active!, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    yield* orchestrator.streamStoredEvents.pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "run.updated" &&
+          event.runId === third!.id &&
+          (event.payload.queueHeld === true || event.payload.status === "failed"),
+      ),
+      Stream.runHead,
+    );
+    const { runs } = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(
+      runs.map((run) => [run.status, run.queueHeld === true]),
+      [
+        ["completed", false],
+        ["failed", false],
+        ["queued", true],
+        ["queued", true],
+      ],
+    );
+  }).pipe(withPlanner(planner));
+});
+
+it.effect.each([
+  { name: "an immediate send stays on its account", queued: false, canStay: true },
+  { name: "a queued run stays on its account", queued: true, canStay: true },
+  { name: "a move the thread cannot skip is refused", queued: false, canStay: false },
+])("while the session runs background work, $name", ({ queued, canStay }) => {
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, { ...moveToSpare, canStay }] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+    yield* orchestrator.dispatch(create(dueReturn));
+    yield* orchestrator.dispatch(send);
+    const started = yield* orchestrator.getThreadProjection(threadId);
+    const [first] = started.runs;
+    yield* sessions.open({
+      threadId,
+      providerSessionId: started.providerThreads[0]!.providerSessionId!,
+      modelSelection: mainSelection,
+      runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+    });
+    const next = {
+      ...send,
+      commandId: CommandId.make("send:next"),
+      messageId: MessageId.make("message:next"),
+      text: "And now this",
+    } as const;
+    if (queued) {
+      yield* orchestrator.dispatch({ ...next, dispatchMode: { type: "queue_after_active" } });
+    }
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("interrupt:first"),
+      threadId,
+      runId: first!.id,
+    });
+    if (queued) {
+      yield* orchestrator.dispatch({
+        type: "queue.resume",
+        commandId: CommandId.make("resume:next"),
+        threadId,
+      });
+    } else if (canStay) {
+      yield* orchestrator.dispatch(next);
+    } else {
+      const refused = yield* Effect.flip(orchestrator.dispatch(next));
+      assert.include(
+        refused._tag === "OrchestratorDispatchError" ? String(refused.cause) : "",
+        "still running background agents or commands",
+      );
+      return;
+    }
+
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.lengthOf(planner.turnStarts, 2);
+    const run = projection.runs.find((candidate) => candidate.id !== first!.id)!;
+    assert.strictEqual(run.status, "starting");
+    assert.strictEqual(run.providerInstanceId, mainInstanceId);
+    assert.deepEqual(projection.thread.modelSelection, mainSelection);
+    assert.deepEqual(projection.thread.accountMode, dueReturn);
+    assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
+  }).pipe(withPlanner(planner, layerSharedHistory));
+});

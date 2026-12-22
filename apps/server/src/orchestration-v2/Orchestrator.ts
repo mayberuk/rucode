@@ -1248,10 +1248,12 @@ function forcesAccountHandoff(decision: TurnStartDecision | null): boolean {
   );
 }
 
+const accountRefusalCode = (error: AccountSwitchRefusedError) => `account_${error.reason}`;
+
 function accountRefusalFailure(error: AccountSwitchRefusedError) {
   return makeProviderFailure({
     message: error.message,
-    code: `account_${error.reason}`,
+    code: accountRefusalCode(error),
     class: "permission_error",
   });
 }
@@ -2837,6 +2839,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const holdQueuedRuns = Effect.fnUntraced(function* (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    except: ReadonlySet<RunId> = new Set(),
+  ) {
+    const now = yield* DateTime.now;
+    yield* writeSystemEvents(
+      projection.runs
+        .filter((run) => run.status === "queued" && !except.has(run.id))
+        .map((run) => ({
+          type: "run.updated" as const,
+          threadId: projection.thread.id,
+          runId: run.id,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: { ...run, queueHeld: true },
+        })),
+    );
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2916,13 +2937,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const resolvedSelection = queuedRunModelSelection(projection, storedQueuedRun);
       // Before the limit check, which would otherwise hold the queue on the account being left.
-      const accountDecision = yield* planAccountTurn(projection, {
-        id: storedQueuedRun.id,
-        modelSelection: resolvedSelection,
-        usageLimitContinuationOfRunId: storedQueuedRun.usageLimitContinuationOfRunId,
-        message: queuedMessage ?? { text: "" },
-      });
-      if (accountDecision._tag === "refuse") return yield* accountDecision.error;
+      const accountDecision = yield* planAccountTurn(
+        projection,
+        {
+          id: storedQueuedRun.id,
+          modelSelection: resolvedSelection,
+          usageLimitContinuationOfRunId: storedQueuedRun.usageLimitContinuationOfRunId,
+          message: queuedMessage ?? { text: "" },
+        },
+        storedQueuedRun.freshContext === true
+          ? undefined
+          : ((queuedMessage !== undefined && followsCurrentConversation(queuedMessage)
+              ? dispatchProviderThread(projection, queuedMessage, false)?.providerInstanceId
+              : undefined) ?? projection.thread.modelSelection.instanceId),
+      );
+      const failedRun = latestExecutedRun(projection.runs);
+      const endedRunId = options?.latestRunEnded === true ? failedRun?.id : options?.endedRunId;
+      const failedRunId =
+        options?.latestRunEnded === true && failedRun?.status === "failed"
+          ? failedRun.id
+          : options?.failedRunId;
+      const failure =
+        failedRun && failedRunId !== undefined && failedRun.id === failedRunId
+          ? latestRootProviderFailure(failedRun, projection.turnItems)
+          : null;
+      const failureClass = failure?.class;
+      if (accountDecision._tag === "refuse") {
+        if (failure?.code !== accountRefusalCode(accountDecision.error)) {
+          return yield* accountDecision.error;
+        }
+        // The run before this one already told the user. Failing each waiting message, or buffered
+        // wake, in turn would consume them all.
+        yield* holdQueuedRuns(projection);
+        return;
+      }
       const accountSwitch = accountDecision._tag === "move" ? accountDecision : null;
       const modelSelection = accountSwitch?.modelSelection ?? resolvedSelection;
       const queuedRun = {
@@ -2946,16 +2994,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       if ((yield* readFenceForLaunch) !== null) return;
       // Failed worktree creation would run queued work in the project checkout; wait for the user.
-      const failedRun = latestExecutedRun(projection.runs);
-      const endedRunId = options?.latestRunEnded === true ? failedRun?.id : options?.endedRunId;
-      const failedRunId =
-        options?.latestRunEnded === true && failedRun?.status === "failed"
-          ? failedRun.id
-          : options?.failedRunId;
-      const failureClass =
-        failedRun && failedRunId !== undefined && failedRun.id === failedRunId
-          ? latestRootProviderFailure(failedRun, projection.turnItems)?.class
-          : undefined;
       const worktreeMissing =
         endedRunId !== undefined &&
         failedRun?.id === endedRunId &&
@@ -2987,19 +3025,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   isBufferedProviderNotification(message)
                 );
               });
-        const now = yield* DateTime.now;
-        yield* writeSystemEvents(
-          projection.runs
-            .filter((run) => run.status === "queued" && !wakes.some((wake) => wake.id === run.id))
-            .map((run) => ({
-              type: "run.updated" as const,
-              threadId,
-              runId: run.id,
-              providerInstanceId: run.providerInstanceId,
-              occurredAt: now,
-              payload: { ...run, queueHeld: true },
-            })),
-        );
+        yield* holdQueuedRuns(projection, new Set(wakes.map((wake) => wake.id)));
         return wakes.length > 0;
       }
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
@@ -3204,18 +3230,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           "Holding the queue: the replaced provider session still runs background work",
           { threadId, runId: queuedRun.id, providerSessionIds: Array.from(busySessionIds) },
         );
-        yield* writeSystemEvents(
-          projection.runs
-            .filter((run) => run.status === "queued")
-            .map((run) => ({
-              type: "run.updated" as const,
-              threadId,
-              runId: run.id,
-              providerInstanceId: run.providerInstanceId,
-              occurredAt: now,
-              payload: { ...run, queueHeld: true },
-            })),
-        );
+        yield* holdQueuedRuns(projection);
         return;
       }
       const sessionsToDetach = releasableSessions.filter(
@@ -4532,21 +4547,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const planNewThreadSelection = Effect.fn("Orchestrator.planNewThreadSelection")(function* (
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    projectId: ProjectId,
     modelSelection: ModelSelection,
     accountMode: ThreadAccountMode | undefined,
   ) {
     const planner = accountPlanner.current;
     if (planner === null) return modelSelection;
-    const planned = yield* planner.planThreadCreate({ modelSelection, accountMode }).pipe(
-      Effect.mapError(
-        (error) =>
-          new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: error.message,
-          }),
-      ),
-    );
+    const planned = yield* planner
+      .planThreadCreate({
+        modelSelection,
+        accountMode,
+        isInstanceDisabled: yield* disabledInstancesFor(projectId),
+      })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: error.message,
+            }),
+        ),
+      );
     return planned.modelSelection;
   });
 
@@ -4589,7 +4611,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A native import resumes a conversation stored in the named instance's home.
     const modelSelection =
       command.importedNativeThread === undefined
-        ? yield* planNewThreadSelection(command, command.modelSelection, command.accountMode)
+        ? yield* planNewThreadSelection(
+            command,
+            command.projectId,
+            command.modelSelection,
+            command.accountMode,
+          )
         : command.modelSelection;
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
@@ -8197,9 +8224,53 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  const disabledInstancesFor = (projectId: ProjectId) =>
+    serverSettings.getSettings.pipe(
+      Effect.orDie,
+      Effect.map(
+        (settings) => (instanceId: ProviderInstanceId) =>
+          instanceDisabledForProject(settings, projectId, instanceId),
+      ),
+    );
+
+  // A move that resumes the native thread ends the session it leaves, with any work still in it.
+  const moveEndsBackgroundWork = Effect.fn("Orchestrator.moveEndsBackgroundWork")(function* (
+    projection: OrchestrationV2ThreadProjection,
+    leavingInstanceId: ProviderInstanceId,
+    move: Extract<TurnStartDecision, { readonly _tag: "move" }>,
+  ) {
+    if (leavingInstanceId === move.modelSelection.instanceId) return false;
+    // Making the move plans again, and reports a plan that fails here.
+    const plan = yield* providerSwitchService
+      .plan({
+        projection: {
+          ...projection,
+          thread: {
+            ...projection.thread,
+            modelSelection: { ...projection.thread.modelSelection, instanceId: leavingInstanceId },
+          },
+        },
+        targetModelSelection: move.modelSelection,
+        forceHandoff: forcesAccountHandoff(move),
+      })
+      .pipe(Effect.option);
+    if (Option.isNone(plan) || plan.value.transition.type !== "restart_and_resume") return false;
+    for (const session of projection.providerSessions) {
+      if (
+        plan.value.releaseProviderSessionIds.includes(session.id) &&
+        (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+
   const planAccountTurn = Effect.fn("Orchestrator.planAccountTurn")(function* (
     projection: OrchestrationV2ThreadProjection,
     run: TurnStartInput["run"],
+    /** The instance whose session a move would leave; undefined when the run starts afresh. */
+    leavingInstanceId: ProviderInstanceId | undefined,
   ) {
     const planner = accountPlanner.current;
     if (planner === null) return { _tag: "stay" } as const;
@@ -8223,10 +8294,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   new OrchestratorProjectionError({ threadId: projection.thread.id, cause }),
               ),
             );
-    return yield* planner.planTurnStart({
+    const decision = yield* planner.planTurnStart({
       thread: { ...projection, turnItems: [...projection.turnItems, ...turnItems] },
       run,
+      isInstanceDisabled: yield* disabledInstancesFor(projection.thread.projectId),
     });
+    if (
+      decision._tag === "move" &&
+      decision.canStay &&
+      leavingInstanceId !== undefined &&
+      (yield* moveEndsBackgroundWork(projection, leavingInstanceId, decision))
+    ) {
+      return { _tag: "stay" } as const;
+    }
+    return decision;
   });
 
   const accountSwitchTurnItem = (
@@ -9264,12 +9345,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         ordinal: nextRunOrdinal(projection),
       });
-      const decision = yield* planAccountTurn(projection, {
-        id: runId,
-        modelSelection,
-        usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
-        message: command,
-      });
+      const decision = yield* planAccountTurn(
+        projection,
+        {
+          id: runId,
+          modelSelection,
+          usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
+          message: command,
+        },
+        freshContext ? undefined : activeProviderThread?.providerInstanceId,
+      );
       if (decision._tag === "refuse") {
         accountRefusal.current = { runId, error: decision.error };
       } else if (decision._tag === "move") {
@@ -11384,6 +11469,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
       const modelSelection = yield* planNewThreadSelection(
         command,
+        parentProjection.thread.projectId,
         command.modelSelection,
         undefined,
       );
@@ -18381,16 +18467,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const thread = planner === null ? null : yield* findThread(command.threadId);
         // A missing or deleted thread fails in the mutation with its usual error.
         if (planner !== null && thread !== null && thread.deletedAt === null) {
-          yield* planner.validateAccountMode(thread, command.accountMode).pipe(
-            Effect.mapError(
-              (error) =>
-                new OrchestratorDispatchError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  cause: error.message,
-                }),
-            ),
-          );
+          yield* planner
+            .validateAccountMode(
+              thread,
+              command.accountMode,
+              yield* disabledInstancesFor(thread.projectId),
+            )
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new OrchestratorDispatchError({
+                    commandId: command.commandId,
+                    commandType: command.type,
+                    cause: error.message,
+                  }),
+              ),
+            );
         }
         yield* dispatchThreadMutation(command, events, effects);
         break;

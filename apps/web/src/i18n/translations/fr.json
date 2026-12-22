@@ -12172,21 +12172,24 @@
   "f58c57aa3e838e78": "Le changement est désactivé",
   "510ce1f52b12085b": "Aucun autre compte dans ce groupe",
   "3b3a92528dd6d6de": ["Démarre sur ", ["account"]],
+  "84cfac92889f0c74": [
+    ["account"],
+    " est épuisé jusqu’à ",
+    ["time"],
+    " ; déplace ce fil vers un autre compte"
+  ],
+  "3a0a7d4cfcfe16f5": ["Déplace ce fil vers un autre compte près de la limite de ", ["account"]],
   "4b897ce40f0d200a": [
     "Déplace ce fil vers ",
     ["destination"],
     " près de la limite de ",
     ["account"]
   ],
-  "653906b51a7e3437": [
-    "Sur ",
-    ["account"],
-    " maintenant ; y reste sauf si vous en choisissez un autre"
-  ],
+  "8bc9635fdea302a8": [["percent"], " % restant cette semaine"],
+  "222867c216caaf7d": [["percent"], " % restant sur 5 h"],
   "3a4bf729dbbfa0fe": "Non connecté sur cette machine",
   "4b5923bd58f51f20": ["attend jusqu’à ", ["time"]],
   "a5687bd1f0568861": ["si épuisé, attend jusqu’à ", ["time"]],
-  "dc2dba10a4ff852d": [["percent"], " % restant"],
   "4e5b4ac9d2f9c4d7": ["Revient sur ", ["account"], " à ", ["time"]],
   "a7daef0d0e9994bc": ["Épingler sur ", ["account"]],
   "b7f3c003eea8fe03": ["Compte : ", ["account"]],
@@ -12194,17 +12197,26 @@
   "56aa532137c758b6": ["Compte : ", ["account"], ", épinglé sur ", ["pinned"]],
   "4a23a071ba4adb8e": ["Passe sur ", ["destination"], " à ", ["percent"], " % restant"],
   "9725bbb975462f34": ["Le prochain tour passe sur ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "Le prochain tour passe sur ",
     ["destination"],
     ", qui a ",
     ["percent"],
-    " % restant"
+    " % restant cette semaine"
+  ],
+  "157023eb22a1a70d": [
+    "Le prochain tour passe sur ",
+    ["destination"],
+    ", qui a ",
+    ["percent"],
+    " % restant sur 5 h"
   ],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % restant"],
   "20c30f642c1ab015": [["account"], " n’est pas connecté sur cette machine"],
   "59443a48d8929f9b": "Un nouveau fil ne peut pas démarrer épinglé dessus",
   "18d59891d450104e": "Utiliser Automatique",
+  "122c44461d420374": "Les comptes de cette machine n’ont pas pu être lus",
+  "8e63a06ea19af37f": "Un nouveau fil démarre quand même sur le compte épinglé",
   "599230b637e5b1a8": "En attente du serveur avant de pouvoir envoyer les pièces jointes",
   "68c7c2b2ff49a6a3": "Ce serveur n’accepte pas les pièces jointes pour le moment. Retirez les fichiers pour envoyer.",
   "8c4abc09d27b4a86": "elle est vide",

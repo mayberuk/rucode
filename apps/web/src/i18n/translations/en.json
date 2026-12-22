@@ -11924,12 +11924,19 @@
   "f58c57aa3e838e78": "Switching is off",
   "510ce1f52b12085b": "No other account in this pool",
   "3b3a92528dd6d6de": ["Starts on ", ["account"]],
+  "84cfac92889f0c74": [
+    ["account"],
+    " is out until ",
+    ["time"],
+    "; moves this thread to another account"
+  ],
+  "3a0a7d4cfcfe16f5": ["Moves this thread to another account near ", ["account"], "'s limit"],
   "4b897ce40f0d200a": ["Moves this thread to ", ["destination"], " near ", ["account"], "'s limit"],
-  "653906b51a7e3437": ["On ", ["account"], " now; stays there unless you choose"],
+  "8bc9635fdea302a8": [["percent"], "% left this week"],
+  "222867c216caaf7d": [["percent"], "% left in 5 h"],
   "3a4bf729dbbfa0fe": "Not signed in on this machine",
   "4b5923bd58f51f20": ["waits for ", ["time"]],
   "a5687bd1f0568861": ["waits for ", ["time"], " when out"],
-  "dc2dba10a4ff852d": [["percent"], "% left"],
   "4e5b4ac9d2f9c4d7": ["Returns to ", ["account"], " at ", ["time"]],
   "a7daef0d0e9994bc": ["Pin to ", ["account"]],
   "b7f3c003eea8fe03": ["Account: ", ["account"]],
@@ -11937,17 +11944,26 @@
   "56aa532137c758b6": ["Account: ", ["account"], ", pinned to ", ["pinned"]],
   "4a23a071ba4adb8e": ["Moves to ", ["destination"], " at ", ["percent"], "% left"],
   "9725bbb975462f34": ["Next turn moves to ", ["destination"]],
-  "4f0bc0bbd735b3b5": [
+  "d1e3873ebcc9b8ba": [
     "Next turn moves to ",
     ["destination"],
     ", which has ",
     ["percent"],
-    "% left"
+    "% left this week"
+  ],
+  "157023eb22a1a70d": [
+    "Next turn moves to ",
+    ["destination"],
+    ", which has ",
+    ["percent"],
+    "% left in 5 h"
   ],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], "% left"],
   "20c30f642c1ab015": [["account"], " is not signed in on this machine"],
   "59443a48d8929f9b": "A new thread cannot start pinned to it",
   "18d59891d450104e": "Use Automatic",
+  "122c44461d420374": "This machine's accounts could not be read",
+  "8e63a06ea19af37f": "A new thread still starts on the account you pinned",
   "599230b637e5b1a8": "Waiting for the server before file attachments can send",
   "68c7c2b2ff49a6a3": "This server does not accept file attachments right now. Remove the files to send.",
   "8c4abc09d27b4a86": "it is empty",
