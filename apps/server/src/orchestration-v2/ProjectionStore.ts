@@ -2391,11 +2391,16 @@ function isBackgroundWakeRunForShell(
   );
 }
 
-/** A wake queued behind another run is the latest run when that one ends, so it announces both. */
+/**
+ * A wake is the latest run when an earlier run it queued behind ends, or when a subagent holding
+ * back that run's completion does, so it announces both.
+ */
 function isQuietWakeRunForShell(
   run: OrchestrationV2ThreadProjection["runs"][number],
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "turnItems">,
 ): boolean {
+  const endedSinceRequest = (completedAt: DateTime.Utc | null) =>
+    completedAt !== null && DateTime.isGreaterThan(completedAt, run.requestedAt);
   return (
     run.status === "completed" &&
     isCoordinatorWakeMessageId(run.userMessageId) &&
@@ -2404,8 +2409,13 @@ function isQuietWakeRunForShell(
       (earlier) =>
         earlier.ordinal < run.ordinal &&
         (earlier.status === "completed" || earlier.status === "failed") &&
-        earlier.completedAt !== null &&
-        DateTime.isGreaterThan(earlier.completedAt, run.requestedAt) &&
+        (endedSinceRequest(earlier.completedAt) ||
+          projection.turnItems.some(
+            (item) =>
+              item.type === "subagent" &&
+              item.runId === earlier.id &&
+              endedSinceRequest(item.completedAt),
+          )) &&
         !isSilentRunForShell(earlier, projection) &&
         !isBackgroundWakeRunForShell(earlier, projection),
     )
@@ -10568,6 +10578,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     // Mirrors isQuietWakeRunForShell.
     const isQuietWakeShellRun = (alias: string) => {
       const run = sql.literal(alias);
+      const announcesItsEnd = sql`
+        earlier.ordinal < ${run}.ordinal
+        AND earlier.status IN ('completed', 'failed')
+        AND NOT ${isSilentShellRun("earlier")}
+        AND NOT (${isBackgroundWakeShellRun("earlier")})
+      `;
       return sql`(
         ${run}.status = 'completed'
         AND json_extract(${run}.payload_json, '$.userMessageId')
@@ -10576,11 +10592,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runs earlier
           WHERE earlier.thread_id = ${run}.thread_id
-            AND earlier.ordinal < ${run}.ordinal
-            AND earlier.status IN ('completed', 'failed')
             AND julianday(earlier.completed_at) > julianday(${run}.requested_at)
-            AND NOT ${isSilentShellRun("earlier")}
-            AND NOT (${isBackgroundWakeShellRun("earlier")})
+            AND ${announcesItsEnd}
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          -- Keep subagents outermost: a thread has few of them and many runs.
+          FROM orchestration_v2_projection_turn_items item
+            INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+          CROSS JOIN orchestration_v2_projection_runs earlier ON earlier.run_id = item.run_id
+          WHERE item.thread_id = ${run}.thread_id AND item.type = 'subagent'
+            AND julianday(json_extract(item.payload_json, '$.completedAt'))
+              > julianday(${run}.requested_at)
+            AND ${announcesItsEnd}
         )
       )`;
     };

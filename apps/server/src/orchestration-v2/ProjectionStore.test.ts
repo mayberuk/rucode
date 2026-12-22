@@ -1691,20 +1691,26 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("a coordinator's successful wake is quiet unless another run ended while it queued", () =>
+it.effect("a coordinator's successful wake is quiet unless it hides the end of earlier work", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
-    for (const [name, requestedAt, status, steered, quiet] of [
-      ["after-the-run", 3, "completed", false, true],
-      ["queued-behind-the-run", 1, "completed", false, false],
-      ["steered-by-the-person", 3, "completed", true, false],
-      ["failed", 3, "failed", false, false],
+    // The earlier run ends at minute 2 and the wake at minute 4.
+    for (const [name, requestedAt, status, steered, helper, quiet] of [
+      ["after-the-run", 3, "completed", false, null, true],
+      ["queued-behind-the-run", 1, "completed", false, null, false],
+      ["steered-by-the-person", 3, "completed", true, null, false],
+      ["failed", 3, "failed", false, null, false],
+      ["helper-ended-before-the-wake", 3, "completed", false, { endedAt: 2.5 }, true],
+      ["helper-ended-during-the-wake", 3, "completed", false, { endedAt: 3.5 }, false],
+      ["helper-of-an-earlier-wake", 3, "completed", false, { endedAt: 3.5, ofWake: true }, true],
     ] as const) {
       const threadId = yield* addRolledBackRecoveryCandidate(name);
       const original = (yield* store.getThreadRecords(threadId, ["runs"])).runs[0]!;
       const at = (minutes: number) => DateTime.add(original.requestedAt, { minutes });
       const wakeRunId = RunId.make(`run:${name}:wake`);
       const wakeMessageId = MessageId.make(`message:coordinator-wake:${name}`);
+      const earlierWakeMessageId = MessageId.make(`message:coordinator-wake:${name}:earlier`);
+      const ofWake = helper !== null && "ofWake" in helper;
       const message = (id: MessageId, createdBy: "agent" | "user", runId: RunId | null) =>
         store.apply({
           id: EventId.make(`event:${id}`),
@@ -1731,8 +1737,48 @@ it.effect("a coordinator's successful wake is quiet unless another run ended whi
         type: "run.updated",
         threadId,
         occurredAt: at(2),
-        payload: { ...original, status: "completed", completedAt: at(2) },
+        payload: {
+          ...original,
+          status: "completed",
+          completedAt: at(2),
+          ...(ofWake ? { userMessageId: earlierWakeMessageId } : {}),
+        },
       });
+      if (ofWake) yield* message(earlierWakeMessageId, "agent", null);
+      if (helper !== null) {
+        yield* store.apply({
+          id: EventId.make(`event:${name}:helper-ended`),
+          type: "turn-item.updated",
+          threadId,
+          runId: original.id,
+          driver,
+          occurredAt: at(helper.endedAt),
+          payload: {
+            id: TurnItemId.make(`item:${name}:helper`),
+            threadId,
+            runId: original.id,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "completed",
+            title: "Helper",
+            startedAt: at(1),
+            completedAt: at(helper.endedAt),
+            updatedAt: at(helper.endedAt),
+            type: "subagent",
+            subagentId: NodeId.make(`node:${name}:helper`),
+            origin: "app_owned",
+            driver,
+            providerInstanceId,
+            childThreadId: null,
+            prompt: "Help",
+            result: "done",
+          },
+        });
+      }
       yield* message(wakeMessageId, "agent", null);
       yield* store.apply({
         id: EventId.make(`event:${name}:wake`),
