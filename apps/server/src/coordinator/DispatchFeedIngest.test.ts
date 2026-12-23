@@ -1408,6 +1408,32 @@ describe("DispatchFeedIngest decisions", () => {
     ),
   );
 
+  it.effect("a decision that waited without an initiative joins only its own part's run", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const hours = 3600;
+        const run = { run: "r-other", part: "other", dir: "/work/main", pid: 11 };
+        yield* h.append(
+          raised(0, "waiting", { dir: "/work/main", part: "core", wave: 1 }),
+          opened(10 * hours, { ...run, initiative: "init-two" }),
+        );
+        yield* h.refreshAt(10 * hours + 1);
+        const holders = h.store
+          .listDispatchRuns()
+          .pipe(
+            Effect.map((stored) =>
+              stored.flatMap(({ view }) => view.openDecisions.map(({ id }) => [view.run, id])),
+            ),
+          );
+        assert.deepStrictEqual(yield* holders, []);
+
+        yield* h.append(opened(11 * hours, { ...run, run: "r-core", part: "core", wave: 2 }));
+        yield* h.refreshAt(11 * hours + 1);
+        assert.deepStrictEqual(yield* holders, [["r-core", "waiting"]]);
+      }),
+    ),
+  );
+
   it.effect("damaged stored decisions do not stop the feed, but a failed read does", () =>
     withHarness((h) =>
       Effect.gen(function* () {
