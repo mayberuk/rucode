@@ -50,6 +50,7 @@ export function formatThreadRecapContext(messages: ReadonlyArray<ThreadRecapMess
     return { context: "", includedMessageCount: 0, totalMessageCount: 0, newestMessageId: null };
   }
 
+  const latestReply = eligible.findLast(({ label }) => label === "ASSISTANT");
   const firstUser =
     eligible.find(({ label }) => label === "USER") ??
     eligible.find(({ label }) => label === "ANOTHER AGENT");
@@ -64,7 +65,8 @@ export function formatThreadRecapContext(messages: ReadonlyArray<ThreadRecapMess
     const skipped = index - previousIndex - 1;
     previousIndex = index;
     const gap = skipped > 0 ? `[${skipped} earlier messages skipped]${SECTION_SEPARATOR}` : "";
-    return { prefix: `${gap}${label}:\n`, text };
+    const heading = index === latestReply?.index ? "ASSISTANT (LATEST REPLY)" : label;
+    return { prefix: `${gap}${heading}:\n`, text };
   });
   const budget = messageBudget(sections);
 
