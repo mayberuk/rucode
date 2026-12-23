@@ -340,7 +340,12 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
     const sink = yield* EventSink.EventSinkV2;
     const inputs = yield* CoordinatorInputs;
     const now = DateTime.makeUnsafe(START);
-    const quiet = { turnRunning: false, backgroundTasks: false, settled: false };
+    const quiet = {
+      turnRunning: false,
+      backgroundTasks: false,
+      commandRunning: false,
+      settled: false,
+    };
     yield* write("thread.created", thread(driver, "agent"));
     assert.deepStrictEqual(yield* inputs.threadState(driver), quiet);
 
@@ -412,9 +417,13 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
         ],
       });
     yield* command({});
-    assert.deepStrictEqual(yield* inputs.threadState(driver), quiet);
+    const running = { ...quiet, commandRunning: true };
+    assert.deepStrictEqual(yield* inputs.threadState(driver), running);
     yield* command({ awaited: true });
-    assert.deepStrictEqual(yield* inputs.threadState(driver), { ...quiet, backgroundTasks: true });
+    assert.deepStrictEqual(yield* inputs.threadState(driver), {
+      ...running,
+      backgroundTasks: true,
+    });
 
     const settled = { ...thread(driver, "agent"), settledOverride: "settled" as const };
     yield* write("thread.metadata-updated", settled);

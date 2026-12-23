@@ -2095,6 +2095,7 @@ export const inputsLayer = Layer.effect(
             : {
                 turnRunning: shell.activeRunId !== null,
                 backgroundTasks: backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []),
+                commandRunning: (shell.pendingBackgroundTasks?.length ?? 0) > 0,
                 settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
               };
         },

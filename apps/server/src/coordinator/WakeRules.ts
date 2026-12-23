@@ -60,6 +60,8 @@ interface ThreadState {
   readonly turnRunning: boolean;
   /** Its own background tasks still run, so it is due another turn. */
   readonly backgroundTasks: boolean;
+  /** Any background command still runs, also one the thread does not wait for. */
+  readonly commandRunning: boolean;
   readonly settled: boolean;
 }
 
@@ -675,11 +677,13 @@ const make = Effect.gen(function* () {
         if (work !== undefined && !merged) {
           if (yield* standstillCovers(record, work.runs[0]!, change.since)) return;
         }
+        const running = (yield* inputs.threadState(change.threadId))?.commandRunning === true;
+        const command = "a background command still running";
         const quiet = merged
-          ? "nothing running and every part started so far merged"
+          ? `${running ? command : "nothing running"} and every part started so far merged`
           : record.stage.value?.stage === "done"
-            ? "no background work and no pause"
-            : "no background work, no pause and its stage not done";
+            ? `${running ? command : "no background work"} and no pause`
+            : `${running ? command : "no background work"}, no pause and its stage not done`;
         return yield* fire({
           ruleId: "idle-nothing-to-wait-on",
           threadId: change.threadId,

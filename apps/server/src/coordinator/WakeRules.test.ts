@@ -170,7 +170,12 @@ const host = (overrides: Partial<HostView> = {}): HostView => ({
 });
 
 type ThreadState = NonNullable<Effect.Success<ReturnType<WakeInputs["Service"]["threadState"]>>>;
-const quiet: ThreadState = { turnRunning: false, backgroundTasks: false, settled: false };
+const quiet: ThreadState = {
+  turnRunning: false,
+  backgroundTasks: false,
+  commandRunning: false,
+  settled: false,
+};
 
 class Rig extends Context.Service<
   Rig,
@@ -1587,6 +1592,27 @@ describe("dispatch runs", () => {
       assert.deepStrictEqual(yield* nextLines, [
         "- Fix the sidebar: no run or gate for 30 min; last: gate failed (coverage) [idle-nothing-to-wait-on; dispatch-feed at 13:30Z]",
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an idle line says when a background command still runs", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* setState(worker, { commandRunning: true });
+      const idle = publish({ kind: "thread-idle", threadId: worker, since: at(-600) });
+      yield* idle;
+      yield* sentinel;
+      assert.strictEqual(
+        (yield* nextLines)[0],
+        "- Fix the sidebar: idle since 10:20Z with a background command still running, no pause and its stage not done [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
+      );
+      yield* put(gate(-900, "passed", [], { part: "part-1", outcome: "part-merged" }));
+      yield* idle;
+      yield* sentinel;
+      assert.strictEqual(
+        (yield* nextLines)[0],
+        "- Fix the sidebar: idle since 10:20Z with a background command still running and every part started so far merged [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
