@@ -1230,11 +1230,10 @@ const make = Effect.gen(function* () {
     yield* personOrCoordinator(caller, "The handover");
     const snapshot = yield* view();
     const unfinished = snapshot.threads.filter((thread) => !isRunFinished(thread));
-    const closedCount = snapshot.threads.length - unfinished.length;
     const lines = [
       yield* delegateLine,
       `Overseen threads: ${unfinished.length}.`,
-      ...(closedCount === 0 ? [] : [`Closed threads not listed: ${closedCount}.`]),
+      ...(unfinished.length < snapshot.threads.length ? ["Closed threads are not listed."] : []),
       ...unfinished.map(
         (thread) =>
           `- ${thread.title} (${thread.threadId}): ${thread.group}, ${thread.stage.value?.stage ?? "stage unknown"}`,

@@ -553,9 +553,9 @@ const make = Effect.gen(function* () {
     const { subagents } = yield* projections
       .getThreadRecords(threadId, ["subagents"], { omitSettledSubagents: true })
       .pipe(
-        Effect.catchTag("ProjectionStoreThreadNotFoundError", () =>
-          Effect.succeed({ subagents: [] }),
-        ),
+        Effect.catchTags({
+          ProjectionStoreThreadNotFoundError: () => Effect.succeed({ subagents: [] }),
+        }),
         Effect.mapError(unreadable),
       );
     for (const helper of subagents) {
@@ -566,18 +566,17 @@ const make = Effect.gen(function* () {
     return counts;
   });
 
-  const refreshHelpers = Effect.fn("CoordinatorRegistry.refreshHelpers")(
-    function* (threadId: ThreadId) {
-      if (activeLink(threadId) === undefined) return;
-      const next = yield* helperCounts(threadId);
-      const facts = yield* factsOf(threadId);
-      const current = decodeFact("helpers", facts.get("helpers"))?.value;
-      if (current?.claude === next.claude && current.codex === next.codex) return;
-      yield* putFact(threadId, "helpers", next, "rucode-events", null, yield* nowIso);
-      yield* emit({ kind: "record-changed", threadId });
-    },
-    writeLock.withPermit,
-  );
+  const refreshHelpers = Effect.fn("CoordinatorRegistry.refreshHelpers")(function* (
+    threadId: ThreadId,
+  ) {
+    if (activeLink(threadId) === undefined) return;
+    const next = yield* helperCounts(threadId);
+    const facts = yield* factsOf(threadId);
+    const current = decodeFact("helpers", facts.get("helpers"))?.value;
+    if (current?.claude === next.claude && current.codex === next.codex) return;
+    yield* putFact(threadId, "helpers", next, "rucode-events", null, yield* nowIso);
+    yield* emit({ kind: "record-changed", threadId });
+  }, writeLock.withPermit);
 
   /** The facts a new link starts from; later events keep them current. */
   const seedLinkFacts = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
