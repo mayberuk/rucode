@@ -15,7 +15,7 @@ describe("formatThreadRecapContext", () => {
     expect(result).toEqual({
       context: [
         "USER:\nAdd a recap",
-        "ASSISTANT:\nWhere should it appear?",
+        "ASSISTANT (LATEST REPLY):\nWhere should it appear?",
         "USER:\nShow it above the composer",
         "ANOTHER AGENT:\nCheck the mobile layout",
         "ANOTHER AGENT:\nRun the scheduled review",
@@ -99,7 +99,8 @@ describe("formatThreadRecapContext", () => {
       context: [
         pinned,
         "[2 earlier messages skipped]",
-        ...Array.from({ length: 39 }, (_, index) => `ASSISTANT:\nReply ${index + 2}`),
+        ...Array.from({ length: 38 }, (_, index) => `ASSISTANT:\nReply ${index + 2}`),
+        "ASSISTANT (LATEST REPLY):\nReply 40",
       ].join("\n\n"),
       includedMessageCount: 40,
       totalMessageCount: 42 + personMessage.length,
@@ -113,7 +114,7 @@ describe("formatThreadRecapContext", () => {
   ] as const)("clips a $length-character $role message to 2,000 characters", ({ role, length }) => {
     const { context } = formatThreadRecapContext([{ id: "1", role, text: "x".repeat(length) }]);
 
-    const header = `${role.toUpperCase()}:\n`;
+    const header = role === "assistant" ? "ASSISTANT (LATEST REPLY):\n" : "USER:\n";
     expect(context.startsWith(`${header}x`)).toBe(true);
     const body = context.slice(header.length);
     expect(body).toContain("[Content truncated]");
@@ -133,7 +134,7 @@ describe("formatThreadRecapContext", () => {
 
     expect(context.length).toBeLessThanOrEqual(24_000);
     expect(context).toMatch(/^USER:\nStart the recap\n\n/);
-    expect(context).toMatch(/\n\nASSISTANT:\nNewest reply$/);
+    expect(context).toMatch(/\n\nASSISTANT \(LATEST REPLY\):\nNewest reply$/);
   });
 
   it("excludes system and reasoning messages from the context and both counts", () => {

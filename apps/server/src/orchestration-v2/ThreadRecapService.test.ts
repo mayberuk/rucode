@@ -380,7 +380,7 @@ describe("ThreadRecapService", () => {
                   (_, index) => `${index % 2 === 0 ? "USER" : "ASSISTANT"}:\nMessage ${index + 6}`,
                 ),
                 "ANOTHER AGENT:\nMessage 44",
-                "ASSISTANT:\nMessage 43",
+                "ASSISTANT (LATEST REPLY):\nMessage 43",
               ].join("\n\n"),
               includedMessageCount: 40,
               totalMessageCount: 45,
