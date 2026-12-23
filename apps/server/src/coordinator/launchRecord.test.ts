@@ -7,6 +7,7 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   initiativeGroupId,
+  LAUNCH_FACT_KEY,
   listLaunchesByLauncher,
   readLaunch,
   recordLaunch,
@@ -120,7 +121,7 @@ it.effect("skips a launch fact that does not decode", () =>
       const threadId = ThreadId.make(`thread:malformed-${index}`);
       yield* store.putFact({
         threadId,
-        factKey: "launch",
+        factKey: LAUNCH_FACT_KEY,
         value,
         source: "rucode-events",
         observedAt: "2026-12-22T09:00:00.000Z",

@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   IssueTrackerKind,
+  type IssueTrackerProjectBinding,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -11,6 +12,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import type {
   IssueTrackerApi,
+  StandaloneIssueTrackerApi,
   TrackerIssueSummary,
 } from "@t3tools/source-control-core/server/IssueTracker";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
@@ -122,6 +124,23 @@ const github: IssueTrackerApi = {
   create: () => Effect.die("A note was filed on GitHub."),
 };
 
+const LINEAR = IssueTrackerKind.make("linear");
+
+const linear: StandaloneIssueTrackerApi = {
+  ...github,
+  kind: LINEAR,
+  create: () => Effect.die("A note was filed on Linear."),
+  standalone: {
+    tracker: LINEAR,
+    displayName: "Linear",
+    host: "linear.app",
+    scopeNoun: "team",
+    credential: { label: "Personal API key", helpUrl: null },
+  },
+  parseIssueUrl: () => null,
+  probeCredential: () => Effect.succeed({ account: "user", scopes: [] }),
+};
+
 const projectLayer = Layer.mock(ProjectService.ProjectService)({
   getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
   listShells: () => Effect.succeed([project]),
@@ -157,7 +176,10 @@ const threadLayer = Layer.mergeAll(
 );
 
 /** The real issue service over a real notes folder, beside a git host that holds one issue. */
-const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (notesDirectory?: string) {
+const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
+  notesDirectory?: string,
+  binding?: IssueTrackerProjectBinding,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = notesDirectory ?? (yield* fs.makeTempDirectoryScoped({ prefix: "t3-notes-" }));
@@ -169,11 +191,11 @@ const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (notesDirecto
         projectLayer,
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
-          list: () => Effect.succeed(new Map()),
+          list: () => Effect.succeed(new Map(binding ? [[PROJECT_ID, binding]] : [])),
         }),
         Layer.succeed(
           IssueTrackerRegistry.IssueTrackerRegistry,
-          IssueTrackerRegistry.fromTrackers([github, notes]),
+          IssueTrackerRegistry.fromTrackers([github, linear, notes]),
         ),
       ),
     ),
@@ -294,6 +316,19 @@ describe("note tools", () => {
           title: "Cut the invoice",
           body: "Send it on Friday",
         });
+      }),
+    ),
+  );
+
+  it.effect("creates a note even when a bound tracker has a scope called notes", () =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(undefined, { tracker: LINEAR, scope: "NOTES" });
+
+        const created = yield* harness.call("create_note", { title: "Keep this" });
+
+        expect(created).toMatchObject({ tracker: "notes", host: "notes", scope: "notes" });
+        expect(yield* harness.noteFiles).toEqual([`${created.key}.md`]);
       }),
     ),
   );

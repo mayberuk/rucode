@@ -3,6 +3,7 @@ import { SourceControlProviderKind } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import {
+  CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   GitManagerError,
@@ -19,6 +20,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
   type PullRequestSummary,
   type ServerSettings as ContractServerSettings,
@@ -406,11 +408,49 @@ describe("resolveAutoSettlementAt", () => {
       mergedAt: at(-1),
       expected: at(-HOUR_MS),
     },
-  ] as const)("merged pull request: $name", ({ createdBy, activity, mergedAt, expected }) => {
+    {
+      name: "agent thread 9 minutes after a second pull request closed",
+      createdBy: "agent",
+      activity: { latestUserMessageAt: at(-HOUR_MS) },
+      mergedAt: at(-30 * MINUTE_MS),
+      closedAt: at(-9 * MINUTE_MS),
+      expected: null,
+    },
+    {
+      name: "agent thread 10 minutes after a second pull request closed",
+      createdBy: "agent",
+      activity: { latestUserMessageAt: at(-HOUR_MS) },
+      mergedAt: at(-30 * MINUTE_MS),
+      closedAt: at(-10 * MINUTE_MS),
+      expected: at(-HOUR_MS),
+    },
+  ] satisfies ReadonlyArray<{
+    readonly name: string;
+    readonly createdBy: "agent" | "user";
+    readonly activity: Partial<SettlementShell>;
+    readonly mergedAt: DateTime.Utc;
+    readonly closedAt?: DateTime.Utc;
+    readonly expected: DateTime.Utc | null;
+  }>)("merged pull request: $name", ({ createdBy, activity, mergedAt, closedAt, expected }) => {
+    const link = (number: number, state: "merged" | "closed", terminalAt: DateTime.Utc) => {
+      const open = persistedLink("open", at(-HOUR_MS));
+      const iso = DateTime.formatIso(terminalAt);
+      return {
+        ...open,
+        number,
+        url: `https://example.test/owner/repository/pull/${number}`,
+        snapshot: {
+          ...open.snapshot!,
+          state,
+          ...(state === "merged" ? { mergedAt: iso } : { closedAt: iso }),
+        },
+      };
+    };
+    const links = closedAt ? [link(1, "merged", mergedAt), link(2, "closed", closedAt)] : [];
     expect(
       ThreadSettlementService.resolveAutoSettlementAt({
-        thread: shell({ createdBy, ...activity }),
-        pullRequest: { state: "merged", mergedAt: DateTime.formatIso(mergedAt) },
+        thread: shell({ createdBy, ...activity, pullRequests: links }),
+        pullRequest: closedAt ? null : { state: "merged", mergedAt: DateTime.formatIso(mergedAt) },
         nowMs: NOW_MS,
         autoSettleAfterDays: null,
         autoSettleOnMerge: true,
@@ -612,6 +652,10 @@ interface HarnessOptions {
   readonly hasActiveSubprocess?: (input: { readonly threadId: string }) => Effect.Effect<boolean>;
   readonly currentThreads?: ReadonlyArray<OrchestrationV2AppThread>;
   readonly projections?: ProjectionStore.ProjectionStoreV2Shape;
+  /** Settlement commands stored before this harness started, as after a restart. */
+  readonly storedSettlements?: ReadonlyArray<
+    Pick<AutoSettleCommand, "threadId" | "commandId" | "settledAt">
+  >;
 }
 
 const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options: HarnessOptions) {
@@ -756,6 +800,26 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
       streamDomainEvents: Stream.fromPubSub(domainEvents).pipe(
         Stream.tap((event) => Queue.offer(observedEvents, event.id)),
       ),
+      getThreadEventSequence: () => Effect.succeed(1),
+      // Like the event sink, a read with no upper bound goes on to follow new events.
+      streamStoredEventsFrom: (input) =>
+        Stream.unwrap(
+          Ref.get(commands).pipe(
+            Effect.map((recorded) =>
+              Stream.fromIterable(
+                [...(options.storedSettlements ?? []), ...recorded]
+                  .filter((command) => command.threadId === input?.threadId)
+                  .map(
+                    ({ commandId, settledAt }) =>
+                      ({
+                        commandId,
+                        event: { type: "thread.settled", payload: { settledAt } },
+                      }) as OrchestrationV2StoredEvent,
+                  ),
+              ),
+            ),
+          ),
+        ).pipe(Stream.concat(input?.throughSequence === undefined ? Stream.never : Stream.empty)),
       dispatch,
     }),
     Layer.mock(TerminalManager.TerminalManager)({
@@ -1920,9 +1984,16 @@ describe("ThreadSettlementServiceV2 agent threads", () => {
     }),
   );
 
-  it.effect(
-    "settles an agent thread idle 24 hours with the idle command, and nothing it must not",
-    () =>
+  it.effect.each([
+    { rules: "the day rule on", sidebarAutoSettleAfterDays: 7, sidebarAutoSettleOnMerge: true },
+    {
+      rules: "both sidebar settle settings off",
+      sidebarAutoSettleAfterDays: null,
+      sidebarAutoSettleOnMerge: false,
+    },
+  ])(
+    "settles an agent thread idle 24 hours with the idle command, and nothing it must not, with $rules",
+    ({ sidebarAutoSettleAfterDays, sidebarAutoSettleOnMerge }) =>
       Effect.gen(function* () {
         yield* TestClock.setTime(nowMs);
         const idle = (id: string, overrides: Partial<SettlementShell> = {}) =>
@@ -1948,7 +2019,11 @@ describe("ThreadSettlementServiceV2 agent threads", () => {
         const person = idle("idle-person", { createdBy: "user" });
         const fixture = yield* makeHarness({
           snapshot: makeSnapshot([agent, recent, pinned, asking, person]),
-          settings: { ...DEFAULT_SERVER_SETTINGS, sidebarAutoSettleAfterDays: 7 },
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            sidebarAutoSettleAfterDays,
+            sidebarAutoSettleOnMerge,
+          },
         });
         yield* Effect.gen(function* () {
           const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
@@ -2061,6 +2136,47 @@ describe("ThreadSettlementServiceV2 terminals", () => {
         );
         expect(afterRestart.unstarted.map((script) => script.threadId)).not.toContain(idle.id);
       }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("runs no settle script for an idle settlement still queued after a restart", () =>
+    Effect.gen(function* () {
+      const settledAt = DateTime.makeUnsafe(NOW);
+      const idle = appThread("idle-agent", "settled", "/worktrees/idle");
+      const marker = appThread("marker-thread", "settled", "/worktrees/marker");
+      yield* Effect.gen(function* () {
+        // The previous process stopped after the settlement's write, before handling its event.
+        const beforeStop = yield* PendingSettleScripts.PendingSettleScripts;
+        yield* beforeStop.enqueue(idle.id, settledAt);
+        yield* beforeStop.enqueue(marker.id, settledAt);
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([]),
+          currentThreads: [idle, marker],
+          existingWorktreePaths: ["/worktrees/idle", "/worktrees/marker"],
+          storedSettlements: [
+            {
+              threadId: idle.id,
+              commandId: CommandId.make(`server:idle-settle:${idle.id}:stored`),
+              settledAt,
+            },
+          ],
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
+          assert.strictEqual(yield* Queue.size(fixture.scriptRuns), 0);
+          const pending = yield* PendingSettleScripts.PendingSettleScripts;
+          assert.isFalse(pending.has(idle.id));
+        }).pipe(Effect.provide(fixture.layer));
+      }).pipe(
+        // Fresh, so the harness builds its own queue and reads the rows left behind.
+        Effect.provide(
+          Layer.fresh(PendingSettleScripts.layer).pipe(
+            Layer.provideMerge(SqlitePersistence.layerMemory),
+          ),
+        ),
+      );
     }),
   );
 

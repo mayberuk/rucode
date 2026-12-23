@@ -423,9 +423,6 @@ export const make = Effect.gen(function* () {
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
-  // Domain events carry no command id, so the idle settlements this service dispatched are
-  // recorded by their settledAt before dispatch, ahead of their thread.settled event.
-  const idleSettlementsAt = new Map<ThreadId, number>();
   const noPullRequestRechecks = makeNoPullRequestRechecks();
 
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
@@ -500,28 +497,16 @@ export const make = Effect.gen(function* () {
         const uuid = yield* random.uuidV4();
         if (thread.id === (yield* coordinator.read)) return null;
         const { settledAt, idle } = settlement;
-        const settledAtMs = DateTime.toEpochMillis(settledAt);
-        if (idle) idleSettlementsAt.set(thread.id, settledAtMs);
-        yield* orchestrator
-          .dispatch({
-            type: "thread.auto-settle",
-            commandId: (idle ? idleSettlementCommandId : automaticSettlementCommandId)(
-              thread.id,
-              uuid,
-            ),
-            threadId: thread.id,
-            snapshotAt: thread.updatedAt,
-            settledAt,
-          })
-          .pipe(
-            Effect.onError(() =>
-              Effect.sync(() => {
-                if (idle && idleSettlementsAt.get(thread.id) === settledAtMs) {
-                  idleSettlementsAt.delete(thread.id);
-                }
-              }),
-            ),
-          );
+        yield* orchestrator.dispatch({
+          type: "thread.auto-settle",
+          commandId: (idle ? idleSettlementCommandId : automaticSettlementCommandId)(
+            thread.id,
+            uuid,
+          ),
+          threadId: thread.id,
+          snapshotAt: thread.updatedAt,
+          settledAt,
+        });
         return null;
       },
       (effect, thread) =>
@@ -893,6 +878,29 @@ export const make = Effect.gen(function* () {
   const settleScriptSlot = yield* Semaphore.make(1);
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
 
+  // Read from the stored event: domain events and the projection carry no command id, and a queued
+  // settle script outlives this process.
+  const isIdleSettlement = Effect.fn("ThreadSettlementServiceV2.isIdleSettlement")(function* (
+    threadId: ThreadId,
+    settledAt: DateTime.Utc,
+  ) {
+    // Without an upper bound the stream goes on to follow new events and never ends.
+    const throughSequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const commandId = yield* orchestrator
+      .streamStoredEventsFrom({ threadId, eventType: "thread.settled", throughSequence })
+      .pipe(
+        Stream.runFold(
+          (): CommandId | null => null,
+          (found, stored) =>
+            stored.event.type === "thread.settled" &&
+            toMillis(stored.event.payload.settledAt) === toMillis(settledAt)
+              ? stored.commandId
+              : found,
+        ),
+      );
+    return isIdleSettlementCommandId(commandId);
+  });
+
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(
     function* (threadId: ThreadId, queuedAt: DateTime.Utc) {
@@ -903,6 +911,9 @@ export const make = Effect.gen(function* () {
       // Read the thread once the slot is held: it may have re-engaged, moved or gone while queued.
       const queued = yield* projections.getThread(threadId);
       if (queued.deletedAt !== null || queued.settledOverride !== "settled") return yield* dequeue;
+      if (queued.settledAt !== null && (yield* isIdleSettlement(threadId, queued.settledAt))) {
+        return yield* dequeue;
+      }
       const worktreePath = queued.worktreePath;
       if (worktreePath === null) return yield* dequeue;
       if (!(yield* fileSystem.exists(worktreePath))) {
@@ -999,15 +1010,11 @@ export const make = Effect.gen(function* () {
 
   const cleanUpSettledThread = Effect.fn("ThreadSettlementServiceV2.cleanUpSettledThread")(
     function* (threadId: ThreadId) {
-      const idleSettledAtMs = idleSettlementsAt.get(threadId);
-      idleSettlementsAt.delete(threadId);
       const settled = yield* projections.getThread(threadId);
       if (settled.deletedAt !== null || settled.settledOverride !== "settled") return;
-      if (idleSettledAtMs !== undefined && idleSettledAtMs === toMillis(settled.settledAt)) {
+      if (settled.settledAt !== null && (yield* isIdleSettlement(threadId, settled.settledAt))) {
         // The projection write queued a settle script; an idle settlement only tidies the list.
-        if (settled.settledAt !== null) {
-          yield* pendingSettleScripts.settle(threadId, settled.settledAt);
-        }
+        yield* pendingSettleScripts.settle(threadId, settled.settledAt);
         return;
       }
       const settledAt =

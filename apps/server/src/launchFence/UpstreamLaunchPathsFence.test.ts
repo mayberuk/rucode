@@ -352,6 +352,8 @@ const settlementLayer = (input: {
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.fromQueue(input.events),
           dispatch: (command) => Effect.die(`Unexpected command: ${command.type}`),
+          getThreadEventSequence: () => Effect.succeed(0),
+          streamStoredEventsFrom: () => Stream.empty,
         }),
         Layer.mock(TerminalManager.TerminalManager)({
           closeOnSettle: () => Effect.void,

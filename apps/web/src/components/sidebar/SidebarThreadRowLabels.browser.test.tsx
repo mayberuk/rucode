@@ -132,6 +132,7 @@ describe("SidebarThreadRow watcher label", () => {
     using _now = vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
     await using screen = await render(row(ciDuringRun, over));
     expect(labels(screen.container)).toEqual(["CI · 14m"]);
+    await expect.element(screen.getByRole("button", { name: /Fix login.*\bCI\b/u })).toBeVisible();
   });
 
   it.each([

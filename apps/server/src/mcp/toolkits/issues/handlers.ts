@@ -1,5 +1,6 @@
 import {
   IssueOperationError,
+  IssueTrackerKind,
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
@@ -7,7 +8,11 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { NOTES_HOST, NOTES_SCOPE } from "@t3tools/issue-tracker-notes/server/driver";
+import {
+  NOTES_HOST,
+  NOTES_SCOPE,
+  NOTES_TRACKER_KIND,
+} from "@t3tools/issue-tracker-notes/server/driver";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,6 +34,8 @@ import {
   IssueThreadRequiredError,
   type ListThreadIssuesResult,
 } from "./tools.ts";
+
+const NOTES_KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
 
 /** A resolved reference, with the host the link stores and whether it may be written. */
 interface ResolvedTarget extends IssueRef {
@@ -201,10 +208,15 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** `notes` pins the entry to RuCode Notes, which a bound tracker scoped "notes" would outrank. */
   const createEntry = Effect.fn("IssuesToolkit.createEntry")(function* (
     input: Tool.Parameters<typeof IssuesToolkit.tools.create_issue>,
+    notes = false,
   ) {
-    const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
+    const named = yield* requireProjectScope(input.projectId, { scope: input.scope });
+    const scope = notes
+      ? { ...named, tracker: NOTES_KIND, host: NOTES_HOST, scope: NOTES_SCOPE }
+      : named;
     const created = yield* issues.create({
       ...scope,
       title: input.title,
@@ -262,7 +274,7 @@ const make = Effect.gen(function* () {
     ),
     create_issue: McpToolAccess.writesWithCapability((input) => createEntry(input)),
     create_note: McpToolAccess.writesWithCapability((input) =>
-      createEntry({ ...input, scope: NOTES_SCOPE }),
+      createEntry({ ...input, scope: NOTES_SCOPE }, true),
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {

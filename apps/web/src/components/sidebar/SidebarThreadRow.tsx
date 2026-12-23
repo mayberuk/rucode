@@ -5,7 +5,7 @@ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { TopStatusIcon, useThreadRunStatus } from "./threadRunStatus";
-import { splitTitleStatus, watcherLabel, type WatcherLabel } from "./rowLabels.logic";
+import { splitTitleStatus, watcherLabel } from "./rowLabels.logic";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -243,8 +243,7 @@ function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: 
 }
 
 // Its own start-time subscription, so only labelled rows listen to the clock.
-function SidebarWatcherLabel(props: { thread: SidebarThreadSummary; kind: WatcherLabel["kind"] }) {
-  const gt = useGT();
+function SidebarWatcherLabel(props: { thread: SidebarThreadSummary; kindLabel: string }) {
   const { environmentId } = props.thread;
   const readStartedAtMs = () =>
     watcherLabel(props.thread, toServerClock(environmentId, secondTick.getSnapshot()))
@@ -255,11 +254,7 @@ function SidebarWatcherLabel(props: { thread: SidebarThreadSummary; kind: Watche
       data-watcher-label=""
       className="mr-1 whitespace-nowrap font-normal text-secondary-label text-xs"
     >
-      {props.kind === "ci"
-        ? gt({ context: "sidebar label for a running CI watch" })`CI`
-        : props.kind === "shell"
-          ? gt({ context: "sidebar label for an awaited background shell" })`shell`
-          : gt({ context: "sidebar label for a running monitor" })`watch`}
+      {props.kindLabel}
       {startedAtMs === null ? null : (
         <>
           {" · "}
@@ -1210,6 +1205,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     jarvisWaitingCount !== null && jarvisWaitingCount > 0
       ? gt`${plural({ count: jarvisWaitingCount }, { one: part`${{ count: jarvisWaitingCount }} waiting on you`, other: part`${{ count: jarvisWaitingCount }} waiting on you` })}`
       : null;
+  // Which label applies does not depend on the clock; only its start time does.
+  const watcherKind = watcherLabel(thread, Number.POSITIVE_INFINITY)?.kind;
+  const watcherKindLabel =
+    watcherKind === undefined
+      ? null
+      : watcherKind === "ci"
+        ? gt({ context: "sidebar label for a running CI watch" })`CI`
+        : watcherKind === "shell"
+          ? gt({ context: "sidebar label for an awaited background shell" })`shell`
+          : gt({ context: "sidebar label for a running monitor" })`watch`;
   const accessibility = resolveSidebarRowAccessibility({
     title: displayTitle,
     statusLabel:
@@ -1217,6 +1222,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         pendingSync ? gt`Pending` : topStatus?.label,
         pendingSync || cliSession === null ? null : inTerminalLabel,
         jarvisWaitingLabel,
+        watcherKindLabel,
       ]
         .filter(Boolean)
         .join(", ") || null,
@@ -1575,10 +1581,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <SquareTerminalIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
       </SharedTooltipTrigger>
     );
-  // Which label applies does not depend on the clock; only its start time does.
-  const watcherKind = watcherLabel(thread, Number.POSITIVE_INFINITY)?.kind;
   const watcherTag =
-    watcherKind === undefined ? null : <SidebarWatcherLabel thread={thread} kind={watcherKind} />;
+    watcherKindLabel === null ? null : (
+      <SidebarWatcherLabel thread={thread} kindLabel={watcherKindLabel} />
+    );
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
