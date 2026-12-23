@@ -156,7 +156,10 @@ const make = Effect.gen(function* () {
   const launcherIds = new Set<ThreadId>();
   const states = new Map<ThreadId, TidyingState>();
   // A launcher keeps every driver it ever had, so ended ones are read once.
-  const endedDrivers = new Map<ThreadId, { readonly activityAt: number }>();
+  const endedDrivers = new Map<
+    ThreadId,
+    { readonly activityAt: number; readonly endedAt: number }
+  >();
   // Applied when a launcher is next checked: dropping the entry as the event arrives would let a
   // check already under way put its older reading back.
   const changedDrivers = new Set<ThreadId>();
@@ -363,6 +366,7 @@ const make = Effect.gen(function* () {
     let anyStarted = false;
     let newestActivityAt = Number.NEGATIVE_INFINITY;
     let newestLaunchAt = Number.NEGATIVE_INFINITY;
+    let newestEndAt = Number.NEGATIVE_INFINITY;
     for (const [driverId, launch] of launches) {
       if (launch.launcherId !== launcherId) continue;
       newestLaunchAt = Math.max(newestLaunchAt, Date.parse(launch.recordedAt));
@@ -370,6 +374,7 @@ const make = Effect.gen(function* () {
       const ended = endedDrivers.get(driverId);
       if (ended !== undefined) {
         newestActivityAt = Math.max(newestActivityAt, ended.activityAt);
+        newestEndAt = Math.max(newestEndAt, ended.endedAt);
         continue;
       }
       const shell = yield* projections.getThreadShell(driverId);
@@ -379,13 +384,15 @@ const make = Effect.gen(function* () {
           : threadActivityAtMs({ ...shell, latestResumingMessageAt: null });
       newestActivityAt = Math.max(newestActivityAt, activityAt);
       if (shell === null || shell.archivedAt !== null || shell.settledOverride === "settled") {
-        endedDrivers.set(driverId, { activityAt });
+        const endedAt = Math.max(msOf(shell?.settledAt), msOf(shell?.archivedAt));
+        newestEndAt = Math.max(newestEndAt, endedAt);
+        endedDrivers.set(driverId, { activityAt, endedAt });
         continue;
       }
       open += 1;
       if (shell.latestRunStartedAt != null) anyStarted = true;
     }
-    return { open, anyStarted, newestActivityAt, newestLaunchAt };
+    return { open, anyStarted, newestActivityAt, newestLaunchAt, newestEndAt };
   });
 
   const reconcile = Effect.fn("LauncherTidying.reconcile")(function* (launcherId: ThreadId) {
@@ -404,7 +411,9 @@ const make = Effect.gen(function* () {
     if (drivers.open > 0 && state.driversEndedAt !== null) {
       state = yield* save(launcherId, { ...state, driversEndedAt: null });
     } else if (drivers.open === 0 && state.driversEndedAt === null) {
-      state = yield* save(launcherId, { ...state, driversEndedAt: isoOf(now) });
+      // Not the time of this pass: a message sent after the drivers ended must still count.
+      const endedAt = Number.isFinite(drivers.newestEndAt) ? drivers.newestEndAt : now;
+      state = yield* save(launcherId, { ...state, driversEndedAt: isoOf(endedAt) });
     }
     const deadline = drivers.newestActivityAt + DRIVER_QUIET_MS;
     if (drivers.anyStarted && deadline > now) {

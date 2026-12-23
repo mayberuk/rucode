@@ -52,7 +52,7 @@ export const launcherFor = Effect.fn("mcp.launcherFor")(function* (
 export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(function* (input: {
   readonly scope: McpInvocationContext.McpInvocationScope;
   readonly threads: ThreadManagementService["Service"];
-  readonly thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection" | "group">;
+  readonly thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection" | "group" | "createdAt">;
   readonly initiative: Initiative;
   readonly launcherThreadId: ThreadId | null;
   readonly fresh: boolean;
@@ -95,7 +95,8 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
     launcherThreadId: input.launcherThreadId,
     orchestratorSession: initiative.orchestratorSession ?? null,
     providerInstance: thread.modelSelection.instanceId,
-    recordedAt: DateTime.formatIso(yield* DateTime.now),
+    // A repeat writes a record only when the first write failed; the launch was when the thread began.
+    recordedAt: DateTime.formatIso(input.fresh ? yield* DateTime.now : thread.createdAt),
   };
   const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
   let recorded = false;

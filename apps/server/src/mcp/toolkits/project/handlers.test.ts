@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -57,6 +58,7 @@ import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "./handlers.ts";
+import { recordInitiativeLaunch } from "./initiativeLaunch.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const clientLaunchHarness = (input: {
@@ -238,6 +240,7 @@ const clientLaunchHarness = (input: {
               projectId: launch.projectId,
               title: launch.title,
               modelSelection: launch.modelSelection,
+              createdAt: DateTime.makeUnsafe(0),
             },
             runs: [],
             messages: [],
@@ -917,6 +920,29 @@ it.effect("a repeated initiative launch keeps the time of the first", () =>
       ]);
     }).pipe(Effect.provide(dependencies));
   }),
+);
+
+it.effect("a repeat that backfills a missing record dates it from the thread's start", () =>
+  Effect.gen(function* () {
+    const driverId = ThreadId.make("driver-unrecorded");
+    yield* recordInitiativeLaunch({
+      scope: { threadGroups: true } as McpInvocationContext.McpInvocationScope,
+      threads: {} as ThreadManagement.ThreadManagementService["Service"],
+      thread: {
+        id: driverId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        group: null,
+        createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+      },
+      initiative: { initiativeId: "rucode-small-fixes" },
+      launcherThreadId: null,
+      fresh: false,
+    });
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    expect((yield* readLaunch(store, driverId))?.recordedAt).toBe("2026-01-01T00:00:00.000Z");
+  }).pipe(
+    Effect.provide(CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))),
+  ),
 );
 
 it.effect("a repeated initiative launch keeps the first launcher and initiative", () =>

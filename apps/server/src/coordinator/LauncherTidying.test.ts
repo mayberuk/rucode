@@ -564,6 +564,23 @@ it.effect.each([
   }),
 );
 
+it.effect("leaves a launcher that was messaged after its last driver ended", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      facts: [launchFact(driverA)],
+      drivers: [
+        [driverA, driverShell(driverA, { settledOverride: "settled", settledAt: at(-HOUR) })],
+      ],
+    });
+    harness.state.launcherCandidate = {
+      ...launcherCandidate,
+      latestResumingMessageAt: at(-HOUR / 2),
+    };
+    yield* TestClock.adjust(DAY);
+    expect(harness.commands).toEqual([]);
+  }),
+);
+
 it.effect("never settles a launcher the person reopened from the menu", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness(settledDriver);
