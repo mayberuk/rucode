@@ -501,6 +501,110 @@ describe("CoordinatorRegistry stage evidence", () => {
   );
 });
 
+describe("a reopened run", () => {
+  const event = (
+    type: "thread.settled" | "thread.unsettled",
+    closure: { readonly settledAt: string | null; readonly unsettledAt: string | null },
+    at: string,
+  ) => {
+    const { payload } = threadCreated(worker, WORKTREE);
+    return {
+      type,
+      id: EventId.make(`event:${type}:${at}`),
+      threadId: worker,
+      occurredAt: DateTime.makeUnsafe(at),
+      payload: {
+        ...payload,
+        settledOverride: closure.settledAt === null ? "active" : "settled",
+        settledAt: closure.settledAt === null ? null : DateTime.makeUnsafe(closure.settledAt),
+        unsettledAt: closure.unsettledAt === null ? null : DateTime.makeUnsafe(closure.unsettledAt),
+      },
+    } satisfies OrchestrationV2DomainEvent;
+  };
+
+  const settleAndReopen = Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    yield* TestClock.adjust("1 minute");
+    const settledAt = "2026-12-13T10:01:00.000Z";
+    yield* sink.write({
+      events: [event("thread.settled", { settledAt, unsettledAt: null }, settledAt)],
+    });
+    yield* TestClock.adjust("1 minute");
+    const unsettledAt = "2026-12-13T10:02:00.000Z";
+    yield* sink.write({
+      events: [event("thread.unsettled", { settledAt: null, unsettledAt }, unsettledAt)],
+    });
+  });
+
+  const reportMergedDone = (registry: CoordinatorRegistry["Service"]) =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putFact({
+        threadId: worker,
+        factKey: "pullRequests",
+        value: [
+          {
+            number: 12,
+            title: "Coordinator registry",
+            repository: "github.com/mayberuk/rucode",
+            state: "merged",
+            mergedAt: START,
+            checks: "passing",
+            url: "https://github.com/mayberuk/rucode/pull/12",
+          },
+        ],
+        source: "rucode-events",
+        observedAt: START,
+        budgetSeconds: null,
+      });
+      assert.strictEqual((yield* registry.reportStatus(worker, report("done"))).stageIgnored, null);
+    });
+
+  it.effect.each(["at once", "after the done report expired"] as const)(
+    "drops a done stage reported before the reopen, %s",
+    (when) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        yield* reportMergedDone(registry);
+        assert.strictEqual((yield* stageOf(registry))?.stage, "done");
+
+        yield* settleAndReopen;
+        if (when === "after the done report expired") yield* TestClock.adjust("46 minutes");
+
+        const record = yield* registry.record(worker);
+        assert.deepStrictEqual(
+          [record.stage.value, record.stage.budgetSeconds, record.health],
+          [null, null, "ok"],
+        );
+        const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+        assert.deepStrictEqual(
+          segments.filter((segment) => segment.endedAt === null),
+          [],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("falls back to the next stage fact, and a later done finishes it again", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.setStage(worker, { stage: "building" });
+      yield* reportMergedDone(registry);
+
+      yield* settleAndReopen;
+      assert.deepStrictEqual(yield* stageOf(registry), {
+        stage: "building",
+        step: null,
+        stageSource: "coordinator",
+      });
+
+      yield* TestClock.adjust("1 minute");
+      yield* registry.reportStatus(worker, report("done"));
+      assert.strictEqual((yield* stageOf(registry))?.stage, "done");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
 describe("CoordinatorRegistry links", () => {
   it.effect("replaces stored lifetime helper totals when ingest starts", () =>
     Effect.gen(function* () {

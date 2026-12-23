@@ -335,6 +335,7 @@ function resolveStage(
   runs: ReadonlyArray<StoredRun>,
   fallbackObservedAt: IsoDateTime,
   now: Date,
+  unsettledAt: DateTime.Utc | null | undefined,
 ): StageResolution {
   const candidates: Array<Fact<StageValue>> = [];
   for (const { view } of runs) {
@@ -350,7 +351,12 @@ function resolveStage(
   }
   for (const key of ["stage.status-tool", "stage.coordinator"] as const) {
     const fact = decodeFact(key, facts.get(key));
-    if (fact?.value != null) candidates.push({ ...fact, value: fact.value });
+    if (fact?.value == null) continue;
+    const reopened =
+      fact.value.stage === "done" &&
+      unsettledAt != null &&
+      Date.parse(fact.observedAt) < unsettledAt.epochMilliseconds;
+    if (!reopened) candidates.push({ ...fact, value: fact.value });
   }
   const fresh = candidates.find((fact) => readFact(fact, [], now).kind === "known");
   const newest = candidates.toSorted(
@@ -479,6 +485,7 @@ const make = Effect.gen(function* () {
     const facts = yield* factsOf(threadId);
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
     const link = links.get(threadId);
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
     const now = yield* DateTime.nowAsDate;
     return {
       facts,
@@ -487,6 +494,7 @@ const make = Effect.gen(function* () {
         runsFor(link, runs),
         link?.createdAt ?? now.toISOString(),
         now,
+        thread?.unsettledAt,
       ),
     };
   });
@@ -936,7 +944,7 @@ const make = Effect.gen(function* () {
         : { ...stored, value: stored.value };
     };
 
-    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now);
+    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now, thread.unsettledAt);
     const latestRun = runs[0];
     const runFact: Fact<NonNullable<CoordinatorThreadRecord["run"]["value"]>> =
       latestRun === undefined
@@ -1050,7 +1058,7 @@ const make = Effect.gen(function* () {
     for (const link of links.values()) {
       if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
       const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
-      if (thread === null) continue;
+      if (thread === null || thread.deletedAt !== null) continue;
       const facts = new Map(
         allFacts.filter((row) => row.threadId === link.threadId).map((row) => [row.factKey, row]),
       );

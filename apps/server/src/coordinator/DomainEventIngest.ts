@@ -388,6 +388,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         event.type === "thread.unsettled" ||
         event.type === "thread.archived" ||
         event.type === "thread.unarchived" ||
+        event.type === "thread.deleted" ||
         event.type === "thread.guest-share-updated" ||
         event.type === "thread.pinned"
       ) {

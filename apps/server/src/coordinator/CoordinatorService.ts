@@ -484,6 +484,8 @@ const THREAD_CAP = 100;
 const holdsStage = (stage: CoordinatorStage | null | undefined) =>
   stage === "done" || stage === "blocked" || stage === "paused";
 const decodeStage = Schema.decodeUnknownOption(StageValue);
+const closedAtMs = (record: CoordinatorThreadRecord) =>
+  Date.parse(record.settledAt ?? record.stage.observedAt);
 
 const DEAD_LETTER_COUNT_LIMIT = 100;
 /** SourceHealth.detail is at most 200 characters. */
@@ -1070,10 +1072,13 @@ const make = Effect.gen(function* () {
       .toSorted(
         (a, b) =>
           Number(isRunFinished(a)) - Number(isRunFinished(b)) ||
-          GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group),
+          (isRunFinished(a)
+            ? closedAtMs(b) - closedAtMs(a)
+            : GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)),
       );
     const firstFinished = threads.findIndex(isRunFinished);
-    const closedThreadCount = firstFinished < 0 ? 0 : records.length - firstFinished;
+    const openThreadCount = firstFinished < 0 ? threads.length : firstFinished;
+    const closedThreadCount = records.length - openThreadCount;
 
     const flagList = yield* reads.flags;
     const openFlags = (flagList ?? []).filter((flag) => flag.status === "open");
@@ -1115,7 +1120,7 @@ const make = Effect.gen(function* () {
       lastWake: wakeSummary(yield* scheduler.lastWake),
       delegate: fresh(yield* reads.delegate, sources, now),
     };
-    return { snapshot, closedThreadCount };
+    return { snapshot, openThreadCount, closedThreadCount };
   });
 
   const current = yield* SubscriptionRef.make(emptySnapshot(startedAt));
@@ -1229,16 +1234,19 @@ const make = Effect.gen(function* () {
     caller: CoordinatorCaller,
   ) {
     yield* personOrCoordinator(caller, "The handover");
-    const { snapshot, closedThreadCount } = yield* build();
+    const { snapshot, openThreadCount, closedThreadCount } = yield* build();
     const unfinished = snapshot.threads.filter((thread) => !isRunFinished(thread));
     const lines = [
       yield* delegateLine,
-      `Overseen threads: ${unfinished.length}.`,
+      `Overseen threads: ${openThreadCount}.`,
       ...(closedThreadCount > 0 ? [`Closed threads not listed: ${closedThreadCount}.`] : []),
-      ...unfinished.map(
-        (thread) =>
-          `- ${thread.title} (${thread.threadId}): ${thread.group}, ${thread.stage.value?.stage ?? "stage unknown"}`,
-      ),
+      ...unfinished.map((thread) => {
+        const stage = thread.stage.value?.stage;
+        // An open run with a done stage has only merged a part, so neither word may say "done".
+        const group = thread.group === "done" ? "" : `${thread.group}, `;
+        const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
+        return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
+      }),
       `Calls: ${snapshot.calls.counts.waitsForYou} wait for the person, ${snapshot.calls.counts.toReview} to review.`,
       ...snapshot.calls.open.map((call) => `- ${call.question} (${call.status})`),
       ...snapshot.standingOrders.map((order) => `Standing order: ${order.text}`),

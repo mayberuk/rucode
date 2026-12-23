@@ -485,6 +485,35 @@ describe("thread records", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("publishes a deletion and drops the record without releasing the link", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* registry.start();
+      const changes = yield* watchChanges(registry, true);
+      const deletedAt = "2026-12-13T10:10:00.000Z";
+
+      yield* write({
+        type: "thread.deleted",
+        id: EventId.make("event:deleted"),
+        threadId: worker,
+        occurredAt: at(deletedAt),
+        payload: { ...threadCreated(worker).payload, deletedAt: at(deletedAt) },
+      });
+      yield* write(userMessage(worker, "after deletion", deletedAt));
+
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "record-changed",
+        threadId: worker,
+      });
+      assert.deepStrictEqual(yield* registry.records, []);
+      assert.deepStrictEqual(
+        (yield* store.listLinks()).map(({ threadId, releasedAt }) => ({ threadId, releasedAt })),
+        [{ threadId: worker, releasedAt: null }],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("publishes an overseen helper's run state at the start and end of a run", () =>
     Effect.gen(function* () {
       const registry = yield* prepare;

@@ -680,6 +680,32 @@ describe("the snapshot a person sees", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("cuts the runs closed longest ago and still counts every open one", () =>
+    Effect.gen(function* () {
+      const rig = yield* Rig;
+      const service = yield* CoordinatorService;
+      const open = (count: number) =>
+        Array.from({ length: count }, (_, index) => record(ThreadId.make(`live:${index}`)));
+      const settledLongAgo = record(stranger, { settledAt: at(-300) });
+      const settledNow = record(other, { settledAt: at(-10) });
+      const doneLately = record(unlisted, {
+        stage: {
+          ...fact({ stage: "done", step: null, stageSource: "coordinator" }, "coordinator"),
+          observedAt: at(-100),
+        },
+      });
+      yield* Ref.set(rig.records, [settledLongAgo, doneLately, settledNow, ...open(98)]);
+      assert.deepStrictEqual(
+        (yield* service.snapshot(person)).threads.slice(98).map(({ threadId }) => threadId),
+        [other, unlisted],
+      );
+
+      yield* Ref.set(rig.records, open(101));
+      const { text } = yield* service.handoverContext(person);
+      assert.include(text.split("\n"), "Overseen threads: 101.");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "keeps remote completion and merge after 30 minutes, then restores released work on a new question",
     () =>
@@ -1513,14 +1539,14 @@ describe("the dispatch delegate registration", () => {
         "Overseen threads: 2.",
         "Closed threads not listed: 2.",
         `- Title of ${worker} (${worker}): on-track, building`,
-        `- Title of ${other} (${other}): done, done`,
+        `- Title of ${other} (${other}): part merged`,
       ]);
 
       yield* Ref.set(rig.records, [driver]);
       const openOnly = yield* service.handoverContext(person);
       assert.deepStrictEqual(openOnly.text.split("\n").slice(1, -1), [
         "Overseen threads: 1.",
-        `- Title of ${other} (${other}): done, done`,
+        `- Title of ${other} (${other}): part merged`,
       ]);
     }).pipe(Effect.provide(testLayer)),
   );
