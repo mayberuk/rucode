@@ -2,6 +2,7 @@ import {
   CoordinatorError,
   CoordinatorThreadRecord,
   IsoDateTime,
+  isOrchestrationV2WorkActive,
   OrchestrationV2ProviderFailureClass,
   RunId,
   type CoordinatorPullRequest,
@@ -14,6 +15,7 @@ import {
   type MessageId,
   type NextExpectedEvent,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
   type OverseenLink,
   type OverseenReason,
   type ReportStatusParameters,
@@ -291,10 +293,9 @@ const stageSourceOf = (stage: StageValue): CoordinatorSource =>
 const sameDir = (left: string, right: string) =>
   left.replace(/\/+$/, "") === right.replace(/\/+$/, "");
 
-function providerFamily(
-  thread: Pick<OrchestrationV2AppThread, "providerInstanceId" | "modelSelection">,
-) {
-  const name = `${thread.providerInstanceId} ${thread.modelSelection.model}`.toLowerCase();
+function providerFamily(helper: OrchestrationV2Subagent) {
+  const model = helper.executedModel ?? helper.modelSelection?.model ?? helper.model ?? "";
+  const name = `${helper.driver} ${helper.providerInstanceId} ${model}`.toLowerCase();
   if (name.includes("codex") || name.includes("gpt")) return "codex" as const;
   if (name.includes("claude")) return "claude" as const;
   return null;
@@ -549,13 +550,34 @@ const make = Effect.gen(function* () {
 
   const helperCounts = Effect.fnUntraced(function* (threadId: ThreadId) {
     const counts = { claude: 0, codex: 0 };
-    for (const childId of yield* projections.listAppOwnedChildThreadIds(threadId)) {
-      const child = yield* projections.findThread(childId);
-      const family = child === null ? null : providerFamily(child);
+    const { subagents } = yield* projections
+      .getThreadRecords(threadId, ["subagents"], { omitSettledSubagents: true })
+      .pipe(
+        Effect.catchTag("ProjectionStoreThreadNotFoundError", () =>
+          Effect.succeed({ subagents: [] }),
+        ),
+        Effect.mapError(unreadable),
+      );
+    for (const helper of subagents) {
+      if (helper.origin !== "app_owned" || !isOrchestrationV2WorkActive(helper.status)) continue;
+      const family = providerFamily(helper);
       if (family !== null) counts[family] += 1;
     }
     return counts;
   });
+
+  const refreshHelpers = Effect.fn("CoordinatorRegistry.refreshHelpers")(
+    function* (threadId: ThreadId) {
+      if (activeLink(threadId) === undefined) return;
+      const next = yield* helperCounts(threadId);
+      const facts = yield* factsOf(threadId);
+      const current = decodeFact("helpers", facts.get("helpers"))?.value;
+      if (current?.claude === next.claude && current.codex === next.codex) return;
+      yield* putFact(threadId, "helpers", next, "rucode-events", null, yield* nowIso);
+      yield* emit({ kind: "record-changed", threadId });
+    },
+    writeLock.withPermit,
+  );
 
   /** The facts a new link starts from; later events keep them current. */
   const seedLinkFacts = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
@@ -568,7 +590,7 @@ const make = Effect.gen(function* () {
       null,
       now,
     );
-    const helpers = yield* helperCounts(thread.id).pipe(Effect.mapError(unreadable));
+    const helpers = yield* helperCounts(thread.id);
     yield* putFact(thread.id, "helpers", helpers, "rucode-events", null, now);
     yield* putFact(
       thread.id,
@@ -767,23 +789,7 @@ const make = Effect.gen(function* () {
           now,
         ),
       ),
-    countHelper: Effect.fn("CoordinatorRegistry.countHelper")(function* (threadId, child) {
-      const family = providerFamily(child);
-      if (family === null) return;
-      const facts = yield* factsOf(threadId);
-      const current = decodeFact("helpers", facts.get("helpers"))?.value ?? {
-        claude: 0,
-        codex: 0,
-      };
-      yield* putFact(
-        threadId,
-        "helpers",
-        { ...current, [family]: current[family] + 1 },
-        "rucode-events",
-        null,
-        yield* nowIso,
-      );
-    }),
+    refreshHelpers,
     setPullRequest: Effect.fn("CoordinatorRegistry.setPullRequest")(function* (threadId, link) {
       const entry = pullRequestFact(link);
       yield* storePullRequests(
@@ -905,14 +911,14 @@ const make = Effect.gen(function* () {
     setHealth: (next) => Ref.set(health, next),
   };
 
-  const buildRecord = (input: {
+  const buildRecord = Effect.fnUntraced(function* (input: {
     readonly link: StoredLink;
     readonly thread: OrchestrationV2AppThread;
     readonly facts: ReadonlyMap<string, StoredFact>;
     readonly runs: ReadonlyArray<StoredRun>;
     readonly sources: ReadonlyArray<SourceHealth>;
     readonly now: Date;
-  }): CoordinatorThreadRecord => {
+  }) {
     const { link, thread, facts, runs, sources, now } = input;
     const fresh = <A>(fact: Fact<A>): Fact<A> =>
       readFact(fact, sources, now).kind === "known" ? fact : { ...fact, value: null };
@@ -988,6 +994,20 @@ const make = Effect.gen(function* () {
                 ? "attention"
                 : "ok";
 
+    const closedAt =
+      thread.archivedAt ??
+      (thread.settledOverride === "settled" ? (thread.settledAt ?? thread.updatedAt) : null);
+    const { parentThreadId, relationshipToParent } = thread.lineage;
+    const helper =
+      relationshipToParent === "subagent" && parentThreadId !== null
+        ? {
+            parentThreadId,
+            running:
+              closedAt === null &&
+              (yield* projections.getThreadShell(thread.id).pipe(Effect.mapError(unreadable)))
+                ?.activeRunId != null,
+          }
+        : null;
     const built: CoordinatorThreadRecord = {
       threadId: link.threadId,
       projectId: thread.projectId,
@@ -1000,6 +1020,8 @@ const make = Effect.gen(function* () {
         createdBy: link.createdBy,
         releasedAt: link.releasedAt,
       },
+      settledAt: closedAt === null ? null : DateTime.formatIso(closedAt),
+      helper,
       provider: fresh(factOf("provider", "rucode-events")),
       helpers: fresh(factOf("helpers", "rucode-events")),
       status,
@@ -1017,7 +1039,7 @@ const make = Effect.gen(function* () {
       lastHeardAt: decodeFact("lastHeardAt", facts.get("lastHeardAt"))?.value ?? null,
     };
     return { ...built, group: threadGroup(built, now) };
-  };
+  });
 
   const buildRecords = Effect.fnUntraced(function* (only?: ThreadId) {
     const nowDate = yield* DateTime.nowAsDate;
@@ -1033,7 +1055,7 @@ const make = Effect.gen(function* () {
       const facts = new Map(
         allFacts.filter((row) => row.threadId === link.threadId).map((row) => [row.factKey, row]),
       );
-      const built = buildRecord({
+      const built = yield* buildRecord({
         link,
         thread,
         facts,
@@ -1113,6 +1135,14 @@ const make = Effect.gen(function* () {
 
   return CoordinatorRegistry.of({
     start: Effect.fn("CoordinatorRegistry.start")(function* () {
+      for (const { threadId, releasedAt } of links.values()) {
+        if (releasedAt !== null) continue;
+        yield* refreshHelpers(threadId).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Refreshing coordinator helper counts failed", { threadId, error }),
+          ),
+        );
+      }
       yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
     }),
     records: buildRecords(),

@@ -54,6 +54,7 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
   isRemoteReportStale,
+  isRunFinished,
   readFact,
   stageFromDispatch,
   threadGroup,
@@ -1066,7 +1067,11 @@ const make = Effect.gen(function* () {
           group: threadGroup(next, now, waitingByThread.get(record.threadId) ?? 0),
         };
       })
-      .toSorted((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group))
+      .toSorted(
+        (a, b) =>
+          Number(isRunFinished(a)) - Number(isRunFinished(b)) ||
+          GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group),
+      )
       .slice(0, THREAD_CAP);
 
     const flagList = yield* reads.flags;
@@ -1224,10 +1229,13 @@ const make = Effect.gen(function* () {
   ) {
     yield* personOrCoordinator(caller, "The handover");
     const snapshot = yield* view();
+    const unfinished = snapshot.threads.filter((thread) => !isRunFinished(thread));
+    const closedCount = snapshot.threads.length - unfinished.length;
     const lines = [
       yield* delegateLine,
-      `Overseen threads: ${snapshot.threads.length}.`,
-      ...snapshot.threads.map(
+      `Overseen threads: ${unfinished.length}.`,
+      ...(closedCount === 0 ? [] : [`Closed threads not listed: ${closedCount}.`]),
+      ...unfinished.map(
         (thread) =>
           `- ${thread.title} (${thread.threadId}): ${thread.group}, ${thread.stage.value?.stage ?? "stage unknown"}`,
       ),

@@ -462,6 +462,24 @@ describe("coordinator contracts", () => {
     assert.deepStrictEqual<unknown>(decodeSnapshot(snapshotFixture), snapshotFixture);
   });
 
+  it.each([
+    { settledAt: T1, helper: { parentThreadId: "parent", running: false } },
+    { settledAt: null, helper: { parentThreadId: "parent", running: true } },
+    { settledAt: null, helper: null },
+  ])("round-trips thread closure and helper fields: %j", (fields) => {
+    const input = { ...snapshotFixture, threads: [{ ...threadFixture, ...fields }] };
+    assert.deepStrictEqual(encodeSnapshot(decodeSnapshot(input)), input);
+  });
+
+  it.each([
+    { settledAt: 123 },
+    { helper: { parentThreadId: "parent" } },
+    { helper: { running: true } },
+    { helper: { parentThreadId: "parent", running: "true" } },
+  ])("refuses malformed thread closure and helper fields: %j", (fields) => {
+    assert.isTrue(refuses(CoordinatorThreadRecord, { ...threadFixture, ...fields }));
+  });
+
   it.each(["profile", "session", "remoteThreads", "peers"] as const)(
     "refuses a malformed %s even when the other new keys are omitted",
     (key) => assert.isTrue(refuses(CoordinatorSnapshot, { ...snapshotFixture, [key]: {} })),

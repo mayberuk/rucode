@@ -4,6 +4,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  type OrchestrationV2ConversationMessage,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -12,6 +13,8 @@ import {
   type ServerProvider,
   TextGenerationError,
   ThreadId,
+  ThreadRecapError,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -167,11 +170,19 @@ const configuredTextGenerationModel = Effect.gen(function* () {
   return (yield* settings.getSettings).textGenerationModelSelection;
 });
 
-/** Creates a thread holding `count` alternating user/assistant messages, the first from the user. */
 function seedThread(input: {
   readonly thread: string;
   readonly count: number;
   readonly streaming?: boolean;
+  readonly timelineOrder?: ReadonlyArray<number>;
+  readonly messageOverrides?: Readonly<
+    Record<
+      number,
+      Partial<Pick<OrchestrationV2ConversationMessage, "createdBy" | "streaming" | "text">> & {
+        readonly createdSeconds?: number;
+      }
+    >
+  >;
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -196,6 +207,33 @@ function seedThread(input: {
     const providerThreadId = ProviderThreadId.make(`${input.thread}:provider`);
     const messageId = (index: number) =>
       MessageId.make(`${input.thread}:message:${String(index).padStart(2, "0")}`);
+    const messages = Array.from({ length: input.count }, (_, index) => {
+      const id = messageId(index);
+      const override = input.messageOverrides?.[index];
+      const createdAt = DateTime.add(now, { seconds: override?.createdSeconds ?? index });
+      const updatedAt = DateTime.add(createdAt, { seconds: 1 });
+      return {
+        id: EventId.make(`${id}:updated`),
+        type: "message.updated" as const,
+        threadId,
+        runId,
+        occurredAt: updatedAt,
+        payload: {
+          id,
+          threadId,
+          runId,
+          nodeId: null,
+          role: index % 2 === 0 ? "user" : "assistant",
+          text: override?.text ?? `Message ${index}`,
+          attachments: [],
+          streaming: override?.streaming ?? input.streaming ?? false,
+          createdBy: override?.createdBy ?? "user",
+          creationSource: "web",
+          createdAt,
+          updatedAt,
+        } satisfies OrchestrationV2ConversationMessage,
+      };
+    });
     yield* eventSink.write({
       events: [
         {
@@ -245,28 +283,44 @@ function seedThread(input: {
             updatedAt: now,
           },
         },
-        ...Array.from({ length: input.count }, (_, index) => {
-          const id = messageId(index);
-          const createdAt = DateTime.add(now, { seconds: index });
+        ...messages,
+        ...(input.timelineOrder ?? []).map((index, ordinal) => {
+          const message = messages[index];
+          assert.isDefined(message);
+          const { id, text, createdAt, updatedAt, role, streaming, createdBy, creationSource } =
+            message.payload;
           return {
-            id: EventId.make(`${id}:updated`),
-            type: "message.updated" as const,
+            id: EventId.make(`${id}:turn-item`),
+            type: "turn-item.updated" as const,
             threadId,
             runId,
-            occurredAt: createdAt,
+            occurredAt: updatedAt,
             payload: {
-              id,
+              id: TurnItemId.make(`${id}:item`),
               threadId,
               runId,
               nodeId: null,
-              role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
-              text: `Message ${index}`,
-              attachments: [],
-              streaming: input.streaming ?? false,
-              createdBy: "user" as const,
-              creationSource: "web" as const,
-              createdAt,
-              updatedAt: createdAt,
+              providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal,
+              status: "completed" as const,
+              title: null,
+              messageId: id,
+              text,
+              startedAt: createdAt,
+              completedAt: updatedAt,
+              updatedAt,
+              ...(role === "user"
+                ? {
+                    type: "user_message" as const,
+                    inputIntent: "turn_start" as const,
+                    createdBy,
+                    creationSource,
+                    attachments: [],
+                  }
+                : { type: "assistant_message" as const, streaming }),
             },
           };
         }),
@@ -278,36 +332,64 @@ function seedThread(input: {
 
 describe("ThreadRecapService", () => {
   it.effect(
-    "recaps a long thread from at most 40 messages without touching the thread or its provider",
+    "recaps the newest messages by creation time without touching the thread or its provider",
     () => {
       const harness = makeHarness();
       return Effect.gen(function* () {
-        const threadId = yield* seedThread({ thread: "thread:long", count: 45 });
+        const threadId = yield* seedThread({
+          thread: "thread:long",
+          count: 47,
+          timelineOrder: [0, ...Array.from({ length: 41 }, (_, index) => index + 2), 44, 43, 45, 46],
+          messageOverrides: {
+            43: { createdSeconds: 44 },
+            44: { createdBy: "agent" },
+            45: { streaming: true },
+            46: { text: " \t" },
+          },
+        });
         const threads = yield* ThreadManagement.ThreadManagementService;
         const before = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
+        assert.deepStrictEqual(
+          before.messages.slice(-5).map(({ id }) => id),
+          [44, 43, 45, 46, 1].map((index) => `thread:long:message:${String(index).padStart(2, "0")}`),
+        );
+        assert.strictEqual(before.messages.at(-5)?.createdBy, "agent");
         const service = yield* ThreadRecap.ThreadRecapService;
 
         const result = yield* service.generate({ threadId });
 
-        assert.strictEqual(harness.generateThreadRecap.mock.calls.length, 1);
-        const sent = harness.generateThreadRecap.mock.calls[0]?.[0];
-        assert.strictEqual(sent?.includedMessageCount, 40);
-        assert.strictEqual(sent?.totalMessageCount, 45);
-        assert.strictEqual(sent?.cwd, "/repo");
-        assert.strictEqual(sent?.projectTitle, "Acme");
-        assert.include(sent?.context ?? "", "Message 0");
-        assert.include(sent?.context ?? "", "Message 6");
-        assert.include(sent?.context ?? "", "Message 44");
-        assert.notInclude(sent?.context ?? "", "Message 5");
+        const expectedModel = yield* configuredTextGenerationModel;
         assert.deepStrictEqual(result, {
           ...recap,
-          newestMessageId: "thread:long:message:44",
+          newestMessageId: "thread:long:message:43",
+          newestMessageAt: "1970-01-01T00:00:44.000Z",
           includedMessageCount: 40,
           totalMessageCount: 45,
-          modelSelection: yield* configuredTextGenerationModel,
+          modelSelection: expectedModel,
           generatedAt: "1970-01-01T00:00:00.000Z",
         });
-
+        assert.deepStrictEqual(harness.generateThreadRecap.mock.calls, [
+          [
+            {
+              cwd: "/repo",
+              context: [
+                "USER:\nMessage 0",
+                "[5 earlier messages skipped]",
+                ...Array.from(
+                  { length: 37 },
+                  (_, index) => `${index % 2 === 0 ? "USER" : "ASSISTANT"}:\nMessage ${index + 6}`,
+                ),
+                "ANOTHER AGENT:\nMessage 44",
+                "ASSISTANT:\nMessage 43",
+              ].join("\n\n"),
+              includedMessageCount: 40,
+              totalMessageCount: 45,
+              projectTitle: "Acme",
+              projectId,
+              modelSelection: expectedModel,
+            },
+          ],
+        ]);
         assert.deepStrictEqual(harness.dispatched, []);
         const after = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
         assert.deepStrictEqual(after, before);
@@ -315,26 +397,27 @@ describe("ThreadRecapService", () => {
     },
   );
 
-  it.effect(
-    "refuses a thread whose only messages are still streaming without calling a model",
-    () => {
-      const harness = makeHarness();
-      return Effect.gen(function* () {
-        const threadId = yield* seedThread({
-          thread: "thread:streaming",
-          count: 2,
-          streaming: true,
-        });
-        const service = yield* ThreadRecap.ThreadRecapService;
+  it.effect.each([
+    { name: "an empty thread", count: 0, streaming: false },
+    { name: "a streaming-only thread", count: 2, streaming: true },
+  ])("refuses $name without calling a model", ({ count, streaming }) => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const threadId = yield* seedThread({ thread: `thread:no-finished:${count}`, count, streaming });
+      const service = yield* ThreadRecap.ThreadRecapService;
 
-        const error = yield* Effect.flip(service.generate({ threadId }));
+      const error = yield* Effect.flip(service.generate({ threadId }));
 
-        assert.strictEqual(error._tag, "ThreadRecapError");
-        assert.strictEqual(error.reason, "no-messages");
-        assert.strictEqual(harness.generateThreadRecap.mock.calls.length, 0);
-      }).pipe(Effect.provide(harness.layer));
-    },
-  );
+      assert.deepStrictEqual(
+        error,
+        new ThreadRecapError({
+          reason: "no-messages",
+          detail: "This thread has no messages to recap yet.",
+        }),
+      );
+      assert.strictEqual(harness.generateThreadRecap.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  });
 
   it.effect.each([
     {

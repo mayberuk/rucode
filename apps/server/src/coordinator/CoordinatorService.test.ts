@@ -13,6 +13,7 @@ import {
   type OrchestrationV2ThreadShell,
   StandingOrderId,
   WatchId,
+  EventId,
   ProjectId,
   RunId,
   ThreadId,
@@ -652,6 +653,31 @@ const remoteRow = {
   body: mergedReport,
 } as const;
 describe("the snapshot a person sees", () => {
+  it.effect("keeps live work ahead of closed threads at the snapshot cap", () =>
+    Effect.gen(function* () {
+      const rig = yield* Rig;
+      const service = yield* CoordinatorService;
+      const active = Array.from({ length: 99 }, (_, index) =>
+        record(ThreadId.make(`live:${index}`)),
+      );
+      const dispatchDriver = record(worker, {
+        stage: fact({ stage: "done", step: null, stageSource: "dispatch" }, "dispatch-feed"),
+      });
+      const closed = record(other, { settledAt: at(-1), health: "attention" });
+      yield* Ref.set(rig.records, [closed, ...active, dispatchDriver]);
+      assert.deepStrictEqual(
+        (yield* service.snapshot(person)).threads.map(({ threadId }) => threadId),
+        [...active.map(({ threadId }) => threadId), worker],
+      );
+
+      yield* Ref.set(rig.records, [closed, dispatchDriver]);
+      assert.deepStrictEqual(
+        (yield* service.snapshot(person)).threads.map(({ threadId }) => threadId),
+        [worker, other],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "keeps remote completion and merge after 30 minutes, then restores released work on a new question",
     () =>
@@ -1464,6 +1490,38 @@ describe("the dispatch delegate registration", () => {
       assert.notInclude(text, "will wait for Biruk");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("counts and lists only unfinished threads in the handover", () =>
+    Effect.gen(function* () {
+      const rig = yield* Rig;
+      const service = yield* CoordinatorService;
+      const driver = record(other, {
+        stage: fact({ stage: "done", step: null, stageSource: "dispatch" }, "dispatch-feed"),
+      });
+      yield* Ref.set(rig.records, [
+        record(worker),
+        driver,
+        record(stranger, { settledAt: at(-1) }),
+        record(unlisted, {
+          stage: fact({ stage: "done", step: null, stageSource: "coordinator" }, "coordinator"),
+        }),
+      ]);
+      const { text } = yield* service.handoverContext(person);
+      assert.deepStrictEqual(text.split("\n").slice(1, -1), [
+        "Overseen threads: 2.",
+        "Closed threads not listed: 2.",
+        `- Title of ${worker} (${worker}): on-track, building`,
+        `- Title of ${other} (${other}): done, done`,
+      ]);
+
+      yield* Ref.set(rig.records, [driver]);
+      const openOnly = yield* service.handoverContext(person);
+      assert.deepStrictEqual(openOnly.text.split("\n").slice(1, -1), [
+        "Overseen threads: 1.",
+        `- Title of ${other} (${other}): done, done`,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
 
 describe("the dead letters", () => {
@@ -1677,16 +1735,43 @@ const startService = Layer.build(
 it.effect("a stored blocked report survives registry expiry until the next stage replaces it", () =>
   Effect.gen(function* () {
     const store = yield* CoordinatorStore.CoordinatorStore;
-    yield* store.putLink({ ...record(worker).link, workdir: null });
-    const service = yield* startService.pipe(
-      Effect.updateService(ProjectionStore.ProjectionStoreV2, (real) => ({
-        ...real,
-        findThread: (id) => {
-          assert.strictEqual(id, worker);
-          return Effect.succeed({ id, title: "Publish", projectId: scratch } as never);
+    const sink = yield* EventSink.EventSinkV2;
+    const now = DateTime.makeUnsafe(START);
+    yield* sink.write({
+      events: [
+        {
+          type: "thread.created",
+          id: EventId.make("event:publish-thread"),
+          threadId: worker,
+          occurredAt: now,
+          payload: {
+            id: worker,
+            projectId: scratch,
+            title: "Publish",
+            providerInstanceId: instance,
+            modelSelection: { instanceId: instance, model: "model-b" },
+            createdBy: "user",
+            creationSource: "web",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: worker },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
         },
-      })),
-    );
+      ],
+    });
+    yield* store.putLink({ ...record(worker).link, workdir: null });
+    const service = yield* startService;
     yield* service.reportStatus(helper, worker, {
       stage: "blocked",
       needs: "nothing",

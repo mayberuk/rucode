@@ -10,11 +10,38 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { isRunFinished } from "./runs.ts";
 import { acceptStage, stageFromDispatch, stageTrackPosition, threadGroup } from "./stages.ts";
 
 const now = new Date("2026-12-13T10:00:00.000Z");
 const iso = (secondsFromNow: number) =>
   new Date(now.getTime() + secondsFromNow * 1000).toISOString();
+
+describe("isRunFinished", () => {
+  it.each([
+    ["settled with an active stage", iso(-1), "building", "coordinator", true],
+    ["settled with a dispatch merge", iso(-1), "done", "dispatch", true],
+    ["settled with no stage", iso(-1), null, "coordinator", true],
+    ["reopened with no stage", null, null, "coordinator", false],
+    ["legacy record with no stage", undefined, null, "coordinator", false],
+    ["legacy record marked done", undefined, "done", "status-tool", true],
+    ["coordinator marked done", null, "done", "coordinator", true],
+    ["dispatch part merged", null, "done", "dispatch", false],
+    ["coordinator marked building", null, "building", "coordinator", false],
+  ] as const)("%s", (_name, settledAt, stage, stageSource, expected) => {
+    expect(
+      isRunFinished({
+        ...(settledAt === undefined ? {} : { settledAt }),
+        stage: {
+          value: stage === null ? null : { stage, stageSource, step: null },
+          source: "rucode-events",
+          observedAt: iso(0),
+          budgetSeconds: null,
+        },
+      }),
+    ).toBe(expected);
+  });
+});
 
 describe("stageTrackPosition", () => {
   it.each([

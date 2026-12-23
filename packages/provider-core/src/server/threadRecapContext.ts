@@ -1,7 +1,13 @@
+import type { OrchestrationV2Actor } from "@t3tools/contracts";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 
 import { limitTitleMessage, type ThreadTitleMessage } from "./threadTitleContext.ts";
+
+export type ThreadRecapMessage = ThreadTitleMessage & {
+  readonly id: string;
+  readonly createdBy?: OrchestrationV2Actor;
+};
 
 const MAX_MESSAGES = 40;
 const MAX_MESSAGE = 2_000;
@@ -22,9 +28,7 @@ function messageBudget(sections: ReadonlyArray<{ prefix: string; text: string }>
   return MAX_MESSAGE;
 }
 
-export function formatThreadRecapContext(
-  messages: ReadonlyArray<ThreadTitleMessage & { readonly id: string }>,
-) {
+export function formatThreadRecapContext(messages: ReadonlyArray<ThreadRecapMessage>) {
   const eligible = [];
   for (const message of messages) {
     if (message.role !== "user" && message.role !== "assistant") continue;
@@ -34,7 +38,10 @@ export function formatThreadRecapContext(
     const names = message.attachments?.map((attachment) => attachment.name).join(", ");
     const contents = [text, names ? `[Attachments: ${names}]` : ""].filter(Boolean).join("\n");
     if (contents) {
-      eligible.push({ index: eligible.length, id: message.id, role: message.role, text: contents });
+      const isAutomatedUserMessage =
+        message.role === "user" && message.createdBy !== undefined && message.createdBy !== "user";
+      const label = isAutomatedUserMessage ? "ANOTHER AGENT" : message.role.toUpperCase();
+      eligible.push({ index: eligible.length, id: message.id, label, text: contents });
     }
   }
 
@@ -43,7 +50,9 @@ export function formatThreadRecapContext(
     return { context: "", includedMessageCount: 0, totalMessageCount: 0, newestMessageId: null };
   }
 
-  const firstUser = eligible.find(({ role }) => role === "user");
+  const firstUser =
+    eligible.find(({ label }) => label === "USER") ??
+    eligible.find(({ label }) => label === "ANOTHER AGENT");
   const recentStart = Math.max(0, eligible.length - MAX_MESSAGES);
   const selected =
     firstUser && firstUser.index < recentStart
@@ -51,11 +60,11 @@ export function formatThreadRecapContext(
       : eligible.slice(recentStart);
 
   let previousIndex = -1;
-  const sections = selected.map(({ index, role, text }) => {
+  const sections = selected.map(({ index, label, text }) => {
     const skipped = index - previousIndex - 1;
     previousIndex = index;
     const gap = skipped > 0 ? `[${skipped} earlier messages skipped]${SECTION_SEPARATOR}` : "";
-    return { prefix: `${gap}${role.toUpperCase()}:\n`, text };
+    return { prefix: `${gap}${label}:\n`, text };
   });
   const budget = messageBudget(sections);
 

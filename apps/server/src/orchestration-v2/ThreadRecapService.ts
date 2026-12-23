@@ -48,8 +48,15 @@ const make = Effect.gen(function* () {
     const { thread, messages } = yield* threads
       .getThreadRecords(threadId, ["messages"], { messageRoles: ["user", "assistant"] })
       .pipe(Effect.mapError(readFailure("Could not read this thread.")));
-    const recapContext = formatThreadRecapContext(messages.filter((message) => !message.streaming));
-    if (recapContext.includedMessageCount === 0 || recapContext.newestMessageId === null) {
+    const finishedMessages = messages
+      .filter((message) => !message.streaming)
+      .sort(
+        (left, right) =>
+          DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
+      );
+    const recapContext = formatThreadRecapContext(finishedMessages);
+    const newestMessage = finishedMessages.findLast(({ id }) => id === recapContext.newestMessageId);
+    if (newestMessage === undefined) {
       return yield* new ThreadRecapError({
         reason: "no-messages",
         detail: "This thread has no messages to recap yet.",
@@ -117,7 +124,8 @@ const make = Effect.gen(function* () {
       open: recap.open,
       lastAsk: recap.lastAsk,
       lastReply: recap.lastReply,
-      newestMessageId: recapContext.newestMessageId,
+      newestMessageId: newestMessage.id,
+      newestMessageAt: DateTime.formatIso(newestMessage.createdAt),
       includedMessageCount: recapContext.includedMessageCount,
       totalMessageCount: recapContext.totalMessageCount,
       modelSelection,

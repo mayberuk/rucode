@@ -3,21 +3,27 @@ import { describe, expect, it } from "vite-plus/test";
 import { formatThreadRecapContext } from "./threadRecapContext.ts";
 
 describe("formatThreadRecapContext", () => {
-  it("includes all three messages in a short thread", () => {
+  it("labels messages by role and authorship", () => {
     const result = formatThreadRecapContext([
       { id: "1", role: "user", text: "Add a recap" },
-      { id: "2", role: "assistant", text: "Where should it appear?" },
-      { id: "3", role: "user", text: "Show it above the composer" },
+      { id: "2", role: "assistant", createdBy: "agent", text: "Where should it appear?" },
+      { id: "3", role: "user", createdBy: "user", text: "Show it above the composer" },
+      { id: "4", role: "user", createdBy: "agent", text: "Check the mobile layout" },
+      { id: "5", role: "user", createdBy: "system", text: "Run the scheduled review" },
     ]);
 
-    expect(result).toMatchObject({
-      includedMessageCount: 3,
-      totalMessageCount: 3,
-      newestMessageId: "3",
+    expect(result).toEqual({
+      context: [
+        "USER:\nAdd a recap",
+        "ASSISTANT:\nWhere should it appear?",
+        "USER:\nShow it above the composer",
+        "ANOTHER AGENT:\nCheck the mobile layout",
+        "ANOTHER AGENT:\nRun the scheduled review",
+      ].join("\n\n"),
+      includedMessageCount: 5,
+      totalMessageCount: 5,
+      newestMessageId: "5",
     });
-    expect(result.context).toContain("USER:\nAdd a recap");
-    expect(result.context).toContain("ASSISTANT:\nWhere should it appear?");
-    expect(result.context).toContain("USER:\nShow it above the composer");
   });
 
   it("keeps the first user message and the newest 39 messages in a long thread", () => {
@@ -65,6 +71,40 @@ describe("formatThreadRecapContext", () => {
     expect(result.context.match(/^Message #\d+$/gm)).toEqual(
       Array.from({ length: 40 }, (_, index) => `Message #${index + 2}`),
     );
+  });
+
+  it.each([
+    {
+      name: "the first person message when an agent wrote the opening message",
+      personMessage: [{ id: "person", role: "user", createdBy: "user", text: "Add a recap" }],
+      pinned: "[1 earlier messages skipped]\n\nUSER:\nAdd a recap",
+    },
+    {
+      name: "the first user-role message when there are no person messages",
+      personMessage: [],
+      pinned: "ANOTHER AGENT:\nReview the mobile layout",
+    },
+  ] as const)("pins $name", ({ personMessage, pinned }) => {
+    const result = formatThreadRecapContext([
+      { id: "agent", role: "user", createdBy: "agent", text: "Review the mobile layout" },
+      ...personMessage,
+      ...Array.from({ length: 41 }, (_, index) => ({
+        id: String(index),
+        role: "assistant" as const,
+        text: `Reply ${index}`,
+      })),
+    ]);
+
+    expect(result).toEqual({
+      context: [
+        pinned,
+        "[2 earlier messages skipped]",
+        ...Array.from({ length: 39 }, (_, index) => `ASSISTANT:\nReply ${index + 2}`),
+      ].join("\n\n"),
+      includedMessageCount: 40,
+      totalMessageCount: 42 + personMessage.length,
+      newestMessageId: "40",
+    });
   });
 
   it.each([

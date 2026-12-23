@@ -107,6 +107,20 @@ describe("buildProjectActionsPrompt", () => {
 });
 
 describe("buildThreadRecapPrompt", () => {
+  it("limits lastAsk to the latest person message and requires an empty string without one", () => {
+    const { prompt } = buildThreadRecapPrompt({
+      context: "ANOTHER AGENT:\nReview the mobile layout",
+      includedMessageCount: 1,
+      totalMessageCount: 1,
+    });
+
+    const instructions = prompt.split("\nBEGIN CONVERSATION\n")[0];
+    expect(instructions).toContain("ANOTHER AGENT messages were not written by the user.");
+    expect(instructions).toContain(
+      '- lastAsk: One line summarizing the latest USER message. Use an empty string ("") when there is no USER message.',
+    );
+  });
+
   it("forbids stating or implying work status", () => {
     const { prompt } = buildThreadRecapPrompt({
       context: "USER:\nAdd a recap",

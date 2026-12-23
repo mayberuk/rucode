@@ -502,6 +502,28 @@ describe("CoordinatorRegistry stage evidence", () => {
 });
 
 describe("CoordinatorRegistry links", () => {
+  it.effect("replaces stored lifetime helper totals when ingest starts", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putFact({
+        threadId: worker,
+        factKey: "helpers",
+        value: { claude: 3, codex: 2 },
+        source: "rucode-events",
+        observedAt: START,
+        budgetSeconds: null,
+      });
+
+      yield* registry.start();
+
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
+        claude: 0,
+        codex: 0,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("records when the coordinator was set and keeps it for the same thread", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

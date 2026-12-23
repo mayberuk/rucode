@@ -19,6 +19,7 @@ import {
   type Fact,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { readFact } from "@t3tools/shared/coordinator";
@@ -97,6 +98,7 @@ const threadCreated = (
   id: ThreadId,
   options: {
     readonly parent?: ThreadId;
+    readonly relationship?: "fork" | "subagent";
     readonly createdBy?: "user" | "agent";
     readonly createdAt?: string;
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink>;
@@ -124,7 +126,7 @@ const threadCreated = (
       ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
       lineage: {
         parentThreadId: options.parent ?? null,
-        relationshipToParent: null,
+        relationshipToParent: options.relationship ?? null,
         rootThreadId: options.parent ?? id,
       },
       forkedFrom: null,
@@ -280,12 +282,13 @@ const userInputRequest = (threadId: ThreadId) =>
 const write = (...events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
   Effect.flatMap(EventSink.EventSinkV2, (sink) => sink.write({ events }));
 
-/** Changes other than record-changed, which every write also emits. */
-const watchChanges = (registry: CoordinatorRegistry["Service"]) =>
+const watchChanges = (registry: CoordinatorRegistry["Service"], includeRecordChanges = false) =>
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<RegistryChange>();
     yield* Stream.runForEach(registry.changes, (change) =>
-      change.kind === "record-changed" ? Effect.void : Queue.offer(queue, change),
+      change.kind === "record-changed" && !includeRecordChanges
+        ? Effect.void
+        : Queue.offer(queue, change),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
     return queue;
   });
@@ -410,6 +413,228 @@ const started = Effect.gen(function* () {
   const changes = yield* watchChanges(registry);
   yield* registry.start();
   return { registry, changes };
+});
+
+describe("thread records", () => {
+  it.effect("publishes closure changes and keeps the oversight link through reopening", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      yield* registry.start();
+      const changes = yield* watchChanges(registry, true);
+      const updatedAt = "2026-12-13T10:10:00.000Z";
+      const settledAt = "2026-12-13T10:05:00.000Z";
+      const archivedAt = "2026-12-13T10:08:00.000Z";
+      const thread = threadCreated(worker).payload;
+      const settled = { ...thread, settledOverride: "settled", settledAt: at(settledAt) } as const;
+      const cases = [
+        ["thread.settled", settled, settledAt],
+        ["thread.archived", { ...settled, archivedAt: at(archivedAt) }, archivedAt],
+        ["thread.unarchived", settled, settledAt],
+        ["thread.unsettled", { ...thread, settledOverride: "active" }, null],
+        ["thread.settled", { ...settled, settledAt: null }, updatedAt],
+      ] as const;
+
+      for (const [index, [type, payload, expected]] of cases.entries()) {
+        yield* write({
+          type,
+          id: EventId.make(`event:closure:${index}`),
+          threadId: worker,
+          occurredAt: at(updatedAt),
+          payload: { ...payload, updatedAt: at(updatedAt) },
+        });
+        yield* write(userMessage(worker, `after closure ${index}`, updatedAt));
+        assert.deepStrictEqual(yield* Queue.take(changes), {
+          kind: "record-changed",
+          threadId: worker,
+        });
+        assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, updatedAt));
+        const records = yield* registry.records;
+        assert.deepStrictEqual(
+          records.map(({ threadId, settledAt, link, helper }) => ({
+            threadId,
+            settledAt,
+            releasedAt: link.releasedAt,
+            helper,
+          })),
+          [{ threadId: worker, settledAt: expected, releasedAt: null, helper: null }],
+        );
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("publishes an overseen helper's run state at the start and end of a run", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const child = ThreadId.make("thread:helper");
+      const fork = ThreadId.make("thread:fork");
+      const orphan = ThreadId.make("thread:parentless-helper");
+      const childCreated = threadCreated(child, { parent: worker, relationship: "subagent" });
+      yield* write(
+        childCreated,
+        threadCreated(fork, { parent: worker, relationship: "fork" }),
+        threadCreated(orphan, { relationship: "subagent" }),
+      );
+      for (const threadId of [child, fork, orphan]) {
+        yield* registry.oversee({ threadId, reason: "marked-by-person", createdBy: "person" });
+      }
+      yield* registry.start();
+      const changes = yield* watchChanges(registry, true);
+      assert.deepStrictEqual((yield* registry.record(child)).helper, {
+        parentThreadId: worker,
+        running: false,
+      });
+      yield* write(
+        runEvent("run.created", run(fork, "run:fork", 1, "running")),
+        runEvent("run.created", run(orphan, "run:parentless-helper", 1, "running")),
+        runEvent("run.created", run(child, "run:helper", 1, "running")),
+        userMessage(worker, "after helper start", START),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "record-changed",
+        threadId: child,
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      assert.isNull((yield* registry.record(fork)).helper);
+      assert.isNull((yield* registry.record(orphan)).helper);
+      assert.deepStrictEqual((yield* registry.record(child)).helper, {
+        parentThreadId: worker,
+        running: true,
+      });
+
+      yield* write({
+        ...childCreated,
+        type: "thread.archived",
+        id: EventId.make("event:helper-archived"),
+        payload: { ...childCreated.payload, archivedAt: at(START) },
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "record-changed",
+        threadId: child,
+      });
+      assert.deepStrictEqual((yield* registry.record(child)).helper, {
+        parentThreadId: worker,
+        running: false,
+      });
+      yield* write({
+        ...childCreated,
+        type: "thread.unarchived",
+        id: EventId.make("event:helper-unarchived"),
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "record-changed",
+        threadId: child,
+      });
+      assert.deepStrictEqual((yield* registry.record(child)).helper, {
+        parentThreadId: worker,
+        running: true,
+      });
+
+      yield* write(
+        runEvent("run.updated", run(child, "run:helper", 1, "completed")),
+        userMessage(worker, "after helper completion", START),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "record-changed",
+        threadId: child,
+      });
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      assert.deepStrictEqual((yield* registry.record(child)).helper, {
+        parentThreadId: worker,
+        running: false,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refreshes helper counts from active app-owned tasks and skips an unchanged fact", () =>
+    Effect.gen(function* () {
+      const registry = yield* prepare;
+      const task = {
+        id: NodeId.make("node:claude-task"),
+        threadId: worker,
+        runId: null,
+        parentNodeId: NodeId.make("node:parent"),
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: provider,
+        providerThreadId: null,
+        childThreadId: null,
+        nativeTaskRef: null,
+        prompt: "Work on a delegated task",
+        title: null,
+        model: null,
+        status: "running",
+        result: null,
+        startedAt: at(START),
+        completedAt: null,
+        updatedAt: at(START),
+      } satisfies OrchestrationV2Subagent;
+      const taskEvent = (payload: OrchestrationV2Subagent, name: string) =>
+        ({
+          type: "subagent.updated",
+          id: EventId.make(`event:helper:${name}`),
+          threadId: payload.threadId,
+          occurredAt: payload.updatedAt,
+          payload,
+        }) satisfies OrchestrationV2DomainEvent;
+      yield* write(
+        taskEvent(
+          {
+            ...task,
+            id: NodeId.make("node:codex-task"),
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            status: "waiting",
+          },
+          "codex waiting at startup",
+        ),
+      );
+      yield* registry.start();
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, { claude: 0, codex: 1 });
+
+      const changes = yield* watchChanges(registry, true);
+      yield* write(taskEvent(task, "started"), userMessage(worker, "after task start", START));
+      const changed = { kind: "record-changed", threadId: worker };
+      assert.deepStrictEqual(yield* Queue.take(changes), changed);
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+      const first = (yield* registry.record(worker)).helpers;
+      assert.deepStrictEqual(first.value, { claude: 1, codex: 1 });
+
+      yield* TestClock.adjust("1 second");
+      const later = "2026-12-13T10:00:01.000Z";
+      const inactive = ["idle", "failed", "cancelled", "interrupted"] as const;
+      yield* write(
+        taskEvent({ ...task, updatedAt: at(later) }, "progress"),
+        taskEvent(
+          { ...task, id: NodeId.make("node:native-task"), origin: "provider_native" },
+          "native",
+        ),
+        taskEvent(
+          {
+            ...task,
+            id: NodeId.make("node:other-provider-task"),
+            driver: ProviderDriverKind.make("opencode"),
+            providerInstanceId: ProviderInstanceId.make("opencode"),
+          },
+          "other provider",
+        ),
+        ...inactive.map((status) =>
+          taskEvent({ ...task, id: NodeId.make(`node:${status}-task`), status }, status),
+        ),
+        userMessage(worker, "after unchanged helpers", later),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, later));
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers, first);
+
+      yield* write(
+        taskEvent({ ...task, status: "completed", completedAt: at(later) }, "ended"),
+        userMessage(worker, "after task completion", later),
+      );
+      assert.deepStrictEqual(yield* Queue.take(changes), changed);
+      assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, later));
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, { claude: 0, codex: 1 });
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
 
 describe("run failures and restart continuations", () => {
