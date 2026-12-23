@@ -38,7 +38,7 @@ import {
   TriangleAlertIcon,
   UsersRoundIcon,
 } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -231,7 +231,13 @@ export function AccountsSettings() {
     </>
   );
 
-  if (view === "canvas" && state !== "empty" && state !== "noMachines") {
+  const canvasShown = view === "canvas" && state !== "empty" && state !== "noMachines";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the full window is an atom the Settings route reads, and only the canvas holds its exit control
+  useEffect(() => {
+    if (!canvasShown) setExpanded(false);
+  }, [canvasShown, setExpanded]);
+
+  if (canvasShown) {
     const machines = enabled.map((environment): CanvasMachine => {
       const result =
         results.find((candidate) => candidate.environmentId === environment.environmentId)

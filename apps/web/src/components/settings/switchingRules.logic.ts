@@ -85,6 +85,21 @@ export function editRules(
   };
 }
 
+/**
+ * The struct to send again for an edit that some machine refused: the edit over the current
+ * rules, sent even when the shown machine already holds it, since another machine may not.
+ */
+export function resendRules(
+  stored: AccountSwitchingSettings,
+  pending: PendingRules,
+  edit: PendingRules,
+): { readonly send: AccountSwitchingSettings; readonly pending: PendingRules } {
+  return {
+    send: { ...stored, ...pending, ...edit },
+    pending: unconfirmedRules(stored, { ...pending, ...edit }),
+  };
+}
+
 // Sent even when this machine already holds the defaults: another machine's copy may differ.
 export function resetRules(stored: AccountSwitchingSettings) {
   return {

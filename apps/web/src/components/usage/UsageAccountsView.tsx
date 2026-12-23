@@ -286,8 +286,16 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const m = useMessages();
   const locale = useLocale();
   const { fleet: wholeFleet, load, labelOf } = useAccountFleet();
+  const search = useUsageSearch();
+  // A link to one account or pool opens a row the provider filter would otherwise hide.
+  const linkedDrivers: ReadonlyArray<string | undefined> = [
+    wholeFleet.accounts.find((account) => account.key === search.account)?.provider,
+    wholeFleet.pools.find((pool) => pool.key === search.lanes)?.provider,
+  ];
   const hiddenDrivers = new Set<string>(
-    [...frame.hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
+    [...frame.hiddenProviders]
+      .map((provider) => PROVIDER_PRESENTATION[provider].driverKind)
+      .filter((driver) => !linkedDrivers.includes(driver)),
   );
   const registryLoad = selectedLoad(load, frame.selectedEnvironmentIds);
   const selectedFleet =
@@ -299,7 +307,6 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const timedOut = useReadTimedOut(accounts.pending);
   const registryTimedOut = useReadTimedOut(registryLoad.loading.length > 0);
   const refreshTimedOut = useReadTimedOut(accounts.pending || frame.refreshing);
-  const search = useUsageSearch();
   const { settings: rules, connected: rulesConnected } = useSwitchingRulesSource();
   const switchInput = { since: recentSwitchesSince(frame.now), limit: SWITCH_LIST_LIMIT };
   const switchList = useAccountSwitchList(frame.environmentIds, switchInput);

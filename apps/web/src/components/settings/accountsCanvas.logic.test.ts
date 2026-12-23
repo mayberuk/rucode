@@ -243,6 +243,21 @@ describe("machine status", () => {
   ] as const)("reads %s as %s", (environmentId, status) => {
     expect(machineSignInStatus(fleet, environmentId)).toBe(status);
   });
+
+  it("reads an expiring sign-in over one that could not be checked", () => {
+    const mixed = mergeAccountFleet([
+      snapshot(
+        devboxWork,
+        "work",
+        [work, main],
+        [
+          signIn(mainKey, "claudeAgent_account_1", "unknown"),
+          signIn(workKey, "claudeAgent", "expiring"),
+        ],
+      ),
+    ]);
+    expect(machineSignInStatus(mixed, devboxWork)).toBe("expiring");
+  });
 });
 
 describe("drop verdicts", () => {

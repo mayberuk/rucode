@@ -5,8 +5,10 @@ import {
   type AccountSwitchRecord,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { mergeSwitchLists } from "@t3tools/shared/accountSwitching";
+import { mergeSwitchLists, SWITCH_LOG_RETENTION_DAYS } from "@t3tools/shared/accountSwitching";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, type Atom } from "effect/reactivity";
 
@@ -17,6 +19,7 @@ import { createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 const STALE_TIME_MS = 60_000;
 const IDLE_TTL_MS = 30 * 60_000;
 const MINUTE_MS = 60_000;
+const RETENTION_MS = SWITCH_LOG_RETENTION_DAYS * 24 * 60 * MINUTE_MS;
 
 const decodeInput = Schema.decodeUnknownSync(Schema.toCodecJson(AccountSwitchListInput));
 
@@ -29,7 +32,16 @@ export function createAccountSwitchingAtoms<R, E>(
     staleTimeMs: STALE_TIME_MS,
     idleTtlMs: IDLE_TTL_MS,
     // The family key is JSON, which hands `since` back as a string the wire codec refuses.
-    execute: (input) => request(WS_METHODS.switchingListSwitches, decodeInput(input)),
+    execute: Effect.fn("AccountSwitching.listSwitches")(function* (input) {
+      const decoded = decodeInput(input);
+      // The server refuses a start older than its retention; the key rounds down by up to a minute.
+      const earliest = (yield* Clock.currentTimeMillis) - RETENTION_MS + MINUTE_MS;
+      const since =
+        DateTime.toEpochMillis(decoded.since) < earliest
+          ? DateTime.makeUnsafe(earliest)
+          : decoded.since;
+      return yield* request(WS_METHODS.switchingListSwitches, { ...decoded, since });
+    }),
   });
 
   return {

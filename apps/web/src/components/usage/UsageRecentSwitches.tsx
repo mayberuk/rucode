@@ -225,12 +225,13 @@ export function UsageAccountSwitches({
   const count = switches.length;
   let body: ReactNode;
   if (count === 0 && list.pending) body = <Skeleton className="h-10" />;
-  else if (count === 0 && list.failedEnvironments.length === 0) {
-    body = (
-      <p className="text-xs text-muted-foreground">
-        {gt({ context: "no switches this week" })`None`}
-      </p>
-    );
+  else if (count === 0) {
+    body =
+      list.failedEnvironments.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {gt({ context: "no switches this week" })`None`}
+        </p>
+      ) : null;
   } else {
     body = (
       <table className="w-full text-sm">

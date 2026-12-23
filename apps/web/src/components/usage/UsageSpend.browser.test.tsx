@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   presentations: new Map<string, unknown>(),
   switches: [] as ReadonlyArray<unknown>,
   switchListArgs: [] as Array<readonly [unknown, unknown]>,
+  failedSwitchEnvironments: [] as ReadonlyArray<EnvironmentId>,
 }));
 
 vi.mock(import("../../state/usageInsights"), async (original) => {
@@ -63,7 +64,11 @@ vi.mock(import("../../state/accountSwitchList"), async (original) => ({
   ...(await original()),
   useAccountSwitchList: ((environmentIds: unknown, input: unknown) => {
     state.switchListArgs.push([environmentIds, input]);
-    return { switches: state.switches, pending: false, failedEnvironments: [] };
+    return {
+      switches: state.switches,
+      pending: false,
+      failedEnvironments: state.failedSwitchEnvironments,
+    };
   }) as never,
 }));
 vi.mock(import("../settings/accountsSettingsView"), async (original) => ({
@@ -277,6 +282,7 @@ function setup(ledger: (query: UsageLedgerQuery) => UsageFleetView<UsageLedgerRe
   state.presentations = new Map();
   state.switches = [];
   state.switchListArgs = [];
+  state.failedSwitchEnvironments = [];
   state.accountFleet = {
     fleet,
     load: { snapshots: [], loading: [], failed: [] },
@@ -1026,6 +1032,18 @@ describe("the page's environments", () => {
     await expect.element(page.getByRole("heading", { name: "Switches this week" })).toBeVisible();
     await expect.element(page.getByText("None", { exact: true })).toBeVisible();
     expect(switchRows()).toEqual([]);
+  });
+
+  it("names the machine that failed instead of an empty table when no switch was read", async () => {
+    setup(() => view({ ...result([]), totals: { ...totals(0, 0), requests: 0 } }));
+    environment(biruk, "devbox · biruk", "connected");
+    state.failedSwitchEnvironments = [biruk];
+    await using _screen = await render(<UsagePage />, {
+      router: "/usage?view=cost&detail=account%3Aacct-main",
+    });
+    await expect.element(page.getByRole("heading", { name: "Switches this week" })).toBeVisible();
+    await expect.element(page.getByText(/^Switches on .* could not be read\.$/)).toBeVisible();
+    expect(document.querySelectorAll("table th")).toHaveLength(0);
   });
 
   it("lists no switches in a detail that is not an account's", async () => {

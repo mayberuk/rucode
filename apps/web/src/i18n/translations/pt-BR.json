@@ -12098,7 +12098,9 @@
   "9cdd66bcf2496b9b": ["Zoom de ", ["percent"], "%"],
   "e805e889a6f54e2c": "Dispensar aviso de troca de conta",
   "53f9c8e2d790a3a5": "Trabalho",
+  "cab65567f044fa62": ["Trabalho ", ["ordinal"]],
   "bb3d45845cb2f870": "Pessoal",
+  "88551498e6060c8b": ["Pessoal ", ["ordinal"]],
   "c98d1d558102c1bd": [["account"], " tinha ", ["percent"], "% restante"],
   "09f121b07ae896a3": [["account"], " esgotou no meio do turno"],
   "de0ca7faf84faca9": ["O login de ", ["account"], " terminou"],
@@ -12224,13 +12226,6 @@
     " tokens, porque não foi possível retomar de forma nativa."
   ],
   "374b9bae9f85fb34": "Passado como está.",
-  "22b59ae889e3e545": [
-    "Passado como está, ",
-    ["tokens"],
-    " tokens. Abaixo do limite de ",
-    ["limit"],
-    ", então nada foi compactado."
-  ],
   "b0188faaed578c92": ["Passado como está, ", ["tokens"], " tokens."],
   "f0462004befbf6e0": [["tokens"], " gravados no cache de ", ["account"]],
   "4c311ff8875a448a": "Ainda não se sabe",
@@ -23325,8 +23320,6 @@
     "% restante · por volta de ",
     ["time"]
   ],
-  "cab65567f044fa62": ["Trabalho ", ["ordinal"]],
-  "88551498e6060c8b": ["Pessoal ", ["ordinal"]],
   "40a189972b572d80": "Codex pessoal",
   "f3ae68a986ee77fa": "Claude pessoal",
   "dbb737765d017d77": "Codex de trabalho",

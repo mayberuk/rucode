@@ -835,6 +835,31 @@ describe("a draft's pin", () => {
   }
   const launched = () => page.getByTestId("launch");
 
+  it("does not show a kept chip of another pin while the machine is down", async () => {
+    function DraftChipLabel({ pin }: { readonly pin: DraftAccountMode }) {
+      const chip = useThreadAccountChip({
+        kind: "draft",
+        environmentId: DEVBOX,
+        instanceId: MAIN_INSTANCE,
+        accountMode: pin,
+      });
+      return <output data-testid="chip-label">{chip?.label ?? "none"}</output>;
+    }
+    setup({});
+    const first = await render(<DraftChipLabel pin={pinnedToSpare} />);
+    await expect.element(page.getByTestId("chip-label")).toHaveTextContent("Spare");
+    state.connected = false;
+    state.fleet = mergeAccountFleet([]);
+    state.accounts = { value: [], pending: false };
+    await first.rerender(<DraftChipLabel pin={pinnedToSpare} />);
+    await first[Symbol.asyncDispose]();
+
+    await using _second = await render(
+      <DraftChipLabel pin={{ _tag: "pinned", accountKey: MAIN }} />,
+    );
+    await expect.element(page.getByTestId("chip-label")).toHaveTextContent("none");
+  });
+
   it("launches pinned when the machine can run the account, with no warning", async () => {
     setup({});
     await using _screen = await render(<DraftComposer />);
