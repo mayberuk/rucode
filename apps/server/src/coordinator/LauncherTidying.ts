@@ -392,7 +392,12 @@ const make = Effect.gen(function* () {
         continue;
       }
       open += 1;
-      if (shell.latestRunStartedAt != null || shell.activityRunStatus != null) {
+      // A run still preparing or starting can fail without ever having run.
+      if (
+        shell.latestRunStartedAt != null ||
+        shell.activityRunStatus === "running" ||
+        shell.activityRunStatus === "waiting"
+      ) {
         startedDrivers.add(driverId);
       }
       if (startedDrivers.has(driverId)) anyStarted = true;

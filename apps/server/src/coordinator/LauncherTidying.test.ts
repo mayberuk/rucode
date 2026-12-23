@@ -472,6 +472,31 @@ it.effect("keeps the launcher snoozed until its driver's queued follow-up starts
   }),
 );
 
+it.effect.each(["queued", "preparing", "starting"] as const)(
+  "leaves the launcher awake for a driver whose first run is %s and then fails",
+  (status) =>
+    Effect.gen(function* () {
+      const unstarted = { latestRunStartedAt: null, status };
+      const { state, commands, publish } = yield* launching({
+        facts: [launchFact(driverA)],
+        drivers: [
+          [
+            driverA,
+            driverShell(driverA, {
+              ...unstarted,
+              ...(status === "queued"
+                ? {}
+                : { activeRunId: RunId.make("run:driver-a"), activityRunStatus: status }),
+            }),
+          ],
+        ],
+      });
+      state.drivers.set(driverA, driverShell(driverA, { ...unstarted, status: "failed" }));
+      yield* publish(runUpdated(driverA, HOUR));
+      expect(commands).toEqual([]);
+    }),
+);
+
 it.effect("finds a driver whose launch was recorded after its first run", () =>
   Effect.gen(function* () {
     const { commands, publish, launch } = yield* launching({
