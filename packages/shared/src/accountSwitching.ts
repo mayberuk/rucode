@@ -48,6 +48,8 @@ export const CODEX_ACCOUNT_SWITCH_NATIVE: boolean = true;
 export const SWITCH_ANNOUNCE_MARGIN_PERCENT = 3;
 /** @public */
 export const SWITCH_LOG_RETENTION_DAYS = 35;
+/** @public */
+export const FORECAST_TURN_SAMPLE = 5;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -63,6 +65,21 @@ const utc = (ms: number): DateTime.Utc => DateTime.makeUnsafe(ms);
 const compareKeys = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 export const isSwitchingProvider = (provider: AccountProvider) =>
   AUTOMATIC_SWITCHING_PROVIDERS.includes(provider);
+
+/** The median of the newest `FORECAST_TURN_SAMPLE` usable durations, given oldest first. */
+export function expectedTurnMinutes(completedTurnMinutes: ReadonlyArray<number>): number | null {
+  const sample = completedTurnMinutes
+    .filter((minutes) => Number.isFinite(minutes) && minutes >= 0)
+    .slice(-FORECAST_TURN_SAMPLE)
+    .sort((left, right) => left - right);
+  if (sample.length === 0) return null;
+  const upper = Math.floor(sample.length / 2);
+  return (sample[sample.length - 1 - upper]! + sample[upper]!) / 2;
+}
+
+export function forecastMovesEnabled(settings: AccountSwitchingSettings): boolean {
+  return settings.moveOnForecast !== false;
+}
 
 export type PoolSwitchingState = "automatic" | "oneAccount" | "off" | "providerNotSwitchable";
 
@@ -230,6 +247,8 @@ export interface TurnAccountInput {
   readonly candidates: ReadonlyArray<PoolCandidate>;
   readonly settings: AccountSwitchingSettings;
   readonly now: DateTime.Utc;
+  /** The thread's typical turn length; without it no forecast move is planned. */
+  readonly expectedTurnMinutes?: number | null;
 }
 
 const STAY: TurnAccountPlan = { _tag: "stay" };
@@ -267,7 +286,7 @@ function chosenPlan(
 type RoomWindow = "session" | "weekly" | "tighter";
 
 interface LowTrigger {
-  readonly reason: "fiveHourLow" | "weeklyLow" | "idleLow";
+  readonly reason: "fiveHourLow" | "weeklyLow" | "idleLow" | "forecastLow";
   readonly window: UsageWindowForecast;
   readonly room: RoomWindow;
 }
@@ -280,6 +299,20 @@ function outWindow(windows: ReadonlyArray<UsageWindowForecast>): UsageWindowFore
       .filter((window) => window.usedPercent >= 100)
       .sort((left, right) => resetMs(right) - resetMs(left))[0] ?? null
   );
+}
+
+function runsLowWithin(
+  window: UsageWindowForecast,
+  minutes: number,
+  settings: AccountSwitchingSettings,
+  now: number,
+): boolean {
+  const moveAt = movePointFor(window.kind, settings);
+  const { stale, pointsPerHour, resetsAt } = window;
+  if (moveAt === null || stale || !pointsPerHour || resetsAt === null) return false;
+  // A window that resets during the turn refills before it can run low.
+  if (millis(resetsAt) <= now + minutes * MINUTE) return false;
+  return leftOf(window) - (pointsPerHour * minutes) / 60 <= moveAt;
 }
 
 function lowTriggers(
@@ -304,6 +337,17 @@ function lowTriggers(
     now - millis(input.lastRunEndedAt) >= settings.idleAfterMinutes * MINUTE;
   if (idle && tighter !== null && leftOf(tighter) <= settings.moveWhenIdleLeftPercent) {
     triggers.push({ reason: "idleLow", window: tighter, room: "tighter" });
+  }
+  const turnMinutes = input.expectedTurnMinutes ?? 0;
+  if (forecastMovesEnabled(settings) && turnMinutes > 0) {
+    for (const [window, room] of [
+      [session, "session"],
+      [weekly, "weekly"],
+    ] as const) {
+      if (window !== null && runsLowWithin(window, turnMinutes, settings, now)) {
+        triggers.push({ reason: "forecastLow", window, room });
+      }
+    }
   }
   return triggers;
 }
@@ -449,18 +493,18 @@ export interface SwitchAnnouncement {
   /** The threshold that fires. */
   readonly moveAtLeftPercent: number;
   readonly windowKind: WindowKind;
+  readonly reason?: AccountSwitchReason;
 }
 
-const THRESHOLD_ROOM: Partial<Record<AccountSwitchReason, RoomWindow>> = {
-  fiveHourLow: "session",
-  weeklyLow: "weekly",
-  idleLow: "tighter",
-};
-
-function thresholdFor(reason: AccountSwitchReason, settings: AccountSwitchingSettings): number {
-  if (reason === "fiveHourLow") return settings.moveAtFiveHourLeftPercent;
-  if (reason === "weeklyLow") return settings.moveAtWeeklyLeftPercent;
-  return settings.moveWhenIdleLeftPercent;
+function thresholdFor(
+  reason: AccountSwitchReason,
+  windowKind: WindowKind,
+  settings: AccountSwitchingSettings,
+): { readonly room: RoomWindow; readonly moveAt: number } | null {
+  if (reason === "idleLow") return { room: "tighter", moveAt: settings.moveWhenIdleLeftPercent };
+  if (reason !== "fiveHourLow" && reason !== "weeklyLow" && reason !== "forecastLow") return null;
+  const moveAt = movePointFor(windowKind, settings);
+  return moveAt === null ? null : { room: windowKind === "session" ? "session" : "weekly", moveAt };
 }
 
 export function announceSwitch(input: TurnAccountInput): SwitchAnnouncement | null {
@@ -470,17 +514,18 @@ export function announceSwitch(input: TurnAccountInput): SwitchAnnouncement | nu
   const now = millis(input.now);
   const announce = (plan: TurnAccountPlan, imminent: boolean): SwitchAnnouncement | null => {
     if (plan._tag !== "move" || plan.trigger === null) return null;
-    const room = THRESHOLD_ROOM[plan.reason];
-    if (room === undefined) return null;
-    const destination = roomWindow(plan.to, room, now);
+    const threshold = thresholdFor(plan.reason, plan.trigger.windowKind, settings);
+    if (threshold === null) return null;
+    const destination = roomWindow(plan.to, threshold.room, now);
     return {
       imminent,
       fromAccountKey: input.currentAccountKey,
       toAccountKey: plan.to.accountKey,
       fromLeftPercent: plan.trigger.leftPercent,
       toLeftPercent: destination === null ? null : leftOf(destination),
-      moveAtLeftPercent: thresholdFor(plan.reason, settings),
+      moveAtLeftPercent: threshold.moveAt,
       windowKind: plan.trigger.windowKind,
+      reason: plan.reason,
     };
   };
   return (
@@ -828,6 +873,7 @@ export function threadAccountChipData(input: {
   readonly isDraft: boolean;
   readonly mode: ThreadAccountMode | undefined;
   readonly lastRunEndedAt: DateTime.Utc | null;
+  readonly expectedTurnMinutes?: number | null;
   readonly fleet: AccountFleet;
   readonly readings: ReadonlyArray<UsageAccountReading>;
   readonly settings: AccountSwitchingSettings;
@@ -873,6 +919,7 @@ export function threadAccountChipData(input: {
           candidates: poolCandidates(pool, fleet, readings, environmentId),
           settings,
           now,
+          expectedTurnMinutes: input.expectedTurnMinutes ?? null,
         }),
     options: [...members].sort(byLabelThenKey).map((account) => {
       const reading = readings.find((entry) => entry.accountKey === account.key) ?? null;

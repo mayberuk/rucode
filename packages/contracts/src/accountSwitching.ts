@@ -15,6 +15,7 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) =>
 const intBetween = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
+// The measurements behind these defaults are in docs/internals/03_providers.md, switching defaults.
 export const AccountSwitchingSettings = Schema.Struct({
   /** The kill switch for automatic moves. */
   automatic: withDefault(Schema.Boolean, true),
@@ -25,6 +26,8 @@ export const AccountSwitchingSettings = Schema.Struct({
   waitIfResetWithinMinutes: withDefault(intBetween(0, 120), 15),
   extraRoomPercent: withDefault(intBetween(0, 100), 15),
   compactOverTokens: withDefault(intBetween(50_000, 1_000_000), 200_000),
+  /** Absent means on. */
+  moveOnForecast: Schema.optional(Schema.Boolean),
 });
 export type AccountSwitchingSettings = typeof AccountSwitchingSettings.Type;
 
@@ -48,7 +51,6 @@ export const AccountSwitchReason = Schema.Literals([
   "signInLost",
   "pinned",
   "returnAtReset",
-  // Reserved for forecast-driven moves; nothing emits it yet.
   "forecastLow",
 ]);
 export type AccountSwitchReason = typeof AccountSwitchReason.Type;

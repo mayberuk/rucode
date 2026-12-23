@@ -26,6 +26,7 @@ const DEFAULTS = {
 };
 
 const decodeSettings = Schema.decodeUnknownSync(AccountSwitchingSettings);
+const encodeSettings = Schema.encodeSync(AccountSwitchingSettings);
 const modeCodec = Schema.toCodecJson(ThreadAccountMode);
 const decodeMode = Schema.decodeUnknownSync(modeCodec);
 const encodeMode = Schema.encodeSync(modeCodec);
@@ -63,6 +64,12 @@ describe("AccountSwitchingSettings", () => {
   it("decodes an empty struct to every default", () => {
     expect(decodeSettings({})).toStrictEqual(DEFAULTS);
     expect(DEFAULT_ACCOUNT_SWITCHING_SETTINGS).toStrictEqual(DEFAULTS);
+  });
+
+  it.each([true, false])("round-trips a stored moveOnForecast of %s", (moveOnForecast) => {
+    const settings = decodeSettings({ moveOnForecast });
+    expect(settings).toStrictEqual({ ...DEFAULTS, moveOnForecast });
+    expect(encodeSettings(settings)).toStrictEqual(settings);
   });
 
   it.each([
