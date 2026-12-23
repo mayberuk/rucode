@@ -1509,7 +1509,7 @@ describe("the dispatch delegate registration", () => {
       const { text } = yield* service.handoverContext(person);
       assert.deepStrictEqual(text.split("\n").slice(1, -1), [
         "Overseen threads: 2.",
-        "Closed threads not listed: 2.",
+        "Closed threads are not listed.",
         `- Title of ${worker} (${worker}): on-track, building`,
         `- Title of ${other} (${other}): done, done`,
       ]);

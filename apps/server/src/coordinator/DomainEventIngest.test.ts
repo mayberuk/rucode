@@ -449,6 +449,12 @@ describe("thread records", () => {
           { ...settled, settledOverride: null, settledAt: null, unsettledAt: at(updatedAt) },
           null,
         ],
+        ["thread.settled", settled, settledAt],
+        [
+          "thread.guest-share-updated",
+          { ...settled, settledOverride: null, settledAt: null },
+          null,
+        ],
       ] as const;
 
       for (const [index, [type, payload, expected]] of cases.entries()) {
@@ -607,7 +613,10 @@ describe("thread records", () => {
         ),
       );
       yield* registry.start();
-      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, { claude: 0, codex: 1 });
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
+        claude: 0,
+        codex: 1,
+      });
 
       const changes = yield* watchChanges(registry, true);
       yield* write(taskEvent(task, "started"), userMessage(worker, "after task start", START));
@@ -649,7 +658,10 @@ describe("thread records", () => {
       );
       assert.deepStrictEqual(yield* Queue.take(changes), changed);
       assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, later));
-      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, { claude: 0, codex: 1 });
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
+        claude: 0,
+        codex: 1,
+      });
     }).pipe(Effect.provide(testLayer)),
   );
 });
