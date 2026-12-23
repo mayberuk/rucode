@@ -742,7 +742,11 @@ describe("Spec: RPC Session, Wire Protocol, and Server Config Stream", () => {
           }),
         ),
         Rpc.openDirect(wrongEnvHost, { awaitReady: false }),
-        Rpc.expectDirectReadyFailure(wrongEnvHost, { tag: "ConnectionBlockedError" }),
+        Rpc.expectDirectReadyFailure(wrongEnvHost, {
+          tag: "ConnectionBlockedError",
+          message:
+            "This address now runs a different RuCode install (wrong-env-id, not rpc-wrong-env-host). Remove this connection and add it again.",
+        }),
         Rpc.closeDirect(wrongEnvHost),
 
         Rpc.serveConfig(malformedHost, () => ({ version: 1, type: "snapshot", config: "bad" })),

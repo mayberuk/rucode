@@ -125,6 +125,39 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
     },
   );
 
+  it.effect("tells a host that cannot bind a code to this device to update", () => {
+    const relayHost = Story.Host.define("env-pair-outdated", {
+      label: "Relay Studio",
+      httpBaseUrl: "https://relay-studio.example.test",
+      aliasOrigins: ["http://192.168.1.44:3773"],
+      dpopEnabled: true,
+      capabilities: {
+        repositoryIdentity: true,
+        connectionProbe: true,
+        accessTokenRenewal: true,
+      },
+    });
+
+    return Story.make({
+      name: "pair-directly-outdated-host",
+      initialCloudAccount: { accountId: "account-1" },
+      hosts: [relayHost],
+    })(
+      Story.Relay.linkHost(relayHost, { httpBaseUrl: "https://relay-studio.example.test" }),
+      Story.Client.registerRelay(relayHost),
+      Story.Client.awaitConnected(relayHost, { minGeneration: 1 }),
+      Connection.pushDiscovery(relayHost, {
+        directEndpoints: [{ httpBaseUrl: "http://192.168.1.44:3773", kind: "lan" }],
+      }),
+      Story.settle(12),
+      Onboarding.pairDirectly(relayHost, {
+        expectFailure: true,
+        expectFailureMessage: "Update RuCode on this environment to pair directly.",
+        expectZeroPairingMints: true,
+      }),
+    );
+  });
+
   it.effect(
     "upgrades learned LAN route via pairDirectly and revokes pairing link on wrong-machine impersonation",
     () => {

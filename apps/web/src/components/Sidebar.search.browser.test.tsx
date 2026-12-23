@@ -1,4 +1,6 @@
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -7,6 +9,7 @@ import "~/index.css";
 import * as primaryAuth from "~/environments/primary/auth";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
+  answerRpc,
   ENVIRONMENT_ID,
   installFakeEnvironment,
   threadWithHistory,
@@ -80,6 +83,25 @@ it("keeps the search query and results after opening a result", async () => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
   });
   expect(useSearchQueryHistoryStore.getState().queries[0]).toBe("search-second");
+});
+
+it.each([
+  {
+    outcome: "fails",
+    answer: Effect.fail("search unavailable"),
+    message: "Couldn't search thread messages",
+  },
+  {
+    outcome: "matches nothing",
+    answer: Effect.succeed({ matches: [] }),
+    message: "No threads found",
+  },
+])("says so when the message search $outcome", async ({ outcome, answer, message }) => {
+  using _search = answerRpc(ORCHESTRATION_V2_WS_METHODS.searchThreads, () => answer);
+  const { app, search } = await openSearchApp();
+  await using _app = app;
+  await userEvent.fill(search, `no thread ${outcome}`);
+  await expect.element(page.getByText(message, { exact: true })).toBeVisible();
 });
 
 it("reopens and clears recent searches", async () => {

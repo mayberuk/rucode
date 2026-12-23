@@ -377,6 +377,7 @@ const assertConnError = (
     readonly tag?: "ConnectionTransientError" | "ConnectionBlockedError";
     readonly reason?: string;
     readonly hop?: string;
+    readonly message?: string;
   },
 ) => {
   if (expected.tag === "ConnectionTransientError") {
@@ -386,6 +387,7 @@ const assertConnError = (
   }
   if (expected.reason !== undefined) expect(err.reason).toBe(expected.reason);
   if (expected.hop !== undefined) expect(err.hop).toBe(expected.hop);
+  if (expected.message !== undefined) expect(err.message).toBe(expected.message);
 };
 
 export const Rpc = {
@@ -518,7 +520,7 @@ export const Rpc = {
 
   expectDirectReadyFailure(
     box: HostRef,
-    expected: { readonly tag: "ConnectionBlockedError" },
+    expected: { readonly tag: "ConnectionBlockedError"; readonly message?: string },
   ): StoryStep {
     return expectStep(`direct session ready fails on ${box.environmentId}`, (state) =>
       Effect.flip(getBox(state, box).directSession!.ready).pipe(

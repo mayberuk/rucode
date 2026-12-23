@@ -58,6 +58,9 @@ describe("orchestration protocol compatibility", () => {
     expect(withCapabilities({ repositoryIdentity: true })).not.toHaveProperty(
       "serverUpdateRequired",
     );
+    expect(orchestrationProtocolCompatibilityError(older)?.message).toContain(
+      "Update RuCode on Build Mac",
+    );
     expect(
       withCapabilities({ repositoryIdentity: true, serverSelfUpdate: "desktop-managed" }),
     ).not.toHaveProperty("serverUpdateRequired");

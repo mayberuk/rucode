@@ -165,6 +165,7 @@ export const Onboarding = {
     ref: HostRef,
     options?: {
       readonly expectFailure?: boolean;
+      readonly expectFailureMessage?: string;
       readonly expectRevokedPairingLinks?: ReadonlyArray<string>;
       readonly expectZeroPairingMints?: boolean;
     },
@@ -178,7 +179,10 @@ export const Onboarding = {
             .onboarding()
             .pairDirectly({ environmentId: ref.environmentId, routeId });
           if (options?.expectFailure === true) {
-            expect(Exit.isFailure(yield* Effect.exit(call))).toBe(true);
+            const error = yield* Effect.flip(call);
+            if (options.expectFailureMessage !== undefined) {
+              expect(error.message).toBe(options.expectFailureMessage);
+            }
             if (options.expectRevokedPairingLinks !== undefined) {
               expect(state.host(ref).revokedPairingLinks).toEqual(
                 options.expectRevokedPairingLinks,

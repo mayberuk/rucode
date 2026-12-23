@@ -364,6 +364,49 @@ it("offers a way back when the environment filter hides every thread", async () 
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
 });
 
+describe("sidebar empty state", () => {
+  const sidebar = () => (
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>
+  );
+  const setup = (projects: Project[], threads: EnvironmentThreadShell[]) => {
+    const stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
+    vi.mocked(useProjects).mockReturnValue(projects);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    stack.defer(() => vi.mocked(useProjects).mockRestore());
+    stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+    return stack;
+  };
+
+  it("offers to add a project when there is none", async () => {
+    using _stack = setup([], []);
+    vi.mocked(openCommandPalette).mockClear();
+    await using screen = await render(sidebar());
+
+    await expect.element(screen.getByText("No projects yet")).toBeVisible();
+    await screen.getByRole("button", { name: "Add project", exact: true }).last().click();
+    expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+  });
+
+  it("names a selected project that has no threads and returns to all projects", async () => {
+    const empty = project("web");
+    const busy = project("api");
+    using _stack = setup([empty, busy], [threadShell(busy.id, 0)]);
+    await using screen = await render(sidebar());
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
+    await page.getByRole("option", { name: "web" }).click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(screen.getByText("No threads in web yet")).toBeVisible();
+    await screen.getByRole("button", { name: "Show all projects" }).click();
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+  });
+});
+
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
 describe("sidebar numbered jumps", () => {
   it("numbers the unsent draft at the top before the threads below it", async () => {
@@ -1908,6 +1951,17 @@ describe("sidebar waiting filter", () => {
     expect(rowKeys(screen.container)).toEqual([approval, decided].map(keyOf).toSorted());
     await userEvent.click(waiting);
     expect(rowKeys(screen.container)).toEqual([approval, limited, ready].map(keyOf).toSorted());
+  });
+
+  it("says a decision is waiting on an active thread's card", async () => {
+    const asking = shell("asking");
+    using _stack = setup([asking, ready], new Set([keyOf(asking)]));
+    await using screen = await render(ui());
+
+    const row = (thread: EnvironmentThreadShell) =>
+      screen.container.querySelector<HTMLElement>(`[data-thread-item="${keyOf(thread)}"]`)!;
+    await vi.waitFor(() => expect(row(asking).textContent).toContain("Decision"));
+    expect(row(ready).textContent).not.toContain("Decision");
   });
 
   it("hands the footer the decisions only an archived thread holds, once, and none a row carries", async () => {
