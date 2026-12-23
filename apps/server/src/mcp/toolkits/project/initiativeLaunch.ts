@@ -9,8 +9,8 @@ import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
   initiativeGroupId,
   type LaunchRecord,
-  readLaunch,
   recordLaunch,
+  recordRepeatedLaunch,
 } from "../../../coordinator/launchRecord.ts";
 import type { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
@@ -58,20 +58,14 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
   readonly fresh: boolean;
 }) {
   const { scope, threads, thread, initiative } = input;
-  const groupId = initiativeGroupId(initiative.initiativeId);
+  let groupId = initiativeGroupId(initiative.initiativeId);
   const notDone: Array<string> = [];
   let filed = false;
-  if (!input.fresh) {
-    filed = thread.group?.id === groupId;
-    if (!filed)
-      notDone.push(
-        `This call repeated an earlier launch, which leaves the thread's group as it is, and the thread is not in group ${groupId}.`,
-      );
-  } else if (scope.threadGroups !== true) {
+  if (input.fresh && scope.threadGroups !== true) {
     notDone.push(
       `Thread groups is off on this machine, so the thread was not put in group ${groupId}.`,
     );
-  } else {
+  } else if (input.fresh) {
     const refused = yield* threads
       .dispatch({
         type: "thread.group.set",
@@ -111,10 +105,15 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
     );
   } else {
     const failed = yield* Effect.gen(function* () {
-      // A person who came back to the launcher since the launch keeps it, so a repeat is not newer.
-      const earlier = input.fresh ? null : yield* readLaunch(store.value, thread.id);
-      if (earlier !== null) record = { ...record, recordedAt: earlier.recordedAt };
-      yield* recordLaunch(store.value, thread.id, record);
+      if (input.fresh) return yield* recordLaunch(store.value, thread.id, record);
+      const asked = record;
+      record = yield* recordRepeatedLaunch(store.value, thread.id, asked);
+      if (
+        record.initiativeId !== asked.initiativeId ||
+        record.launcherThreadId !== asked.launcherThreadId ||
+        record.orchestratorSession !== asked.orchestratorSession
+      )
+        notDone.push("This call repeated an earlier launch, whose record stays as it was.");
     }).pipe(
       Effect.as(null),
       Effect.tapCause((cause) =>
@@ -131,6 +130,14 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
     if (failed !== null) notDone.push(`The launch was not recorded: ${failed}`);
     const tidying = yield* Effect.serviceOption(LauncherTidying.LauncherTidying);
     if (recorded && Option.isSome(tidying)) yield* tidying.value.launched(thread.id, record);
+  }
+  if (!input.fresh) {
+    groupId = initiativeGroupId(record.initiativeId);
+    filed = thread.group?.id === groupId;
+    if (!filed)
+      notDone.push(
+        `This call repeated an earlier launch, which leaves the thread's group as it is, and the thread is not in group ${groupId}.`,
+      );
   }
   const { recordedAt: _recordedAt, ...reported } = record;
   return {

@@ -919,6 +919,61 @@ it.effect("a repeated initiative launch keeps the time of the first", () =>
   }),
 );
 
+it.effect("a repeated initiative launch keeps the first launcher and initiative", () =>
+  Effect.gen(function* () {
+    const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      dispatched: [],
+      callerThread: launcherThread,
+      threadGroups: true,
+      coordinatorStore: true,
+      tidied,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = (initiative: { initiativeId: string; launcherThreadId?: ThreadId }) =>
+      toolkit
+        .handle("t3_thread_launch", {
+          title: "Driver",
+          message: "Run the part",
+          projectId,
+          clientRequestId: "driver-1",
+          initiative,
+        })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    yield* Effect.gen(function* () {
+      yield* launch({ initiativeId: "rucode-small-fixes" });
+      const repeated = yield* launch({
+        initiativeId: "other-initiative",
+        launcherThreadId: ThreadId.make("thread:planner"),
+      });
+      expect(repeated.at(-1)?.result).toMatchObject({
+        launchRecord: {
+          initiativeId: "rucode-small-fixes",
+          groupId: "init-rucode-small-fixes",
+          launcherThreadId: "thread:launcher",
+          recorded: true,
+          notDoneReason: expect.stringContaining("whose record stays as it was"),
+        },
+      });
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect(yield* readLaunch(store, tidied[0]!.driverId)).toMatchObject({
+        initiativeId: "rucode-small-fixes",
+        launcherThreadId: "thread:launcher",
+      });
+      expect(tidied.map(({ record }) => record.launcherThreadId)).toEqual([
+        "thread:launcher",
+        "thread:launcher",
+      ]);
+    }).pipe(Effect.provide(dependencies));
+  }),
+);
+
 it.effect(
   "a launch without an initiative returns no launch record, joins its launcher's group, and records nothing",
   () =>

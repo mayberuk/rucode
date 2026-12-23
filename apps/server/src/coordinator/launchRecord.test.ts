@@ -6,11 +6,11 @@ import * as Layer from "effect/Layer";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
-  initiativeGroupId,
   LAUNCH_FACT_KEY,
   listLaunches,
   readLaunch,
   recordLaunch,
+  recordRepeatedLaunch,
   type LaunchRecord,
 } from "./launchRecord.ts";
 
@@ -30,10 +30,6 @@ const launch = (overrides: Partial<LaunchRecord> = {}): LaunchRecord => ({
   providerInstance: "codex",
   recordedAt: "2026-12-22T09:00:00.000Z",
   ...overrides,
-});
-
-it("names an initiative's group init- and the slug", () => {
-  assert.strictEqual(initiativeGroupId("rucode-small-fixes"), "init-rucode-small-fixes");
 });
 
 it.effect("stores one launch fact per driver and reads it back", () =>
@@ -70,6 +66,24 @@ it.effect("a second record for the same driver replaces the first", () =>
 
     assert.deepStrictEqual(yield* readLaunch(store, driver), retried);
     assert.strictEqual((yield* store.getFacts(driver)).length, 1);
+  }).pipe(Effect.provide(storeLayer)),
+);
+
+it.effect("a repeated launch keeps the first record, and is recorded when there is none", () =>
+  Effect.gen(function* () {
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    const first = launch();
+    const repeat = launch({
+      initiativeId: "other-initiative",
+      launcherThreadId: otherPlanner,
+      recordedAt: "2026-12-22T09:05:00.000Z",
+    });
+    yield* recordLaunch(store, driver, first);
+
+    assert.deepStrictEqual(yield* recordRepeatedLaunch(store, driver, repeat), first);
+    assert.deepStrictEqual(yield* readLaunch(store, driver), first);
+    assert.deepStrictEqual(yield* recordRepeatedLaunch(store, secondDriver, repeat), repeat);
+    assert.deepStrictEqual(yield* readLaunch(store, secondDriver), repeat);
   }).pipe(Effect.provide(storeLayer)),
 );
 

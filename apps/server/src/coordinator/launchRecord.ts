@@ -29,7 +29,7 @@ const decodeLaunch = Schema.decodeUnknownOption(LaunchRecord);
 export const initiativeGroupId = (initiativeId: string) =>
   `${INITIATIVE_GROUP_PREFIX}${initiativeId}`;
 
-/** Replaces the launch fact a retried launch of the same thread wrote before. */
+/** For the call that launched the thread. A repeat of it uses `recordRepeatedLaunch`. */
 export const recordLaunch = (
   store: CoordinatorStore["Service"],
   threadId: ThreadId,
@@ -53,6 +53,21 @@ export const readLaunch = (
       const fact = facts.find((candidate) => candidate.factKey === LAUNCH_FACT_KEY);
       return fact === undefined ? null : Option.getOrNull(decodeLaunch(fact.value));
     }),
+  );
+
+/** Keeps what the first call recorded, even one that lands while this runs, and returns it. */
+export const recordRepeatedLaunch = (
+  store: CoordinatorStore["Service"],
+  threadId: ThreadId,
+  record: LaunchRecord,
+): Effect.Effect<LaunchRecord, CoordinatorStoreError> =>
+  store.inTransaction(
+    readLaunch(store, threadId).pipe(
+      Effect.filterOrElse(
+        (earlier) => earlier !== null,
+        () => recordLaunch(store, threadId, record).pipe(Effect.as(record)),
+      ),
+    ),
   );
 
 /** Every launched driver with its record. Undecodable facts are skipped. */
