@@ -293,7 +293,7 @@ const ReadIssueTool = Tool.make("read_issue", {
   .annotate(Tool.OpenWorld, true);
 
 const CreateIssueTool = Tool.make("create_issue", {
-  description: "File an issue in a project's tracker. Use the notes scope for RuCode Notes.",
+  description: "File an issue in a project's tracker. For RuCode Notes use create_note.",
   parameters: Schema.Struct({
     ...ProjectInput,
     scope: Schema.optional(
@@ -316,8 +316,7 @@ const CreateIssueTool = Tool.make("create_issue", {
   .annotate(Tool.OpenWorld, true);
 
 const CreateNoteTool = Tool.make("create_note", {
-  description:
-    "Save a RuCode Note in a project: an idea, a finding or a follow-up to keep. Same as create_issue with scope notes.",
+  description: "Save a RuCode Note in a project: an idea, a finding or a follow-up to keep.",
   parameters: Schema.Struct({ ...ProjectInput, ...NewEntryInput }),
   success: CreateIssueResult,
   failure: IssueToolError,
@@ -330,7 +329,7 @@ const CreateNoteTool = Tool.make("create_note", {
   .annotate(Tool.OpenWorld, false);
 
 const ListNotesTool = Tool.make("list_notes", {
-  description: "List a project's RuCode Notes, newest updated first.",
+  description: "List RuCode Notes from every project, newest updated first.",
   parameters: Schema.Struct(ListInput),
   success: ListIssuesResult,
   failure: IssueToolError,

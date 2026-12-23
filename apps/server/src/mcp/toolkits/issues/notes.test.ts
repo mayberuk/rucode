@@ -252,9 +252,9 @@ describe("note tools", () => {
   );
 
   it.each([
-    ["create_issue", /RuCode Notes/u, /\bnotes scope\b/u],
+    ["create_issue", /RuCode Notes/u, /\bcreate_note\b/u],
     ["list_issues", /RuCode Notes/u, /\bnotes scope\b/u],
-  ] as const)("%s names RuCode Notes and the notes scope", (name, product, scope) => {
+  ] as const)("%s names RuCode Notes and where to reach them", (name, product, scope) => {
     expect(IssuesToolkit.tools[name].description).toMatch(product);
     expect(IssuesToolkit.tools[name].description).toMatch(scope);
   });
@@ -262,10 +262,10 @@ describe("note tools", () => {
   it.each([
     [
       "create_note",
-      "Save a RuCode Note in a project: an idea, a finding or a follow-up to keep. Same as create_issue with scope notes.",
+      "Save a RuCode Note in a project: an idea, a finding or a follow-up to keep.",
       false,
     ],
-    ["list_notes", "List a project's RuCode Notes, newest updated first.", true],
+    ["list_notes", "List RuCode Notes from every project, newest updated first.", true],
   ] as const)("%s describes itself and declares whether it writes", (name, text, readonly) => {
     const tool = IssuesToolkit.tools[name];
     expect(tool.description).toBe(text);
