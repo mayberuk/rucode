@@ -1,10 +1,10 @@
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { type AuthEnvironmentScope, AuthSettingsWriteScope } from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import {
   requiredScopesForServerSettingsPatch,
   EnvironmentAuthorizationError,
 } from "@t3tools/contracts";
-import { readEnvironmentScope } from "../../state/session";
+import { environmentSession, readEnvironmentScope } from "../../state/session";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages, msg } from "gt-react";
@@ -60,7 +60,12 @@ export function useScopedSettingSource(keys: readonly (keyof ServerSettings)[]) 
   return scopedSettingsSource(targets, keys);
 }
 
-function useRunScopedPlan() {
+// A session that has not answered has denied nothing, so the server decides.
+const holdsOrAwaitsScope = (environmentId: EnvironmentId, scope: AuthEnvironmentScope) =>
+  appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId))._tag === "Initial" ||
+  readEnvironmentScope(environmentId, scope);
+
+function useRunScopedPlan(maySave = readEnvironmentScope) {
   const m = useMessages();
   const persistServer = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   return (
@@ -104,7 +109,7 @@ function useRunScopedPlan() {
           ),
         );
         const missing = requiredScopesForServerSettingsPatch(request.input.patch).find(
-          (scope) => !readEnvironmentScope(request.environmentId, scope),
+          (scope) => !maySave(request.environmentId, scope),
         );
         const result = missing
           ? AsyncResult.failure(
@@ -168,7 +173,7 @@ export function useUpdateEveryEnvironmentSettings() {
   const { environments } = useEnvironments();
   // Holds each session open, so the permission read at save time has an answer.
   useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
-  const run = useRunScopedPlan();
+  const run = useRunScopedPlan(holdsOrAwaitsScope);
   return (patch: ServerSettingsPatch, options?: { readonly onFailed?: () => void }) => {
     const scope = {
       kind: "all" as const,

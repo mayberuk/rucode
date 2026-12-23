@@ -24,6 +24,8 @@ import { toastManager } from "../ui/toast";
 const mocks = vi.hoisted(() => ({
   commands: {} as Record<string, (input: unknown) => Promise<unknown>>,
   hosted: false,
+  /** Machines without a granted write permission, by what their session lookup has said. */
+  ungranted: {} as Record<string, "pending" | "lacking" | "failed">,
 }));
 
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
@@ -48,8 +50,11 @@ vi.mock(import("../../state/environments"), async (original) => ({
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: (() => true) as never,
-  readEnvironmentScope: () => true,
-  environmentSession: { sessionStateAtom: () => sessionAtom } as never,
+  readEnvironmentScope: (environmentId) => !(environmentId in mocks.ungranted),
+  environmentSession: {
+    sessionStateAtom: (environmentId: string) =>
+      answeredSessions[mocks.ungranted[environmentId] ?? "pending"],
+  } as never,
   environmentSessionStatesAtom: ((key: string) => sessionsAtom(key)) as never,
 }));
 vi.mock(import("../../state/accounts"), async (original) => ({
@@ -126,6 +131,13 @@ const machines = (
 
 const environmentsAtom = Atom.make<ReadonlyArray<Machine>>([]).pipe(Atom.keepAlive);
 const sessionAtom = Atom.make(AsyncResult.initial()).pipe(Atom.keepAlive);
+const answeredSessions = {
+  pending: sessionAtom,
+  lacking: Atom.make(AsyncResult.success({ authenticated: true, scopes: [] })).pipe(Atom.keepAlive),
+  failed: Atom.make(AsyncResult.failure(Cause.fail(new Error("network down")))).pipe(
+    Atom.keepAlive,
+  ),
+};
 const sessionsAtom = Atom.family((key: string) =>
   Atom.make(key.split("\n").map(() => AsyncResult.initial())),
 );
@@ -231,6 +243,7 @@ function setup({
   const failed = new Set(failing);
   const unexpected = () => Promise.reject(new Error("unexpected command"));
   mocks.hosted = hosted;
+  mocks.ungranted = {};
   mocks.commands = {
     "environment-data:accounts.recheck": unexpected,
     "environment-data:accounts.resolveMismatch": unexpected,
@@ -601,6 +614,36 @@ describe("SwitchingRulesPanel", () => {
       );
     toast.mockRestore();
   });
+
+  it("sends a rule to a machine whose permission is still pending", async () => {
+    const { saved } = setup();
+    mocks.ungranted = { [ids[2]!]: "pending" };
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await enter("5-hour window", "8");
+    await expect
+      .poll(() => saved)
+      .toEqual(everyMachine({ ...defaults, moveAtFiveHourLeftPercent: 8 }));
+  });
+
+  it.each(["lacking", "failed"] as const)(
+    "does not write to a machine whose permission lookup is %s",
+    async (answer) => {
+      const toast = vi.spyOn(toastManager, "add");
+      const { saved } = setup();
+      mocks.ungranted = { [ids[2]!]: answer };
+      await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+      await enter("5-hour window", "8");
+      await expect
+        .poll(() => toast.mock.calls.map(([call]) => call.title))
+        .toContain("Setting saved on some environments");
+      expect(saved).toEqual(
+        everyMachine({ ...defaults, moveAtFiveHourLeftPercent: 8 }).slice(0, 2),
+      );
+      toast.mockRestore();
+    },
+  );
 
   it("offers to send again when only a peer machine refused the save", async () => {
     const toast = vi.spyOn(toastManager, "add");
