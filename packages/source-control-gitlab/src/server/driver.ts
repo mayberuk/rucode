@@ -14,7 +14,7 @@ import * as GitLabPullRequestProvider from "./GitLabPullRequestProvider.ts";
 import * as GitLabSourceControlProvider from "./GitLabSourceControlProvider.ts";
 import * as GitLabStreamEvents from "./streams/gitLabStreamEvents.ts";
 
-export { make as makeGitLabCli } from "./GitLabCli.ts";
+export { gitLabCommand, make as makeGitLabCli } from "./GitLabCli.ts";
 
 const services = GitLabPullRequestCli.layer.pipe(Layer.provideMerge(GitLabCli.layer));
 
