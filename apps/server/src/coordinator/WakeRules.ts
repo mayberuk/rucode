@@ -407,11 +407,7 @@ const make = Effect.gen(function* () {
       }
     }
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
-    const outcome = yield* store
-      .inTransaction(recordFire(input, recordId, text, nowMs))
-      .pipe(Effect.mapError(storeFailed));
-    if (outcome !== "now" && outcome !== "batch") return;
-    yield* scheduler.enqueue(
+    yield* scheduler.enqueueByRule(
       {
         ruleId: input.ruleId,
         threadId: input.threadId,
@@ -421,7 +417,10 @@ const make = Effect.gen(function* () {
         observedAt: input.observedAt,
         count: 1,
       },
-      outcome === "now",
+      recordFire(input, recordId, text, nowMs).pipe(
+        Effect.map((outcome) => (outcome === "now" || outcome === "batch" ? outcome : "queued")),
+        Effect.mapError(storeFailed),
+      ),
     );
   });
 

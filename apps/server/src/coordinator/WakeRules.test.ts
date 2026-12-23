@@ -349,19 +349,17 @@ const observedSchedulerLayer = Layer.effect(
     const scheduler = yield* WakeScheduler;
     return WakeScheduler.of({
       ...scheduler,
-      enqueue: (item, urgent) =>
-        scheduler
-          .enqueue(item, urgent)
-          .pipe(Effect.tap(() => (urgent ? Queue.offer(rig.urgent, undefined) : Effect.void))),
       enqueueByRule: (item, recordFire) =>
-        scheduler.enqueueByRule(
-          item,
-          recordFire.pipe(
-            Effect.tap((outcome) =>
-              outcome === "now" ? Queue.offer(rig.urgent, undefined) : Effect.void,
+        Effect.gen(function* () {
+          let urgent = false;
+          yield* scheduler.enqueueByRule(
+            item,
+            recordFire.pipe(
+              Effect.tap((outcome) => Effect.sync(() => void (urgent = outcome === "now"))),
             ),
-          ),
-        ),
+          );
+          if (urgent) yield* Queue.offer(rig.urgent, undefined);
+        }),
     });
   }),
 ).pipe(Layer.provide(schedulerLayer));
@@ -1336,6 +1334,26 @@ describe("dispatch runs", () => {
         (yield* scheduler.lastWake)?.items.map(({ fact }) => fact.kind),
         ["person-decision", "person-decision"],
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a notice whose wake could not be saved is sent on the next check, once", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      const sql = yield* SqlClient.SqlClient;
+      yield* put(run({ threadId: worker, openDecisions: [decision()] }));
+      yield* sql`CREATE TRIGGER no_wakes BEFORE INSERT ON coordinator_records
+        WHEN NEW.kind = 'wake' BEGIN SELECT RAISE(ABORT, 'disk full'); END`;
+      yield* ticks(1);
+      assert.strictEqual((yield* firesOf(rules, "decision-opened")).lastFiredAt, null);
+
+      yield* sql`DROP TRIGGER no_wakes`;
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* nextLines, [
+        "- Fix the sidebar: d-7: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+      ]);
+      yield* ticks(4);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
     }).pipe(Effect.provide(testLayer)),
   );
 
