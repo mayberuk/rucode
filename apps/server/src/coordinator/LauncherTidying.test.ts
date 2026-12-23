@@ -943,6 +943,26 @@ it.effect("does not rewrite the snooze for a few minutes of driver activity", ()
   }),
 );
 
+it.effect("does not move the deadline back for a few minutes either", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(working);
+    const minute = 60_000;
+    const activity = (completedAt: number) => {
+      state.drivers.set(
+        driverA,
+        driverShell(driverA, { latestRunCompletedAt: at(completedAt * minute) }),
+      );
+      return publish(runUpdated(driverA, completedAt * minute));
+    };
+    const moved = [firstSnooze, launcherSnooze("2026-12-14T10:20:00.000Z")];
+    yield* activity(20);
+    yield* activity(6);
+    expect(commands).toEqual(moved);
+    yield* activity(5);
+    expect(commands).toEqual([...moved, launcherSnooze("2026-12-14T10:05:00.000Z")]);
+  }),
+);
+
 it.effect("reads an ended driver again only when it changes", () =>
   Effect.gen(function* () {
     const { state, publish, shellReads } = yield* launching({
@@ -1155,6 +1175,40 @@ it.effect.each(["open", "unreadable"] as const)(
       yield* TestClock.adjust(15 * 60_000);
       expect(commands).toEqual([launcherSettlement]);
     }),
+);
+
+it.effect("leaves a launcher whose reused branch has a newer pull request no link records", () =>
+  Effect.gen(function* () {
+    const { state, commands } = yield* makeHarness(settledDriver);
+    state.launcherCandidate = {
+      ...launcherCandidate,
+      branch: "feature",
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "a/b",
+          number: 1,
+          url: "https://github.com/a/b/pull/1",
+          source: "agent",
+          linkedAt: "2026-12-13T08:00:00.000Z",
+          snapshot: {
+            state: "merged",
+            title: "Earlier work",
+            headBranch: "feature",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: "2026-12-13T08:30:00.000Z",
+            syncedAt: "2026-12-13T08:30:00.000Z",
+            mergedAt: "2026-12-13T08:30:00.000Z",
+          },
+          stack: null,
+        },
+      ],
+    };
+    state.branchPullRequest = "open";
+    yield* TestClock.adjust(HOUR);
+    expect(commands).toEqual([]);
+  }),
 );
 
 it.effect("snoozes again after a wake whose record could not be saved", () =>

@@ -10,7 +10,6 @@ import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -222,7 +221,7 @@ const make = Effect.gen(function* () {
       const own =
         stored === deadline || state.deadlines.some((mine) => Date.parse(mine) === stored);
       if (!own) return;
-      if (deadline >= stored && deadline - stored < DEADLINE_MOVE_MS) {
+      if (Math.abs(deadline - stored) < DEADLINE_MOVE_MS) {
         if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) {
           yield* save(launcher.id, { ...state, deadlines: [isoOf(stored)] });
         }
@@ -296,8 +295,8 @@ const make = Effect.gen(function* () {
   const branchMayHaveOpenPullRequest = Effect.fn("LauncherTidying.branchMayHaveOpenPullRequest")(
     function* (thread: ProjectionStore.ProjectionSettlementCandidate) {
       const { branch, worktreePath } = thread;
-      if (branch === null || visibleThreadPullRequests(thread.pullRequests ?? []).length > 0)
-        return false;
+      // Looked up even with links: a reused branch can have a newer pull request none records.
+      if (branch === null) return false;
       const project = yield* projects.getShell(thread.projectId);
       if (Option.isNone(project)) return false;
       // A worktree folder can outlive its .git, and git fails there.
