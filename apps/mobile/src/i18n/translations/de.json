@@ -13019,6 +13019,7 @@
   "1f0617ea7c1c6041": "Sichtbare Ausgabe anhängen",
   "36e611becc48c0fc": "Keine Projektskripte",
   "e4cc0c9d2dab4b7a": "Dieses Projekt hat noch keine gespeicherten Skripte",
+  "e805e889a6f54e2c": "Hinweis zum Kontowechsel schließen",
   "d8253f319a36de54": "ChatGPT-Token-Freigabe ist aktiv",
   "38686ba99bc82e59": "ChatGPT-Freigabe ist an",
   "7aa72bb35c3ece19": "Berechtigte Nutzung läuft über deinen ChatGPT-Tarif. Guthabeneinstellungen und Limits werden in ChatGPT verwaltet.",
@@ -13035,6 +13036,8 @@
   ],
   "43c5fbd02c6f330a": "Weniger anzeigen",
   "918cd5477d0c0e9b": "Vollständige Nachricht anzeigen",
+  "cfd5694ed0ecd36e": "Automatisch",
+  "0dd0f96516590d3c": "Pool-Status",
   "4be158f9c86c2b99": "Keine passenden Erwähnungen.",
   "9202658afc17a39b": "Keine Skills gefunden.",
   "4381c94345c4140e": "Keine passenden Befehle.",
@@ -13786,6 +13789,49 @@
   "10521545b6e92148": "Das ausgewählte Projekt ist nicht verfügbar. Verbinde dich erneut und versuch es noch einmal.",
   "d34728de093178e2": "Der Server hat nicht gemeldet, ob dieses Projekt im Repository-Stammverzeichnis liegt, daher kann dieser Worktree nicht sicher wiederverwendet werden. Aktualisiere den Server oder wähle einen anderen Branch.",
   "19884bc2089327b0": "Dieses Projekt ist ein Unterverzeichnis eines Repositorys. Wähle einen anderen Branch oder füge das Repository-Stammverzeichnis als Projekt hinzu, um diesen Worktree wiederzuverwenden.",
+  "b7f3c003eea8fe03": ["Konto: ", ["account"]],
+  "b8bfa97cca72befa": ["Konto: ", ["account"], ", festgelegt"],
+  "56aa532137c758b6": ["Konto: ", ["account"], ", auf ", ["pinned"], " festgelegt"],
+  "62f81e239c20ad50": "Automatischer Wechsel ist für Claude-Konten noch nicht verfügbar",
+  "510ce1f52b12085b": "Kein anderes Konto in diesem Pool",
+  "f58c57aa3e838e78": "Wechsel ist aus",
+  "653906b51a7e3437": [
+    "Jetzt auf ",
+    ["account"],
+    "; bleibt dort, solange du nichts anderes wählst"
+  ],
+  "84cfac92889f0c74": [
+    ["account"],
+    " ist bis ",
+    ["time"],
+    " aufgebraucht; wechselt diesen Thread zu einem anderen Konto"
+  ],
+  "3a0a7d4cfcfe16f5": [
+    "Wechselt diesen Thread kurz vor dem Limit von ",
+    ["account"],
+    " zu einem anderen Konto"
+  ],
+  "4b897ce40f0d200a": [
+    "Wechselt diesen Thread kurz vor dem Limit von ",
+    ["account"],
+    " zu ",
+    ["destination"]
+  ],
+  "3a4bf729dbbfa0fe": "Auf diesem Rechner nicht angemeldet",
+  "da07d7fbacbb1709": ["Wartet bis ", ["time"]],
+  "179b07477794bac2": ["Wartet bis ", ["time"], ", wenn aufgebraucht"],
+  "dc2dba10a4ff852d": [["percent"], " % übrig"],
+  "4e5b4ac9d2f9c4d7": ["Kehrt um ", ["time"], " zu ", ["account"], " zurück"],
+  "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % übrig"],
+  "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
+  "9725bbb975462f34": ["Nächster Turn wechselt zu ", ["destination"]],
+  "4f0bc0bbd735b3b5": [
+    "Nächster Turn wechselt zu ",
+    ["destination"],
+    ", das noch ",
+    ["percent"],
+    " % übrig hat"
+  ],
   "3d99040e64e890ed": "Zeigt den vollständigen Pi-Status",
   "fb9c21fffbf9a7a4": ["Agenten öffnen, ", ["agents"]],
   "da53e8b2e6b0f117": "Öffnet die Subagenten dieser Runde",

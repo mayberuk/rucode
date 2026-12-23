@@ -207,6 +207,7 @@ import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
+import { AccountSwitchBanner } from "./AccountSwitchBanner";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
@@ -1969,6 +1970,13 @@ function ThreadDetailBody(
                         />
                       </Animated.View>
                     ) : null}
+                    {props.draftMode ? null : (
+                      <AccountSwitchBanner
+                        key={selectedThreadKey}
+                        thread={props.selectedThread}
+                        canOperateThread={props.canOperateThread}
+                      />
+                    )}
                     {usageLimitsReport && activeUserInputRequestId === null ? (
                       <Animated.View
                         className="shrink-0 px-4"
