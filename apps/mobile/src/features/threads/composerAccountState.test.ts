@@ -220,6 +220,7 @@ describe("composerAccountChip", () => {
       fromLeftPercent: 7,
       toLeftPercent: 88,
       moveAtLeftPercent: 5,
+      reason: "fiveHourLow",
       windowKind: "session",
     });
     // Spare's weekly window is its tighter one (62%); the move is about the 5-hour window (88%).
@@ -251,6 +252,7 @@ describe("composerAccountChip", () => {
       fromLeftPercent: 5,
       toLeftPercent: 88,
       moveAtLeftPercent: 5,
+      reason: "fiveHourLow",
       windowKind: "session",
     });
   });
