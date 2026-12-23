@@ -8,6 +8,7 @@ import {
   NodeId,
   OrchestratorMcpFailure,
   ProjectId,
+  ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
   ProviderInstanceId,
@@ -607,6 +608,60 @@ it.effect("a thread is reported idle once, since its newest run ended", () =>
     yield* TestClock.adjust("10 minutes");
     yield* write(userMessage(worker, "after", "2026-12-13T10:31:00.000Z"));
     assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("a command left running holds back the idle line only while the thread awaits it", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const driverKind = ProviderDriverKind.make("claudeAgent");
+    const stopped = (ordinal: number, end: string, wait: { readonly awaited?: true }) =>
+      write(
+        {
+          type: "provider-thread.updated",
+          id: EventId.make(`event:provider-thread:${ordinal}`),
+          threadId: worker,
+          driver: driverKind,
+          providerInstanceId: provider,
+          occurredAt: at(end),
+          payload: {
+            id: ProviderThreadId.make("provider-thread:worker"),
+            driver: driverKind,
+            providerInstanceId: provider,
+            providerSessionId: null,
+            appThreadId: worker,
+            ownerNodeId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: at(START),
+            updatedAt: at(end),
+            pendingBackgroundTasks: [{ kind: "command", taskId: "task:command", ...wait }],
+          },
+        },
+        runEvent("run.updated", {
+          ...run(worker, `run:${ordinal}`, ordinal, "completed"),
+          completedAt: at(end),
+        }),
+        userMessage(worker, `handled-${ordinal}`, end),
+      );
+
+    yield* stopped(1, "2026-12-13T10:01:00.000Z", { awaited: true });
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    yield* TestClock.adjust("10 minutes");
+    yield* stopped(2, "2026-12-13T10:15:00.000Z", {});
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    yield* TestClock.adjust("10 minutes");
+    yield* write(userMessage(worker, "after", "2026-12-13T10:26:00.000Z"));
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "thread-idle",
+      threadId: worker,
+      since: "2026-12-13T10:15:00.000Z",
+    });
   }).pipe(Effect.provide(testLayer)),
 );
 

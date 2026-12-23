@@ -16,6 +16,7 @@ import type {
   ThreadPullRequestLink,
   MessageId,
 } from "@t3tools/contracts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -309,7 +310,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       if (
         shell === null ||
         shell.activeRunId !== null ||
-        (shell.pendingBackgroundTasks?.length ?? 0) > 0
+        backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
       ) {
         return;
       }
