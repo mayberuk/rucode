@@ -55,6 +55,8 @@ function SubscriptionUsage(
       : undefined;
   const primary = palette?.foreground ?? "primary";
   const secondary = palette?.secondary ?? "secondary";
+  const danger =
+    palette?.danger ?? (widgetEnvironment.colorScheme === "light" ? "#dc2626" : "#fca5a5");
   // English until the app publishes its first snapshot in the UI language.
   const text = props.text ?? {
     refresh: "Open T3 to refresh",
@@ -78,6 +80,11 @@ function SubscriptionUsage(
     // oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text
     { name: "Claude", detail: "Open T3 to connect", windows: [], expiresAt: 0 },
   ];
+  const urgentRank = Math.min(
+    ...providers.flatMap((provider) =>
+      now < provider.expiresAt ? (provider.coverage ?? []).map((line) => line.rank) : [],
+    ),
+  );
   const columns = providers.map((provider) => {
     const stale = provider.windows.length > 0 && now >= provider.expiresAt;
     const period =
@@ -95,8 +102,15 @@ function SubscriptionUsage(
       windows.find((window) => window.kind === "session"),
       windows.find((window) => window.kind === "weekly"),
     ].filter((window) => window !== undefined);
+    const coverage =
+      now < provider.expiresAt
+        ? (provider.coverage ?? []).filter((line) => !compact || line.rank === urgentRank)
+        : [];
+    // A small widget has room for its urgent line only beside a single window.
     const shown =
-      accessory || widgetEnvironment.levelOfDetail === "simplified"
+      accessory ||
+      widgetEnvironment.levelOfDetail === "simplified" ||
+      (family === "systemSmall" && coverage.length > 0)
         ? tightest
           ? [tightest]
           : []
@@ -117,6 +131,18 @@ function SubscriptionUsage(
         : provider.detail;
     const hiddenCount =
       (period === "auto" ? (provider.totalWindows ?? windows.length) : windows.length) - limit;
+    const coverageLines = coverage.map((line) => (
+      <Text
+        key={line.text}
+        modifiers={[
+          font({ textStyle: "caption2" }),
+          foregroundStyle(line.attention && !monochrome ? danger : secondary),
+          lineLimit(2),
+        ]}
+      >
+        {line.text}
+      </Text>
+    ));
     const barModifiers = [
       progressViewStyle("linear"),
       frame({ height: 4 }),
@@ -131,16 +157,19 @@ function SubscriptionUsage(
           modifiers={[
             accessibilityElement("ignore"),
             accessibilityLabel(
-              tightest
-                ? text.windowAccessibility
-                    .replace("{provider}", provider.name)
-                    .replace("{window}", tightest.label)
-                    .replace("{remaining}", String(tightest.remaining))
-                    .replace("{reset}", tightest.reset)
-                    .replace("{detail}", provider.detail)
-                : text.providerAccessibility
-                    .replace("{provider}", provider.name)
-                    .replace("{detail}", detail),
+              [
+                tightest
+                  ? text.windowAccessibility
+                      .replace("{provider}", provider.name)
+                      .replace("{window}", tightest.label)
+                      .replace("{remaining}", String(tightest.remaining))
+                      .replace("{reset}", tightest.reset)
+                      .replace("{detail}", provider.detail)
+                  : text.providerAccessibility
+                      .replace("{provider}", provider.name)
+                      .replace("{detail}", detail),
+                ...coverage.map((line) => line.text),
+              ].join(" "),
             ),
           ]}
         >
@@ -171,7 +200,9 @@ function SubscriptionUsage(
                   : text.openApp}
             </Text>
           </HStack>
-          {tightest ? (
+          {coverageLines}
+          {/* The line takes the bar's height; the percentage above still states the limit. */}
+          {tightest && coverage.length === 0 ? (
             <ProgressView value={tightest.remaining / 100} modifiers={barModifiers} />
           ) : null}
         </VStack>
@@ -196,7 +227,10 @@ function SubscriptionUsage(
         >
           {provider.name}
         </Text>
-        {!compact || shown.length === 0 ? (
+        {coverageLines}
+        {shown.length === 0 ||
+        (!compact &&
+          (coverage.length === 0 || (!dense && detail !== text.subscriptionRemaining))) ? (
           <Text
             modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
           >
@@ -239,19 +273,15 @@ function SubscriptionUsage(
                   }),
                   lineLimit(1),
                   layoutPriority(1),
-                  foregroundStyle(
-                    window.remaining <= 10 && !monochrome
-                      ? (palette?.danger ??
-                          (widgetEnvironment.colorScheme === "light" ? "#dc2626" : "#fca5a5"))
-                      : primary,
-                  ),
+                  foregroundStyle(window.remaining <= 10 && !monochrome ? danger : primary),
                 ]}
               >
                 {text.percentLeft.replace("{remaining}", String(window.remaining))}
               </Text>
             </HStack>
             <ProgressView value={window.remaining / 100} modifiers={barModifiers} />
-            {!compact ? (
+            {/* A medium widget has no height for coverage lines beside the detail and reset times. */}
+            {!compact && !(dense && coverage.length > 0) ? (
               <Text modifiers={[font({ size: 10 }), foregroundStyle(secondary), lineLimit(1)]}>
                 {window.reset}
               </Text>

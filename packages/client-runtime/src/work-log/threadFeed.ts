@@ -45,6 +45,7 @@ import {
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
+  AccountSwitchRecord,
   ChatAttachment,
   MessageId,
   OrchestrationV2Actor,
@@ -173,6 +174,16 @@ type RawThreadFeedEntry = (
       readonly id: string;
       readonly createdAt: string;
       readonly message: ThreadFeedMessage;
+      /** The account divider already says what changed, so no model switch divider is drawn. */
+      readonly coveredByAccountSwitch?: true;
+    }
+  | {
+      readonly type: "account-switch";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly turnItemId: string;
+      readonly switch: AccountSwitchRecord;
     }
   | {
       readonly type: "activity";
@@ -222,7 +233,10 @@ export function feedEntryHistoryEndOrdinal(entry: ThreadFeedEntry): number | und
 }
 
 type ThreadFeedEntryContent =
-  | Extract<RawThreadFeedEntry, { type: "message" | "html-render" | "sent-message" | "mcp-app" }>
+  | Extract<
+      RawThreadFeedEntry,
+      { type: "message" | "account-switch" | "html-render" | "sent-message" | "mcp-app" }
+    >
   | {
       readonly type: "activity-group";
       readonly id: string;
@@ -365,6 +379,7 @@ const projectedEntriesCache = new WeakMap<
   {
     readonly attemptId: RunAttemptId | null;
     readonly locale: string | undefined;
+    readonly coveredByAccountSwitch: boolean;
     readonly entries: ReadonlyArray<RawThreadFeedEntry>;
   }
 >();
@@ -1794,6 +1809,7 @@ function latestRunsEqual(left: ThreadFeedLatestRun | null, right: ThreadFeedLate
 /** Rows a fold leaves in view; the live fold skips them too, so settling keeps its place. */
 function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   return (
+    entry.type === "account-switch" ||
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
     entry.type === "mcp-app" ||
@@ -2859,6 +2875,7 @@ interface ThreadFeedBuild {
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
+  readonly switchedRunIds: ReadonlySet<RunId>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   /** Grouping is empty before `row`: the rows before it produced `feed.slice(0, feedLength)`. */
   readonly restarts: ReadonlyArray<{ readonly row: number; readonly feedLength: number }>;
@@ -2951,6 +2968,7 @@ export function buildThreadFeed(
   // An answer that started a later run stays a normal message at that run's position.
   const foldedAnswerRunIdByMessageId = new Map<string, RunId | null>();
   const delegatedChildrenByRun = new Map<RunId, Set<string>>();
+  const switchedRunIds = new Set<RunId>();
   for (const { item } of visibleTurnItems) {
     if (item.type === "user_input_request" && item.questionAnswer) {
       foldedAnswerRunIdByMessageId.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
@@ -2958,6 +2976,8 @@ export function buildThreadFeed(
       const children = delegatedChildrenByRun.get(item.runId) ?? new Set<string>();
       children.add(item.subagentId);
       delegatedChildrenByRun.set(item.runId, children);
+    } else if (item.type === "account_switch" && item.switch.runId !== null) {
+      switchedRunIds.add(item.switch.runId);
     }
   }
 
@@ -2971,7 +2991,8 @@ export function buildThreadFeed(
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
-    setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun)
+    setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun) &&
+    setsEqual(previous.switchedRunIds, switchedRunIds)
   ) {
     const firstChanged = firstChangedIndex(previous.rows, visibleTurnItems);
     restartIndex = previous.restarts.length - 1;
@@ -3025,9 +3046,15 @@ export function buildThreadFeed(
     ) {
       continue;
     }
+    const coveredByAccountSwitch = item.runId !== null && switchedRunIds.has(item.runId);
+    if (item.type === "handoff" && coveredByAccountSwitch) continue;
     const attemptId = resolveAttemptId(item);
     const cached = projectedEntriesCache.get(row);
-    if (cached?.attemptId === attemptId && cached.locale === locale) {
+    if (
+      cached?.attemptId === attemptId &&
+      cached.locale === locale &&
+      cached.coveredByAccountSwitch === coveredByAccountSwitch
+    ) {
       for (const entry of cached.entries) {
         entries.push(entry);
         entryRows.push(index);
@@ -3048,7 +3075,12 @@ export function buildThreadFeed(
         runId: item.runId,
         render,
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, {
+        attemptId,
+        locale,
+        coveredByAccountSwitch,
+        entries: [entry],
+      });
       entries.push(entry);
       entryRows.push(index);
       continue;
@@ -3066,7 +3098,32 @@ export function buildThreadFeed(
         runId: item.runId,
         text: sentMessage,
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, {
+        attemptId,
+        locale,
+        coveredByAccountSwitch,
+        entries: [entry],
+      });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    if (item.type === "account_switch") {
+      const entry: RawThreadFeedEntry = {
+        type: "account-switch",
+        id: item.id,
+        turnItemId: item.id,
+        historyEndOrdinal: item.ordinal,
+        createdAt,
+        runId: item.runId,
+        switch: item.switch,
+      };
+      projectedEntriesCache.set(row, {
+        attemptId,
+        locale,
+        coveredByAccountSwitch,
+        entries: [entry],
+      });
       entries.push(entry);
       entryRows.push(index);
       continue;
@@ -3077,6 +3134,7 @@ export function buildThreadFeed(
         type: "message",
         id: item.messageId,
         createdAt,
+        ...(coveredByAccountSwitch ? { coveredByAccountSwitch } : {}),
         message: {
           id: item.messageId,
           role: item.type === "user_message" ? "user" : "assistant",
@@ -3103,7 +3161,12 @@ export function buildThreadFeed(
           projectedItem: row,
         },
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, {
+        attemptId,
+        locale,
+        coveredByAccountSwitch,
+        entries: [entry],
+      });
       entries.push(entry);
       entryRows.push(index);
       continue;
@@ -3127,7 +3190,12 @@ export function buildThreadFeed(
         app,
       });
     }
-    projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
+    projectedEntriesCache.set(row, {
+      attemptId,
+      locale,
+      coveredByAccountSwitch,
+      entries: rowEntries,
+    });
     for (const entry of rowEntries) {
       entries.push(entry);
       entryRows.push(index);
@@ -3195,6 +3263,7 @@ export function buildThreadFeed(
             nodes: options?.nodes,
             foldedAnswerRunIdByMessageId,
             delegatedChildrenByRun,
+            switchedRunIds,
             feed,
             restarts,
           };

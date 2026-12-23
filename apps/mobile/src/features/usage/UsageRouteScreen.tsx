@@ -57,15 +57,16 @@ import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
-import { UsageLimitsSection } from "./UsageLimitsPooled";
+import { useRefreshAccounts } from "../../state/accounts";
+import { UsageAccountsSection, usageViewForTab } from "./UsageAccountsSection";
 import type { UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
-type UsageView = UsageChartMetric | "limits";
+type UsageView = UsageChartMetric | "accounts";
 const VIEW_OPTIONS = [
+  { value: "accounts", label: msg({ context: "usage view tab, provider accounts" })`Accounts` },
   { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
   { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
-  { value: "limits", label: msg({ context: "usage view tab, subscription limits" })`Limits` },
 ] as const satisfies readonly { value: UsageView; label: string | Msg }[];
 
 const WINDOW_OPTIONS = [
@@ -129,12 +130,12 @@ function UsageScreen(props: {
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const [selection, setSelection] = useState(() => ({
     params: props.tabParam,
-    view: (props.tabParam === "usage" ? "cost" : "limits") as UsageView,
+    view: usageViewForTab(props.tabParam) as UsageView,
   }));
   if (selection.params !== props.tabParam) {
     setSelection({
       params: props.tabParam,
-      view: props.tabParam === "usage" ? "cost" : "limits",
+      view: usageViewForTab(props.tabParam),
     });
   }
   const { view } = selection;
@@ -159,8 +160,9 @@ function UsageScreen(props: {
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
     selectedEnvironmentIds,
-    isFocused && view === "limits" && !headerOnly,
+    isFocused && view === "accounts" && !headerOnly,
   );
+  const refreshAccounts = useRefreshAccounts();
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
     m,
@@ -192,7 +194,7 @@ function UsageScreen(props: {
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
-  const showingLimits = view === "limits";
+  const showingAccounts = view === "accounts";
   const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
   const progress = usageProgress(
     selectedEnvironments,
@@ -283,10 +285,17 @@ function UsageScreen(props: {
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           refreshControl={
-            showingLimits || canReadDiagnostics ? (
+            showingAccounts || canReadDiagnostics ? (
               <RefreshControl
-                refreshing={showingLimits ? limits.refreshing : refreshingUsage}
-                onRefresh={showingLimits ? () => void limits.refresh() : refreshWindow}
+                refreshing={showingAccounts ? limits.refreshing : refreshingUsage}
+                onRefresh={
+                  showingAccounts
+                    ? () => {
+                        refreshAccounts();
+                        void limits.refresh();
+                      }
+                    : refreshWindow
+                }
               />
             ) : undefined
           }
@@ -294,7 +303,7 @@ function UsageScreen(props: {
           <View className="w-full gap-6 self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
             {wide ? (
               <View className="flex-row items-center gap-3">
-                {showingLimits ? (
+                {showingAccounts ? (
                   <View className="flex-1" />
                 ) : (
                   <SegmentedControl
@@ -323,14 +332,14 @@ function UsageScreen(props: {
               />
             )}
             <Animated.View
-              key={showingLimits ? "limits" : "usage"}
+              key={showingAccounts ? "accounts" : "usage"}
               entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
               className="gap-6"
             >
               {accessPrompts.length > 0 ? (
                 <UsageAccessCard prompts={accessPrompts} />
-              ) : showingLimits ? (
-                <UsageLimitsSection
+              ) : showingAccounts ? (
+                <UsageAccountsSection
                   now={limits.now}
                   failedLabels={limits.failedLabels}
                   selectedEnvironmentIds={selectedEnvironmentIds}

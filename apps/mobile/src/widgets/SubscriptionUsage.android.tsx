@@ -77,6 +77,8 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
   const contentWidth = Math.max(0, widgetWidth - pad * 2);
   const contentHeight = Math.max(0, widgetHeight - pad * 2 - footer);
   const kindOrder: Record<string, number> = { session: 0, weekly: 1 };
+  // Narrow widgets stack the label above a full-width bar so bars and reset badges fit without clipping.
+  const narrow = contentWidth < 250;
 
   type Line =
     | {
@@ -116,27 +118,40 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     0,
   );
   const slots = lines.length + (dropped > 0 ? 1 : 0);
-  // Narrow widgets stack the label above a full-width bar so bars and reset badges fit without clipping.
-  const narrow = contentWidth < 250;
+  const compactRow = 20;
+  // Narrow widgets wrap the line so its time is not cut off.
+  const coverageRow = narrow ? 28 : 16;
+  const allCoverage = providers.flatMap((provider) =>
+    now < provider.expiresAt
+      ? (provider.coverage ?? []).map((line) => ({ ...line, provider: provider.name }))
+      : [],
+  );
+  const urgentRank = Math.min(...allCoverage.map((line) => line.rank));
+  // Every line shows only if the rows still fit under them and the column keeps to ten children.
+  const allFit =
+    allCoverage.length <= 8 &&
+    allCoverage.length * coverageRow + slots * compactRow <= contentHeight;
+  const coverage =
+    narrow || !allFit ? allCoverage.filter((line) => line.rank === urgentRank) : allCoverage;
+  const rowsHeight = Math.max(0, contentHeight - coverage.length * coverageRow);
   const stackedRow = 48;
   const wideRow = 34;
-  const compactRow = 20;
   const layout: "stacked" | "wide" | "compact" = narrow
-    ? slots * stackedRow <= contentHeight
+    ? slots * stackedRow <= rowsHeight
       ? "stacked"
       : "compact"
-    : slots * wideRow <= contentHeight
+    : slots * wideRow <= rowsHeight
       ? "wide"
       : "compact";
   const minRow = layout === "stacked" ? stackedRow : layout === "wide" ? wideRow : compactRow;
   // Glance columns hold at most ten children, the overflow note included.
-  const capacity = Math.max(1, Math.min(9, Math.floor(contentHeight / minRow)));
+  const capacity = Math.max(1, Math.min(9 - coverage.length, Math.floor(rowsHeight / minRow)));
   const shown = slots > capacity ? lines.slice(0, capacity - 1) : lines;
   const hidden = lines.length - shown.length + dropped;
   const visibleSlots = Math.max(1, shown.length + (hidden > 0 ? 1 : 0));
   // Share spare height across rows and center short lists so tall widgets do not leave a bottom void.
   const maxRowHeight = layout === "stacked" ? 88 : layout === "wide" ? 80 : 30;
-  const rowHeight = Math.min(maxRowHeight, contentHeight / visibleSlots);
+  const rowHeight = Math.min(maxRowHeight, rowsHeight / visibleSlots);
   const rowBarHeight =
     layout === "stacked"
       ? rowHeight >= 68
@@ -447,6 +462,23 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     );
   };
 
+  const coverageLine = (line: (typeof coverage)[number]) => (
+    <Text
+      key={`${line.provider}-${line.text}`}
+      color={line.attention ? colors.error : colors.muted}
+      maxLines={narrow ? 2 : 1}
+      style={{ fontSize: 10 }}
+      modifiers={[height(coverageRow)]}
+    >
+      {line.text.includes(line.provider) ? line.text : `${line.provider}  ${line.text}`}
+    </Text>
+  );
+  // Each provider's lines head its rows, and stay when its rows fold into "N more".
+  const body = providers.flatMap((provider) => [
+    ...coverage.filter((line) => line.provider === provider.name).map(coverageLine),
+    ...shown.filter((line) => line.provider === provider.name).map(row),
+  ]);
+
   return (
     // Android lacks widgetURL; one card Button routes taps to the app listener opening props.url.
     <Button
@@ -456,7 +488,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     >
       <Column modifiers={[fillMaxSize(), paddingAll(pad)]}>
         <Column verticalAlignment="center" modifiers={[fillMaxWidth(), height(contentHeight)]}>
-          {shown.map(row)}
+          {body}
           {hidden > 0 ? (
             <Text color={colors.muted} maxLines={1} style={{ fontSize: 10 }}>
               {/* oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text */}

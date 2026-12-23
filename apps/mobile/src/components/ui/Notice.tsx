@@ -5,6 +5,7 @@ import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
 import { cn } from "../../lib/cn";
 import { AppText } from "./AppText";
 import { SymbolView, type AppSymbolName } from "./AppSymbol";
+import { Button } from "./Button";
 import { GlassSurface } from "./GlassSurface";
 
 export function Notice(props: {
@@ -15,6 +16,7 @@ export function Notice(props: {
   readonly floating?: boolean;
   readonly onDismiss?: () => void;
   readonly dismissLabel?: string;
+  readonly action?: { readonly label: string; readonly onPress: () => void };
 }) {
   const gt = useGT();
   const danger = props.tone === "danger";
@@ -39,18 +41,28 @@ export function Notice(props: {
           />
         </View>
       ) : null}
-      <AppText
-        selectable
-        textRole="footnote"
-        accessibilityLiveRegion="polite"
-        className={cn(
-          "min-w-0 flex-1",
-          danger ? "text-danger-foreground" : "text-foreground",
-          !props.floating && "font-t3-medium",
-        )}
-      >
-        {props.message}
-      </AppText>
+      <View className="min-w-0 flex-1 items-start gap-2">
+        <AppText
+          selectable
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className={cn(
+            "self-stretch",
+            danger ? "text-danger-foreground" : "text-foreground",
+            !props.floating && "font-t3-medium",
+          )}
+        >
+          {props.message}
+        </AppText>
+        {props.action ? (
+          <Button
+            size="compact"
+            tone={danger ? "danger" : "secondary"}
+            label={props.action.label}
+            onPress={props.action.onPress}
+          />
+        ) : null}
+      </View>
       {props.onDismiss ? (
         <Pressable
           accessibilityRole="button"

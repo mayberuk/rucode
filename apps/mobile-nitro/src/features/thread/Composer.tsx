@@ -138,6 +138,8 @@ import {
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
+import { AccountSwitchBanner } from "./AccountSwitchBanner.tsx";
+import { ComposerAccountChip } from "./ComposerAccountChip.tsx";
 import { useDictation } from "./dictation.ts";
 import {
   type ComposerSendPresentation,
@@ -1071,6 +1073,14 @@ export function Composer(props: {
     <>
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
+      {props.onSend === undefined ? (
+        <ComposerAccountChip
+          threadRef={props.threadRef}
+          compact={!expanded}
+          disabled={!canOperate}
+          height={BUTTON}
+        />
+      ) : null}
       <ModelChip threadRef={props.threadRef} compact={!expanded} />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {/* apps/mobile hides dictation where no transcriber is available. */}
@@ -1203,6 +1213,9 @@ export function Composer(props: {
           )}
           onDismiss={() => setFreshSessionPending(composerKey, false)}
         />
+      ) : null}
+      {props.onSend === undefined ? (
+        <AccountSwitchBanner threadRef={props.threadRef} canOperate={canOperate} />
       ) : null}
       {usageOpenedAt === null ? null : (
         <ComposerUsageLimits

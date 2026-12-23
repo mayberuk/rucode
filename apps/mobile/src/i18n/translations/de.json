@@ -77,6 +77,8 @@
   "d203713c8ff65b1e": "PRs",
   "307416b42698c471": "Issues",
   "9549028c19657d3b": "Workflow",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
+  "2766377be360c044": "Einstellungen konnten nicht gespeichert werden",
   "f080d6e3b4b5fd44": ["Entferne Anhänge, bis es höchstens ", ["max"], " sind."],
   "35325225704f953e": "Fehlgeschlagenen Anhang erneut versuchen oder entfernen",
   "3b7e9f240a52a34f": "Dieser Server unterstützt keine Bild-Uploads.",
@@ -246,6 +248,66 @@
   "4254e3d054697333": ["Nächste Zurücksetzung ", ["time"]],
   "d476966d0432c477": ["Zurücksetzung ", ["time"]],
   "d4111b58decfa721": "Zeitpunkt der Zurücksetzung nicht verfügbar",
+  "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
+  "5175ffd8154a4a47": ["Gib diesen Code ein unter ", ["url"], "."],
+  "7e1af7e45a4afe12": "Code kopieren",
+  "486875c2bf7a5c8c": "Der Code konnte nicht kopiert werden.",
+  "667cfc8bcb7590ba": "Anmeldeseite öffnen",
+  "9748c9521b19387c": "Warte, bis du im Browser fertig bist. Das schließt sich von selbst.",
+  "137074805e20238a": "Browser bei localhost:1455 gelandet? Füge stattdessen die Adresse ein",
+  "c943cb9a79d665ba": "Füge den Code oder die Adresse ein, bei der der Browser gelandet ist",
+  "982c471455cc6737": "Code oder Adresse",
+  "9de32c3d300b0532": "Wenn die Seite nicht geladen wurde (localhost:…), kopiere ihre Adresse aus der Adressleiste.",
+  "3cdc82d6554f7846": "Weiter",
+  "cd31ebcb15054d4a": "Name",
+  "8b2ce05242d06d4b": "Trotzdem anmelden",
+  "130f894b6471301c": "Trotzdem anmelden …",
+  "54aa046892677e0e": "Erneut versuchen",
+  "783bc75769839629": "Konto hinzufügen",
+  "0829c83ad016e14c": "Als neues Konto verwenden",
+  "0a85b907cb9dc873": "Fertig",
+  "26e0357aa9504bdc": ["Bei ", ["provider"], " auf ", ["machine"], " anmelden"],
+  "0731d3d57bf6ea63": [
+    "Die Anmeldung läuft auf ",
+    ["machine"],
+    ". RuCode gibt den Code oder die Adresse an die CLI weiter und sieht dein Passwort nie."
+  ],
+  "ec3f08a50e06f23e": ["Callback-Link · Anmeldung wird auf ", ["machine"], " abgeschlossen"],
+  "2c0b89d878f628e1": ["Anmeldung auf ", ["machine"], " wird gestartet …"],
+  "c1283c7cfeec454e": ["Anmeldung auf ", ["machine"], " wird abgeschlossen …"],
+  "9fc2ebc04b5c77bc": ["Konto auf ", ["machine"], " wird gelesen …"],
+  "6824d5cc5fcf6372": "Arbeitsorganisation",
+  "cc3ca0c6619d8bc9": "Private Konten",
+  "c363f9f286ae2705": [["provider"], " Arbeit"],
+  "3a41d632f160f429": [["provider"], " Arbeit ", ["ordinal"]],
+  "97b90801a4366413": [["provider"], " privat"],
+  "e5bdfefaea06874a": [["provider"], " privat ", ["ordinal"]],
+  "b644504fb33fe9ed": [["account"], " zu ", ["pool"], " hinzugefügt"],
+  "0ee086621a10a7a9": "Erneut angemeldet",
+  "b6ab481c123893dc": [
+    ["machine"],
+    " nimmt nur Arbeitskonten an, daher wird dieses private Konto dort nicht hinzugefügt."
+  ],
+  "02d1b51819f8089f": [
+    ["machine"],
+    " nimmt nur private Konten an, daher wird dieses Arbeitskonto dort nicht hinzugefügt."
+  ],
+  "6d6b640e0194366c": "Die Anmeldung läge dann auf einem Arbeitsrechner, auf dem dein Arbeitgeber sie möglicherweise lesen kann. Arbeits-Chats verwenden sie trotzdem nie.",
+  "29a9477db964ab3d": "Die Anmeldung läge dann auf einem privaten Rechner, außerhalb der Kontrolle deines Arbeitgebers. Private Chats verwenden sie trotzdem nie.",
+  "0930ad3df8f400be": ["Auf ", ["machine"], " hat sich ein anderes Konto angemeldet."],
+  "6f4c8e2f93cf27f3": [
+    "Die Verbindung zu ",
+    ["machine"],
+    " ist abgebrochen, bevor eine Antwort kam. Sobald sie wieder steht, wird erneut geprüft."
+  ],
+  "34dc568415955c0b": [["machine"], " hat das Konto nicht hinzugefügt."],
+  "17cc59d210f04625": [
+    "Die Verbindung zu ",
+    ["machine"],
+    " ist abgebrochen. Versuche es erneut, sobald sie wieder steht."
+  ],
+  "e65d3e4e6a7680af": "Die Anmeldung wurde nicht abgeschlossen.",
+  "6d1af0c523757132": "claude.ai öffnen",
   "7f259835c8818a22": "URL eingeben",
   "f2c28d57ce1b0bae": "Bild-in-Bild ist nicht verfügbar",
   "3e2baa73d40b4fe6": "Diese Adresse konnte nicht geöffnet werden",
@@ -304,7 +366,6 @@
     ["port"],
     ". Starte dort den Server und versuche es dann erneut."
   ],
-  "54aa046892677e0e": "Erneut versuchen",
   "c6e1fb334b55c06c": "Die Seite fordert Dateien an.",
   "30591f7cc1362b53": "Die Seite fordert eine Datei an.",
   "91eb878d25ed1496": "Dateien für eine Seite auszuwählen ist in dieser App noch nicht verfügbar.",
@@ -677,7 +738,6 @@
   "ea787f86d6102a07": "Aktiv",
   "0cf13c0cce4c25bc": "Zurückgestellt",
   "f8d9f7cd7fdae259": "Erledigt",
-  "0a85b907cb9dc873": "Fertig",
   "e708e26a76b0d6d4": "Ziehen zum Neuanordnen, Anheften oder Erledigen. Änderungen werden beim Loslassen gespeichert.",
   "d01cbbcbbb3545c6": "Nach oben",
   "020d18c320e5dd3f": "Nach unten",
@@ -1293,7 +1353,6 @@
   "50202720d8a9c7b6": "Von einer Remote-URL klonen",
   "43041d19ddc9da7c": [["provider"], " ", ["hint"], " klonen"],
   "8d3d8e56b406b05c": "Wird gesucht…",
-  "3cdc82d6554f7846": "Weiter",
   "6ed794c5b109c48f": "Repository suchen",
   "12d14d309624aefd": "Dieser Ordner existiert noch nicht. Beim Klonen wird er erstellt.",
   "48340d313b1ee61e": "Ordner durchsuchen",
@@ -2234,7 +2293,6 @@
   "a73f75d3b7d5a956": "Markiere jede zu mergende Ebene als bereit für Review.",
   "ac3738ed4aa2003c": "Aktualisiere den Stack, um vor dem Mergen seine neuesten Revisionen zu laden.",
   "181a346ebbedf4a6": "Die Liste konnte nicht weitergeschaltet werden. Versuch es erneut.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "6c1c9d5885e3d6a0": "Pull Requests konnten nicht geladen werden.",
   "f8be452f9c548a18": "Keine Auswahl",
   "542ece2a99201145": "Wähle zuerst eine Diff-Zeile oder einen Bereich.",
@@ -2795,7 +2853,6 @@
   "505a2a9deaa8fa0e": "Abmelden",
   "06d3ece653f15dc6": "Doku",
   "df46d80683a60ebe": ["Gib auf der Anmeldeseite den Code ", ["code"], " ein."],
-  "667cfc8bcb7590ba": "Anmeldeseite öffnen",
   "f40361cc4c7c3dbf": "Erlauben und Anmeldelink anzeigen",
   "19c9f7874920b6af": "Terminal-Antwort",
   "589f0207741dde84": "Antwort senden",
@@ -2991,7 +3048,6 @@
     ", gefolgt von der Issue-ID und einer kurzen Beschreibung."
   ],
   "4852645639b5285a": "Anweisungen speichern",
-  "2766377be360c044": "Einstellungen konnten nicht gespeichert werden",
   "1a4a8e845b1c3a17": "Wähle ein Projekt mit einem Checkout in einer verbundenen Umgebung.",
   "fcfd9931dae568c4": "Verbinde eine Umgebung, um ihre Einstellungen zu ändern.",
   "7baeba88b961ec4c": "Umgebungsweite Einstellung. Wähle „Alle Projekte“, um sie zu ändern.",
@@ -3836,7 +3892,6 @@
   "a50f9d3f970dd4f7": "Diese App kann nicht angezeigt werden.",
   "247271111f0b1553": ["Bei ", ["server"], " anmelden"],
   "73d44d409110de05": "Die Anmeldung konnte nicht fortgesetzt werden. Versuche es erneut.",
-  "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
   "26b95e1b582381ed": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "08ace06c89b1257e": "Anmeldung abschließen",
   "702686f194689cec": "Nicht mehr fragen",
@@ -4255,6 +4310,9 @@
   "fb2fe827fc0ce688": "Angemeldet",
   "689e6589f69aad05": "Quelle",
   "70fa821e7d835c51": "Reset-Guthaben",
+  "ee01a488c3181a26": "Nutzung wird geladen…",
+  "ced816ea24d410ac": "Automatischer Wechsel",
+  "eea9c9de08a4ad90": "Diese Verbindung kann keine Einstellungen ändern.",
   "b00acc791a8e0a29": "Über dem Tempo",
   "552e139c0166cffe": "Im Tempo",
   "e9a32d3bc6c4b17d": "Unter dem Tempo",
@@ -4267,9 +4325,9 @@
     " konnte die Limits nicht aktualisieren. Die zuletzt bekannten Werte werden angezeigt."
   ],
   "0ffc40a6b1b0d648": ["Nutzung auf ", ["host"], " verwalten"],
+  "fda73348844d77fb": "Konten",
   "b8e877bba55ea3a9": "Kosten",
   "dab15818ceaf3daa": "Tokens",
-  "61d53d6d3bf8a11b": "Limits",
   "b5d9ada59fb5a6a6": "24 Std.",
   "38a1344129f36659": "7 T.",
   "ae0871f26313fba4": "30 T.",
@@ -4329,6 +4387,57 @@
   "fa9f7f538b97854d": [["share"], " der Tokens · keine bekannten Preise"],
   "c6cd87704b0dea55": ["keine bekannten Tarife · ", ["tokens"], " Tokens"],
   "2f3938b87c64406c": "Ohne Preis",
+  "4dae288a1d2ec708": "gestern",
+  "c5b58e0e3814184e": "Arbeit",
+  "85e139f2d0305dbe": ["Arbeit ", ["ordinal"]],
+  "594d9409e78d87ad": "Privat",
+  "08b7161a1d3ade94": ["Privat ", ["ordinal"]],
+  "8d2ee101735b7c70": [
+    "In Nutzung · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agent"],
+        "other": [["count"], " Agenten"]
+      }
+    ]
+  ],
+  "e0ca61fd142ff8d3": "Als Nächstes",
+  "fd4dfd722cfbfaff": ["Begrenzt bis ", ["time"]],
+  "8d7a23fa8cdee82f": ["Anderes Konto auf ", ["machine"]],
+  "9052ec822facbcc8": "Anmeldung abgelaufen",
+  "8bdea83fb3f7850a": "Abgemeldet",
+  "9c0b41a03bbedf11": "Anmeldung läuft bald ab",
+  "b2b39121e073100c": ["Anmeldung läuft ab: ", ["day"]],
+  "35652ef65092fb27": "Anmeldung nicht geprüft",
+  "666fdf9ad75a52a1": "ein anderes Konto",
+  "a79d4c5b4e8fc550": [
+    "Übergabe an ",
+    ["account"],
+    " ~",
+    ["time"],
+    " · füllt sich ",
+    ["refill"],
+    " auf"
+  ],
+  "9aa7c98183a908a1": ["Übergabe an ", ["account"], " ~", ["time"]],
+  "3a747f7e206ad3c6": ["Übergabe an ", ["account"], " · füllt sich ", ["refill"], " auf"],
+  "ec16f1362e58f968": ["Übergabe an ", ["account"]],
+  "fcb74b28dc0b123d": ["Aufgebraucht ~", ["time"]],
+  "de4b06d6ccebeac8": ["Aufgebraucht ~", ["time"], " · Lücke bis ", ["until"]],
+  "1ef7e3b4aa5c43b9": "Reicht über den Reset hinaus",
+  "717d88e22d7c1404": ["≈", ["percent"], " % ungenutzt beim Reset"],
+  "b3964baea0dc7f85": ["Letzter Stand ", ["percent"], " % übrig · ", ["when"]],
+  "b2dda1d775455894": ["Lücke ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["Lücke ", ["start"], "–", ["end"]],
+  "fb6af554ba1aeb1a": ["Abgedeckt bis ", ["when"]],
+  "34aa9bcf6b9c601a": "Woche",
+  "ab953edab38edb97": "5 Std.",
+  "071cc6b77f2612c3": [["machine"], " meldet sich nicht"],
+  "a1212c7ed3d4e42d": ["Nutzung von ", ["answered"], " von ", ["total"], " Rechnern"],
+  "fc6bbc6194054549": "Gemischt · Einschalten",
+  "2e35cccc2cbb9a4c": "Gemischt · Ausschalten",
   "960c41b8acd78b7a": "wird jetzt zurückgesetzt",
   "f7824e97228dad3e": "Wird gleich zurückgesetzt",
   "cae675e4fe1f0bae": ["wird in ", ["duration"], " zurückgesetzt"],
@@ -10973,7 +11082,6 @@
   "a4551afb9f8ca5db": "Zitieren",
   "a64fc1719e73c34e": "Ab hier vorlesen",
   "121f65863c7ba81c": "Kopieren",
-  "7e1af7e45a4afe12": "Code kopieren",
   "d10c9348f818220f": "Der Diagramm-Renderer konnte nicht geladen werden.",
   "64e950d19d0040cd": "Das Diagramm konnte nicht gerendert werden.",
   "d69220a359d235f6": "Diagramm anzeigen",
@@ -11428,6 +11536,22 @@
   "a1a79b14515e8dba": "Dieses Video konnte nicht geladen werden. Prüfe die Verbindung und versuch es erneut.",
   "df9802dc2391f80d": "Video konnte nicht geöffnet werden",
   "1f38fd1449f594cc": "Dieses Video konnte nicht geladen oder abgespielt werden. Prüfe die Verbindung oder halte das Video gedrückt, um das Original zu speichern oder zu teilen.",
+  "6935c2db23e386b8": "Adresse einfügen, bei der der Browser gelandet ist",
+  "a8b563c9ef3ecc62": "Wenn die Seite nicht geladen wurde (localhost:…), kopiere ihre Adresse aus der Adressleiste.",
+  "381a3077dbd41278": [
+    "Gib diesen Code ein unter",
+    " ",
+    {
+      "t": "Text",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "6efa332c94daa959": "Browser bei localhost:1455 gelandet? Füge stattdessen die Adresse ein",
   "25d449961765212f": "Benachrichtigungsberechtigungen konnten nicht gelesen werden.",
   "e2609c7786505d7f": "Benachrichtigungsberechtigungen konnten nicht angefordert werden.",
   "6a23e2b2e563f467": "Agenten-Benachrichtigungen",
@@ -12952,6 +13076,7 @@
   "1f0617ea7c1c6041": "Sichtbare Ausgabe anhängen",
   "36e611becc48c0fc": "Keine Projektskripte",
   "e4cc0c9d2dab4b7a": "Dieses Projekt hat noch keine gespeicherten Skripte",
+  "e805e889a6f54e2c": "Hinweis zum Kontowechsel schließen",
   "d8253f319a36de54": "ChatGPT-Token-Freigabe ist aktiv",
   "38686ba99bc82e59": "ChatGPT-Freigabe ist an",
   "7aa72bb35c3ece19": "Berechtigte Nutzung läuft über deinen ChatGPT-Tarif. Guthabeneinstellungen und Limits werden in ChatGPT verwaltet.",
@@ -12968,6 +13093,8 @@
   ],
   "43c5fbd02c6f330a": "Weniger anzeigen",
   "918cd5477d0c0e9b": "Vollständige Nachricht anzeigen",
+  "cfd5694ed0ecd36e": "Automatisch",
+  "0dd0f96516590d3c": "Pool-Status",
   "4be158f9c86c2b99": "Keine passenden Erwähnungen.",
   "9202658afc17a39b": "Keine Skills gefunden.",
   "4381c94345c4140e": "Keine passenden Befehle.",
@@ -13553,9 +13680,215 @@
   "6837963e9a802a65": "Aktueller Ordner",
   "e3c5b4c1821c139f": "Die Anfrage konnte nicht kopiert werden. Versuch es erneut.",
   "e2dd1df33d37f171": "ChatGPT-Nutzungslimit erreicht",
+  "2201790694d70f1d": "Entferntes Konto",
+  "47a19a7a841dc50d": "Konto",
+  "c98d1d558102c1bd": [["account"], " hatte noch ", ["percent"], " % übrig"],
+  "09f121b07ae896a3": [["account"], " war mitten in der Runde aufgebraucht"],
+  "de0ca7faf84faca9": ["Anmeldung bei ", ["account"], " beendet"],
+  "fdbec0a84631eb6f": "festgelegt",
+  "2b46b04a91e601b7": [["account"], " zurückgesetzt"],
+  "41e7e322de48297e": ["Wieder auf ", ["account"]],
+  "4c70fd9ab6b9f177": ["Von ", ["from"], " zu ", ["to"], " gewechselt"],
+  "62344d58a809bb4d": [
+    "Wieder auf ",
+    ["account"],
+    " um ",
+    ["time"],
+    ". Warum dieser Thread gewechselt hat"
+  ],
+  "9f55cb3e6ef92a22": [
+    "Um ",
+    ["time"],
+    " von ",
+    ["from"],
+    " zu ",
+    ["to"],
+    " gewechselt. Warum dieser Thread gewechselt hat"
+  ],
+  "a46dbd0a4f51deed": [["account"], " wurde knapp."],
+  "ad7dc81430fe7783": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig."
+  ],
+  "77105db70767720e": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig. Es wird um ",
+    ["time"],
+    " zurückgesetzt."
+  ],
+  "8cbd06f86a4aa154": ["Der Thread war inaktiv und ", ["account"], " wurde knapp."],
+  "d24ab2d57bcf6085": [
+    "Der Thread war inaktiv und das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Der Thread war inaktiv und das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig. Es wird um ",
+    ["time"],
+    " zurückgesetzt."
+  ],
+  "9bd971ef353010a2": [["account"], " hätte beim aktuellen Tempo nicht gereicht."],
+  "c980e0221b93f433": [
+    ["account"],
+    " hätte beim aktuellen Tempo nicht bis zum Zurücksetzen um ",
+    ["time"],
+    " gereicht."
+  ],
+  "86b0ed0ccb7f2f28": [["account"], " war mitten in der Runde aufgebraucht."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " war mitten in der Runde aufgebraucht. Es wird um ",
+    ["time"],
+    " zurückgesetzt."
+  ],
+  "ce0d871976f9527f": ["Die Anmeldung bei ", ["account"], " wurde beendet."],
+  "7fce59fa7195d674": ["Du hast diesen Thread auf ", ["account"], " festgelegt."],
+  "3a2dd9d039dc38d4": [
+    "Du hast gewählt, nach dem Zurücksetzen zu ",
+    ["account"],
+    " zurückzukehren."
+  ],
+  "32206c38a761681d": [
+    "Zuerst komprimiert, von ",
+    ["from"],
+    ", dann als Zusammenfassung übertragen, weil eine native Fortsetzung nicht möglich war."
+  ],
+  "374e3ae4b2340a9c": ["Zuerst komprimiert, von ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Zuerst komprimiert, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", dann als Zusammenfassung übertragen, weil eine native Fortsetzung nicht möglich war."
+  ],
+  "1b2a43105c498381": ["Zuerst komprimiert, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Als Zusammenfassung übertragen, weil eine native Fortsetzung nicht möglich war.",
+  "e1b50da8bca9e5a2": [
+    "Als Zusammenfassung übertragen, ",
+    ["tokens"],
+    " Tokens, weil eine native Fortsetzung nicht möglich war."
+  ],
+  "374b9bae9f85fb34": "Unverändert übertragen.",
+  "b0188faaed578c92": ["Unverändert übertragen, ", ["tokens"], " Tokens."],
+  "f0462004befbf6e0": [["tokens"], " in den Cache von ", ["account"], " geschrieben"],
+  "4c311ff8875a448a": "Noch nicht bekannt",
+  "0f9994eb7d9ff15f": "Nicht bekannt",
+  "ac23c52f695252e1": [["minutes"], " Min. Warten auf ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " Std. Warten auf ", ["account"]],
+  "6bb9afa829088612": [["hours"], " Std. ", ["minutes"], " Min. Warten auf ", ["account"]],
+  "391d21ccba2180a8": ["Bleibt auf ", ["account"], ", solange festgelegt."],
+  "9444e90236de26c7": ["Kehrt um ", ["time"], " zu ", ["account"], " zurück."],
+  "5ff3b7400335bdea": ["Bleibt auf ", ["account"], ", solange du nichts anderes wählst."],
+  "33fb8c64a675ba9a": ["Jetzt auf ", ["account"], "."],
+  "4fb6fc142b65a75a": "Warum",
+  "f49380ed314107d0": "Kontext",
+  "28ea21504aebff4a": "Erste Runde",
+  "e5d36303a0b54615": "Gespart",
+  "86e02e3cf64e29cf": "Als Nächstes",
+  "65d42d9bbccd129d": ["Um ", ["time"], " zu ", ["account"], " zurückkehren"],
+  "a7daef0d0e9994bc": ["Auf ", ["account"], " festlegen"],
   "10521545b6e92148": "Das ausgewählte Projekt ist nicht verfügbar. Verbinde dich erneut und versuch es noch einmal.",
   "d34728de093178e2": "Der Server hat nicht gemeldet, ob dieses Projekt im Repository-Stammverzeichnis liegt, daher kann dieser Worktree nicht sicher wiederverwendet werden. Aktualisiere den Server oder wähle einen anderen Branch.",
   "19884bc2089327b0": "Dieses Projekt ist ein Unterverzeichnis eines Repositorys. Wähle einen anderen Branch oder füge das Repository-Stammverzeichnis als Projekt hinzu, um diesen Worktree wiederzuverwenden.",
+  "b7f3c003eea8fe03": ["Konto: ", ["account"]],
+  "b8bfa97cca72befa": ["Konto: ", ["account"], ", festgelegt"],
+  "56aa532137c758b6": ["Konto: ", ["account"], ", auf ", ["pinned"], " festgelegt"],
+  "62f81e239c20ad50": "Automatischer Wechsel ist für Claude-Konten noch nicht verfügbar",
+  "510ce1f52b12085b": "Kein anderes Konto in diesem Pool",
+  "f58c57aa3e838e78": "Wechsel ist aus",
+  "653906b51a7e3437": [
+    "Jetzt auf ",
+    ["account"],
+    "; bleibt dort, solange du nichts anderes wählst"
+  ],
+  "84cfac92889f0c74": [
+    ["account"],
+    " ist bis ",
+    ["time"],
+    " aufgebraucht; wechselt diesen Thread zu einem anderen Konto"
+  ],
+  "3a0a7d4cfcfe16f5": [
+    "Wechselt diesen Thread kurz vor dem Limit von ",
+    ["account"],
+    " zu einem anderen Konto"
+  ],
+  "4b897ce40f0d200a": [
+    "Wechselt diesen Thread kurz vor dem Limit von ",
+    ["account"],
+    " zu ",
+    ["destination"]
+  ],
+  "3a4bf729dbbfa0fe": "Auf diesem Rechner nicht angemeldet",
+  "da07d7fbacbb1709": ["Wartet bis ", ["time"]],
+  "179b07477794bac2": ["Wartet bis ", ["time"], ", wenn aufgebraucht"],
+  "dc2dba10a4ff852d": [["percent"], " % übrig"],
+  "4e5b4ac9d2f9c4d7": ["Kehrt um ", ["time"], " zu ", ["account"], " zurück"],
+  "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % übrig"],
+  "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
+  "9725bbb975462f34": ["Nächster Turn wechselt zu ", ["destination"]],
+  "4f0bc0bbd735b3b5": [
+    "Nächster Turn wechselt zu ",
+    ["destination"],
+    ", das noch ",
+    ["percent"],
+    " % übrig hat"
+  ],
   "3d99040e64e890ed": "Zeigt den vollständigen Pi-Status",
   "fb9c21fffbf9a7a4": ["Agenten öffnen, ", ["agents"]],
   "da53e8b2e6b0f117": "Öffnet die Subagenten dieser Runde",
@@ -13803,6 +14136,8 @@
   "33ceaf55cd028504": "Eine neue Version wurde heruntergeladen und wird automatisch installiert, wenn du die App das nächste Mal verlässt. Stattdessen jetzt installieren?",
   "e821adbeb7085e2f": "Später",
   "f6b7dae49b652100": "Jetzt installieren",
+  "62bdf2efa3c6ccd4": ["Bei ", ["account"], " anmelden"],
+  "7cfd321d052c5fe2": "Nutzung wird geladen…",
   "6753deea17e91bf5": "Geteilte ChatGPT-Nutzung",
   "6548d89073d94bb4": [
     {
@@ -13818,6 +14153,7 @@
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Erlauben",
   "25c7d7571a5d3ccf": "Nicht erlauben",
+  "483705ece059d5d4": ["Erneut versuchen: ", ["machine"]],
   "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], " % verbraucht"],
   "97ae0f5d60afd341": [
     "Segment ",
@@ -14032,7 +14368,6 @@
   "987fe73f83ddde4a": [["error"], " Gespeicherte Summen werden angezeigt."],
   "8307e928c5f662f2": "Getrennt · gespeicherte Nutzung wird angezeigt",
   "9fbfd08266c021d7": "Warte auf Verbindung…",
-  "ee01a488c3181a26": "Nutzung wird geladen…",
   "76e9afff0ee7238b": "Nutzung wird aktualisiert…",
   "ce252445ae0cc578": "Nutzung ist aktuell",
   "a271445be61b4592": "Nutzungsumgebungen filtern",

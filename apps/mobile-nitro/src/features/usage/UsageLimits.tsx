@@ -2,7 +2,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -135,15 +135,16 @@ function AccountChip(props: { readonly email: string }) {
 const FILL = { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 } as const;
 
 /** Where the window would be at an even burn rate, with a card-colored gap so it reads on any fill. */
-function PaceTick(props: { readonly timeLeft: number | null }) {
+export function PaceTick(props: { readonly timeLeft: number | null; readonly inset?: number }) {
   const theme = useTheme();
   const fraction = paceTickFraction(props.timeLeft);
   if (fraction === null) return null;
+  const inset = props.inset ?? 2;
   return (
     <View layout={{ ...FILL, flexDirection: "row" }} isUserInteractionEnabled={false}>
       <View layout={{ flex: fraction }} />
       <View
-        layout={{ width: 6, alignItems: "center", paddingTop: 2, paddingBottom: 2 }}
+        layout={{ width: 6, alignItems: "center", paddingTop: inset, paddingBottom: inset }}
         style={{ background: theme.groupedCard }}
       >
         <View
@@ -365,19 +366,44 @@ export function UsageLimitsSection(props: {
   readonly now: number;
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
+  /** Provider instances shown elsewhere, per machine; with any hidden, an empty section renders nothing. */
+  readonly hideInstances?: ReadonlyMap<EnvironmentId, ReadonlySet<ProviderInstanceId>>;
 }) {
-  const { now, failedLabels, selectedEnvironmentIds } = props;
+  const { now, failedLabels, selectedEnvironmentIds, hideInstances } = props;
   const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
   const theme = useTheme();
   const colors = useProviderColors();
   const m = useMessages();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const selected = selectPresentations(presentations, selectedEnvironmentIds);
+  const inSelection = selectPresentations(presentations, selectedEnvironmentIds);
+  const hiding = hideInstances !== undefined && hideInstances.size > 0;
+  const selected = hiding
+    ? new Map(
+        [...inSelection].map(([id, presentation]) => {
+          const hidden = hideInstances.get(id);
+          return [
+            id,
+            presentation.serverConfig === null || hidden === undefined
+              ? presentation
+              : {
+                  ...presentation,
+                  serverConfig: {
+                    ...presentation.serverConfig,
+                    providers: presentation.serverConfig.providers.filter(
+                      (provider) => !hidden.has(provider.instanceId),
+                    ),
+                  },
+                },
+          ];
+        }),
+      )
+    : inSelection;
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
   const quotaSources = collectHttpQuotaSources(selected);
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
   const empty =
+    !hiding &&
     pools.length === 0 &&
     notices.length === 0 &&
     failedLabels.length === 0 &&

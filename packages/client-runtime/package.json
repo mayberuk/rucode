@@ -480,6 +480,14 @@
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
     },
+    "./state/account-glance": {
+      "types": "./src/state/accountGlance.ts",
+      "default": "./src/state/accountGlance.ts"
+    },
+    "./state/account-sign-in-flow": {
+      "types": "./src/state/accountSignInFlow.ts",
+      "default": "./src/state/accountSignInFlow.ts"
+    },
     "./state/account-switching": {
       "types": "./src/state/accountSwitching.ts",
       "default": "./src/state/accountSwitching.ts"
