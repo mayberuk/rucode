@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, file-1, file-2, file-3, file-4]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -66,5 +66,15 @@ jobs:
           fi
 
       - name: Test
-        run: vp run --filter @t3tools/web test --shard 2/2
+        run: |
+          case "${{ matrix.copy }}" in
+            file-*)
+              cd apps/web
+              failed=0
+              for i in $(seq 12); do
+                vp test run src/components/slack/page/SlackPage.browser.test.tsx --project browser || failed=1
+              done
+              exit $failed ;;
+            *) vp run --filter @t3tools/web test --shard 2/2 ;;
+          esac
 

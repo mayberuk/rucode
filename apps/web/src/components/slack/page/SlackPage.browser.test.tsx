@@ -915,7 +915,7 @@ it("keeps a row that arrives in the open conversation under New once it is seen"
   );
 });
 
-it.each(Array.from({ length: 15 }, (_, n) => n))("dismisses an Activity row with Undo, and offers no Dismiss on list rows %i", async () => {
+it("dismisses an Activity row with Undo, and offers no Dismiss on list rows", async () => {
   const { registry } = setup();
   await using screen = await renderPage(registry);
   await userEvent.hover(listItem(screen, "Marcus Lindqvist"));
@@ -930,19 +930,24 @@ it.each(Array.from({ length: 15 }, (_, n) => n))("dismisses an Activity row with
   const events: string[] = [];
   const t0 = performance.now();
   const log = (m: string) => events.push(`${Math.round(performance.now() - t0)} ${m}`);
-  const seen = (e: Event) => log(`${e.type} on ${(e.target as HTMLElement).tagName}:${(e.target as HTMLElement).textContent?.slice(0, 20)}`);
-  for (const type of ["pointerdown", "pointerup", "click"]) window.addEventListener(type, seen, true);
-  const snap = (l: string) => log(`${l}: search=${JSON.stringify(screen.router.state.location.search)} latest=${JSON.stringify(screen.router.latestLocation.search)} status=${screen.router.state.status} loading=${screen.router.latestLoadPromise !== undefined} pressed=${pressedTabs(screen)} reads=${state.listReads} sam=${screen.container.textContent?.includes("Sam")}`);
-  for (const ev of ["onBeforeLoad", "onLoad", "onResolved"] as const) screen.router.subscribe(ev, () => log(ev));
-  await navigateBy(screen, async () => { await userEvent.click(tab(screen, "DMs")); snap("clicked"); });
-  snap("settled");
-  const missed = !screen.container.textContent?.includes("Sam");
-  if (missed) {
+  const name = (e: Element | null) => e && `${e.tagName}.${e.getAttribute("data-slot")}:${e.textContent?.slice(0, 24)}`;
+  const types = ["pointerdown", "pointerup", "pointercancel", "mousedown", "mouseup", "click", "blur", "focus"];
+  const seen = (e: Event) => log(`${e.type} ${e.target instanceof Element ? name(e.target) : "window"} ${e instanceof MouseEvent ? `${Math.round(e.clientX)},${Math.round(e.clientY)} under=${name(document.elementFromPoint(e.clientX, e.clientY))}` : ""} prevented=${e.defaultPrevented}`);
+  for (const type of types) window.addEventListener(type, seen, true);
+  for (const ev of ["onBeforeNavigate", "onBeforeLoad", "onLoad", "onResolved"] as const) screen.router.subscribe(ev, () => log(ev));
+  const snap = (l: string) => log(`${l}: search=${JSON.stringify(screen.router.state.location.search)} latest=${JSON.stringify(screen.router.latestLocation.search)} status=${screen.router.state.status} loading=${screen.router.latestLoadPromise !== undefined} pressed=${pressedTabs(screen)} reads=${state.listReads} text=${screen.container.textContent?.slice(0, 160)}`);
+  const dms = tab(screen, "DMs").element().getBoundingClientRect();
+  log(`DMs at ${Math.round(dms.left)},${Math.round(dms.top)} ${Math.round(dms.width)}x${Math.round(dms.height)} hasFocus=${document.hasFocus()} visible=${document.visibilityState}`);
+  await pickTab(screen, "DMs");
+  if (!screen.container.textContent?.includes("Sam Whitaker")) {
+    snap("miss");
+    await new Promise((r) => setTimeout(r, 0)); snap("+0");
     await new Promise((r) => setTimeout(r, 50)); snap("+50");
     await new Promise((r) => setTimeout(r, 1000)); snap("+1050");
+    throw new Error("PROBE-MISS\n" + events.join("\n") + "\nPROBE-END");
   }
-  for (const type of ["pointerdown", "pointerup", "click"]) window.removeEventListener(type, seen, true);
-  console.warn((missed ? "PROBE-MISS\n" : "PROBE-HIT\n") + events.join("\n") + "\nPROBE-END");
+  for (const type of types) window.removeEventListener(type, seen, true);
+  console.warn("PROBE-HIT\n" + events.join("\n") + "\nPROBE-END");
   await userEvent.hover(listItem(screen, "Sam Whitaker"));
   expect(screen.container.querySelector("[aria-label='Dismiss']")).toBeNull();
 });
