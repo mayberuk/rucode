@@ -29,10 +29,12 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
-import { readLaunch } from "../../../coordinator/launchRecord.ts";
+import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
+import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
   OrchestratorDispatchError,
   OrchestratorRuntimeModeAboveCeilingError,
@@ -86,6 +88,8 @@ const clientLaunchHarness = (input: {
   readonly dispatchRefusal?: string;
   /** Runs a real coordinator store on an in-memory database, or one that refuses every write. */
   readonly coordinatorStore?: true | "refusing";
+  /** Every launch the handler tells launcher tidying about. */
+  readonly tidied?: Array<{ readonly driverId: ThreadId; readonly record: LaunchRecord }>;
   /** Threads already on this machine besides the caller. */
   readonly otherThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   /** Every call forwarded to a linked environment. Without it, forwarding dies. */
@@ -280,6 +284,12 @@ const clientLaunchHarness = (input: {
       isScratchProject: () => Effect.succeed(false),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+    Layer.mock(LauncherTidying.LauncherTidying)({
+      launched: (driverId, record) =>
+        Effect.sync(() => {
+          input.tidied?.push({ driverId, record });
+        }),
+    }),
     input.coordinatorStore === undefined
       ? Layer.empty
       : input.coordinatorStore === "refusing"
@@ -769,8 +779,9 @@ it.effect(
   "a driver launched for an initiative is recorded and filed in the initiative's group, not its launcher's",
   () =>
     Effect.gen(function* () {
+      const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
       const defaulted = yield* launchForInitiative(
-        { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
+        { callerThread: launcherThread, threadGroups: true, coordinatorStore: true, tidied },
         { initiative: { initiativeId: "rucode-small-fixes", orchestratorSession: "dp-run-7" } },
       );
       expect(defaulted.result?.launchRecord).toEqual({
@@ -801,6 +812,7 @@ it.effect(
         // it.effect's test clock starts at the epoch.
         recordedAt: "1970-01-01T00:00:00.000Z",
       });
+      expect(tidied).toEqual([{ driverId: defaulted.threadId, record: defaulted.fact }]);
 
       const named = yield* launchForInitiative(
         { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
@@ -863,6 +875,47 @@ it.effect("a retried initiative launch leaves the thread's group alone and says 
     expect(dispatched.map((command) => command.commandId)).toEqual([
       `initiative-group:${launched[0]?.threadId}`,
     ]);
+  }),
+);
+
+it.effect("a repeated initiative launch keeps the time of the first", () =>
+  Effect.gen(function* () {
+    const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      dispatched: [],
+      callerThread: launcherThread,
+      threadGroups: true,
+      coordinatorStore: true,
+      tidied,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = toolkit
+      .handle("t3_thread_launch", {
+        title: "Driver",
+        message: "Run the part",
+        projectId,
+        clientRequestId: "driver-1",
+        initiative: { initiativeId: "rucode-small-fixes" },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* Effect.gen(function* () {
+      yield* launch;
+      yield* TestClock.adjust("1 hour");
+      yield* launch;
+      const driverId = tidied[0]!.driverId;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect((yield* readLaunch(store, driverId))?.recordedAt).toBe("1970-01-01T00:00:00.000Z");
+      expect(tidied.map(({ record }) => record.recordedAt)).toEqual([
+        "1970-01-01T00:00:00.000Z",
+        "1970-01-01T00:00:00.000Z",
+      ]);
+    }).pipe(Effect.provide(dependencies));
   }),
 );
 
@@ -1074,8 +1127,10 @@ it.effect("drops a linked sender's id that names a thread here it may not change
 it.effect("logs why a launch was neither filed nor recorded", () =>
   Effect.gen(function* () {
     const warnings: Array<string> = [];
+    const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
     const launch = yield* launchForInitiative(
       {
+        tidied,
         callerThread: launcherThread,
         threadGroups: true,
         coordinatorStore: "refusing",
@@ -1095,6 +1150,7 @@ it.effect("logs why a launch was neither filed nor recorded", () =>
       ),
     );
     expect(launch.result?.launchRecord).toMatchObject({ recorded: false, filed: false });
+    expect(tidied).toEqual([]);
     expect(warnings).toEqual([
       expect.stringContaining("The thread group changed."),
       expect.stringContaining("disk full"),

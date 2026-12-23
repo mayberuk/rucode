@@ -9,6 +9,7 @@ import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
   initiativeGroupId,
   type LaunchRecord,
+  readLaunch,
   recordLaunch,
 } from "../../../coordinator/launchRecord.ts";
 import type { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -95,7 +96,7 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
     filed = refused === null;
     if (refused !== null) notDone.push(`The thread was not put in group ${groupId}: ${refused}`);
   }
-  const record: LaunchRecord = {
+  let record: LaunchRecord = {
     initiativeId: initiative.initiativeId,
     launcherThreadId: input.launcherThreadId,
     orchestratorSession: initiative.orchestratorSession ?? null,
@@ -109,7 +110,12 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
       "The coordinator store is not running on this machine, so the launch was not recorded.",
     );
   } else {
-    const failed = yield* recordLaunch(store.value, thread.id, record).pipe(
+    const failed = yield* Effect.gen(function* () {
+      // A person who came back to the launcher since the launch keeps it, so a repeat is not newer.
+      const earlier = input.fresh ? null : yield* readLaunch(store.value, thread.id);
+      if (earlier !== null) record = { ...record, recordedAt: earlier.recordedAt };
+      yield* recordLaunch(store.value, thread.id, record);
+    }).pipe(
       Effect.as(null),
       Effect.tapCause((cause) =>
         Effect.logWarning("Recording an initiative's launch failed", {
