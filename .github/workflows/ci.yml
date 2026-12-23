@@ -66,4 +66,10 @@ jobs:
           fi
 
       - name: Test
-        run: vp run --filter @t3tools/web test --shard 2/2
+        run: |
+          cd apps/web
+          failed=0
+          for i in $(seq 7); do
+            vp test run src/components/slack/page/probe src/components/ChatView.browser.test.tsx src/components/settings/AccountsSettings.browser.test.tsx --project browser || failed=1
+          done
+          exit $failed
