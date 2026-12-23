@@ -36,8 +36,8 @@
     ["flag"],
     "` a cada comando. Después vuelve a abrir RuCode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
   ],
-  "5c92ad77061293a8": ["El servicio en segundo plano de RuCode está usando este directorio de T3 (PID ", ["pid"], ", puerto ", ["port"], ", versión ", ["version"], "). Detenlo con `", ["command"], "` y vuelve a abrir RuCode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
-  "b9c95f9d7934299c": ["El servicio en segundo plano de RuCode está usando este directorio de T3 (PID ", ["pid"], ", puerto ", ["port"], "). Detenlo con `", ["command"], "` y vuelve a abrir RuCode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
+  "5c92ad77061293a8": ["El servicio en segundo plano de RuCode está usando este directorio de RuCode (PID ", ["pid"], ", puerto ", ["port"], ", versión ", ["version"], "). Detenlo con `", ["command"], "` y vuelve a abrir RuCode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
+  "b9c95f9d7934299c": ["El servicio en segundo plano de RuCode está usando este directorio de RuCode (PID ", ["pid"], ", puerto ", ["port"], "). Detenlo con `", ["command"], "` y vuelve a abrir RuCode. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
   "7f5fbbad4ef02abf": [
     "Otro servidor de RuCode (por ejemplo, `t3 serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
     ["pid"],

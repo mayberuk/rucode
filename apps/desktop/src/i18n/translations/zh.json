@@ -36,8 +36,8 @@
     ["flag"],
     "`。然后重新打开 RuCode。你也可以设置单独的 T3CODE_HOME，并与正在运行的服务器配对。"
   ],
-  "5c92ad77061293a8": ["RuCode 后台服务正在使用此 T3 主目录（PID ", ["pid"], "，端口 ", ["port"], "，版本 ", ["version"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 RuCode。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
-  "b9c95f9d7934299c": ["RuCode 后台服务正在使用此 T3 主目录（PID ", ["pid"], "，端口 ", ["port"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 RuCode。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
+  "5c92ad77061293a8": ["RuCode 后台服务正在使用此 RuCode 主目录（PID ", ["pid"], "，端口 ", ["port"], "，版本 ", ["version"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 RuCode。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
+  "b9c95f9d7934299c": ["RuCode 后台服务正在使用此 RuCode 主目录（PID ", ["pid"], "，端口 ", ["port"], "）。请使用 `", ["command"], "` 停止它，然后重新打开 RuCode。你也可以设置单独的 T3CODE_HOME 并与正在运行的服务器配对。"],
   "7f5fbbad4ef02abf": [
     "另一个 RuCode 服务器（例如 `t3 serve`，或通过 SSH 启动的服务器）正在使用此 T3 主目录（PID ",
     ["pid"],

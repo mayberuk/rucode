@@ -36,8 +36,8 @@
     ["flag"],
     "` till varje kommando. Öppna sedan RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "5c92ad77061293a8": ["The RuCode background service is using this RuCode home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."],
-  "b9c95f9d7934299c": ["The RuCode background service is using this RuCode home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "5c92ad77061293a8": ["RuCodes bakgrundstjänst använder den här RuCode-hemkatalogen (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stoppa den med `", ["command"], "` och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
+  "b9c95f9d7934299c": ["RuCodes bakgrundstjänst använder den här RuCode-hemkatalogen (PID ", ["pid"], ", port ", ["port"], "). Stoppa den med `", ["command"], "` och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
   "7f5fbbad4ef02abf": [
     "En annan RuCode-server (till exempel `t3 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
     ["pid"],

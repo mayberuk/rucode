@@ -6255,7 +6255,7 @@
   "25aabb11cf5057a7": "Tests",
   "5adf6b20efd9050f": "Mocks",
   "a797a614624e676b": "Générés",
-  "287c3a4af473530e": "Documentation",
+  "287c3a4af473530e": "Docs",
   "9813ea2974604fdf": [["count", "plural", { "one": [["count"], " fichier visible"], "other": [["count"], " fichiers visibles"] }]],
   "1fa5848811dcc79d": [["count", "plural", { "one": [["count"], " fichier consulté masqué"], "other": [["count"], " fichiers consultés masqués"] }]],
   "3305c46717f8dac4": [["count", "plural", { "one": [["count"], " fichier de test masqué"], "other": [["count"], " fichiers de test masqués"] }]],
