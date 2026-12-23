@@ -1191,16 +1191,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         const cli = fakeClaudeCli(
           [
             // Keep the CLI alive until its job exits so exit cleanup cannot preempt the trap.
+            // Foreground, as bash's `wait` can lose a reaped job when a trapped signal lands with it.
             "trap ':' TERM",
-            "exec 5<&0",
             "(",
             `  trap 'echo SIGTERM > sigterm; exit 0' TERM`,
-            "  echo ready",
-            "  while read -r line; do :; done",
-            ") <&5 &",
-            "job=$!",
-            'wait "$job"',
-            'wait "$job"',
+            // `read` can block with the trap still pending; this child dies of the group signal itself.
+            "  sh -c 'echo ready; exec cat >/dev/null'",
+            ")",
             "exit 0",
           ].join("\n"),
         );
