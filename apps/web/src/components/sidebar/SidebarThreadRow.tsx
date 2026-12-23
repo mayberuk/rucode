@@ -1600,12 +1600,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const watcherReplacesWaiting =
     status === "waiting" && watcherTag !== null && !pendingSync && !isWokeStatus;
   const looseWatcherTag = watcherReplacesWaiting ? null : watcherTag;
-  const waitingOnWatcher = (word: ReactNode) => (
-    <>
-      <span className="sr-only">{word}</span>
-      {watcherTag}
-    </>
-  );
+  // Built beside `statusNode`, not inside it, so upstream's status markup stays unedited.
+  const watcherStatusNode =
+    watcherReplacesWaiting && topStatus ? (
+      <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
+        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+        <span className="sr-only">{topStatus.label}</span>
+        {watcherTag}
+      </span>
+    ) : null;
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1639,28 +1642,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {/* Not a live region: a collapsed sidebar is inert, so
             BackgroundThreadAnnouncer and the open thread's
             timeline speak status changes instead. */}
-        {watcherReplacesWaiting ? (
-          waitingOnWatcher(topStatus.label)
-        ) : (
-          <>
-            {topStatus.label}
-            {status === "preparing" || status === "working" ? (
-              <span aria-hidden>
-                <WorkingDuration
-                  environmentId={thread.environmentId}
-                  startedAt={resolveWorkingStartedAt(thread)}
-                />
-              </span>
-            ) : status === "waiting" ? (
-              <span aria-hidden>
-                <WorkingDuration
-                  environmentId={thread.environmentId}
-                  startedAt={thread.latestRun?.completedAt ?? null}
-                />
-              </span>
-            ) : null}
-          </>
-        )}
+        {topStatus.label}
+        {status === "preparing" || status === "working" ? (
+          <span aria-hidden>
+            <WorkingDuration
+              environmentId={thread.environmentId}
+              startedAt={resolveWorkingStartedAt(thread)}
+            />
+          </span>
+        ) : status === "waiting" ? (
+          <span aria-hidden>
+            <WorkingDuration
+              environmentId={thread.environmentId}
+              startedAt={thread.latestRun?.completedAt ?? null}
+            />
+          </span>
+        ) : null}
       </span>
     )
   ) : null;
@@ -1740,7 +1737,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
             {inTerminalTag}
             {looseWatcherTag}
-            {statusNode ?? timeOrSilence(activityTime)}
+            {watcherStatusNode ?? statusNode ?? timeOrSilence(activityTime)}
           </span>
         );
       case "title":
@@ -2063,11 +2060,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {folderCarriesWatcher
-                        ? waitingOnWatcher(topStatus.label)
-                        : !outline || sidebarStatusCountsAsWaiting(status)
-                          ? topStatus.label
-                          : null}
+                      {folderCarriesWatcher ? (
+                        <>
+                          <span className="sr-only">{topStatus.label}</span>
+                          {watcherTag}
+                        </>
+                      ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
+                        topStatus.label
+                      ) : null}
                     </span>
                   ) : (
                     timeOrSilence(
@@ -2280,7 +2280,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   {statusInSlot ? inTerminalTag : null}
                   {statusInSlot ? looseWatcherTag : null}
                   {statusInSlot && statusNode !== null
-                    ? statusNode
+                    ? (watcherStatusNode ?? statusNode)
                     : statusInSlot
                       ? timeOrSilence(timeInStatusSlot ? activityTime : null)
                       : null}
