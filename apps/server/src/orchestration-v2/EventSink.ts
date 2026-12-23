@@ -36,6 +36,7 @@ import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
+import { isIdleSettlementCommandId } from "./idleSettlement.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -893,6 +894,11 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
+          // Unqueued here, not by the event's reader: a server without idle settlement would run
+          // a script left queued by a stop.
+          if (isIdleSettlementCommandId(input.commandId)) {
+            yield* sql`DELETE FROM pending_settle_scripts WHERE thread_id = ${input.threadId}`;
+          }
           const cancelledEffectIds =
             input.cancelUnsettledEffects === undefined
               ? []

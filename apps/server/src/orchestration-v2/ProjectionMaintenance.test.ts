@@ -308,6 +308,60 @@ it.effect("prunes events the projections cover once the retained day has passed"
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("queues a settle script for a settlement, never for an idle one", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const settle = (name: string, commandId: (threadId: ThreadId) => CommandId) =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(`thread:queue:${name}`);
+        const thread = { ...makeThread(threadId, now), worktreePath: `/worktrees/${name}` };
+        const event = {
+          threadId,
+          providerInstanceId,
+          occurredAt: now,
+        };
+        yield* sink.write({
+          events: [
+            {
+              ...event,
+              id: EventId.make(`event:queue:${name}:created`),
+              type: "thread.created",
+              payload: thread,
+            },
+          ],
+        });
+        yield* sink.commitCommand({
+          commandId: commandId(threadId),
+          threadId,
+          commandType: "thread.auto-settle",
+          acceptedAt: now,
+          events: [
+            {
+              ...event,
+              id: EventId.make(`event:queue:${name}:settled`),
+              type: "thread.settled",
+              payload: { ...thread, settledOverride: "settled", settledAt: now },
+            },
+          ],
+          effects: [],
+        });
+      });
+
+    yield* settle("idle", (threadId) => idleSettlementCommandId(threadId, "1"));
+    yield* settle("finished", () => CommandId.make("command:auto-settle"));
+
+    // A server without idle settlement runs every queued script when it starts.
+    assert.deepStrictEqual(
+      yield* sql<{ readonly threadId: string }>`
+        SELECT thread_id AS "threadId" FROM pending_settle_scripts
+      `,
+      [{ threadId: "thread:queue:finished" }],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("still tells an idle settlement from a finished one after its event is pruned", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
