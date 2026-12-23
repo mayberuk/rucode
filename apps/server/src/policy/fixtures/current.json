@@ -3,6 +3,19 @@
   "organization": "Example Corp",
   "supportUrl": "https://it.example/t3",
   "settings": {
+    "accountSwitching": {
+      "value": {
+        "automatic": true,
+        "moveAtFiveHourLeftPercent": 5,
+        "moveAtWeeklyLeftPercent": 2,
+        "moveWhenIdleLeftPercent": 10,
+        "idleAfterMinutes": 60,
+        "waitIfResetWithinMinutes": 15,
+        "extraRoomPercent": 15,
+        "compactOverTokens": 200000
+      },
+      "locked": true
+    },
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
@@ -17,6 +30,7 @@
     "branchNameInstructions": { "value": "", "locked": true },
     "branchNamePrefix": { "value": "corp", "locked": false },
     "branchNamingMode": { "value": "static", "locked": true },
+    "claudeTerminalSessions": { "value": null, "locked": true },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
       "locked": true
@@ -56,15 +70,21 @@
     "fastWorktreeCheckout": { "value": false, "locked": true },
     "favorites": { "value": null, "locked": true },
     "ghqCloneLayout": { "value": false, "locked": true },
+    "gitlabStreamHosts": { "value": {}, "locked": true },
     "githubStarPromptDismissed": { "value": false, "locked": true },
     "guestSharingEnabled": { "value": false, "locked": true },
     "hiddenThreadTags": { "value": [], "locked": true },
     "hideTaggedThreads": { "value": false, "locked": true },
     "idleCompaction": { "value": "off", "locked": true },
+    "jarvis": {
+      "value": { "enabled": false, "bunPath": "bun", "repoPath": "~/dev/jarvis" },
+      "locked": true
+    },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
     "mcpGatewayEnabled": { "value": false, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
+    "notesDirectory": { "value": "~/Notes", "locked": true },
     "offeredSourceControlProviders": { "value": {}, "locked": true },
     "previousWorktreesDirectories": { "value": [], "locked": true },
     "projectSettingsFolded": { "value": false, "locked": true },
@@ -77,15 +97,18 @@
     "removeAgentCreditsOnMerge": { "value": false, "locked": true },
     "requireConnectDeviceApproval": { "value": true, "locked": true },
     "responseStreamingMode": { "value": "paragraph", "locked": true },
+    "reviewAskEnabled": { "value": false, "locked": true },
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
+    "reviewdeskQueueCardEnabled": { "value": false, "locked": true },
     "secretProviders": { "value": {}, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },
     "simlockDeviceHosts": { "value": [], "locked": true },
     "simlockDeviceHostsEnabled": { "value": false, "locked": true },
+    "slack": { "value": { "command": "mcp-gateway" }, "locked": true },
     "snoozeLimitedThreads": { "value": false, "locked": true },
     "snoozePresets": {
       "value": [
@@ -125,6 +148,7 @@
       },
       "locked": true
     },
+    "suggestProjectActions": { "value": true, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
@@ -134,7 +158,9 @@
       "locked": true
     },
     "textGenerators": { "value": {}, "locked": true },
+    "threadFactsEnabled": { "value": false, "locked": true },
     "threadGroupsEnabled": { "value": false, "locked": true },
+    "threadRecapModelSelection": { "value": null, "locked": true },
     "threadTitleInstructions": { "value": "", "locked": true },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },
