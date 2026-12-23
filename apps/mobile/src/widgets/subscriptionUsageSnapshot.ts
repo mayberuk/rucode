@@ -1,3 +1,4 @@
+import type { GlancePool } from "@t3tools/client-runtime/state/account-glance";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   collectLimitAccounts,
@@ -7,10 +8,17 @@ import {
   type LimitPoolWindow,
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
+import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
+import {
+  meterText,
+  poolSentence,
+  poolTitle,
+  type GlanceClock,
+} from "../features/usage/accountGlanceCopy";
 import { providerColors } from "../features/usage/providerColors";
 import type { WidgetTheme } from "./widgetTheme";
 
@@ -47,6 +55,18 @@ export interface WidgetLimitAccount {
   durationMs?: number;
 }
 
+export interface WidgetCoverageLine {
+  text: string;
+  attention: boolean;
+  /** Lower is more urgent, across providers. Narrow widgets show only the lowest. */
+  rank: number;
+}
+
+export interface WidgetPoolCoverage {
+  readonly pools: ReadonlyArray<GlancePool>;
+  readonly clock: GlanceClock;
+}
+
 export interface SubscriptionUsageSnapshot {
   theme?: WidgetTheme;
   url?: string;
@@ -65,6 +85,7 @@ export interface SubscriptionUsageSnapshot {
     }>;
     expiresAt: number;
     totalWindows: number;
+    coverage?: WidgetCoverageLine[];
   }>;
 }
 
@@ -211,14 +232,50 @@ function subscriptionUsageText(
   };
 }
 
+function coverageByProvider({ pools, clock }: WidgetPoolCoverage, resolve: MessageResolver) {
+  // A session meter is the glance copy's exported route to "16:20" today, "Fri 09:00" another day.
+  const dayClock = (at: DateTime.Utc) =>
+    meterText(
+      { windowId: "", kind: "session", leftPercent: 0, resetsAt: at, pace: null, stale: false },
+      null,
+      clock,
+      resolve,
+    ).when ?? "";
+  const lines = pools.flatMap((pool) => {
+    const sentence = poolSentence(pool, clock, resolve);
+    const { gap = null, coveredUntil = null } = pool.coverage ?? {};
+    const at = gap?.start ?? coveredUntil;
+    if (!sentence || !at) return [];
+    const text = gap
+      ? resolve(msg`Gap ${{ start: dayClock(gap.start) }}–${{ end: dayClock(gap.end) }}`)
+      : sentence.text;
+    return [{ pool, text, attention: gap !== null, at: DateTime.toEpochMillis(at) }];
+  });
+  const urgentFirst = [...lines].sort(
+    (a, b) => Number(b.attention) - Number(a.attention) || a.at - b.at,
+  );
+  return (driver: GlancePool["provider"]): WidgetCoverageLine[] => {
+    const named = pools.filter((pool) => pool.provider === driver).length > 1;
+    return lines
+      .filter((line) => line.pool.provider === driver)
+      .map((line) => ({
+        text: named ? `${poolTitle(line.pool, resolve)} · ${line.text}` : line.text,
+        attention: line.attention,
+        rank: urgentFirst.indexOf(line),
+      }));
+  };
+}
+
 function subscriptionUsageProps(
   accounts: readonly LimitAccount[],
   now: number,
   configuredDrivers: ReadonlySet<string>,
   maxWindowsPerProvider: number,
   resolve: MessageResolver,
+  poolCoverage: WidgetPoolCoverage | undefined,
 ): SubscriptionUsageSnapshot {
   const pools = collectLimitPools(accounts, now);
+  const coverageOf = poolCoverage && coverageByProvider(poolCoverage, resolve);
   const checked = accounts
     .filter((account) => account.driver === "codex" || account.driver === "claudeAgent")
     .map((account) => Date.parse(account.limits.checkedAt));
@@ -264,6 +321,8 @@ function subscriptionUsageProps(
           .filter((window) => window !== undefined)
           .slice(0, maxWindowsPerProvider)
           .sort((a, b) => a.remainingPercent - b.remainingPercent);
+        // The lines expire with the windows, so a provider showing no window carries none.
+        const coverage = fresh && selectedWindows.length > 0 ? (coverageOf?.(driver) ?? []) : [];
         return {
           name,
           colors,
@@ -282,6 +341,8 @@ function subscriptionUsageProps(
               : resolve(msg("Subscription remaining")),
           expiresAt: fresh ? expiresAt : 0,
           totalWindows: fresh ? pool.windows.length : 0,
+          // expo-widgets cannot convert an explicit undefined into a Kotlin value.
+          ...(coverage.length > 0 && { coverage }),
           windows: fresh
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
@@ -305,6 +366,7 @@ export function buildSubscriptionUsageSnapshot(
   url: string,
   maxWindowsPerProvider = 6,
   resolve: MessageResolver = m,
+  poolCoverage?: WidgetPoolCoverage,
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
@@ -325,6 +387,7 @@ export function buildSubscriptionUsageSnapshot(
     configuredDrivers,
     maxWindowsPerProvider,
     resolve,
+    poolCoverage,
   );
   return {
     ...props,
@@ -345,16 +408,16 @@ export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, n
     date: new Date(date),
     props: {
       ...snapshot,
-      providers: snapshot.providers.map((provider) =>
-        provider.windows.length > 0 && provider.expiresAt <= date
-          ? {
-              ...provider,
-              detail: snapshot.text?.refresh ?? m(msg`Open ${{ app: "T3" }} to refresh`),
-              windows: [],
-              totalWindows: 0,
-            }
-          : provider,
-      ),
+      providers: snapshot.providers.map((provider) => {
+        if (provider.windows.length === 0 || provider.expiresAt > date) return provider;
+        const { coverage: _, ...expired } = provider;
+        return {
+          ...expired,
+          detail: snapshot.text?.refresh ?? m(msg`Open ${{ app: "T3" }} to refresh`),
+          windows: [],
+          totalWindows: 0,
+        };
+      }),
     },
   }));
 }

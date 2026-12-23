@@ -2,12 +2,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "nitro-ui-core";
 
-import { useLocale, useMessages, type MessageResolver } from "../i18n/messages.ts";
+import { useNowMinuteMs } from "../features/usage/UsageLimits.tsx";
+import {
+  useFormattingLocale,
+  useLocale,
+  useMessages,
+  type MessageResolver,
+} from "../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { t3Platform } from "../platform/native.ts";
 import {
@@ -15,6 +22,7 @@ import {
   environmentPresentations,
   environmentShell,
 } from "../state/environments.ts";
+import { useAccountGlance } from "../state/accounts.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "../state/preferences.ts";
 import { appAtomRegistry } from "../state/registry.ts";
 import { serverEnvironment } from "../state/server.ts";
@@ -25,6 +33,8 @@ import {
   buildSubscriptionUsageSnapshot,
   subscriptionUsageDeadlines,
   WIDGET_REFRESH_INTERVAL,
+  type SubscriptionUsageSnapshot,
+  type WidgetPoolCoverage,
 } from "./subscriptionUsageSnapshot.ts";
 import {
   createWidgetPresenceTracker,
@@ -38,15 +48,25 @@ const WIDGET_PUBLISH_DEBOUNCE_MS = 300;
 
 const snapshotAtoms = new Map<string, ReturnType<typeof makeSnapshotAtom>>();
 
+interface SnapshotSource {
+  readonly build: (poolCoverage?: WidgetPoolCoverage) => SubscriptionUsageSnapshot;
+  /** The snapshot without pool coverage, serialized. */
+  readonly key: string;
+}
+
 function makeSnapshotAtom(resolve: MessageResolver) {
-  return Atom.make((get) =>
-    buildSubscriptionUsageSnapshot(
-      get(environmentPresentations.presentationsWithProvidersAtom),
-      "t3nitro://settings/usage?tab=limits",
-      Platform.OS === "android" ? Infinity : 6,
-      resolve,
-    ),
-  ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
+  return Atom.make((get): SnapshotSource => {
+    const presentations = get(environmentPresentations.presentationsWithProvidersAtom);
+    const build = (poolCoverage?: WidgetPoolCoverage) =>
+      buildSubscriptionUsageSnapshot(
+        presentations,
+        "t3nitro://settings/usage?tab=limits",
+        Platform.OS === "android" ? Infinity : 6,
+        resolve,
+        poolCoverage,
+      );
+    return { build, key: JSON.stringify(build()) };
+  }).pipe(Atom.withEquality((a: SnapshotSource, b: SnapshotSource) => a.key === b.key));
 }
 
 function snapshotAtom(locale: string, resolve: MessageResolver) {
@@ -111,21 +131,16 @@ function installSubscriptionUsageRefresh(): () => void {
   };
 }
 
-/**
- * Publishes throttled, deferred subscription usage and agent activity snapshots to native
- * Home Screen widgets (iOS WidgetKit & Android AppWidgetProvider).
- */
-export function WidgetSyncCoordinator() {
+interface PublisherProps {
+  /** The snapshot, serialized so it republishes only when its content changes. */
+  readonly content: string;
+  readonly hasPublishedOnceRef: RefObject<boolean>;
+}
+
+function SnapshotPublisher({ content, hasPublishedOnceRef }: PublisherProps) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
-  const resolve = useMessages();
-  const locale = useLocale();
-  const snapshot = useAtomValue(snapshotAtom(locale, resolve));
-  const hasPublishedOnceRef = useRef(false);
-
-  // Quota refresher for the usage widget: only while one is installed, after thread shells settle.
-  useEffect(() => installSubscriptionUsageRefresh(), []);
 
   useEffect(() => {
     if (!catalog.isReady || !preferencesLoaded) return;
@@ -135,6 +150,7 @@ export function WidgetSyncCoordinator() {
     const timer = setTimeout(() => {
       hasPublishedOnceRef.current = true;
       try {
+        const snapshot = JSON.parse(content) as SubscriptionUsageSnapshot;
         const light = themeFor(preferences.lightThemeId, "light").variables;
         const dark = themeFor(preferences.darkThemeId, "dark").variables;
         const payload = {
@@ -151,16 +167,62 @@ export function WidgetSyncCoordinator() {
   }, [
     catalog.isReady,
     preferencesLoaded,
-    snapshot,
+    content,
     preferences.theme,
     preferences.lightThemeId,
     preferences.darkThemeId,
+    hasPublishedOnceRef,
   ]);
+
+  return null;
+}
+
+// Mounted only with a widget installed, so cold launch opens no account streams without one.
+function CoverageSnapshotPublisher({
+  build,
+  hasPublishedOnceRef,
+}: {
+  readonly build: (poolCoverage: WidgetPoolCoverage) => SubscriptionUsageSnapshot;
+  readonly hasPublishedOnceRef: RefObject<boolean>;
+}) {
+  const { pools } = useAccountGlance();
+  const clock = {
+    now: DateTime.makeUnsafe(useNowMinuteMs()),
+    locale: useFormattingLocale(),
+  };
+  return (
+    <SnapshotPublisher
+      content={JSON.stringify(build({ pools, clock }))}
+      hasPublishedOnceRef={hasPublishedOnceRef}
+    />
+  );
+}
+
+/**
+ * Publishes throttled, deferred subscription usage and agent activity snapshots to native
+ * Home Screen widgets (iOS WidgetKit & Android AppWidgetProvider).
+ */
+export function WidgetSyncCoordinator() {
+  const resolve = useMessages();
+  const locale = useLocale();
+  const { build, key } = useAtomValue(snapshotAtom(locale, resolve));
+  const widgetInstalled = useSyncExternalStore(
+    subscriptionUsageWidgetPresence.subscribe,
+    subscriptionUsageWidgetPresence.getSnapshot,
+  );
+  const hasPublishedOnceRef = useRef(false);
+
+  // Quota refresher for the usage widget: only while one is installed, after thread shells settle.
+  useEffect(() => installSubscriptionUsageRefresh(), []);
 
   useEffect(() => {
     republishAgentActivityWidget(resolve);
     republishAppShortcuts();
   }, [resolve]);
 
-  return null;
+  return widgetInstalled ? (
+    <CoverageSnapshotPublisher build={build} hasPublishedOnceRef={hasPublishedOnceRef} />
+  ) : (
+    <SnapshotPublisher content={key} hasPublishedOnceRef={hasPublishedOnceRef} />
+  );
 }

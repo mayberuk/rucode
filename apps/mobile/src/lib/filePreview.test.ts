@@ -11,6 +11,7 @@ import {
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
@@ -194,10 +195,21 @@ vi.mock("../state/entities", () => ({
   useLiveThreadLinkLabels: (text: string) => text,
   useThreadChipIcons: () => new Map(),
   useEnvironmentPreviewTunnelOff: () => false,
+  useQuietThreadShell: () => ({ providerInstanceId: "claude_spare", accountMode: undefined }),
 }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
 vi.mock("../features/threads/HandoffRequestCard", () => ({ HandoffRequestCard: () => null }));
+const accounts = vi.hoisted(() => ({
+  fleet: { machines: [], pools: [], accounts: [] as unknown[] },
+  setMode: vi.fn(),
+}));
+vi.mock("../state/accounts", () => ({
+  useAccountFleet: () => ({ fleet: accounts.fleet, pending: false, failedEnvironments: [] }),
+  useSetThreadAccountMode: () => accounts.setMode,
+}));
+vi.mock("../features/usage/AccountGlanceRow", () => ({ AccountSwatch: () => null }));
+vi.mock("./clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-24T15:15:00.000Z") }));
 vi.mock("../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: null }),
 }));
@@ -328,8 +340,13 @@ vi.mock("./copyTextWithHaptic", () => ({}));
 vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
-vi.mock("../features/threads/thread-context-divider", () => ({}));
-vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchDivider: () => null }));
+vi.mock("../features/threads/thread-context-divider", () => ({
+  ThreadContextDivider: ({ label, children }: { label: string; children?: ReactNode }) =>
+    createElement("div", null, label, children),
+}));
+vi.mock("../features/threads/thread-handoff-row", () => ({
+  ThreadModelSwitchDivider: () => createElement("span", { "data-model-switch": true }),
+}));
 vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare: () => null }));
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
@@ -592,6 +609,146 @@ describe("inline file previews", () => {
   });
 });
 
+function threadFeed(threadId: ThreadId, feed: ReadonlyArray<ThreadFeedEntry>) {
+  return createElement(ThreadFeed, {
+    environmentId: EnvironmentId.make("environment-1"),
+    threadId,
+    detailRef: null,
+    threadTitle: "preview",
+    workspaceRoot: "/repo",
+    feed,
+    queuedMessages: [],
+    dispatchingMessageId: null,
+    onEditPendingMessage: null,
+    contentPresentation: { kind: "ready" },
+    latestRun: null,
+    activeWorkStartedAt: null,
+    listRef: { current: null },
+    freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
+    contentInsetEndAdjustment: { value: 0 } as Parameters<
+      typeof ThreadFeed
+    >[0]["contentInsetEndAdjustment"],
+    anchorMessageId: null,
+    keyboardOffset: 0,
+  });
+}
+
+describe("ThreadFeed account switches", () => {
+  const threadId = ThreadId.make("thread-1");
+  const timestamp = "2026-12-24T14:45:00.000Z";
+  const main = "claudeAgent:0000000000000000:none";
+  const spare = "claudeAgent:1111111111111111:none";
+  const resetsAt = DateTime.makeUnsafe("2026-12-24T15:40:00.000Z");
+  const dividerSelector = '[aria-label^="Moved from Main to Spare at "]';
+  const account = (key: string, label: string, instanceId: string) => ({
+    key,
+    label,
+    scope: "personal",
+    provider: "claudeAgent",
+    createdAt: DateTime.makeUnsafe(label === "Main" ? 1 : 2),
+    signIns: [{ environmentId: "environment-1", instanceId, eligibleForAutomatic: true }],
+  });
+  const moved = {
+    type: "account-switch",
+    id: "item-switch",
+    createdAt: timestamp,
+    runId: null,
+    switch: {
+      switchId: "switch-1",
+      threadId,
+      environmentId: "environment-1",
+      fromAccountKey: main,
+      toAccountKey: spare,
+      at: DateTime.makeUnsafe(timestamp),
+      reason: "fiveHourLow",
+      trigger: { windowKind: "session", leftPercent: 5, resetsAt },
+      method: "nativeResume",
+      contextTokens: 84_000,
+      compactedFromTokens: null,
+      savedMinutes: 55,
+      firstTurnCacheWriteTokens: 96_000,
+      settledAt: DateTime.makeUnsafe("2026-12-24T14:52:00.000Z"),
+    },
+  };
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    accounts.fleet.accounts = [
+      account(main, "Main", "claude_main"),
+      account(spare, "Spare", "claude_spare"),
+    ];
+    accounts.setMode.mockClear();
+  });
+
+  it.each([
+    { coveredByAccountSwitch: true, modelDividers: 0 },
+    { coveredByAccountSwitch: undefined, modelDividers: 1 },
+  ])(
+    "draws $modelDividers model dividers when covered is $coveredByAccountSwitch",
+    async ({ coveredByAccountSwitch, modelDividers }) => {
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const message = {
+        type: "message",
+        id: "message-2",
+        createdAt: timestamp,
+        coveredByAccountSwitch,
+        message: {
+          id: "message-2",
+          role: "user",
+          text: "Carry on",
+          attachments: [],
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          runId: null,
+          streaming: false,
+          visibility: "local",
+          sourceThreadId: threadId,
+          projectedItem: {
+            sourceThreadId: threadId,
+            item: { type: "user_message", modelSwitch: {} },
+          },
+        },
+      };
+      try {
+        await act(async () =>
+          root.render(threadFeed(threadId, [moved, message] as unknown as ThreadFeedEntry[])),
+        );
+        expect(container.querySelectorAll(dividerSelector)).toHaveLength(1);
+        expect(container.querySelectorAll("[data-model-switch]")).toHaveLength(modelDividers);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    },
+  );
+
+  it.each([
+    ["Return to Main at ", { _tag: "returnAtReset", accountKey: main, at: resetsAt }],
+    ["Pin to Spare", { _tag: "pinned", accountKey: spare }],
+  ])("opens the details on tap and sends the mode for %s", async (label, mode) => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(threadFeed(threadId, [moved] as unknown as ThreadFeedEntry[])),
+      );
+      expect(container.textContent).not.toContain("Moved as is, 84k tokens.");
+      await act(async () => container.querySelector<HTMLButtonElement>(dividerSelector)!.click());
+      expect(container.textContent).toContain("Moved as is, 84k tokens.");
+      await act(async () =>
+        [...container.querySelectorAll("button")]
+          .find((button) => button.textContent?.startsWith(label))!
+          .click(),
+      );
+      expect(accounts.setMode.mock.calls).toEqual([
+        [{ environmentId: "environment-1", threadId }, mode],
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+});
+
 describe("ThreadFeed previews", () => {
   it("opens a tapped workspace image on its own gallery page, in message order", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -603,45 +760,25 @@ describe("ThreadFeed previews", () => {
     try {
       await act(async () =>
         root.render(
-          createElement(ThreadFeed, {
-            environmentId: EnvironmentId.make("environment-1"),
-            threadId,
-            detailRef: null,
-            threadTitle: "preview",
-            workspaceRoot: "/repo",
-            feed: [
-              {
-                type: "message",
+          threadFeed(threadId, [
+            {
+              type: "message",
+              id: messageId,
+              createdAt: timestamp,
+              message: {
                 id: messageId,
+                role: "assistant",
+                text: "![Red](./red.png)\n\n![Blue](./blue.png)",
+                attachments: [],
                 createdAt: timestamp,
-                message: {
-                  id: messageId,
-                  role: "assistant",
-                  text: "![Red](./red.png)\n\n![Blue](./blue.png)",
-                  attachments: [],
-                  createdAt: timestamp,
-                  updatedAt: timestamp,
-                  runId: null,
-                  streaming: false,
-                  visibility: "local",
-                  sourceThreadId: threadId,
-                },
+                updatedAt: timestamp,
+                runId: null,
+                streaming: false,
+                visibility: "local",
+                sourceThreadId: threadId,
               },
-            ],
-            queuedMessages: [],
-            dispatchingMessageId: null,
-            onEditPendingMessage: null,
-            contentPresentation: { kind: "ready" },
-            latestRun: null,
-            activeWorkStartedAt: null,
-            listRef: { current: null },
-            freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
-            contentInsetEndAdjustment: { value: 0 } as Parameters<
-              typeof ThreadFeed
-            >[0]["contentInsetEndAdjustment"],
-            anchorMessageId: null,
-            keyboardOffset: 0,
-          }),
+            },
+          ]),
         ),
       );
       await act(async () =>

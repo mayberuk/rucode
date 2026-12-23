@@ -84,6 +84,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, prompt } from "../../ui/uikit.ts";
+import { AccountSwitchDivider } from "./AccountSwitchDivider.tsx";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import {
   openAssistantCitationSheet,
@@ -432,8 +433,9 @@ const UserMessage = memo(function UserMessage(props: {
       />
     );
   }
+  // The account divider already says what changed on a turn that moved accounts.
   const modelSwitch =
-    message.projectedItem?.item.type === "user_message"
+    message.projectedItem?.item.type === "user_message" && !props.entry.coveredByAccountSwitch
       ? message.projectedItem.item.modelSwitch
       : undefined;
   const presentation = resolveUserMessagePresentation(message);
@@ -1556,7 +1558,19 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
       return <HtmlRenderEntry entry={entry} />;
     case "mcp-app":
       return <McpAppEntry entry={entry} />;
+    case "account-switch":
+      return <AccountSwitchEntry entry={entry} />;
   }
+}
+
+function AccountSwitchEntry(props: {
+  readonly entry: Extract<ThreadFeedEntry, { type: "account-switch" }>;
+}) {
+  const { threadRef } = useActions();
+  // Keyed so a reused cell does not carry another switch's open details.
+  return (
+    <AccountSwitchDivider key={props.entry.id} threadRef={threadRef} record={props.entry.switch} />
+  );
 }
 
 function SentMessageEntry(props: { readonly text: string }) {

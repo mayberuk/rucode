@@ -1,3 +1,4 @@
+import type { GlancePool } from "@t3tools/client-runtime/state/account-glance";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   collectLimitAccounts,
@@ -7,10 +8,17 @@ import {
   type LimitPoolWindow,
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
+import * as DateTime from "effect/DateTime";
 import { msg, part, plural } from "gt-i18n";
 
+import { poolSentence, type GlanceClock } from "../features/usage/accountGlanceCopy.ts";
 import { m, type MessageResolver } from "../i18n/messages.ts";
 import type { WidgetTheme } from "./widgetTheme.ts";
+
+export interface WidgetPoolCoverage {
+  readonly pools: ReadonlyArray<GlancePool>;
+  readonly clock: GlanceClock;
+}
 
 export interface SubscriptionUsageText {
   readonly refresh: string;
@@ -49,6 +57,8 @@ export interface SubscriptionUsageSnapshot {
     readonly name: string;
     readonly colors?: { readonly light: string; readonly dark: string };
     readonly detail: string;
+    /** `detail` is a pool sentence, which Android draws even beside windows. */
+    readonly detailIsCoverage?: true;
     readonly windows: ReadonlyArray<{
       readonly kind?: string;
       readonly label: string;
@@ -208,12 +218,30 @@ function subscriptionUsageText(
   };
 }
 
+/** The provider's earliest gap, else the soonest end of its coverage. */
+function mostUrgentPoolSentence(
+  { pools, clock }: WidgetPoolCoverage,
+  driver: GlancePool["provider"],
+  resolve: MessageResolver,
+): string | undefined {
+  const sentences = pools.flatMap((pool) => {
+    if (pool.provider !== driver) return [];
+    const sentence = poolSentence(pool, clock, resolve);
+    const at = pool.coverage?.gap?.start ?? pool.coverage?.coveredUntil;
+    return sentence && at ? [{ ...sentence, at: DateTime.toEpochMillis(at) }] : [];
+  });
+  return sentences.sort(
+    (a, b) => Number(b.tone === "warning") - Number(a.tone === "warning") || a.at - b.at,
+  )[0]?.text;
+}
+
 function subscriptionUsageProps(
   accounts: ReadonlyArray<LimitAccount>,
   now: number,
   configuredDrivers: ReadonlySet<string>,
   maxWindowsPerProvider: number,
   resolve: MessageResolver,
+  poolCoverage: WidgetPoolCoverage | undefined,
 ): SubscriptionUsageSnapshot {
   const pools = collectLimitPools(accounts, now);
   const checked = accounts
@@ -262,22 +290,25 @@ function subscriptionUsageProps(
           .filter((window) => window !== undefined)
           .slice(0, maxWindowsPerProvider)
           .sort((a, b) => a.remainingPercent - b.remainingPercent);
+        const sentence = poolCoverage && mostUrgentPoolSentence(poolCoverage, driver, resolve);
         return {
           name,
           colors,
           detail: !fresh
             ? resolve(msg`Open ${{ app: "T3" }} to refresh`)
-            : pool.accounts.length > 1
-              ? resolve(
-                  msg`${plural(
-                    { count: pool.accounts.length },
-                    {
-                      one: part`${{ count: pool.accounts.length }} account · pooled`,
-                      other: part`${{ count: pool.accounts.length }} accounts · pooled`,
-                    },
-                  )}`,
-                )
-              : resolve(msg("Subscription remaining")),
+            : (sentence ??
+              (pool.accounts.length > 1
+                ? resolve(
+                    msg`${plural(
+                      { count: pool.accounts.length },
+                      {
+                        one: part`${{ count: pool.accounts.length }} account · pooled`,
+                        other: part`${{ count: pool.accounts.length }} accounts · pooled`,
+                      },
+                    )}`,
+                  )
+                : resolve(msg("Subscription remaining")))),
+          ...(fresh && sentence && { detailIsCoverage: true as const }),
           expiresAt: fresh ? expiresAt : 0,
           totalWindows: fresh ? pool.windows.length : 0,
           windows: fresh
@@ -303,6 +334,7 @@ export function buildSubscriptionUsageSnapshot(
   url: string,
   maxWindowsPerProvider = 6,
   resolve: MessageResolver = m,
+  poolCoverage?: WidgetPoolCoverage,
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
@@ -322,6 +354,7 @@ export function buildSubscriptionUsageSnapshot(
     configuredDrivers,
     maxWindowsPerProvider,
     resolve,
+    poolCoverage,
   );
   return {
     ...props,

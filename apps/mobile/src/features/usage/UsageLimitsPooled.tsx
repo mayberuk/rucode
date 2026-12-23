@@ -1,7 +1,7 @@
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ProviderInstanceId } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -495,21 +495,46 @@ export function UsageLimitsSection({
   failedLabels,
   selectedEnvironmentIds,
   wide = false,
+  hideInstances,
 }: {
   readonly now: number;
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
+  /** Provider instances shown elsewhere, per machine; with any hidden, an empty section renders nothing. */
+  readonly hideInstances?: ReadonlyMap<EnvironmentId, ReadonlySet<ProviderInstanceId>>;
 }) {
   const showUsed = useAtomValue(usageLimitsShowUsedAtom) === true;
   const presentations = useAtomValueWhileVisible(
     environmentPresentations.presentationsWithProvidersAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
   );
-  const selected =
+  const inSelection =
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
+  const hiding = hideInstances !== undefined && hideInstances.size > 0;
+  const selected = hiding
+    ? new Map(
+        [...inSelection].map(([id, presentation]) => {
+          const hidden = hideInstances.get(id);
+          return [
+            id,
+            presentation.serverConfig === null || hidden === undefined
+              ? presentation
+              : {
+                  ...presentation,
+                  serverConfig: {
+                    ...presentation.serverConfig,
+                    providers: presentation.serverConfig.providers.filter(
+                      (provider) => !hidden.has(provider.instanceId),
+                    ),
+                  },
+                },
+          ];
+        }),
+      )
+    : inSelection;
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
@@ -519,7 +544,8 @@ export function UsageLimitsSection({
   const gt = useGT();
   return (
     <View className="gap-6">
-      {pools.length === 0 &&
+      {!hiding &&
+      pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&

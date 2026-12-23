@@ -1,7 +1,9 @@
 import {
   AccountKey,
   AccountPoolKey,
+  type AccountSwitchRecord,
   CheckpointId,
+  ContextHandoffId,
   EnvironmentId,
   CheckpointScopeId,
   MessageId,
@@ -60,43 +62,191 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
-it("renders an account switch as one plain info line", () => {
-  const item: OrchestrationV2TurnItem = {
-    ...base("account-switch", "2026-08-29T00:00:00.000Z", 0),
-    type: "account_switch",
-    switch: {
-      switchId: "switch-1",
-      threadId,
-      environmentId: EnvironmentId.make("environment-devbox"),
-      runId,
-      threadTitle: "Fix the build",
-      provider: "claudeAgent",
-      poolKey: AccountPoolKey.make("pool-claude"),
-      fromAccountKey: AccountKey.make("account-main"),
-      toAccountKey: AccountKey.make("account-spare"),
-      fromInstanceId: ProviderInstanceId.make("claude-main"),
-      toInstanceId: ProviderInstanceId.make("claude-spare"),
-      at: DateTime.makeUnsafe("2026-08-29T00:00:00.000Z"),
-      reason: "fiveHourLow",
-      trigger: null,
-      method: "nativeResume",
-      contextTokens: null,
-      compactedFromTokens: null,
-      savedMinutes: null,
-      firstTurnCacheWriteTokens: null,
-      settledAt: null,
-    },
+describe("account switches", () => {
+  const switchRecord = {
+    switchId: "switch-1",
+    threadId,
+    environmentId: EnvironmentId.make("environment-devbox"),
+    runId,
+    threadTitle: "Fix the build",
+    provider: "claudeAgent" as const,
+    poolKey: AccountPoolKey.make("pool-claude"),
+    fromAccountKey: AccountKey.make("account-main"),
+    toAccountKey: AccountKey.make("account-spare"),
+    fromInstanceId: ProviderInstanceId.make("claude-main"),
+    toInstanceId: ProviderInstanceId.make("claude-spare"),
+    at: DateTime.makeUnsafe("2026-06-20T00:00:01.500Z"),
+    reason: "fiveHourLow" as const,
+    trigger: null,
+    method: "nativeResume" as const,
+    contextTokens: null,
+    compactedFromTokens: null,
+    savedMinutes: null,
+    firstTurnCacheWriteTokens: null,
+    settledAt: null,
   };
-  const activities = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
-    entry.type === "activity-group" ? entry.activities : [],
-  );
-  expect(activities).toHaveLength(1);
-  expect(activities[0]).toMatchObject({
-    icon: "zap",
-    summary: "Moved to another account",
-    detail: null,
-    toolLike: false,
-    workEntry: { tone: "info" },
+  const accountSwitch = (ordinal: number, record: AccountSwitchRecord = switchRecord) => ({
+    ...base("item-switch", "2026-06-20T00:00:01.500Z", ordinal),
+    type: "account_switch" as const,
+    switch: record,
+  });
+  const handoff = (ordinal: number) => ({
+    ...base("item-handoff", "2026-06-20T00:00:01.600Z", ordinal),
+    type: "handoff" as const,
+    contextHandoffId: ContextHandoffId.make("handoff-1"),
+    fromProviderThreadIds: [],
+    toProviderThreadId: ProviderThreadId.make("provider-thread-spare"),
+    fromProviderInstanceIds: [ProviderInstanceId.make("claude-main")],
+    toProviderInstanceId: ProviderInstanceId.make("claude-spare"),
+    strategy: "full_thread_summary" as const,
+  });
+  const rows = (...items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+    items.map((item, position) => projected(item, position));
+  const describeEntry = (entry: ThreadFeedEntry) =>
+    entry.type === "activity-group"
+      ? entry.activities.map((activity) => activity.projectedItem.item.type).join("+")
+      : entry.type === "message"
+        ? entry.message.role
+        : entry.type;
+  const covered = (feed: ReadonlyArray<ThreadFeedEntry>) =>
+    feed.flatMap((entry) =>
+      entry.type === "message" ? [[entry.id, entry.coveredByAccountSwitch]] : [],
+    );
+
+  it("is its own entry at its position and splits the work around it", () => {
+    const feed = buildThreadFeed(
+      rows(userMessage(), command(), accountSwitch(2), {
+        ...command(),
+        id: TurnItemId.make("item-command-after"),
+        ordinal: 3,
+      }),
+    );
+
+    expect(feed.map(describeEntry)).toEqual([
+      "user",
+      "command_execution",
+      "account-switch",
+      "command_execution",
+    ]);
+    expect(feed[2]).toEqual({
+      type: "account-switch",
+      id: "item-switch",
+      turnItemId: "item-switch",
+      createdAt: "2026-06-20T00:00:01.500Z",
+      runId,
+      historyEndOrdinal: 2,
+      switch: switchRecord,
+    });
+  });
+
+  it.each([
+    {
+      name: "a settled run's collapsed fold",
+      status: "completed" as const,
+      completedAt: "2026-06-20T00:00:03.000Z",
+      activeWorkStartedAt: null,
+      expected: ["user", "account-switch", "run-fold", "assistant"],
+    },
+    {
+      name: "a working run's live row",
+      status: "running" as const,
+      completedAt: null,
+      activeWorkStartedAt: "2026-06-20T00:00:01.000Z",
+      expected: ["user", "account-switch", "run-fold"],
+    },
+  ])("stays in view above $name", ({ status, completedAt, activeWorkStartedAt, expected }) => {
+    const presented = deriveThreadFeedPresentation(
+      buildThreadFeed(
+        rows(userMessage(), accountSwitch(1), command(), {
+          ...assistantMessage(),
+          ordinal: 3,
+        }),
+      ),
+      { runId, status, startedAt: "2026-06-20T00:00:01.000Z", completedAt },
+      new Set(),
+      new Set(),
+      activeWorkStartedAt,
+    );
+
+    expect(presented.map(describeEntry).slice(0, expected.length)).toEqual(expected);
+  });
+
+  it("replaces its entry when the settled item arrives", () => {
+    const cache = createThreadFeedCache();
+    const before = rows(userMessage(), accountSwitch(1), command());
+    buildThreadFeed(before, { cache });
+    const settled = {
+      ...switchRecord,
+      firstTurnCacheWriteTokens: 1200,
+      settledAt: DateTime.makeUnsafe("2026-06-20T00:00:05.000Z"),
+    };
+
+    const feed = buildThreadFeed(
+      [before[0]!, projected(accountSwitch(1, settled), 1), before[2]!],
+      {
+        cache,
+      },
+    );
+
+    expect(feed.filter((entry) => entry.type === "account-switch")).toMatchObject([
+      { id: "item-switch", switch: settled },
+    ]);
+  });
+
+  it("replaces the handoff and model switch markers of its run only, as it comes and goes", () => {
+    const laterRunId = RunId.make("run-2");
+    const cache = createThreadFeedCache();
+    const before = rows(
+      userMessage(),
+      handoff(1),
+      { ...assistantMessage(), ordinal: 2 },
+      {
+        ...userMessage(),
+        id: TurnItemId.make("item-user-later"),
+        messageId: MessageId.make("message-user-later"),
+        runId: laterRunId,
+        ordinal: 3,
+      },
+      { ...handoff(4), id: TurnItemId.make("item-handoff-later"), runId: laterRunId },
+    );
+    const unswitched = buildThreadFeed(before, { cache });
+    const plain = ["user", "handoff", "assistant", "user", "handoff"];
+    const unmarked = [
+      ["message-user", undefined],
+      ["message-assistant", undefined],
+      ["message-user-later", undefined],
+    ];
+    expect(unswitched.map(describeEntry)).toEqual(plain);
+    expect(covered(unswitched)).toEqual(unmarked);
+
+    const switched = buildThreadFeed([...before, projected(accountSwitch(5), 5)], { cache });
+
+    expect(switched.map(describeEntry)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "handoff",
+      "account-switch",
+    ]);
+    expect(covered(switched)).toEqual([
+      ["message-user", true],
+      ["message-assistant", true],
+      ["message-user-later", undefined],
+    ]);
+
+    const removed = buildThreadFeed(before, { cache });
+
+    expect(removed.map(describeEntry)).toEqual(plain);
+    expect(covered(removed)).toEqual(unmarked);
+  });
+
+  it("covers no run when the switch names none", () => {
+    const feed = buildThreadFeed(
+      rows(userMessage(), handoff(1), accountSwitch(2, { ...switchRecord, runId: null })),
+    );
+
+    expect(feed.map(describeEntry)).toEqual(["user", "handoff", "account-switch"]);
+    expect(covered(feed)).toEqual([["message-user", undefined]]);
   });
 });
 

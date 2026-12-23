@@ -6,6 +6,12 @@ const harness = vi.hoisted(() => ({
   installed: false,
   published: [] as unknown[],
   republishedActivity: 0,
+  nowMs: Date.parse("2026-12-24T14:05:00Z"),
+  clockListeners: new Set<() => void>(),
+  setNow(time: string) {
+    this.nowMs = Date.parse(`2026-12-24T${time}:00Z`);
+    for (const listener of this.clockListeners) listener();
+  },
   presenceListeners: new Set<() => void>(),
   setInstalled(next: boolean) {
     if (next === this.installed) return;
@@ -57,12 +63,67 @@ vi.mock("../connection/catalog", async () => {
 
 vi.mock("../state/presentation", async () => {
   const { Atom } = await import("effect/reactivity");
+  const codex = {
+    instanceId: "codex",
+    driver: "codex",
+    enabled: true,
+    installed: true,
+    auth: {},
+    usageLimits: {
+      checkedAt: "2026-12-24T14:05:00.000Z",
+      windows: [{ id: "session", kind: "session", label: "5 hours", usedPercent: 22 }],
+    },
+  };
   return {
     environmentPresentations: {
-      presentationsWithProvidersAtom: Atom.make(new Map()),
+      presentationsWithProvidersAtom: Atom.make(
+        new Map([
+          [
+            "devbox",
+            { entry: { target: { label: "devbox" } }, serverConfig: { providers: [codex] } },
+          ],
+        ]),
+      ),
     },
   };
 });
+
+vi.mock("../state/accounts", async () => {
+  const DateTime = await import("effect/DateTime");
+  const pools = [
+    {
+      key: "codex:personal",
+      provider: "codex",
+      scope: "personal",
+      name: null,
+      defaultName: { scope: "personal", provider: "codex", ordinal: 1 },
+      switching: "automatic",
+      coverage: {
+        coveredUntil: DateTime.makeUnsafe("2026-12-29T08:00:00Z"),
+        gap: null,
+        waiting: [],
+      },
+      rows: [],
+    },
+  ];
+  return { useAccountGlance: () => ({ pools }) };
+});
+
+vi.mock("../lib/clock", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useNowMinuteMs: () =>
+      useSyncExternalStore(
+        (listener) => {
+          harness.clockListeners.add(listener);
+          return () => harness.clockListeners.delete(listener);
+        },
+        () => harness.nowMs,
+      ),
+  };
+});
+
+vi.mock("../i18n/formattingLocale", () => ({ useFormattingLocale: () => "en-GB" }));
 
 vi.mock("./publishAgentActivityWidget", () => ({
   republishAgentActivityWidget: async () => {
@@ -91,6 +152,7 @@ vi.mock("./subscriptionUsageWidgetPresence", async () => {
 });
 
 import { SubscriptionUsageCoordinator } from "./SubscriptionUsageCoordinator";
+import type { SubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 
 describe("SubscriptionUsageCoordinator", () => {
   it("skips publishing while no widget is installed and publishes immediately when presence transitions false -> true", async () => {
@@ -129,6 +191,39 @@ describe("SubscriptionUsageCoordinator", () => {
       expect(harness.published).toHaveLength(2);
     } finally {
       await act(async () => root.unmount());
+    }
+  });
+
+  it("publishes the glance pools' coverage, and again only when the lines change", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubEnv("TZ", "UTC");
+    harness.installed = true;
+    harness.published = [];
+    const coverage = () =>
+      (harness.published as SubscriptionUsageSnapshot[]).map(
+        (snapshot) => snapshot.providers[0]?.coverage?.[0]?.text,
+      );
+
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => {
+        root.render(<SubscriptionUsageCoordinator />);
+      });
+      expect(coverage()).toEqual(["Covered until Tue 08:00"]);
+
+      await act(async () => harness.setNow("14:06"));
+      expect(harness.published).toHaveLength(1);
+
+      // On the day itself the line names only the time.
+      await act(async () => {
+        harness.nowMs = Date.parse("2026-12-29T07:00:00Z");
+        for (const listener of harness.clockListeners) listener();
+      });
+      expect(coverage().at(-1)).toBe("Covered until 08:00");
+      expect(harness.published).toHaveLength(2);
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllEnvs();
     }
   });
 });
