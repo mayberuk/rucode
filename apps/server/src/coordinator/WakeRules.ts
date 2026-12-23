@@ -47,6 +47,7 @@ import {
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
+import { PERSON_DECISION } from "./wakeDigest.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 interface WakeThread {
@@ -59,6 +60,8 @@ interface ThreadState {
   readonly turnRunning: boolean;
   /** Its own background tasks still run, so it is due another turn. */
   readonly backgroundTasks: boolean;
+  /** Any background command still runs, also one the thread does not wait for. */
+  readonly commandRunning: boolean;
   readonly settled: boolean;
 }
 
@@ -406,11 +409,7 @@ const make = Effect.gen(function* () {
       }
     }
     const text = truncate(oneLine(input.text), SUMMARY_MAX);
-    const outcome = yield* store
-      .inTransaction(recordFire(input, recordId, text, nowMs))
-      .pipe(Effect.mapError(storeFailed));
-    if (outcome !== "now" && outcome !== "batch") return;
-    yield* scheduler.enqueue(
+    yield* scheduler.enqueueByRule(
       {
         ruleId: input.ruleId,
         threadId: input.threadId,
@@ -420,7 +419,10 @@ const make = Effect.gen(function* () {
         observedAt: input.observedAt,
         count: 1,
       },
-      outcome === "now",
+      recordFire(input, recordId, text, nowMs).pipe(
+        Effect.map((outcome) => (outcome === "now" || outcome === "batch" ? outcome : "queued")),
+        Effect.mapError(storeFailed),
+      ),
     );
   });
 
@@ -675,11 +677,13 @@ const make = Effect.gen(function* () {
         if (work !== undefined && !merged) {
           if (yield* standstillCovers(record, work.runs[0]!, change.since)) return;
         }
+        const running = (yield* inputs.threadState(change.threadId))?.commandRunning === true;
+        const command = "a background command still running";
         const quiet = merged
-          ? "nothing running and every part started so far merged"
+          ? `${running ? command : "nothing running"} and every part started so far merged`
           : record.stage.value?.stage === "done"
-            ? "no background work and no pause"
-            : "no background work, no pause and its stage not done";
+            ? `${running ? command : "no background work"} and no pause`
+            : `${running ? command : "no background work"}, no pause and its stage not done`;
         return yield* fire({
           ruleId: "idle-nothing-to-wait-on",
           threadId: change.threadId,
@@ -710,9 +714,29 @@ const make = Effect.gen(function* () {
         Effect.map(inputs.thread(threadId), (thread) => thread?.worktreePath ?? null),
       ),
     );
+    const released = yield* Effect.cached(
+      store.listLinks().pipe(
+        Effect.map((links) => links.filter(({ releasedAt }) => releasedAt !== null)),
+        Effect.map((links) => new Set(links.map(({ threadId }) => threadId))),
+        Effect.mapError(storeFailed),
+      ),
+    );
+    /** The thread itself, or the driver that started it through helpers. A released one has none. */
+    const overseenStarter = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const seen = new Set<ThreadId>();
+      let current: ThreadId | null = threadId;
+      while (current !== null && !seen.has(current)) {
+        const id: ThreadId = current;
+        const record = records.find((candidate) => candidate.threadId === id);
+        if (record !== undefined) return record;
+        if ((yield* released).has(id)) return null;
+        seen.add(id);
+        current = (yield* inputs.thread(id))?.parentThreadId ?? null;
+      }
+      return null;
+    });
     return Effect.fnUntraced(function* (run: DispatchRunView) {
-      const named = records.find(({ threadId }) => threadId === run.threadId);
-      if (named !== undefined) return named;
+      if (run.threadId !== undefined) return yield* overseenStarter(run.threadId);
       const dirs = yield* worktrees;
       const inFolder = records.find((record, index) =>
         [record.run.value?.dir, dirs[index]].some((dir) => dir != null && sameDir(dir, run.dir)),
@@ -895,7 +919,7 @@ const make = Effect.gen(function* () {
           ruleId: "decision-opened",
           threadId: driver.threadId,
           threadTitle: driver.title,
-          kind: "dispatch-decision",
+          kind: forPerson ? PERSON_DECISION : "dispatch-decision",
           text: `${lead}${folder}${rest}`,
           source: "dispatch-feed",
           observedAt: raisedAt,

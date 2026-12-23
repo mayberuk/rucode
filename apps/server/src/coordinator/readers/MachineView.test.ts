@@ -867,7 +867,7 @@ describe("sampleMachine", () => {
       reply: unreachable(
         "connect /run/user/1000/airspace/aspc.sock: Permission denied (os error 13)",
       ),
-      detail: "Airspace serves another login",
+      detail: "airspace serves another login",
     },
     {
       name: "exits non-zero",

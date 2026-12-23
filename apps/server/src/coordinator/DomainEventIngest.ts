@@ -16,6 +16,8 @@ import type {
   ThreadPullRequestLink,
   MessageId,
 } from "@t3tools/contracts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -220,6 +222,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const seenMessages = new Set<MessageId>();
   const seenQuestions = new Set<string>();
   const idleGeneration = new Map<ThreadId, number>();
+  const idleReported = new Map<ThreadId, IsoDateTime>();
+  const newestEnds = new Map<ThreadId, DateTime.Utc>();
 
   const reportFailure = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
     const shell = yield* projections
@@ -307,20 +311,34 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       if (
         shell === null ||
         shell.activeRunId !== null ||
-        (shell.pendingBackgroundTasks?.length ?? 0) > 0
+        backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
       ) {
         return;
       }
       const generation = (idleGeneration.get(run.threadId) ?? 0) + 1;
       idleGeneration.set(run.threadId, generation);
-      const since = DateTime.formatIso(run.completedAt ?? (yield* DateTime.now));
+      // The shell shows the highest-numbered run, which may never have started, and held messages can
+      // end after it. A late update to a run that ended earlier is not a new stop.
+      const shownEnd =
+        shell.latestRunStartedAt != null
+          ? shell.latestRunCompletedAt
+          : latestExecutedRun((yield* projections.getThreadRecords(run.threadId, ["runs"])).runs)
+              ?.completedAt;
+      let newestEnd =
+        newestEnds.get(run.threadId) ?? run.completedAt ?? shownEnd ?? (yield* DateTime.now);
+      for (const end of [run.completedAt, shownEnd]) {
+        if (end != null) newestEnd = DateTime.max(newestEnd, end);
+      }
+      newestEnds.set(run.threadId, newestEnd);
+      const since = DateTime.formatIso(newestEnd);
       yield* later(
         IDLE_AFTER,
-        Effect.suspend(() =>
-          idleGeneration.get(run.threadId) === generation
-            ? host.emit({ kind: "thread-idle", threadId: run.threadId, since })
-            : Effect.void,
-        ),
+        Effect.suspend(() => {
+          if (idleGeneration.get(run.threadId) !== generation) return Effect.void;
+          if (idleReported.get(run.threadId) === since) return Effect.void;
+          idleReported.set(run.threadId, since);
+          return host.emit({ kind: "thread-idle", threadId: run.threadId, since });
+        }),
       );
     }
   });

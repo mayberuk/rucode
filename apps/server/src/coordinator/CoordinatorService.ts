@@ -60,6 +60,7 @@ import {
 } from "@t3tools/shared/coordinator";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -2093,7 +2094,8 @@ export const inputsLayer = Layer.effect(
             ? null
             : {
                 turnRunning: shell.activeRunId !== null,
-                backgroundTasks: (shell.pendingBackgroundTasks?.length ?? 0) > 0,
+                backgroundTasks: backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []),
+                commandRunning: (shell.pendingBackgroundTasks?.length ?? 0) > 0,
                 settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
               };
         },

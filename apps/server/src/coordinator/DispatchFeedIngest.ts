@@ -201,8 +201,11 @@ function foldRows(
 
   const holding = (row: { readonly id: string; readonly dir: string }) =>
     [...next].filter(([, { view }]) => view.openDecisions.some(isDecision(view, row)));
-  /** The newest run of the decision's initiative, or else of its folder, same part first. */
-  const relatedRun = (row: UnlinkedDecision) => {
+  /**
+   * The newest run of the decision's initiative, or else of its folder, same part first. A folder
+   * can pass to other work while a decision waits, so then only its own part counts.
+   */
+  const relatedRun = (row: UnlinkedDecision, waited: boolean) => {
     const { initiative } = row;
     const sameInitiative = [...next].filter(
       ([, { view }]) => initiative !== undefined && view.initiative === initiative,
@@ -215,18 +218,19 @@ function foldRows(
               view.dir === row.dir && (initiative === undefined || view.initiative === null),
           );
     const samePart = pool.filter(([, { view }]) => view.part === row.part);
-    const from = samePart.length > 0 ? samePart : pool;
+    const samePartOnly = samePart.length > 0 || (waited && initiative === undefined);
+    const from = samePartOnly ? samePart : pool;
     const newest = newestOf(from.map(([, launch]) => launch));
     return from.filter(([, launch]) => launch === newest);
   };
   const recentUnlinked = (nowMs: number) =>
     unlinked.filter(({ ts }) => nowMs - Date.parse(ts) <= UNLINKED_KEPT_MS);
 
-  const raise = (row: UnlinkedDecision) => {
+  const raise = (row: UnlinkedDecision, waited = false) => {
     const at = iso(Date.parse(row.ts));
     const held = holding(row);
     const own = group(row.dir, row.part, count(row.wave));
-    const members = held.length > 0 ? held : own.length > 0 ? own : relatedRun(row);
+    const members = held.length > 0 ? held : own.length > 0 ? own : relatedRun(row, waited);
     if (members.length === 0) {
       const kept = recentUnlinked(Date.parse(row.ts));
       const known = kept.some(({ id, dir }) => id === row.id && dir === row.dir);
@@ -538,7 +542,7 @@ function foldRows(
     if (next.size > launchesBefore && unlinked.length > 0) {
       const waiting = recentUnlinked(parsed);
       unlinked = [];
-      for (const decision of waiting) raise(decision);
+      for (const decision of waiting) raise(decision, true);
     }
   }
 
@@ -664,7 +668,15 @@ const make = Effect.gen(function* () {
 
   const load = Effect.gen(function* () {
     const stored = yield* store.listDispatchRuns();
-    unlinked = Option.getOrElse(yield* store.getSetting("unlinkedDecisions"), () => []);
+    unlinked = yield* store.getSetting("unlinkedDecisions").pipe(
+      Effect.map(Option.getOrElse((): ReadonlyArray<UnlinkedDecision> => [])),
+      Effect.catchTags({
+        PersistenceDecodeError: ({ issue }) =>
+          Effect.logWarning("the stored unlinked decisions are unreadable", { issue }).pipe(
+            Effect.as([]),
+          ),
+      }),
+    );
     return new Map(
       stored.map((entry): [string, Launch] => [
         launchKey(entry.view.run, entry.view.wave, entry.pid),
@@ -905,6 +917,21 @@ const make = Effect.gen(function* () {
             ),
           )
         : folded.launches;
+      // A run that went quiet before this read is not stored, but its next row must find it. Its open
+      // decisions are history too, and the next run of its part would take them over.
+      const quiet = [...(first ? folded.launches : [])].flatMap(([key, launch]) =>
+        launches.has(key) || launch.view.state === "settled"
+          ? []
+          : [
+              [
+                key,
+                {
+                  ...launch,
+                  view: { ...launch.view, state: "silent" as const, openDecisions: [] },
+                },
+              ] as const,
+            ],
+      );
       const waiting = first ? unlinked : folded.unlinked;
       yield* store.inTransaction(
         Effect.gen(function* () {
@@ -927,7 +954,7 @@ const make = Effect.gen(function* () {
           }
         }),
       );
-      committed = launches;
+      committed = first ? new Map([...launches, ...quiet]) : launches;
       unlinked = waiting;
       if (!first) for (const change of folded.changes) yield* PubSub.publish(changes, change);
     }
