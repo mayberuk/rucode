@@ -353,7 +353,7 @@ const make = Effect.gen(function* () {
     switch (request.action) {
       case "restart-rucode": {
         const records = yield* registry.records;
-        // Subagents come from the projection: the registry's helper counts are lifetime totals.
+        // Restart checks include active subagents outside the coordinator's links.
         const subagentIds = yield* projections
           .listActiveSubagentThreadIds()
           .pipe(Effect.mapError(unreadable));

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   editRules,
   idleRuleLabel,
+  movesEarly,
   parseRuleValue,
   resendRules,
   resetRules,
@@ -66,6 +67,32 @@ describe("saving rules", () => {
     expect(editRules(defaults, {}, { extraRoomPercent: 15 })).toEqual({ send: null, pending: {} });
   });
 
+  it.each([
+    ["absent", defaults, true],
+    ["on", { ...defaults, moveOnForecast: true }, true],
+    ["off", { ...defaults, moveOnForecast: false }, false],
+  ])("reads Move early %s", (_name, rules, on) => {
+    expect(movesEarly(rules)).toBe(on);
+  });
+
+  it("saves the whole struct when Move early is turned off", () => {
+    expect(editRules(defaults, {}, { moveOnForecast: false })).toEqual({
+      send: { ...defaults, moveOnForecast: false },
+      pending: { moveOnForecast: false },
+    });
+  });
+
+  it.each([
+    ["stored", { ...defaults, moveOnForecast: false }, {}],
+    ["still unconfirmed", defaults, { moveOnForecast: false }],
+  ])("keeps Move early off when switching is toggled after it was %s", (_name, stored, pending) => {
+    expect(editRules(stored, pending, { automatic: false }).send).toEqual({
+      ...defaults,
+      moveOnForecast: false,
+      automatic: false,
+    });
+  });
+
   it("drops an edit once the server reports it", () => {
     expect(
       unconfirmedRules(
@@ -84,11 +111,13 @@ describe("saving rules", () => {
     expect(resendRules(stored, {}, { extraRoomPercent: 40 }).send).toEqual(stored);
   });
 
-  it("resets by sending every default, even when this machine already has them", () => {
-    expect(resetRules(defaults)).toEqual({ send: defaults, pending: {} });
-    expect(resetRules({ ...defaults, automatic: false })).toEqual({
-      send: defaults,
-      pending: { automatic: true },
+  // The server merges a save into its stored rules, so only an explicit value turns it back on.
+  it("resets by sending every default with Move early on, whatever this machine holds", () => {
+    const send = { ...defaults, moveOnForecast: true };
+    expect(resetRules({ ...defaults, moveOnForecast: true })).toEqual({ send, pending: {} });
+    expect(resetRules({ ...defaults, automatic: false, moveOnForecast: false })).toEqual({
+      send,
+      pending: { automatic: true, moveOnForecast: true },
     });
   });
 });
@@ -103,10 +132,11 @@ describe("resetting a document with every rule changed", () => {
     waitIfResetWithinMinutes: 30,
     extraRoomPercent: 25,
     compactOverTokens: 350_000,
+    moveOnForecast: false,
   };
 
   it("sends the full default document, idle time included", () => {
-    expect(resetRules(changed).send).toEqual(defaults);
+    expect(resetRules(changed).send).toEqual({ ...defaults, moveOnForecast: true });
   });
 
   it("waits for the server to report each rule that differed", () => {
@@ -119,6 +149,7 @@ describe("resetting a document with every rule changed", () => {
       waitIfResetWithinMinutes: 15,
       extraRoomPercent: 15,
       compactOverTokens: 200_000,
+      moveOnForecast: true,
     });
   });
 });

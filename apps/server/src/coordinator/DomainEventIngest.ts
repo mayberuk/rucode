@@ -49,10 +49,7 @@ export interface IngestHost {
     threadId: ThreadId,
     thread: OrchestrationV2AppThread,
   ) => Effect.Effect<void, CoordinatorError>;
-  readonly countHelper: (
-    parentThreadId: ThreadId,
-    child: OrchestrationV2AppThread,
-  ) => Effect.Effect<void, CoordinatorError>;
+  readonly refreshHelpers: (threadId: ThreadId) => Effect.Effect<void, CoordinatorError>;
   readonly setPullRequest: (
     threadId: ThreadId,
     link: ThreadPullRequestLink,
@@ -372,35 +369,50 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       const reason = lineageReason(candidateOf(thread), overseeState());
       if (reason !== null) yield* host.autoOversee(thread.id, reason);
       yield* onRecordedQuestions(thread);
-      const parent = thread.lineage.parentThreadId;
+      if (!host.isOverseen(thread.id)) return;
       if (
-        event.type === "thread.created" &&
-        thread.lineage.relationshipToParent === "subagent" &&
-        parent !== null &&
-        host.isOverseen(parent)
-      ) {
-        yield* host.countHelper(parent, thread);
-      }
-      if (
-        (event.type === "thread.model-selection-updated" ||
-          event.type === "thread.provider-switched") &&
-        host.isOverseen(thread.id)
+        event.type === "thread.model-selection-updated" ||
+        event.type === "thread.provider-switched"
       ) {
         yield* host.setProvider(thread.id, thread);
       }
-      if (event.type === "thread.pull-request-synced" && host.isOverseen(thread.id)) {
+      if (event.type === "thread.pull-request-synced") {
         yield* host.replacePullRequests(
           thread.id,
           thread.pullRequests ?? [],
           DateTime.formatIso(event.occurredAt),
         );
       }
+      if (
+        event.type === "thread.settled" ||
+        event.type === "thread.unsettled" ||
+        event.type === "thread.archived" ||
+        event.type === "thread.unarchived" ||
+        event.type === "thread.deleted" ||
+        event.type === "thread.guest-share-updated" ||
+        event.type === "thread.pinned"
+      ) {
+        yield* host.emit({ kind: "record-changed", threadId: thread.id });
+      }
       return;
     }
     switch (event.type) {
       case "run.created":
-      case "run.updated":
-        return yield* onRun(event.payload);
+      case "run.updated": {
+        yield* onRun(event.payload);
+        if (!host.isOverseen(event.threadId)) return;
+        const thread = yield* projections.findThread(event.threadId);
+        if (
+          thread?.lineage.relationshipToParent === "subagent" &&
+          thread.lineage.parentThreadId !== null
+        ) {
+          yield* host.emit({ kind: "record-changed", threadId: event.threadId });
+        }
+        return;
+      }
+      case "subagent.updated":
+        if (host.isOverseen(event.threadId)) yield* host.refreshHelpers(event.threadId);
+        return;
       case "runtime-request.updated": {
         const request = event.payload;
         if (request.kind !== "user_input" || !host.isOverseen(event.threadId)) return;

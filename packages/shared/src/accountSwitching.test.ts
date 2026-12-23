@@ -21,6 +21,7 @@ import {
   announceSwitch,
   canThreadSwitch,
   expectedPoolMoves,
+  expectedTurnMinutes,
   forecastSwitchingCoverage,
   mergeSwitchLists,
   newThreadAccount,
@@ -407,6 +408,7 @@ describe("planTurnAccount", () => {
     readonly midTurnLimit?: boolean;
     readonly settings?: AccountSwitchingSettings;
     readonly now?: string;
+    readonly expectedTurnMinutes?: number | null;
   }
 
   function summary(plan: TurnAccountPlan) {
@@ -439,6 +441,9 @@ describe("planTurnAccount", () => {
         candidates: poolCandidates(personalPool, scenario.fleet ?? mockFleet, readings, devbox),
         settings: scenario.settings ?? rules,
         now: scenario.now === undefined ? now : at(scenario.now),
+        ...(scenario.expectedTurnMinutes === undefined
+          ? {}
+          : { expectedTurnMinutes: scenario.expectedTurnMinutes }),
       }),
     );
   }
@@ -863,6 +868,204 @@ describe("planTurnAccount", () => {
   it("does not count a window whose reset has passed", () => {
     expect(run({ readings: [mainLeft(1, { resetsAt: "Thu 14:00" }), spareReading] })).toEqual(stay);
   });
+
+  describe("a window that would reach its move point before the turn ends", () => {
+    const paced = (
+      sessionLeft: number,
+      pointsPerHour: number | null,
+      input: {
+        readonly resetsAt?: string;
+        readonly session?: Partial<UsageWindowForecast>;
+        readonly weekly?: UsageWindowForecast;
+      } = {},
+    ) =>
+      reading(main, [
+        window("session", sessionLeft, input.resetsAt ?? "Thu 15:40", {
+          pointsPerHour,
+          ...input.session,
+        }),
+        input.weekly ?? window("weekly", 29, "Fri 09:00"),
+      ]);
+    const spareWith = (sessionLeft: number, weeklyLeft = 62) =>
+      reading(spare, [
+        window("session", sessionLeft, "Thu 18:10"),
+        window("weekly", weeklyLeft, "Mon 11:00"),
+      ]);
+    const slowWeekly = paced(88, null, {
+      weekly: window("weekly", 6, "Fri 09:00", { pointsPerHour: 1 }),
+    });
+    const forecast = (sessionLeft = 12, windowKind = "session", resetsAt = "Thu 15:40") =>
+      toSpare("forecastLow", { windowKind, leftPercent: sessionLeft, resetsAt });
+
+    it.each<[string, Scenario, object]>([
+      [
+        "12% at 20 points an hour and a 24 minute turn, projected 4%",
+        { readings: [paced(12, 20), spareReading], expectedTurnMinutes: 24 },
+        forecast(),
+      ],
+      [
+        "a 12 minute turn, projected 8%",
+        { readings: [paced(12, 20), spareReading], expectedTurnMinutes: 12 },
+        stay,
+      ],
+      [
+        "projected exactly the 5% move point",
+        { readings: [paced(12, 17.5), spareReading], expectedTurnMinutes: 24 },
+        forecast(),
+      ],
+      [
+        "projected just above the move point",
+        { readings: [paced(12, 17), spareReading], expectedTurnMinutes: 24 },
+        stay,
+      ],
+      [
+        "a stale reading",
+        {
+          readings: [paced(12, 20, { session: { stale: true } }), spareReading],
+          expectedTurnMinutes: 24,
+        },
+        stay,
+      ],
+      ["no pace", { readings: [paced(12, null), spareReading], expectedTurnMinutes: 24 }, stay],
+      [
+        "no reset time",
+        {
+          readings: [paced(12, 20, { session: { resetsAt: null } }), spareReading],
+          expectedTurnMinutes: 24,
+        },
+        stay,
+      ],
+      [
+        "a reset 20 minutes off, during the turn",
+        {
+          readings: [paced(12, 20, { resetsAt: "Thu 14:25" }), spareReading],
+          expectedTurnMinutes: 24,
+        },
+        stay,
+      ],
+      [
+        "a reset exactly as the turn ends",
+        {
+          readings: [paced(12, 20, { resetsAt: "Thu 14:29" }), spareReading],
+          expectedTurnMinutes: 24,
+        },
+        stay,
+      ],
+      [
+        "a reset just after the turn ends",
+        {
+          readings: [paced(12, 20, { resetsAt: "Thu 14:30" }), spareReading],
+          expectedTurnMinutes: 24,
+        },
+        forecast(12, "session", "Thu 14:30"),
+      ],
+      [
+        "a reset after the turn but within the wait time",
+        {
+          readings: [paced(12, 100, { resetsAt: "Thu 14:15" }), spareReading],
+          expectedTurnMinutes: 5,
+        },
+        stay,
+      ],
+      ["no finished turn", { readings: [paced(12, 20), spareReading] }, stay],
+      [
+        "an unknown turn length",
+        { readings: [paced(12, 20), spareReading], expectedTurnMinutes: null },
+        stay,
+      ],
+      [
+        "forecast moves off",
+        {
+          readings: [paced(12, 20), spareReading],
+          expectedTurnMinutes: 24,
+          settings: { ...rules, moveOnForecast: false },
+        },
+        stay,
+      ],
+      [
+        "switching off",
+        {
+          readings: [paced(12, 20), spareReading],
+          expectedTurnMinutes: 24,
+          settings: killSwitchOff,
+        },
+        stay,
+      ],
+      [
+        "a pinned thread",
+        {
+          readings: [paced(12, 20), spareReading],
+          expectedTurnMinutes: 24,
+          mode: { _tag: "pinned", accountKey: main },
+        },
+        stay,
+      ],
+      [
+        "Spare with exactly the extra room",
+        { readings: [paced(12, 20), spareWith(27)], expectedTurnMinutes: 24 },
+        forecast(),
+      ],
+      [
+        "Spare one point short of the extra room",
+        { readings: [paced(12, 20), spareWith(26)], expectedTurnMinutes: 24 },
+        stay,
+      ],
+      [
+        "a weekly window projected at 1%",
+        { readings: [slowWeekly, spareReading], expectedTurnMinutes: 300 },
+        forecast(6, "weekly", "Fri 09:00"),
+      ],
+      [
+        "Spare short of the extra weekly room",
+        { readings: [slowWeekly, spareWith(88, 20)], expectedTurnMinutes: 300 },
+        stay,
+      ],
+      [
+        "both windows projected out, naming the 5-hour one",
+        {
+          readings: [
+            paced(12, 20, { weekly: window("weekly", 6, "Fri 09:00", { pointsPerHour: 12 }) }),
+            spareReading,
+          ],
+          expectedTurnMinutes: 24,
+        },
+        forecast(),
+      ],
+      [
+        "a window already at its move point, which keeps the threshold reason",
+        { readings: [paced(5, 20), spareReading], expectedTurnMinutes: 24 },
+        toSpare("fiveHourLow", { windowKind: "session", leftPercent: 5, resetsAt: "Thu 15:40" }),
+      ],
+      [
+        "an idle thread low enough to move, which keeps the idle reason",
+        {
+          readings: [paced(10, 20), spareReading],
+          expectedTurnMinutes: 24,
+          lastRunEndedAt: "Thu 13:00",
+        },
+        toSpare("idleLow", { windowKind: "session", leftPercent: 10, resetsAt: "Thu 15:40" }),
+      ],
+    ])("plans for %s", (_name, scenario, expected) => {
+      expect(run(scenario)).toEqual(expected);
+    });
+  });
+});
+
+describe("expectedTurnMinutes", () => {
+  it.each<[string, ReadonlyArray<number>, number | null]>([
+    ["no turns", [], null],
+    ["one turn", [10], 10],
+    ["an odd count", [10, 30, 20], 20],
+    ["an even count", [5, 10, 20, 40], 15],
+    ["numbers of different lengths", [9, 100, 10], 10],
+    ["seven turns, by the last five", [1, 1, 10, 20, 30, 40, 50], 30],
+    ["a zero-length turn", [0, 0, 10], 0],
+    ["negative and non-finite entries", [10, -1, Number.NaN, Number.POSITIVE_INFINITY, 30], 20],
+    ["invalid newest entries, which take no slot", [10, 20, 30, 40, 50, -1, Number.NaN], 30],
+    ["only invalid entries", [-1, Number.NaN], null],
+  ])("reads %s", (_name, minutes, expected) => {
+    expect(expectedTurnMinutes(minutes)).toBe(expected);
+  });
 });
 
 describe("announceSwitch", () => {
@@ -897,6 +1100,7 @@ describe("announceSwitch", () => {
     });
   const announcement = (imminent: boolean, fromLeftPercent: number) => ({
     imminent,
+    reason: "fiveHourLow",
     fromAccountKey: main,
     toAccountKey: spare,
     fromLeftPercent,
@@ -912,6 +1116,62 @@ describe("announceSwitch", () => {
     ["5% moves on the next turn", 5, announcement(true, 5)],
   ])("%s", (_name, left, expected) => {
     expect(announce(left)).toEqual(expected);
+  });
+
+  const announceForecast = (
+    main5h: UsageWindowForecast,
+    weekly: UsageWindowForecast,
+    turn: number,
+  ) =>
+    announceSwitch({
+      provider: "codex",
+      currentAccountKey: main,
+      mode: undefined,
+      lastRunEndedAt: at("Thu 14:00"),
+      midTurnLimit: false,
+      candidates: poolCandidates(
+        personalPool,
+        mockFleet,
+        [reading(main, [main5h, weekly]), spareReading],
+        devbox,
+      ),
+      settings: rules,
+      now,
+      expectedTurnMinutes: turn,
+    });
+  const main12 = window("session", 12, "Thu 15:40", { pointsPerHour: 20 });
+
+  it.each([
+    ["the next turn would run Main out", 24, true],
+    ["only the margin is reached, projected 8%", 12, false],
+  ])("announces a forecast move when %s", (_name, turn, imminent) => {
+    expect(announceForecast(main12, window("weekly", 29, "Fri 09:00"), turn)).toEqual({
+      ...announcement(imminent, 12),
+      reason: "forecastLow",
+    });
+  });
+
+  it("says nothing when the projection stays outside the margin", () => {
+    expect(announceForecast(main12, window("weekly", 29, "Fri 09:00"), 9)).toBeNull();
+  });
+
+  it("names the weekly move point for a weekly forecast move", () => {
+    expect(
+      announceForecast(
+        window("session", 88, "Thu 15:40"),
+        window("weekly", 6, "Fri 09:00", { pointsPerHour: 1 }),
+        300,
+      ),
+    ).toEqual({
+      imminent: true,
+      reason: "forecastLow",
+      fromAccountKey: main,
+      toAccountKey: spare,
+      fromLeftPercent: 6,
+      toLeftPercent: 62,
+      moveAtLeftPercent: 2,
+      windowKind: "weekly",
+    });
   });
 
   it("announces early when Spare's weekly is above its move point but inside the margin", () => {
@@ -1111,6 +1371,7 @@ describe("threadAccountChipData", () => {
     readonly mode?: ThreadAccountMode;
     readonly readings?: ReadonlyArray<UsageAccountReading>;
     readonly fleet?: AccountFleet;
+    readonly expectedTurnMinutes?: number;
   }) =>
     threadAccountChipData({
       environmentId: devbox,
@@ -1122,6 +1383,9 @@ describe("threadAccountChipData", () => {
       readings: input.readings ?? mockReadings,
       settings: rules,
       now,
+      ...(input.expectedTurnMinutes === undefined
+        ? {}
+        : { expectedTurnMinutes: input.expectedTurnMinutes }),
     });
   const option = (key: AccountKey, current: boolean, extra: object) => ({
     accountKey: key,
@@ -1166,6 +1430,7 @@ describe("threadAccountChipData", () => {
       mode: { _tag: "automatic" },
       announcement: {
         imminent: false,
+        reason: "fiveHourLow",
         fromAccountKey: main,
         toAccountKey: spare,
         fromLeftPercent: 7,
@@ -1178,6 +1443,25 @@ describe("threadAccountChipData", () => {
         option(spare, false, { leftPercent: 62, resetsAt: at("Mon 11:00") }),
       ],
     });
+  });
+
+  it("announces a forecast move for the thread's expected turn length", () => {
+    const mainBurning = reading(main, [
+      window("session", 12, "Thu 15:40", { pointsPerHour: 20 }),
+      window("weekly", 29, "Fri 09:00"),
+    ]);
+    const readings = [mainBurning, spareReading];
+    expect(chip({ readings, expectedTurnMinutes: 24 })?.announcement).toEqual({
+      imminent: true,
+      reason: "forecastLow",
+      fromAccountKey: main,
+      toAccountKey: spare,
+      fromLeftPercent: 12,
+      toLeftPercent: 88,
+      moveAtLeftPercent: 5,
+      windowKind: "session",
+    });
+    expect(chip({ readings })?.announcement).toBeNull();
   });
 
   it("shows a pinned draft on its pin", () => {

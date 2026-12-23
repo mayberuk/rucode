@@ -1014,7 +1014,7 @@ const layerUsageLedger = Layer.mergeAll(
 // Over the ledger: the orchestration runtime below reaches the planner through its slot.
 const layerAccountSwitching = AccountSwitchReactor.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
-  Layer.provideMerge(AccountTurnPlanner.layer),
+  Layer.provideMerge(AccountTurnPlanner.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provideMerge(
     AccountSwitchingState.layer.pipe(Layer.provide(ClaudeTranscriptOverlay.layer)),
   ),

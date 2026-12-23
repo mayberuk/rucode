@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 
 import * as ServerConfig from "../config.ts";
 import * as AccountRegistryStore from "./AccountRegistryStore.ts";
@@ -65,5 +66,31 @@ it.effect.each([
       (yield* Effect.flip(running.write({ ...running.initial, machineScope: "personal" }))).reason,
     ).toBe("probeFailed");
     expect(yield* fs.readFileString(file)).toBe(contents);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a save whose directory sync fails after the rename", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const flaky = FileSystem.FileSystem.of({
+      ...fs,
+      open: (path, options) =>
+        options?.flag === "r"
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: "Unknown",
+                module: "FileSystem",
+                method: "open",
+                description: "I/O error",
+              }),
+            )
+          : fs.open(path, options),
+    });
+    const store = yield* AccountRegistryStore.open().pipe(
+      Effect.provideService(FileSystem.FileSystem, flaky),
+    );
+    yield* store.write({ ...store.initial, machineScope: "personal" });
+    yield* store.write({ ...store.initial, machineScope: "work" });
+    expect((yield* AccountRegistryStore.open()).initial.machineScope).toBe("work");
   }).pipe(Effect.provide(layer)),
 );

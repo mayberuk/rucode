@@ -255,6 +255,10 @@ export const CoordinatorThreadRecord = Schema.Struct({
   projectId: ProjectId,
   title: Schema.String,
   link: OverseenLink,
+  settledAt: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+  helper: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ parentThreadId: ThreadId, running: Schema.Boolean })),
+  ),
   provider: Fact(
     Schema.Struct({ providerKind: Schema.String, model: Schema.NullOr(Schema.String) }),
   ),

@@ -17,6 +17,7 @@ import {
   coordinatorCardDatum,
   coordinatorCardRows,
   coordinatorRowLabel,
+  overseenCount,
   runMarkSummary,
   runMarksTooltip,
 } from "./coordinatorSidebar.logic";
@@ -86,6 +87,14 @@ const stale = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
   record(id, { health: "stale", group: "watching", ...over });
 const paused = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
   record(id, { group: "paused", ...over });
+const helperOf = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+  record(id, {
+    helper: { parentThreadId: ThreadId.make(parent), running: true },
+    stage: fact(null),
+    health: "stale",
+    ...over,
+  });
+const solo = (run: CoordinatorThreadRecord) => ({ record: run, helpers: [] });
 const released = (id: string) => {
   const base = record(id);
   return { ...base, link: { ...base.link, releasedAt: ago(2) } };
@@ -150,6 +159,64 @@ describe("runMarkSummary", () => {
       NOW,
     );
     expect(summary).toMatchObject({ marks: ["needs-you", "normal", "normal"], runs: 3 });
+  });
+
+  it("covers open runs only: closed threads leave and helpers fold into their run", () => {
+    const feed = feedOf([
+      record("open"),
+      record("settled", { settledAt: ago(30) }),
+      record("archived-or-done", {
+        stage: fact({ stage: "done", step: null, stageSource: "status-tool" }),
+      }),
+      helperOf("helper", "open"),
+      helperOf("orphan", COORDINATOR),
+    ]);
+    expect(runMarkSummary(feed, NOW)).toEqual({
+      marks: ["normal", "normal"],
+      overflow: 0,
+      runs: 2,
+      needsYou: 0,
+      stale: 0,
+      paused: 0,
+    });
+    expect(overseenCount(feed)).toBe(2);
+  });
+
+  it("marks a run as needing the person when a folded helper does", () => {
+    const summary = runMarkSummary(
+      feedOf([record("run"), helperOf("asks", "run", { group: "needs-you" })]),
+      NOW,
+    );
+    expect(summary).toEqual({
+      marks: ["needs-you"],
+      overflow: 0,
+      runs: 1,
+      needsYou: 1,
+      stale: 0,
+      paused: 0,
+    });
+  });
+
+  it("leaves out a linked server's thread once it reports done", () => {
+    const feed = feedOf([]);
+    const remote = (threadId: string, stage: string | null) => ({
+      threadId,
+      waitingOn: null,
+      stage,
+    });
+    const withRemote = {
+      ...feed,
+      snapshot: {
+        ...feed.snapshot,
+        remoteThreads: [
+          remote("finished", "done"),
+          remote("going", "building"),
+          remote("new", null),
+        ],
+      } as unknown as CoordinatorSnapshot,
+    };
+    expect(runMarkSummary(withRemote, NOW)).toMatchObject({ marks: ["normal", "normal"], runs: 2 });
+    expect(overseenCount(withRemote)).toBe(2);
   });
 
   it("draws every mark stale, a needs-you run too, once the feed is lost", () => {
@@ -271,13 +338,32 @@ describe("coordinatorCardRows", () => {
       ]),
       NOW,
     );
-    expect(rows.attention.map((entry) => entry.threadId)).toEqual([
+    expect(rows.attention.map((entry) => entry.record.threadId)).toEqual([
       "needs-new",
       "needs-old",
       "stale-new",
       "stale-old",
     ]);
-    expect(rows.rest.map((entry) => entry.threadId)).toEqual(["paused-new", "new", "old", "never"]);
+    expect(rows.rest.map((entry) => entry.record.threadId)).toEqual([
+      "paused-new",
+      "new",
+      "old",
+      "never",
+    ]);
+  });
+});
+
+describe("coordinatorCardRows with helpers", () => {
+  it("ranks a run whose helper needs the person with the runs that need a look", () => {
+    const asks = helperOf("asks", "waiting-run", { group: "needs-you" });
+    const rows = coordinatorCardRows(
+      feedOf([record("quiet", { lastHeardAt: ago(1) }), record("waiting-run"), asks]),
+      NOW,
+    );
+    expect(rows).toEqual({
+      attention: [{ record: record("waiting-run"), helpers: [asks] }],
+      rest: [{ record: record("quiet", { lastHeardAt: ago(1) }), helpers: [] }],
+    });
   });
 });
 
@@ -286,7 +372,7 @@ describe("coordinatorCardDatum", () => {
     const run = needsYou("needs", {
       waitingOn: fact({ kind: "person", label: "Your merge", since: ago(12) }),
     });
-    expect(coordinatorCardDatum(run, feedOf([run]), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(run), feedOf([run]), NOW)).toEqual({
       kind: "waiting",
       label: "Your merge",
       since: ago(12),
@@ -295,7 +381,7 @@ describe("coordinatorCardDatum", () => {
 
   it("shows a silent run's last word", () => {
     const run = stale("stale", { lastHeardAt: ago(47) });
-    expect(coordinatorCardDatum(run, feedOf([run]), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(run), feedOf([run]), NOW)).toEqual({
       kind: "no-word",
       since: ago(47),
     });
@@ -309,7 +395,7 @@ describe("coordinatorCardDatum", () => {
       ]),
       hold: { until: ahead(60), reason: "later", setBy: "person" },
     });
-    expect(coordinatorCardDatum(run, feedOf([run]), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(run), feedOf([run]), NOW)).toEqual({
       kind: "progress",
       done: 3,
       total: 5,
@@ -322,7 +408,7 @@ describe("coordinatorCardDatum", () => {
       hold: { until: ahead(360), reason: "later", setBy: "person" },
       nextExpected: due,
     });
-    expect(coordinatorCardDatum(held, feedOf([held]), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(held), feedOf([held]), NOW)).toEqual({
       kind: "hold",
       until: ahead(360),
     });
@@ -330,7 +416,7 @@ describe("coordinatorCardDatum", () => {
       hold: { until: ago(1), reason: "later", setBy: "person" },
       nextExpected: due,
     });
-    expect(coordinatorCardDatum(over, feedOf([over]), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(over), feedOf([over]), NOW)).toEqual({
       kind: "due",
       at: ahead(45),
       estimate: true,
@@ -341,13 +427,26 @@ describe("coordinatorCardDatum", () => {
     const measured = record("measured", {
       nextExpected: fact({ label: "Gate", dueAt: ahead(10), basis: "measured" as const }),
     });
-    expect(coordinatorCardDatum(measured, feedOf([measured]), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(measured), feedOf([measured]), NOW)).toEqual({
       kind: "due",
       at: ahead(10),
       estimate: false,
     });
     const bare = record("bare");
-    expect(coordinatorCardDatum(bare, feedOf([bare]), NOW)).toEqual({ kind: "none" });
+    expect(coordinatorCardDatum(solo(bare), feedOf([bare]), NOW)).toEqual({ kind: "none" });
+  });
+
+  it("shows a waiting helper's wait on its run's row, ahead of the run going silent", () => {
+    const asks = helperOf("asks", "run", {
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label: "Pick a schema", since: ago(7) }),
+    });
+    const expected = { kind: "waiting", label: "Pick a schema", since: ago(7) };
+    for (const run of [record("run"), stale("run")]) {
+      expect(
+        coordinatorCardDatum({ record: run, helpers: [asks] }, feedOf([run, asks]), NOW),
+      ).toEqual(expected);
+    }
   });
 
   it("shows every value unknown since it was observed once the feed is lost", () => {
@@ -358,7 +457,7 @@ describe("coordinatorCardDatum", () => {
       ),
       waitingOn: fact({ kind: "person", label: "Your merge", since: ago(12) }),
     });
-    expect(coordinatorCardDatum(run, feedOf([run], "lost"), NOW)).toEqual({
+    expect(coordinatorCardDatum(solo(run), feedOf([run], "lost"), NOW)).toEqual({
       kind: "unknown",
       since: ago(9),
       source: "dispatch-feed",
@@ -405,6 +504,28 @@ describe("coordinatedMark", () => {
   it("reads a silent run with no last word as silent since its status", () => {
     const run = stale("run", { lastHeardAt: null, status: fact(null, { observedAt: ago(30) }) });
     expect(coordinatedMark(live([run]), ENV, ThreadId.make("run"), NOW)?.staleSince).toBe(ago(30));
+  });
+
+  it("answers for a folded helper's own thread and not for a closed one", () => {
+    const threads = [
+      record("run"),
+      helperOf("helper", "run"),
+      helperOf("asks", "run", { group: "needs-you" }),
+      helperOf("finished-helper", "run", { settledAt: ago(3) }),
+      record("closed", { settledAt: ago(3) }),
+    ];
+    expect(coordinatedMark(live(threads), ENV, ThreadId.make("helper"), NOW)).toEqual({
+      mark: "normal",
+      warning: false,
+      staleSince: null,
+    });
+    expect(coordinatedMark(live(threads), ENV, ThreadId.make("asks"), NOW)).toEqual({
+      mark: "needs-you",
+      warning: true,
+      staleSince: null,
+    });
+    expect(coordinatedMark(live(threads), ENV, ThreadId.make("finished-helper"), NOW)).toBeNull();
+    expect(coordinatedMark(live(threads), ENV, ThreadId.make("closed"), NOW)).toBeNull();
   });
 
   it("marks every coordinated thread stale on a lost feed", () => {

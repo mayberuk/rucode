@@ -486,6 +486,47 @@ it.layer(layerTest)("CodexDriver", (it) => {
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
   );
 
+  it.effect.skipIf(windowsHost)("signs out through the home its credential key names", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tempDir = yield* fs
+        .makeTempDirectoryScoped({ prefix: "t3-codex-signout-" })
+        .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
+      const realHome = NodePath.join(tempDir, "real-home");
+      const alias = NodePath.join(tempDir, "alias");
+      yield* fs.makeDirectory(realHome);
+      yield* fs.symlink(realHome, alias);
+      const launchedHomes: Array<unknown> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        launchedHomes.push(
+          ChildProcess.isStandardCommand(command) ? command.options.env?.CODEX_HOME : undefined,
+        );
+        return Effect.fail(
+          PlatformError.systemError({
+            _tag: "NotFound",
+            module: "ChildProcess",
+            method: "spawn",
+            description: "not found",
+          }),
+        );
+      });
+      const instance = yield* CodexDriver.create({
+        instanceId: ProviderInstanceId.make("codex-alias"),
+        displayName: "Codex alias",
+        enabled: false,
+        environment: [],
+        config: { ...CodexDriver.defaultConfig(), homePath: alias },
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      expect(instance.auth?.credentialBinding).toEqual({
+        owner: "provider",
+        key: `codex:${realHome}`,
+      });
+      yield* Effect.exit(instance.auth!.logout(Effect.void));
+      expect(launchedHomes).toEqual([realHome]);
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
+  );
+
   for (const fixture of [
     {
       name: "leaves mise npm-backend installations manual-only",

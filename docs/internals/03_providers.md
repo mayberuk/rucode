@@ -116,6 +116,37 @@ and permission claims match what the protocol can enforce.
   simulation, so a changed rule needs those checked too. `AUTOMATIC_SWITCHING_PROVIDERS` limits
   automatic moves to Codex. Pins work for every provider, and Return at a time only follows an
   automatic move. Account modes and switch items ride thread events, so the feature adds no migration.
+- **Switching defaults.** Every default in `AccountSwitchingSettings` stays as settled until the
+  switch log has covered two weekly resets, except the idle time, which follows the cache-expiry probe.
+  Then a person reads the log and applies the rule below. The rules themselves are in
+  [`accountSwitching.ts`](../../packages/shared/src/accountSwitching.ts); this section gives the reasons
+  and the direction of each change.
+  - **Forecast moves** happen between turns, because a thread's remaining work cannot be known and the
+    next turn is the unit switching already moves between. The pace is the account's, because every
+    consumer on the account burns the same window. A stale reading, or a thread with no finished turn,
+    makes no forecast. `moveOnForecast` is optional on the wire so older peers and stored settings stay valid.
+  - **Idle** follows the prompt-cache lifetime. For each provider, take the first sampled idle time
+    (5, 61 or 120 minutes) at which a resumed turn reads none of the earlier prefix from cache; the
+    default is the larger of the two, written as 5, 60 or 120. A move while the cache is warm rewrites
+    the whole context on the new account; a move after it expires costs nothing extra and only delays a
+    free move. For Claude, the ledger's split of cache writes between the 5-minute and 1-hour lifetimes
+    shows which one a thread used, so check it before trusting one probe. Measured 2026-12-22: Claude's
+    cache was gone by 61 minutes, but Codex's was still warm at 2 hours, so the default stays 60 until a
+    longer Codex sample exists. Raise the value if either provider's cache is still warm at it. Lower it
+    only if both caches are measured gone earlier, because a shorter value moves threads whose cache is warm.
+  - **Move points** (5-hour 5%, weekly 2%). A `limited` switch in the switch log means a thread ran out
+    mid-turn despite forecast moves, so the point is too late: raise it. With no `limited` switch across
+    two weekly resets, the points are only a backstop; leave them.
+  - **Idle line** (10% left, after the idle time). A `limited` switch on a thread that had already been idle
+    past the idle time means the line is too low: raise it. Lower it when idle moves are common and the
+    threads they moved had room to finish their next turn without moving.
+  - **Wait and extra room.** A thread moved back to the account it left within one 5-hour window, not by
+    a pin or a return at reset, means the room rule is too small: raise extra room. Moves whose
+    `savedMinutes` are mostly under the wait time gained little: raise the wait.
+  - **Compact over.** For moves whose context sat just under the line, compare
+    `firstTurnCacheWriteTokens` with `contextTokens`. A first turn that rewrites nearly the whole context
+    on the new account argues for lowering the line. Compactions skipped because the old account had no
+    room argue against lowering it, since a lower line only adds compactions that cannot run.
 
 ## Model manifest
 

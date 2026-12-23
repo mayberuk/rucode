@@ -2,6 +2,7 @@ import {
   AccountKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  MessageId,
   ProviderInstanceId,
   type AccountRegistryEntry,
   type ThreadAccountMode,
@@ -20,6 +21,7 @@ import {
   accountPinUnavailableNotice,
   accountPinUnverifiedNotice,
   accountSwitchNotice,
+  typicalTurnMinutes,
 } from "./composerAccountChip.logic";
 
 // The mock data's Thursday: the before state is 14:30, the after state 15:15 (all UTC here).
@@ -162,6 +164,8 @@ function chipFor(input: {
   readonly fleet?: ReturnType<typeof fleet>;
   readonly automatic?: boolean;
   readonly now?: DateTime.Utc;
+  readonly expectedTurnMinutes?: number;
+  readonly moveOnForecast?: boolean;
 }) {
   const chip = accountChipView({
     environmentId: DEVBOX,
@@ -171,8 +175,15 @@ function chipFor(input: {
     lastRunEndedAt: null,
     fleet: input.fleet ?? fleet(),
     readings: input.readings ?? readings(7),
-    settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: input.automatic ?? true },
+    settings: {
+      ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+      automatic: input.automatic ?? true,
+      ...(input.moveOnForecast === undefined ? {} : { moveOnForecast: input.moveOnForecast }),
+    },
     now: input.now ?? BEFORE,
+    ...(input.expectedTurnMinutes === undefined
+      ? {}
+      : { expectedTurnMinutes: input.expectedTurnMinutes }),
   });
   if (chip === null) throw new Error("expected chip data for a pooled account");
   return chip;
@@ -502,8 +513,65 @@ describe("accountSwitchNotice", () => {
     expect(notice?.dismissKey).toBe("codex:spare:next");
   });
 
+  /** One account's five-hour window at 12% left, losing 20 points an hour. */
+  const running = (accountKey: AccountKey) =>
+    readings(90, null, 90).map((reading) =>
+      reading.accountKey === accountKey
+        ? {
+            ...reading,
+            windows: reading.windows.map((entry) =>
+              entry.kind === "session"
+                ? { ...window("session", 12, at("15:40")), pointsPerHour: 20 }
+                : entry,
+            ),
+          }
+        : reading,
+    );
+
+  it.each([
+    { from: "Main", to: "Spare", instanceId: MAIN_INSTANCE, fromKey: MAIN, toKey: SPARE },
+    { from: "Spare", to: "Main", instanceId: SPARE_INSTANCE, fromKey: SPARE, toKey: MAIN },
+  ])(
+    "when the next turn would run $from out, says so and offers to stay",
+    ({ from, to, instanceId, fromKey, toKey }) => {
+      const chip = chipFor({ instanceId, readings: running(fromKey), expectedTurnMinutes: 24 });
+      expect(accountSwitchNotice(chip)).toEqual({
+        variant: "info",
+        title: `${from} would run out during the next turn`,
+        description: `Next turn moves to ${to}`,
+        actionLabel: `Pin to ${from}`,
+        actionMode: { _tag: "pinned", accountKey: fromKey },
+        dismissKey: `${toKey}:next`,
+      });
+    },
+  );
+
+  it("keeps the usual words while a turn would only come close to running Main out", () => {
+    const chip = chipFor({ readings: running(MAIN), expectedTurnMinutes: 12 });
+    expect(chip.announcement?.reason).toBe("forecastLow");
+    expect(accountSwitchNotice(chip)).toMatchObject({
+      title: "Main · 12% left",
+      description: "Moves to Spare at 5% left",
+    });
+  });
+
   it.each([
     { name: "far from the move point", chip: () => chipFor({ readings: readings(40) }) },
+    { name: "with no turn length known", chip: () => chipFor({ readings: running(MAIN) }) },
+    {
+      name: "with Move early off",
+      chip: () =>
+        chipFor({ readings: running(MAIN), expectedTurnMinutes: 24, moveOnForecast: false }),
+    },
+    {
+      name: "when a pool of one would run out",
+      chip: () =>
+        chipFor({
+          readings: running(MAIN),
+          expectedTurnMinutes: 24,
+          fleet: fleet({ spare: false }),
+        }),
+    },
     {
       name: "pinned",
       chip: () => chipFor({ mode: { _tag: "pinned", accountKey: MAIN } }),
@@ -512,6 +580,57 @@ describe("accountSwitchNotice", () => {
     { name: "in a pool of one", chip: () => chipFor({ fleet: fleet({ spare: false }) }) },
   ])("says nothing $name", ({ chip }) => {
     expect(accountSwitchNotice(chip())).toBeNull();
+  });
+});
+
+describe("typicalTurnMinutes", () => {
+  // A run that ended at `ended` minutes past 09:00 after `minutes` of work, asked for by `text`.
+  type Turn = {
+    readonly ended: number;
+    readonly minutes: number;
+    readonly text?: string;
+    readonly status?: "running" | "interrupted" | "failed";
+    readonly unstarted?: boolean;
+    readonly unended?: boolean;
+  };
+  const clock = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 17, 9, minute));
+  const history = (turns: ReadonlyArray<Turn>) => ({
+    runs: turns.map((turn, index) => ({
+      status: turn.status ?? ("completed" as const),
+      startedAt: turn.unstarted ? null : clock(turn.ended - turn.minutes),
+      completedAt: turn.unended ? null : clock(turn.ended),
+      userMessageId: MessageId.make(`message-${index}`),
+    })),
+    messages: turns.map((turn, index) => ({
+      id: MessageId.make(`message-${index}`),
+      role: "user" as const,
+      text: turn.text ?? "Go on.",
+      attachments: [],
+    })),
+  });
+  const turns = (...minutes: ReadonlyArray<number>) =>
+    minutes.map((value, index) => ({ ended: 100 * (index + 1), minutes: value }));
+
+  it.each<[string, ReadonlyArray<Turn>, number | null]>([
+    ["no turns", [], null],
+    ["one turn", turns(24), 24],
+    ["the middle of three", turns(10, 40, 20), 20],
+    ["between the middle two of four", turns(10, 40, 20, 30), 25],
+    ["only the latest five", turns(90, 2, 4, 6, 8, 10), 6],
+    [
+      "the latest five by end time, not by place in the list",
+      [...turns(2, 4, 6, 8, 10), { ended: 50, minutes: 40 }],
+      6,
+    ],
+    ["past a compaction", [...turns(24), { ended: 200, minutes: 1, text: "/compact" }], 24],
+    ["a thread that was only compacted", [{ ended: 100, minutes: 1, text: "/compact" }], null],
+    ["past a run still going", [...turns(24), { ...turns(1)[0]!, status: "running" }], 24],
+    ["past an interrupted run", [...turns(24), { ...turns(1)[0]!, status: "interrupted" }], 24],
+    ["past a failed run", [...turns(24), { ...turns(1)[0]!, status: "failed" }], 24],
+    ["past a run that never started", [...turns(24), { ...turns(1)[0]!, unstarted: true }], 24],
+    ["past a run with no end time", [...turns(24), { ...turns(1)[0]!, unended: true }], 24],
+  ])("reads %s", (_name, ran, minutes) => {
+    expect(typicalTurnMinutes(history(ran))).toBe(minutes);
   });
 });
 

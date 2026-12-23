@@ -4,11 +4,14 @@ import {
   EventId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type DispatchRunView,
+  MessageId,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import { isRunFinished } from "@t3tools/shared/coordinator";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -501,7 +504,247 @@ describe("CoordinatorRegistry stage evidence", () => {
   );
 });
 
+describe("a reopened run", () => {
+  const event = (
+    type: "thread.settled" | "thread.unsettled",
+    closure: { readonly settledAt: string | null; readonly unsettledAt: string | null },
+    at: string,
+  ) => {
+    const { payload } = threadCreated(worker, WORKTREE);
+    return {
+      type,
+      id: EventId.make(`event:${type}:${at}`),
+      threadId: worker,
+      occurredAt: DateTime.makeUnsafe(at),
+      payload: {
+        ...payload,
+        settledOverride: closure.settledAt === null ? "active" : "settled",
+        settledAt: closure.settledAt === null ? null : DateTime.makeUnsafe(closure.settledAt),
+        unsettledAt: closure.unsettledAt === null ? null : DateTime.makeUnsafe(closure.unsettledAt),
+      },
+    } satisfies OrchestrationV2DomainEvent;
+  };
+
+  const settleAndReopen = Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    yield* TestClock.adjust("1 minute");
+    const settledAt = "2026-12-13T10:01:00.000Z";
+    yield* sink.write({
+      events: [event("thread.settled", { settledAt, unsettledAt: null }, settledAt)],
+    });
+    yield* TestClock.adjust("1 minute");
+    const unsettledAt = "2026-12-13T10:02:00.000Z";
+    yield* sink.write({
+      events: [event("thread.unsettled", { settledAt: null, unsettledAt }, unsettledAt)],
+    });
+  });
+
+  const reportMergedDone = (registry: CoordinatorRegistry["Service"]) =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putFact({
+        threadId: worker,
+        factKey: "pullRequests",
+        value: [
+          {
+            number: 12,
+            title: "Coordinator registry",
+            repository: "github.com/mayberuk/rucode",
+            state: "merged",
+            mergedAt: START,
+            checks: "passing",
+            url: "https://github.com/mayberuk/rucode/pull/12",
+          },
+        ],
+        source: "rucode-events",
+        observedAt: START,
+        budgetSeconds: null,
+      });
+      assert.strictEqual((yield* registry.reportStatus(worker, report("done"))).stageIgnored, null);
+    });
+
+  it.effect.each(["at once", "after the done report expired"] as const)(
+    "drops a done stage reported before the reopen, %s",
+    (when) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        yield* reportMergedDone(registry);
+        assert.strictEqual((yield* stageOf(registry))?.stage, "done");
+
+        yield* settleAndReopen;
+        if (when === "after the done report expired") yield* TestClock.adjust("46 minutes");
+
+        const record = yield* registry.record(worker);
+        assert.deepStrictEqual(
+          [record.stage.value, record.stage.budgetSeconds, record.health],
+          [null, null, "ok"],
+        );
+        const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+        assert.deepStrictEqual(
+          segments.filter((segment) => segment.endedAt === null),
+          [],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("falls back to the next stage fact, and a later done finishes it again", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      yield* registry.setStage(worker, { stage: "building" });
+      yield* reportMergedDone(registry);
+
+      yield* settleAndReopen;
+      assert.deepStrictEqual(yield* stageOf(registry), {
+        stage: "building",
+        step: null,
+        stageSource: "coordinator",
+      });
+
+      yield* TestClock.adjust("1 minute");
+      yield* registry.reportStatus(worker, report("done"));
+      assert.strictEqual((yield* stageOf(registry))?.stage, "done");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  const message = (createdBy: "user" | "agent", at: string) =>
+    ({
+      type: "message.updated",
+      id: EventId.make(`event:message:${at}`),
+      threadId: worker,
+      occurredAt: DateTime.makeUnsafe(at),
+      payload: {
+        createdBy,
+        creationSource: createdBy === "user" ? "web" : "server",
+        id: MessageId.make(`message:${at}`),
+        threadId: worker,
+        runId: null,
+        nodeId: null,
+        role: "user",
+        text: "One more thing",
+        attachments: [],
+        streaming: false,
+        createdAt: DateTime.makeUnsafe(at),
+        updatedAt: DateTime.makeUnsafe(at),
+      },
+    }) satisfies OrchestrationV2DomainEvent;
+
+  it.effect.each([
+    { createdBy: "user", finished: false },
+    { createdBy: "agent", finished: true },
+  ] as const)(
+    "leaves a never settled done run finished after a message by $createdBy: $finished",
+    ({ createdBy, finished }) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* reportMergedDone(registry);
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+
+        yield* TestClock.adjust("1 minute");
+        yield* sink.write({ events: [message(createdBy, "2026-12-13T10:01:00.000Z")] });
+
+        assert.strictEqual(isRunFinished(yield* registry.record(worker)), finished);
+        const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+        assert.deepStrictEqual(
+          segments.filter((segment) => segment.endedAt === null).map((segment) => segment.stage),
+          finished ? ["done"] : [],
+        );
+
+        yield* TestClock.adjust("1 minute");
+        yield* registry.reportStatus(worker, report("done"));
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  const runEvent = (type: "run.created" | "run.updated", queuedAt: string, at: string) => {
+    const runId = RunId.make("run:queued");
+    return {
+      type,
+      id: EventId.make(`event:${type}:${at}`),
+      threadId: worker,
+      runId,
+      occurredAt: DateTime.makeUnsafe(at),
+      payload: {
+        id: runId,
+        threadId: worker,
+        ordinal: 1,
+        providerInstanceId: provider,
+        modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+        providerThreadId: null,
+        userMessageId: MessageId.make(`message:${queuedAt}`),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: type === "run.created" ? "queued" : "running",
+        queuePosition: type === "run.created" ? 1 : null,
+        requestedAt: DateTime.makeUnsafe(queuedAt),
+        startedAt: type === "run.created" ? null : DateTime.makeUnsafe(at),
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    } satisfies OrchestrationV2DomainEvent;
+  };
+
+  it.effect.each([
+    { createdBy: "user", queuedAt: "2026-12-13T10:01:00.000Z", finished: false },
+    { createdBy: "agent", queuedAt: "2026-12-13T10:00:30.000Z", finished: true },
+  ] as const)(
+    "leaves a done run finished when a run queued by $createdBy starts after it: $finished",
+    ({ createdBy, queuedAt, finished }) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* TestClock.adjust("1 minute");
+        yield* sink.write({
+          events: [
+            message(createdBy, queuedAt),
+            runEvent("run.created", queuedAt, queuedAt),
+            // The person writes after the agent's run is already queued.
+            ...(createdBy === "agent" ? [message("user", "2026-12-13T10:01:00.000Z")] : []),
+          ],
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* reportMergedDone(registry);
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+
+        yield* TestClock.adjust("1 minute");
+        yield* sink.write({
+          events: [runEvent("run.updated", queuedAt, "2026-12-13T10:03:00.000Z")],
+        });
+        assert.strictEqual(isRunFinished(yield* registry.record(worker)), finished);
+
+        yield* TestClock.adjust("1 minute");
+        yield* registry.reportStatus(worker, report("done"));
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+      }).pipe(Effect.provide(testLayer)),
+  );
+});
+
 describe("CoordinatorRegistry links", () => {
+  it.effect("replaces stored lifetime helper totals when ingest starts", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putFact({
+        threadId: worker,
+        factKey: "helpers",
+        value: { claude: 3, codex: 2 },
+        source: "rucode-events",
+        observedAt: START,
+        budgetSeconds: null,
+      });
+
+      yield* registry.start();
+
+      assert.deepStrictEqual((yield* registry.record(worker)).helpers.value, {
+        claude: 0,
+        codex: 0,
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("records when the coordinator was set and keeps it for the same thread", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

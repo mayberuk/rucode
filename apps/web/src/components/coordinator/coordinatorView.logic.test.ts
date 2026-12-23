@@ -21,18 +21,22 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   chooseCoordinatorHome,
   classifyCoordinatorFailure,
+  coordinatorRunMark,
+  coordinatorRuns,
   delegateChip,
   groupThreadRecords,
   loadTone,
   resolvedDecisionChips,
   RULE_LABELS,
   runMark,
+  runStageLabel,
   serverNow,
   showFact,
   spendTone,
   stageClaimChip,
   stageTrackModel,
   threadRowValue,
+  waitDatum,
   type CoordinatorFeed,
   type SettledFeed,
   type ShownFact,
@@ -633,6 +637,165 @@ describe("runMark", () => {
 
   it("marks everything else normal", () => {
     expect(runMark(record(), feed, NOW)).toBe("normal");
+  });
+
+  it("never marks a helper stale for the stage it does not report", () => {
+    const quiet = helperOf("helper", "parent", { health: "stale", status: noFact });
+    expect(runMark(quiet, feed, NOW)).toBe("normal");
+    expect(runMark({ ...quiet, group: "paused" }, feed, NOW)).toBe("paused");
+    expect(runMark({ ...quiet, group: "needs-you" }, feed, NOW)).toBe("needs-you");
+  });
+
+  it("marks a helper stale once the feed is lost", () => {
+    expect(runMark(helperOf("helper", "parent"), lost(), NOW)).toBe("stale");
+  });
+});
+
+const threadRecord = (id: string, over: Partial<CoordinatorThreadRecord> = {}) => {
+  const threadId = ThreadId.make(id);
+  return record({ threadId, title: id, link: { ...record().link, threadId }, ...over });
+};
+function helperOf(id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) {
+  return threadRecord(id, {
+    helper: { parentThreadId: ThreadId.make(parent), running: true },
+    stage: noFact,
+    ...over,
+  });
+}
+const closed = { settledAt: secondsAgo(60) };
+
+describe("coordinatorRuns", () => {
+  it("leaves out released, settled, archived and finished threads, but keeps a dispatch done", () => {
+    const open = threadRecord("open");
+    const dispatchDone = threadRecord("dispatch-done", {
+      stage: fact({ stage: "done" as const, step: null, stageSource: "dispatch" as const }),
+    });
+    const released = threadRecord("released");
+    expect(
+      coordinatorRuns([
+        open,
+        { ...released, link: { ...released.link, releasedAt: secondsAgo(5) } },
+        threadRecord("settled", closed),
+        threadRecord("reported-done", {
+          stage: fact({ stage: "done" as const, step: null, stageSource: "status-tool" as const }),
+        }),
+        dispatchDone,
+      ]),
+    ).toEqual([
+      { record: open, helpers: [] },
+      { record: dispatchDone, helpers: [] },
+    ]);
+  });
+
+  it("folds live helpers under their run, a helper's helper too, and drops a finished helper", () => {
+    const run = threadRecord("run");
+    const child = helperOf("child", "run");
+    const grandchild = helperOf("grandchild", "child");
+    expect(
+      coordinatorRuns([grandchild, run, helperOf("done", "run", closed), child, threadRecord("b")]),
+    ).toEqual([
+      { record: run, helpers: [grandchild, child] },
+      { record: threadRecord("b"), helpers: [] },
+    ]);
+  });
+
+  it("folds a helper under its grandparent when its parent closed", () => {
+    const run = threadRecord("run");
+    const helper = helperOf("helper", "parent");
+    expect(coordinatorRuns([helperOf("parent", "run", closed), helper, run])).toEqual([
+      { record: run, helpers: [helper] },
+    ]);
+  });
+
+  it("gives a helper its own row when no live run is above it", () => {
+    const coordinatorStarted = helperOf("evidence", COORDINATOR);
+    const orphan = helperOf("orphan", "parent");
+    expect(coordinatorRuns([coordinatorStarted, threadRecord("parent", closed), orphan])).toEqual([
+      { record: coordinatorStarted, helpers: [] },
+      { record: orphan, helpers: [] },
+    ]);
+  });
+
+  it("ends a parent cycle with every live thread in it still listed", () => {
+    const a = helperOf("a", "b");
+    const b = helperOf("b", "a");
+    const below = helperOf("below", "p");
+    expect(
+      coordinatorRuns([a, b, helperOf("p", "q", closed), helperOf("q", "p", closed), below]),
+    ).toEqual([
+      { record: a, helpers: [] },
+      { record: b, helpers: [] },
+      { record: below, helpers: [] },
+    ]);
+  });
+});
+
+describe("coordinatorRunMark", () => {
+  const feed = live();
+  const waiting = helperOf("asks", "run", { group: "needs-you" });
+
+  it("reads needs-you when a folded helper needs the person", () => {
+    expect(coordinatorRunMark({ record: threadRecord("run"), helpers: [waiting] }, feed, NOW)).toBe(
+      "needs-you",
+    );
+    expect(
+      coordinatorRunMark(
+        { record: threadRecord("run", { health: "stale" }), helpers: [waiting] },
+        feed,
+        NOW,
+      ),
+    ).toBe("needs-you");
+  });
+
+  it("keeps the run's own mark when its helpers need nothing", () => {
+    const quiet = helperOf("quiet", "run", { health: "stale" });
+    expect(
+      coordinatorRunMark(
+        { record: threadRecord("run", { group: "paused" }), helpers: [quiet] },
+        feed,
+        NOW,
+      ),
+    ).toBe("paused");
+    expect(
+      coordinatorRunMark(
+        { record: threadRecord("run", { health: "stale" }), helpers: [quiet] },
+        feed,
+        NOW,
+      ),
+    ).toBe("stale");
+  });
+});
+
+describe("waitDatum", () => {
+  const asking = (label: string) =>
+    record({
+      group: "needs-you",
+      waitingOn: fact({ kind: "person" as const, label, since: secondsAgo(90) }),
+    });
+
+  it("leaves out the server's generic question label and keeps a specific one", () => {
+    expect(waitDatum(asking("question"), live(), NOW)).toEqual({
+      kind: "waiting",
+      label: null,
+      since: secondsAgo(90),
+    });
+    expect(waitDatum(asking("decision: schema"), live(), NOW)).toEqual({
+      kind: "waiting",
+      label: "decision: schema",
+      since: secondsAgo(90),
+    });
+  });
+});
+
+describe("runStageLabel", () => {
+  const merged = record({
+    stage: fact({ stage: "done" as const, step: null, stageSource: "dispatch" as const }),
+  });
+
+  it("reads Part merged while the run is open, and Done once it finished", () => {
+    expect(mFallback(runStageLabel(merged, "done"))).toBe("Part merged");
+    expect(mFallback(runStageLabel({ ...merged, settledAt: secondsAgo(5) }, "done"))).toBe("Done");
+    expect(mFallback(runStageLabel(record(), "building"))).toBe("Building");
   });
 });
 

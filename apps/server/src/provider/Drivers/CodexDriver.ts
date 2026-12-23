@@ -354,12 +354,16 @@ export const CodexDriver: ProviderDriver<
     // The auth.json directory. Auth overlays use effectiveHomePath; the continuation key would
     // conflate them with shared homes.
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
+    // Resolved once so a symlink retargeted after a sign-out guard cannot redirect the sign-out.
+    const authHome = yield* fileSystem
+      .realPath(accountKey)
+      .pipe(Effect.orElseSucceed(() => accountKey));
     const auth = yield* makeCodexCliAuth({
       instanceId,
-      credentialKey: `codex:${accountKey}`,
+      credentialKey: `codex:${authHome}`,
       launch: {
         binaryPath: effectiveConfig.binaryPath,
-        homePath: effectiveConfig.homePath,
+        homePath: effectiveConfig.homePath === "" ? "" : authHome,
         launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
         environment: processEnv,
       },

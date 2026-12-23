@@ -1,6 +1,6 @@
 # Accounts
 
-**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins and RuCode-managed ChatGPT sign-ins. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen, but Settings → Providers still shows each sign-in's email, and a device you pair with read-only access can see those emails and organization names too.
+**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins, RuCode-managed ChatGPT sign-ins and Codex logins that send requests through a custom model provider or gateway. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen, but Settings → Providers still shows each sign-in's email, and a device you pair with read-only access can see those emails and organization names too.
 
 - **Needs attention** appears only when a login needs you. It lists those logins, most urgent first: a different account, expired, signed out, unknown, then expiring soon.
 - **Machines** shows each connected machine, how many accounts it has, and which accounts it allows.
@@ -10,7 +10,7 @@
 
 1. In **Settings → Accounts**, choose **Add account**.
 2. Pick Claude or Codex, then the machine to sign in on. Each machine signs in on its own, into a new folder, so the new login never mixes with your existing ones.
-3. Sign in on the page that opens in your browser. If the page shows a code, paste it into RuCode. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
+3. Sign in on the page that opens in your browser. For Claude, if the page shows a code, paste it into RuCode. For Codex on another machine, RuCode shows a code instead: enter it on the sign-in page. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
 4. Give the account a name, icon and colour, then confirm.
 
 You can start **Add account** from the web or desktop app on another computer, or from a browser on your phone. **Settings → Accounts** and **Add account** are unavailable in the native mobile app. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
@@ -34,8 +34,8 @@ Each machine accepts one of three sets: any accounts, personal accounts only, or
 
 Adding an account a machine does not accept is refused unless you override it after reading the risk:
 
-- A **personal** account on a **work** machine: its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.
-- A **work** account on a **personal** machine: its login would sit in your personal home folder. Personal threads still never use it.
+- A **personal** account on a **work** machine: its login would sit on work machines, where your employer may be able to read it. Work threads still never use it, unless you also put it in a work pool (see [Pools](#pools)).
+- A **work** account on a **personal** machine: its login would sit in your personal home folder. Personal threads still never use it, unless you also put it in a personal pool (see [Pools](#pools)).
 
 To undo a machine override, sign out of that account on that machine.
 
@@ -58,6 +58,7 @@ RuCode moves a thread only to another account in the same pool. Pools follow eac
 
 - **New threads.** The provider instance you start a thread with tells RuCode which pool to use. With switching on, RuCode then picks the account in that pool. It leaves out accounts that are at a limit, signed out on that machine, or already at their move point, and takes the one whose weekly allowance would otherwise go unused, falling back to the most 5-hour room. A thread you pin to an account uses that account instead. With switching off, or in a Claude pool, the thread uses the instance you chose.
 - **Running threads** move only between turns, never in the middle of one. A thread moves when its account gets low: by default, at 5% left in the 5-hour window, 2% left in the weekly window, or 10% left in the tighter window of a thread that has been idle for an hour. It moves only to an account with at least 15 points more left in that window. If that window resets within 15 minutes, the thread stays and the reset comes first. A turn that background work starts on its own, such as a finished background command reporting back, runs on the account the thread is on, even when the thread is pinned elsewhere or due to move.
+- **Moving early.** A thread can move one turn early when its account, at its current pace, would run out during that turn, so the turn starts on an account with room. Turn this off with **Move early when a turn would run out** in **Settings → Accounts → Switching rules**; the thresholds above still apply.
 - **Compaction first.** When a turn finishes and RuCode already expects the next one to move, it compacts a conversation over 200,000 tokens (the default size) on the old account, but only while that account is signed in, has room left and its prompt cache is still warm. It does not compact the coordinator, subagents, side chats or workflow steps, archived, settled or snoozed threads, or threads waiting on you or on background work. A move that happens at a limit is not preceded by a compaction.
 - **Lost sign-ins.** If the account a thread is on has signed out or expired on that machine, or the login there now belongs to a different account, the next turn moves to another signed-in account in the pool. A pinned thread, and any Claude thread, does not move: a turn on a login that belongs to a different account is refused instead of started.
 - **Resuming.** The conversation moves with the thread, and the new account continues from a summary of it. See [Thread handoff](./thread-handoff.md).

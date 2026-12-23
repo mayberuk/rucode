@@ -22,7 +22,7 @@ import {
   type PeerReportResult,
   type WakeItem,
 } from "@t3tools/contracts";
-import { readFact } from "@t3tools/shared/coordinator";
+import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -995,9 +995,7 @@ const make = Effect.gen(function* () {
 
   /** Nobody waits on a settled or finished driver, whatever its runs still show. */
   const listensTo = Effect.fnUntraced(function* (driver: CoordinatorThreadRecord) {
-    const stage = driver.stage.value;
-    // Dispatch calls a stage done when one part merges, which does not end the driver's work.
-    if (stage?.stage === "done" && stage.stageSource !== "dispatch") return false;
+    if (isRunFinished({ stage: driver.stage })) return false;
     return (yield* inputs.threadState(driver.threadId))?.settled !== true;
   });
 

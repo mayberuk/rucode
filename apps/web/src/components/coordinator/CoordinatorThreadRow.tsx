@@ -9,14 +9,13 @@ import {
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { isRemoteReportStale } from "@t3tools/shared/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   CircleDashedIcon,
   MessageSquareIcon,
-  ArrowUpRightIcon,
   BotIcon,
+  ChevronRightIcon,
   ClockIcon,
   MessageCircleQuestionIcon,
   OrbitIcon,
@@ -32,7 +31,6 @@ import { releaseThread } from "~/rpc/coordinator";
 import { useProject } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -40,10 +38,15 @@ import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  coordinatorRunMark,
+  helpersText,
   resolvedDecisionChips,
   runMark,
+  runStageLabel,
+  shownWaitLabel,
   showFact,
   spendTone,
   STAGE_LABELS,
@@ -54,6 +57,7 @@ import {
   type StageClaimChip,
 } from "./coordinatorView.logic";
 import type { DeskRow } from "./coordinatorDesk.logic";
+import { HelperRow, HelperRunState, OpenThreadButton } from "./CoordinatorHelperRow";
 import { isUrl } from "./CoordinatorCallCard";
 import { ReconnectingGate } from "./CoordinatorRulesTab";
 import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
@@ -264,7 +268,9 @@ function ThreadDetails({ record, feed, now, environmentId }: RowProps) {
     <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-xs">
       {project === null ? null : <Detail label={gt`Project`}>{project.title}</Detail>}
       {waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? (
-        <Detail label={gt`Why yours`}>{waitingOn.value.label}</Detail>
+        <Detail label={gt`Why yours`}>
+          {shownWaitLabel(waitingOn.value.label) ?? gt`Needs you`}
+        </Detail>
       ) : null}
       <Detail label={gt({ context: "the agent driving a thread" })`Driver`}>
         <FactValue shown={provider}>
@@ -338,7 +344,7 @@ function ThreadDetails({ record, feed, now, environmentId }: RowProps) {
           </FactValue>
         </Detail>
       )}
-      <Detail label={gt`Helpers`}>
+      <Detail label={gt`Helpers running`}>
         <FactValue shown={helpers}>
           {(value) => <Helpers claude={value.claude} codex={value.codex} />}
         </FactValue>
@@ -498,25 +504,38 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   const m = useMessages();
   if (feed.kind === "lost") return null;
   if ("environmentId" in thread) {
-    if (thread.waitingOn) return gt`waits on ${{ label: thread.waitingOn }}`;
+    if (thread.waitingOn) {
+      const label = shownWaitLabel(thread.waitingOn);
+      return label === null ? gt`Needs you` : gt`waits on ${{ label }}`;
+    }
   } else {
     const prs = showFact(thread.pullRequests, feed, now);
     if (prs.kind === "unknown") return <UnknownSince {...prs} />;
-    // A live null means no blocker. A silent source also sends null, but cannot clear a wait.
-    const wait = showFact(
-      { ...thread.waitingOn, value: { blocker: thread.waitingOn.value } },
-      feed,
-      now,
-    );
-    if (wait.kind === "unknown") return <UnknownSince {...wait} />;
-    const { blocker } = wait.value;
-    if (blocker) {
-      const ms = now.getTime() - Date.parse(blocker.since);
-      const age =
-        ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
-      return gt`waits on ${{ label: blocker.label }} · ${{ age }}`;
+    // A helper's own row already shows its wait for the person.
+    const shownAsHelperState =
+      thread.helper != null &&
+      runMark(thread, feed, now) === "needs-you" &&
+      thread.waitingOn.value?.kind === "person";
+    if (!shownAsHelperState) {
+      // A live null means no blocker. A silent source also sends null, but cannot clear a wait.
+      const wait = showFact(
+        { ...thread.waitingOn, value: { blocker: thread.waitingOn.value } },
+        feed,
+        now,
+      );
+      if (wait.kind === "unknown") return <UnknownSince {...wait} />;
+      const { blocker } = wait.value;
+      if (blocker) {
+        const ms = now.getTime() - Date.parse(blocker.since);
+        const age =
+          ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
+        const label = shownWaitLabel(blocker.label);
+        return label === null
+          ? `${gt`Needs you`} · ${age}`
+          : gt`waits on ${{ label }} · ${{ age }}`;
+      }
     }
-    if (!pullRequest && thread.health === "stale") {
+    if (!pullRequest && thread.health === "stale" && thread.helper == null) {
       const since = thread.lastHeardAt ?? thread.status.observedAt;
       const age = formatDuration(now.getTime() - Date.parse(since), m);
       return (
@@ -540,7 +559,11 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   }
 }
 
-function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode }) {
+function RowSummary({
+  children,
+  disclosure,
+  ...props
+}: DeskRowProps & { children: ReactNode; disclosure?: ReactNode }) {
   const {
     row: { thread, pullRequest },
     feed,
@@ -548,6 +571,7 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
   } = props;
   const m = useMessages();
   const remote = "environmentId" in thread;
+  const helperRun = !remote && thread.helper != null && feed.kind === "live";
   const stage: ShownFact<StageValue> = remote
     ? thread.stage === null || feed.kind === "lost"
       ? { kind: "unknown", since: thread.reportedAt, source: "status-tool" }
@@ -557,6 +581,9 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
           observedAt: thread.reportedAt,
         }
     : showFact(thread.stage, feed, now);
+  const labelFor = (value: StageValue) =>
+    remote ? STAGE_LABELS[value.stage] : runStageLabel(thread, value.stage);
+  const stageLabel = stage.kind === "known" ? labelFor(stage.value) : undefined;
   const claim = !remote && stage.kind === "known" ? stageClaimChip(thread) : null;
   const staleRemote = remote && isRemoteReportStale(thread.reportedAt, now);
   const pr = feed.kind === "live" ? pullRequest : null;
@@ -608,17 +635,26 @@ function RowSummary({ children, ...props }: DeskRowProps & { children: ReactNode
           claim && "gap-x-1",
         )}
       >
-        <StageTrack stage={stage} size="row" />
-        {stage.kind === "unknown" ? (
-          <UnknownSince {...stage} />
+        {helperRun ? (
+          <HelperRunState record={thread} feed={feed} now={now} />
         ) : (
-          <span data-stage-label="" className="truncate">
-            {m(STAGE_LABELS[stage.value.stage])}
-          </span>
+          <>
+            <StageTrack stage={stage} stageLabel={stageLabel} size="row" />
+            {stage.kind === "unknown" ? (
+              <UnknownSince {...stage} />
+            ) : (
+              <span data-stage-label="" className="truncate">
+                {m(labelFor(stage.value))}
+              </span>
+            )}
+          </>
         )}
         {claim ? <StageClaim claim={claim} now={now} /> : null}
-        <span data-row-value="" className="ms-auto truncate empty:hidden">
-          {staleRemote ? null : <Blocker {...props} />}
+        <span className="ms-auto flex min-w-0 items-center gap-1.5">
+          <span data-row-value="" className="truncate empty:hidden">
+            {staleRemote ? null : <Blocker {...props} />}
+          </span>
+          {disclosure}
         </span>
       </div>
       {remote ? (
@@ -656,12 +692,18 @@ export function CoordinatorThreadRow(props: DeskRowProps) {
 
 function LocalRow(props: DeskRowProps & RowProps) {
   const { record, feed, now, environmentId } = props;
+  const { helpers } = props.row;
   const gt = useGT();
-  const navigate = useNavigate();
+  const m = useMessages();
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
+  const helpersWaiting = helpers.some((helper) => runMark(helper, feed, now) === "needs-you");
+  const [helperList, setHelperList] = useState({ open: helpersWaiting, waiting: helpersWaiting });
+  if (helperList.waiting !== helpersWaiting) {
+    setHelperList({ open: helperList.open || helpersWaiting, waiting: helpersWaiting });
+  }
   const release = useRelease(record, feed, environmentId);
-  const dim = runMark(record, feed, now) === "stale";
+  const dim = coordinatorRunMark({ record, helpers }, feed, now) === "stale";
   const readOnly = useCoordinatorReadOnly();
   const coordinatorThreadId = feed.snapshot.coordinatorThreadId;
   const askAboutThis = () => {
@@ -674,107 +716,122 @@ function LocalRow(props: DeskRowProps & RowProps) {
         { insertAtCaret: false },
       );
   };
-  const openThread = () => {
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(environmentId, record.threadId)),
-    });
-  };
+  const disclosure =
+    helpers.length > 0 ? (
+      <CollapsibleTrigger
+        render={<Button size="micro" variant="ghost-muted" className="group" />}
+        data-helpers-toggle=""
+      >
+        {helpersWaiting && feed.kind === "live" ? (
+          <ClockIcon role="img" aria-label={gt`Needs you`} className="text-warning-foreground" />
+        ) : (
+          <BotIcon aria-hidden />
+        )}
+        {helpersText(helpers.length, m)}
+        <ChevronRightIcon aria-hidden className="group-data-panel-open:rotate-90" />
+      </CollapsibleTrigger>
+    ) : null;
 
   return (
-    <div
-      data-thread-row={record.threadId}
-      data-stale={dim ? "" : undefined}
-      data-expanded={expanded ? "" : undefined}
-      className="group/row relative min-w-0 rounded-lg hover:bg-foreground/5 data-expanded:bg-foreground/5"
+    <Collapsible
+      open={helperList.open}
+      onOpenChange={(open) => setHelperList({ open, waiting: helpersWaiting })}
     >
-      <RowSummary {...props}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-controls={expanded ? detailsId : undefined}
-                onClick={() => setExpanded(!expanded)}
-                className={cn(
-                  "min-w-0 truncate text-start text-sm",
-                  dim ? "text-foreground/60" : "text-foreground/85",
-                )}
-              />
-            }
-          >
-            {record.title}
-          </TooltipTrigger>
-          <TooltipPopup>{record.title}</TooltipPopup>
-        </Tooltip>
-      </RowSummary>
-      <span className="absolute end-1 top-1 z-[2] hidden group-focus-within/row:flex group-hover/row:flex">
-        {props.row.pullRequest && feed.kind === "live" ? (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt`Details for ${{ title: record.title }}`}
-            aria-expanded={expanded}
-            aria-controls={expanded ? detailsId : undefined}
-            onClick={() => setExpanded(!expanded)}
-          >
-            <ChevronDownIcon className={expanded ? "rotate-180" : undefined} />
-          </Button>
-        ) : null}
-        {coordinatorThreadId === null ? null : (
+      <div
+        data-thread-row={record.threadId}
+        data-stale={dim ? "" : undefined}
+        data-expanded={expanded ? "" : undefined}
+        className="group/row relative min-w-0 rounded-lg hover:bg-foreground/5 data-expanded:bg-foreground/5"
+      >
+        <RowSummary {...props} disclosure={disclosure}>
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Ask about ${{ title: record.title }}`}
-                  onClick={askAboutThis}
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={expanded ? detailsId : undefined}
+                  onClick={() => setExpanded(!expanded)}
+                  className={cn(
+                    "min-w-0 truncate text-start text-sm",
+                    dim ? "text-foreground/60" : "text-foreground/85",
+                  )}
                 />
               }
             >
-              <MessageCircleQuestionIcon />
+              {record.title}
             </TooltipTrigger>
-            <TooltipPopup>{gt`Ask about this`}</TooltipPopup>
+            <TooltipPopup>{record.title}</TooltipPopup>
           </Tooltip>
-        )}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt`Open ${{ title: record.title }}`}
-                onClick={openThread}
-              />
-            }
-          >
-            <ArrowUpRightIcon />
-          </TooltipTrigger>
-          <TooltipPopup>{gt`Open thread`}</TooltipPopup>
-        </Tooltip>
-      </span>
-      <ReleaseStatus state={release.state} retry={release.run} />
-      {expanded ? (
-        <div id={detailsId} className="relative z-[1] px-2.5 pt-0.5 pb-2">
-          <ThreadDetails record={record} feed={feed} now={now} environmentId={environmentId} />
-          {record.link.createdBy === "person" ? (
-            <div className="mt-2 flex">
-              <ReconnectingGate lost={feed.kind === "lost"}>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={readOnly || feed.kind === "lost" || release.state.kind === "pending"}
-                  onClick={release.run}
-                >
-                  {gt`Stop coordinating`}
-                </Button>
-              </ReconnectingGate>
-            </div>
+        </RowSummary>
+        <span className="absolute end-1 top-1 z-[2] hidden group-focus-within/row:flex group-hover/row:flex">
+          {props.row.pullRequest && feed.kind === "live" ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Details for ${{ title: record.title }}`}
+              aria-expanded={expanded}
+              aria-controls={expanded ? detailsId : undefined}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <ChevronDownIcon className={expanded ? "rotate-180" : undefined} />
+            </Button>
           ) : null}
-        </div>
+          {coordinatorThreadId === null ? null : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Ask about ${{ title: record.title }}`}
+                    onClick={askAboutThis}
+                  />
+                }
+              >
+                <MessageCircleQuestionIcon />
+              </TooltipTrigger>
+              <TooltipPopup>{gt`Ask about this`}</TooltipPopup>
+            </Tooltip>
+          )}
+          <OpenThreadButton record={record} environmentId={environmentId} />
+        </span>
+        <ReleaseStatus state={release.state} retry={release.run} />
+        {expanded ? (
+          <div id={detailsId} className="relative z-[1] px-2.5 pt-0.5 pb-2">
+            <ThreadDetails record={record} feed={feed} now={now} environmentId={environmentId} />
+            {record.link.createdBy === "person" ? (
+              <div className="mt-2 flex">
+                <ReconnectingGate lost={feed.kind === "lost"}>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={readOnly || feed.kind === "lost" || release.state.kind === "pending"}
+                    onClick={release.run}
+                  >
+                    {gt`Stop coordinating`}
+                  </Button>
+                </ReconnectingGate>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {helpers.length > 0 ? (
+        <CollapsiblePanel>
+          <div data-helpers-of={record.threadId} className="ms-4.25 border-s border-border ps-1">
+            {helpers.map((helper) => (
+              <HelperRow
+                key={helper.threadId}
+                record={helper}
+                feed={feed}
+                now={now}
+                environmentId={environmentId}
+              />
+            ))}
+          </div>
+        </CollapsiblePanel>
       ) : null}
-    </div>
+    </Collapsible>
   );
 }

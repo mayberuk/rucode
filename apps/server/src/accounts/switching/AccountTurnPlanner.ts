@@ -9,10 +9,14 @@ import {
   type OrchestrationV2ThreadProjection,
   type RunId,
   type ThreadAccountMode,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   CLAUDE_ACCOUNT_SWITCH_NATIVE,
   CODEX_ACCOUNT_SWITCH_NATIVE,
+  expectedTurnMinutes,
+  FORECAST_TURN_SAMPLE,
+  isSwitchingProvider,
   pickPoolAccount,
   planTurnAccount,
   poolCandidates,
@@ -35,6 +39,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { isBufferedProviderNotification } from "../../orchestration-v2/NotificationMailbox.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 
 export const AccountSwitchRefusalReason = Schema.Literals([
@@ -203,9 +208,50 @@ const contextTokensOf = (thread: TurnStartInput["thread"]) => {
   return latest?.usedTokens ?? null;
 };
 
+// Wider than the sample, so it still fills once compaction runs are dropped.
+const FORECAST_RUNS_READ = FORECAST_TURN_SAMPLE * 4;
+
 const make = Effect.gen(function* () {
   const state = yield* AccountSwitchingState.AccountSwitchingState;
   const random = yield* SecureRandom.SecureRandom;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+
+  // Read from the store: the records a caller passes in omit older runs and their messages.
+  const typicalTurnMinutes = Effect.fn("AccountTurnPlanner.typicalTurnMinutes")(
+    function* (threadId: ThreadId, startingRunId: RunId) {
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const completed = runs
+        .flatMap(({ id, status, startedAt, completedAt, userMessageId }) => {
+          if (id === startingRunId || status !== "completed") return [];
+          if (startedAt === null || completedAt === null) return [];
+          const endedAt = DateTime.toEpochMillis(completedAt);
+          const minutes = (endedAt - DateTime.toEpochMillis(startedAt)) / 60_000;
+          return [{ endedAt, minutes, userMessageId }];
+        })
+        .toSorted((left, right) => left.endedAt - right.endedAt)
+        .slice(-FORECAST_RUNS_READ);
+      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+        messageIds: completed.map((turn) => turn.userMessageId),
+      });
+      const compactions = new Set(messages.filter(isCompactionCommandMessage).map(({ id }) => id));
+      return expectedTurnMinutes(
+        completed.flatMap((turn) => (compactions.has(turn.userMessageId) ? [] : [turn.minutes])),
+      );
+    },
+    // The forecast only moves a thread early, so a failed read must not fail the turn.
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catchTags({
+          // A thread created by the command being planned has no stored history yet.
+          ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
+        }),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not read the thread's turn lengths", { threadId, cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      ),
+  );
 
   const checkTarget = Effect.fnUntraced(function* (
     bound: BoundAccount,
@@ -371,6 +417,10 @@ const make = Effect.gen(function* () {
       candidates,
       settings,
       now,
+      expectedTurnMinutes:
+        settings.automatic && isSwitchingProvider(account.provider)
+          ? yield* typicalTurnMinutes(thread.thread.id, run.id)
+          : null,
     });
     if (plan._tag === "refuse") {
       return { _tag: "refuse", error: refusal("signInMismatch", account) } as const;

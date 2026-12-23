@@ -284,3 +284,80 @@ it.effect.each([
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect.each([
+  { written: null, stage: "done" },
+  { written: 30000, stage: null },
+])(
+  "forwards stage $stage for a done thread the person wrote to at $written",
+  ({ written, stage }) => {
+    const sent: unknown[] = [];
+    const layer = Forward.layer.pipe(
+      Layer.provideMerge(Registry.layer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          CoordinatorStore.layer,
+          usageTestLayer,
+          Layer.mock(EventSinkV2)({}),
+          Layer.mock(PeerLinks)({}),
+          Layer.mock(PeerClient.PeerMcpClient)({
+            call: ((input: { readonly arguments: { readonly stage: unknown } }) =>
+              Effect.sync(() => {
+                sent.push(input.arguments.stage);
+                return { woke: true };
+              })) as never,
+          }),
+          Layer.mock(ProjectionStoreV2)({
+            findThread: () => Effect.succeed(null),
+            getThreadShell: () =>
+              Effect.succeed({
+                status: "running",
+                latestUserAuthoredMessageAt: written === null ? null : DateTime.makeUnsafe(written),
+              } as never),
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: {
+                  id: threadId,
+                  title: "Publish",
+                  settledOverride: null,
+                  unsettledAt: null,
+                  archivedAt: null,
+                  deletedAt: null,
+                },
+                providerTurns: [],
+              } as never),
+          }),
+          Layer.mock(ServerEnvironment)({
+            getDescriptor: Effect.succeed({ environmentId: "local", label: "Laptop" } as never),
+          }),
+          Layer.mock(CoordinatorDirectory)({}),
+        ),
+      ),
+      Layer.provide(SqlitePersistence.layerMemory),
+    );
+    return Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putFact({
+        threadId,
+        factKey: "stage.status-tool",
+        value: { stage: "done", step: null, stageSource: "status-tool" },
+        source: "status-tool",
+        observedAt: epoch,
+        budgetSeconds: null,
+      });
+      yield* store.putRecord({
+        kind: "remote-oversight",
+        id: threadId,
+        threadId,
+        status: "active",
+        createdAt: epoch,
+        updatedAt: epoch,
+        body: remote,
+      });
+      yield* TestClock.setTime(60000);
+      const service = yield* Forward.PeerStatusForward;
+      yield* service.report(threadId, { needs: "nothing", update: "Looking" }, remote);
+      assert.deepStrictEqual(sent, [stage]);
+    }).pipe(Effect.provide(layer));
+  },
+);
