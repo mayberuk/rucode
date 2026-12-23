@@ -664,7 +664,15 @@ const make = Effect.gen(function* () {
 
   const load = Effect.gen(function* () {
     const stored = yield* store.listDispatchRuns();
-    unlinked = Option.getOrElse(yield* store.getSetting("unlinkedDecisions"), () => []);
+    unlinked = yield* store.getSetting("unlinkedDecisions").pipe(
+      Effect.map(Option.getOrElse((): ReadonlyArray<UnlinkedDecision> => [])),
+      Effect.catchTags({
+        PersistenceDecodeError: ({ issue }) =>
+          Effect.logWarning("the stored unlinked decisions are unreadable", { issue }).pipe(
+            Effect.as([]),
+          ),
+      }),
+    );
     return new Map(
       stored.map((entry): [string, Launch] => [
         launchKey(entry.view.run, entry.view.wave, entry.pid),

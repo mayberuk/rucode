@@ -8,12 +8,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
@@ -161,7 +163,7 @@ const harness = Effect.gen(function* () {
 
   const calls: Array<ProcessRunInput> = [];
   const dp = { reply: aliveReply(true) as Reply };
-  const failing = { write: null as FailingWrite | null, load: false };
+  const failing = { write: null as FailingWrite | null, load: false, setting: false };
   const sequence = { next: 1 };
   const processes = { threads: new Map<number, ThreadId>(), lookups: [] as Array<number> };
 
@@ -185,10 +187,15 @@ const harness = Effect.gen(function* () {
   const database = coordinatorStoreLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
   const storeContext = yield* Layer.build(database);
   const real = Context.get(storeContext, CoordinatorStore);
+  const sql = Context.get(storeContext, SqlClient.SqlClient);
   const store = {
     ...real,
     listDispatchRuns: (filter?: Parameters<typeof real.listDispatchRuns>[0]) =>
       failing.load ? Effect.fail(unavailable("listDispatchRuns")) : real.listDispatchRuns(filter),
+    getSetting: ((key) =>
+      failing.setting
+        ? Effect.fail(unavailable("getSetting"))
+        : real.getSetting(key)) as typeof real.getSetting,
     putDispatchRun: (run: Parameters<typeof real.putDispatchRun>[0]) =>
       failing.write === "putDispatchRun"
         ? Effect.fail(unavailable("putDispatchRun"))
@@ -280,6 +287,7 @@ const harness = Effect.gen(function* () {
     dp,
     processes,
     failing,
+    sql,
     store,
     service,
     build,
@@ -1396,6 +1404,38 @@ describe("DispatchFeedIngest decisions", () => {
           ),
           [["r-a", "waiting", "/work/main", stamp(30)]],
         );
+      }),
+    ),
+  );
+
+  it.effect("damaged stored decisions do not stop the feed, but a failed read does", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const warnings: Array<unknown> = [];
+        const logger = Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") warnings.push(message);
+        });
+        yield* h.append(raised(0, "waiting", { dir: "/work/main", initiative: "init-one" }));
+        yield* h.refreshAt(1);
+        yield* h.sql`UPDATE coordinator_kv SET value_json = '[{"id":"private-id"}]'
+          WHERE key = 'setting:unlinkedDecisions'`;
+
+        yield* h.append(opened(10));
+        yield* h.at(11);
+        const restarted = yield* h.build;
+        h.failing.setting = true;
+        yield* restarted.refresh;
+        assert.strictEqual((yield* restarted.health).state, "failed");
+        assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
+
+        h.failing.setting = false;
+        yield* restarted.refresh.pipe(
+          Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        );
+        assert.strictEqual((yield* restarted.health).state, "live");
+        assert.lengthOf(yield* h.store.listDispatchRuns(), 1);
+        assert.lengthOf(warnings, 1);
+        assert.notInclude(JSON.stringify(warnings), "private-id");
       }),
     ),
   );
