@@ -394,6 +394,7 @@ const make = Effect.gen(function* () {
     if (
       launcher === null ||
       launcher.deletedAt !== null ||
+      launcher.archivedAt !== null ||
       launcherId === (yield* registry.coordinatorThreadId)
     )
       return;

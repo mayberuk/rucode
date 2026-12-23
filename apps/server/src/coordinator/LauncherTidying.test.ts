@@ -200,6 +200,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       drivers: new Map(setup.drivers ?? []),
       launcherMissing: setup.launcherMissing ?? false,
       launcherSnoozedUntil: setup.launcherSnoozedUntil ?? null,
+      launcherArchivedAt: null as DateTime.Utc | null,
       lastSnoozeWakeAt: null as DateTime.Utc | null,
       launcherSettledOverride: null as "settled" | "active" | null,
       launcherShell: {} as Partial<OrchestrationV2ThreadShell>,
@@ -219,6 +220,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       lastSnoozeWakeAt: state.lastSnoozeWakeAt,
       settledOverride: state.launcherSettledOverride,
       autoSettleDisabledAt: state.autoSettleDisabledAt,
+      archivedAt: state.launcherArchivedAt,
     });
     const deps = Layer.mergeAll(
       Layer.mock(Registry.CoordinatorRegistry)({
@@ -338,7 +340,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
               state.launcherSnoozedUntil = DateTime.makeUnsafe(command.snoozedUntil);
             }
             if (command.type === "thread.unsnooze") {
-              if (state.refuseUnsnooze) {
+              if (state.refuseUnsnooze || state.launcherArchivedAt !== null) {
                 state.refuseUnsnooze = false;
                 return yield* new OrchestratorDispatchError({
                   commandId: command.commandId,
@@ -1072,6 +1074,26 @@ it.effect("wakes a launcher whose driver is recorded again without a launcher", 
     expect(commands).toEqual([firstSnooze]);
     yield* launch(launchFact(driverA, null));
     expect(commands.slice(0, 2)).toEqual([firstSnooze, launcherUnsnooze]);
+  }),
+);
+
+it.effect("leaves an archived launcher alone until it is unarchived", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(working);
+    state.launcherArchivedAt = at();
+    state.drivers.set(driverA, driverShell(driverA, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverA, "thread.settled"));
+    yield* TestClock.adjust(2 * DAY);
+    expect(commands).toEqual([firstSnooze]);
+    state.launcherArchivedAt = null;
+    yield* publish({
+      type: "thread.unarchived",
+      id: EventId.make("event:unarchived"),
+      threadId: launcher,
+      occurredAt: at(2 * DAY),
+      payload: thread,
+    });
+    expect(commands).toEqual([firstSnooze, launcherUnsnooze, launcherSettlement]);
   }),
 );
 
