@@ -51,9 +51,14 @@ function withKeys<Value>(values: ReadonlyArray<Value>, identify: (value: Value) 
 
 function PlanCopyButton({ label, text }: { readonly label: string; readonly text: string }) {
   const gt = useGT();
+  const m = useMessages();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     onError: (error) =>
-      toastManager.add({ type: "error", title: gt`Could not copy`, description: error.message }),
+      toastManager.add({
+        type: "error",
+        title: gt`Could not copy`,
+        description: thrownErrorMessage(error, m) ?? error.message,
+      }),
   });
 
   return (

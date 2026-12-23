@@ -174,7 +174,7 @@ function setup({
             devServer: environmentId === dev,
           },
           host: { login: `socket-${environmentId}` },
-          settings: { linkedEnvironmentsEnabled: !disabled },
+          managedPolicy: disabled ? { limits: { linkedEnvironments: false } } : undefined,
         },
         connection: { phase: "connected" },
       }) as unknown as EnvironmentPresentation,

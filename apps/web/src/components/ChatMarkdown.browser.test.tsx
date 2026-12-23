@@ -1040,6 +1040,11 @@ describe("ChatMarkdown media previews", () => {
     await using screen = await renderText(
       "![](https://example.com/My%20Song.mp3?v=1)\n\n![](https://example.com/bad%E0%A4%A.mp3)",
     );
+    const load = screen.getByRole("button", { name: "Load audio from example.com" });
+    await expect.element(load.first()).toBeVisible();
+    expect(screen.container.querySelectorAll("audio")).toHaveLength(0);
+    await userEvent.click(load.first());
+    await userEvent.click(load);
 
     await vi.waitFor(() => {
       const audio = [...screen.container.querySelectorAll("audio")];

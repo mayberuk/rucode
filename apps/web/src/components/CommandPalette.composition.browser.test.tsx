@@ -34,6 +34,7 @@ const scopes = vi.hoisted(() => ({
   hasRemote: false,
   projects: [] as EnvironmentProject[],
   remoteProviders: [] as ServerProvider[],
+  grouping: "separate" as "separate" | "repository",
   browse: vi.fn().mockResolvedValue({ _tag: "Success", value: { entries: [] } }),
   moveWorkspace: vi.fn().mockResolvedValue({ _tag: "Success" }),
   createNewProject: vi.fn<() => Promise<typeof createdProject>>(),
@@ -53,6 +54,7 @@ const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = 
   scopes.hasRemote = false;
   scopes.projects = [];
   scopes.remoteProviders = [];
+  scopes.grouping = "separate";
   scopes.browse.mockClear();
   scopes.moveWorkspace.mockClear();
   scopes.createNewProject.mockReset().mockResolvedValue(createdProject);
@@ -82,7 +84,10 @@ vi.mock("../hooks/useCustomThemes", () => ({ useCustomThemes: () => [] }));
 vi.mock("../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
 vi.mock("../hooks/useSettings", async (original) => ({
   ...(await original<typeof import("../hooks/useSettings")>()),
-  useClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+  useClientSettings: () => ({
+    ...DEFAULT_CLIENT_SETTINGS,
+    sidebarProjectGroupingMode: scopes.grouping,
+  }),
   useUpdateEnvironmentSettings: () => () => undefined,
 }));
 vi.mock("../hooks/useScratchProject", () => ({
@@ -308,6 +313,7 @@ it.each([
 
 it("starts a grouped project's thread on the checkout whose machine has a usable provider", async () => {
   setup();
+  scopes.grouping = "repository";
   scopes.hasRemote = true;
   scopes.remoteProviders = [
     {

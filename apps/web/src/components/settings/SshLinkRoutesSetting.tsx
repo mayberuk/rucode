@@ -56,7 +56,7 @@ export function SshLinkRoutesSetting() {
         return { text: gt`Can't keep this machine linked over this connection`, failed: false };
       case "linked-environments-off":
         return {
-          text: gt`Turn on Linked environments in Labs on both machines`,
+          text: gt`Linked environments is off here or on this Mac`,
           failed: false,
         };
       case "no-permission":

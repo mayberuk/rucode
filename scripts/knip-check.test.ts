@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs the real Knip CLI against a disposable on-disk project.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import { expect, it } from "vite-plus/test";
@@ -14,6 +15,14 @@ const runKnip = (cwd: string, env = NodeProcess.env) => {
   return { status: result.status, output: result.stdout + result.stderr };
 };
 
+// Outside the checkout, where a full check's `git status` watch never sees it.
+const makeScratch = () =>
+  NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "knip-test-")));
+
+// Knip and the cache fingerprint follow .gitignore only inside a repository.
+const initRepository = (cwd: string) =>
+  NodeChildProcess.execFileSync("git", ["init", "--quiet"], { cwd });
+
 // Both tests start Knip many times over and have taken up to 91 s on GitHub runners.
 const slowRun = { timeout: 240_000 };
 
@@ -21,8 +30,16 @@ it(
   "agrees with an uncached run after a new file takes over an import or an imported type changes",
   slowRun,
   () => {
-    // Keeping the disposable project here gives it the same Effect installation as the scripts.
-    const cwd = NodeFS.mkdtempSync(NodePath.join(import.meta.dirname, ".knip-test-"));
+    const root = makeScratch();
+    const cwd = NodePath.join(root, "project");
+    // The scripts' own Effect, linked above the project so that no delete inside it follows.
+    NodeFS.mkdirSync(NodePath.join(root, "node_modules"));
+    NodeFS.symlinkSync(
+      NodeFS.realpathSync(NodePath.join(import.meta.dirname, "node_modules/effect")),
+      NodePath.join(root, "node_modules/effect"),
+      "junction",
+    );
+    NodeFS.mkdirSync(cwd);
     const write = (file: string, content: string) => {
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(cwd, file)), { recursive: true });
       NodeFS.writeFileSync(NodePath.join(cwd, file), content);
@@ -33,6 +50,8 @@ it(
       return run();
     };
     try {
+      initRepository(cwd);
+      write(".gitignore", "node_modules\n");
       write("package.json", JSON.stringify({ private: true, workspaces: ["apps/*"] }));
       write(
         "knip.json",
@@ -68,6 +87,8 @@ it(
       );
       const first = run();
       expect(first.status, first.output).toBe(0);
+      // Without a fingerprint every run is uncached, and the comparisons below prove nothing.
+      expect(NodeFS.existsSync(NodePath.join(cwd, "node_modules/.cache/knip-check"))).toBe(true);
       expect(run()).toEqual(first);
 
       // "./shape" now resolves here; entry.ts and shape/index.ts are untouched.
@@ -88,13 +109,13 @@ it(
       expect(schemaAgain.status, schemaAgain.output).toBe(0);
       expect(schemaAgain).toEqual(uncached());
     } finally {
-      NodeFS.rmSync(cwd, { recursive: true, force: true });
+      NodeFS.rmSync(root, { recursive: true, force: true });
     }
   },
 );
 
 it("reuses Knip's cache until the install layout or a lockfile changes", slowRun, () => {
-  const cwd = NodeFS.mkdtempSync(NodePath.join(import.meta.dirname, ".knip-test-"));
+  const cwd = makeScratch();
   const workspace = "apps/example";
   const cache = NodePath.join(cwd, "node_modules/.cache/knip-check");
   const stamp = NodePath.join(cache, "fingerprint");
@@ -116,7 +137,7 @@ it("reuses Knip's cache until the install layout or a lockfile changes", slowRun
   };
 
   try {
-    NodeChildProcess.execFileSync("git", ["init", "--quiet"], { cwd });
+    initRepository(cwd);
     const workspaceInstall = NodePath.join(cwd, workspace, "node_modules");
     NodeFS.mkdirSync(workspaceInstall, { recursive: true });
     NodeFS.mkdirSync(NodePath.join(cwd, "node_modules/.pnpm"), { recursive: true });

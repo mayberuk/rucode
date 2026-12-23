@@ -119,6 +119,9 @@ const serveBox = <E = never, R = never>(options?: {
       Layer.provideMerge(layerStores),
       Layer.provide(layerPlatform),
       Layer.build,
+      // The orchestrator polls its queues every second, and a TestClock jump of days replays
+      // each poll, so its background work runs on the live clock.
+      TestClock.withLive,
     );
     const eventSink = Context.get(coreContext, EventSink.EventSinkV2);
     const realThreads = Context.get(coreContext, ThreadManagement.ThreadManagementService);

@@ -625,7 +625,10 @@ describe("project settings scope", () => {
     setup();
     await using _screen = await mountSettings({});
 
-    await expect.element(page.getByRole("button", { name: "Add action" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Default actions" })).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Add action" }).getByRole("button", { name: "Add" }))
+      .toBeVisible();
     await expect.element(page.getByRole("switch", { name: "Suggest actions" })).toBeVisible();
   });
 

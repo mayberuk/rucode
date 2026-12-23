@@ -147,6 +147,7 @@ function PartGate({
 
 function BranchReferences({ part }: { readonly part: PluginInitiativePart }) {
   const gt = useGT();
+  const m = useMessages();
   const { branch, mergeRequest } = part;
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
@@ -155,7 +156,11 @@ function BranchReferences({ part }: { readonly part: PluginInitiativePart }) {
       failureMessage: msg("Failed to copy branch name to the clipboard."),
     },
     onError: (error) =>
-      toastManager.add({ type: "error", title: gt`Could not copy`, description: error.message }),
+      toastManager.add({
+        type: "error",
+        title: gt`Could not copy`,
+        description: thrownErrorMessage(error, m) ?? error.message,
+      }),
   });
   if (!branch && mergeRequest === null) {
     return (

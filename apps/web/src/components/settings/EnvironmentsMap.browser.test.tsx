@@ -172,4 +172,34 @@ describe("EnvironmentsMap", () => {
       host: "https://vm.example.ts.net",
     });
   });
+
+  it("says linked environments is off on a machine that does not offer it", async () => {
+    const graph = buildFleetGraph({
+      clientLabel: "This browser",
+      environments: [{ ...hub, offersLinks: false, outgoing: { state: "off" } }],
+      connectMachines: [],
+      now: linkedAt,
+    });
+    await using _screen = await render(
+      <FleetDetails
+        graph={graph}
+        stacks={fleetStacks(graph, new Set())}
+        environments={[]}
+        connectProblem={null}
+        selection={{ kind: "node", id: fleetEnvironmentNodeId(hub.environmentId) }}
+        found={null}
+        onSelect={() => {}}
+        onLinkFrom={() => {}}
+        onLinkBack={() => {}}
+        onToggleStack={() => {}}
+        renderSavedEnvironment={() => null}
+        renderConnectMachine={() => null}
+        onAddEnvironment={() => {}}
+      />,
+    );
+
+    await expect
+      .element(page.getByText("Linked environments is off on hub.", { exact: true }))
+      .toBeVisible();
+  });
 });
