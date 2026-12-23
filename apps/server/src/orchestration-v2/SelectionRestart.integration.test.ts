@@ -1,4 +1,5 @@
-import { assert, it } from "@effect/vitest";
+import { afterEach, assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   CommandId,
   MessageId,
@@ -756,6 +757,19 @@ it.live("Stop during a restart interrupts the turn the restart could not stop", 
   }),
 );
 
+const nativeSwitch = vi.hoisted(() => ({ codex: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CODEX_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.codex;
+  },
+}));
+
+afterEach(() => {
+  nativeSwitch.codex = false;
+});
+
 const accountSwitchModes = [
   "active",
   "idle",
@@ -772,6 +786,7 @@ it.live.each(accountSwitchModes)(
       const name = `shared-home-${mode}`;
       const active = mode === "active" || mode === "active-separate-home";
       const separateHome = mode === "separate-home" || mode === "active-separate-home";
+      nativeSwitch.codex = !separateHome;
       const cwd = yield* checkpointWorkspace(name);
       const threadId = ThreadId.make(`thread:${name}`);
       const targetId = ProviderInstanceId.make("codex-shadow-account");

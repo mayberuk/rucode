@@ -439,6 +439,22 @@ describe("SwitchingRulesPanel", () => {
       .toEqual(everyMachine({ ...defaults, moveAtWeeklyLeftPercent: 9 }));
   });
 
+  it("saves nothing when a stepped field is typed over with text that is not a number", async () => {
+    const { saved } = setup();
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(field("5-hour window"));
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(field("5-hour window")).toHaveValue("6");
+    await userEvent.keyboard("{Control>}a{/Control}-");
+    await userEvent.tab();
+
+    await enter("Weekly window", "9");
+    await expect
+      .poll(() => saved)
+      .toEqual(everyMachine({ ...defaults, moveAtWeeklyLeftPercent: 9 }));
+  });
+
   it.each([
     ["5-hour window", "60", "Enter a whole number from 0 to 50"],
     ["Compact over", "49", "Enter a number from 50 to 1000"],

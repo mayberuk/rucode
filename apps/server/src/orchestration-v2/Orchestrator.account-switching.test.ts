@@ -910,6 +910,66 @@ it.effect(
 );
 
 it.effect.each([
+  { name: "an immediate send", queued: false },
+  { name: "a queued message", queued: true },
+])(
+  "$name the planner leaves on its account still hands over by summary when the picked account shares a home",
+  ({ queued }) => {
+    const planner = stubPlanner({});
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      yield* orchestrator.dispatch(create());
+      yield* orchestrator.dispatch(send);
+      const started = yield* orchestrator.getThreadProjection(threadId);
+      const [first] = started.runs;
+      yield* sessions.open({
+        threadId,
+        providerSessionId: started.providerThreads[0]!.providerSessionId!,
+        modelSelection: mainSelection,
+        runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+      });
+      const picked = {
+        ...send,
+        commandId: CommandId.make("send:picked"),
+        messageId: MessageId.make("message:picked"),
+        text: "On the other account",
+        modelSelection: spareSelection,
+      } as const;
+      if (queued) {
+        yield* orchestrator.dispatch({ ...picked, dispatchMode: { type: "queue_after_active" } });
+      }
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt:first"),
+        threadId,
+        runId: first!.id,
+      });
+      if (queued) {
+        yield* orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("resume:picked"),
+          threadId,
+        });
+      } else {
+        yield* orchestrator.dispatch(picked);
+      }
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const second = projection.runs.find((run) => run.id !== first!.id)!;
+      assert.strictEqual(second.providerInstanceId, spareInstanceId);
+      const runItems = projection.turnItems
+        .filter((item) => item.runId === second.id)
+        .toSorted((left, right) => left.ordinal - right.ordinal);
+      assert.deepEqual(
+        runItems.map((item) => item.type),
+        ["handoff", "user_message"],
+      );
+    }).pipe(withPlanner(planner, layerSharedHistory));
+  },
+);
+
+it.effect.each([
   { name: "an immediate wake", queued: false },
   { name: "a queued wake", queued: true },
 ])("$name of buffered provider output stays on the account that holds it", ({ queued }) => {

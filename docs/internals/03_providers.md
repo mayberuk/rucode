@@ -96,7 +96,10 @@ and permission claims match what the protocol can enforce.
   transcript only matches a request to an account already registered; it never registers one.
   Prompts, tool output and raw provider account ids are never stored.
 - **Account switching.** Every account move, Claude or Codex, hands the conversation to the new
-  account as a summary. Native resume stays off until two live probes pass: `CODEX_ACCOUNT_SWITCH_NATIVE`
+  account as a summary, whatever started it: the turn planner, a pin, a model-picker pick or a queued
+  message. `ProviderSwitchService.plan` enforces it, planning `create_with_handoff` whenever two
+  instances of one driver differ and that driver's switch is false, so no caller can reach a native
+  resume. Native resume stays off until two live probes pass: `CODEX_ACCOUNT_SWITCH_NATIVE`
   (Codex resuming across homes) and `CLAUDE_ACCOUNT_SWITCH_NATIVE` (Claude resuming over shared
   transcripts), both in `@t3tools/shared/accountSwitching`. While the Claude switch is false no home
   links its transcripts to another. When it is true, `ClaudeTranscriptOverlay` makes each pool's homes

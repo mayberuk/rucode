@@ -52,7 +52,7 @@ Moving the account back to its own pool removes the override.
 
 ## Switching between accounts
 
-Automatic switching applies to Codex accounts. Claude accounts switch only when you pin a thread to another account, and they show as **Manual** in the pool lists.
+Automatic switching applies to Codex accounts. Claude accounts switch only when you pin a thread to another account or pick one in the model picker, and they show as **Manual** in the pool lists.
 
 RuCode moves a thread only to another account in the same pool. Pools follow each account's plan, so a work thread stays among work accounts and a personal thread among personal ones, unless you put an account in a pool of the other kind. That override is what lets threads cross (see [Pools](#pools)). A pool switches automatically only when it holds at least two Codex accounts and **Switch automatically** is on.
 

@@ -386,6 +386,9 @@ function RuleRow({
         >
           <NumberFieldGroup>
             <NumberFieldInput
+              onChange={() => {
+                stepped.current = null;
+              }}
               onBlur={() => {
                 const step = stepped.current;
                 stepped.current = null;
