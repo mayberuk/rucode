@@ -251,7 +251,9 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
               disabled={disabled}
               checked={current !== null && movesEarly(current)}
               onCheckedChange={(moveOnForecast) => {
-                if (stored !== null) send(editRules(stored, pending, { moveOnForecast }));
+                if (stored !== null) {
+                  send(editRules(stored, pending, { moveOnForecast }), { moveOnForecast });
+                }
               }}
             />
           </div>

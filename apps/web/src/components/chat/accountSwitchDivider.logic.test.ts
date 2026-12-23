@@ -310,7 +310,7 @@ describe("accountSwitchRows", () => {
       {
         key: "context",
         label: "Context",
-        value: "Moved as is, 84k tokens. Under the 200k line, so nothing was compacted.",
+        value: "Moved as is, 84k tokens.",
       },
       { key: "firstTurn", label: "First turn", value: "96k written to Spare's cache" },
       { key: "saved", label: "Saved", value: "55 min of waiting for Main" },
