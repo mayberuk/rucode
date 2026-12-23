@@ -19,7 +19,7 @@ export function watcherLabel(thread: EnvironmentThreadShell): WatcherLabel | nul
     (link) =>
       link.source !== "stack-dismissed" &&
       link.watch !== undefined &&
-      link.watch.checksPending !== false,
+      (link.watch.checksPending ?? link.watch.checksAwaitedSince != null),
   )?.watch;
   if (watch !== undefined) return since("ci", watch.startedAt);
   const task = thread.pendingBackgroundTasks.find(

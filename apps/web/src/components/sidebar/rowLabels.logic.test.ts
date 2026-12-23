@@ -36,6 +36,7 @@ const pullRequest = (watchStartedAt?: string): ThreadPullRequestLink => ({
           remarksThrough: watchStartedAt,
           remarkIds: [],
           conflicting: false,
+          checksPending: true,
           wakes: 0,
         },
       }),
@@ -78,6 +79,13 @@ describe("watcherLabel", () => {
     ...link,
     watch: { ...link.watch!, checksPending: false },
   });
+  const unread = (
+    link: ThreadPullRequestLink,
+    checksAwaitedSince?: string,
+  ): ThreadPullRequestLink => {
+    const { checksPending: _, ...watch } = link.watch!;
+    return { ...link, watch: { ...watch, ...(checksAwaitedSince && { checksAwaitedSince }) } };
+  };
   const dismissed = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
     ...link,
     source: "stack-dismissed",
@@ -85,6 +93,7 @@ describe("watcherLabel", () => {
 
   it.each([
     ["finished checks", finished(pullRequest(at(16)))],
+    ["checks no read has found yet", unread(pullRequest(at(16)))],
     ["a dismissed link", dismissed(pullRequest(at(16)))],
   ])("gives no CI label for %s", (_, link) => {
     expect(watcherLabel(shell({ pullRequests: [link] }))).toBeNull();
@@ -98,6 +107,11 @@ describe("watcherLabel", () => {
     const thread = shell({
       pullRequests: [finished(pullRequest(at(10))), pullRequest(at(16))],
     });
+    expect(watcherLabel(thread)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
+  });
+
+  it("times CI while it waits for a new head's checks to appear", () => {
+    const thread = shell({ pullRequests: [unread(pullRequest(at(16)), at(17))] });
     expect(watcherLabel(thread)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
   });
 

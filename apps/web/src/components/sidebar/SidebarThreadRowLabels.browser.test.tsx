@@ -31,6 +31,7 @@ const watched = (startedAt: string): ThreadPullRequestLink => ({
     remarksThrough: startedAt,
     remarkIds: [],
     conflicting: false,
+    checksPending: true,
     wakes: 0,
   },
 });
