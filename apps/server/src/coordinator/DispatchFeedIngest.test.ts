@@ -1062,10 +1062,11 @@ describe("DispatchFeedIngest first read", () => {
     withNewServer((h) =>
       Effect.gen(function* () {
         yield* h.link(DRIVER, DIR);
+        const dead = { run: "r-dead", part: "dead", dir: "/work/dead", pid: 30 };
         const failed = { run: "r-failed", part: "failed", pid: 31 };
         const gate = { part: "gate" };
         yield* h.append(
-          opened(0, { run: "r-dead", part: "dead", dir: "/work/dead", pid: 30 }),
+          opened(0, dead),
           opened(400, failed),
           { ...settledRun(410, "failed"), ...failed },
           raised(411, "past", { part: "failed", needs_person: true }),
@@ -1088,11 +1089,19 @@ describe("DispatchFeedIngest first read", () => {
         assert.strictEqual(stageOf(yield* h.facts()), "building");
         assert.strictEqual(h.calls.length, 0);
 
-        yield* h.append(phase(505, "p1"));
+        yield* h.append(phase(505, "p1"), heartbeat(505, dead));
         yield* h.refreshAt(506);
-        const [first] = yield* h.take(1);
+        assert.deepStrictEqual(
+          (yield* h.store.listDispatchRuns()).map(({ view }) => [view.part, view.state]).toSorted(),
+          [
+            ["core", "open"],
+            ["dead", "open"],
+          ],
+        );
+        const [first, second] = yield* h.take(2);
         assert.strictEqual(first!.kind, "run-changed");
         assert.deepStrictEqual(runOf(first).phases, { total: 2, passed: 2, failed: 0 });
+        assert.strictEqual(second!.kind, "run-changed");
       }),
     ),
   );

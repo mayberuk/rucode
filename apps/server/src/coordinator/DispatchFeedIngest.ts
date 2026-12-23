@@ -917,6 +917,12 @@ const make = Effect.gen(function* () {
             ),
           )
         : folded.launches;
+      // A run that went quiet before this read is not stored, but its next row must find it.
+      const quiet = [...(first ? folded.launches : [])].flatMap(([key, launch]) =>
+        launches.has(key) || launch.view.state === "settled"
+          ? []
+          : [[key, { ...launch, view: { ...launch.view, state: "silent" as const } }] as const],
+      );
       const waiting = first ? unlinked : folded.unlinked;
       yield* store.inTransaction(
         Effect.gen(function* () {
@@ -939,7 +945,7 @@ const make = Effect.gen(function* () {
           }
         }),
       );
-      committed = launches;
+      committed = first ? new Map([...launches, ...quiet]) : launches;
       unlinked = waiting;
       if (!first) for (const change of folded.changes) yield* PubSub.publish(changes, change);
     }
