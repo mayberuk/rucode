@@ -1305,8 +1305,13 @@ describe("dispatch runs", () => {
         }),
         run({
           run: "r-folder",
-          threadId: stranger,
           openDecisions: [decision({ id: "d-8", needsPerson: false, personOnly: "secret" })],
+        }),
+        run({
+          run: "r-released",
+          part: "released",
+          threadId: stranger,
+          openDecisions: [decision({ id: "d-10" })],
         }),
         run({
           run: "r-unlinked",

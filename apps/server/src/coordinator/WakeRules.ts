@@ -711,8 +711,9 @@ const make = Effect.gen(function* () {
       ),
     );
     return Effect.fnUntraced(function* (run: DispatchRunView) {
-      const named = records.find(({ threadId }) => threadId === run.threadId);
-      if (named !== undefined) return named;
+      if (run.threadId !== undefined) {
+        return records.find(({ threadId }) => threadId === run.threadId) ?? null;
+      }
       const dirs = yield* worktrees;
       const inFolder = records.find((record, index) =>
         [record.run.value?.dir, dirs[index]].some((dir) => dir != null && sameDir(dir, run.dir)),
