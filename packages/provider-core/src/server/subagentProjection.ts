@@ -51,6 +51,17 @@ export function subagentThreadTitle(input: {
   return `${prefix}...`;
 }
 
+/** What a new thread takes over from its source, which is still the one waiting for its answers. */
+export function withoutQuestions({
+  openQuestions: _openQuestions,
+  questionAlertId: _questionAlertId,
+  dismissedQuestionKeys: _dismissedQuestionKeys,
+  possibleQuestionAt: _possibleQuestionAt,
+  ...thread
+}: OrchestrationV2AppThread) {
+  return thread;
+}
+
 export function makeSubagentChildThread(input: {
   readonly parentThread: OrchestrationV2AppThread;
   readonly childThreadId: ThreadId;
@@ -64,7 +75,7 @@ export function makeSubagentChildThread(input: {
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.
-  const { delegatedFrom: _delegatedFrom, ...inherited } = input.parentThread;
+  const { delegatedFrom: _delegatedFrom, ...inherited } = withoutQuestions(input.parentThread);
   return {
     ...inherited,
     createdBy: input.createdBy,

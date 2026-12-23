@@ -34,6 +34,27 @@ import { forkParked } from "../serverActivation.ts";
 import { candidateOf, dispatchCommandReason, lineageReason } from "./autoOversee.ts";
 import type { RegistryChange } from "./CoordinatorRegistry.ts";
 
+/** The questions the thread's own runs asked. Older child threads still store copies of their parent's. */
+export const ownQuestions = Effect.fnUntraced(function* (
+  projections: ProjectionStore.ProjectionStoreV2Shape,
+  thread: OrchestrationV2AppThread,
+) {
+  const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, text }) =>
+    runId === undefined ? [] : [{ key, runId, text }],
+  );
+  if (asked.length === 0) return [];
+  const own = yield* projections
+    .getThreadRecords(thread.id, ["runs"], { runIds: asked.map(({ runId }) => runId) })
+    .pipe(
+      Effect.map(({ runs }) => new Set(runs.map(({ id }) => id))),
+      // A replayed event can name a thread that is gone by now.
+      Effect.catchTags({
+        ProjectionStoreThreadNotFoundError: () => Effect.succeed(new Set<RunId>()),
+      }),
+    );
+  return asked.filter(({ runId }) => own.has(runId));
+});
+
 /** What the ingest asks of the registry, which owns how links and facts are stored. */
 export interface IngestHost {
   readonly coordinatorThreadId: () => ThreadId | null;
@@ -346,9 +367,9 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       thread.overseenByThreadId !== host.coordinatorThreadId()
     )
       return;
-    const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, text }) => {
+    const asked = (yield* ownQuestions(projections, thread)).flatMap(({ key, runId, text }) => {
       const id = `${thread.id}:${key}:${runId}`;
-      return runId === undefined || seenQuestions.has(id) ? [] : [{ id, runId, text }];
+      return seenQuestions.has(id) ? [] : [{ id, runId, text }];
     });
     const newest = asked.at(-1);
     if (newest === undefined) return;
