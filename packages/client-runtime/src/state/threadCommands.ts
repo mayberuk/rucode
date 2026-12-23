@@ -12,18 +12,7 @@ import {
 import { translatableMessage } from "../errors/translatable.ts";
 import { EnvironmentRpcUnavailableError, isLostTransportCause } from "../rpc/client.ts";
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
-<<<<<<< HEAD
-import {
-  type EnvironmentShellState,
-  type EnvironmentShellStatus,
-  shellCommandHistoryInvalidated,
-} from "./shell.ts";
-import { isRecordedQuestion } from "./threadShell.ts";
-import { createThreadTriageOutbox } from "./threadTriageOutbox.ts";
-import * as DateTime from "effect/DateTime";
-=======
 import { type EnvironmentShellState, shellCommandHistoryInvalidated } from "./environmentShells.ts";
->>>>>>> refs/upstream-sync/pin
 
 import {
   type AtomCommand,
@@ -102,53 +91,6 @@ export type LoadEarlierThreadHistoryInput = {
   readonly runId?: RunId | null;
 };
 
-<<<<<<< HEAD
-function applySettle(
-  thread: OrchestrationV2ThreadShell,
-  now: DateTime.Utc,
-  accepted: boolean,
-): OrchestrationV2ThreadShell {
-  const request = thread.pendingRuntimeRequest;
-  return !accepted &&
-    ((request !== null && !isRecordedQuestion(request.id)) ||
-      ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
-    ? thread
-    : {
-        ...thread,
-        pendingRuntimeRequest: null,
-        settledOverride: "settled",
-        settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
-        unsettledAt: null,
-        activeOrderKey: null,
-        activeOrderAt: null,
-        pinnedAt: null,
-        pinOrderKey: null,
-        snoozedAt: null,
-        snoozedUntil: null,
-      };
-}
-
-function applySnooze(
-  thread: OrchestrationV2ThreadShell,
-  snoozedUntil: string,
-  now: DateTime.Utc,
-  accepted: boolean,
-): OrchestrationV2ThreadShell {
-  return (!accepted &&
-    ((thread.pendingRuntimeRequest !== null &&
-      thread.pendingRuntimeRequest.kind !== "user_input") ||
-      ["preparing", "queued", "starting"].includes(thread.status))) ||
-    !(Date.parse(snoozedUntil) > DateTime.toEpochMillis(now))
-    ? thread
-    : {
-        ...thread,
-        snoozedUntil: DateTime.makeUnsafe(snoozedUntil),
-        snoozedAt: now,
-      };
-}
-
-=======
->>>>>>> refs/upstream-sync/pin
 export function createThreadEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     | EnvironmentRegistry
@@ -320,251 +262,6 @@ export function createThreadEnvironmentAtoms<R, E>(
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
-<<<<<<< HEAD
-    create: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:create",
-      execute: createThread,
-      scheduler,
-      concurrency,
-    }),
-    delete: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:delete",
-      execute: deleteThread,
-      scheduler,
-      concurrency,
-    }),
-    closeGuestShare: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:close-guest-share",
-      execute: closeGuestShare,
-      scheduler,
-      concurrency,
-    }),
-    resolveGuestMessage: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:resolve-guest-message",
-      execute: resolveGuestMessage,
-      scheduler,
-      concurrency,
-    }),
-    archive: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:archive",
-      execute: archiveThread,
-      scheduler,
-      concurrency,
-    }),
-    unarchive: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unarchive",
-      execute: unarchiveThread,
-      scheduler,
-      concurrency,
-    }),
-    settle: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:settle",
-      execute: withShellReceipt(settleThread),
-      scheduler,
-      concurrency,
-    }),
-    unsettle: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unsettle",
-      execute: withShellReceipt(unsettleThread),
-      scheduler,
-      concurrency,
-    }),
-    snooze: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:snooze",
-      execute: withShellReceipt(snoozeThread),
-      scheduler,
-      concurrency,
-    }),
-    unsnooze: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unsnooze",
-      execute: withShellReceipt(unsnoozeThread),
-      scheduler,
-      concurrency,
-    }),
-    pin: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:pin",
-      execute: withShellReceipt(pinThread),
-      scheduler,
-      concurrency,
-    }),
-    unpin: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unpin",
-      execute: withShellReceipt(unpinThread),
-      scheduler,
-      concurrency,
-    }),
-    reorderPin: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:reorder-pin",
-      execute: withShellReceipt(reorderPinnedThread),
-      scheduler,
-      concurrency,
-    }),
-    setAutoSettle: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-auto-settle",
-      execute: withShellReceipt(setThreadAutoSettle),
-      scheduler,
-      concurrency,
-    }),
-    reorderActive: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:reorder-active",
-      execute: withShellReceipt(reorderActiveThread),
-      scheduler,
-      concurrency,
-    }),
-    visit: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:visit",
-      execute: visitThread,
-      scheduler,
-      concurrency,
-    }),
-    markUnread: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:mark-unread",
-      execute: markThreadUnread,
-      scheduler,
-      concurrency,
-    }),
-    updateMetadata: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:update-metadata",
-      execute: updateThreadMetadata,
-      scheduler,
-      concurrency,
-    }),
-    linkPullRequest: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:link-pull-request",
-      execute: linkThreadPullRequest,
-      scheduler,
-      concurrency,
-    }),
-    unlinkPullRequest: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unlink-pull-request",
-      execute: unlinkThreadPullRequest,
-      scheduler,
-      concurrency,
-    }),
-    watchPullRequest: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:watch-pull-request",
-      execute: watchThreadPullRequest,
-      scheduler,
-      concurrency,
-    }),
-    setModelSelection: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-model-selection",
-      execute: withShellReceipt(
-        (input: UpdateThreadMetadataInput & { readonly modelSelection: ModelSelection }) =>
-          updateThreadMetadata(input),
-      ),
-      scheduler,
-      concurrency,
-    }),
-    linkIssue: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:link-issue",
-      execute: linkThreadIssue,
-      scheduler,
-      concurrency,
-    }),
-    unlinkIssue: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unlink-issue",
-      execute: unlinkThreadIssue,
-      scheduler,
-      concurrency,
-    }),
-    setRuntimeMode: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-runtime-mode",
-      execute: setThreadRuntimeMode,
-      scheduler,
-      concurrency,
-    }),
-    setInteractionMode: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-interaction-mode",
-      execute: setThreadInteractionMode,
-      scheduler,
-      concurrency,
-    }),
-    setGroup: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-group",
-      execute: setThreadGroup,
-      scheduler,
-      concurrency,
-    }),
-    setToolOverrides: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-tool-overrides",
-      execute: setThreadToolOverrides,
-      scheduler,
-      concurrency,
-    }),
-    setAccountMode: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-account-mode",
-      execute: setThreadAccountMode,
-      scheduler,
-      concurrency,
-    }),
-    startTurn: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:start-turn",
-      execute: startThreadTurn,
-      scheduler,
-      concurrency,
-    }),
-    interruptTurn: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:interrupt-turn",
-      execute: interruptTurn,
-      scheduler,
-      concurrency,
-    }),
-    respondToApproval: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:respond-to-approval",
-      execute: respondToThreadApproval,
-      scheduler,
-      concurrency,
-    }),
-    respondToUserInput: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:respond-to-user-input",
-      execute: respondToThreadUserInput,
-      scheduler,
-      concurrency,
-    }),
-    dismissUserInput: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:dismiss-user-input",
-      execute: dismissThreadUserInput,
-      scheduler,
-      concurrency,
-    }),
-    dismissQuestions: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:dismiss-questions",
-      execute: dismissThreadQuestions,
-      scheduler,
-      concurrency,
-    }),
-    revertCheckpoint: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:revert-checkpoint",
-      execute: revertThreadCheckpoint,
-      scheduler,
-      concurrency,
-    }),
-    stopSession: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:stop-session",
-      execute: stopThreadSession,
-      scheduler,
-      concurrency,
-    }),
-    forkFromRun: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:fork-from-run",
-      execute: forkThreadFromRun,
-      scheduler,
-      concurrency: {
-        mode: "serial",
-        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.sourceThreadId]),
-      },
-    }),
-    forkSideChat: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:fork-side-chat",
-      execute: forkSideChat,
-      scheduler,
-      concurrency: {
-        mode: "serial",
-        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.sourceThreadId]),
-      },
-    }),
-=======
     delete: threadCommand("delete", deleteThread),
     closeGuestShare: threadCommand("close-guest-share", closeGuestShare),
     resolveGuestMessage: threadCommand("resolve-guest-message", resolveGuestMessage),
@@ -596,17 +293,18 @@ export function createThreadEnvironmentAtoms<R, E>(
     setRuntimeMode: threadCommand("set-runtime-mode", setThreadRuntimeMode),
     setInteractionMode: threadCommand("set-interaction-mode", setThreadInteractionMode),
     setToolOverrides: threadCommand("set-tool-overrides", setThreadToolOverrides),
+    setAccountMode: threadCommand("set-account-mode", setThreadAccountMode),
     confirmSideChatTurn: threadCommand("confirm-side-chat-turn", confirmSideChatTurn),
     startTurn: threadCommand("start-turn", startThreadTurn),
     interruptTurn: threadCommand("interrupt-turn", interruptTurn),
     respondToApproval: threadCommand("respond-to-approval", respondToThreadApproval),
     respondToUserInput: threadCommand("respond-to-user-input", respondToThreadUserInput),
     dismissUserInput: threadCommand("dismiss-user-input", dismissThreadUserInput),
+    dismissQuestions: threadCommand("dismiss-questions", dismissThreadQuestions),
     revertCheckpoint: threadCommand("revert-checkpoint", revertThreadCheckpoint),
     stopSession: threadCommand("stop-session", stopThreadSession),
     forkFromRun: threadCommand("fork-from-run", forkThreadFromRun, (input) => input.sourceThreadId),
     forkSideChat: threadCommand("fork-side-chat", forkSideChat, (input) => input.sourceThreadId),
->>>>>>> refs/upstream-sync/pin
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,

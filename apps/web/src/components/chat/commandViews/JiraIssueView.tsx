@@ -1,5 +1,5 @@
 import type { JiraIssueView as JiraIssueViewModel } from "@t3tools/shared/commandViews/types";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { BugIcon, ExternalLinkIcon, SignalIcon, UserIcon } from "lucide-react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -15,12 +15,19 @@ const colonOffset = (iso: string) => iso.replace(/([+-]\d{2})(\d{2})$/, "$1:$2")
 
 export function JiraIssueView({ view }: { readonly view: JiraIssueViewModel }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const href = resolveExternalWebLinkHref(view.url);
   const updated =
     view.updated === undefined
       ? ""
-      : formatDayAwareTimestamp(colonOffset(view.updated), timestampFormat);
+      : formatDayAwareTimestamp(
+          colonOffset(view.updated),
+          timestampFormat,
+          undefined,
+          undefined,
+          m,
+        );
   return (
     <div className="space-y-1.5">
       <div className="flex min-w-0 items-baseline gap-2">

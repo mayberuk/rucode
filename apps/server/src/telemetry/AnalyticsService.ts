@@ -1,9 +1,5 @@
 // T3 ingest retains events and deduplicates retries by UUID.
 import * as HostProcess from "@t3tools/shared/HostProcess";
-<<<<<<< HEAD
-import { isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
-import type { ClientOs } from "@t3tools/contracts";
-=======
 import { resolveTelemetryStatus } from "@t3tools/shared/otelEnvironment";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import { scrubErrorTag, scrubModelId } from "@t3tools/shared/telemetryScrub";
@@ -17,7 +13,6 @@ import {
   TelemetryLockedError,
   type TelemetryTier,
 } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -224,13 +219,6 @@ export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   // Desktop shell discovery updates this record in place, so it is read again for each status.
   const hostEnvironment = yield* HostProcess.Environment;
-<<<<<<< HEAD
-  const awaitingShellConsent = hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1";
-  // RuCode sends no product analytics until the user opts in.
-  const enabledByDefault = false;
-  const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
-=======
->>>>>>> refs/upstream-sync/pin
   // A managed policy can switch analytics off over the environment, never on.
   const deniedByPolicy = ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry");
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);

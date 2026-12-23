@@ -37,9 +37,7 @@ import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./s
 
 const UNHEALTHY_PROBE_LIMIT = 3;
 const FORWARDS_HELD = "t3-device-forwards-held";
-<<<<<<< HEAD
 const MAX_LINES_BEFORE_MARKER = 200;
-=======
 // A silently lost link delivers no EOF to the host, and sshd keeps a connection whose command has
 // exited until the client closes it. So the host counts 10-second ticks since the last heartbeat
 // line and, after ssh here has given up (ServerAlive*), ends its own sshd connection ($PPID).
@@ -48,10 +46,9 @@ const TUNNEL_HEARTBEAT = Stream.tick("10 seconds").pipe(
   Stream.encodeText,
 );
 const HOLD_TUNNEL =
-  `trap n=0 USR1; n=0; echo ${FORWARDS_HELD}; exec 3<&0 >/dev/null 2>&1; ` +
+  `trap n=0 USR1; n=0; echo ${FORWARDS_HELD} >&2; exec 3<&0 >/dev/null 2>&1; ` +
   "(while read -r _ <&3; do kill -USR1 $$; done; kill $$) & " +
   "while [ $n -lt 6 ]; do sleep 10; n=$((n+1)); done; kill $!; kill $PPID";
->>>>>>> refs/upstream-sync/pin
 
 /** The host bootstrap failed on a host identified as Windows. */
 export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>()(
@@ -444,11 +441,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
             "exec",
             "sh",
             "-c",
-<<<<<<< HEAD
-            quoteRemoteArg(`echo ${FORWARDS_HELD} >&2; exec cat >/dev/null`),
-=======
             quoteRemoteArg(HOLD_TUNNEL),
->>>>>>> refs/upstream-sync/pin
           ],
           { stdin: TUNNEL_HEARTBEAT, stdout: "pipe", stderr: "pipe" },
         ),

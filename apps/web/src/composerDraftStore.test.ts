@@ -74,11 +74,8 @@ import {
   deriveEffectiveComposerModelState,
   checkoutPullRequestUrlToLink,
   clearComposerDraftsEnvironment,
-<<<<<<< HEAD
   composerDraftHasUserContent,
-=======
   composerTargetKey,
->>>>>>> refs/upstream-sync/pin
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
   markPromotedDraftThreadByRef,
@@ -96,29 +93,17 @@ import {
   DraftId,
 } from "./composerDraftStore";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
-<<<<<<< HEAD
 import {
   formatInlineContextReference,
   insertInlineContextReference,
-} from "./lib/composerContextReferences";
-=======
-import { insertInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
->>>>>>> refs/upstream-sync/pin
 import {
   environmentContextRecord,
-<<<<<<< HEAD
-  terminalContextReference,
-} from "./lib/composerContextRecords";
-import {
   collectComposerContextReferences,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { type NoteChipRef, noteContextReference } from "./lib/noteContext";
-=======
-  threadContextRecord,
-} from "@t3tools/shared/composerContextReferences";
->>>>>>> refs/upstream-sync/pin
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
 import { createDeferredStorage } from "./lib/storage";
 import { questionAttachmentDraftId } from "./questionAttachments";

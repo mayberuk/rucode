@@ -18,26 +18,15 @@ import * as Stream from "effect/Stream";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-<<<<<<< HEAD
-import { CoordinatorThread, idleCompactionWindow } from "./IdleCompaction.ts";
-=======
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
-import { idleCompactionWindow } from "./IdleCompaction.ts";
->>>>>>> refs/upstream-sync/pin
+import { CoordinatorThread, idleCompactionWindow } from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /**
-<<<<<<< HEAD
- * Beta: when a run completes on a Claude instance set to compact before the
- * cache expires, waits until shortly before its prompt cache expires and sends
- * `/compact` as a visible RuCode turn. Timers live in
- * memory, so a server restart skips compactions that were still waiting.
-=======
  * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
  * away when its scheduled task fires again after expiry (Codex's cache never expires). Timers
  * live in memory, so a restart skips compactions still waiting.
->>>>>>> refs/upstream-sync/pin
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -148,18 +137,12 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-<<<<<<< HEAD
         const window = idleCompactionWindow(records, nowMs, yield* coordinator.read);
-        if (window?.runId !== runId) return;
-        if (nowMs < window.startMs) {
-=======
-        const window = idleCompactionWindow(records, nowMs);
         if (window?.runId !== run.id) return;
         // The next scheduled run would miss the cache, so compact while it is warm.
         const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
         if (!compactNow && recordsMode !== "beforeCacheExpires") return;
         if (!compactNow && nowMs < window.startMs) {
->>>>>>> refs/upstream-sync/pin
           yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
           continue;
         }

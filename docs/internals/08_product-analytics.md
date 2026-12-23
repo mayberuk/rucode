@@ -4,25 +4,11 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 
 ## Identity
 
-<<<<<<< HEAD
-- **`distinct_id` is the install id.** Both are the hash of a random id persisted in the state
-  directory. Events carry it under both names because older builds derived `distinct_id` from the
-  Codex or Claude sign-in files, so the ingest side counts installs by `installId`.
-- **Identity never comes from a provider.** Do not read a provider's sign-in files or derive an id
-  or owner from a user's OpenAI, Claude, or other provider account, even hashed: users did not sign
-  in to those to be identified by RuCode.
-- **Resolve owners at query time.** `install.owner_observed` links installs to owners (Connect
-  account, client device). Two Connect accounts are never merged as one person.
-- **Hash everywhere with [one helper](../../packages/shared/src/telemetryId.ts).** Clients and
-  servers hash with the same SHA-256 helper so IDs correlate; the server accepts only hashes from
-  clients.
-=======
 - **`installId` is the install hash.** Compute it on the first permitted event from a random ID in the state directory. Hosts at Off or waiting for the shell skip identity creation and the startup heartbeat. Ingest stores it as sent.
 - **Identity never comes from a provider.** Do not read a provider's sign-in files or derive an id or owner from a user's OpenAI, Claude, or other provider account, even hashed: users did not sign in to those to be identified by RuCode.
 - **Resolve owners at query time.** `install.owner_observed` links installs to owners (Connect account, client device). Two Connect accounts are never merged as one person. Off clears the deduplication set and queued links. Active sockets keep their original metadata until they disconnect. When collection resumes, the server reads the linked account again and counts the clients that are still connected as observed now.
 - **Stored owner IDs are keyed.** Ingest replaces each `ownerId` with an HMAC under a key only ingest holds, before it stores or forwards the row. A raw account or device ID alone does not match stored rows; lookups go through ingest.
 - **Hash everywhere with [one helper](../../packages/shared/src/telemetryId.ts).** Clients and servers hash with the same SHA-256 helper so IDs correlate; the server accepts only hashes from clients.
->>>>>>> refs/upstream-sync/pin
 
 ## Attribution boundaries
 
@@ -49,30 +35,6 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 
 ## Collection boundary and delivery
 
-<<<<<<< HEAD
-- Payloads stay strictly to product metadata, closed contract enums, and normalized measurements:
-  never attach prompts, file paths, credentials, raw provider payloads, device names, conversation
-  IDs, or user-named provider instance IDs. Models in the bundled manifest or a vendor's own
-  model list report their catalog slug, with aliases and routed IDs mapped to it. Any other model
-  ID can name a user, a deployment, or a local file, so it reports only `custom:<driver>`.
-- The sole exception is opt-in `agent.feedback`, which
-  [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
-  values, and secret-shaped strings, and only attaches bounded conversation traces when the user
-  explicitly previews and sends them. Each report is sent under its own id without `installId` or
-  host properties, in a request of its own, so it links to no install or other report; reports sent
-  without a preview carry only their categories and the closed code of the tool failure they
-  follow. With no install to count, the machine dedupes instead: it sends one such report per
-  subject and code a day and keeps repeats local, so a day's reports of a problem count machines.
-- A declared tool failure reaches the MCP result as its message alone. Its code is only known where
-  the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
-  to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
-- Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
-  UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
-  cannot loop forever.
-- Telemetry and relay tracing require explicit opt-in on all RuCode servers, including dev runners
-  and CI. `DO_NOT_TRACK=1` and a managed policy that denies telemetry take precedence over
-  `T3CODE_TELEMETRY_ENABLED=true`.
-=======
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) posts batches to `POST ${ingestHost}/v2/events` with shared `context`, the declared `tier`, and a UUIDv7 per event. A batch holds one tier. An event without an install ID goes alone with `installId: null` and only `{ appVersion, channel }` as context.
 - **One field list per event and tier.** [`eventProjection.ts`](../../apps/server/src/telemetry/eventProjection.ts) keeps only the listed fields before an event is queued, and ingest keeps the same lists and drops what it does not know. A new event or property needs an entry in both before it is stored. A caller may supply Full fields even at Minimal. The projection must enforce the tier independently of the caller.
 - **Minimal usage events** contain product metadata, hashed IDs, closed contract enums and normalized measurements. They omit prompts, file paths, credentials, raw provider payloads, device names, conversation IDs, repository names, or user-named provider instance IDs. Models in the bundled manifest report their catalog slug. A driver with no bundled catalog (Cursor, Kiro, Muse) also reports a name from the vendor's own list, but only from a complete, ready probe with no custom endpoint. Codex, Claude and Antigravity use their lists only for a direct sign-in to the vendor (`SIGNS_IN_TO_VENDOR` in [`ProviderDimensions.ts`](../../apps/server/src/telemetry/ProviderDimensions.ts)): a gateway, a cloud deployment or an enterprise tenant can put its own names there, so those and a sign-in with no type report `custom:<driver>`. A provider must mark such a route in its `auth`, or its names leak: a cloud API provider sets a type, a custom endpoint sets `endpoint`, and a route that could not be read sets `endpointUnknown`. Bundled names alone are not enough, because a new vendor model would then report as custom until the user updates. Any other model reports `custom:<driver>`.
@@ -81,10 +43,10 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 - **What happened below Full stays unsent.** A crash, an update result or a timing window from a time below Full is dropped then, not held for a later Full. The health state file records the level while a server runs for this reason.
 - **A lower tier never sends what a higher one queued.** When the tier drops, queued events and the batch waiting for a retry are projected again at the new tier, or dropped at `off`. Pending error repeat counts are dropped too. Work that crossed an async boundary is revoked too: a send that fails after a reduction is not retried, and an event still being written is not queued, also when the tier is back by then.
 - **v2 rows carry no network data.** Ingest blanks IP, geography, network, and user agent for `/v2/events` and uses the IP only for rate limiting. Legacy `/batch/` traffic from older builds still stores them for a limited time. The [user doc](../user/telemetry.md) and the privacy policy state the retention periods; update them if ingest changes.
-- **Feedback rides analytics.** `agent.feedback` ([`FeedbackService.ts`](../../apps/server/src/feedback/FeedbackService.ts)) scrubs paths, private values, URL queries, and secret-shaped strings with the [shared scrubber](../../packages/shared/src/telemetryScrub.ts), and attaches bounded conversation text only when the user previews and sends it. The default mode sends a report only after the user approves it; Automatic sends short reports without a card. Reports go out without `installId` or host context. At `off` an approved report stays local and its card settles as not sent. Rate limits and daily dedupe live in [`FeedbackStore.ts`](../../apps/server/src/feedback/FeedbackStore.ts).
+- **Feedback rides analytics.** `agent.feedback` ([`FeedbackService.ts`](../../apps/server/src/feedback/FeedbackService.ts)) scrubs paths, private values, URL queries, and secret-shaped strings with the [shared scrubber](../../packages/shared/src/telemetryScrub.ts), and attaches bounded conversation text only when the user previews and sends it. Feedback is off until the user picks a mode. When I ask sends a report only after the user approves it; Automatic sends short reports without a card. Reports go out without `installId` or host context. At `off` an approved report stays local and its card settles as not sent. Rate limits and daily dedupe live in [`FeedbackStore.ts`](../../apps/server/src/feedback/FeedbackStore.ts).
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery backs off on failure and drops batches after bounded retries.
-- Dev-runner servers and servers on CI runners turn telemetry and relay tracing off by default so they do not inflate install counts. An explicit `T3CODE_TELEMETRY_ENABLED=true` or `T3CODE_TELEMETRY_TIER` overrides both defaults; a managed policy that denies telemetry overrides everything.
+- Telemetry and relay tracing are off until the user opts in, on every server. Dev-runner servers and CI runners stay off even with a saved level, so they do not inflate install counts. An explicit `T3CODE_TELEMETRY_ENABLED=true` or `T3CODE_TELEMETRY_TIER` overrides both; `DO_NOT_TRACK=1` and a managed policy that denies telemetry take precedence.
 
 ## Relay traces
 
@@ -94,4 +56,3 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 
 - **Ingest first.** Ingest serves `/v2/events` with the field lists and owner keying before any sender uses them. It drops unknown events and fields, and a missing endpoint makes senders retry and then drop batches.
 - **Legacy builds ignore saved consent.** Server and desktop builds before the three tiers do not read `telemetryTier`, and fleet sync treats them as unsupported. Before downgrading a host to such a build, set an opt-out that version supports (`T3CODE_TELEMETRY_ENABLED=false` is the oldest; `DO_NOT_TRACK` is newer), confirm the process starts with it, then restart.
->>>>>>> refs/upstream-sync/pin

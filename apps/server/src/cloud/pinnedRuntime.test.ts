@@ -1,9 +1,5 @@
-<<<<<<< HEAD
-// @effect-diagnostics nodeBuiltinImport:off - node:path.win32 stands in for a Windows host in one test.
-=======
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- only Node can create the NTFS junction this test needs.
+// oxlint-disable effecttsgo/node-builtin-import -- one test creates an NTFS junction, another reads paths as node:path.win32.
 import * as NodeFSP from "node:fs/promises";
->>>>>>> refs/upstream-sync/pin
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -398,7 +394,6 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("fails at once when the release host cannot be reached", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -406,19 +401,6 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-offline-" });
       let requests = 0;
       const error = yield* ensurePinnedRuntimeInstalled({
-=======
-  it.effect("reconnects a trickling archive and resumes it past the retry budget", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-trickle-" });
-      const slice = 128 * 1024;
-      const archive = new Uint8Array(32 * slice);
-      const total = archive.length;
-      const ranges: Array<string | undefined> = [];
-      const requested = yield* Deferred.make<void>();
-      const install = yield* ensurePinnedRuntimeInstalled({
->>>>>>> refs/upstream-sync/pin
         baseDir,
         version,
         fs,
@@ -426,7 +408,6 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         platform: "linux",
         arch: "x64",
         httpClient: HttpClient.make((request) => {
-<<<<<<< HEAD
           requests += 1;
           return Effect.fail(
             new HttpClientError.HttpClientError({
@@ -439,7 +420,27 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       }).pipe(Effect.flip);
       assert.instanceOf(error, PinnedRuntimeInstallError);
       assert.equal(requests, 1);
-=======
+    }),
+  );
+
+  it.effect("reconnects a trickling archive and resumes it past the retry budget", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-trickle-" });
+      const slice = 128 * 1024;
+      const archive = new Uint8Array(32 * slice);
+      const total = archive.length;
+      const ranges: Array<string | undefined> = [];
+      const requested = yield* Deferred.make<void>();
+      const install = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version,
+        fs,
+        path,
+        platform: "linux",
+        arch: "x64",
+        httpClient: HttpClient.make((request) => {
           if (request.url.endsWith("/SHA256SUMS")) {
             return archiveHex(archive).pipe(
               Effect.map((hex) =>
@@ -557,7 +558,6 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
           total: archive.length,
         },
       );
->>>>>>> refs/upstream-sync/pin
     }),
   );
 
@@ -910,7 +910,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     return { baseDir, versionsDir, install };
   });
 
-<<<<<<< HEAD
   it.effect.each([
     { state: "closed", content: "valid" },
     { state: "stale", content: "expired" },
@@ -1041,7 +1040,9 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       );
       assert.deepEqual(removed, ["1.0.0"]);
       assert.deepEqual(yield* fs.readDirectory(versionsDir), ["2.0.0"]);
-=======
+    }),
+  );
+
   it.effect("keeps a reused runtime between preflight and launcher handoff", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1064,7 +1065,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         Effect.provideService(HostProcess.Environment, {}),
       );
       assert.isTrue(yield* fs.exists(paths.entryPath));
->>>>>>> refs/upstream-sync/pin
     }),
   );
 
@@ -1151,7 +1151,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("removes the runtime a committed update replaced", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1207,14 +1206,10 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       linkedHome: true,
     },
   ])("removes a runtime only its own entry names when $name", ({ onPath, recorded, linkedHome }) =>
-=======
-  it.effect("keeps a recorded Windows shim target reached through a junction", () =>
->>>>>>> refs/upstream-sync/pin
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
-<<<<<<< HEAD
       const binDir = path.join(baseDir, "bin");
       yield* fs.makeDirectory(binDir);
       yield* fs.symlink(path.join(versionsDir, "1.1.0", "t3"), path.join(binDir, "t3"));
@@ -1328,7 +1323,13 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       assert.deepEqual(removed, []);
       assert.isTrue(yield* fs.exists(path.join(versionsDir, "1.0.0", "t3")));
     }),
-=======
+  );
+
+  it.effect("keeps a recorded Windows shim target reached through a junction", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
       const root = yield* fs.makeTempDirectoryScoped();
       const alias = path.join(root, "alias");
       yield* Effect.promise(() => NodeFSP.symlink(baseDir, alias, "junction"));
@@ -1347,7 +1348,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       assert.isFalse(yield* fs.exists(path.join(versionsDir, "1.1.0")));
       assert.isTrue(yield* fs.exists(target));
     }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "win32")),
->>>>>>> refs/upstream-sync/pin
   );
 
   it.effect("matches a Windows shim whatever its casing", () =>

@@ -798,20 +798,12 @@ async function persistScopedSettingsPlan(
       return [
         {
           ...environment,
-<<<<<<< HEAD
-          message: m(msg("This environment does not support this setting. Update RuCode on it.")),
-=======
           // A newer server drops keys it retired, so only an older one is fixed by updating it.
           message:
             environment.serverVersion !== undefined &&
             resolveVersionMismatch(environment.serverVersion) === null
-              ? m(
-                  msg(
-                    "This setting no longer exists in the RuCode version this environment runs.",
-                  ),
-                )
+              ? m(msg("This setting no longer exists in the RuCode version this environment runs."))
               : m(msg("This environment does not support this setting. Update RuCode on it.")),
->>>>>>> refs/upstream-sync/pin
         },
       ];
     }

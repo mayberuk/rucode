@@ -175,7 +175,7 @@ export function linkableMachines(input: {
         connected: environment.connection.phase === "connected",
         connectOnly: false,
         linked: linkedIds.has(environment.environmentId),
-<<<<<<< HEAD
+        saved: { enabled: environment.entry.enabled, connection: environment.connection },
         ...addresses(
           [
             ...new Set([
@@ -186,16 +186,6 @@ export function linkableMachines(input: {
           ],
           onThisMachine(environment.serverConfig?.environment.host?.machineKey),
         ),
-=======
-        saved: { enabled: environment.entry.enabled, connection: environment.connection },
-        urls: [
-          ...new Set([
-            ...reported,
-            ...routes,
-            ...(connect === undefined ? [] : [connect.httpBaseUrl]),
-          ]),
-        ].filter((url) => !isLoopbackUrl(url)),
->>>>>>> refs/upstream-sync/pin
       };
     });
   const savedIds = new Set<string>(saved.map((machine) => machine.environmentId));
@@ -216,15 +206,11 @@ export function linkableMachines(input: {
         connected: false,
         connectOnly: true,
         linked: linkedIds.has(environment.environmentId),
-<<<<<<< HEAD
+        saved: null,
         ...addresses(
           [environment.endpoint.httpBaseUrl],
           onThisMachine(descriptor?.host?.machineKey),
         ),
-=======
-        saved: null,
-        urls: [environment.endpoint.httpBaseUrl].filter((url) => !isLoopbackUrl(url)),
->>>>>>> refs/upstream-sync/pin
       };
     });
   return [...saved, ...connectOnly];

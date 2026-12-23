@@ -220,6 +220,7 @@ const make = Effect.gen(function* () {
     flags: ReadonlyArray<string>,
   ) {
     const settings = yield* getSettings.pipe(
+      Effect.tapError((error) => Effect.logWarning("Jarvis could not read settings.", { error })),
       Effect.mapError(
         () =>
           new JarvisCliFailure({

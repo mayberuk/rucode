@@ -473,15 +473,10 @@ const layerFileResponse = Layer.mergeAll(
 
 const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (
   staticDir: string,
-<<<<<<< HEAD
+  layerPlatform: typeof NodeHttpPlatform.layer = NodeHttpPlatform.layer,
   overrides: Partial<ServerConfig.ServerConfig["Service"]> = {},
 ) {
   const config = { ...(yield* ServerConfig.ServerConfig), ...overrides };
-=======
-  layerPlatform: typeof NodeHttpPlatform.layer = NodeHttpPlatform.layer,
-) {
-  const config = yield* ServerConfig.ServerConfig;
->>>>>>> refs/upstream-sync/pin
   const fileSystem = yield* FileSystem.FileSystem;
   const layerApp = Layer.merge(
     ServerHttp.layerStaticAndDevRoute,
@@ -743,7 +738,7 @@ it.layer(
       const path = yield* Path.Path;
       const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-panel-" });
       yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>app</html>");
-      const request = yield* makeStaticRequest(staticDir, {
+      const request = yield* makeStaticRequest(staticDir, NodeHttpPlatform.layer, {
         panelHost: "192.168.8.10",
         panelPort: 3780,
         panelFrameAncestors: ["http://192.168.8.8:8123"],

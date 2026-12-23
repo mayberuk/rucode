@@ -51,13 +51,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
-<<<<<<< HEAD
   decisionRowKeys: ReadonlySet<string>;
-=======
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
   onDropProject: (group: SidebarProjectSnapshot) => void;
->>>>>>> refs/upstream-sync/pin
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -68,10 +65,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
 }) {
   const gt = useGT();
   const m = useMessages();
-<<<<<<< HEAD
   const { group, collapsed, hiddenThreads, decisionRowKeys } = props;
-=======
-  const { group, collapsed, hiddenThreads } = props;
   const [dragOver, setDragOver] = useState(false);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =
@@ -80,7 +74,6 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     props.draggedProject !== group &&
     folderSection(props.draggedProject) === folderSection(group);
   if (dragOver && !canDrop) setDragOver(false);
->>>>>>> refs/upstream-sync/pin
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;

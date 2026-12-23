@@ -2692,14 +2692,6 @@ export const layer: Layer.Layer<
             message: "Failed to refresh MCP credential liveness.",
           }),
         );
-<<<<<<< HEAD
-        yield* touchMcpCredential;
-        const appContext = [
-          ...(yield* McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId)),
-          ...(yield* ThreadFacts.forProvider(serverSettings, input.appThread)),
-          ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId)),
-        ];
-=======
         // Install the consumer's finalizers before Stop can interrupt startup. Once we
         // submit the turn, the consumer must outlive the startup worker.
         const prepared = yield* Effect.acquireUseRelease(
@@ -2707,10 +2699,11 @@ export const layer: Layer.Layer<
           (providerEventFiber) =>
             Effect.gen(function* () {
               yield* touchMcpCredential;
-              const appContext = yield* McpAppModelContext.forProvider(
-                mcpAppModelContext,
-                input.run.threadId,
-              );
+              const appContext = [
+                ...(yield* McpAppModelContext.forProvider(mcpAppModelContext, input.run.threadId)),
+                ...(yield* ThreadFacts.forProvider(serverSettings, input.appThread)),
+                ...(yield* CoordinatorTurnContext.forProvider(input.run.threadId)),
+              ];
               // Ingestion can settle the run during the context read. A failed
               // ownership read fails the start below.
               const shouldStart =
@@ -2725,7 +2718,6 @@ export const layer: Layer.Layer<
         );
         if (prepared === null) return;
         const { providerEventFiber, appContext, shouldStart } = prepared;
->>>>>>> refs/upstream-sync/pin
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,

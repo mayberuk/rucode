@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The suite writes transcript trees and reads the ledger file directly.
+// oxlint-disable effecttsgo/node-builtin-import -- The suite writes transcript trees and reads the ledger file directly.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -226,6 +226,7 @@ const makeWorld = (options: {
       CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, provider_thread_id TEXT, payload_json TEXT NOT NULL);
       CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, provider_thread_id TEXT, run_attempt_id TEXT, payload_json TEXT NOT NULL);
       CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, aggregate_kind TEXT NOT NULL, stream_id TEXT NOT NULL, event_type TEXT NOT NULL, application_event_version INTEGER NOT NULL, payload_json TEXT NOT NULL);
+      CREATE INDEX orchestration_events_v2_run_updated_idx ON orchestration_events(stream_id, sequence) WHERE application_event_version = 2 AND aggregate_kind = 'thread' AND event_type = 'run.updated';
       CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL);
       CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL, deleted_at TEXT);
     `);

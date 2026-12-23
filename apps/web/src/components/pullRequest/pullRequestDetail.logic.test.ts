@@ -181,7 +181,6 @@ describe("review verdicts", () => {
 });
 
 describe("pull request timeline", () => {
-<<<<<<< HEAD
   it("reduces a markdown body to plain prose on one line", () => {
     expect(
       markdownExcerpt(
@@ -191,7 +190,6 @@ describe("pull request timeline", () => {
     expect(markdownExcerpt(" \n\n ")).toBeNull();
   });
 
-=======
   it("puts the later-listed event first at equal instants with different UTC offsets", () => {
     const commit = TIMELINE_SOURCE.commits[0]!;
     const events = buildPullRequestTimeline({
@@ -205,7 +203,6 @@ describe("pull request timeline", () => {
     });
     expect(events.map((e) => e.id)).toEqual(["c", "b", "a", "created"]);
   });
->>>>>>> refs/upstream-sync/pin
   it("groups conversation sections without crossing commits or PR updates", () => {
     const events = buildPullRequestTimeline({
       ...TIMELINE_SOURCE,

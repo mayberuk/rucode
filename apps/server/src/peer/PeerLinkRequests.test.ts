@@ -27,16 +27,11 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-<<<<<<< HEAD
 import * as Ref from "effect/Ref";
-import * as HandoffTestkit from "./handoff/ThreadHandoff.testkit.ts";
-=======
->>>>>>> refs/upstream-sync/pin
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
@@ -127,21 +122,17 @@ const scope: McpInvocationContext.McpInvocationScope = {
   issuedAt: 1,
 };
 
-<<<<<<< HEAD
-/** A real orchestrator and links; the wrapper can hold a link in progress. */
+/** A real orchestrator and links; the wrapper can stand in for one links call. */
 const makeLaptopWith = (
-  wrapLinks?: (links: PeerLinks.PeerLinks["Service"]) => PeerLinks.PeerLinks["Service"],
+  wrapLinks: (links: PeerLinks.PeerLinks["Service"]) => PeerLinks.PeerLinks["Service"],
 ) =>
   Effect.gen(function* () {
-    const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
-    const answering =
-      wrapLinks === undefined
-        ? linking
-        : Context.add(
-            linking,
-            PeerLinks.PeerLinks,
-            wrapLinks(Context.get(linking, PeerLinks.PeerLinks)),
-          );
+    const made = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
+    const linking = Context.add(
+      made,
+      PeerLinks.PeerLinks,
+      wrapLinks(Context.get(made, PeerLinks.PeerLinks)),
+    );
     // The orchestrator's own database, apart from the one links are kept in.
     const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
     const layerDatabase = Layer.succeedContext(database);
@@ -151,104 +142,56 @@ const makeLaptopWith = (
       ProviderReplayHarness.layerWithRegistry(
         { name: "peer-link-requests" },
         ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
-      ),
-    ).pipe(
-      Layer.provide(
-        Layer.succeed(ProviderContinuationRequests.ProviderContinuationRequests, {
-          offer: () => Effect.void,
-          take: Effect.never,
-        }),
+        {
+          databaseLayer: layerDatabase,
+          runEffectWorker: false,
+          continuationRequests: Layer.succeed(
+            ProviderContinuationRequests.ProviderContinuationRequests,
+            { offer: () => Effect.void, take: Effect.never },
+          ),
+        },
       ),
     );
     const layerThreads = ThreadManagement.layer.pipe(
-      Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
       Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
     );
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(PeerLinkRequests.layer),
-      Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
-      Layer.provide(
-        Layer.merge(Layer.mock(RemoteDelegation.RemoteDelegation)({}), HandoffTestkit.layerUnused),
-      ),
-      Layer.provide(Layer.succeedContext(answering)),
+      Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
       Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Layer.succeedContext(linking)),
       Layer.provide(NodeCrypto.layer),
       Layer.provideMerge(layerThreads),
-      Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
-      Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
-      Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
-      Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-      Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
-      Layer.provide(Layer.mock(ThreadLaunch.ThreadLaunchService)({})),
-      Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
       Layer.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-link-requests-" }).pipe(
           Layer.provide(NodeServices.layer),
-=======
-/** A real orchestrator and links. */
-const makeLaptop = Effect.gen(function* () {
-  const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
-  // The orchestrator's own database, apart from the one links are kept in.
-  const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-  const layerDatabase = Layer.succeedContext(database);
-  const layerOrchestrator = Layer.mergeAll(
-    layerDatabase,
-    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
-    ProviderReplayHarness.layerWithRegistry(
-      { name: "peer-link-requests" },
-      ProviderAdapterRegistry.layerFromAdapters([adapter]),
-      {
-        databaseLayer: layerDatabase,
-        runEffectWorker: false,
-        continuationRequests: Layer.succeed(
-          ProviderContinuationRequests.ProviderContinuationRequests,
-          { offer: () => Effect.void, take: Effect.never },
->>>>>>> refs/upstream-sync/pin
         ),
-      },
-    ),
-  );
-  const layerThreads = ThreadManagement.layer.pipe(
-    Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-    Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
-  );
-  const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provideMerge(PeerLinkRequests.layer),
-    Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
-    Layer.provide(FetchHttpClient.layer),
-    Layer.provide(Layer.succeedContext(linking)),
-    Layer.provide(NodeCrypto.layer),
-    Layer.provideMerge(layerThreads),
-    Layer.provide(
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-link-requests-" }).pipe(
-        Layer.provide(NodeServices.layer),
       ),
-    ),
-    Layer.provide(NodeServices.layer),
-    Layer.fresh,
-  );
-  const here = yield* Layer.build(layerHere);
-  const server = Context.get(here, McpServer.McpServer);
-  return {
-    links: Context.get(linking, PeerLinks.PeerLinks),
-    requests: Context.get(here, PeerLinkRequests.PeerLinkRequests),
-    threads: Context.get(here, ThreadManagement.ThreadManagementService),
-    orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
-    sink: Context.get(here, EventSink.EventSinkV2),
-    projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
-    sql: Context.get(database, SqlClient.SqlClient),
-    call: (args: Record<string, unknown>, callScope = scope) =>
-      server
-        .callTool({ name: "t3_environment_link", arguments: args })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, callScope),
-          Effect.provideService(McpSchema.McpServerClient, mcpClient),
-        ),
-  };
-});
+      Layer.provide(NodeServices.layer),
+      Layer.fresh,
+    );
+    const here = yield* Layer.build(layerHere);
+    const server = Context.get(here, McpServer.McpServer);
+    return {
+      links: Context.get(linking, PeerLinks.PeerLinks),
+      requests: Context.get(here, PeerLinkRequests.PeerLinkRequests),
+      threads: Context.get(here, ThreadManagement.ThreadManagementService),
+      orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
+      sink: Context.get(here, EventSink.EventSinkV2),
+      projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
+      sql: Context.get(database, SqlClient.SqlClient),
+      call: (args: Record<string, unknown>, callScope = scope) =>
+        server
+          .callTool({ name: "t3_environment_link", arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, callScope),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          ),
+    };
+  });
+const makeLaptop = makeLaptopWith((links) => links);
 type Laptop = Effect.Success<typeof makeLaptop>;
 
 /** The laptop's thread, mid-turn when its agent asks, in `runtimeMode`. */
@@ -869,18 +812,6 @@ it.effect("an agent below full access may not ask, and no card is shown", () =>
   }),
 );
 
-<<<<<<< HEAD
-it.live("work another environment's link started may not ask, and no card is shown", () =>
-  withBoth((a, b) =>
-    Effect.gen(function* () {
-      yield* seedThread(a, "full-access", { sessionId: "session:desk", label: "RuCode · Desk" });
-      const refused = yield* a.call({ url: b.url });
-      expect(errorOf(refused)).toMatchObject({ code: "capability_denied" });
-      expect(errorOf(refused).message).toContain("RuCode · Desk");
-      expect(yield* cardOf(a)).toBeUndefined();
-    }),
-  ),
-=======
 it.effect("work another environment's link started may not ask, and no card is shown", () =>
   Effect.gen(function* () {
     const a = yield* makeLaptop;
@@ -890,7 +821,6 @@ it.effect("work another environment's link started may not ask, and no card is s
     expect(errorOf(refused).message).toContain("RuCode · Desk");
     expect(yield* cardOf(a)).toBeUndefined();
   }),
->>>>>>> refs/upstream-sync/pin
 );
 
 it.effect.each([
@@ -1022,7 +952,6 @@ it.effect("a link that expired goes through the card, so the user can link it ag
   ),
 );
 
-<<<<<<< HEAD
 it.live("keeping a link that no longer answers fails the card and says why", () =>
   withBoth((a, b) =>
     Effect.gen(function* () {
@@ -1045,9 +974,6 @@ it.live("keeping a link that no longer answers fails the card and says why", () 
 );
 
 it.live(
-=======
-it.effect(
->>>>>>> refs/upstream-sync/pin
   "a card for a machine named by id keeps it, and the user may keep a link it already has",
   () =>
     withBoth((a, b) =>

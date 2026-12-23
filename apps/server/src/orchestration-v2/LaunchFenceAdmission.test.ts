@@ -28,7 +28,7 @@ import { vi } from "vite-plus/test";
 
 import { LaunchFence } from "../launchFence/LaunchFence.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -36,16 +36,16 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5" };
-const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
   instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("The admission tests stop before provider execution"),
 };
@@ -138,7 +138,7 @@ const liveTurn = Effect.fn("LaunchFenceAdmission.liveTurn")(function* (threadId:
     status: "ready",
     cwd: "/workspace",
     model: modelSelection.model,
-    capabilities: CodexProviderCapabilitiesV2,
+    capabilities: CodexProviderCapabilities,
     createdAt: now,
     updatedAt: now,
     lastError: null,
@@ -389,7 +389,7 @@ it.effect("accepts a live steer and refuses a restart that would add only a run 
       using _session = vi.spyOn(sessions, "get").mockReturnValue(
         Effect.succeedSome({
           providerSession,
-        } as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+        } as ProviderAdapter.ProviderAdapterSessionRuntime),
       );
       yield* Ref.set(hold, closed);
 

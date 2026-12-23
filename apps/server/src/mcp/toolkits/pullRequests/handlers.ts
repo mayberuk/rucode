@@ -673,7 +673,9 @@ const make = Effect.gen(function* () {
       readonly head?: string | undefined;
     },
   ) {
-    const identity = yield* identities.resolve(cwd, { refresh: true });
+    const identity = yield* identities
+      .resolve(cwd, { refresh: true })
+      .pipe(Effect.mapError(forgeFailure));
     if (identity === null) return;
     const own =
       identity.origin?.canonicalKey ??
@@ -1921,24 +1923,18 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-<<<<<<< HEAD
         const { thread, target, ref } = yield* locate(input);
         yield* requireGrant(thread.id, {
           action: "merge",
           repository: `${target.host}/${target.repository}`.toLowerCase(),
           pullRequest: target.number,
         });
-        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
-        yield* pullRequests
-=======
-        const { target, ref } = yield* locate(input);
         // A host whose plain merge lands the layers below takes no stack scope.
         const stack =
           input.stack === true && !(yield* pullRequests.mergeLandsStack(ref))
             ? yield* stackMergeScope(ref, input)
             : {};
         const summary = yield* pullRequests
->>>>>>> refs/upstream-sync/pin
           .runAction({
             replyWithSummary: true,
             ...ref,

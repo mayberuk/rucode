@@ -214,7 +214,6 @@ describe("UsageAggregator", () => {
     expect(result.buckets[0]?.unpricedRecords).toBe(0);
   });
 
-<<<<<<< HEAD
   it("reports each counted record's price once, after its copies merge, with its first origin", () => {
     const priced: Array<{ origin: string | undefined; costUsd: number; outputTokens: number }> = [];
     const aggregator = new UsageAggregator<string>({
@@ -253,7 +252,7 @@ describe("UsageAggregator", () => {
       },
     ]);
   });
-=======
+
   it("keeps sessions when a file switches model and then returns", () => {
     const rows = [
       record(),
@@ -288,5 +287,4 @@ describe("makeUsageDayFormatter", () => {
     expect(toDay(Date.parse("2010-11-07T02:00:00Z"))).toBe("2010-11-06");
     expect(toDay(Date.parse("2010-11-07T02:30:30Z"))).toBe("2010-11-07");
   });
->>>>>>> refs/upstream-sync/pin
 });

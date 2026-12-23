@@ -86,8 +86,9 @@ The header menu and the Settings switch change the same setting. The switch turn
 
 ### Group threads by project (beta)
 
-<<<<<<< HEAD
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. This is separate from **Project grouping**, which decides what counts as one project. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
+Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. This is separate from **Project grouping**, which decides what counts as one project. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.
+
+On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
 
 ### See what is waiting for you
 
@@ -96,11 +97,6 @@ Use **N waiting** in the sidebar header to filter every section to threads that 
 ### Open the Board
 
 On web and desktop, select **Board** in the sidebar to see open dispatch initiatives and their progress. Select an initiative to open its board.
-=======
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.
-
-On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its threads. Pinned projects stay above unpinned projects.
->>>>>>> refs/upstream-sync/pin
 
 ## Settle, snooze, and archive
 
@@ -114,16 +110,11 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ### Settlement rules and hooks
 
-<<<<<<< HEAD
 Settling a thread marks its [linked notes](./notes.md#finish-linked-notes-when-you-settle-a-thread) done, except during automatic settlement.
 
 - **Automatic settlement**: By default, environments settle threads after 7 days of inactivity or when their linked PR merges/closes (even while your apps are closed). Active work, pending questions/approvals, and waited-on background work block auto-settlement. In **Settings → Threads → Auto-settle** (per environment or **All environments**), turn **Auto-settle inactive threads** on or off and set the days of inactivity (1–90) in one place; **Auto-settle merged threads** controls settling on merge, and **Keep threads with a PR** exempts threads that have a pull request from inactivity settling.
 - **Threads that agents create**: These settle after 24 idle hours, whatever the inactivity setting says and even when it is off, and wait for 10 quiet minutes before settling on a merged or closed pull request. An open pull request holds off the idle settle. An idle settle of this kind leaves terminals open and runs no settle script. Pin the thread or choose **Never** (below) to keep it.
 - **Per-thread override**: Open a thread's menu → **Auto-settle behavior → Never** to exempt a single thread.
-=======
-- **Automatic settlement** runs even while your apps are closed. By default, the server settles a thread after 7 days of inactivity or when [its PR](#link-a-pull-request) merges or closes. Active work, pending questions or approvals, and background work the agent is waiting for block automatic settlement. Configure rules in **Settings → Threads** (per environment or **All environments**), including **Keep threads with a PR**.
-- **Per-thread override**: Click the thread's title above the chat → **Auto-settle behavior → Never** to exempt a single thread.
->>>>>>> refs/upstream-sync/pin
 - **Drag-to-settle** (web/desktop): Press and drag down/up from a thread's **Settle**, **Un-settle**, or **Wake** button to act on a contiguous range (`Esc` cancels).
 - **Offline settle/snooze**: Queues locally (**Pending** / **Waiting to sync**) and syncs on reconnect; remote changes take precedence if the thread changed in the meantime.
 - **Worktree cleanup on settle**: Enable **Run in the thread's worktree when the thread settles** on a project action (or `"runOnSettle": true` in `t3.json`), e.g. `cargo clean`, to reclaim disk space automatically in worktree threads.

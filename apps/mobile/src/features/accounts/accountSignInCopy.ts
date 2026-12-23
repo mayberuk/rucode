@@ -9,9 +9,9 @@ import type {
   AccountScope,
 } from "@t3tools/contracts";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
-import { msg } from "gt-react-native";
+import { msg, mSource } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { accountLabel, planName, poolTitle } from "../usage/accountGlanceCopy";
 
 type AccountConfirmDefaults = ReturnType<typeof accountConfirmDefaults>;
@@ -25,30 +25,30 @@ export function providerName(provider: AccountProvider): string {
 export function signInTitle(
   provider: AccountProvider,
   machine: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(msg`Sign in to ${{ provider: PROVIDER_NAME[provider] }} on ${{ machine }}`);
 }
 
-export function signInFooter(machine: string, resolve: MessageResolver = m): string {
+export function signInFooter(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(
     msg`The sign-in runs on ${{ machine }}. RuCode hands the code or address to the CLI; it never sees your password.`,
   );
 }
 
-export function callbackLine(machine: string, resolve: MessageResolver = m): string {
+export function callbackLine(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`Callback link · finishing sign-in on ${{ machine }}`);
 }
 
-export function startingLine(machine: string, resolve: MessageResolver = m): string {
+export function startingLine(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`Starting sign-in on ${{ machine }}…`);
 }
 
-export function finishingLine(machine: string, resolve: MessageResolver = m): string {
+export function finishingLine(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`Finishing sign-in on ${{ machine }}…`);
 }
 
-export function readingBackLine(machine: string, resolve: MessageResolver = m): string {
+export function readingBackLine(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`Reading the account on ${{ machine }}…`);
 }
 
@@ -56,7 +56,7 @@ export function readingBackLine(machine: string, resolve: MessageResolver = m): 
 export function identityLine(
   identity: Pick<AccountIdentity, "provider" | "plan">,
   scope: AccountScope,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return [
     PROVIDER_NAME[identity.provider],
@@ -71,7 +71,7 @@ export function identityLine(
 
 export function defaultLabelText(
   defaults: Pick<AccountConfirmDefaults, "label" | "scope" | "labelOrdinal">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return accountLabel(
     {
@@ -89,7 +89,7 @@ export function defaultLabelText(
 export function chosenLabel(
   typed: string | null,
   defaults: Pick<AccountConfirmDefaults, "label" | "scope" | "labelOrdinal">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const text = typed?.trim() ?? "";
   if (text === "" || text === defaultLabelText(defaults, resolve)) return defaults.label;
@@ -123,7 +123,7 @@ export function addedPoolName(
     "key" | "scope" | "provider" | "planKind" | "organizationId" | "poolOverride"
   >,
   pools: ReadonlyArray<GlancePool>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const poolKey = entry.poolOverride ?? derivedPoolKey(entry);
   const pool =
@@ -142,20 +142,20 @@ export function addedText(
   account: string,
   plan: string | null,
   pool: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const named = plan === null ? account : `${account} · ${plan}`;
   return resolve(msg`${{ account: named }} added to ${{ pool }}`);
 }
 
-export function signedInAgainText(resolve: MessageResolver = m): string {
+export function signedInAgainText(resolve: MessageResolver = mSource): string {
   return resolve(msg("Signed in again"));
 }
 
 export function boundaryRefusal(
   scope: AccountScope,
   machine: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return scope === "personal"
     ? resolve(
@@ -166,7 +166,7 @@ export function boundaryRefusal(
       );
 }
 
-export function boundaryRisk(scope: AccountScope, resolve: MessageResolver = m): string {
+export function boundaryRisk(scope: AccountScope, resolve: MessageResolver = mSource): string {
   return scope === "personal"
     ? resolve(
         msg(
@@ -180,24 +180,24 @@ export function boundaryRisk(scope: AccountScope, resolve: MessageResolver = m):
       );
 }
 
-export function mismatchText(machine: string, resolve: MessageResolver = m): string {
+export function mismatchText(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`A different account signed in on ${{ machine }}.`);
 }
 
-export function outcomeUnknownText(machine: string, resolve: MessageResolver = m): string {
+export function outcomeUnknownText(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(
     msg`The connection to ${{ machine }} dropped before it answered. Checking again once it reconnects.`,
   );
 }
 
-export function notAddedText(machine: string, resolve: MessageResolver = m): string {
+export function notAddedText(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`${{ machine }} didn't add the account.`);
 }
 
-export function connectionDroppedText(machine: string, resolve: MessageResolver = m): string {
+export function connectionDroppedText(machine: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`The connection to ${{ machine }} dropped. Try again once it's back.`);
 }
 
-export function signInFailedText(resolve: MessageResolver = m): string {
+export function signInFailedText(resolve: MessageResolver = mSource): string {
   return resolve(msg("The sign-in did not finish."));
 }

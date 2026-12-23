@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Golden fixture paths are resolved before the test layer starts.
+// oxlint-disable effecttsgo/node-builtin-import -- Golden fixture paths are resolved before the test layer starts.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";

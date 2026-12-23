@@ -8,12 +8,13 @@ import {
   type PluginCard,
   type PluginCardAction,
 } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { planScopedSettingsPatch } from "~/components/settings/scopedSettings";
 import { resolveSettingsScope } from "~/components/settings/settingsScope";
 import { searchSettings } from "~/components/settings/settingsSearch";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { cardPresence, cardRendersAsLine, cardSummary } from "./cardPresence.logic";
 
 const at = "2026-11-21T09:00:00Z";
@@ -283,7 +284,7 @@ describe("reviewdesk queue in Labs", () => {
     (query) => {
       const results = searchSettings(query).filter((item) => item.id === "reviewdesk-whose-turn");
       expect(
-        results.map(({ id, title, to, scope }) => ({ id, title: m(title), to, scope })),
+        results.map(({ id, title, to, scope }) => ({ id, title: mSource(title), to, scope })),
       ).toStrictEqual([
         {
           id: "reviewdesk-whose-turn",
@@ -461,7 +462,7 @@ describe("cardSummary", () => {
   });
 
   // The UI's copy passes through the resolver; card data (tasks, targets, branches, options) does not.
-  const marked = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+  const marked = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
   const markedWaiting = { label: "⟦Waiting⟧", tone: "warning" } as const;
   it.each([
     [

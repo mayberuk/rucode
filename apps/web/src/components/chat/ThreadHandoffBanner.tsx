@@ -11,11 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-<<<<<<< HEAD
-import { msg, T, useGT, useLocale, Var } from "gt-react";
-=======
-import { mSource, msg, useGT } from "gt-react";
->>>>>>> refs/upstream-sync/pin
+import { mSource, msg, T, useGT, useLocale, Var } from "gt-react";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 

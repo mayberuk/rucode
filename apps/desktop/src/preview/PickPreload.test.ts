@@ -146,7 +146,6 @@ it("keeps the tool while typing a tool key in the comment", () => {
   expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("select");
 });
 
-<<<<<<< HEAD
 const toolbarButton = (shadowRoot: ShadowRoot, label: string): HTMLButtonElement => {
   const button = Array.from(shadowRoot.querySelectorAll("button")).find(
     (candidate) => candidate.textContent === label,
@@ -398,7 +397,8 @@ it("cancels an iter8 pick on Escape with no annotation", () => {
 
   expect(pickedCalls()).toEqual([[ELEMENT_PICKED_CHANNEL, null]]);
   expect(shadowRoot.host.isConnected).toBe(false);
-=======
+});
+
 it("switches tools by physical key on a non-Latin layout, but not for punctuation", () => {
   startAnnotation();
 
@@ -407,7 +407,6 @@ it("switches tools by physical key on a non-Latin layout, but not for punctuatio
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "в", code: "KeyD" }));
 
   expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("draw");
->>>>>>> refs/upstream-sync/pin
 });
 
 it("keeps only the well-typed fields of what the page reports about an element", async () => {
@@ -494,7 +493,6 @@ it("records a picked selector without the asset token CSS.escape wrote into it",
   );
 });
 
-<<<<<<< HEAD
 const FRAME_SHIELD = "[data-t3code-annotation-input]";
 
 const framePage = () => {
@@ -631,7 +629,8 @@ it("adds no frame shield to a page without frames", () => {
   startAnnotation({ mode: "iter8" });
 
   expect(shields()).toHaveLength(0);
-=======
+});
+
 it("keeps the hover outline on the element under the pointer when the page scrolls", () => {
   using _width = vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(800);
   using _height = vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(600);
@@ -755,5 +754,4 @@ it("outlines a hovered element inside a display:contents wrapper that sets overf
   ]);
   for (const listener of ipcListeners.get(CANCEL_PICK_CHANNEL) ?? []) listener({});
   wrapper.remove();
->>>>>>> refs/upstream-sync/pin
 });

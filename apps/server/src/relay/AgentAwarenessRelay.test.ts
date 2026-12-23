@@ -8,15 +8,12 @@ import {
   NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
-<<<<<<< HEAD
   type PluginDispatchReadiness,
   type PluginLiveInitiative,
   type PluginLiveState,
   type PluginRun,
   type PluginRunRole,
-=======
   type Project,
->>>>>>> refs/upstream-sync/pin
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -49,12 +46,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-<<<<<<< HEAD
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../pluginCards/core/PluginCards.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-=======
->>>>>>> refs/upstream-sync/pin
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -183,26 +175,10 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
-<<<<<<< HEAD
     readonly subscribeLive?: PluginCards.PluginCards["Service"]["subscribeLive"];
     readonly publishingEnabled?: boolean;
     readonly projectMissing?: boolean;
     readonly promptByRun?: Readonly<Record<string, string>>;
-  } = {},
-) {
-  const values = new Map<string, Uint8Array>(
-    options.linked === false
-      ? []
-      : [
-          [
-            PUBLISH_AGENT_ACTIVITY_SECRET,
-            new TextEncoder().encode(String(options.publishingEnabled ?? true)),
-          ],
-          [RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test")],
-          [RELAY_ISSUER_SECRET, new TextEncoder().encode("https://relay.example.test")],
-          [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, new TextEncoder().encode("credential-1")],
-        ],
-=======
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
   } = {},
 ) {
@@ -211,7 +187,6 @@ const makeTestRelay = Effect.fnUntraced(function* (
     ServerConfig.layerTest(process.cwd(), {
       prefix: "t3code-agent-awareness-relay-test-",
     }).pipe(Layer.provide(NodeServices.layer)),
->>>>>>> refs/upstream-sync/pin
   );
   const layerConfig = Layer.succeedContext(configContext);
   const layerSecretStore = ServerSecretStore.layer.pipe(
@@ -222,7 +197,10 @@ const makeTestRelay = Effect.fnUntraced(function* (
     options.sharedSecrets ??
     (yield* ServerSecretStore.ServerSecretStore.pipe(Effect.provide(layerSecretStore)));
   if (options.sharedSecrets === undefined && options.linked !== false) {
-    yield* baseSecrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("true"));
+    yield* baseSecrets.set(
+      PUBLISH_AGENT_ACTIVITY_SECRET,
+      new TextEncoder().encode(String(options.publishingEnabled ?? true)),
+    );
     yield* baseSecrets.set(
       RELAY_URL_SECRET,
       new TextEncoder().encode("https://relay.example.test"),
@@ -258,26 +236,6 @@ const makeTestRelay = Effect.fnUntraced(function* (
             Effect.andThen(options.readShell?.(threadId) ?? Ref.get(currentShell)),
             Effect.map((thread) => ({ threads: thread === null ? [] : [thread] })),
           ),
-<<<<<<< HEAD
-    listActiveSubagentThreadIds: unused,
-    listAppOwnedChildThreadIds: unused,
-    findAppOwnedTaskThreadId: unused,
-    countThreads: unused,
-    listActiveShellIndex: () => Effect.succeed([]),
-    listOlderSettledThreads: unused,
-    readShellSnapshot: unused,
-    getThreadTitles: unused,
-    getThreadLinkMetadata: unused,
-    ensureLegacyTranscript: unused,
-    dispatch: unused,
-    searchThread: () => Effect.die("unused"),
-    searchThreadStream: () => Stream.empty,
-    getThreadHistoryPage: () => Effect.die("unused"),
-    getTimelinePage: () => Effect.die("Unused timeline read"),
-    getMessageCount: () => Effect.die("unused message count"),
-    getRunCount: () => Effect.die("unused run count"),
-    getMessagesById: () => Effect.die("unused messages by id"),
-    getTurnItem: () => Effect.die("unused turn item read"),
     getThreadRecords: (_threadId, _fields, filter) =>
       options.promptByRun === undefined
         ? Effect.die("unused record read")
@@ -287,42 +245,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
               userMessageId: options.promptByRun?.[id],
             })),
           } as never),
-    getWorkspaceMoveBlocker: unused,
-    hasUnsettledCheckpointCapture: unused,
-    awaitActiveSteerDelivery: unused,
-    getThreadProjection: unused,
-    getCheckpointContext: unused,
-    getThreadSnapshot: unused,
-    getThreadTranscript: unused,
-    getThreadSnapshotWindow: unused,
-    getProjectThreadRecords: () => Effect.die("unused project record read"),
-    listProjectThreads: unused,
-    sendToThread: unused,
-    submitRunOutput: unused,
-    assertProviderInstanceEnabled: unused,
-    isProviderInstanceEnabledForProject: unused,
-    hasReceipt: unused,
-    waitForThread: unused,
-    settleAfterRun: unused,
-    settleThread: unused,
-    interruptThread: unused,
-    stopWorkflow: () => Effect.die("unused stopWorkflow"),
-    forceStopThread: () => Effect.die("unused forceStopThread"),
-    awaitBackgroundTasks: unused,
-    stopDelegatedTasks: unused,
-    getThreadEventSequence: unused,
-    recoverDelegatedTask: unused,
-    cancelDelegatedTask: unused,
-    delegatedTaskResultPending: unused,
-    streamStoredEvents: Stream.empty,
-    streamStoredEventsFrom: () => Stream.empty,
-    streamDomainEvents: options.domainEvents ?? Stream.empty,
-    streamDomainEventsFrom: () => Stream.empty,
-  });
-=======
     streamReactorEvents: () => options.domainEvents ?? Stream.empty,
   };
->>>>>>> refs/upstream-sync/pin
   const publications: Array<{
     readonly url: string;
     readonly authorization: string | null;
@@ -369,45 +293,20 @@ const makeTestRelay = Effect.fnUntraced(function* (
     snapshot: Ref.get(currentProject).pipe(
       Effect.map((project) => ({ projects: [project], updatedAt: NOW })),
     ),
-    getById: () => Ref.get(currentProject).pipe(Effect.asSome),
+    getById: () =>
+      options.projectMissing === true
+        ? Effect.succeedNone
+        : Ref.get(currentProject).pipe(Effect.asSome),
   };
-<<<<<<< HEAD
-  const relay = yield* AgentAwarenessRelay.make.pipe(
-    Effect.provide(EnvironmentKeys.layer),
-    Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-    Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-    Effect.provideService(PluginCards.PluginCards, {
-      ...PluginCards.unavailable,
-      subscribeLive: options.subscribeLive ?? Stream.empty,
-    }),
-    Effect.provideService(ServerEnvironment.ServerEnvironment, {
-      getEnvironmentId: Effect.succeed(EnvironmentId.make("relay-environment")),
-      getDescriptor: unused(),
-    }),
-    Effect.provideService(ProjectService.ProjectService, {
-      create: unused,
-      bootstrap: unused,
-      update: unused,
-      delete: unused,
-      getByWorkspaceRoot: unused,
-      workspaceScanDirectory: unused,
-      snapshot: Effect.succeed({ projects: [project], updatedAt: NOW }),
-      listPage: unused,
-      getShell: unused,
-      listShells: unused,
-      topologyRevision: Effect.succeed(0),
-      getById: (id) =>
-        id === PROJECT_ID && !options.projectMissing
-          ? Effect.succeedSome(project)
-          : Effect.succeedNone,
-    }),
-=======
+  const pluginCards = { subscribeLive: options.subscribeLive ?? Stream.empty };
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
-  const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
+  const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects, pluginCards }).pipe(
     Effect.provide(
       Layer.mergeAll(
         EnvironmentKeys.layer,
-        ServerEnvironment.layerIdentity,
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("relay-environment")),
+        }),
         FetchHttpClient.layer,
       ).pipe(
         Layer.provideMerge(layerSecrets),
@@ -415,7 +314,6 @@ const makeTestRelay = Effect.fnUntraced(function* (
         Layer.provide(layerPlatform),
       ),
     ),
->>>>>>> refs/upstream-sync/pin
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(layerPlatform),
   );
@@ -1377,37 +1275,6 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.drain;
       assert.equal(publications[1]?.state?.phase, "completed");
 
-<<<<<<< HEAD
-        const now = yield* DateTime.now;
-        const settled = {
-          ...terminal,
-          settledOverride: "settled" as const,
-          settledAt: now,
-          lastVisitedAt: null,
-        };
-        yield* Ref.set(currentShell, settled);
-        const {
-          openQuestions: _openQuestions,
-          openQuestionCount: _openQuestionCount,
-          possibleQuestionAt: _possibleQuestionAt,
-          ...payload
-        } = settled;
-        yield* Queue.offer(events, {
-          id: EventId.make("event:settled"),
-          type: "thread.settled",
-          threadId: THREAD_ID,
-          occurredAt: now,
-          payload,
-        });
-        yield* Queue.take(pulls);
-        yield* relay.drain;
-        assert.equal(publications.length, 2);
-        yield* TestClock.adjust("5 seconds");
-        yield* relay.drain;
-        assert.equal(publications.length, 3);
-        assert.equal(publications[2]?.state, null);
-      }),
-=======
       const now = yield* DateTime.now;
       const settled = {
         ...terminal,
@@ -1416,12 +1283,18 @@ describe("AgentAwarenessRelay", () => {
         lastVisitedAt: null,
       };
       yield* Ref.set(currentShell, settled);
+      const {
+        openQuestions: _openQuestions,
+        openQuestionCount: _openQuestionCount,
+        possibleQuestionAt: _possibleQuestionAt,
+        ...payload
+      } = settled;
       yield* Queue.offer(events, {
         id: EventId.make("event:settled"),
         type: "thread.settled",
         threadId: THREAD_ID,
         occurredAt: now,
-        payload: settled,
+        payload,
       });
       yield* Queue.take(pulls);
       yield* relay.drain;
@@ -1431,7 +1304,6 @@ describe("AgentAwarenessRelay", () => {
       assert.equal(publications.length, 3);
       assert.equal(publications[2]?.state, null);
     }),
->>>>>>> refs/upstream-sync/pin
   );
 
   it.effect(

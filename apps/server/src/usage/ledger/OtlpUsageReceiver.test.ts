@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Fixtures set file modes the Effect file system cannot.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures set file modes the Effect file system cannot.
 import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

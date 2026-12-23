@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest is effectful; snapshot ids are derived in plain functions.
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -2481,8 +2481,8 @@ const make = Effect.gen(function* () {
         resolvedCommonDir,
         Effect.gen(function* () {
           // A returning subagent branch follows the same fast-forward and rollback rules
-          // as the thread's own branch. The thread's branch stays with a checkout that already
-          // has it, whatever its commit there, and the moved work arrives detached.
+          // as the thread's own branch. A checkout that already has the thread's branch
+          // keeps it: the moved work arrives detached at the same commit, else on a fresh branch.
           let targetBranch = input.branch;
           const branches = [
             ...extras,
@@ -2505,27 +2505,14 @@ const make = Effect.gen(function* () {
             const existing = yield* git(repoRoot, ["rev-parse", "--verify", "--quiet", ref], {
               allowNonZeroExit: true,
             });
-<<<<<<< HEAD
             let previous = existing.exitCode === 0 ? existing.stdout.trim() : null;
             if (previous === commit) {
               if (name === targetBranch && !(yield* branchAvailable)) targetBranch = null;
               continue;
-=======
-            const previous = existing.exitCode === 0 ? existing.stdout.trim() : null;
-            if (!(yield* branchAvailable)) {
-              if (name === targetBranch) {
-                targetBranch = null;
-                continue;
-              }
-              if (previous === commit) continue;
-              return yield* new HandoffBranchCheckedOutError({ branch: name });
->>>>>>> refs/upstream-sync/pin
             }
-            if (previous === commit) continue;
             const canAdvance =
               previous === null ||
               (yield* ok(repoRoot, ["merge-base", "--is-ancestor", previous, commit]));
-<<<<<<< HEAD
             const available = yield* branchAvailable;
             if (!available || !canAdvance) {
               if (name !== input.branch) {
@@ -2535,10 +2522,6 @@ const make = Effect.gen(function* () {
               targetBranch = `${name}-${input.handoffId.slice(0, 8)}`;
               ref = `refs/heads/${targetBranch}`;
               previous = null;
-=======
-            if (!canAdvance) {
-              return yield* new HandoffBranchDivergedError({ branch: name });
->>>>>>> refs/upstream-sync/pin
             }
             // Register undo only for a successful compare-and-swap. A later change wins.
             const restore = previous === null ? ["-d", ref, commit] : [ref, previous, commit];

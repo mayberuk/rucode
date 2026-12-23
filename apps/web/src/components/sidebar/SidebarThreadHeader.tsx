@@ -1,10 +1,5 @@
-<<<<<<< HEAD
 import { useGT, plural, part } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
-=======
-import { useGT } from "gt-react";
 import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
->>>>>>> refs/upstream-sync/pin
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -18,19 +13,14 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-<<<<<<< HEAD
 import { Toggle } from "../ui/toggle";
 import { SidebarProjectGroupingMenu } from "./SidebarProjectGroupingMenu";
-import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
-import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
-=======
 import { textDirection } from "~/textDirection";
 import {
   activeSearchResultIndex,
   searchResultElementId,
   type SearchHighlight,
 } from "./SidebarSearchResults";
->>>>>>> refs/upstream-sync/pin
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;

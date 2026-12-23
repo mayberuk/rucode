@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Local-time fixtures keep fixed_time tasks independent of the UTC offset.
+// oxlint-disable effecttsgo/global-date -- Local-time fixtures keep fixed_time tasks independent of the UTC offset.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -11,6 +11,7 @@ import {
   ScheduledTaskWebhookDeliveryId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -164,7 +165,7 @@ it.effect("holds a due interval through repeated ticks, then dispatches it once"
     yield* tick;
     yield* tick;
     assert.deepEqual(yield* launches, [id]);
-    assert.deepEqual(yield* runState(id), succeeded(noon + 10_000, timestamp(noon + 70_000)));
+    assert.deepEqual(yield* runState(id), succeeded(noon + 10_000, timestamp(noon + 60_000)));
     assert.deepEqual(yield* runState(paused.id), neverRun(null, 0));
     assert.deepEqual(yield* runState(future.id), neverRun(timestamp(noon + 10_001)));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
@@ -212,7 +213,7 @@ it.effect("checks the fence again between tasks selected on the same tick", () =
     yield* Ref.set(fence, null);
     yield* TestClock.adjust("5 seconds");
     yield* tick;
-    assert.deepEqual(yield* runState(second.id), succeeded(noon + 5_000, timestamp(noon + 65_000)));
+    assert.deepEqual(yield* runState(second.id), succeeded(noon + 5_000, timestamp(noon + 60_000)));
     assert.deepEqual(yield* launches, [second.id]);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -315,17 +316,24 @@ it.effect("uses the original grace period for a task due after an observed relea
 it.effect("waits for the current fixed-time slot when the clock steps back during a poll", () =>
   Effect.gen(function* () {
     const fence = yield* fixture();
-    const { service, tick, launches } = yield* withService(fence);
-    const first = taskInput("a-interval");
-    const daily = taskInput("b-daily", fixedTime);
-    yield* service.upsert(first);
-    yield* service.upsert(daily);
-    yield* service.registerRunHandler(first.id, () =>
-      TestClock.setTime(nextNoonTime - 1).pipe(Effect.as({ threadId })),
+    const clock = yield* Clock.Clock;
+    const readings: Array<number> = [];
+    const { service, tick, launches } = yield* withService(fence).pipe(
+      Effect.provideService(Clock.Clock, {
+        ...clock,
+        currentTimeMillis: Effect.suspend(() => {
+          const reading = readings.shift();
+          return reading === undefined ? clock.currentTimeMillis : Effect.succeed(reading);
+        }),
+      }),
     );
+    const daily = taskInput("b-daily", fixedTime);
+    yield* service.upsert(daily);
 
-    yield* TestClock.setTime(nextNoonTime);
+    yield* TestClock.setTime(nextNoonTime - 1);
+    readings.push(nextNoonTime);
     yield* tick;
+    assert.deepEqual(readings, []);
     assert.deepEqual(yield* launches, []);
     assert.deepEqual(yield* runState(daily.id), neverRun(timestamp(noon)));
 

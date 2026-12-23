@@ -388,7 +388,10 @@ describe("providerMaintenanceRunner", () => {
         Effect.provideService(ProviderMaintenanceRunner.ProviderMaintenanceRunner, runner),
       );
       yield* sweep;
-      yield* settings.updateSettings({ autoUpdateProviders: true });
+      yield* settings.updateSettings({
+        autoUpdateProviders: true,
+        enableProviderUpdateChecks: true,
+      });
       // Seeing the release starts its one-day wait.
       yield* sweep;
       yield* TestClock.adjust("1 day");
@@ -520,7 +523,10 @@ describe("providerMaintenanceRunner", () => {
       Effect.provide(
         Layer.mergeAll(
           SqlitePersistence.layerMemory,
-          Settings.ServerSettingsService.layerTest({ autoUpdateProviders: true }),
+          Settings.ServerSettingsService.layerTest({
+            autoUpdateProviders: true,
+            enableProviderUpdateChecks: true,
+          }),
           ProviderInstallationGate.layer,
           layerNonWindowsPlatform,
           layerLatestVersionHttpClient("1.0.0"),

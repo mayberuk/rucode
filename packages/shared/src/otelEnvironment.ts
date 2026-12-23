@@ -325,11 +325,6 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
   Effect.orDie,
 );
 
-<<<<<<< HEAD
-/** The cross-tool `DO_NOT_TRACK=1` convention turns off product analytics and relay tracing. */
-export const isDoNotTrackSet = (env: Readonly<Record<string, string | undefined>>) =>
-  T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
-=======
 // Variables CI services set on their runners. `CI=false` or `CI=0` means not CI.
 const CI_VARIABLES = [
   "CI",
@@ -378,7 +373,6 @@ export function resolveTelemetryStatus(input: {
     lockedBy,
     ...(lockDetail === "" ? {} : { lockDetail }),
   });
->>>>>>> refs/upstream-sync/pin
 
   if (input.deniedByPolicy !== undefined) {
     return locked("off", input.deniedByPolicy.trim(), "managed_policy");
@@ -406,14 +400,9 @@ export const isRelayTracingEnabled = (
 ) =>
   Config.all(sdkFlags).pipe(
     Effect.map(
-<<<<<<< HEAD
-      ({ telemetry, t3, spec }) =>
-        telemetry.value === true && !isDoNotTrackSet(env) && !(t3.value ?? spec.value ?? false),
-=======
       ({ t3, spec }) =>
         resolveTelemetryStatus({ env, ...telemetry }).effectiveTier !== "off" &&
         !(t3.value ?? spec.value ?? false),
->>>>>>> refs/upstream-sync/pin
     ),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
     Effect.orDie,

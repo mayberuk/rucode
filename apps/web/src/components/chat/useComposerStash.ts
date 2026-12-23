@@ -39,12 +39,8 @@ import { compressImageForStash } from "../../lib/imageCompression";
 import {
   formatInlineContextReference,
   removeInlineContextReference,
-<<<<<<< HEAD
-} from "~/lib/composerContextReferences";
-import { noteChipFromRecord, noteStashRecord } from "~/lib/noteContext";
-=======
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
->>>>>>> refs/upstream-sync/pin
+import { noteChipFromRecord, noteStashRecord } from "~/lib/noteContext";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { pendingDraftWork } from "./pendingDraftWork";

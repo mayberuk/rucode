@@ -2322,13 +2322,8 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
-<<<<<<< HEAD
-  const { terminalLogsDir, providerStatusCacheDir, baseDir, stateDir } =
-    yield* ServerConfig.ServerConfig;
-=======
   const config = yield* ServerConfig.ServerConfig;
-  const { terminalLogsDir, providerStatusCacheDir, baseDir } = config;
->>>>>>> refs/upstream-sync/pin
+  const { terminalLogsDir, providerStatusCacheDir, baseDir, stateDir } = config;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
@@ -4188,6 +4183,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cleanupProcessHandles(session);
         const process = session.process;
         if (!process) return;
+        finishOutput(session.history);
         yield* persistHistory(session.threadId, session.terminalId, session.history);
         process.detach();
       });
@@ -4271,6 +4267,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     let eventsActivated = false;
     yield* modifyManagerState((state) => {
       if (process) {
+        liveHistories.set(session.history, Deferred.makeUnsafe<void>());
         const processPid = process.pid;
         session.unsubscribeData = process.onData((data) => {
           if (!enqueueProcessEvent(session, processPid, { type: "output", data })) return;

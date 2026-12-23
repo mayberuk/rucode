@@ -597,7 +597,7 @@ describe("sampleMachine", () => {
         }),
       });
       assert.strictEqual(fact.value?.jobs[0]?.use.cpus, 0.5);
-      assert.isTrue(reads.includes(`${CGROUP}`));
+      assert.isTrue(reads.includes(CGROUP));
     }),
   );
 

@@ -35,12 +35,8 @@ import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
-<<<<<<< HEAD
 import { externalEntryEvents } from "../orchestration-v2/ExternalHistory.ts";
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-=======
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
->>>>>>> refs/upstream-sync/pin
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -639,7 +635,6 @@ it.effect("re-import brings a continued transcript into an import thread with no
 it.effect("re-import leaves a thread the live terminal sync holds history in unchanged", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
     const sink = yield* EventSink.EventSinkV2;
     const first = candidate(
       CLAUDE_MODEL_SELECTION,
@@ -658,7 +653,7 @@ it.effect("re-import leaves a thread the live terminal sync holds history in unc
     });
     const snapshot = Effect.all({
       records: projections.getThreadRecords(threadId, ["messages", "runs", "providerThreads"]),
-      runtime: runtimes.getByThreadId({ threadId }),
+      runtime: runtimeOf(threadId),
     });
     const before = yield* snapshot;
 

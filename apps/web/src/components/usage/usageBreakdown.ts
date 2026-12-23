@@ -1,21 +1,7 @@
-<<<<<<< HEAD
 import type { EnvironmentId, UsageTokenSplit } from "@t3tools/contracts";
 import { formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import * as DateTime from "effect/DateTime";
 import { msg, useLocale, useMessages, type Msg } from "gt-react";
-=======
-import type { UsageTokenTotals } from "@t3tools/contracts";
-import {
-  isModelCostUnknown,
-  splitOutputTokens,
-  type CategoryCost,
-  type ModelTotals,
-  type SpeedCost,
-} from "@t3tools/shared/usageMerge";
-import { formatDateTimeShort, formatHourShort } from "@t3tools/shared/usageFormat";
-
-import { msg } from "gt-react";
->>>>>>> refs/upstream-sync/pin
 
 import { useAccountFleet } from "../../state/accounts";
 import type { ShareSegment } from "./UsageShareBar";
@@ -46,37 +32,26 @@ export const tokenTypeColor = (type: TokenTypeRow["type"]) => TYPE_COLORS[type];
 
 export function tokenTypeSegments(tokens: UsageTokenSplit): readonly ShareSegment[] {
   // The share bar reads input-side tokens first, as the old Tokens by type bar did.
-  const order: ReadonlyArray<TokenTypeRow["type"]> = ["input", "cacheRead", "cacheWrite", "output"];
+  const order: ReadonlyArray<TokenTypeRow["type"]> = ["input", "cacheRead", "cacheWrite"];
   const rows = tokenTypeRows(tokens);
-  return order.map((type) => ({
-    label: TOKEN_TYPE_LABELS[type],
-    value: rows.find((row) => row.type === type)?.tokens ?? 0,
-    color: TYPE_COLORS[type],
-  }));
-}
-
-<<<<<<< HEAD
-export function formatMetric(metric: SpendMetric, value: number, locale?: string): string {
-  return metric === "cost" ? formatUsd(value, locale) : formatTokens(value, locale);
-=======
-export function tokenTypeSegments(tokens: UsageTokenTotals): readonly ShareSegment[] {
-  const { thinking, otherOutput } = splitOutputTokens(tokens);
+  const thinking = Math.min(tokens.output, tokens.reasoning);
   return [
+    ...order.map((type) => ({
+      label: TOKEN_TYPE_LABELS[type],
+      value: rows.find((row) => row.type === type)?.tokens ?? 0,
+      color: TYPE_COLORS[type],
+    })),
+    { label: msg("Thinking"), value: thinking, color: neutralInk(86) },
     {
-      label: msg({ context: "input tokens" })`Input`,
-      value: tokens.uncachedInputTokens,
-      color: TYPE_COLORS.input,
-    },
-    { label: msg("Cache read"), value: tokens.cachedInputTokens, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: tokens.cacheCreationTokens, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Thinking"), value: thinking, color: TYPE_COLORS.other },
-    {
-      label: thinking > 0 ? msg("Other output") : msg("Output"),
-      value: otherOutput,
+      label: thinking > 0 ? msg("Other output") : TOKEN_TYPE_LABELS.output,
+      value: tokens.output - thinking,
       color: TYPE_COLORS.output,
     },
   ];
->>>>>>> refs/upstream-sync/pin
+}
+
+export function formatMetric(metric: SpendMetric, value: number, locale?: string): string {
+  return metric === "cost" ? formatUsd(value, locale) : formatTokens(value, locale);
 }
 
 export function formatClock(

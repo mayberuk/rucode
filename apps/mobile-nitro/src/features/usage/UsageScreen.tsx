@@ -41,19 +41,10 @@ import { useUsage } from "../../state/usage.ts";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { filterMenu, NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
-<<<<<<< HEAD
 import { useRefreshAccounts } from "../../state/accounts.ts";
+import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { UsageAccounts } from "./UsageAccounts.tsx";
 import { ManageUsage, selectPresentations, useRefreshLimits } from "./UsageLimits.tsx";
-=======
-import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
-import {
-  ManageUsage,
-  selectPresentations,
-  useRefreshLimits,
-  useUsageLimitBlocks,
-} from "./UsageLimits.tsx";
->>>>>>> refs/upstream-sync/pin
 import { buildChartDays, type UsageChartMetric } from "./usageChartData.ts";
 import { UsageDailyChart } from "./UsageDailyChart.tsx";
 import { useProviderColors, useUsageMixColors } from "./usageColors.ts";
@@ -62,21 +53,12 @@ import { PROVIDER_LABEL, PROVIDER_ORDER } from "./usageProviders.ts";
 import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-<<<<<<< HEAD
 type UsageView = UsageChartMetric | "accounts";
-=======
-type UsageView = UsageChartMetric | "limits";
 const TOKENS_LABEL = msg({ context: "usage view tab" })`Tokens`;
->>>>>>> refs/upstream-sync/pin
 const VIEW_OPTIONS = [
   { value: "accounts", label: msg({ context: "usage view tab, provider accounts" })`Accounts` },
   { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
-<<<<<<< HEAD
-  { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
-=======
   { value: "tokens", label: TOKENS_LABEL },
-  { value: "limits", label: msg({ context: "usage view tab, subscription limits" })`Limits` },
->>>>>>> refs/upstream-sync/pin
 ] as const satisfies readonly { value: UsageView; label: string | Msg }[];
 
 const WINDOW_OPTIONS = [
@@ -116,30 +98,20 @@ export function UsageScreen() {
   const theme = useTheme();
   const m = useMessages();
   const windowOptions = WINDOW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
-<<<<<<< HEAD
-  const insets = useSafeArea("left", "right", "bottom");
-  const [view, setView] = useState<UsageView>("accounts");
-  const [windowSelection, setWindowSelection] = useState(() => ({
-    days: 30,
-    window: makeWindow(30),
-  }));
-  const { days: windowDays, window } = windowSelection;
-=======
   const insets = useSafeArea("left", "right");
   const listBottomPadding = useListBottomPadding(18);
-  const [view, setView] = useState<UsageView>("limits");
+  const [view, setView] = useState<UsageView>("accounts");
   const [windowSelection, setWindowSelection] = useState<{
     readonly days: number;
     readonly window: ReturnType<typeof makeWindow>;
   } | null>(null);
-  const showingLimits = view === "limits";
+  const showingAccounts = view === "accounts";
   const resolvedWindowSelection =
-    !showingLimits && windowSelection === null
+    !showingAccounts && windowSelection === null
       ? { days: 30, window: makeWindow(30) }
       : windowSelection;
   const windowDays = resolvedWindowSelection?.days ?? 30;
   const window = resolvedWindowSelection?.window ?? null;
->>>>>>> refs/upstream-sync/pin
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
@@ -150,26 +122,17 @@ export function UsageScreen() {
     window,
     selectedEnvironmentIds,
     hiddenProviders,
-    !showingLimits,
+    !showingAccounts,
   );
   const isFocused = useIsFocused();
-<<<<<<< HEAD
-  const showingAccounts = view === "accounts";
   const limits = useRefreshLimits(selectedEnvironmentIds, isFocused && showingAccounts);
   const refreshAccounts = useRefreshAccounts();
-  const sourceMessages = usageSourceMessages(
-    selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
-    m,
-  );
-=======
-  const limits = useRefreshLimits(selectedEnvironmentIds, isFocused && showingLimits);
-  const sourceMessages = showingLimits
+  const sourceMessages = showingAccounts
     ? []
     : usageSourceMessages(
         selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
         m,
       );
->>>>>>> refs/upstream-sync/pin
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
   );
@@ -177,7 +140,7 @@ export function UsageScreen() {
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
-  const progress = showingLimits
+  const progress = showingAccounts
     ? { label: null, dimmed: false }
     : usageProgress(
         selectedEnvironments,
@@ -189,7 +152,7 @@ export function UsageScreen() {
       );
 
   const selectView = useCallback((next: UsageView) => {
-    if (next !== "limits") {
+    if (next !== "accounts") {
       setWindowSelection((current) => current ?? { days: 30, window: makeWindow(30) });
     }
     setView(next);
@@ -276,7 +239,7 @@ export function UsageScreen() {
 
   const filters = [
     ...(showEnvironmentFilter ? [environmentFilter] : []),
-    ...(!showingLimits && environments.length > 0 ? [providerFilter] : []),
+    ...(!showingAccounts && environments.length > 0 ? [providerFilter] : []),
   ];
 
   const blocks: { key: string; node: ReactNode; signature?: string }[] = [];
@@ -311,31 +274,19 @@ export function UsageScreen() {
     () => (failedLabelsKey === "" ? [] : failedLabelsKey.split("\0")),
     [failedLabelsKey],
   );
-  const limitBlocks = useUsageLimitBlocks({
-    enabled: showingLimits,
-    now: limits.now,
-    failedLabels: stableFailedLabels,
-    selectedEnvironmentIds,
-  });
 
   add("view", viewBlock);
 
-<<<<<<< HEAD
   if (showingAccounts) {
     add(
       "accounts",
       <UsageAccounts
         now={limits.now}
-        failedLabels={limits.failedLabels}
+        failedLabels={stableFailedLabels}
         selectedEnvironmentIds={selectedEnvironmentIds}
       />,
     );
-  } else {
-=======
-  if (showingLimits) {
-    for (const block of limitBlocks) blocks.push(block);
   } else if (window !== null) {
->>>>>>> refs/upstream-sync/pin
     add(
       "window",
       <View layout={{ paddingTop: 10, paddingBottom: 12 }}>

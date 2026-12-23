@@ -27,13 +27,10 @@ const instanceId = ProviderInstanceId.make("claudeAgent");
 const PRINTED_URL = "https://claude.ai/oauth/authorize?abc123";
 const OPENED_URL =
   "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s";
-<<<<<<< HEAD
 const CALLBACK_QUERY = "?code=good%2Bcode&state=s&part=1&part=2";
 const CALLBACK_URL = `http://localhost:40123/callback${CALLBACK_QUERY}`;
-=======
 const OPENED_CODE_URL =
   "https://claude.ai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fconsole.anthropic.com%2Foauth%2Fcode%2Fcallback&state=s";
->>>>>>> refs/upstream-sync/pin
 
 // Mirrors `claude auth` 2.1.337 over pipes: a link, a prompt, then the code on stdin.
 // In "browser" mode it opens $BROWSER and waits for the localhost callback, a FIFO here.
@@ -75,17 +72,14 @@ esac
 `;
 
 const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
-<<<<<<< HEAD
-  options: { readonly statusSaysSignedOut?: boolean; readonly expectCallback?: boolean } = {},
-=======
   options: {
     readonly statusSaysSignedOut?: boolean;
+    readonly expectCallback?: boolean;
     readonly openedUrl?: string;
     readonly skipBrowser?: boolean;
     readonly browserFlags?: string;
     readonly printedLine?: string;
   } = {},
->>>>>>> refs/upstream-sync/pin
 ) {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -186,7 +180,6 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-<<<<<<< HEAD
   it.live("forwards the pasted callback once and waits for Claude to finish", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -237,7 +230,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
       assert.strictEqual((yield* finished).phase, "succeeded");
       assert.deepEqual(stdin, ["good-code\n"]);
-=======
+      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live.each([
     {
       label: "opened URL uses a code callback (with $BROWSER flags)",
@@ -262,7 +258,6 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       });
       yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
       assert.strictEqual((yield* finished).phase, "succeeded");
->>>>>>> refs/upstream-sync/pin
       assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );

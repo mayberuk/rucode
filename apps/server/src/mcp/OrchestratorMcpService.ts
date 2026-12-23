@@ -85,11 +85,8 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveModelFavoriteSlug } from "@t3tools/shared/serverSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
-<<<<<<< HEAD
-import { limitedUntilFor } from "@t3tools/shared/usageInsights";
-=======
 import { fileChangeOperation } from "@t3tools/shared/toolActivity";
->>>>>>> refs/upstream-sync/pin
+import { limitedUntilFor } from "@t3tools/shared/usageInsights";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
@@ -1142,12 +1139,9 @@ function listItemFromShell(
     ...orchestratorMcpThreadReadOnly(shell),
     ...orchestratorMcpThreadMovedTo(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
-<<<<<<< HEAD
     ...(shell.handedOffFrom == null ? {} : { handedOffFrom: shell.handedOffFrom }),
     ...(shell.handedOffTo == null ? {} : { handedOffTo: shell.handedOffTo }),
-=======
     ...(shell.archivedAt == null ? {} : { archivedAt: DateTime.formatIso(shell.archivedAt) }),
->>>>>>> refs/upstream-sync/pin
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
@@ -1736,11 +1730,7 @@ const make = Effect.gen(function* () {
     scope: McpInvocationScope,
     parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
     projectId: ProjectId | undefined,
-<<<<<<< HEAD
-    missingMessage = "Pass projectId: this MCP client is not running inside a RuCode thread.",
-=======
     missing = targetRequired(scope, "projectId"),
->>>>>>> refs/upstream-sync/pin
   ) =>
     projectId !== undefined
       ? Effect.succeed(projectId)
@@ -3327,15 +3317,10 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
-<<<<<<< HEAD
-      const searchTerms =
-        input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-      const now = yield* DateTime.now;
-=======
       const searchTerms = foldSearchText(input.search ?? "")
         .split(/\s+/)
         .filter(Boolean);
->>>>>>> refs/upstream-sync/pin
+      const now = yield* DateTime.now;
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -4096,16 +4081,12 @@ const make = Effect.gen(function* () {
             scope,
             parent,
             input.projectId,
-<<<<<<< HEAD
-            "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a RuCode thread.",
-=======
             failure(
               "target_required",
               scope.client?.linked === true
                 ? "Pass projectId, or allProjects: true for every project, explicitly for calls to a linked environment."
                 : "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a RuCode thread.",
             ),
->>>>>>> refs/upstream-sync/pin
           );
       if (!input.allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
@@ -4437,22 +4418,17 @@ const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.mapError((error) =>
-<<<<<<< HEAD
             error._tag === "LaunchFenceHeldError"
               ? dispatchFailure(error)
               : isThreadManagementError(error)
                 ? threadManagementFailure(error)
-=======
-            isThreadManagementError(error)
-              ? threadManagementFailure(error)
-              : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
-                  error._tag === "OrchestratorSubagentThreadReadOnlyError"
-                ? failure("thread_not_sendable", error.message)
->>>>>>> refs/upstream-sync/pin
-                : failure(
-                    "orchestration_error",
-                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                  ),
+                : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
+                    error._tag === "OrchestratorSubagentThreadReadOnlyError"
+                  ? failure("thread_not_sendable", error.message)
+                  : failure(
+                      "orchestration_error",
+                      `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                    ),
           ),
         );
       // The key alone names the send, so a replay under it would drop a different message unseen.

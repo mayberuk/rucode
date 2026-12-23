@@ -41,26 +41,14 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 ## Steering, usage limits, and tasks
 
-<<<<<<< HEAD
-- **Steering**: Steered messages wait until Claude finishes its active tool calls, then enter the same turn (or queue for the next turn if Claude exits or drops them).
+- **Steering**: When you steer, RuCode immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, RuCode queues it for the next turn.
 - **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later. RuCode never picks another account for a Claude thread. Pinning the thread to another account sends its next turn there, but the pin is not a resume: the stopped turn continues when you send a message or press **Resume**, or at the reset if **Resume after usage limits** is on. See [Accounts](./accounts.md#when-a-thread-hits-a-usage-limit).
-=======
-- **Steering**: When you steer, T3 immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, T3 queues it for the next turn.
-- **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later.
->>>>>>> refs/upstream-sync/pin
 - **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
 - **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
 
 ## Skills and MCP sign-in
 
 - **Skills**: Loaded from `<CLAUDE_CONFIG_DIR>/skills`, the project's `.claude/skills` (config dir wins on name collisions), and enabled Claude plugins (e.g. `plugin:review`). Invoke via `$`. Send `disable-model-invocation` skills one per message.
-<<<<<<< HEAD
-- **MCP OAuth**: When a Claude MCP server needs sign-in, click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into RuCode (**Finish sign-in**). Connectors added on `claude.ai` authenticate there instead.
-
-## Claude in Chrome
-
-To use the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) in RuCode threads, add `--chrome` to **Launch arguments** in the Claude instance settings (applies to new sessions). Requires a direct Anthropic `/login` plan—not supported with API keys, `setup-token`, Bedrock/Vertex, or WSL.
-=======
 - **MCP OAuth**: When a Claude MCP server needs sign-in, open **Settings → Tools**, select **Sign in** next to the server, approve in your browser, and paste the final redirect URL into RuCode (**Finish sign-in**). Connectors added on `claude.ai` authenticate there instead.
 
 ## Claude in Chrome
@@ -73,7 +61,6 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 - To turn it off, add `--no-chrome` to **Launch arguments**. You can also set `CLAUDE_CODE_ENABLE_CFC=0` in the instance's **Environment → Variables** or in your user or managed Claude settings. Or turn off **Enabled by default** in Claude Code's `/chrome` menu.
 - Turning off **Settings → Browser → Agent browser access** only stops RuCode from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
 - Claude acts on sites under your normal Claude permissions. Your permission mode and rules decide when it asks first.
->>>>>>> refs/upstream-sync/pin
 
 ## OpenRouter and local routers
 

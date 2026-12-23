@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The spec derives message ids from a sha256.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The spec derives message ids from a sha256.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

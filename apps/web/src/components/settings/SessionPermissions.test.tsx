@@ -9,9 +9,8 @@ import {
 } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeAll, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
-import { initializeI18n } from "~/i18n/initializeI18n";
 import { useEnvironmentSessionState } from "~/state/session";
 import { SessionPermissions } from "./SessionPermissions";
 
@@ -20,8 +19,6 @@ vi.mock(import("~/state/session"), () => ({
 }));
 
 const environmentId = EnvironmentId.make("local");
-
-beforeAll(initializeI18n);
 
 function renderPermissionRows(scopes: readonly AuthEnvironmentScope[]) {
   vi.mocked(useEnvironmentSessionState).mockReturnValue({

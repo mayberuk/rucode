@@ -59,11 +59,6 @@ vi.mock(import("@t3tools/client-runtime/connection"), async (original) => {
   return { ...actual, Connection: await loadConnection!() };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const composerAvailability = vi.hoisted(() => ({ unavailable: false }));
 vi.mock(import("~/composerHandleContext"), async (original) => {
   const actual = await original();

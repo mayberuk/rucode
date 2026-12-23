@@ -183,6 +183,7 @@ import * as Cause from "effect/Cause";
 import * as Predicate from "effect/Predicate";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -191,7 +192,6 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as Scope from "effect/Scope";
 import * as Schedule from "effect/Schedule";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -528,21 +528,13 @@ const CLAUDE_CONVERSATION_NOT_FOUND = "No conversation found with session ID:";
 
 // fd 4 gates the launch until the server has recorded the process it is about to become.
 // The shell enters the cwd itself: as a native cwd, a mount that hangs chdir freezes the server.
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-// SIGTERM lets Claude clean up detached jobs until the server confirms it can adopt them.
+// The watcher searches system directories first: a hung PATH mount would stall `sleep` before KILL.
+// It starts with TERM, so Claude can clean up detached jobs, until the server can adopt them.
 const CLAUDE_GROUP_WATCH_SCRIPT = [
   "read -r _ <&4 || exit 1",
   "exec 4<&-",
-  '{ signal=$1; while read -r _ <&3; do signal=KILL; done; kill "-$signal" 0; } </dev/null >/dev/null 2>&1 &',
+  "{ trap '' TERM; PATH=/usr/bin:/bin${PATH:+:$PATH}; signal=$1; while read -r _ <&3; do signal=KILL; done; kill \"-$signal\" 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &",
   "shift",
-=======
-// The watcher finds `sleep` in the system directories first: an inherited PATH entry on a hung
-// mount would stall its lookup before the KILL, leaving a CLI that ignores TERM alive.
-const CLAUDE_GROUP_WATCH_SCRIPT = [
-  "read -r _ <&4 || exit 1",
-  "exec 4<&-",
-  "{ trap '' TERM; PATH=/usr/bin:/bin${PATH:+:$PATH}; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &",
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
   'cd -P -- "$1" || exit 125',
   "shift",
   'exec "$@" 3<&-',
@@ -555,15 +547,10 @@ const CLAUDE_GROUP_WATCH_SCRIPT = [
  * the CLI before it may run, so a restarted server can reap it if the watcher did not.
  */
 export function spawnClaudeProcessGroup(
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
   options: ClaudeSpawnOptions & {
     readonly preserveBackgroundTasksOnCrash?: boolean | Promise<boolean>;
   },
-  onExit?: () => void,
-=======
-  options: ClaudeSpawnOptions,
   onExit?: (sigkill: boolean) => void,
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
   onStderr: (text: string) => void = () => {},
   onStderrClose: () => void = () => {},
   register?: (pid: number) => () => void,
@@ -868,21 +855,13 @@ export function makeClaudeDescendantPoll(
       const tracker = makeClaudeDescendantTracker(cliPid);
       let exited = false;
       const refresh = read((rows) => void tracker.record(rows, !exited));
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-      const forget = () => {
-=======
       const retire = () => {
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
         exited = true;
         live.delete(tracker);
       };
       return {
         tracked: tracker.tracked,
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-        forget,
-=======
         commands: tracker.commands,
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
         refresh,
         /** Polls this CLI from now until its turn settles. */
         work: () => {
@@ -896,12 +875,8 @@ export function makeClaudeDescendantPoll(
          * Reads the table after the CLI exited: what it left that is still the same process, and
          * what else started since the CLI did, which a job that left its tree may be among.
          */
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-        leftovers: Effect.sync(forget).pipe(
-=======
         retire,
         leftovers: Effect.sync(retire).pipe(
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
           Effect.andThen(
             read((rows) => {
               tracker.record(rows, false);
@@ -949,97 +924,11 @@ function isClaudeAgentSdkQueryToolList(
   return Array.isArray(tools);
 }
 
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-type ClaudeAgentSdkThreadIdentity =
-  | {
-      readonly sessionId: string;
-      readonly resume?: never;
-    }
-  | {
-      readonly sessionId?: never;
-      readonly resume: string;
-    };
-
-export type ClaudeAgentSdkQueryOptions = Omit<
-  ClaudeQueryOptions,
-  "maxTurns" | "model" | "permissionMode" | "resume" | "sessionId" | "tools"
-> & {
-  readonly model: string;
-  readonly tools: NonNullable<ClaudeQueryOptions["tools"]>;
-  readonly permissionMode: NonNullable<ClaudeQueryOptions["permissionMode"]>;
-} & ClaudeAgentSdkThreadIdentity;
-
-export interface ClaudeAgentSdkQueryOpenInput {
-  readonly resume?: true;
-  readonly options: ClaudeAgentSdkQueryOptions;
-  readonly threadId: ThreadId;
-  readonly providerSessionId: OrchestrationV2ProviderSession["id"];
-  /** Reports the step the CLI is on before the turn can start, such as `mcp`; `undefined` ends it. */
-  readonly onStartupPhase?: (phase: string | undefined) => Effect.Effect<void>;
-}
-
 export class KeepClaudeBackgroundTasks extends Context.Reference<boolean>(
   "t3/ClaudeAgentSdkQueryRunner/KeepClaudeBackgroundTasks",
   { defaultValue: () => false },
 ) {}
 
-export interface ClaudeAgentSdkQuerySession {
-  readonly canPreserveBackgroundTasks?: Effect.Effect<boolean>;
-  readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
-  readonly offer: (
-    message: SDKUserMessage,
-    onQueued?: () => void,
-  ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly setModel: (model: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly applyFlagSettings: (
-    settings: ClaudeFlagSettings,
-  ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly setPermissionMode: (
-    mode: PermissionMode,
-  ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly renameSession: (title: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly stopTask: (taskId: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly backgroundTasks: (
-    toolUseId: string,
-  ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
-  readonly mcpServerStatus: Effect.Effect<
-    ReadonlyArray<ClaudeMcpServerStatus>,
-    ClaudeAgentSdkQueryRunnerError
-  >;
-  readonly readMcpResource: (input: {
-    readonly server: string;
-    readonly uri: string;
-  }) => Effect.Effect<
-    { readonly contents: ReadonlyArray<unknown> },
-    ClaudeAgentSdkQueryRunnerError
-  >;
-  /** Starts an MCP server's sign-in. The CLI never opens a browser; null means none is needed. */
-  readonly mcpAuthenticate: (
-    server: string,
-  ) => Effect.Effect<string | null, ClaudeAgentSdkQueryRunnerError>;
-  /** Finishes it with the address the browser was sent to; the CLI checks its state. */
-  readonly mcpSubmitOAuthCallbackUrl: (input: {
-    readonly server: string;
-    readonly callbackUrl: string;
-  }) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly reconnectMcpServer: (
-    server: string,
-  ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  /** Runs an MCP tool without a model turn and returns the server's raw `CallToolResult`. */
-  readonly callMcpTool: (input: {
-    readonly tool: string;
-    readonly arguments: Record<string, unknown>;
-  }) => Effect.Effect<unknown, ClaudeAgentSdkQueryRunnerError>;
-  readonly listPermissionRules: Effect.Effect<
-    ReadonlyArray<ClaudePermissionRule>,
-    ClaudeAgentSdkQueryRunnerError
-  >;
-  readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly close: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-}
-
-=======
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
 type ClaudeQueryStreamExit = Exit.Exit<void, ClaudeAgentSdkQueryRunnerError>;
 
 export class ClaudeCodeRootRefusalError extends Schema.TaggedError<ClaudeCodeRootRefusalError>()(
@@ -1936,11 +1825,6 @@ export const makeClaudeQueryRunner = (
         refresh: tracker.refresh,
         work,
         settle: tracker.settle,
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-        forget: tracker.forget,
-        stop,
-      };
-=======
         retire: tracker.retire,
         stop,
         commands: tracker.commands,
@@ -1952,7 +1836,6 @@ export const makeClaudeQueryRunner = (
     const noteClosing = (sessionId: string, exit: Promise<void>) => {
       closing.set(sessionId, exit);
       void exit.then(() => closing.get(sessionId) === exit && closing.delete(sessionId));
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
     };
 
     // The open span below is the tracing boundary for both attempts.
@@ -2047,7 +1930,6 @@ export const makeClaudeQueryRunner = (
               executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
             };
       const unit = launch?.unit;
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
       const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
       const canPreserveBackgroundTasks = Effect.gen(function* () {
         if (unit === undefined || Option.isNone(config) || providerProcesses.hasOtherLiveOwner)
@@ -2072,20 +1954,16 @@ export const makeClaudeQueryRunner = (
           ? Promise.withResolvers<boolean>()
           : undefined;
       let keepBackgroundTasks = false;
-      const stopScope = () => {
-        if (unit !== undefined && !keepBackgroundTasks) runFork(agentScope.stop(unit));
-      };
-=======
       let startedStdio = false;
       const stopper = createScopeStopper(agentScope, unit);
       const stopScope =
         unit === undefined
           ? undefined
           : (sigkill: boolean) => {
+              if (keepBackgroundTasks) return;
               // Let MCP children handle EOF and SIGINT before stopping the whole scope.
               runFork(stopper.stop(sigkill, startedStdio ? "2 seconds" : undefined));
             };
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
       // Only a CLI that fails before its first message explains itself on
       // stderr. The known root refusal becomes a curated failure; any other
       // stderr can hold private text, so it stays out of turn failures.
@@ -2107,7 +1985,6 @@ export const makeClaudeQueryRunner = (
             let stderrDone = () => {};
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             const child = spawnClaudeProcessGroup(
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
               {
                 ...spawnOptions,
                 ...(unit === undefined
@@ -2115,14 +1992,6 @@ export const makeClaudeQueryRunner = (
                   : {}),
                 preserveBackgroundTasksOnCrash: crashWatcherSupport?.promise ?? false,
               },
-=======
-              unit === undefined
-                ? {
-                    ...spawnOptions,
-                    env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId },
-                  }
-                : spawnOptions,
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
               stopScope,
               appendStderr,
               stderrDone,
@@ -2142,13 +2011,6 @@ export const makeClaudeQueryRunner = (
                 );
                 if (unregister) child.once("exit", unregister);
                 const tracker = trackDescendants(pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-                child.once("exit", () => {
-                  if (keepBackgroundTasks) tracker.forget();
-                  else runFork(tracker.stop);
-                });
-=======
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
                 descendants = tracker;
               };
               if (child.pid !== undefined) track(child.pid);
@@ -2246,6 +2108,7 @@ export const makeClaudeQueryRunner = (
           if (descendants) {
             // Stop polling the dead CLI's pid immediately, but give MCP helpers time to exit.
             descendants.retire();
+            if (keepBackgroundTasks) return;
             const stop = descendants.stop;
             runFork(startedStdio ? Effect.delay(stop, "2 seconds") : stop);
           }
@@ -2727,9 +2590,13 @@ export const makeClaudeQueryRunner = (
             }),
           ),
         ),
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
         canPreserveBackgroundTasks,
         close: Effect.gen(function* () {
+          stopper.beginTeardown();
+          // A Stop waits for its own CLI, and a forced Stop gives it up. The first close decides,
+          // because the SDK then rejects every interrupt.
+          if (processExit && sessionId && !stopped && !closed) noteClosing(sessionId, processExit);
+          closed = true;
           if (yield* KeepClaudeBackgroundTasks) {
             if (!keepBackgroundTasks) {
               keepBackgroundTasks = true;
@@ -2740,16 +2607,6 @@ export const makeClaudeQueryRunner = (
             // A job may have started since the last descendant poll.
             yield* descendants.refresh;
           }
-=======
-        // A job started since the last poll is recorded before the CLI is told to exit.
-        close: Effect.suspend(() => {
-          stopper.beginTeardown();
-          // A Stop waits for its own CLI, and a forced Stop gives it up. The first close decides,
-          // because the SDK then rejects every interrupt.
-          if (processExit && sessionId && !stopped && !closed) noteClosing(sessionId, processExit);
-          closed = true;
-          return processExited || descendants === undefined ? Effect.void : descendants.refresh;
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
         }).pipe(
           Effect.andThen(Queue.shutdown(promptQueue)),
           Effect.andThen(closeStdio),
@@ -4595,7 +4452,6 @@ export interface ClaudeRuntimeQueryPolicy {
   readonly installPermissionCallback: boolean;
 }
 
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
 // A Jarvis thread reads untrusted Slack and merge-request text, so it runs without built-in tools,
 // settings files (their allow rules, hooks and plugin servers) or bypass, whatever its runtime
 // mode, interaction mode or sandbox say. dontAsk denies every tool allowedTools does not name.
@@ -4616,15 +4472,6 @@ const CLAUDE_JARVIS_QUERY_POLICY: ClaudeRuntimeQueryPolicy = {
   installPermissionCallback: false,
 };
 
-interface ClaudeBypassAvailability {
-  readonly bypassDisabled: boolean;
-  readonly autoDisabled: boolean;
-  /** The settings that turn auto mode off; the broadest one when several do. */
-  readonly autoDisabledBy?: ProviderRuntimeModeLimitReason;
-}
-
-=======
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
 const CLAUDE_BYPASS_FULLY_AVAILABLE: ClaudeBypassAvailability = {
   bypassDisabled: false,
   autoDisabled: false,
@@ -6621,14 +6468,10 @@ interface ClaudeLiveQueryContext {
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
   readonly queryPolicyKey: string;
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
   readonly jarvisThread: boolean;
-  readonly queryPolicyKeyWithoutWorkspace: string;
-=======
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -15818,7 +15661,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
+          const { context, subagent: background, name } = asker;
           const jarvisThread = isJarvisThread(context.input.appThread);
           // dontAsk already denies these; this holds if a future SDK pre-approves one anyway.
           if (jarvisThread && !isClaudeJarvisAllowedTool(toolName)) {
@@ -15829,9 +15672,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
-=======
-          const { context, subagent: background, name } = asker;
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
 
           const nativeRequestId = callbackOptions.toolUseID;
           const nativeToolInput = claudeNativeToolInputFromRecord(toolInput);
@@ -16121,13 +15961,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, request.message)
               : undefined;
           const grantKey = `${request.serverName}\u0000${request.message}`;
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-          // RuCode asks only when a person has to answer, so its own request is never answered
-          // from an earlier answer and offers none to remember.
-          if (
-=======
           const sessionGrantOffered =
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
             ownRequest === undefined &&
             mcpElicitationOffersSessionApproval({
               mode: request.mode ?? "form",
@@ -17073,13 +16907,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             launchArgSettings,
             query: querySession,
             queryPolicyKey: openedQueryPolicyKey,
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
-            queryPolicyKeyWithoutWorkspace,
             jarvisThread,
-=======
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
@@ -19276,10 +19106,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
               const matched = [...new Set(taskIds)].filter((taskId) => roster.has(taskId));
               if (matched.length === 0) {
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
                 if (changed) yield* emitCurrentRoster(nativeThreadId);
-                return { matched };
-=======
                 const listed = yield* Ref.get(listedBackgroundTaskIds);
                 if (taskIds.some((taskId) => listed.has(taskId))) {
                   return { matched, unmatchedKind: "finished" as const };
@@ -19288,7 +19115,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 return listed.size < LISTED_BACKGROUND_TASK_IDS_MAX
                   ? { matched, unmatchedKind: "never_listed" as const }
                   : { matched };
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
               }
               if (awaited) {
                 yield* addTaskIdsToNativeThreadSet(

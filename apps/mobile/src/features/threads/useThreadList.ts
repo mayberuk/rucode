@@ -29,21 +29,8 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
-<<<<<<< HEAD:apps/mobile/src/features/threads/useThreadListV2.ts
 import { useRunsByEnvironment } from "../runs/useEnvironmentRuns";
-import {
-  buildThreadListV2Items,
-  buildThreadListV2ListItems,
-  foldRunThreads,
-  getThreadListV2OrderedSection,
-  resolveThreadListV2SnoozePresetsByEnvironment,
-  threadListInboxReturns,
-  threadListV2LayoutTime,
-  type ThreadListV2Item,
-} from "./threadListV2";
-=======
-import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/useThreadList.ts
+import { foldRunThreads, resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
 import { computeThreadMoveAvailability } from "./threadOrder";
 
 /**

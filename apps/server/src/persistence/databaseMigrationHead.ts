@@ -3,20 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-<<<<<<< HEAD
-import { migrationManifest } from "./Migrations.ts";
-import { reconciledForkHistory } from "./reconcileForkMigrations.ts";
-=======
 import * as Migrator from "effect/sql/Migrator";
->>>>>>> refs/upstream-sync/pin
 
 import { BUILD_MIGRATION_HEAD } from "./Migrations.ts";
+import { reconciledForkHistory } from "./reconcileForkMigrations.ts";
 
-<<<<<<< HEAD
-/** Migrations the database records, read-only, as this build's startup will leave them: fork
- * ledger rows the startup repair removes are left out. A missing or new database records none;
- * one that exists but cannot be read is null, since its history is unknown. */
-=======
 // Creating a new database can discard committed pages in a previous database's WAL.
 export function missingDatabaseError(databasePath: string) {
   try {
@@ -39,8 +30,8 @@ export function missingDatabaseError(databasePath: string) {
   });
 }
 
-/** Read the history startup will see. An unreadable history is unknown. */
->>>>>>> refs/upstream-sync/pin
+/** Read the history startup will see: fork ledger rows its repair removes are left out. An
+ * unreadable history is unknown. */
 export function recordedMigrations(
   databasePath: string,
 ): ReadonlyArray<{ readonly id: number; readonly name: string }> | Migrator.MigrationError | null {

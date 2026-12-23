@@ -222,7 +222,6 @@ describe("revealServerTabs", () => {
     expect(floatingTabId()).toBe("tab_a");
   });
 
-<<<<<<< HEAD
   describe("an iter8 page", () => {
     const page = (tabId: string): PreviewSessionSnapshot => ({
       ...tab(tabId),
@@ -272,7 +271,8 @@ describe("revealServerTabs", () => {
       expect(floatingTabId()).toBe("tab_other");
       expect(panel()).toBeUndefined();
     });
-=======
+  });
+
   it("ends the float of a tab a forced reveal docks in the panel", () => {
     setup();
     useRightPanelStore.getState().openBrowser(ref, "tab_a");
@@ -304,7 +304,6 @@ describe("revealServerTabs", () => {
     } finally {
       stopHosting();
     }
->>>>>>> refs/upstream-sync/pin
   });
 });
 

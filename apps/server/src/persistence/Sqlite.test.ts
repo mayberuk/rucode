@@ -131,11 +131,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
-<<<<<<< HEAD
   it.effect("does not repair a forked RuCode home a running server owns", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* ServerConfig.ServerConfig;
-      yield* migrateTo();
+      yield* migrateTo(133);
       const forkRows = Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         return yield* sql<{ readonly migration_id: number; readonly name: string }>`
@@ -171,8 +170,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
-  it.effect("opens a current RuCode home while a running server owns it", () =>
-=======
   it.effect("rejects a newer schema before changing the journal mode or clearing statistics", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* ServerConfig.ServerConfig;
@@ -228,7 +225,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
   );
 
   it.effect("opens a current RuCode home while a running server owns it", () =>
->>>>>>> refs/upstream-sync/pin
     Effect.gen(function* () {
       yield* migrateTo();
       yield* ownT3Home();

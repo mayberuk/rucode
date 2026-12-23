@@ -444,7 +444,8 @@ function titleStyleRules(hasInstructions: boolean): string {
   if (hasInstructions) {
     return "- Follow the user's title instructions at the end of this prompt. Where they conflict with these rules, including on length and format, they win.";
   }
-  return `- Write a natural, specific sidebar label in the user's language, in sentence case. Aim for 24 characters and 2-4 words.
+  return `- Write a natural, specific sidebar label in the user's language, in sentence case.
+- 3-7 words, fewer than 40 characters.
 - Before shortening, identify what would make a similar title wrong. Keep that distinction: the affected platform rather than the working one, an exact code name, or both sides of a comparison. Use “vs” for a true comparison.
 - Omit the project even if spaced differently. Cut generic verbs, process words, and redundant modifiers first. Go longer to keep meaning. Never clip a word or use ellipses.`;
 }
@@ -581,12 +582,7 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
     needsRefinement: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   });
 
-  // Rewritten here: upstream replaces `lengthRule`, so changing the word count there conflicts.
-  return {
-    // The newline keeps the match off the previous title, which is quoted above the rule.
-    prompt: hasInstructions ? prompt : prompt.replace("\n- 3-8 words,", "\n- 3-7 words,"),
-    outputSchema,
-  };
+  return { prompt, outputSchema };
 }
 
 function delimiterAbsentFrom(label: string, content: string): string {

@@ -899,12 +899,17 @@ function PoolSection({
                 autoComplete="off"
                 maxLength={40}
                 value={draft}
-                placeholder={poolDisplayName(group.key, group.provider, {
-                  ...fleet,
-                  pools: fleet.pools.map((pool) =>
-                    pool.key === group.key ? { ...pool, name: null } : pool,
-                  ),
-                })}
+                placeholder={poolDisplayName(
+                  group.key,
+                  group.provider,
+                  {
+                    ...fleet,
+                    pools: fleet.pools.map((pool) =>
+                      pool.key === group.key ? { ...pool, name: null } : pool,
+                    ),
+                  },
+                  resolve,
+                )}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.nativeEvent.isComposing) void save();

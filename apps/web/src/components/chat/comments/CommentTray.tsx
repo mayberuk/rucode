@@ -15,7 +15,7 @@ import {
 import { useId, useState, type ComponentProps } from "react";
 
 import { assistantCitationHighlights } from "~/lib/assistantCitationHighlights";
-import { assistantCitationNavigation } from "~/lib/assistantCitationNavigation";
+import { openAssistantCitation, sideChatParentId } from "~/lib/assistantCitationNavigation";
 import { cn } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 import { Button } from "../../ui/button";
@@ -80,7 +80,7 @@ function Row({
   const { setNodeRef, listeners, isDragging, transform } = useSortable({ id, transition: null });
   const jump = () => {
     const source = readThreadShell(scopeThreadRef(citation.environmentId, citation.threadId));
-    void navigate(assistantCitationNavigation(citation, source));
+    openAssistantCitation(navigate, citation, sideChatParentId(source));
   };
   const remove = () => useHeldCommentsStore.getState().remove(threadKey, id);
 

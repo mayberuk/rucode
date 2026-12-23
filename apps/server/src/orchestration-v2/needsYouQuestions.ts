@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - loaded by plain Node scripts outside the Effect runtime, so it hashes with node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- loaded by plain Node scripts outside the Effect runtime, so it hashes with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
 import {

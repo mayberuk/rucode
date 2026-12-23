@@ -1,9 +1,6 @@
 import {
-<<<<<<< HEAD
-  threadContextRecord,
-=======
   collectComposerContextReferences,
->>>>>>> refs/upstream-sync/pin
+  threadContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -18,11 +15,8 @@ import {
   type SlackContextRecord,
   ComposerContextId,
   EnvironmentId,
-<<<<<<< HEAD
   MessageId,
-=======
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
->>>>>>> refs/upstream-sync/pin
   RuntimeRequestId,
   SlackChannelId,
   SlackTs,
@@ -33,12 +27,8 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-<<<<<<< HEAD
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
-import { responseContextRecord } from "../../lib/composerContextRecords";
-=======
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
->>>>>>> refs/upstream-sync/pin
+import { responseContextRecord } from "../../lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
 import {
   questionAttachmentDraftId,
@@ -357,7 +347,6 @@ it.each([
 });
 
 it.each([
-<<<<<<< HEAD
   { mode: "local paste", foreign: false, question: false },
   { mode: "remote paste", foreign: true, question: false },
   { mode: "question answer", foreign: false, question: true },
@@ -536,7 +525,8 @@ it.each([
   const ids = [thread.contextId, reply.contextId, ...slacks.map((slack) => slack.contextId)];
   expect(new Set(ids).size).toBe(ids.length);
 });
-=======
+
+it.each([
   { kind: "file", cached: true, concurrent: false, full: false },
   { kind: "file", cached: false, concurrent: true, full: false },
   { kind: "image", cached: true, concurrent: false, full: false },
@@ -744,4 +734,3 @@ it.each([
     ]);
   },
 );
->>>>>>> refs/upstream-sync/pin

@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { PluginCardError } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   BanIcon,
   CheckIcon,
@@ -101,6 +101,7 @@ export function JarvisProposalCard({
   threadRef,
 }: PluginCardRendererProps<"jarvis.proposal">) {
   const gt = useGT();
+  const m = useMessages();
   const { timestampFormat } = use(TimelineRowCtx);
   const composer = useComposerHandleContext();
   const threadCards = usePluginThreadCards(threadRef)?.cards ?? [];
@@ -238,7 +239,8 @@ export function JarvisProposalCard({
         ? "text-warning-foreground"
         : "text-muted-foreground";
   const labelTone = proposed ? "text-foreground" : "text-muted-foreground";
-  const formatAt = (iso: string) => formatDayAwareTimestamp(iso, timestampFormat) || iso;
+  const formatAt = (iso: string) =>
+    formatDayAwareTimestamp(iso, timestampFormat, undefined, undefined, m) || iso;
   const lead = isLeadProposal(card, threadCards);
 
   return (

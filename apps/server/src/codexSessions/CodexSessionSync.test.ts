@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Codex names session directories by the host's local date.
+// oxlint-disable effecttsgo/global-date -- Codex names session directories by the host's local date.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -37,7 +37,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { importedThreadRows } from "../project/AgentSessionImporter.ts";
 import * as CodexSessionSync from "./CodexSessionSync.ts";
@@ -197,7 +197,12 @@ const withFixture = <A, E, R>(body: (fixture: Fixture) => Effect.Effect<A, E, R>
       },
       sessionListings: () => sessionListings,
     });
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerOrchestration, NodeServices.layer)));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(layerOrchestration, NodeServices.layer)),
+    // Set before the layers build, or their hourly cleanup replays every hour since 1970.
+    (test) => Effect.andThen(TestClock.setTime(STARTED_MS), test),
+  );
 
 const writeParent = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
@@ -342,7 +347,6 @@ describe("CodexSessionSync", () => {
   it.effect("adopts the matching rollout as a read-only Codex child and streams it", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const rollout = yield* fixture.writeRollout(
           "rollout-2026-11-20T10-00-01-one.jsonl",
@@ -438,7 +442,6 @@ describe("CodexSessionSync", () => {
   it.effect("streams two concurrent runs in one folder into the child whose prompt matches", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const path = yield* Path.Path;
         yield* fixture.writeFile(path.join(fixture.repo, "prompt.md"), "list the files\n");
@@ -481,7 +484,6 @@ describe("CodexSessionSync", () => {
   it.effect("records a run with no rollout in its folder as unmatched after 120 seconds", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         yield* fixture.writeRollout(
           "rollout-2026-11-20T10-00-01-other.jsonl",
@@ -522,7 +524,6 @@ describe("CodexSessionSync", () => {
   it.effect("keeps searching and adopts a rollout that appears within the window", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const { sync } = yield* fixture.start;
         yield* emitCommand("item-1", `codex exec -C ../other "reply ok"`);
@@ -546,7 +547,6 @@ describe("CodexSessionSync", () => {
   it.effect("never searches for an --ephemeral run", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         yield* fixture.writeRollout(
           "rollout-2026-11-20T10-00-01-one.jsonl",
@@ -568,7 +568,6 @@ describe("CodexSessionSync", () => {
   it.effect("completes the child's root node on task_complete and stops watching", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const rollout = yield* fixture.writeRollout(
           "rollout-2026-11-20T10-00-01-one.jsonl",
@@ -605,7 +604,6 @@ describe("CodexSessionSync", () => {
   it.effect("interrupts a child whose rollout stops growing for 30 minutes", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const rollout = yield* fixture.writeRollout(
           "rollout-2026-11-20T10-00-01-one.jsonl",
@@ -649,7 +647,6 @@ describe("CodexSessionSync", () => {
   it.effect("resumes from the saved offset after a restart without duplicating items", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const meta = sessionMeta("session-one", fixture.repo, "2026-11-20T10:00:01.000Z");
         const rollout = yield* fixture.writeRollout(
@@ -692,7 +689,6 @@ describe("CodexSessionSync", () => {
     withFixture((fixture) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        yield* TestClock.setTime(STARTED_MS);
         yield* writeParent;
         const rollout = yield* fixture.writeRollout(
           "rollout-2026-11-20T10-00-01-one.jsonl",

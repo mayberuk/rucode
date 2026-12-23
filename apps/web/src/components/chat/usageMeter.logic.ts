@@ -6,8 +6,9 @@ import {
   remainingPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { mSource } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 export type UsageMeterFreshness = "live" | "stale" | "unavailable";
 export type UsageMeterTone = "error" | "warning" | null;
@@ -66,7 +67,7 @@ export function usageMeterModel(
     readonly environmentConnected: boolean;
     readonly now: number;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): UsageMeterModel | null {
   const { limits, environmentConnected, now } = input;
   if (limits === undefined) return null;

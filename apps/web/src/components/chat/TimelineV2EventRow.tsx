@@ -1,25 +1,9 @@
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { WorkLogBlock } from "./WorkLog";
-<<<<<<< HEAD
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useAtomValue } from "@effect/atom-react";
-import { environmentThreadDetails } from "../../state/threads";
-import {
-  subagentGroupSummary,
-  summarizeSubagentStatuses,
-} from "@t3tools/client-runtime/state/subagent-display";
-import { useGT, useMessages, plural, part } from "gt-react";
-import { memo, use, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
-import { cn } from "~/lib/utils";
-import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
-import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
-import { AccountSwitchDivider } from "./AccountSwitchDivider";
-=======
 import { use } from "react";
 import { V2LifecycleRow } from "./V2LifecycleRow";
->>>>>>> refs/upstream-sync/pin
+import { AccountSwitchDivider } from "./AccountSwitchDivider";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";

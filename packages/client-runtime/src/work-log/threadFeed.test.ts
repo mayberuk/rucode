@@ -4,7 +4,6 @@ import {
   type AccountSwitchRecord,
   CheckpointId,
   ContextHandoffId,
-  EnvironmentId,
   CheckpointScopeId,
   EnvironmentId,
   MessageId,

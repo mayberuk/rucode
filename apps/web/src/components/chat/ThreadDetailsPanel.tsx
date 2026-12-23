@@ -30,7 +30,7 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
-  ThreadDetailsUsageMeter,
+  ThreadDetailsThreadUsageMeter,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
@@ -43,14 +43,11 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
-<<<<<<< HEAD
 import { CoordinatorDesk } from "../coordinator/CoordinatorDesk";
 import { useCoordinatorFeed } from "../coordinator/useCoordinator";
 import { InitiativeDetailsSection } from "../../pluginCards/live/InitiativeDetailsSection";
-=======
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
->>>>>>> refs/upstream-sync/pin
 import { useClientSettings } from "../../hooks/useSettings";
 import { useProject } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
@@ -399,12 +396,12 @@ function StandardThreadDetails(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           usageMeter: visible.usageMeter ? (
-            <ThreadDetailsUsageMeter
+            <ThreadDetailsThreadUsageMeter
               environmentId={props.environmentId}
               threadId={props.threadId}
+              cwd={props.gitCwd}
               providerInstanceId={props.usage.providerInstanceId}
               model={props.usage.model}
-              providers={props.usage.providers}
               sources={props.usage.sources}
             />
           ) : null,

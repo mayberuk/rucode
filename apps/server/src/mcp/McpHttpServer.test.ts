@@ -40,22 +40,14 @@ import {
 } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
-<<<<<<< HEAD
-import * as ProjectService from "../project/ProjectService.ts";
-import * as AccountRegistry from "../accounts/AccountRegistry.ts";
-import * as PluginCards from "../pluginCards/core/PluginCards.ts";
-import * as UsageFederation from "../usage/ledger/UsageFederation.ts";
-import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
-=======
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
->>>>>>> refs/upstream-sync/pin
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
@@ -69,27 +61,24 @@ import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as PluginCards from "../pluginCards/core/PluginCards.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PreviewManager from "../preview/Manager.ts";
-<<<<<<< HEAD
-
-import * as DeviceService from "../device/DeviceService.ts";
-import * as GitManager from "../git/GitManager.ts";
-import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
-=======
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
->>>>>>> refs/upstream-sync/pin
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as UsageFederation from "../usage/ledger/UsageFederation.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import * as McpSessionRegistryTestkit from "./McpSessionRegistry.testkit.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -545,46 +534,52 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
 );
 
 it.effect("serves usage_read as a read-only tool and sends its times as ISO strings", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse("2026-10-03T14:00:00.000Z"));
-    const server = yield* McpServer.McpServer;
-    expect(server.tools.map(({ tool }) => tool.name)).toEqual(["usage_read"]);
-    expect(server.tools[0]!.tool.annotations).toMatchObject({
-      title: "Read account usage",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-    });
+  // The clock moves before the server starts, so none of its timers has to catch up.
+  TestClock.setTime(Date.parse("2026-10-03T14:00:00.000Z")).pipe(
+    Effect.andThen(
+      Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        expect(server.tools.map(({ tool }) => tool.name)).toEqual(["usage_read"]);
+        expect(server.tools[0]!.tool.annotations).toMatchObject({
+          title: "Read account usage",
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+        });
 
-    const result = yield* callTool("usage_read", {});
+        const result = yield* callTool("usage_read", {});
 
-    expect(result.isError).toBe(false);
-    expect(result.structuredContent).toEqual({
-      asOf: "2026-10-03T14:00:00.000Z",
-      partial: false,
-      missingMachines: [],
-      pools: [],
-      burning: null,
-      thread: null,
-      spend: null,
-    });
-  }).pipe(
-    Effect.provide(
-      McpHttpServer.layerUsageToolkit.pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provide(
-          Layer.mergeAll(
-            McpToolAccessTestkit.liveThreadsLayer,
-            Layer.mock(UsageFederation.UsageFederation)({
-              read: () =>
-                DateTime.now.pipe(
-                  Effect.map((asOf) => ({ asOf, answers: [], machines: [], partial: false })),
-                ),
-            }),
-            Layer.mock(AccountRegistry.AccountRegistry)({ subscribe: () => Stream.empty }),
-            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-            Layer.mock(PluginCards.PluginCards)({}),
-            ServerSettings.layerTest(),
+        expect(result.isError).toBe(false);
+        expect(result.structuredContent).toEqual({
+          asOf: "2026-10-03T14:00:00.000Z",
+          partial: false,
+          missingMachines: [],
+          pools: [],
+          burning: null,
+          thread: null,
+          spend: null,
+        });
+      }).pipe(
+        Effect.provide(
+          McpHttpServer.layerUsageToolkit.pipe(
+            Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+            Layer.provide(
+              Layer.mergeAll(
+                McpToolAccessTestkit.liveThreadsLayer,
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real federation reads every linked machine; only the empty answer matters here.
+                Layer.mock(UsageFederation.UsageFederation)({
+                  read: () =>
+                    DateTime.now.pipe(
+                      Effect.map((asOf) => ({ asOf, answers: [], machines: [], partial: false })),
+                    ),
+                }),
+                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real registry reads the signed-in accounts on this machine.
+                Layer.mock(AccountRegistry.AccountRegistry)({ subscribe: () => Stream.empty }),
+                ProviderRegistry.layerEmpty,
+                Layer.succeed(PluginCards.PluginCards, PluginCards.unavailable),
+                ServerSettings.layerTest(),
+              ),
+            ),
           ),
         ),
       ),
@@ -837,21 +832,8 @@ it.effect(
           ),
         ).pipe(
           Layer.provide(ServerSettings.layerTest()),
-<<<<<<< HEAD
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-          Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (presented) =>
-                Effect.succeed(
-                  presented === token
-                    ? (scope as McpInvocationContext.McpThreadInvocationScope)
-                    : undefined,
-                ),
-            }),
-          ),
-=======
           Layer.provide(Layer.succeedContext(registryContext)),
->>>>>>> refs/upstream-sync/pin
         );
         yield* HttpRouter.serve(layerServer, {
           disableListenLog: true,
@@ -1108,21 +1090,8 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         ),
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
-<<<<<<< HEAD
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (token) =>
-              Effect.succeed(
-                token === providerToken
-                  ? (providerScope as McpInvocationContext.McpThreadInvocationScope)
-                  : undefined,
-              ),
-          }),
-        ),
-=======
         Layer.provide(Layer.succeedContext(registryContext)),
->>>>>>> refs/upstream-sync/pin
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
             authenticate: (request) =>
@@ -1550,7 +1519,9 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           arguments: { kind: "bug", subject: "", expected: "a", actual: "b", workaround: "" },
         });
 
-      expect((yield* settings.getSettings).agentFeedback.mode).toBe("on-request");
+      expect((yield* settings.getSettings).agentFeedback.mode).toBe("off");
+      expect(yield* found).toEqual([]);
+      yield* settings.updateSettings({ agentFeedback: { mode: "on-request" } });
       expect(yield* found).toEqual(expect.arrayContaining(["t3_feedback"]));
       for (const token of [agentToken, "cliToken"]) {
         expect(yield* listed(token)).toEqual(["t3_feedback"]);
@@ -1600,39 +1571,8 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
-<<<<<<< HEAD
-          Layer.provide(ServerSettings.layerTest()),
-          Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) => Effect.succeed(scopes.get(token)),
-            }),
-          ),
-          Layer.provide(
-            Layer.mergeAll(
-              McpToolAccessTestkit.liveThreadsLayer,
-              Layer.mock(ProjectService.ProjectService)({}),
-              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-              Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-              Layer.mock(PullRequestService.PullRequestService)({
-                servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
-              }),
-              Layer.mock(GitManager.GitManager)({}),
-              Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
-              Layer.mock(Orchestrator.OrchestratorV2)({}),
-              Layer.mock(ProjectionStore.ProjectionStoreV2)({
-                getThreadShell: (threadId) =>
-                  Effect.succeed({
-                    projectId: ProjectId.make(threadId.replace("thread-", "project-")),
-                  } as never),
-              }),
-              NodeServices.layer,
-              NodeCrypto.layer,
-            ),
-          ),
-=======
           Layer.provide(Layer.succeedContext(registryContext)),
           Layer.provide(Layer.succeedContext(supportContext)),
->>>>>>> refs/upstream-sync/pin
         );
         yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
           Layer.build,
@@ -1735,39 +1675,8 @@ it.effect("waits on a thread's unanswered forge lookup once, not once per MCP re
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerPullRequestsToolkit,
       ).pipe(
-<<<<<<< HEAD
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (token) => Effect.succeed(token === "hungForgeToken" ? scope : undefined),
-          }),
-        ),
-        Layer.provide(
-          Layer.mergeAll(
-            McpToolAccessTestkit.liveThreadsLayer,
-            Layer.mock(ProjectService.ProjectService)({}),
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-            Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
-            // A `gh auth token` stuck on the secret service never hands back an answer in time.
-            Layer.mock(PullRequestService.PullRequestService)({
-              servesProject: () =>
-                Deferred.succeed(lookupStarted, undefined).pipe(Effect.andThen(Effect.never)),
-            }),
-            Layer.mock(GitManager.GitManager)({}),
-            Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
-            Layer.mock(Orchestrator.OrchestratorV2)({}),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              getThreadShell: () =>
-                Effect.succeed({ projectId: ProjectId.make("project-1") } as never),
-            }),
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ),
-        ),
-=======
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(Layer.succeedContext(supportContext)),
->>>>>>> refs/upstream-sync/pin
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -1951,22 +1860,28 @@ const withCoordinatorProbe = <A, E>(
           ),
         ).pipe(
           Layer.provide(coordinator ?? Layer.empty),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) => {
-                const scope = scopes.get(token);
-                return Effect.succeed(
-                  scope?.thread
-                    ? ({
-                        ...scope,
-                        thread: scope.thread,
-                      } satisfies McpInvocationContext.McpThreadInvocationScope)
-                    : undefined,
-                );
-              },
-            }),
+            Layer.effect(
+              McpSessionRegistry.McpSessionRegistry,
+              Effect.map(McpSessionRegistry.McpSessionRegistry, (real) =>
+                McpSessionRegistry.McpSessionRegistry.of({
+                  ...real,
+                  resolve: (token) => {
+                    const scope = scopes.get(token);
+                    return Effect.succeed(
+                      scope?.thread
+                        ? ({
+                            ...scope,
+                            thread: scope.thread,
+                          } satisfies McpInvocationContext.McpThreadInvocationScope)
+                        : undefined,
+                    );
+                  },
+                }),
+              ),
+            ).pipe(Layer.provide(McpSessionRegistryTestkit.layer)),
           ),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
@@ -1980,6 +1895,7 @@ const withCoordinatorProbe = <A, E>(
           ),
         );
 
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; only its role lookups matter here.
       const withCoordinator = Layer.mock(CoordinatorService.CoordinatorService)({
         isCoordinatorThread: (id) =>
           coordinatorLookupFails.has(id)

@@ -34,18 +34,8 @@ To hide the microphone and disable the shortcut, open **Settings → Voice**. On
 
 The **Model** line downloads the selected model. To pick another, open **Advanced → Models**, filter by language, download a model, and select **Use model** (reuses matching files from Handy or the Hugging Face cache, or link an existing file via **Use existing**—Core ML/ONNX/MLX builds aren't supported).
 
-<<<<<<< HEAD
 For **Use existing**, enter the path on the environment that transcribes. RuCode verifies the file matches a model in its list and uses it in place. Removing the model from RuCode leaves that file on disk.
 
-- **Advanced**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (disable if live preview lags).
-- **Unload now** in **Advanced** frees the loaded model from memory while the engine is idle. The model stays downloaded and selected and loads again when you next transcribe.
-
-## Dictate and shortcuts
-
-- Press the microphone button or `mod+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**).
-- Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
-- Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically. Desktop browser annotations record inside RuCode, outside the page you are annotating.
-=======
 - **Advanced → Recognition**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (transcribes while you record so the text is ready sooner; turn it off if your machine falls behind).
 - **Unload now** in **Advanced → Recognition** (on mobile, **Settings → Voice → Advanced → Model memory**) frees the loaded model from memory while the engine is idle. The model stays downloaded and selected. Hovering over or focusing the microphone, or returning to a mobile composer, can load it again before you record. Choose **Immediately** to skip automatic preloading.
 
@@ -54,8 +44,7 @@ For **Use existing**, enter the path on the environment that transcribes. RuCode
 - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
 - Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
 - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
-- Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
->>>>>>> refs/upstream-sync/pin
+- Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically. Desktop browser annotations record inside RuCode, outside the page you are annotating.
 
 ## Improve recognition and cleanup
 
@@ -66,10 +55,6 @@ For **Use existing**, enter the path on the environment that transcribes. RuCode
 
 ## Microphones and testing
 
-<<<<<<< HEAD
-- **Microphone priority**: Rank built-in, wired, Bluetooth, and CarPlay (iOS) devices in **Settings → Voice**. RuCode uses the first connected device in the list.
-=======
 - **Microphone priority**: Rank built-in, wired, Bluetooth, and CarPlay (iOS) devices—RuCode uses the first connected device in the list. On web and desktop the list is in **Settings → Voice → Advanced → Microphone**; on mobile it is in **Settings → Voice**.
->>>>>>> refs/upstream-sync/pin
 - **Test**: Use **Test microphone** (local 10-second loopback, no transcription) to verify input, and **Test model** to preview raw transcription without cleanup.
 - Browser recording requires **HTTPS** or `localhost`—for plain-HTTP remote servers, use the desktop app.

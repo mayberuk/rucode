@@ -82,19 +82,14 @@ export function ThreadDetailsCard({
   // opened as a popover before it measured can turn out to fit beside a preview.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the open flag in the right panel store from popover to inline when the derived mode turns inline
   useLayoutEffect(() => {
-<<<<<<< HEAD
-    if (desk && !inlineOpen)
-      useRightPanelStore.getState().setThreadPanelOpen(threadRef, "inline", true);
-    if (mode === "inline" && popoverOpen)
-      useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", false);
-  }, [desk, inlineOpen, mode, popoverOpen, threadRef]);
-=======
-    if (mode !== "inline" || !popoverOpen) return;
     const panels = useRightPanelStore.getState();
-    panels.setThreadPanelOpen(threadRef, "popover", false);
-    panels.setThreadPanelOpen(threadRef, "inline", true);
-  }, [mode, popoverOpen, threadRef]);
->>>>>>> refs/upstream-sync/pin
+    if (mode === "inline" && popoverOpen) {
+      panels.setThreadPanelOpen(threadRef, "popover", false);
+      panels.setThreadPanelOpen(threadRef, "inline", true);
+    } else if (desk && !inlineOpen) {
+      panels.setThreadPanelOpen(threadRef, "inline", true);
+    }
+  }, [desk, inlineOpen, mode, popoverOpen, threadRef]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
   // Re-measures when the density or measurement key changes, so each density's
   // height is measured once it renders.

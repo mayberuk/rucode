@@ -13,13 +13,14 @@ import {
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
+  type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@t3tools/contracts";
 
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { readEnvironment } from "../../state/environments";
+import { readEnvironment, useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -159,6 +160,28 @@ export function useUpdateScopedSettings() {
       (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }, m),
       options?.onFailed,
     );
+}
+
+/** For rules that must agree on every machine, saved from a page that has no settings scope. */
+export function useUpdateEveryEnvironmentSettings() {
+  const m = useMessages();
+  const { environments } = useEnvironments();
+  // Holds each session open, so the permission read at save time has an answer.
+  useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
+  const run = useRunScopedPlan();
+  return (patch: ServerSettingsPatch, options?: { readonly onFailed?: () => void }) => {
+    const scope = {
+      kind: "all" as const,
+      label: m(msg("All environments")),
+      members: [],
+      environmentIds: environments.map(({ environmentId }) => environmentId),
+    };
+    run(
+      environments,
+      (current) => planScopedSettingsPatch(scope, current, patch, {}, m),
+      options?.onFailed,
+    );
+  };
 }
 
 export function useClearScopedSettings() {

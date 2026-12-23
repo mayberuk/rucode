@@ -350,7 +350,6 @@ describe("projectThreadAwarenessV2", () => {
     ).toBeNull();
   });
 
-<<<<<<< HEAD
   const request = (
     id: string,
     kind: "command" | "user_input",
@@ -395,7 +394,7 @@ describe("projectThreadAwarenessV2", () => {
       ).toBe(phase);
     },
   );
-=======
+
   it("keeps what outlives a subagent's run waiting on the user after that run ends", () => {
     const finishedChild = (userOnly: boolean, runningSubagentCount?: number) =>
       subagentUserWait({
@@ -424,7 +423,6 @@ describe("projectThreadAwarenessV2", () => {
     expect(finishedChild(false, 1)).toEqual({ id: "request-link-card", waitsForInput: false });
     expect(finishedChild(false, 0)).toBeNull();
   });
->>>>>>> refs/upstream-sync/pin
 
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(

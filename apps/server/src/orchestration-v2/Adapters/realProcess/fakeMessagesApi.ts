@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fake API is a plain loopback HTTP server the real CLI calls.
+// oxlint-disable effecttsgo/node-builtin-import -- the fake API is a plain loopback HTTP server the real CLI calls.
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

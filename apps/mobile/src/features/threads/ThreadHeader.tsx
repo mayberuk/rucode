@@ -53,13 +53,8 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
-<<<<<<< HEAD
   /** Set while this thread is a role of a run, as the way back to the Run page. */
   readonly onOpenRun?: () => void;
-  readonly hasSubagents?: boolean;
-  readonly onOpenAgentsInspector?: () => void;
-=======
->>>>>>> refs/upstream-sync/pin
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -134,7 +129,6 @@ export function ThreadHeader(props: {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
-<<<<<<< HEAD
   if (props.onOpenRun) {
     actions.push({
       accessibilityLabel: gt`Open run`,
@@ -143,17 +137,6 @@ export function ThreadHeader(props: {
       onPress: props.onOpenRun,
     });
   }
-  if (props.hasSubagents && props.onOpenAgentsInspector) {
-    actions.push({
-      accessibilityLabel: gt`Agents`,
-      icon: "person.2",
-      selected: agentsVisible,
-      separateBackground: false,
-      onPress: agentsVisible ? toggleAuxiliaryPane : props.onOpenAgentsInspector,
-    });
-  }
-=======
->>>>>>> refs/upstream-sync/pin
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,

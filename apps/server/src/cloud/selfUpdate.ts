@@ -52,20 +52,14 @@ import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import {
-<<<<<<< HEAD
+  compareExactServiceVersions,
   decodeServiceLauncherContext,
   decodeServiceUnit,
   isExactServiceVersion,
   SERVICE_LAUNCHER_CONTEXT_ENV,
 } from "./serviceProtocol.ts";
-=======
-  compareExactServiceVersions,
-  decodeServiceUnit,
-  isExactServiceVersion,
-} from "./serviceProtocol.ts";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
->>>>>>> refs/upstream-sync/pin
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -97,45 +91,6 @@ export class ServerSelfUpdate extends Context.Service<
  * updates can go. The boot service says so through its IPC context. The SSH launcher and the
  * install script's `t3` start this home's pinned runtime directly, without one.
  */
-<<<<<<< HEAD
-export const pruneRuntimesOnStart = Effect.fn("cloud.server_self_update.prune_on_start")(
-  function* (input: { readonly baseDir: string; readonly managed: boolean }) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const platform = yield* HostProcess.Platform;
-    const executablePath = yield* HostProcess.ExecutablePath;
-    const { entryPath } = pinnedRuntimePaths(path, input.baseDir, packageJson.version, platform);
-    // The executable path is resolved, so it names the real path of a symlinked RuCode home.
-    const realEntryPath = yield* fs.realPath(entryPath).pipe(Effect.orElseSucceed(() => entryPath));
-    if (!input.managed && executablePath !== entryPath && executablePath !== realEntryPath) {
-      return [];
-    }
-    const unitPath = yield* bootServiceUnitPath();
-    // A stopped service's unit still names the launcher runtime it will start.
-    const unit =
-      unitPath === undefined
-        ? Option.none<string>()
-        : yield* fs.readFile(unitPath).pipe(Effect.map(decodeServiceUnit), Effect.option);
-    const program = Option.flatMapNullishOr(unit, bootServiceProgramOf);
-    // The unit may name it through another spelling of a symlinked RuCode home.
-    const references = Option.isNone(program)
-      ? []
-      : [
-          program.value,
-          yield* fs.realPath(program.value).pipe(Effect.orElseSucceed(() => program.value)),
-        ];
-    const removed = yield* prunePinnedRuntimes({
-      baseDir: input.baseDir,
-      keep: [packageJson.version],
-      references,
-    });
-    if (removed.length > 0) {
-      yield* Effect.logInfo("Removed unused t3 runtimes.", { versions: removed });
-    }
-    return removed;
-  },
-);
-=======
 export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(function* (input: {
   readonly baseDir: string;
   readonly managed: boolean;
@@ -178,7 +133,6 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
   }
   return removed;
 });
->>>>>>> refs/upstream-sync/pin
 
 /** The client checks this when planning; the host checks again because its database may have
  * moved on since (another client updated it). Stable and Nightly each build their own commits,
@@ -278,21 +232,15 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
-<<<<<<< HEAD
         yield* refuseUnenforcedUpdateWhileWorking(input);
         return yield* desktopAppUpdate.run(
           reportProgress,
-          input.channel === undefined
-            ? undefined
-            : { channel: input.channel, targetVersion: input.targetVersion },
+          {
+            targetVersion: input.targetVersion,
+            ...(input.channel === undefined ? {} : { channel: input.channel }),
+          },
           input.stageOnly === true ? { stageOnly: true } : undefined,
         );
-=======
-        return yield* desktopAppUpdate.run(reportProgress, {
-          targetVersion: input.targetVersion,
-          ...(input.channel === undefined ? {} : { channel: input.channel }),
-        });
->>>>>>> refs/upstream-sync/pin
       }
       return yield* failWith(
         "This server is managed by the RuCode desktop app on its machine; update the desktop app to update it.",
@@ -317,15 +265,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
     }
-<<<<<<< HEAD
-    if (input.stageOnly !== true) yield* refuseUnenforcedUpdateWhileWorking(input);
-    if (yield* Ref.getAndSet(inFlight, true)) {
-=======
+    const stageOnly = input.stageOnly === true;
+    if (!stageOnly) yield* refuseUnenforcedUpdateWhileWorking(input);
     // The pinned runtime lock serializes preparation. A click can wait for staging, but only
     // one request may hand off to the launcher.
-    const stageOnly = input.stageOnly === true;
     if (yield* stageOnly ? Ref.get(installing) : Ref.getAndSet(installing, true)) {
->>>>>>> refs/upstream-sync/pin
       return yield* failWith("A server update is already in progress.");
     }
 
@@ -423,6 +367,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if ((yield* readAlwaysOn(secrets)) !== true) return;
       if (yield* Ref.get(installing)) return;
+      if (checkEnforcedUpdate !== undefined) yield* checkEnforcedUpdate;
       const targetVersion = yield* mirror === undefined
         ? resolveNewestVersion(channel)
         : resolveMirrorVersion(mirror, channel);

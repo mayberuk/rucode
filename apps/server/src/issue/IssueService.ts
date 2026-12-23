@@ -41,15 +41,12 @@ import {
   type IssueRef,
   type IssueScopeRef,
   type IssueSetStateInput,
-<<<<<<< HEAD
   type IssueSnapshotAttachment,
   type IssueSnapshotInput,
   type IssueSnapshotResult,
   type IssueSnapshotSkippedFile,
-=======
   type IssueSummariesInput,
   type IssueSummary,
->>>>>>> refs/upstream-sync/pin
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
@@ -391,22 +388,11 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(project.repositoryIdentity)
       : repositoryIdentities.resolve(project.workspaceRoot).pipe(Effect.orElseSucceed(() => null))
     ).pipe(
-<<<<<<< HEAD
-      Effect.flatMap((repositoryIdentity) =>
-        resolveStandaloneBindings(binding).pipe(
-          Effect.map((standalone) => [
-            ...standalone,
-            ...resolveGitHostBindings({ ...project, repositoryIdentity }),
-            ...notesBinding,
-          ]),
-        ),
-      ),
-=======
       Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
         ...standalone,
         ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+        ...notesBinding,
       ]),
->>>>>>> refs/upstream-sync/pin
     );
 
   const listProjects = (filter: {
@@ -768,7 +754,6 @@ const make = Effect.gen(function* () {
     capabilities: project.api.capabilities,
   });
 
-<<<<<<< HEAD
   /** Names and sizes only; a listing that fails leaves the issue readable without its files. */
   const listFiles = (
     project: SupportedProject,
@@ -787,7 +772,6 @@ const make = Effect.gen(function* () {
       ),
     );
   };
-=======
   const summaries = Effect.fn("IssueService.summaries")(function* (input: IssueSummariesInput) {
     const project = yield* requireProject(input);
     const read = project.api.getIssueSummaries;
@@ -801,7 +785,6 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.mapError(toIssueError("summaries")));
     return items.map((item) => ({ ...item, tracker, host, scope }));
   });
->>>>>>> refs/upstream-sync/pin
 
   const detail: IssueService["Service"]["detail"] = (input) =>
     requireProject(input).pipe(
@@ -823,14 +806,10 @@ const make = Effect.gen(function* () {
             ? read
             : Cache.get(details, new DetailRead(detailCacheKey(project, input.key), read));
         return issue.pipe(
-          Effect.flatMap((found) =>
-            listFiles(project, target).pipe(
-              Effect.map((attachments) => ({
-                ...toDetail(project, found),
-                ...(attachments === undefined ? {} : { attachments }),
-              })),
-            ),
-          ),
+          Effect.zipWith(listFiles(project, target), (found, attachments) => ({
+            ...toDetail(project, found),
+            ...(attachments === undefined ? {} : { attachments }),
+          })),
         );
       }),
     );
@@ -1200,29 +1179,22 @@ const make = Effect.gen(function* () {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
     const named = select?.scope?.trim().toLowerCase();
-<<<<<<< HEAD
-    const prefix = select?.key?.toLowerCase();
+    const key = select?.key?.trim();
+    const prefix = key?.toLowerCase();
+    const prefixed = key !== undefined && PREFIXED_KEY.test(key);
     // Notes are bound last, so a note's key would otherwise land on the project's first tracker.
+    // Notes leading means they are the only tracker, where a note named by hand can look prefixed.
     const noteBinding =
-      prefix !== undefined && isGeneratedNoteKey(prefix)
+      prefix !== undefined && (isGeneratedNoteKey(prefix) || supported[0]?.tracker === NOTES_KIND)
         ? supported.find((candidate) => candidate.tracker === NOTES_KIND)
         : undefined;
     const own =
       named === undefined
         ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
           noteBinding ??
-          supported[0])
-=======
-    const key = select?.key?.trim();
-    const prefix = key?.toLowerCase();
-    const prefixed = key !== undefined && PREFIXED_KEY.test(key);
-    const own =
-      named === undefined
-        ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
           (prefixed
             ? supported.find((candidate) => registry.standaloneKinds.includes(candidate.tracker))
             : supported[0]))
->>>>>>> refs/upstream-sync/pin
         : supported.find((candidate) => candidate.scope.toLowerCase() === named);
     if (own === undefined && named === undefined) {
       return yield* new IssueOperationError({

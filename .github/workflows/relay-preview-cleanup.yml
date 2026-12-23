@@ -36,7 +36,7 @@ jobs:
       )
     permissions:
       actions: write
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Cancel waiting Deploy relay preview runs for PR
@@ -152,15 +152,11 @@ jobs:
   list_closed_previews:
     name: List closed relay previews
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request_target'
-<<<<<<< HEAD
-    runs-on: ubuntu-24.04
-=======
     permissions:
       actions: write
       issues: read
       pull-requests: read
-    runs-on: blacksmith-8vcpu-ubuntu-2404
->>>>>>> refs/upstream-sync/pin
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       numbers: ${{ steps.list.outputs.numbers }}

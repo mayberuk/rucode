@@ -94,11 +94,8 @@ function makeFullThreadShell(
     latestRunCompletedAt: null,
     latestRunStopRequested: false,
     latestRunBackgroundWake: false,
-<<<<<<< HEAD
     latestRunQuietWake: false,
-=======
     latestRunQuiet: false,
->>>>>>> refs/upstream-sync/pin
     activeRunId: null,
     activityRunStartedAt: null,
     activityRunStatus: null,

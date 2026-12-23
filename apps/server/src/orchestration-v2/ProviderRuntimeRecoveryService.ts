@@ -21,13 +21,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-<<<<<<< HEAD
 import { type ClaudeTaskProcess, groupClaudeTaskProcesses } from "../process/taskProcesses.ts";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
-=======
 import * as DelegateLaunches from "./DelegateLaunches.ts";
->>>>>>> refs/upstream-sync/pin
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -1455,7 +1452,6 @@ export const make = Effect.gen(function* () {
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
   ) {
-<<<<<<< HEAD
     if (hasOtherLiveOwner) {
       yield* Effect.logDebug("Skipping provider recovery while another server owns this home");
       return {
@@ -1465,7 +1461,7 @@ export const make = Effect.gen(function* () {
         retiredEffects: 0,
         requeuedEffects: 0,
       };
-=======
+    }
     if (trigger === "startup" && Option.isSome(launches)) {
       // Check the current allowance before resending a parked child on this instance.
       const now = yield* DateTime.now;
@@ -1488,7 +1484,6 @@ export const make = Effect.gen(function* () {
           updatedAt: thread.latestRunCompletedAt ?? thread.updatedAt,
         });
       }
->>>>>>> refs/upstream-sync/pin
     }
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     const threadIds = yield* projections

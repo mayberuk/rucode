@@ -384,7 +384,7 @@ const usageInstancesOf = Effect.fn("UsageService.usageInstances")(function* <Con
   return yield* Effect.forEach(
     entries.filter(
       ([, instance]) =>
-        resolveProviderInstanceEnabled(instance) &&
+        usageInstanceEnabled(instance) &&
         (access === "any" ||
           (access === "allowed"
             ? instance.usageAccess === "allowed"
@@ -420,6 +420,7 @@ export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptD
       readonly format: TranscriptUsageFormat<unknown>;
       readonly directories: ReadonlyArray<{
         readonly dir: string;
+        readonly transcriptDirs?: readonly string[];
         readonly fileName?: string;
         readonly refreshing?: true;
         readonly instanceId: ProviderInstanceId;
@@ -455,7 +456,7 @@ export const listTranscriptDirectories = Effect.fn("UsageService.listTranscriptD
         ([, instance]) =>
           instance.driver === "grok" &&
           (includeUnallowed || instance.usageAccess === "allowed") &&
-          grokInstanceEnabled(instance),
+          usageInstanceEnabled(instance),
       ),
       ([id, instance]) =>
         Effect.gen(function* () {
@@ -948,44 +949,7 @@ export const make = Effect.gen(function* () {
     driver: ProviderDriver<Config, unknown, unknown>,
     settings: ServerSettingsValue,
     access: "allowed" | "unasked" = "allowed",
-<<<<<<< HEAD
   ) => usageInstancesOf(driver, settings, hostEnvironment, access);
-=======
-  ) {
-    const entries = Object.entries(settings.providerInstances).filter(
-      ([, instance]) => instance.driver === driver.driverKind,
-    );
-    const defaultId = defaultInstanceIdForDriver(driver.driverKind);
-    if (
-      driver.metadata.hasDefaultInstance !== false &&
-      !Object.hasOwn(settings.providerInstances, defaultId)
-    ) {
-      entries.push([defaultId, { driver: driver.driverKind }]);
-    }
-    const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
-    return yield* Effect.forEach(
-      entries.filter(
-        ([, instance]) =>
-          usageInstanceEnabled(instance) &&
-          (access === "allowed"
-            ? instance.usageAccess === "allowed"
-            : instance.usageAccess === undefined),
-      ),
-      Effect.fnUntraced(function* ([id, instance]) {
-        const instanceConfig: ProviderUsageInstance<Config> = {
-          instanceId: ProviderInstanceId.make(id),
-          config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
-          environment: yield* mergeProviderInstanceEnvironment(
-            instance.environment,
-            hostEnvironment,
-          ),
-          configured: Object.hasOwn(settings.providerInstances, id),
-        };
-        return instanceConfig;
-      }),
-    );
-  });
->>>>>>> refs/upstream-sync/pin
 
   // Enabled instances nobody has answered for yet. Finding a transcript folder only resolves paths.
   const accessRequests = Effect.fn("UsageService.accessRequests")(function* (
@@ -1021,11 +985,6 @@ export const make = Effect.gen(function* () {
     const dirs: Array<TranscriptSource> = [];
     const pending: Array<ScannedDir> = [];
     const seen = new Set<string>();
-<<<<<<< HEAD
-    const sources = yield* listTranscriptDirectories(settings, hostEnvironment, awaitRefresh);
-    for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
-=======
     const seenRoots = new Set<string>();
     const sourceIndexByKey = new Map<string, number>();
     const resolvePathWithFallback = (targetPath: string, cachedPath: string | undefined) =>
@@ -1040,47 +999,15 @@ export const make = Effect.gen(function* () {
           );
         }),
       );
-    const sources = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
-      Effect.gen(function* () {
-        const directories = yield* Effect.forEach(
-          yield* usageInstances(driver, settings),
-          (instance) => reader.directories(instance, { awaitRefresh }),
-        );
-        return {
-          provider: reader.provider,
-          format: reader.format,
-          directories: directories.flat(),
-        };
-      }),
-    );
-    // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
-    const grokDirectories = yield* Effect.forEach(
-      Object.values(settings.providerInstances).filter(
-        (instance) =>
-          instance.driver === "grok" &&
-          instance.usageAccess === "allowed" &&
-          usageInstanceEnabled(instance),
-      ),
-      (instance) =>
-        Effect.gen(function* () {
-          const environment = yield* mergeProviderInstanceEnvironment(
-            instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
-            hostEnvironment,
-          );
-          const home = yield* HostProcess.HomeDirectory;
-          return {
-            dir: path.resolve(
-              expandHomePath(environment.GROK_HOME?.trim() || path.join(home, ".grok"), home),
-              "sessions",
-            ),
-            fileName: "updates.jsonl",
-          };
-        }),
-    );
-    sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    const sources = yield* listTranscriptDirectories(settings, hostEnvironment, awaitRefresh);
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, transcriptDirs, fileName, refreshing } of directories) {
->>>>>>> refs/upstream-sync/pin
+      for (const {
+        dir: directory,
+        transcriptDirs,
+        fileName,
+        refreshing,
+        instanceId,
+      } of directories) {
         if (refreshing) {
           const key = `${provider}\0${directory}`;
           if (seen.has(key)) continue;
@@ -1797,11 +1724,16 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-<<<<<<< HEAD
-    const { provider, instanceId, format, dir, volumeId, physicalSourceId, fileName } = source;
-=======
-    const { provider, format, dir, volumeId, transcriptDirs, physicalSourceId, fileName } = source;
->>>>>>> refs/upstream-sync/pin
+    const {
+      provider,
+      instanceId,
+      format,
+      dir,
+      volumeId,
+      transcriptDirs,
+      physicalSourceId,
+      fileName,
+    } = source;
     const identity = {
       provider,
       instanceId,
@@ -3002,21 +2934,27 @@ export const make = Effect.gen(function* () {
     const resolved: Array<Omit<UsageTranscriptDirectory, "instanceCount">> = [];
     const owners = new Map<string, Set<ProviderInstanceId>>();
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
+      for (const {
+        dir: directory,
+        transcriptDirs,
+        fileName,
+        refreshing,
+        instanceId,
+      } of directories) {
         if (refreshing) continue;
-        const dir = yield* fileSystem
-          .realPath(directory)
-          .pipe(Effect.orElseSucceed(() => directory));
-        const dirKey = `${provider}\0${dir}`;
-        owners.set(dirKey, (owners.get(dirKey) ?? new Set()).add(instanceId));
-        if (settings.providerInstances[instanceId]?.usageAccess !== "allowed") continue;
-        resolved.push({
-          provider,
-          format,
-          instanceId,
-          dir,
-          ...(fileName === undefined ? {} : { fileName }),
-        });
+        for (const root of transcriptDirs ?? [directory]) {
+          const dir = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
+          const dirKey = `${provider}\0${dir}`;
+          owners.set(dirKey, (owners.get(dirKey) ?? new Set()).add(instanceId));
+          if (settings.providerInstances[instanceId]?.usageAccess !== "allowed") continue;
+          resolved.push({
+            provider,
+            format,
+            instanceId,
+            dir,
+            ...(fileName === undefined ? {} : { fileName }),
+          });
+        }
       }
     }
     return resolved.map((source): UsageTranscriptDirectory => ({

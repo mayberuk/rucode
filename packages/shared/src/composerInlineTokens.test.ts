@@ -230,8 +230,8 @@ describe("collectComposerInlineTokens", () => {
       ["看 @AGENTS.md。 谢谢", "AGENTS.md", 2],
       ["（看 @AGENTS.md）。 谢谢", "AGENTS.md", 3],
       ["See @AGENTS.md… then", "AGENTS.md", 4],
-      ["看 @文档（旧）。 谢谢", "文档（旧）", 2],
-      ["(see @foo（1) next", "foo（1", 5],
+      ["看 @docs/文档（旧）。 谢谢", "docs/文档（旧）", 2],
+      ["(see @dir/foo（1) next", "dir/foo（1", 5],
     ] as const) {
       const end = start + 1 + value.length;
       expect(collectComposerInlineTokens(text)).toEqual([

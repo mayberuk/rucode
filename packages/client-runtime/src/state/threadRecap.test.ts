@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- The rule under test reads ISO watermarks relative to a fixed epoch.
+// oxlint-disable effecttsgo/global-date -- The rule under test reads ISO watermarks relative to a fixed epoch.
 import { ProviderInstanceId, RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

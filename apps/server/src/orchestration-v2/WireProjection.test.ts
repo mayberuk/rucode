@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- A captured fixture is read synchronously at module load.
 import * as NodeFS from "node:fs";
 import {
   AccountKey,

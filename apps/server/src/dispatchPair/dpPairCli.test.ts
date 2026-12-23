@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the wire digest independently of the adapter.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Verify the wire digest independently of the adapter.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

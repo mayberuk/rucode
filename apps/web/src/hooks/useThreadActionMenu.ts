@@ -23,7 +23,7 @@ import {
   type ContextMenuSource,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { type M, useMessages, msg } from "gt-react";
+import { type M, useGT, useMessages, msg } from "gt-react";
 
 import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
 import { usePairForThread } from "../components/chat/pair/pairState";
@@ -68,7 +68,6 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { openThreadRecap } from "../state/threadRecap";
 import { readEnvironmentProviders, usePrimaryEnvironmentId } from "../state/environments";
 import { useAtomCommand } from "../state/use-atom-command";
-import { useGT } from "gt-react";
 import { isClaudeThread } from "../components/cliSession.logic";
 import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
 import { useContinueInTerminal } from "./useContinueInTerminal";
@@ -177,64 +176,27 @@ export function useThreadActionMenu(input: {
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId, m);
     const groups = joinableGroups([thread]);
-<<<<<<< HEAD
-    const items = buildThreadActionMenuItems({
-      canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
-      pair:
-        pairEntry === null
-          ? null
-          : {
-              slug: pairEntry.pair.initiative,
-              actions: pairActions(pairEntry.pair).filter((item) => pairControls.allowed(item.id)),
-            },
-      coordinator:
-        coordinatorThreadIds.get(threadRef.environmentId) === threadRef.threadId
-          ? { isCoordinator: true, isCoordinated: false, available: false }
-          : coordinatorMenuState(coordinatorFeed, threadRef.threadId),
-      canTriage: threadTriagePermitted(threadRef.environmentId),
-      canFind: onFind !== undefined,
-      canRecap: thread.latestUserMessageAt !== null,
-      canRename: onStartRename !== undefined,
-      ...(groups ? { grouped: !!thread.group, groups } : {}),
-      branch: thread.branch ?? null,
-      projectFilter: null,
-      isPinned: thread.pinnedAt != null,
-      isSettled: supports.settlement && thread.settledOverride === "settled",
-      autoSettleEnabled: thread.autoSettleDisabledAt == null,
-      isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
-      canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
-      dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
-      isRegeneratingTitle,
-      isRunning: !threadRuntimeCanArchive(thread.runtime),
-      hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-      supports,
-      snoozePresets,
-      canShareWithGuest,
-      canMoveWorkspace:
-        thread.lineage.relationshipToParent !== "subagent" &&
-        threadCanStartHandoff(thread.handoff) &&
-        readCanMoveThreadWorkspace(threadRef.environmentId),
-      canContinueElsewhere:
-        threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
-      canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-      continueInTerminal: isClaudeThread(
-        thread,
-        readEnvironmentProviders(threadRef.environmentId) ?? [],
-      )
-        ? {
-            label: gt`Continue in terminal`,
-            disabled: readThreadCliSession(threadRef.environmentId, threadRef.threadId) !== null,
-          }
-        : null,
-    });
-=======
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+        pair:
+          pairEntry === null
+            ? null
+            : {
+                slug: pairEntry.pair.initiative,
+                actions: pairActions(pairEntry.pair).filter((item) =>
+                  pairControls.allowed(item.id),
+                ),
+              },
+        coordinator:
+          coordinatorThreadIds.get(threadRef.environmentId) === threadRef.threadId
+            ? { isCoordinator: true, isCoordinated: false, available: false }
+            : coordinatorMenuState(coordinatorFeed, threadRef.threadId),
         canTriage: threadTriagePermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
+        canRecap: thread.latestUserMessageAt !== null,
         // With Labs off, an open window still offers its way back.
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
         isPoppedOut: wasPoppedOut,
@@ -246,6 +208,7 @@ export function useThreadActionMenu(input: {
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
+        dismissibleQuestionCount: dismissibleQuestionKeys(thread.source).length,
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
@@ -256,11 +219,19 @@ export function useThreadActionMenu(input: {
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+        continueInTerminal: isClaudeThread(
+          thread,
+          readEnvironmentProviders(threadRef.environmentId) ?? [],
+        )
+          ? {
+              label: gt`Continue in terminal`,
+              disabled: readThreadCliSession(threadRef.environmentId, threadRef.threadId) !== null,
+            }
+          : null,
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
       m,
     );
->>>>>>> refs/upstream-sync/pin
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
       if (!api) return;
@@ -325,10 +296,9 @@ export function useThreadActionMenu(input: {
         case "find":
           onFind?.(threadRef);
           return;
-<<<<<<< HEAD
         case "recap":
           openThreadRecap(appAtomRegistry, threadRef);
-=======
+          return;
         case "popout":
           if (!wasPoppedOut) {
             popOutThread(threadRef, m);
@@ -341,7 +311,6 @@ export function useThreadActionMenu(input: {
             to: "/$environmentId/$threadId",
             params: buildThreadRouteParams(threadRef),
           });
->>>>>>> refs/upstream-sync/pin
           return;
         case "project-settings": {
           const projects = readProjects();

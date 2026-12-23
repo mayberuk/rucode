@@ -1,10 +1,7 @@
 import {
   isOrchestrationV2WorkActive,
-<<<<<<< HEAD
   type EnvironmentId,
-=======
   orchestrationV2SubagentDisplayStatus,
->>>>>>> refs/upstream-sync/pin
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";

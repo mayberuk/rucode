@@ -939,10 +939,6 @@ export function HomeScreen(props: HomeScreenProps) {
     props.selectedEnvironmentId === null
       ? null
       : (environmentLabelsById.get(props.selectedEnvironmentId) ?? "this environment");
-<<<<<<< HEAD
-  const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
-  const jarvisEntry = useJarvisHomeEntry(props.visible);
-=======
   const discovering = useAtomValue(
     relayEnvironmentDiscovery.stateValueAtom,
     (state) => !props.catalogState.hasConnections && state.refreshing,
@@ -952,7 +948,7 @@ export function HomeScreen(props: HomeScreenProps) {
     props.projects.length,
     m,
   );
->>>>>>> refs/upstream-sync/pin
+  const jarvisEntry = useJarvisHomeEntry(props.visible);
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -982,49 +978,10 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
-<<<<<<< HEAD
-          {jarvisEntry === null ? null : (
-            <View style={{ paddingTop: emptyTopInset }}>{jarvisEntry}</View>
-          )}
-          <View
-            className={cn(
-              "flex-1 items-center justify-center px-8",
-              Platform.OS !== "android" && contentBackground,
-            )}
-            style={{
-              paddingBottom:
-                Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-              paddingTop: jarvisEntry === null ? emptyTopInset : 0,
-              paddingLeft: 32 + (contentSideInsets?.left ?? 0),
-              paddingRight: 32 + (contentSideInsets?.right ?? 0),
-            }}
-          >
-            <View className="w-full max-w-[430px]">
-              <EmptyState
-                title={emptyState.title}
-                detail={emptyState.detail}
-                actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                action={
-                  Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                    <FloatingActionButton
-                      label={gt`Add environment`}
-                      icon="plus"
-                      variant="extended"
-                      tone="primary"
-                      onPress={props.onAddConnection}
-                    />
-                  ) : undefined
-                }
-                variant="plain"
-              />
-              {emptyState.loading ? (
-                <View className="mt-4 items-center">
-                  <AppActivityIndicator colorClassName="accent-icon-muted" />
-                </View>
-              ) : null}
-=======
           <View className="flex-1">
+            {jarvisEntry === null ? null : (
+              <View style={{ paddingTop: emptyTopInset }}>{jarvisEntry}</View>
+            )}
             <View
               className={cn(
                 "flex-1 items-center justify-center px-8",
@@ -1033,7 +990,7 @@ export function HomeScreen(props: HomeScreenProps) {
               style={{
                 paddingBottom:
                   Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-                paddingTop: emptyTopInset,
+                paddingTop: jarvisEntry === null ? emptyTopInset : 0,
                 paddingLeft: 32 + (contentSideInsets?.left ?? 0),
                 paddingRight: 32 + (contentSideInsets?.right ?? 0),
               }}
@@ -1063,7 +1020,6 @@ export function HomeScreen(props: HomeScreenProps) {
                   </View>
                 ) : null}
               </View>
->>>>>>> refs/upstream-sync/pin
             </View>
             {recentSearchesOverlay}
           </View>
@@ -1077,12 +1033,8 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const listHeader = (
     <>
-<<<<<<< HEAD
       {jarvisEntry}
-      {listHeader}
-=======
       {topSpacer}
->>>>>>> refs/upstream-sync/pin
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -1156,14 +1108,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
-<<<<<<< HEAD
           {jarvisEntry}
-          <View
-            className="flex-1 items-center justify-center px-4"
-            style={{ paddingBottom: insets.bottom }}
-          >
-            {v2ListEmpty}
-=======
           <View className="flex-1">
             <View
               className="flex-1 items-center justify-center px-4"
@@ -1172,7 +1117,6 @@ export function HomeScreen(props: HomeScreenProps) {
               {listEmpty}
             </View>
             {recentSearchesOverlay}
->>>>>>> refs/upstream-sync/pin
           </View>
         </ScreenContent>
         {bottomNotice}

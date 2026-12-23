@@ -82,11 +82,7 @@ export const makeWithRelease = Effect.fn("ProviderAuthService.makeWithRelease")(
 ) {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-<<<<<<< HEAD
-  const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const fs = yield* FileSystem.FileSystem;
-=======
->>>>>>> refs/upstream-sync/pin
   const credentialChanges = yield* Semaphore.make(1);
   const lastAttempts = new Map<
     ProviderInstanceId,
@@ -137,8 +133,11 @@ export const makeWithRelease = Effect.fn("ProviderAuthService.makeWithRelease")(
     return { auth: instance.auth, snapshot: instance.snapshot };
   });
 
-  const getController = (instanceId: ProviderInstanceId, operation: string) =>
-    getAuthInstance(instanceId, operation).pipe(Effect.map(({ auth }) => auth));
+  const getController = (
+    instanceId: ProviderInstanceId,
+    operation: string,
+    expectedBinding?: CredentialBinding,
+  ) => getAuthInstance(instanceId, operation, expectedBinding).pipe(Effect.map(({ auth }) => auth));
 
   // A provider that was signed out when the attempt began and is signed in now got its login some
   // other way, so the attempt's failure is outdated. A failed account change still applies.
@@ -417,7 +416,7 @@ export const makeWithRelease = Effect.fn("ProviderAuthService.makeWithRelease")(
   });
 });
 
-const makeProviderAuthService = Effect.gen(function* () {
+export const makeProviderAuthService = Effect.gen(function* () {
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   return yield* makeWithRelease(providerSessions.release);
 });

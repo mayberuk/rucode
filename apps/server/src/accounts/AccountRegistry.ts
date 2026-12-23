@@ -261,9 +261,10 @@ const make = Effect.gen(function* () {
     }),
   });
   const snapshots = yield* SubscriptionRef.make(snapshot());
-  const subscribe = Effect.fn("AccountRegistry.subscribe")(function* () {
-    return SubscriptionRef.changes(snapshots).pipe(Stream.changes);
-  }, Stream.unwrap);
+  const subscribe = Effect.fn("AccountRegistry.subscribe")(
+    () => Effect.succeed(SubscriptionRef.changes(snapshots).pipe(Stream.changes)),
+    Stream.unwrap,
+  );
 
   const save = Effect.fn("AccountRegistry.save")(function* (
     next: Registry,

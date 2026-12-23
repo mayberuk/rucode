@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture is a real loopback HTTP server standing in for iter8.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture is a real loopback HTTP server standing in for iter8.
 import * as NodeHttp from "node:http";
 
 import { expect, it } from "@effect/vitest";

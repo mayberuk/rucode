@@ -4,9 +4,9 @@ import type {
   RemoteThread,
   ThreadId,
 } from "@t3tools/contracts";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   coordinatorRunMark,
   coordinatorRuns,
@@ -104,7 +104,10 @@ export const callsNeedingYou = (feed: SettledFeed): number =>
   feed.snapshot.calls.counts.waitsForYou;
 
 /** "9 runs · 1 needs you · 1 stale · 1 paused", leaving out the kinds with none. */
-export function runMarksTooltip(summary: RunMarkSummary, resolve: MessageResolver = m): string {
+export function runMarksTooltip(
+  summary: RunMarkSummary,
+  resolve: MessageResolver = mSource,
+): string {
   return [
     runsText(summary.runs, resolve),
     summary.needsYou > 0 ? needsYouText(summary.needsYou, resolve) : null,
@@ -115,7 +118,7 @@ export function runMarksTooltip(summary: RunMarkSummary, resolve: MessageResolve
     .join(" · ");
 }
 
-export function callsBadgeTooltip(count: number, resolve: MessageResolver = m): string {
+export function callsBadgeTooltip(count: number, resolve: MessageResolver = mSource): string {
   return resolve(
     msg`${plural(
       { count },
@@ -136,7 +139,7 @@ export type CoordinatorRowState =
 export function coordinatorRowLabel(
   profileName: string,
   state: CoordinatorRowState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const name = resolve(msg({ context: "the pinned coordinator row" })`${{ profileName }}, pinned`);
   switch (state.kind) {

@@ -1,10 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
-<<<<<<< HEAD
 import * as Context from "effect/Context";
-=======
 import * as DateTime from "effect/DateTime";
->>>>>>> refs/upstream-sync/pin
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

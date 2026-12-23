@@ -1,11 +1,11 @@
 import { type EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
 import {
   getDisplayModelName,
   getTriggerDisplayModelName,
 } from "~/components/chat/providerIconUtils";
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { useEnvironmentProviders } from "~/state/environments";
 
 export interface AgentModelRef {
@@ -64,7 +64,7 @@ function humanizeModelId(modelId: string): string {
 export function agentModelName(
   ref: AgentModelRef,
   catalog: AgentModelCatalog,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const modelId = normalizeModelId(ref.model ?? "");
   if (modelId) {
@@ -90,7 +90,7 @@ export function agentModelName(
 export function agentModelFamily(
   ref: AgentModelRef,
   catalog: AgentModelCatalog,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const name = agentModelName(ref, catalog, resolve);
   const family = name

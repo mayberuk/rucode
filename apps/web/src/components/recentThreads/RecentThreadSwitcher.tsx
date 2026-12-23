@@ -20,6 +20,7 @@ import { use, useId, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { resolveShortcutCommand } from "../../keybindings";
+import { readThreadRouteRef } from "../../hooks/useThreadRouteTarget";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -30,7 +31,8 @@ import { environmentThreadShells } from "../../state/threads";
 import {
   buildThreadRouteParams,
   isThreadRoutePathname,
-  resolveThreadRouteRef,
+  resolveActiveThreadRouteRef,
+  resolveThreadRouteTarget,
 } from "../../threadRoutes";
 import { textDirection } from "~/textDirection";
 import { useUiStateStore } from "../../uiStateStore";
@@ -109,7 +111,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     );
   };
 
-  const routeThreadRef = () => resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+  const routeThreadRef = () => readThreadRouteRef(router, registry);
 
   const navigateTo = (key: string) => {
     const ref = parseScopedThreadKey(key);
@@ -202,7 +204,12 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
     const disposers = [
       // onBeforeLoad counts a visit before its route resolves and still fires after redirects like /settings.
       router.subscribe("onBeforeLoad", ({ toLocation }) =>
-        recordVisit(resolveThreadRouteRef(router.matchRoutes(toLocation).at(-1)?.params ?? {})),
+        recordVisit(
+          resolveActiveThreadRouteRef(
+            resolveThreadRouteTarget(router.matchRoutes(toLocation).at(-1)?.params ?? {}),
+            null,
+          ),
+        ),
       ),
       registerCommands(
         {

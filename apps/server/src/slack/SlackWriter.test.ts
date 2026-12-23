@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/require-post-message-target-origin -- SlackWriter.postMessage is a Slack post, not a window message.
 import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";

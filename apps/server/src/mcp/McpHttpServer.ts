@@ -501,20 +501,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     }
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
-<<<<<<< HEAD
-      limited.thread === undefined
-        ? undefined
-        : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
-            Effect.forkIn(lookupScope),
-            Effect.flatMap(Fiber.join),
-            Effect.timeoutOption(FORGE_LOOKUP_WAIT),
-            Effect.map(Option.getOrUndefined),
-          );
+      limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const coordinatorRole =
       limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
-=======
-      limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
->>>>>>> refs/upstream-sync/pin
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -1670,9 +1659,8 @@ export const layerOrchestratorToolkit = servedToolkitRegistration(
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
-<<<<<<< HEAD
-export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
-export const layerUsageToolkit = toolkitRegistration(UsageToolkit, UsageHandlers.layer);
+export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerUsageToolkit = servedToolkitRegistration(UsageToolkit, UsageHandlers.layer);
 
 // The handover's timer and the message tool both call OrchestratorMcpService, which only
 // layerOrchestratorToolkit otherwise provides, so it is provided to both here.
@@ -1682,9 +1670,6 @@ const layerCoordinatorToolkit = Layer.mergeAll(
   ),
   CoordinatorTurnContext.layerInstall,
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
-=======
-export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
->>>>>>> refs/upstream-sync/pin
 
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
@@ -1745,13 +1730,9 @@ export const layerPullRequestsToolkit = servedToolkitRegistration(
 
 const layerIssuesToolkit = servedToolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 
-<<<<<<< HEAD
-const layerSlackToolkit = toolkitRegistration(SlackToolkit, SlackHandlers.layer);
+const layerSlackToolkit = servedToolkitRegistration(SlackToolkit, SlackHandlers.layer);
 
-const layerDeviceStandardToolkitRegistration = toolkitRegistration(
-=======
 const layerDeviceStandardToolkitRegistration = servedToolkitRegistration(
->>>>>>> refs/upstream-sync/pin
   DeviceStandardToolkit,
   DeviceHandlers.layerStandard,
 );

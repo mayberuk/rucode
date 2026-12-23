@@ -45,18 +45,6 @@ import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
 import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
 import {
-<<<<<<< HEAD:apps/mobile/src/features/threads/threadListV2.test.ts
-  buildThreadListV2Items,
-  buildThreadListV2ListItems,
-  foldRunThreads,
-  getThreadListV2OrderedSection,
-  layoutThreadListV2RowMenuActions,
-  resolveThreadListV2RowStatus,
-  resolveThreadListV2Status,
-  resolveThreadListV2WokeAt,
-  runRowNeedsAttention,
-  threadListV2ListItemsAreEqual,
-=======
   buildThreadListItems,
   buildThreadListRowItems,
   getThreadListOrderedSection,
@@ -65,9 +53,9 @@ import {
   resolveThreadListStatus,
   resolveThreadListWokeAt,
   threadListRowsAreEqual,
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/threadList.test.ts
   threadHasUnseenCompletion,
 } from "@t3tools/client-runtime/state/thread-list";
+import { foldRunThreads, runRowNeedsAttention } from "./threadList";
 
 const environmentId = EnvironmentId.make("environment-1");
 const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);

@@ -63,19 +63,17 @@ const pickPort = Command.make("pick-port", {
   ),
 );
 
-<<<<<<< HEAD
-export const probe = (port: number, probeTimeoutMs: number, path: string) =>
+export const probe = (
+  port: number,
+  probeTimeoutMs: number,
+  path: string,
+  host: "127.0.0.1" | "::1" = "127.0.0.1",
+) =>
   new Promise<
     { readonly kind: "ok"; readonly body: string } | { readonly kind: "refused" | "not-ready" }
   >((resolve) => {
     const request = NodeHttp.get(
-      { hostname: "127.0.0.1", port, path, timeout: probeTimeoutMs },
-=======
-export const probe = (port: number, probeTimeoutMs: number, host = "127.0.0.1") =>
-  new Promise<"ready" | "refused" | "not-ready">((resolve) => {
-    const request = NodeHttp.get(
-      { hostname: host, port, path: "/", timeout: probeTimeoutMs },
->>>>>>> refs/upstream-sync/pin
+      { hostname: host, port, path, timeout: probeTimeoutMs },
       (response) => {
         let body = "";
         response.setEncoding("utf8");
@@ -132,24 +130,18 @@ const waitReady = Command.make("wait-ready", {
   port: Argument.Int("port"),
   timeoutMs: Argument.Int("timeout-ms"),
   probeTimeoutMs: Argument.Int("probe-timeout-ms"),
-<<<<<<< HEAD
+  host: Argument.Literals("host", ["127.0.0.1", "::1"]).pipe(Argument.withDefault("127.0.0.1")),
   environmentIdFile: Argument.String("environment-id-file").pipe(Argument.optional),
   pid: Argument.Int("pid").pipe(Argument.optional),
 }).pipe(
-  Command.withHandler(({ port, timeoutMs, probeTimeoutMs, environmentIdFile, pid }) =>
-=======
-  host: Argument.Literals("host", ["127.0.0.1", "::1"]).pipe(Argument.withDefault("127.0.0.1")),
-}).pipe(
-  Command.withHandler(({ port, timeoutMs, probeTimeoutMs, host }) =>
->>>>>>> refs/upstream-sync/pin
+  Command.withHandler(({ port, timeoutMs, probeTimeoutMs, host, environmentIdFile, pid }) =>
     Effect.promise(async () => {
       const idFile = Option.getOrUndefined(environmentIdFile);
       const path = idFile === undefined ? "/" : "/.well-known/t3/environment";
       const deadline = Date.now() + timeoutMs;
       let refusedOnly = true;
       while (Date.now() < deadline) {
-<<<<<<< HEAD
-        const result = await probe(port, probeTimeoutMs, path);
+        const result = await probe(port, probeTimeoutMs, path, host);
         if (result.kind === "ok") {
           if (idFile === undefined) return;
           // A missing or empty file cannot confirm the answer is ours, so keep polling.
@@ -165,11 +157,6 @@ const waitReady = Command.make("wait-ready", {
           process.exitCode = 4;
           return;
         }
-=======
-        const result = await probe(port, probeTimeoutMs, host);
-        if (result === "ready") return;
-        refusedOnly &&= result === "refused";
->>>>>>> refs/upstream-sync/pin
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       // The launcher reads 2 as "nothing listens on this port".

@@ -17,30 +17,22 @@ import {
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import {
   IssueTrackerError,
   type IssueTrackerApi,
   type StandaloneIssueTrackerApi,
 } from "@t3tools/source-control-core/server/IssueTracker";
-<<<<<<< HEAD
-import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
-=======
 import * as DateTime from "effect/DateTime";
->>>>>>> refs/upstream-sync/pin
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 
-<<<<<<< HEAD
-import * as ServerConfig from "../../../config.ts";
-=======
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
->>>>>>> refs/upstream-sync/pin
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
@@ -55,14 +47,7 @@ import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testk
 import * as IssuesHandlers from "./handlers.ts";
 import { IssuesToolkit } from "./tools.ts";
 
-<<<<<<< HEAD
-const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
-  prefix: "t3-issue-handlers-",
-}).pipe(Layer.provideMerge(NodeServices.layer));
-
-=======
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
->>>>>>> refs/upstream-sync/pin
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
 const RUN_ID = RunId.make("run-1");
@@ -167,21 +152,14 @@ const defaultIssueOverrides: Partial<IssueService.IssueService["Service"]> = {
     }),
 };
 
-<<<<<<< HEAD
-const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
-  issues: ReadonlyArray<ThreadIssueLink> = [],
-  issueLayer?: Layer.Layer<IssueService.IssueService, PlatformError.PlatformError>,
-) {
-=======
 interface HarnessOptions {
   readonly issues?: ReadonlyArray<ThreadIssueLink>;
-  readonly trackers?: ReadonlyArray<StandaloneIssueTrackerApi>;
+  readonly trackers?: ReadonlyArray<IssueTrackerApi>;
   readonly binding?: IssueTrackerProjectBinding;
   readonly issueOverrides?: Partial<IssueService.IssueService["Service"]> | null;
 }
 
 const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: HarnessOptions = {}) {
->>>>>>> refs/upstream-sync/pin
   const links = yield* Ref.make<ReadonlyArray<ThreadIssueService.LinkThreadIssueInput>>([]);
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-mcp-issues-",
@@ -419,33 +397,6 @@ describe("issue toolkit handlers", () => {
                     ),
               ),
             ),
-<<<<<<< HEAD
-          ),
-      };
-      const issueLayer = IssueService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            serverConfigLayer,
-            projectLayer,
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-            Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
-              list: () => Effect.succeed(new Map([[PROJECT_ID, { tracker, scope: "ENG" }]])),
-            }),
-            Layer.succeed(
-              IssueTrackerRegistry.IssueTrackerRegistry,
-              IssueTrackerRegistry.fromTrackers([linear]),
-            ),
-          ),
-        ),
-      );
-      const harness = yield* makeHarness([], issueLayer);
-      const result = yield* harness.call("read_issue", { url }).pipe(Effect.result);
-      expect(result).toMatchObject({
-        _tag: "Success",
-        success: { url, displayKey: "ENG-7", title: "Seven", body: "Repro steps" },
-      });
-    }),
-=======
         });
         const harness = yield* makeHarness({
           trackers: [linear],
@@ -459,7 +410,6 @@ describe("issue toolkit handlers", () => {
         });
       }),
     ),
->>>>>>> refs/upstream-sync/pin
   );
 
   describe("in a project with a git host and notes", () => {
@@ -491,23 +441,7 @@ describe("issue toolkit handlers", () => {
           ),
         setState: () => Effect.die("A note's state was set on GitHub."),
       };
-      const issueLayer = IssueService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            serverConfigLayer,
-            projectLayer,
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-            Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
-              list: () => Effect.succeed(new Map()),
-            }),
-            Layer.succeed(
-              IssueTrackerRegistry.IssueTrackerRegistry,
-              IssueTrackerRegistry.fromTrackers([github, notes]),
-            ),
-          ),
-        ),
-      );
-      const harness = yield* makeHarness([], issueLayer);
+      const harness = yield* makeHarness({ trackers: [github, notes], issueOverrides: null });
       const created = yield* notes.create!({
         cwd: project.workspaceRoot,
         host: "notes",
@@ -581,52 +515,6 @@ describe("issue toolkit handlers", () => {
   });
 
   it.effect("files an issue in the bound Linear team an agent names", () =>
-<<<<<<< HEAD
-    Effect.gen(function* () {
-      const tracker = IssueTrackerKind.make("linear");
-      const host = "linear.app";
-      const filedIn = yield* Ref.make<ReadonlyArray<string>>([]);
-      const linear: StandaloneIssueTrackerApi = {
-        kind: tracker,
-        capabilities: detail.capabilities,
-        standalone: {
-          tracker,
-          displayName: "Linear",
-          host,
-          scopeNoun: "team",
-          credential: { label: "Personal API key", helpUrl: null },
-        },
-        parseIssueUrl: () => null,
-        probeCredential: () => Effect.succeed({ account: "user", scopes: [] }),
-        getViewer: () => Effect.succeed("user"),
-        listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
-        getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
-        getIssue: () => Effect.die("unused"),
-        create: ({ scope }) =>
-          Ref.update(filedIn, (teams) => [...teams, scope]).pipe(
-            Effect.as({
-              key: `${scope}-1`,
-              url: `https://linear.app/acme/issue/${scope}-1`,
-              displayKey: `${scope}-1`,
-            }),
-          ),
-      };
-      const issueLayer = IssueService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            serverConfigLayer,
-            projectLayer,
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-            Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
-              list: () =>
-                Effect.succeed(
-                  new Map([[PROJECT_ID, { tracker, scope: "ENG", additionalScopes: ["OPS"] }]]),
-                ),
-            }),
-            Layer.succeed(
-              IssueTrackerRegistry.IssueTrackerRegistry,
-              IssueTrackerRegistry.fromTrackers([linear]),
-=======
     Effect.scoped(
       Effect.gen(function* () {
         const filedIn = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -638,7 +526,6 @@ describe("issue toolkit handlers", () => {
                 url: `https://linear.app/acme/issue/${scope}-1`,
                 displayKey: `${scope}-1`,
               }),
->>>>>>> refs/upstream-sync/pin
             ),
         });
         const harness = yield* makeHarness({

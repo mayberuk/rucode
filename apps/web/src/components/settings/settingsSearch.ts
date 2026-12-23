@@ -696,7 +696,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
   },
   {
-<<<<<<< HEAD
     id: "review-ask-beta",
     title: msg("Ask for review"),
     to: "/settings/labs",
@@ -704,12 +703,8 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta slack reviewer merge request pipeline passed approval reviewdesk")],
   },
   {
-    id: "prompt-suggestions-beta",
-    title: msg("Suggest next prompt"),
-=======
     id: "background-compaction-beta",
     title: msg("Background compaction"),
->>>>>>> refs/upstream-sync/pin
     to: "/settings/labs",
     scope: "environment-defaults",
     searchTerms: [
@@ -943,13 +938,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
-<<<<<<< HEAD
     id: "claude-terminal-sessions",
     title: msg("Show Claude terminal sessions"),
     to: "/settings/general",
     scope: "environment-defaults",
     searchTerms: [msg("claude code cli tmux terminal sessions sync resume")],
-=======
+  },
+  {
     id: "notifications-only-when-needed",
     title: msg("Only when a thread needs you"),
     to: "/settings/general",
@@ -961,7 +956,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     desktopOnly: true,
     searchTerms: [msg("Notifications"), msg("Add machine")],
->>>>>>> refs/upstream-sync/pin
   },
   {
     id: "in-app-notifications",
@@ -1390,7 +1384,6 @@ const SETTINGS_SEARCH_ITEMS = [
     textGeneratorsOnly: true,
   },
   {
-<<<<<<< HEAD
     id: "thread-recap-model",
     title: msg("Recap model"),
     to: "/settings/providers",
@@ -1398,12 +1391,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("thread recap summary catch up model haiku text generation")],
     providerSettingsOnly: true,
     textGeneratorsOnly: true,
-=======
+  },
+  {
     id: "provider-auto-update",
     title: msg("Automatically update provider CLIs"),
     to: "/settings/providers",
     providerSettingsOnly: true,
->>>>>>> refs/upstream-sync/pin
   },
   {
     id: "provider-health-check-interval",

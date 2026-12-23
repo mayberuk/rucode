@@ -10,12 +10,12 @@ import {
   type PreviewAnnotationContextRecord,
   type PreviewAnnotationPayload,
 } from "@t3tools/contracts";
+import { environmentContextRecord } from "@t3tools/shared/composerContextReferences";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildMessageContext,
-  environmentContextRecord,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
   previewAnnotationTargetText,

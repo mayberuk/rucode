@@ -37,16 +37,12 @@ import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { FileReadResult } from "./FileReadResult";
 import { FileSearchResults } from "./FileSearchResults";
-<<<<<<< HEAD
-import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
-import { CommandViewPanel } from "./commandViews/CommandViewPanel";
-=======
 import {
   CommandOutputNotice,
   CommandOutputPanel,
   useCommandOutputStreaming,
 } from "./CommandOutputPanel";
->>>>>>> refs/upstream-sync/pin
+import { CommandViewPanel } from "./commandViews/CommandViewPanel";
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
@@ -427,31 +423,6 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "command_execution" ? (
         <ShellCommandBlock
           command={item.input}
-<<<<<<< HEAD
-          exitCode={item.exitCode}
-          {...outputState}
-          onImageExpand={props.onImageExpand}
-          outputSlot={
-            streamsOutput ? (
-              <CommandOutputPanel
-                environmentId={props.environmentId}
-                threadId={props.projectedItem.sourceThreadId}
-                itemId={props.projectedItem.sourceItemId}
-                command={item.input}
-                exitCode={item.exitCode}
-                source={props.source?.commandOutput}
-              />
-            ) : (
-              <CommandViewPanel
-                command={item.input}
-                output={outputState.output ?? ""}
-                truncated={false}
-                running={turnItemDetailRevision(item) === "live"}
-                exitCode={item.exitCode}
-                raw={<ToolOutput {...outputState} onImageExpand={props.onImageExpand} />}
-              />
-            )
-=======
           status={
             item.exitCode !== undefined && item.exitCode !== 0 ? (
               <span className="shrink-0 font-mono text-destructive">
@@ -460,7 +431,6 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
                 </T>
               </span>
             ) : null
->>>>>>> refs/upstream-sync/pin
           }
         >
           {streamsOutput ? (
@@ -468,16 +438,27 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               environmentId={props.environmentId}
               threadId={props.projectedItem.sourceThreadId}
               itemId={props.projectedItem.sourceItemId}
+              command={item.input}
+              exitCode={item.exitCode}
               source={props.source?.commandOutput}
               resizable="full"
             />
           ) : (
-            <>
-              <ToolOutput {...outputState} />
-              {item.savedOutputPath !== undefined ? (
-                <CommandOutputNotice path={item.savedOutputPath} />
-              ) : null}
-            </>
+            <CommandViewPanel
+              command={item.input}
+              output={outputState.output ?? ""}
+              truncated={item.savedOutputPath !== undefined}
+              running={turnItemDetailRevision(item) === "live"}
+              exitCode={item.exitCode}
+              raw={
+                <>
+                  <ToolOutput {...outputState} />
+                  {item.savedOutputPath !== undefined ? (
+                    <CommandOutputNotice path={item.savedOutputPath} />
+                  ) : null}
+                </>
+              }
+            />
           )}
         </ShellCommandBlock>
       ) : null}

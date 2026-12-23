@@ -18,7 +18,7 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { getMessages, msg, T, useGT, useMessages } from "gt-react";
 import { CircleAlertIcon, FileQuestionIcon } from "lucide-react";
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 
@@ -60,7 +60,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { addComposerDraftNoteContexts, type ComposerFileAttachment } from "~/composerDraftStore";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useClientSettings } from "~/hooks/useSettings";
-import { m } from "~/i18n/messages";
 import {
   awaitAttachmentUploads,
   readAttachmentUpload,
@@ -78,7 +77,7 @@ import { readEnvironmentScope } from "~/state/session";
 import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 
 import { createNoteAutosave, type NoteFields, type NotePatch } from "./noteAutosave.logic";
 import { useNoteAttachmentUrls } from "./noteAttachmentAsset";
@@ -125,9 +124,9 @@ async function settleCommand<A, E>(
   const settled = await settleWithin(() => run(controller.signal), NOTE_ACTION_DEADLINE_MS);
   if (settled.status === "timed-out") {
     controller.abort();
-    return m(msg("The server did not answer."));
+    return (await getMessages())(msg("The server did not answer."));
   }
-  const hint = m(msg("The tracker refused it."));
+  const hint = (await getMessages())(msg("The tracker refused it."));
   if (settled.status === "failed") return readableFailure(settled.error, hint);
   return settled.value._tag === "Success"
     ? null
@@ -272,7 +271,9 @@ function NoteEditor({
     return read._tag === "Success" ? read.timestamp : detailUpdatedAt;
   };
 
-  const reportLeftEdit = (patch: NotePatch, failure: string) =>
+  // Outlives the render that made it, so it reads the language on screen when it runs.
+  const reportLeftEdit = async (patch: NotePatch, failure: string) => {
+    const m = await getMessages();
     toastManager.add({
       type: "error",
       title: m(msg("A change to a note was not saved")),
@@ -284,21 +285,25 @@ function NoteEditor({
             update({ environmentId, input: { ...reference, ...patch } }, { signal }),
           ).then((retryFailure) => {
             if (retryFailure === null) refreshIssueLists(environmentId);
-            else reportLeftEdit(patch, retryFailure);
+            else void reportLeftEdit(patch, retryFailure);
           }),
       },
     });
+  };
+  const reportUnsavedEdit = async (patch: NotePatch, error: unknown) => {
+    const m = await getMessages();
+    await reportLeftEdit(
+      patch,
+      error === undefined
+        ? m(msg("The server did not answer."))
+        : readableFailure(error, m(msg("The tracker refused it."))),
+    );
+  };
 
   const [autosave] = useState(() =>
     createNoteAutosave({
       initial: noteFields(detail),
-      onLeaveFailure: (patch, error) =>
-        reportLeftEdit(
-          patch,
-          error === undefined
-            ? m(msg("The server did not answer."))
-            : readableFailure(error, m(msg("The tracker refused it."))),
-        ),
+      onLeaveFailure: (patch, error) => void reportUnsavedEdit(patch, error),
       save: async (patch, signal) => {
         const result = await update(
           { environmentId, input: { ...reference, ...patch } },
@@ -356,9 +361,9 @@ function NoteEditor({
     setStateChange(null);
     toastManager.add({
       type: "error",
-      title: m(msg("The state could not be changed")),
+      title: messages(msg("The state could not be changed")),
       description: failure,
-      actionProps: { children: m(msg("Retry")), onClick: () => void moveTo(name) },
+      actionProps: { children: messages(msg("Retry")), onClick: () => void moveTo(name) },
     });
   };
 
@@ -396,7 +401,7 @@ function NoteEditor({
       patchUpload(file.id, { phase: "failed", attachmentId });
       toastManager.add({
         type: "error",
-        title: m(msg("The image could not be added to the note")),
+        title: messages(msg("The image could not be added to the note")),
         description: failure,
       });
       return;
@@ -433,7 +438,7 @@ function NoteEditor({
       } else if (file.size <= 0) {
         error = gt`'${{ name: file.name }}' is empty or could not be read.`;
       } else if (file.size > fileLimit) {
-        error = fileAttachmentTooLargeMessage(file.name, fileLimit, m);
+        error = fileAttachmentTooLargeMessage(file.name, fileLimit, messages);
       } else {
         const mimeType = composerFileAttachmentMimeType(file);
         accepted.push({
@@ -493,9 +498,9 @@ function NoteEditor({
     );
     toastManager.add({
       type: "error",
-      title: m(msg("The image could not be removed")),
+      title: messages(msg("The image could not be removed")),
       description: failure,
-      actionProps: { children: m(msg("Retry")), onClick: () => void removeFile(name) },
+      actionProps: { children: messages(msg("Retry")), onClick: () => void removeFile(name) },
     });
   };
 
@@ -588,14 +593,14 @@ function NoteEditor({
     if (outcome.status === "started") return;
     toastManager.add({
       type: "error",
-      title: m(msg("Could not start a thread")),
+      title: messages(msg("Could not start a thread")),
       description:
         outcome.status === "failed"
-          ? readableFailure(outcome.error, m(msg("The request failed.")))
+          ? readableFailure(outcome.error, messages(msg("The request failed.")))
           : outcome.status === "timed-out"
-            ? m(msg("The server did not answer."))
-            : m(msg("Pick a project first.")),
-      actionProps: { children: m(msg("Retry")), onClick: () => void startThread() },
+            ? messages(msg("The server did not answer."))
+            : messages(msg("Pick a project first.")),
+      actionProps: { children: messages(msg("Retry")), onClick: () => void startThread() },
     });
   };
 
@@ -603,7 +608,7 @@ function NoteEditor({
   const showsGeneratedTitle =
     isUntitledNote(detail.title, detail.key) &&
     (snapshot.draft.title === detail.title || snapshot.draft.title.trim() === "");
-  const editedLabel = formatRelativeTimeLabel(detail.updatedAt, now.getTime(), messages);
+  const editedLabel = formatRelativeTimeLabel(detail.updatedAt, messages, now.getTime());
   const statusLabel =
     snapshot.status === "saving"
       ? gt`Saving…`

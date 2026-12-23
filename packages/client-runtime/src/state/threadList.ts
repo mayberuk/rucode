@@ -120,22 +120,12 @@ export function createMemoizedSectionThreadSorters<T extends PartitionableThread
   };
 }
 
-<<<<<<< HEAD
-/** Threads in the list's scope, before the ones a coordinator runs are left out. */
-function filterThreadsInScope<T extends VisibleThreadListThread>(
-=======
 export type ThreadListSectionSorters<T extends PartitionableThread> = ReturnType<
   typeof createMemoizedSectionThreadSorters<T>
 >;
 
-/**
- * Visible threads for a thread list: unarchived, not shown under a listed parent
- * (subagents, side chats, or delegated tasks in `delegatedUnderParent`), within
- * the optional environment/project scope, and without departed handoff copies
- * whose continuation is also listed.
- */
-export function filterVisibleThreadListThreads<T extends VisibleThreadListThread>(
->>>>>>> refs/upstream-sync/pin
+/** Threads in the list's scope, before the ones a coordinator runs are left out. */
+function filterThreadsInScope<T extends VisibleThreadListThread>(
   threads: readonly T[],
   options: FilterVisibleThreadListOptions,
 ): T[] {
@@ -247,13 +237,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly scopedProjectKeys?: ReadonlySet<string> | null | undefined;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
-<<<<<<< HEAD
   /** Scoped key of the thread on screen. It keeps its row when a coordinator takes it over. */
   readonly openThreadKey?: string | null | undefined;
-  readonly snoozeEnvironmentIds?: EnvironmentLookup | undefined;
-  readonly settlementEnvironmentIds?: EnvironmentLookup | undefined;
-=======
->>>>>>> refs/upstream-sync/pin
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
   readonly workingShelfEnabled?: boolean | undefined;

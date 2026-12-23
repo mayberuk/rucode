@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The host serves a Unix socket and claims its path with link, rename and lstat.
+// oxlint-disable effecttsgo/node-builtin-import -- The host serves a Unix socket and claims its path with link, rename and lstat.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";

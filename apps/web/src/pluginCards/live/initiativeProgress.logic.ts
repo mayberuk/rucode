@@ -1,6 +1,6 @@
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 export type PartBucket = "merged" | "review" | "progress" | "waiting" | "notStarted";
 
@@ -32,7 +32,7 @@ export function partBucket(status: string, waitingOnYou: boolean): PartBucket {
 export function partBucketLabel(
   bucket: PartBucket,
   count: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (bucket) {
     case "merged":

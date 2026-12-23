@@ -129,15 +129,9 @@ jobs:
       id-token: write
     name: Build
     needs: changes
-<<<<<<< HEAD
-    if: ${{ !cancelled() && (needs.changes.outputs.build != 'false' || needs.changes.outputs.typecheck != 'false') }}
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-=======
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 10
->>>>>>> refs/upstream-sync/pin
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

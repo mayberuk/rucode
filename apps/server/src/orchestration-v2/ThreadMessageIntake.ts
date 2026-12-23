@@ -38,14 +38,11 @@ function dispatchWasNotAccepted(
     case "OrchestratorThreadAboveModeLimitError":
     case "OrchestratorProviderSelectionBusyError":
     case "OrchestratorRuntimeModeAboveCeilingError":
-<<<<<<< HEAD
     case "OrchestratorSessionHeldExternallyError":
     case "LaunchFenceHeldError":
     case "OrchestratorThreadDeletedError":
     case "OrchestratorThreadRunActiveError":
-=======
     case "OrchestratorSteerBlockedByQuestionError":
->>>>>>> refs/upstream-sync/pin
     case "ThreadManagementProviderInstanceDisabledError":
     case "ThreadManagementWorktreeRestoreError":
       return true;

@@ -288,7 +288,6 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
-<<<<<<< HEAD
   it.effect("adds board.open to an existing keybindings file exactly once", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
@@ -538,7 +537,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(keybindingsConfigPath)), [
         ...added,
         ...original,
-=======
+      ]);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("moves the saved Ctrl+Tab defaults to sidebar order only once", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
@@ -598,12 +600,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         { key: "mod+alt+4", command: "usage.period.quarter", when: "usagePageOpen && isMac" },
         { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen && !isMac" },
         { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen && !isMac" },
->>>>>>> refs/upstream-sync/pin
       ]);
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
-<<<<<<< HEAD
   it.effect.each([
     {
       existing: {
@@ -642,8 +642,6 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
-=======
->>>>>>> refs/upstream-sync/pin
   it.effect("skips conflicting default keybindings on startup and logs a detailed warning", () => {
     const messages: string[] = [];
     const logger = Logger.make(({ message }) => {

@@ -52,7 +52,10 @@ import {
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
 import {
-<<<<<<< HEAD
+  adjacentGroupMembers,
+  placePinnedGroups,
+} from "@t3tools/client-runtime/state/thread-groups";
+import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -60,12 +63,6 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
-=======
-  adjacentGroupMembers,
-  placePinnedGroups,
-} from "@t3tools/client-runtime/state/thread-groups";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
@@ -1132,7 +1129,6 @@ describe("resolveScopedNewThreadProjectRef", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("sidebarStatusCountsAsWaiting", () => {
   it.each<[SidebarThreadStatus, boolean]>([
     ["approval", true],
@@ -1574,7 +1570,9 @@ describe("resolveSidebarFolderDot", () => {
     expect(resolveSidebarFolderDot([working, { ...idle, hasDispatchDecision: true }])).toBe(
       "attention",
     );
-=======
+  });
+});
+
 describe("applySidebarThreadDrop", () => {
   it("settling a group origin dragged below another group keeps the group below it", () => {
     const groupA = { id: "a", name: "A" };
@@ -1614,6 +1612,5 @@ describe("applySidebarThreadDrop", () => {
         (thread) => thread.id,
       ),
     ).toEqual(["b1", "a2"]);
->>>>>>> refs/upstream-sync/pin
   });
 });

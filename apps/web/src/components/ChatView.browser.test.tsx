@@ -1,53 +1,39 @@
-<<<<<<< HEAD
 import appCss from "~/index.css?inline";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
-  scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
+  scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import {
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  RuntimeRequestId,
-  ThreadId,
-  TurnItemId,
-  WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ThreadLaunchInput,
   PluginCardError,
   type PluginLiveState,
   type PluginRun,
   type PluginRunMessage,
   type PluginRunRole,
   type PluginRunSendInput,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-=======
-import {
-  scopeProjectRef,
-  scopeThreadRef,
-  scopedThreadKey,
-} from "@t3tools/client-runtime/environment";
-import {
-  MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadLaunchInput,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
->>>>>>> refs/upstream-sync/pin
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -55,14 +41,10 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
-<<<<<<< HEAD
 import { AppRoot } from "~/AppRoot";
-// Preload the lazy route so ChatView's first compiler transform happens outside test timeouts.
-=======
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
->>>>>>> refs/upstream-sync/pin
 import "~/components/ChatView";
 import {
   composerFileNeedsReattach,
@@ -70,6 +52,7 @@ import {
   readComposerDraftPrompt,
   useComposerDraftStore,
 } from "~/composerDraftStore";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { buildMessageContext } from "~/lib/composerContextRecords";
 import {
   forgetVoiceRecording,
@@ -77,6 +60,7 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { getRouter } from "~/router";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -95,12 +79,10 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
-  CLAUDE_PROVIDER,
-  CODEX_PROVIDER,
   dropConnection,
   fakeDriver,
 } from "../../test/fakeEnvironment";
-<<<<<<< HEAD
+import { openApp } from "../../test/openApp";
 import { act, render, stubGlobal } from "../../test/render";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -108,7 +90,6 @@ import * as Queue from "effect/Queue";
 import { type ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { useHeldCommentsStore } from "~/components/chat/comments/heldCommentsStore";
 import { useHeldAnswersStore } from "~/components/chat/confirmBlock/heldAnswersStore";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { pluginLiveStateAtomFamily } from "~/rpc/pluginCards";
 import { readEnvironment } from "~/state/environments";
@@ -157,10 +138,6 @@ it("opens Lineage in the right panel alongside the Slack tab", async () => {
     .element(rightPanel.getByRole("button", { name: "Slack", exact: true }))
     .toBeVisible();
 });
-=======
-import { openApp } from "../../test/openApp";
-import { act, stubGlobal } from "../../test/render";
->>>>>>> refs/upstream-sync/pin
 
 const PNG = Uint8Array.from(
   atob(
@@ -674,7 +651,6 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await expect.element(chip).toBeVisible();
 });
 
-<<<<<<< HEAD
 it.each([
   ["comments, answers and text", 2, "Keep the newer option", "  Follow up"],
   ["only one comment", 1, null, ""],
@@ -1064,7 +1040,8 @@ it("/handoff sends its handoff prompt and leaves held items in the original thre
   expect(message.text).not.toContain("t3-citation://");
   expect(message.text).not.toContain("Keep the newer option");
   expect(held.read()).toEqual(held.initial);
-=======
+});
+
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu
 it("a draft opened with a pull request chip starts with the caret after the chip", async () => {
   using _environment = installFakeEnvironment([]);
@@ -1100,7 +1077,6 @@ it("a draft opened with a pull request chip starts with the caret after the chip
   await insertText("/");
   // Typed text belongs after the chip; before it, `/` touches the chip's link and reads as a path.
   await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
->>>>>>> refs/upstream-sync/pin
 });
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
@@ -1749,7 +1725,6 @@ it("a delegated thread names its source by the environment's current name in bot
     .toHaveTextContent("From Render scenarios");
 });
 
-<<<<<<< HEAD
 // Null shows the real handoff notice; the fake environment's shell carries no handoff to show.
 const handoffBanner = vi.hoisted(() => ({ item: null as ComposerBannerStackItem | null }));
 
@@ -2457,7 +2432,8 @@ it("a device awaiting approval keeps its environment banner in the run view", as
   await expect.element(page.getByText(/is waiting to approve this device$/)).toBeVisible();
   expect(readEnvironment(ENVIRONMENT_ID)?.connection.awaitingApproval).toBe(true);
   expect(runHeader()).not.toBeNull();
-=======
+});
+
 it.each([
   ["its file finishes uploading", true],
   ["the thread's earlier command is answered", false],
@@ -2871,5 +2847,4 @@ it("folds large logs containing thread links in both focused and redirected past
   pasteLog(document.body, "unavailable");
   await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
   expect(editor.element().textContent).not.toContain("retrying build job");
->>>>>>> refs/upstream-sync/pin
 });

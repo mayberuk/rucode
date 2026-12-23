@@ -126,19 +126,14 @@ const UNDONE = {
     )}`,
 } satisfies Record<UndoOptions["action"], (values: { count: number }) => string | Msg>;
 
-<<<<<<< HEAD
-function threadUndoNoticeSummary({ action, count, notesMarkedDone }: UndoNotice): string {
+function threadUndoNoticeSummary(
+  { action, count, notesMarkedDone }: UndoNotice,
+  m: MessageResolver,
+): string {
   if (action === "Settled" && notesMarkedDone > 0) {
     return m(settledWithNotes(count, notesMarkedDone));
   }
   return m(SUMMARY[action]({ count }));
-=======
-function threadUndoNoticeSummary(
-  notice: Pick<UndoNotice, "action" | "count">,
-  m: MessageResolver,
-): string {
-  return m(SUMMARY[notice.action]({ count: notice.count }));
->>>>>>> refs/upstream-sync/pin
 }
 
 /** Components pass `useMessages()` so the label follows a language switch. */

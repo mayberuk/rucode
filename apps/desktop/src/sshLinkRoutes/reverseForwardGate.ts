@@ -1,5 +1,5 @@
 import * as NodeNet from "node:net";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- pipeline is what flushes a socket's pending writes before ending it.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- pipeline is what flushes a socket's pending writes before ending it.
 import * as NodeStream from "node:stream";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

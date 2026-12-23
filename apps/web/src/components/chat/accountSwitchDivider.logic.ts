@@ -7,9 +7,9 @@ import type {
 } from "@t3tools/contracts";
 import { poolScopeOf, type AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { msg, select } from "gt-react";
+import { mSource, msg, select } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { accountDisplayLabel } from "../settings/addAccountDialog.logic";
 import type { AccountChip } from "./composerAccountChip.logic";
 
@@ -42,7 +42,7 @@ export function switchTimeFormatter(input: {
 export function accountSwitchLabeler(
   fleet: AccountFleet,
   poolKey: AccountPoolKey,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
   keys: ReadonlyArray<AccountKey> = [],
 ): AccountLabelOf {
   const registered = (accountKey: AccountKey) =>
@@ -120,7 +120,7 @@ export function accountSwitchPill(
   record: AccountSwitchRecord,
   labelOf: AccountLabelOf,
   formatAt: FormatSwitchTime,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountSwitchPill {
   const from = labelOf(record.fromAccountKey);
   const to = labelOf(record.toAccountKey);
@@ -352,7 +352,7 @@ export function accountSwitchRows(
     readonly formatReset: FormatSwitchTime;
     readonly formatTokens: FormatSwitchTokens;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<AccountSwitchRow> {
   const { record, labelOf, formatReset, formatTokens } = input;
   const rows: AccountSwitchRow[] = [
@@ -416,7 +416,7 @@ export function accountSwitchActions(
     readonly labelOf: AccountLabelOf;
     readonly formatReset: FormatSwitchTime;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<AccountSwitchAction> {
   const { record, thread, labelOf } = input;
   if (thread === null) return [];

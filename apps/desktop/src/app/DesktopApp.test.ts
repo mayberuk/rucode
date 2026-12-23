@@ -237,15 +237,11 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           }),
           Layer.mock(DesktopManagedPolicy.DesktopManagedPolicy, {}),
           Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, { enabled: true }),
-<<<<<<< HEAD
+          Layer.succeed(DesktopClockFormat.DesktopClockFormat, { hourCycle: undefined }),
           Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {
             closeAllTunnels: stub.closeAllTunnels ?? Effect.void,
           }),
           Layer.mock(SshLinkRoutes.SshLinkRoutes, {}),
-=======
-          Layer.succeed(DesktopClockFormat.DesktopClockFormat, { hourCycle: undefined }),
-          Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {}),
->>>>>>> refs/upstream-sync/pin
           Layer.mock(DesktopSshPasswordPrompts.DesktopSshPasswordPrompts, {}),
           Layer.mock(DesktopTelemetryPublisher.DesktopTelemetryPublisher, {}),
           Layer.mock(DesktopWebLinks.DesktopWebLinks, {}),

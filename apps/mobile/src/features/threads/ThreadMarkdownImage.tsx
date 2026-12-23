@@ -248,7 +248,6 @@ export function ThreadMarkdownImageView(props: {
   );
 }
 
-<<<<<<< HEAD
 type ThreadMarkdownImageViewProps = Parameters<typeof ThreadMarkdownImageView>[0];
 
 /** Fetches a remote source only after a tap; `approvedRemoteUris` outlives row remounts, not the thread screen. */
@@ -293,7 +292,9 @@ export function ThreadDirectMarkdownImage(
         </Text>
       ) : null}
     </View>
-=======
+  );
+}
+
 // The tapped copy opens and closes through its own identifier, so a repeated image stays apart;
 // only gallery pages without a tapped copy resolve this shared one, to whichever copy is visible.
 function GalleryPresentationSource(props: {
@@ -306,7 +307,6 @@ function GalleryPresentationSource(props: {
     <PresentationSource identifier={props.identifier} style={{ alignSelf: "flex-start" }}>
       {props.children}
     </PresentationSource>
->>>>>>> refs/upstream-sync/pin
   );
 }
 

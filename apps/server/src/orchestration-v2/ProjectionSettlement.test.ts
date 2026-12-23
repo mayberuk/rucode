@@ -330,26 +330,19 @@ it.effect(
         new Set([
           idle,
           completed,
-<<<<<<< HEAD
           cleared,
-=======
->>>>>>> refs/upstream-sync/pin
           queued,
           snoozed,
           woke,
           background,
           persistent,
           rolledBack,
-<<<<<<< HEAD
-        ]),
-=======
           ...checks.values(),
         ]),
       );
       assert.deepEqual(
         candidates.filter((thread) => thread.latestRunQuiet).map((thread) => thread.id),
         [checks.get("quiet-check")],
->>>>>>> refs/upstream-sync/pin
       );
       assert.deepEqual(
         new Set(eligible.map((thread) => thread.id)),

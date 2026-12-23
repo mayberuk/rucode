@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import {
   ComposerContextId,
   EnvironmentId,
@@ -6,10 +5,7 @@ import {
   SlackChannelId,
   ThreadId,
 } from "@t3tools/contracts";
-=======
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
->>>>>>> refs/upstream-sync/pin
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -80,6 +76,7 @@ it("refuses a Slack stash while an agent question is open and keeps the entry", 
   using toast = vi.spyOn(toastManager, "add");
   const input = {
     environmentId,
+    linkedEnvironments: new Map(),
     composerDraftTarget: target,
     promptRef,
     readAttachmentDraft: () => ({ images: [], files: [] }),

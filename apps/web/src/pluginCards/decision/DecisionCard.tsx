@@ -48,7 +48,7 @@ export function DecisionCard({ card }: PluginCardRendererProps<"dispatch.decisio
               {outcome.who !== null && outcome.at !== null ? " · " : null}
               {outcome.at === null ? null : (
                 <time dateTime={outcome.at}>
-                  {formatDayAwareTimestamp(outcome.at, timestampFormat)}
+                  {formatDayAwareTimestamp(outcome.at, timestampFormat, undefined, undefined, m)}
                 </time>
               )}
             </p>

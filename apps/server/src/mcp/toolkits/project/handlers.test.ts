@@ -5,71 +5,49 @@ import { expect, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
   EnvironmentId,
-<<<<<<< HEAD
+  EventId,
   LaunchFenceHeldError,
   type LaunchFenceHold,
-=======
-  EventId,
->>>>>>> refs/upstream-sync/pin
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderDriverKind,
-<<<<<<< HEAD
-  type ServerProvider,
-  type Project as ProjectRecord,
-  type ModelSelection,
-  type ProjectScript,
-  type RuntimeMode,
-  type OrchestrationV2LinkedSender,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadShell,
-=======
   ProviderInstanceId,
   RunId,
->>>>>>> refs/upstream-sync/pin
   ThreadId,
   type ModelSelection,
+  type OrchestrationV2LinkedSender,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
-=======
->>>>>>> refs/upstream-sync/pin
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-<<<<<<< HEAD
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
-=======
 import * as Path from "effect/Path";
->>>>>>> refs/upstream-sync/pin
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-<<<<<<< HEAD
+import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
-import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as ServerConfig from "../../../config.ts";
 import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import {
   OrchestratorDispatchError,
   OrchestratorRuntimeModeAboveCeilingError,
 } from "../../../orchestration-v2/Orchestrator.ts";
-import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
-import { PersistenceSqlError } from "../../../persistence/Errors.ts";
-import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
-=======
-import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
->>>>>>> refs/upstream-sync/pin
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import { PersistenceSqlError } from "../../../persistence/Errors.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -104,11 +82,13 @@ const clientLaunchHarness = (input: {
   readonly fenceHold?: LaunchFenceHold;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
-<<<<<<< HEAD
+  readonly isScratchProject?: (projectId: ProjectId) => boolean;
+  readonly onDeleteProject?: (projectId: ProjectId) => void;
+  readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
   /** The linked environment's thread a client call is made for. */
   readonly senderThread?: OrchestrationV2LinkedSender;
   readonly threadGroups?: boolean;
-  /** Every command the handler dispatches. Without it, a dispatch dies. */
+  /** Every command the handler dispatches. Without it, commands reach the real orchestrator. */
   readonly dispatched?: Array<OrchestrationV2ServerCommand>;
   /** The orchestrator refuses every command with this cause. */
   readonly dispatchRefusal?: string;
@@ -118,17 +98,12 @@ const clientLaunchHarness = (input: {
   readonly tidied?: Array<{ readonly driverId: ThreadId; readonly record: LaunchRecord }>;
   /** Threads already on this machine besides the caller. */
   readonly otherThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
-  /** Every call forwarded to a linked environment. Without it, forwarding dies. */
+  /** Every call forwarded to a linked environment. Without it, forwarding is real. */
   readonly peerCalls?: Array<{
     readonly tool: string;
     readonly environmentId: EnvironmentId;
     readonly params: unknown;
   }>;
-=======
-  readonly isScratchProject?: (projectId: ProjectId) => boolean;
-  readonly onDeleteProject?: (projectId: ProjectId) => void;
-  readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
->>>>>>> refs/upstream-sync/pin
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -200,9 +175,27 @@ const clientLaunchHarness = (input: {
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
+        ...(input.dispatched === undefined
+          ? {}
+          : {
+              dispatch: (command) => {
+                input.dispatched?.push(command);
+                return input.dispatchRefusal === undefined
+                  ? Effect.succeed({ sequence: input.dispatched?.length ?? 0, storedEvents: [] })
+                  : Effect.fail(
+                      new OrchestratorDispatchError({
+                        commandId: command.commandId,
+                        commandType: command.type,
+                        cause: input.dispatchRefusal,
+                      }),
+                    );
+              },
+            }),
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
           if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
+          const other = input.otherThreads?.find((candidate) => candidate.id === threadId);
+          if (other !== undefined) return Effect.succeed(other);
           const launch = input.launched.find((candidate) => candidate.threadId === threadId);
           return Effect.succeed(
             launch === undefined
@@ -227,6 +220,16 @@ const clientLaunchHarness = (input: {
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
         launch: (launch) => {
           input.launched.push(launch);
+          if (input.fenceHold !== undefined) {
+            return Effect.fail(
+              new ThreadLaunch.ThreadLaunchError({
+                operation: "create-thread",
+                commandId: launch.commandId,
+                projectId: launch.projectId,
+                cause: new LaunchFenceHeldError({ hold: input.fenceHold }),
+              }),
+            );
+          }
           if (input.refusedByCeiling) {
             return Effect.fail(
               new ThreadLaunch.ThreadLaunchError({
@@ -255,6 +258,7 @@ const clientLaunchHarness = (input: {
               projectId: launch.projectId,
               title: launch.title,
               modelSelection: launch.modelSelection ?? modelSelection,
+              createdAt: DateTime.makeUnsafe(0),
             }),
             resumed: false,
           });
@@ -305,6 +309,54 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerWrappedForwarding =
+    input.peerCalls === undefined
+      ? Layer.empty
+      : Layer.effect(
+          PeerForwarding.PeerForwarding,
+          Effect.map(PeerForwarding.PeerForwarding, (real) =>
+            PeerForwarding.PeerForwarding.of({
+              ...real,
+              call: ((_scope, tool, environmentId, params) => {
+                input.peerCalls?.push({ tool: tool.name, environmentId, params });
+                return Effect.succeed(
+                  tool.name === "t3_thread_launch"
+                    ? {
+                        threadId: ThreadId.make("thread:remote-driver"),
+                        projectId,
+                        modelSelection,
+                        runId: null,
+                        status: null,
+                      }
+                    : { sequence: 1 },
+                );
+              }) as PeerForwarding.PeerForwarding["Service"]["call"],
+            }),
+          ),
+        ).pipe(Layer.provide(layerSupport));
+
+  const layerCoordinatorStore = CoordinatorStore.layer.pipe(
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(NodeServices.layer),
+  );
+  const layerLaunchRecords =
+    input.coordinatorStore === undefined
+      ? Layer.empty
+      : input.coordinatorStore === true
+        ? layerCoordinatorStore
+        : Layer.effect(
+            CoordinatorStore.CoordinatorStore,
+            Effect.map(CoordinatorStore.CoordinatorStore, (real) =>
+              CoordinatorStore.CoordinatorStore.of({
+                ...real,
+                putFact: () =>
+                  Effect.fail(
+                    new PersistenceSqlError({ operation: "putFact", detail: "disk full" }),
+                  ),
+              }),
+            ),
+          ).pipe(Layer.provide(layerCoordinatorStore));
+
   const layerDependencies = Layer.mergeAll(
     layerSupport,
     ProviderRegistryMock.layer(input.providers ?? []),
@@ -313,6 +365,14 @@ const clientLaunchHarness = (input: {
     layerWrappedProjects,
     layerWrappedManagedFolders,
     layerWrappedImport,
+    layerWrappedForwarding,
+    layerLaunchRecords,
+    Layer.succeed(LauncherTidying.LauncherTidying, {
+      launched: (driverId, record) =>
+        Effect.sync(() => {
+          input.tidied?.push({ driverId, record });
+        }),
+    }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "client:session-1",
@@ -336,163 +396,13 @@ const clientLaunchHarness = (input: {
             }
           : undefined,
       issuedAt: 0,
-<<<<<<< HEAD
-      capabilities: new Set(["orchestration" as const]),
-      ...(input.threadGroups === undefined ? {} : { threadGroups: input.threadGroups }),
-    }),
-    Layer.mock(ThreadManagement.ThreadManagementService)({
-      ...(input.dispatched === undefined
-        ? {}
-        : {
-            dispatch: (command) => {
-              input.dispatched?.push(command);
-              return input.dispatchRefusal === undefined
-                ? Effect.succeed({ sequence: input.dispatched?.length ?? 0, storedEvents: [] })
-                : Effect.fail(
-                    new OrchestratorDispatchError({
-                      commandId: command.commandId,
-                      commandType: command.type,
-                      cause: input.dispatchRefusal,
-                    }),
-                  );
-            },
-          }),
-      // A thread exists once a launch started it.
-      getThreadShell: (threadId) => {
-        if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
-        const other = input.otherThreads?.find((candidate) => candidate.id === threadId);
-        if (other !== undefined) return Effect.succeed(other);
-        const launch = input.launched.find((candidate) => candidate.threadId === threadId);
-        return Effect.succeed(
-          launch === undefined
-            ? null
-            : ({
-                id: launch.threadId,
-                projectId: launch.projectId,
-                modelSelection: launch.modelSelection,
-                deletedAt: null,
-              } as unknown as OrchestrationV2ThreadShell),
-        );
-      },
-    }),
-    Layer.mock(ThreadLaunch.ThreadLaunchService)({
-      checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
-      launch: (launch) => {
-        input.launched.push(launch);
-        if (input.fenceHold !== undefined) {
-          return Effect.fail(
-            new ThreadLaunch.ThreadLaunchError({
-              operation: "create-thread",
-              commandId: launch.commandId,
-              projectId: launch.projectId,
-              cause: new LaunchFenceHeldError({ hold: input.fenceHold }),
-            }),
-          );
-        }
-        if (input.refusedByCeiling) {
-          return Effect.fail(
-            new ThreadLaunch.ThreadLaunchError({
-              operation: "create-thread",
-              commandId: launch.commandId,
-              projectId: launch.projectId,
-              cause: new OrchestratorRuntimeModeAboveCeilingError({
-                commandId: launch.commandId,
-                threadId: launch.threadId ?? ThreadId.make("thread:refused"),
-                refused: "mode",
-                runtimeMode: launch.runtimeMode,
-                maxRuntimeMode: "approval-required",
-                organization: "Example Corp",
-              }),
-            }),
-          );
-        }
-        return Effect.succeed({
-          threadId: launch.threadId,
-          projection: {
-            thread: {
-              id: launch.threadId,
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection,
-              createdAt: DateTime.makeUnsafe(0),
-            },
-            runs: [],
-            messages: [],
-          },
-          resumed: false,
-        } as unknown as ThreadLaunch.ThreadLaunchResult);
-      },
-    }),
-    Layer.mock(Project.ProjectService)({
-      getById: (id) =>
-        Effect.succeed(
-          id === projectId
-            ? Option.some({
-                id,
-                workspaceRoot: input.workspaceRoot ?? "/projects/client-target",
-                defaultModelSelection: projectDefaults.model,
-              } as unknown as ProjectRecord)
-            : Option.none(),
-        ),
-      workspaceScanDirectory: Effect.succeed,
-    }),
-    Layer.mock(PeerForwarding.PeerForwarding)(
-      input.peerCalls === undefined
-        ? {}
-        : {
-            call: ((_scope, tool, environmentId, params) => {
-              input.peerCalls?.push({ tool: tool.name, environmentId, params });
-              return Effect.succeed(
-                tool.name === "t3_thread_launch"
-                  ? {
-                      threadId: ThreadId.make("thread:remote-driver"),
-                      projectId,
-                      modelSelection,
-                      runId: null,
-                      status: null,
-                    }
-                  : { sequence: 1 },
-              );
-            }) as PeerForwarding.PeerForwarding["Service"]["call"],
-          },
-    ),
-    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-      namedProjectsRoot: "/projects",
-      isScratchProject: () => Effect.succeed(false),
-    }),
-    DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
-    Layer.mock(LauncherTidying.LauncherTidying)({
-      launched: (driverId, record) =>
-        Effect.sync(() => {
-          input.tidied?.push({ driverId, record });
-        }),
-    }),
-    input.coordinatorStore === undefined
-      ? Layer.empty
-      : input.coordinatorStore === "refusing"
-        ? Layer.mock(CoordinatorStore.CoordinatorStore)({
-            putFact: () =>
-              Effect.fail(new PersistenceSqlError({ operation: "putFact", detail: "disk full" })),
-            getFacts: () => Effect.succeed([]),
-          })
-        : CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
-  ).pipe(
-    Layer.provideMerge(GitVcsDriver.layer),
-    Layer.provideMerge(VcsProcess.layer),
-    Layer.provideMerge(
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-client-launch-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    ),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-=======
       capabilities: new Set([
         "orchestration" as const,
         ...(input.pullRequests ? ["pull-requests" as const] : []),
       ]),
+      ...(input.threadGroups === undefined ? {} : { threadGroups: input.threadGroups }),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
->>>>>>> refs/upstream-sync/pin
   );
 
   return Effect.gen(function* () {
@@ -657,15 +567,10 @@ const callLaunch = Effect.fn("test.callLaunch")(function* (params: {
 }) {
   const { withUpload, ...input } = params;
   const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-  const { projectId, dependencies } = clientLaunchHarness({
+  const { projectId, built, call } = yield* clientLaunchHarness({
     runtimeModeCeiling: "full-access",
     launched,
   });
-  const toolkit = yield* ProjectToolkit.pipe(
-    Effect.provide(
-      McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-    ),
-  );
   const result = yield* Effect.gen(function* () {
     const attachments =
       withUpload === undefined
@@ -686,14 +591,12 @@ const callLaunch = Effect.fn("test.callLaunch")(function* (params: {
       const path = resolveAttachmentPath({ attachmentsDir, attachment: attachments[0]! });
       yield* fs.writeFileString(path!, "boom");
     }
-    return yield* toolkit
-      .handle("t3_thread_launch", {
-        projectId,
-        ...input,
-        ...(attachments === undefined ? {} : { attachments }),
-      })
-      .pipe(Stream.unwrap, Stream.runCollect);
-  }).pipe(Effect.provide(dependencies));
+    return yield* call("t3_thread_launch", {
+      projectId,
+      ...input,
+      ...(attachments === undefined ? {} : { attachments }),
+    });
+  }).pipe(Effect.provideContext(built));
   return { result: result.at(-1)?.result, launched };
 });
 
@@ -759,19 +662,16 @@ it.effect.each([
   ],
 ] as const)("reports a launch fence refusal to the MCP client (%j)", ([fenceHold, detail]) =>
   Effect.gen(function* () {
-    const { projectId, dependencies } = clientLaunchHarness({
+    const { projectId, call } = yield* clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched: [],
       fenceHold,
     });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    const result = yield* toolkit
-      .handle("t3_thread_launch", { projectId, title: "Fix", message: "Fix the bug" })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    const result = yield* call("t3_thread_launch", {
+      projectId,
+      title: "Fix",
+      message: "Fix the bug",
+    });
     expect(result.at(-1)?.result).toMatchObject({
       code: "invalid_request",
       message: `This account is paused for an update. Try again after the update finishes.${detail}`,
@@ -780,60 +680,90 @@ it.effect.each([
 );
 
 it.effect("a launch steps an inherited mode down to the provider's, and refuses one it lacks", () =>
-<<<<<<< HEAD
-  Effect.gen(function* () {
-    // Pi offers no Auto; a mode a provider lacks would run as Supervised.
-    const pi = ProviderInstanceId.make("pi");
-    const launchPi = Effect.fn("test.launchPi")(function* (runtimeMode?: RuntimeMode) {
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, dependencies } = clientLaunchHarness({
-        runtimeModeCeiling: "auto",
-        launched,
-        providers: [
-          {
-            instanceId: pi,
-            driver: ProviderDriverKind.make("pi"),
-            enabled: true,
-            installed: true,
-            status: "ready",
-            version: null,
-            auth: { status: "authenticated" },
-            checkedAt: "2026-01-01T00:00:00Z",
-            models: [],
-            slashCommands: [],
-            skills: [],
-            supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
-          },
-        ],
-      });
-      const toolkit = yield* ProjectToolkit.pipe(
-        Effect.provide(
-          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-            Layer.provide(dependencies),
-          ),
-        ),
-      );
-      const result = yield* toolkit
-        .handle("t3_thread_launch", {
+  Effect.scoped(
+    Effect.gen(function* () {
+      // Pi offers no Auto; a mode a provider lacks would run as Supervised.
+      const pi = ProviderInstanceId.make("pi");
+      const launchPi = Effect.fn("test.launchPi")(function* (runtimeMode?: RuntimeMode) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "auto",
+          launched,
+          providers: [
+            {
+              instanceId: pi,
+              driver: ProviderDriverKind.make("pi"),
+              enabled: true,
+              installed: true,
+              status: "ready",
+              version: null,
+              auth: { status: "authenticated" },
+              checkedAt: "2026-01-01T00:00:00Z",
+              models: [],
+              slashCommands: [],
+              skills: [],
+              supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            },
+          ],
+        });
+        const result = yield* call("t3_thread_launch", {
           projectId,
           title: "Fix",
           modelSelection: { instanceId: pi, model: "pi-model" },
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
-        })
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-      return { result: result.at(-1)?.result, launched };
-    });
+        });
+        return { result: result.at(-1)?.result, launched };
+      });
 
-    const inherited = yield* launchPi();
-    expect(inherited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
+      const inherited = yield* launchPi();
+      expect(inherited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
 
-    const requested = yield* launchPi("auto");
-    expect(requested.result).toMatchObject({ code: "invalid_request" });
-    expect(requested.launched).toHaveLength(0);
+      const requested = yield* launchPi("auto");
+      expect(requested.result).toMatchObject({ code: "invalid_request" });
+      expect(requested.launched).toHaveLength(0);
 
-    const offered = yield* launchPi("approval-required");
-    expect(offered.launched[0]?.runtimeMode).toBe("approval-required");
-  }),
+      const offered = yield* launchPi("approval-required");
+      expect(offered.launched[0]?.runtimeMode).toBe("approval-required");
+    }),
+  ),
+);
+
+it.effect("launches a review only with PR access and a recognized URL", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const url = "https://github.com/Acme/App/pull/42";
+      for (const pullRequests of [false, true]) {
+        const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          pullRequests,
+        });
+        const launch = (reviewPullRequest: string) =>
+          call("t3_thread_launch", {
+            projectId,
+            modelSelection,
+            title: "Review",
+            reviewPullRequest,
+          });
+        if (!pullRequests) {
+          expect((yield* launch(url)).at(-1)?.result).toMatchObject({ code: "capability_denied" });
+          continue;
+        }
+        expect(
+          (yield* launch("https://github.com/Acme/App/issues/42")).at(-1)?.result,
+        ).toMatchObject({ code: "invalid_request" });
+        expect(launched).toHaveLength(0);
+        yield* launch(url);
+        expect(launched[0]?.reviewPullRequest).toEqual({
+          host: "github.com",
+          repository: "acme/app",
+          number: 42,
+          url,
+        });
+      }
+    }),
+  ),
 );
 
 it.effect("a launch records the thread it was handed off from only for a linked environment", () =>
@@ -846,26 +776,17 @@ it.effect("a launch records the thread it was handed off from only for a linked 
     };
     const launchAs = Effect.fn("test.launchAs")(function* (linked: boolean) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, dependencies } = clientLaunchHarness({
+      const { projectId, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "full-access",
         linked,
         launched,
       });
-      const toolkit = yield* ProjectToolkit.pipe(
-        Effect.provide(
-          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-            Layer.provide(dependencies),
-          ),
-        ),
-      );
-      yield* toolkit
-        .handle("t3_thread_launch", {
-          projectId,
-          title: "Continue the auth work",
-          message: "Continue.",
-          handedOffFrom,
-        })
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      yield* call("t3_thread_launch", {
+        projectId,
+        title: "Continue the auth work",
+        message: "Continue.",
+        handedOffFrom,
+      });
       return launched;
     });
 
@@ -882,54 +803,47 @@ it.effect("a launch records the thread it was handed off from only for a linked 
 );
 
 it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
-  Effect.gen(function* () {
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const toolOverrides = { mcpServers: { github: true }, skills: { "grill-me": false } };
-    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
-      runtimeModeCeiling: "full-access",
-      launched,
-      callerThread: {
-        id: ThreadId.make("thread:bot"),
-        projectId: ProjectId.make("project:client-target"),
-        modelSelection: {
-          instanceId: ProviderInstanceId.make("claudeAgent"),
-          model: "claude-opus",
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const toolOverrides = { mcpServers: { github: true }, skills: { "grill-me": false } };
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: {
+          ...liveThreadShell(ThreadId.make("thread:bot"), {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            activeRunId: RunId.make("run:bot"),
+          }),
+          projectId: ProjectId.make("project:client-target"),
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus",
+          },
+          toolOverrides,
         },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        toolOverrides,
-        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-        activeRunId: "run:bot",
-        archivedAt: null,
-        deletedAt: null,
-      } as unknown as OrchestrationV2ThreadShell,
-    });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    yield* toolkit
-      .handle("t3_thread_launch", { projectId, title: "Worker", modelSelection })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      });
+      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
 
-    expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
-  }),
+      expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    }),
+  ),
 );
 
 const launcherGroup = { id: "launcher-group", name: "Launcher" };
-const launcherThread = {
-  id: ThreadId.make("thread:launcher"),
+const launcherThread: OrchestrationV2ThreadShell = {
+  ...liveThreadShell(ThreadId.make("thread:launcher"), {
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    activeRunId: RunId.make("run:launcher"),
+  }),
   projectId: ProjectId.make("project:client-target"),
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" },
-  runtimeMode: "full-access",
-  interactionMode: "default",
   providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-  activeRunId: "run:launcher",
-  archivedAt: null,
-  deletedAt: null,
   group: launcherGroup,
-} as unknown as OrchestrationV2ThreadShell;
+};
 
 const initiativeGroup = { id: "init-rucode-small-fixes", name: "rucode-small-fixes" };
 
@@ -942,27 +856,20 @@ const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
 ) {
   const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
-  const { projectId, dependencies } = clientLaunchHarness({
+  const { projectId, built, call } = yield* clientLaunchHarness({
     runtimeModeCeiling: "full-access",
     launched,
     dispatched,
     ...harness,
   });
-  const toolkit = yield* ProjectToolkit.pipe(
-    Effect.provide(
-      McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-    ),
-  );
   // One provide, so the handler and the read below share the in-memory store.
   return yield* Effect.gen(function* () {
-    const output = yield* toolkit
-      .handle("t3_thread_launch", {
-        title: "Driver",
-        message: "Run the part",
-        projectId,
-        ...params,
-      } as Parameters<typeof toolkit.handle<"t3_thread_launch">>[1])
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
+    const output = yield* call("t3_thread_launch", {
+      title: "Driver",
+      message: "Run the part",
+      projectId,
+      ...params,
+    } as Parameters<typeof call<"t3_thread_launch">>[1]).pipe(Effect.exit);
     const result =
       output._tag === "Success" ? (output.value.at(-1)?.result as Record<string, unknown>) : null;
     const threadId = launched[0]?.threadId;
@@ -972,7 +879,7 @@ const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
         ? null
         : yield* readLaunch(store.value, threadId);
     return { output, result, launched, dispatched, threadId, fact };
-  }).pipe(Effect.provide(dependencies));
+  }).pipe(Effect.provideContext(built));
 });
 
 it.effect(
@@ -1038,7 +945,7 @@ it.effect("a retried initiative launch leaves the thread's group alone and says 
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
-    const { projectId, dependencies } = clientLaunchHarness({
+    const { projectId, built, call } = yield* clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched,
       dispatched,
@@ -1046,21 +953,14 @@ it.effect("a retried initiative launch leaves the thread's group alone and says 
       threadGroups: true,
       coordinatorStore: true,
     });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    const launch = toolkit
-      .handle("t3_thread_launch", {
-        title: "Driver",
-        message: "Run the part",
-        projectId,
-        clientRequestId: "driver-1",
-        initiative: { initiativeId: "rucode-small-fixes" },
-      })
-      .pipe(Stream.unwrap, Stream.runCollect);
-    const [first, retried] = yield* Effect.all([launch, launch]).pipe(Effect.provide(dependencies));
+    const launch = call("t3_thread_launch", {
+      title: "Driver",
+      message: "Run the part",
+      projectId,
+      clientRequestId: "driver-1",
+      initiative: { initiativeId: "rucode-small-fixes" },
+    });
+    const [first, retried] = yield* Effect.all([launch, launch]).pipe(Effect.provideContext(built));
     expect(first.at(-1)?.result).toMatchObject({
       launchRecord: { filed: true, recorded: true, notDoneReason: null },
     });
@@ -1081,7 +981,7 @@ it.effect("a retried initiative launch leaves the thread's group alone and says 
 it.effect("a repeated initiative launch keeps the time of the first", () =>
   Effect.gen(function* () {
     const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
-    const { projectId, dependencies } = clientLaunchHarness({
+    const { projectId, built, call } = yield* clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched: [],
       dispatched: [],
@@ -1090,20 +990,13 @@ it.effect("a repeated initiative launch keeps the time of the first", () =>
       coordinatorStore: true,
       tidied,
     });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    const launch = toolkit
-      .handle("t3_thread_launch", {
-        title: "Driver",
-        message: "Run the part",
-        projectId,
-        clientRequestId: "driver-1",
-        initiative: { initiativeId: "rucode-small-fixes" },
-      })
-      .pipe(Stream.unwrap, Stream.runCollect);
+    const launch = call("t3_thread_launch", {
+      title: "Driver",
+      message: "Run the part",
+      projectId,
+      clientRequestId: "driver-1",
+      initiative: { initiativeId: "rucode-small-fixes" },
+    });
     yield* Effect.gen(function* () {
       yield* launch;
       yield* TestClock.adjust("1 hour");
@@ -1115,7 +1008,7 @@ it.effect("a repeated initiative launch keeps the time of the first", () =>
         "1970-01-01T00:00:00.000Z",
         "1970-01-01T00:00:00.000Z",
       ]);
-    }).pipe(Effect.provide(dependencies));
+    }).pipe(Effect.provideContext(built));
   }),
 );
 
@@ -1149,7 +1042,7 @@ it.effect.each([
 it.effect("a repeated initiative launch keeps the first launcher and initiative", () =>
   Effect.gen(function* () {
     const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
-    const { projectId, dependencies } = clientLaunchHarness({
+    const { projectId, built, call } = yield* clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched: [],
       dispatched: [],
@@ -1158,21 +1051,14 @@ it.effect("a repeated initiative launch keeps the first launcher and initiative"
       coordinatorStore: true,
       tidied,
     });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
     const launch = (initiative: { initiativeId: string; launcherThreadId?: ThreadId }) =>
-      toolkit
-        .handle("t3_thread_launch", {
-          title: "Driver",
-          message: "Run the part",
-          projectId,
-          clientRequestId: "driver-1",
-          initiative,
-        })
-        .pipe(Stream.unwrap, Stream.runCollect);
+      call("t3_thread_launch", {
+        title: "Driver",
+        message: "Run the part",
+        projectId,
+        clientRequestId: "driver-1",
+        initiative,
+      });
     yield* Effect.gen(function* () {
       yield* launch({ initiativeId: "rucode-small-fixes" });
       const repeated = yield* launch({
@@ -1197,7 +1083,7 @@ it.effect("a repeated initiative launch keeps the first launcher and initiative"
         "thread:launcher",
         "thread:launcher",
       ]);
-    }).pipe(Effect.provide(dependencies));
+    }).pipe(Effect.provideContext(built));
   }),
 );
 
@@ -1526,218 +1412,6 @@ it.effect.each([
       );
       expect(forwarded.launched).toEqual([]);
     }),
-);
-
-it.effect("a launch with a model its provider does not advertise creates no thread", () =>
-  Effect.gen(function* () {
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const providers: ServerProvider[] = ["claudeAgent", "codex"].map((driver) => ({
-      instanceId: ProviderInstanceId.make(driver),
-      driver: ProviderDriverKind.make(driver),
-      enabled: true,
-      installed: true,
-      status: "ready",
-      version: null,
-      auth: { status: "authenticated" },
-      checkedAt: "2026-01-01T00:00:00Z",
-      models: [
-        driver === "claudeAgent"
-          ? {
-              slug: "claude-opus",
-              name: "Opus",
-              aliases: ["opus"],
-              isCustom: false,
-              capabilities: null,
-            }
-          : { slug: "gpt-5.4", name: "GPT", isCustom: false, capabilities: null },
-      ],
-      slashCommands: [],
-      skills: [],
-      // The project folder's own provider config adds a model the machine catalog lacks.
-      workspaceSnapshots:
-        driver === "codex"
-          ? [
-              {
-                cwd: "/projects/client-target",
-                checkedAt: "2026-01-01T00:00:00Z",
-                slashCommands: [],
-                skills: [],
-                models: [
-                  { slug: "gpt-5.4", name: "GPT", isCustom: false, capabilities: null },
-                  { slug: "folder-local", name: "Local", isCustom: false, capabilities: null },
-                ],
-              },
-            ]
-          : [],
-    }));
-    const { projectId, dependencies } = clientLaunchHarness({
-      runtimeModeCeiling: "auto",
-      launched,
-      providers,
-    });
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-    const launchWith = (instanceId: string, model: string) =>
-      toolkit
-        .handle("t3_thread_launch", {
-          title: "Fix",
-          projectId,
-          modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model },
-        })
-        .pipe(
-          Stream.unwrap,
-          Stream.runCollect,
-          Effect.map((result) => result.at(-1)?.result),
-          Effect.provide(dependencies),
-        );
-
-    for (const [instanceId, model] of [
-      ["claudeAgent", "claude-unadvertised"],
-      ["codex", "opus"],
-    ] as const) {
-      expect(yield* launchWith(instanceId, model)).toMatchObject({
-        code: "model_unavailable",
-        message: expect.stringContaining(
-          `Model ${model} is not advertised by provider ${instanceId}. Advertised models: `,
-        ),
-      });
-    }
-    expect(launched).toHaveLength(0);
-
-    expect(yield* launchWith("claudeAgent", "Opus")).toMatchObject({
-      modelSelection: { instanceId: "claudeAgent", model: "Opus" },
-    });
-    expect(yield* launchWith("codex", "folder-local")).toMatchObject({
-      modelSelection: { instanceId: "codex", model: "folder-local" },
-    });
-    expect(launched).toHaveLength(2);
-  }),
-);
-
-it.effect("only a full-access client may pick the agent's own mode at launch", () =>
-  Effect.gen(function* () {
-    const agent = ProviderInstanceId.make("acp-agent");
-    const launchAs = (runtimeModeCeiling: "approval-required" | "full-access") =>
-      Effect.gen(function* () {
-=======
-  Effect.scoped(
-    Effect.gen(function* () {
-      // Pi offers no Auto; a mode a provider lacks would run as Supervised.
-      const pi = ProviderInstanceId.make("pi");
-      const launchPi = Effect.fn("test.launchPi")(function* (runtimeMode?: RuntimeMode) {
->>>>>>> refs/upstream-sync/pin
-        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-        const { projectId, call } = yield* clientLaunchHarness({
-          runtimeModeCeiling: "auto",
-          launched,
-          providers: [
-            {
-              instanceId: pi,
-              driver: ProviderDriverKind.make("pi"),
-              enabled: true,
-              installed: true,
-              status: "ready",
-              version: null,
-              auth: { status: "authenticated" },
-              checkedAt: "2026-01-01T00:00:00Z",
-              models: [],
-              slashCommands: [],
-              skills: [],
-              supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
-            },
-          ],
-        });
-        const result = yield* call("t3_thread_launch", {
-          projectId,
-          title: "Fix",
-          modelSelection: { instanceId: pi, model: "pi-model" },
-          ...(runtimeMode === undefined ? {} : { runtimeMode }),
-        });
-        return { result: result.at(-1)?.result, launched };
-      });
-
-      const inherited = yield* launchPi();
-      expect(inherited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
-
-      const requested = yield* launchPi("auto");
-      expect(requested.result).toMatchObject({ code: "invalid_request" });
-      expect(requested.launched).toHaveLength(0);
-
-      const offered = yield* launchPi("approval-required");
-      expect(offered.launched[0]?.runtimeMode).toBe("approval-required");
-    }),
-  ),
-);
-
-it.effect("launches a review only with PR access and a recognized URL", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const url = "https://github.com/Acme/App/pull/42";
-      for (const pullRequests of [false, true]) {
-        const { projectId, modelSelection, call } = yield* clientLaunchHarness({
-          runtimeModeCeiling: "full-access",
-          launched,
-          pullRequests,
-        });
-        const launch = (reviewPullRequest: string) =>
-          call("t3_thread_launch", {
-            projectId,
-            modelSelection,
-            title: "Review",
-            reviewPullRequest,
-          });
-        if (!pullRequests) {
-          expect((yield* launch(url)).at(-1)?.result).toMatchObject({ code: "capability_denied" });
-          continue;
-        }
-        expect(
-          (yield* launch("https://github.com/Acme/App/issues/42")).at(-1)?.result,
-        ).toMatchObject({ code: "invalid_request" });
-        expect(launched).toHaveLength(0);
-        yield* launch(url);
-        expect(launched[0]?.reviewPullRequest).toEqual({
-          host: "github.com",
-          repository: "acme/app",
-          number: 42,
-          url,
-        });
-      }
-    }),
-  ),
-);
-
-it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const toolOverrides = { mcpServers: { github: true }, skills: { "grill-me": false } };
-      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
-        runtimeModeCeiling: "full-access",
-        launched,
-        callerThread: {
-          ...liveThreadShell(ThreadId.make("thread:bot"), {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            activeRunId: RunId.make("run:bot"),
-          }),
-          projectId: ProjectId.make("project:client-target"),
-          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-          modelSelection: {
-            instanceId: ProviderInstanceId.make("claudeAgent"),
-            model: "claude-opus",
-          },
-          toolOverrides,
-        },
-      });
-      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
-
-      expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
-    }),
-  ),
 );
 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
@@ -2188,6 +1862,48 @@ it.effect("a client that is not a linked environment cannot import a thread", ()
         messages: [],
       });
       expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+    }),
+  ),
+);
+
+it.effect.each([
+  {
+    name: "refused before anything was written says no thread is here",
+    failure: { code: "invalid_request", message: "Nothing was created there. The bundle is gone." },
+    answered: { code: "thread_not_found", message: "The bundle is gone." },
+  },
+  {
+    name: "that failed after the thread came back does not say it is missing",
+    failure: {
+      code: "orchestration_error",
+      message: "The thread came back, but the message carrying its work could not start.",
+    },
+    answered: {
+      code: "orchestration_error",
+      message: "The thread came back, but the message carrying its work could not start.",
+    },
+  },
+] as const)("an import $name", ({ failure, answered }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        linked: true,
+        launched: [],
+        importThread: () => Effect.fail(new OrchestratorMcpFailure(failure)),
+      });
+      const result = yield* call("t3_thread_import", {
+        source: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("thread-there"),
+          handoffId: "handoff-failed",
+        },
+        projectId,
+        title: "Moved",
+        modelSelection,
+        messages: [],
+      });
+      expect(result.at(-1)?.result).toMatchObject(answered);
     }),
   ),
 );

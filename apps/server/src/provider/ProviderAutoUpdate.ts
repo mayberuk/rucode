@@ -1,9 +1,11 @@
+import { LaunchFenceHeldError } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as KeepAwake from "../background/KeepAwake.ts";
+import { LaunchFence } from "../launchFence/LaunchFence.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import { machineHasWork, workLease } from "./providerMaintenanceCommandCoordinator.ts";
@@ -17,11 +19,18 @@ export const sweep = Effect.fn("ProviderAutoUpdate.sweep")(function* (
 ) {
   const settings = yield* Settings.ServerSettingsService;
   const sql = yield* SqlClient.SqlClient;
+  const launchFence = yield* LaunchFence;
   const isEligible = Effect.gen(function* () {
     const current = yield* settings.getSettings;
+    if (!current.autoUpdateProviders || !current.enableProviderUpdateChecks) return false;
+    const hold = yield* launchFence.read;
+    if (hold !== null) {
+      yield* Effect.logInfo("Provider auto-update refused by the launch fence", {
+        reason: new LaunchFenceHeldError({ hold }).message,
+      });
+      return false;
+    }
     return (
-      current.autoUpdateProviders &&
-      current.enableProviderUpdateChecks &&
       !(yield* KeepAwake.hasProviderWork) &&
       // Other RuCode servers on this machine run the same CLIs and publish their work as a lease.
       !(yield* machineBusy)

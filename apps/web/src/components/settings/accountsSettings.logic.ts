@@ -18,9 +18,9 @@ import {
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { accountDisplayLabel, planDisplayName, poolDisplayName } from "./addAccountDialog.logic";
 
 const DAY_MS = 86_400_000;
@@ -95,7 +95,7 @@ const providerOrder: Record<AccountProvider, number> = { claudeAgent: 0, codex: 
  * first, then work pools, each Claude before Codex. Accounts sit in creation order, which the owner
  * cannot change, so a pool reads the same on every client.
  */
-export function poolGroups(fleet: AccountFleet, resolve: MessageResolver = m): PoolGroup[] {
+export function poolGroups(fleet: AccountFleet, resolve: MessageResolver = mSource): PoolGroup[] {
   const members = new Map<AccountPoolKey, AccountFleetAccount[]>();
   for (const account of fleet.accounts.toSorted(byCreation)) {
     const key = effectivePoolKey(account);
@@ -149,7 +149,7 @@ export function movePatch(account: AccountFleetAccount, poolKey: AccountPoolKey)
 export function accountTitle(
   account: AccountFleetAccount,
   fleet: AccountFleet,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const label = accountDisplayLabel(account, fleet, resolve);
   const plan = planDisplayName(account.provider, account.plan);
@@ -204,7 +204,7 @@ function expiresIn(at: DateTime.Utc, now: DateTime.Utc, resolve: MessageResolver
 export function accountRowStatus(
   account: AccountFleetAccount,
   now: DateTime.Utc,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountRowStatus | null {
   if (account.signIns.length === 0) {
     return { attention: false, text: resolve(msg("Not signed in on any machine")) };
@@ -246,7 +246,7 @@ export function attentionCopy(
     /** The expiry as the user reads times, such as "yesterday at 21:10". */
     readonly when: (at: DateTime.Utc) => string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AttentionCopy {
   const { account, machine } = context;
   switch (item.kind) {
@@ -313,7 +313,7 @@ export function poolLine(
   scope: PoolGroup["scope"],
   state: PoolSwitchingState | null,
   accountCount: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const owner = resolve(scope === "personal" ? msg("Personal accounts") : msg("Work org"));
   if (state === null) return owner;
@@ -339,7 +339,7 @@ export function accountSwitchingLine(
     readonly nameOf: (accountKey: AccountKey) => string;
     readonly when: (at: DateTime.Utc) => string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const move = input.moves.find((candidate) => candidate.fromAccountKey === input.accountKey);
   if (move === undefined) {

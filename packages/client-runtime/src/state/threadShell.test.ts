@@ -22,20 +22,13 @@ import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
-<<<<<<< HEAD
 import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
 import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
   dismissibleQuestionKeys,
   dismissibleQuestionsThrough,
-=======
-import { resolveThreadListStatus } from "./threadStatus.ts";
-import {
-  childThreadInputsTitle,
-  createEnvironmentThreadShellAtoms,
   quietThreadShellList,
->>>>>>> refs/upstream-sync/pin
 } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");

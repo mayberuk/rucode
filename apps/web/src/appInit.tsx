@@ -16,32 +16,20 @@ import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
-<<<<<<< HEAD
-import { retainThreadFindForRoute } from "./components/chat/threadFindStore";
-import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
-=======
 import { startClientErrorReporting } from "./lib/clientErrorReporting";
 import { startTelemetry } from "./lib/telemetryFleet";
+import { retainThreadFindForRoute } from "./components/chat/threadFindStore";
 import {
   dismissChatOverlays,
   retainThreadOverlaysForThread,
 } from "./components/chat/threadOverlayRetention";
->>>>>>> refs/upstream-sync/pin
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
-<<<<<<< HEAD
 import { isAppModalPage, startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
-import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
-import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
-import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
-import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
-=======
-import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
->>>>>>> refs/upstream-sync/pin
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
@@ -86,17 +74,12 @@ import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
-<<<<<<< HEAD
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
-import { resolveActiveThreadRouteRef } from "./threadRoutes";
-=======
 import {
   environmentThreadShells,
   installIdleThreadPages,
   threadEnvironment,
 } from "./state/threads";
-import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
->>>>>>> refs/upstream-sync/pin
+import { resolveActiveThreadRouteRef } from "./threadRoutes";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -251,14 +234,9 @@ function startDocumentTitle(router: AppRouter): void {
   appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
   appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
   subscribeClientSettings(write);
-<<<<<<< HEAD
-  onCurrentMessagesChange(write);
-  subscribeThreadRouteTarget(router, updateOpenThread);
-=======
   subscribeClientSettingsHydration(write);
   onLocaleChange(write);
-  router.subscribe("onResolved", updateOpenThread);
->>>>>>> refs/upstream-sync/pin
+  subscribeThreadRouteTarget(router, updateOpenThread);
   useComposerDraftStore.subscribe(updateOpenThread);
 }
 
@@ -278,17 +256,12 @@ function startBrowserChromeThemeSync(router: AppRouter): void {
  * route leaves the thread, or its pop-out closes.
  */
 function startThreadOverlayRetention(router: AppRouter): void {
-<<<<<<< HEAD
-  subscribeThreadRouteTarget(router, () => {
+  const retain = () => {
     const target = readThreadRouteTarget(router);
     retainThreadFindForRoute({
       modalPage: isAppModalPage(router.state.location.pathname),
       threadRef: target?.kind === "server" ? target.threadRef : null,
     });
-=======
-  const retain = () => {
-    const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
->>>>>>> refs/upstream-sync/pin
     const draftSession =
       target?.kind === "draft"
         ? useComposerDraftStore.getState().getDraftSession(target.draftId)
@@ -301,7 +274,7 @@ function startThreadOverlayRetention(router: AppRouter): void {
           : null;
     retainThreadOverlaysForThread(threadRef ? scopedThreadKey(threadRef) : null);
   };
-  router.subscribe("onResolved", retain);
+  subscribeThreadRouteTarget(router, retain);
   useThreadPopoutStore.subscribe((next, previous) => {
     if (next.popouts.length >= previous.popouts.length) return;
     for (const popout of previous.popouts) {

@@ -260,13 +260,10 @@ import {
   IssueReactionInput,
   IssueScopeRef,
   IssueSetStateInput,
-<<<<<<< HEAD
   IssueSnapshotInput,
   IssueSnapshotResult,
-=======
   IssueSummariesInput,
   IssueSummary,
->>>>>>> refs/upstream-sync/pin
   IssueTemplateList,
   IssueTrackerBindProjectInput,
   IssueTrackerConnectInput,
@@ -875,7 +872,6 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
-<<<<<<< HEAD
   pluginCardsSubscribeThread: "pluginCards.subscribeThread",
   pluginCardsSubscribeLive: "pluginCards.subscribeLive",
   pluginCardsSubscribeInitiative: "pluginCards.subscribeInitiative",
@@ -920,9 +916,7 @@ export const WS_METHODS = {
   jarvisStartToday: "jarvis.startToday",
   cliSessionsTakeOver: "cliSessions.takeOver",
   cliSessionsContinueInTerminal: "cliSessions.continueInTerminal",
-=======
   secretsStorePasted: "secrets.storePasted",
->>>>>>> refs/upstream-sync/pin
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
@@ -3234,7 +3228,6 @@ const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
-<<<<<<< HEAD
 const PluginCardsRpcError = Schema.Union([PluginCardError, EnvironmentAuthorizationError]);
 
 const WsPluginCardsSubscribeThreadRpc = Rpc.make(WS_METHODS.pluginCardsSubscribeThread, {
@@ -3512,12 +3505,12 @@ const WsCliSessionsContinueInTerminalRpc = Rpc.make(WS_METHODS.cliSessionsContin
   payload: CliSessionContinueInput,
   success: CliSessionContinueResult,
   error: CliSessionsRpcError,
-=======
+});
+
 const WsSecretsStorePastedRpc = Rpc.make(WS_METHODS.secretsStorePasted, {
   payload: SecretStorePastedInput,
   success: SecretStorePastedResult,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
->>>>>>> refs/upstream-sync/pin
 });
 
 const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerRequest, {
@@ -3709,7 +3702,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
-<<<<<<< HEAD
   WsPluginCardsSubscribeThreadRpc,
   WsPluginCardsSubscribeLiveRpc,
   WsPluginCardsSubscribeInitiativeRpc,
@@ -3755,9 +3747,7 @@ export const WsRpcGroup = RpcGroup.make(
   ...CoordinatorRpcs,
   WsCliSessionsTakeOverRpc,
   WsCliSessionsContinueInTerminalRpc,
-=======
   WsSecretsStorePastedRpc,
->>>>>>> refs/upstream-sync/pin
   WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,

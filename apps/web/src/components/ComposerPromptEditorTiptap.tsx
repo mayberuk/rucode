@@ -154,9 +154,7 @@ import { SavedSecretChip } from "./chat/SavedSecretChip";
 import { FileTagChipContent } from "./chat/FileTagChip";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
-<<<<<<< HEAD
 import { ComposerNoteHoverCard } from "./chat/notePicker/ComposerNoteHoverCard";
-=======
 import type { AssistantCitationSpeechTarget } from "./chat/AssistantCitationCommentEditor";
 import { HiddenThreadContext } from "./chat/backgroundThread";
 import {
@@ -164,7 +162,6 @@ import {
   saveComposerDraftEditorState,
 } from "@t3tools/client-runtime/composer-editor/draft-history";
 import type { ComposerEditorMode } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
->>>>>>> refs/upstream-sync/pin
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import {
   getTimelinePageScrollKey,
@@ -835,8 +832,7 @@ const ComposerContextReferenceExtension = Node.create({
   },
 });
 
-<<<<<<< HEAD
-function ComposerContextReferenceNodeView({ node, editor, getPos }: NodeViewProps) {
+function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: NodeViewProps) {
   const m = useMessages();
   const notes = use(ComposerNoteContextsContext);
   const kind = (node.attrs.kind as string) ?? "";
@@ -844,14 +840,12 @@ function ComposerContextReferenceNodeView({ node, editor, getPos }: NodeViewProp
   const noteRef = kind === NOTE_CONTEXT_KIND ? notes.get(contextId) : undefined;
   const chip = (
     <ComposerContextReferenceChip
+      onRemove={deleteNode}
       kind={kind}
       contextId={contextId}
       label={(node.attrs.label as string) ?? ""}
     />
   );
-=======
-function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: NodeViewProps) {
->>>>>>> refs/upstream-sync/pin
   return (
     <NodeViewWrapper
       as="span"
@@ -872,7 +866,6 @@ function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: 
         editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
       }}
     >
-<<<<<<< HEAD
       {noteRef ? (
         <ComposerNoteHoverCard
           noteRef={noteRef}
@@ -890,14 +883,6 @@ function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: 
       ) : (
         chip
       )}
-=======
-      <ComposerContextReferenceChip
-        onRemove={deleteNode}
-        kind={(node.attrs.kind as string) ?? ""}
-        contextId={(node.attrs.contextId as string) ?? ""}
-        label={(node.attrs.label as string) ?? ""}
-      />
->>>>>>> refs/upstream-sync/pin
     </NodeViewWrapper>
   );
 }
@@ -2783,7 +2768,6 @@ function ComposerPromptEditorTiptapInner(
   return (
     <RichComposerSkillsContext value={skills}>
       <ComposerContextRecordsContext value={contextRecords}>
-<<<<<<< HEAD
         <ComposerNoteContextsContext value={noteContexts}>
           <ComposerCitationCommentContext value={citationCommentActions}>
             <div
@@ -2804,31 +2788,6 @@ function ComposerPromptEditorTiptapInner(
                   ) {
                     onPageScrollRelease?.();
                   }
-                  if (event.key !== "PageUp" && event.key !== "PageDown") return;
-                  const target = event.currentTarget.querySelector(
-                    '[data-testid="composer-editor"]',
-                  ) as HTMLElement | null;
-                  if (!target) return;
-                  const pageScrollKey = getTimelinePageScrollKey({
-                    altKey: event.altKey,
-                    clientHeight: target.clientHeight,
-                    ctrlKey: event.ctrlKey,
-                    defaultPrevented: event.defaultPrevented,
-                    isComposing: event.nativeEvent.isComposing,
-                    key: event.key,
-                    keyCode: event.keyCode,
-                    metaKey: event.metaKey,
-                    scrollHeight: target.scrollHeight,
-                    scrollTop: target.scrollTop,
-                    shiftKey: event.shiftKey,
-                  });
-                  if (!pageScrollKey) {
-                    onPageScrollRelease?.();
-                    return;
-                  }
-                  if (!onPageScrollKeyDown) return;
-                  event.preventDefault();
-                  onPageScrollKeyDown(pageScrollKey);
                 }}
                 onKeyUp={(event) => onPageScrollKeyUp?.(event.key)}
                 onBlur={onPageScrollRelease}
@@ -2840,7 +2799,7 @@ function ComposerPromptEditorTiptapInner(
                 <div
                   dir="auto"
                   className={cn(
-                    "pointer-events-none relative col-start-1 row-start-1 text-start leading-relaxed text-placeholder",
+                    "pointer-events-none relative col-start-1 row-start-1 select-none text-start leading-relaxed wrap-break-word text-placeholder",
                     placeholderClassName,
                   )}
                 >
@@ -2851,48 +2810,6 @@ function ComposerPromptEditorTiptapInner(
             </div>
           </ComposerCitationCommentContext>
         </ComposerNoteContextsContext>
-=======
-        <ComposerCitationCommentContext value={citationCommentActions}>
-          <div
-            className={cn(
-              "relative grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)",
-              containerClassName,
-            )}
-          >
-            <EditorContent
-              editor={editor}
-              className="col-start-1 row-start-1"
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Control" ||
-                  event.key === "Meta" ||
-                  event.key === "Alt" ||
-                  event.key === "Shift"
-                ) {
-                  onPageScrollRelease?.();
-                }
-              }}
-              onKeyUp={(event) => onPageScrollKeyUp?.(event.key)}
-              onBlur={onPageScrollRelease}
-              onPasteCapture={onClipboardPasteCaptureStable}
-              onCopyCapture={(event) => handleCopyCut(event, false)}
-              onCutCapture={(event) => handleCopyCut(event, true)}
-            />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
-              <div
-                dir="auto"
-                className={cn(
-                  "pointer-events-none relative col-start-1 row-start-1 select-none text-start leading-relaxed wrap-break-word text-placeholder",
-                  placeholderClassName,
-                )}
-              >
-                {placeholder}
-                {placeholderSuffix}
-              </div>
-            ) : null}
-          </div>
-        </ComposerCitationCommentContext>
->>>>>>> refs/upstream-sync/pin
       </ComposerContextRecordsContext>
     </RichComposerSkillsContext>
   );

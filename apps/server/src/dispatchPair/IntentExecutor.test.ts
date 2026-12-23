@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The expected ids are derived from dp's wire rule, not from the adapter.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The expected ids are derived from dp's wire rule, not from the adapter.
 import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "@effect/vitest";

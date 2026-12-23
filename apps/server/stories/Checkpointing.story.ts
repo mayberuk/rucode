@@ -1,8 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderSessionId } from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
+import { detectAsks } from "../src/orchestration-v2/needsYouQuestions.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { type CommandBuilder, projectionOf } from "../testkit/story/ThreadCommands.ts";
 
 describe("Spec: Checkpoint Rollback & Conversation Rewind", () => {
   const story = Story.make({ name: "checkpoint-rollback" });
@@ -82,6 +86,54 @@ describe("Spec: Checkpoint Rollback & Conversation Rewind", () => {
         assert.isNull(shell.latestVisibleMessage);
         assert.deepEqual(shell.pendingBackgroundTasks ?? [], []);
       }),
+    );
+  });
+
+  it.effect("drops only the questions a rolled-back run asked", () => {
+    const t1 = Thread.ref("rollback-questions");
+    // The harness runs no question reactor, so the story records what it would have found.
+    const recordAsk = (question: string): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: `thread.questions.record "${question}"`,
+      threadId: t1,
+      build: Effect.fn("recordAsk")(function* (ctx, threadId) {
+        const { runs } = yield* projectionOf(ctx.orchestrator, threadId);
+        const run = runs.at(-1)!;
+        return {
+          type: "thread.questions.record",
+          commandId: ctx.nextCommandId("questions"),
+          threadId,
+          runId: run.id,
+          completedAt: DateTime.formatIso(run.completedAt!),
+          ...detectAsks(`**Just confirm — ${question}**`),
+          noReply: false,
+        };
+      }),
+    });
+    const questions = (expected: ReadonlyArray<string>) =>
+      Story.projection(t1, ({ thread }) =>
+        assert.deepEqual(
+          thread.openQuestions?.map(({ text }) => text),
+          expected,
+        ),
+      );
+    return story(
+      Story.runningTurn(t1, "rename the service"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(recordAsk("Keep the existing name?")),
+      questions(["Keep the existing name?"]),
+
+      // A person's message would settle the first question, so another agent sends the second turn.
+      Story.when(Thread.send(t1, "check the release", { createdBy: "agent" })),
+      Story.turnStarts(t1, /check the release/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(recordAsk("Ship this on Friday?")),
+      questions(["Keep the existing name?", "Ship this on Friday?"]),
+
+      Story.when(Thread.rollback(t1, 1, { restoreFiles: false })),
+      Story.call(Provider.rollbackThread, { threadId: t1 }),
+      Story.succeed(Provider.rollbackThread),
+      questions(["Keep the existing name?"]),
     );
   });
 

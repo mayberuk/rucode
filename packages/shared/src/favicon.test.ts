@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 
 import { toolActivityFaviconUrl } from "./favicon.ts";
 
-<<<<<<< HEAD
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
 const DARK_PNG_DATA_URL = "data:image/png;base64,ZGFyaw==";
 const PAGE_URL = "https://example.com/docs";
@@ -11,15 +10,6 @@ const VISITED_PAGE_URLS = [
   "http://localhost:5173/app",
   "https://github.com/x/y",
 ];
-=======
-describe("faviconUrlForOrigin", () => {
-  it("sends only the public hostname and requested size, never the port", () => {
-    expect(faviconUrlForOrigin("https://github.com:8443/pingdotgg/t3code?private=query", 64)).toBe(
-      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&url=http%3A%2F%2Fgithub.com&size=64",
-    );
-  });
-});
->>>>>>> refs/upstream-sync/pin
 
 describe("toolActivityFaviconUrl", () => {
   it("computes no remote icon address for a visited website in either appearance", () => {

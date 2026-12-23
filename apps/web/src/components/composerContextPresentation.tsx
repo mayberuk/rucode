@@ -19,13 +19,9 @@ import type {
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
-<<<<<<< HEAD
-import { MessageCircleIcon, MousePointerClickIcon, NotebookPenIcon } from "lucide-react";
-=======
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
-import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon } from "lucide-react";
->>>>>>> refs/upstream-sync/pin
+import { MessageCircleIcon, MousePointerClickIcon, NotebookPenIcon, QuoteIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -788,18 +784,11 @@ export function ComposerContextReferenceChip(props: {
   label: string;
 }): ReactElement {
   const records = use(ComposerContextRecordsContext);
-<<<<<<< HEAD
   const notes = use(ComposerNoteContextsContext);
   const note = props.kind === NOTE_CONTEXT_KIND ? notes.get(props.contextId) : undefined;
   return composerContextPresentationRegistry.render(
     props.kind,
     note === undefined ? records.get(props.contextId) : { kind: NOTE_CONTEXT_KIND, record: note },
-    { label: props.label },
+    { label: props.label, onRemove: props.onRemove },
   );
-=======
-  return composerContextPresentationRegistry.render(props.kind, records.get(props.contextId), {
-    label: props.label,
-    onRemove: props.onRemove,
-  });
->>>>>>> refs/upstream-sync/pin
 }

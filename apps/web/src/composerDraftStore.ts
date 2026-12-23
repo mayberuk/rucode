@@ -1070,19 +1070,6 @@ const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
 function createEmptyThreadDraft(): ComposerThreadDraftState {
   return {
     prompt: "",
-<<<<<<< HEAD
-    images: [],
-    files: [],
-    nonPersistedImageIds: [],
-    persistedAttachments: [],
-    terminalContexts: [],
-    previewAnnotations: [],
-    reviewComments: [],
-    threadContexts: [],
-    environmentContexts: [],
-    slackContexts: [],
-    noteContexts: [],
-=======
     images: EMPTY_IMAGES,
     files: EMPTY_FILES,
     nonPersistedImageIds: EMPTY_IDS,
@@ -1092,7 +1079,8 @@ function createEmptyThreadDraft(): ComposerThreadDraftState {
     reviewComments: EMPTY_REVIEW_COMMENTS,
     threadContexts: EMPTY_THREAD_CONTEXTS,
     environmentContexts: EMPTY_ENVIRONMENT_CONTEXTS,
->>>>>>> refs/upstream-sync/pin
+    slackContexts: EMPTY_SLACK_CONTEXTS,
+    noteContexts: EMPTY_NOTE_CONTEXTS,
     replyTo: null,
     modelSelectionByProvider: EMPTY_MODEL_SELECTION_BY_PROVIDER,
     activeProvider: null,
@@ -2037,13 +2025,8 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.workspaceExplicit === right.workspaceExplicit &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
-<<<<<<< HEAD
-    left.group?.id === right.group?.id &&
-    left.group?.name === right.group?.name &&
-    left.accountMode?.accountKey === right.accountMode?.accountKey &&
-=======
     sameThreadGroup(left.group, right.group) &&
->>>>>>> refs/upstream-sync/pin
+    left.accountMode?.accountKey === right.accountMode?.accountKey &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }

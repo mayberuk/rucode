@@ -9,7 +9,6 @@ import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import { type Project, type Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
-<<<<<<< HEAD
 import { RegistryContext } from "@effect/atom-react";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
@@ -18,9 +17,7 @@ import Sidebar from "./Sidebar";
 import { SidebarChromeFooter } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage, startMainAppLocationTracking } from "./sidebar/mainAppLocation";
 import { SidebarProvider } from "./ui/sidebar";
-=======
 import { filterCommandPaletteGroups } from "./CommandPalette.logic";
->>>>>>> refs/upstream-sync/pin
 
 const entities = vi.hoisted(() => ({
   slackEnvironmentId: null as EnvironmentId | null,
@@ -80,15 +77,12 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => entities.projects,
-<<<<<<< HEAD
   useQuietThreadShells: () => entities.threads,
   useVisibleThreadShells: () => entities.threads,
-=======
   usePaletteThreadShells: () => entities.threads,
   readVisibleThreadShells: () => entities.threads,
   useServerConfigs: () =>
     new Map([[EnvironmentId.make("local"), { environment: { capabilities: {} } }]]),
->>>>>>> refs/upstream-sync/pin
 }));
 
 vi.mock("./slack/page/useSlackPageEnvironmentId", () => ({
@@ -333,7 +327,6 @@ describe("CommandPalette open intents", () => {
     await expect.element(option.getByText("Remote")).toBeVisible();
   });
 
-<<<<<<< HEAD
   it.each([
     { label: "Open Slack", query: "slack", pathname: "/slack" },
     { label: "Open board", query: "board", pathname: "/board" },
@@ -343,6 +336,60 @@ describe("CommandPalette open intents", () => {
     openCommandPalette({ query });
     await page.getByRole("option", { name: label, exact: true }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(pathname));
+  });
+
+  it("preloads the linked items panel when hover after typing highlights its row", async () => {
+    setupThreadWithLinkedPullRequest();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await userEvent.fill(page.getByRole("combobox"), "linked");
+    const option = page.getByRole("option", { name: /Show linked items/ });
+    await option.hover();
+
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
+  });
+
+  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
+    setupThreadWithLinkedPullRequest();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({});
+    await userEvent.fill(page.getByRole("combobox"), "linked");
+    const option = page.getByRole("option", { name: /Show linked items/ });
+    await expect.element(option).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+
+    await expect.element(option).toHaveAttribute("data-highlighted");
+    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
+  });
+
+  it("moves the highlight without filtering again, and Enter opens the row it reached", async () => {
+    setup({ threads: makeSearchableThreads(20) });
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    // Typing would leave a debounced message search to land among the moves.
+    openCommandPalette({ query: "alpha" });
+    const rows = page.getByRole("option", { name: /alpha/ });
+    // The first move also records that the user reached the results.
+    await rows.nth(1).hover();
+    await expect.element(rows.nth(1)).toHaveAttribute("data-active");
+
+    const filterPasses = vi.mocked(filterCommandPaletteGroups);
+    filterPasses.mockClear();
+    await rows.nth(2).hover();
+    await expect.element(rows.nth(2)).toHaveAttribute("data-active");
+    await userEvent.keyboard("{ArrowDown>15/}");
+
+    const active = page.getByRole("option", { name: /alpha 17/ });
+    await expect.element(active).toHaveAttribute("data-active");
+    await expect.element(active).toBeInViewport();
+    expect(document.querySelectorAll('[role="option"][data-active]')).toHaveLength(1);
+    expect(filterPasses.mock.calls.length, "redundant palette filter passes").toBe(0);
+
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-17"));
   });
 });
 
@@ -488,59 +535,5 @@ describe("sidebar inbox and utility pages", () => {
     ["", false],
   ])("classifies the utility route %j as %s", (pathname, expected) => {
     expect(isSidebarUtilityPage(pathname)).toBe(expected);
-=======
-  it("preloads the linked items panel when hover after typing highlights its row", async () => {
-    setupThreadWithLinkedPullRequest();
-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-
-    openCommandPalette({});
-    await userEvent.fill(page.getByRole("combobox"), "linked");
-    const option = page.getByRole("option", { name: /Show linked items/ });
-    await option.hover();
-
-    await expect.element(option).toHaveAttribute("data-highlighted");
-    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
-  });
-
-  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
-    setupThreadWithLinkedPullRequest();
-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-
-    openCommandPalette({});
-    await userEvent.fill(page.getByRole("combobox"), "linked");
-    const option = page.getByRole("option", { name: /Show linked items/ });
-    await expect.element(option).toBeVisible();
-    await userEvent.keyboard("{ArrowDown}");
-
-    await expect.element(option).toHaveAttribute("data-highlighted");
-    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
-  });
-
-  it("moves the highlight without filtering again, and Enter opens the row it reached", async () => {
-    setup({ threads: makeSearchableThreads(20) });
-    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
-
-    // Typing would leave a debounced message search to land among the moves.
-    openCommandPalette({ query: "alpha" });
-    const rows = page.getByRole("option", { name: /alpha/ });
-    // The first move also records that the user reached the results.
-    await rows.nth(1).hover();
-    await expect.element(rows.nth(1)).toHaveAttribute("data-active");
-
-    const filterPasses = vi.mocked(filterCommandPaletteGroups);
-    filterPasses.mockClear();
-    await rows.nth(2).hover();
-    await expect.element(rows.nth(2)).toHaveAttribute("data-active");
-    await userEvent.keyboard("{ArrowDown>15/}");
-
-    const active = page.getByRole("option", { name: /alpha 17/ });
-    await expect.element(active).toHaveAttribute("data-active");
-    await expect.element(active).toBeInViewport();
-    expect(document.querySelectorAll('[role="option"][data-active]')).toHaveLength(1);
-    expect(filterPasses.mock.calls.length, "redundant palette filter passes").toBe(0);
-
-    await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/alpha-17"));
->>>>>>> refs/upstream-sync/pin
   });
 });

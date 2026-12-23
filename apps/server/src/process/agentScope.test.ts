@@ -7,11 +7,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Queue from "effect/Queue";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -55,18 +56,14 @@ const withFakeSystemd = <A, E>(
     readonly oomdKills: Set<string>;
     readonly stateDir: string;
     readonly cgroupRoot: string;
-<<<<<<< HEAD
     readonly taskRoot: string;
     readonly fileSystem: FileSystem.FileSystem;
     readonly runner: ProcessRunner.ProcessRunner["Service"];
-=======
     readonly memory: { total: number; swapKb: number };
->>>>>>> refs/upstream-sync/pin
   }) => Effect.Effect<A, E>,
   // A user manager older than systemd 253 rejects OOMPolicy on scopes.
   {
     oomPolicy = true,
-<<<<<<< HEAD
     stopFails = false,
     leftovers,
     populated = true,
@@ -75,9 +72,7 @@ const withFakeSystemd = <A, E>(
     spawnFails,
     liveOwner = false,
     scopeAppearingAfterScan,
-    noBinSh = false,
-    noScopes = false,
-    relativePath = false,
+    slow = false,
   }: {
     readonly oomPolicy?: boolean;
     readonly stopFails?: boolean;
@@ -91,20 +86,8 @@ const withFakeSystemd = <A, E>(
     readonly spawnFails?: "show" | "stop";
     readonly liveOwner?: boolean;
     readonly scopeAppearingAfterScan?: string;
-    readonly noBinSh?: boolean;
-    readonly noScopes?: boolean;
-    readonly relativePath?: boolean;
-=======
-    leftovers = false,
-    liveOwner = false,
-    slow = false,
-  }: {
-    readonly oomPolicy?: boolean;
-    readonly leftovers?: boolean;
-    readonly liveOwner?: boolean;
     /** Every systemd call takes a second on the test clock, which runs alongside `body`. */
     readonly slow?: boolean;
->>>>>>> refs/upstream-sync/pin
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -113,19 +96,15 @@ const withFakeSystemd = <A, E>(
       NodeFS.writeFileSync(NodePath.join(bin, name), "", { mode: 0o755 });
     }
     const cgroupRoot = NodePath.join(bin, "cgroup");
-<<<<<<< HEAD
     const taskRoot = NodePath.join(bin, `claude-${process.getuid?.()}`);
     const procRoot = NodePath.join(bin, "proc");
     const fdTargets = new Map<string, string>();
     const fixturePath = (path: string) =>
       path.replace(/^\/sys\/fs\/cgroup(?=\/|$)/, cgroupRoot).replace(/^\/proc(?=\/|$)/, procRoot);
-    const searchPath = relativePath ? NodePath.relative(process.cwd(), bin) : bin;
-=======
->>>>>>> refs/upstream-sync/pin
     const units = new Map<string, FakeUnit>();
     const calls: Array<ReadonlyArray<string>> = [];
     const completed: Array<ReadonlyArray<string>> = [];
-    const firstCall = yield* Deferred.make<void>();
+    const slowCalls = yield* Queue.unbounded<void>();
     const failingVerbs = new Set<string>();
     const oomdKills = new Set<string>();
     const memory = { total: 16 * GiB, swapKb: 2 * 1024 ** 2 };
@@ -144,10 +123,13 @@ const withFakeSystemd = <A, E>(
         Effect.gen(function* () {
           calls.push(args);
           expect(args[0]).toBe("--user");
-          const binary = args[1] === "--scope" ? "systemd-run" : "systemctl";
-          expect([binary, NodePath.join(bin, binary), NodePath.join(searchPath, binary)]).toContain(
-            command,
-          );
+          const binary =
+            args[1] === "--scope"
+              ? "systemd-run"
+              : args[1]?.startsWith("--user-unit=")
+                ? "journalctl"
+                : "systemctl";
+          expect([binary, NodePath.join(bin, binary)]).toContain(command);
           if (!oomPolicy && args.some((arg) => arg.startsWith("--property=OOMPolicy="))) {
             return output("", 1);
           }
@@ -170,6 +152,13 @@ const withFakeSystemd = <A, E>(
             });
           }
           if (failingVerbs.has(verb!)) return output("", 1);
+          if (stopFails && verb === "stop") {
+            return {
+              ...output(""),
+              stderr: `Failed to stop ${args.at(-1)}: Unit not loaded.`,
+              code: ChildProcessSpawner.ExitCode(5),
+            };
+          }
           if (verb?.startsWith("--user-unit=")) {
             return output(oomdKills.has(verb.slice("--user-unit=".length)) ? "killed\n" : "");
           }
@@ -184,8 +173,11 @@ const withFakeSystemd = <A, E>(
                   `Slice=${state.slice ?? ""}\n`,
           );
         }).pipe(
-          Effect.tap(() => Deferred.succeed(firstCall, undefined)),
-          Effect.tap(() => (slow ? Effect.sleep("1 second") : Effect.void)),
+          Effect.tap(() =>
+            slow
+              ? Queue.offer(slowCalls, undefined).pipe(Effect.andThen(Effect.sleep("1 second")))
+              : Effect.void,
+          ),
           Effect.tap(() => Effect.sync(() => completed.push(args))),
         ),
     });
@@ -229,19 +221,19 @@ const withFakeSystemd = <A, E>(
         NodeFS.writeFileSync(NodePath.join(directory, unit, "cgroup.procs"), pids.join("\n"));
       }
     }
-<<<<<<< HEAD
     let scopeReads = 0;
     const fakeFs: FileSystem.FileSystem = {
       ...fileSystem,
-      exists: (path) => {
-        if (path === "/proc") return Effect.succeed(!missingProc);
-        if (path === "/bin/sh" && noBinSh) return Effect.succeed(false);
-        return fileSystem.exists(path);
-      },
-      readFileString: (path, encoding) =>
-        path === "/proc/meminfo"
-          ? Effect.sync(() => `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`)
-          : fileSystem.readFileString(fixturePath(path), encoding),
+      exists: (path) => (path === "/proc" ? Effect.succeed(!missingProc) : fileSystem.exists(path)),
+      // Synchronous, so TestClock.adjust runs a stop from its sleep to its next one.
+      readFileString: (path) =>
+        Effect.sync(() => {
+          if (path === "/proc/meminfo") {
+            return `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`;
+          }
+          const target = fixturePath(path);
+          return NodeFS.existsSync(target) ? NodeFS.readFileSync(target, "utf8") : "";
+        }),
       readDirectory: (path, options) => {
         const directory = fixturePath(path);
         const entries = fileSystem.readDirectory(directory, options);
@@ -267,30 +259,6 @@ const withFakeSystemd = <A, E>(
       writeFileString: (path, data, options) =>
         fileSystem.writeFileString(fixturePath(path), data, options),
     };
-    const scope = yield* make.pipe(
-      Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
-      Effect.provideService(ProcessRunner.ProcessRunner, runner),
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(
-        HostProcess.Environment,
-        noScopes
-          ? { PATH: searchPath }
-          : { PATH: searchPath, XDG_RUNTIME_DIR: "/run/user/1", CLAUDE_CODE_TMPDIR: bin },
-      ),
-      Effect.provideService(FileSystem.FileSystem, fakeFs),
-    );
-    return yield* body({
-      scope,
-      units,
-      calls,
-      failingVerbs,
-      stateDir,
-      cgroupRoot,
-      taskRoot,
-      fileSystem: fakeFs,
-      runner,
-    }).pipe(
-=======
     const acquire = make.pipe(
       Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -299,23 +267,9 @@ const withFakeSystemd = <A, E>(
       Effect.provideService(HostProcess.Environment, {
         PATH: bin,
         XDG_RUNTIME_DIR: "/run/user/1",
+        CLAUDE_CODE_TMPDIR: bin,
       }),
-      Effect.provideService(FileSystem.FileSystem, {
-        ...fileSystem,
-        // Synchronous, so TestClock.adjust runs a stop from its sleep to its next one.
-        readFileString: (path) =>
-          Effect.sync(() => {
-            if (path === "/proc/meminfo") {
-              return `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`;
-            }
-            const target = path.replace("/sys/fs/cgroup", cgroupRoot);
-            return NodeFS.existsSync(target) ? NodeFS.readFileSync(target, "utf8") : "";
-          }),
-        readDirectory: (path, options) =>
-          fileSystem.readDirectory(path.replace("/sys/fs/cgroup", cgroupRoot), options),
-        writeFileString: (path, data, options) =>
-          fileSystem.writeFileString(path.replace("/sys/fs/cgroup", cgroupRoot), data, options),
-      }),
+      Effect.provideService(FileSystem.FileSystem, fakeFs),
     );
     const running = acquire.pipe(
       Effect.flatMap((scope) =>
@@ -328,16 +282,22 @@ const withFakeSystemd = <A, E>(
           oomdKills,
           stateDir,
           cgroupRoot,
+          taskRoot,
+          fileSystem: fakeFs,
+          runner,
           memory,
         }),
       ),
->>>>>>> refs/upstream-sync/pin
       Effect.ensuring(Effect.sync(() => NodeFS.rmSync(bin, { recursive: true, force: true }))),
     );
     if (!slow) return yield* running;
     const fiber = yield* Effect.forkChild(running);
-    yield* Deferred.await(firstCall);
-    yield* TestClock.adjust("1 minute");
+    // Real file reads separate the calls, so each one moves the clock itself.
+    yield* Queue.take(slowCalls).pipe(
+      Effect.andThen(TestClock.adjust("1 second")),
+      Effect.forever,
+      Effect.forkChild,
+    );
     return yield* Fiber.join(fiber);
   }).pipe(
     Effect.scoped,
@@ -706,7 +666,7 @@ describe("AgentScope service", () => {
           // The state check and the stop. The scope probe and slice limits can finish later.
           expect(completed.length, "systemd calls awaited before startup").toBe(2),
         ),
-      { leftovers: true, slow: true },
+      { leftovers: [{ unit: abandoned, taskIds: [] }], slow: true },
     ),
   );
 

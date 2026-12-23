@@ -166,7 +166,6 @@ it.effect.each([
         threadId: ThreadId.make("linked-parent"),
         title: "Linked parent",
       },
-<<<<<<< HEAD
       ...(from
         ? {
             handedOffFrom: {
@@ -186,9 +185,7 @@ it.effect.each([
             },
           }
         : {}),
-=======
       launchedFrom: { threadId: ThreadId.make("launching-thread") },
->>>>>>> refs/upstream-sync/pin
       handoff: {
         state: "departed",
         handoffId: "handoff:fork-source",
@@ -247,12 +244,9 @@ it.effect.each([
     assert.isUndefined(result.targetThread.pullRequests?.[0]?.watch);
     assert.isUndefined(result.targetThread.pullRequests?.[0]?.endedWatch);
     assert.isUndefined(result.targetThread.delegatedFrom);
-<<<<<<< HEAD
     assert.notProperty(result.targetThread, "handedOffFrom");
     assert.notProperty(result.targetThread, "handedOffTo");
-=======
     assert.isUndefined(result.targetThread.launchedFrom);
->>>>>>> refs/upstream-sync/pin
     assert.isUndefined(result.targetThread.handoff);
     assert.notProperty(result.targetThread, "openQuestions");
     assert.notProperty(result.targetThread, "questionAlertId");

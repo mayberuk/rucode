@@ -71,7 +71,7 @@ const registryTestLayer = registryLayer.pipe(
     directoryLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(PeerLinks)({ enabled: Effect.succeed(false) }),
+          Layer.mock(PeerLinks)({ disabled: "Linked environments are off here." }),
           Layer.mock(PeerMcpClient)({}),
         ),
       ),

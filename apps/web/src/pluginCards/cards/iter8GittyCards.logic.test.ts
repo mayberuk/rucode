@@ -1,7 +1,8 @@
 import { iter8OpenCardKey, type PluginCard } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   claimPageAutoOpen,
   isOpenablePage,
@@ -165,7 +166,7 @@ describe("splitPath", () => {
 });
 
 describe("iter8 and gitty card copy", () => {
-  const marked = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+  const marked = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
 
   it("takes its own words from the resolver and leaves note authors and anchors as written", () => {
     expect(noteMeta({ id: "N3", author: "ana", anchor: "#total" }, marked)).toEqual([

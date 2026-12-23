@@ -1481,7 +1481,6 @@ const threadShowCommand = Command.make("show", {
   ),
 );
 
-<<<<<<< HEAD
 const threadHandoffCommand = Command.make("handoff", {
   ...projectLocationFlags,
   file: Flag.String("file").pipe(
@@ -1531,7 +1530,9 @@ const threadHandoffCommand = Command.make("handoff", {
       const title = Option.isNone(flags.title)
         ? undefined
         : yield* decodeTitle(flags.title.value).pipe(
-            Effect.mapError(() => new ThreadUsageError({ detail: "The title is empty." })),
+            Effect.mapError(
+              (cause) => new ThreadUsageError({ detail: "The title is empty.", cause }),
+            ),
           );
       const environment = Option.getOrUndefined(flags.environment)?.trim() || undefined;
       const projectValue = Option.getOrUndefined(flags.project)?.trim() || undefined;
@@ -1540,7 +1541,8 @@ const threadHandoffCommand = Command.make("handoff", {
           ? undefined
           : yield* decodeProjectId(projectValue).pipe(
               Effect.mapError(
-                () => new ThreadUsageError({ detail: `'${projectValue}' is not a project id.` }),
+                (cause) =>
+                  new ThreadUsageError({ detail: `'${projectValue}' is not a project id.`, cause }),
               ),
             );
       yield* withThreadTools(
@@ -1558,7 +1560,12 @@ const threadHandoffCommand = Command.make("handoff", {
             OrchestratorMcpThreadFreshHandoffResult,
           );
           yield* flags.json ? printJson(started) : Console.log(started.threadId);
-=======
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadConfiguration = Schema.Struct({ threadId: ThreadId, modelSelection: ModelSelection });
 const ThreadConfigured = Schema.Struct({ sequence: NonNegativeInt });
 
@@ -1605,7 +1612,6 @@ const threadConfigureCommand = Command.make("configure", {
               ...options.map((option) => `${option.id}=${option.value}`),
             ].join("  "),
           );
->>>>>>> refs/upstream-sync/pin
         }),
       );
     }).pipe(reportThreadErrors),
@@ -1619,10 +1625,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
-<<<<<<< HEAD
     threadHandoffCommand,
-=======
     threadConfigureCommand,
->>>>>>> refs/upstream-sync/pin
   ]),
 );

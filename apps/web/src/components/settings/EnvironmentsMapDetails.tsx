@@ -21,11 +21,8 @@ import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
-<<<<<<< HEAD
 import { BootServiceRow } from "./bootService/BootServiceRow";
-=======
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
->>>>>>> refs/upstream-sync/pin
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";

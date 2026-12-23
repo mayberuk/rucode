@@ -146,13 +146,13 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   },
   {
     id: "chat.new:prefix+c",
-    alongside: { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
-    rule: { key: "c", command: "chat.new", when: "prefixActive" },
+    match: { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
+    add: { key: "c", command: "chat.new", when: "prefixActive" },
   },
   {
     id: "notes.capture:alt+n",
-    alongside: { key: "mod+alt+k", command: "notes.capture", when: "!terminalFocus" },
-    rule: { key: "alt+n", command: "notes.capture", when: "!terminalFocus" },
+    match: { key: "mod+alt+k", command: "notes.capture", when: "!terminalFocus" },
+    add: { key: "alt+n", command: "notes.capture", when: "!terminalFocus" },
   },
 ];
 

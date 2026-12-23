@@ -20,29 +20,21 @@ import {
   resolveAttachmentPathById,
 } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
-<<<<<<< HEAD
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
-import * as ProjectService from "../../project/ProjectService.ts";
-=======
-import type * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
->>>>>>> refs/upstream-sync/pin
 import * as ServerSettings from "../../serverSettings.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import * as HandoffScratch from "./HandoffScratch.ts";
 
-<<<<<<< HEAD
-/**
- * The checkout a handed-off thread works in here: its uploaded bundle, applied in a new worktree
- * or back in the checkout a returning thread left. The upload is spent unless the return falls
- * back to a new worktree; the worktree and branch are undone if the import fails.
- */
-=======
 export const UPLOAD_OWNER_REFUSAL = "Only the caller that prepared a pending upload can import it.";
 
-/** A move spends its pending upload once, only when creating the destination thread. */
->>>>>>> refs/upstream-sync/pin
+/**
+ * The workspace a handed-off thread works in here: its uploaded bundle or No project folder,
+ * applied in a new checkout or back in the one a returning thread left. The upload is spent once,
+ * unless the return falls back to a new worktree; the checkout is undone if the import fails.
+ */
 export class HandoffImport extends Context.Service<
   HandoffImport,
   {
@@ -91,13 +83,12 @@ export class HandoffImport extends Context.Service<
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const projects = yield* ProjectService.ProjectService;
+  const projects = yield* ProjectStore.ProjectStoreV2;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* HandoffGit.HandoffGit;
   const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
 
-<<<<<<< HEAD
   const toFailure = (error: { readonly message: string }) =>
     new OrchestratorMcpFailure({
       // Git setup failures occur before the imported thread is written.
@@ -105,17 +96,11 @@ const make = Effect.gen(function* () {
       message: error.message,
     });
 
-  const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
-    "HandoffImport.applyBundle",
-  )(function* (input) {
-    if (parseThreadSegmentFromAttachmentId(input.bundle.attachmentId) !== "pending") {
-=======
   const pendingUpload = Effect.fn("HandoffImport.pendingUpload")(function* (
     attachmentId: string,
     uploadOwner: string,
   ) {
     if (parseThreadSegmentFromAttachmentId(attachmentId) !== "pending") {
->>>>>>> refs/upstream-sync/pin
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message: "The file must be a pending upload from t3_attachment_prepare_upload.",
@@ -244,6 +229,7 @@ const make = Effect.gen(function* () {
           worktreePath: returning.worktreePath,
           branch: applied.branch,
           undo: applied.undo,
+          commit: cleanupPendingUpload,
         } satisfies ThreadImportService.ImportedWorkspace;
       }
       const branch = returning?._tag === "FreshBranch" ? returning.branch : input.bundle.branch;
@@ -298,16 +284,7 @@ const make = Effect.gen(function* () {
           fenced: input.fenced,
           extras: input.subagentBranches,
         })
-        .pipe(
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({
-                // Git setup failures occur before the imported thread is written.
-                code: "invalid_request",
-                message: error.message,
-              }),
-          ),
-        );
+        .pipe(Effect.mapError(toFailure));
       return {
         worktreePath,
         branch: applied.branch,
@@ -315,15 +292,12 @@ const make = Effect.gen(function* () {
         undo: applied.undo,
         commit: cleanupPendingUpload,
       } satisfies ThreadImportService.ImportedWorkspace;
-<<<<<<< HEAD
-    }).pipe(
-      Effect.ensuring(Effect.suspend(() => (keepUpload ? Effect.void : cleanupPendingUpload))),
-    );
+    }).pipe(Effect.tapError(() => (keepUpload ? Effect.void : cleanupPendingUpload)));
   });
 
   const departure: HandoffImport["Service"]["departure"] = Effect.fn("HandoffImport.departure")(
     function* (input) {
-      const project = yield* projects.getById(input.projectId).pipe(
+      const project = yield* projects.get(input.projectId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
@@ -348,13 +322,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return HandoffImport.of({ applyBundle, departure });
-=======
-    }).pipe(Effect.tapError(() => cleanupPendingUpload));
-  });
-
-  return HandoffImport.of({ applyBundle, destination });
->>>>>>> refs/upstream-sync/pin
+  return HandoffImport.of({ applyBundle, departure, destination });
 });
 
 export const layer = Layer.effect(HandoffImport, make).pipe(

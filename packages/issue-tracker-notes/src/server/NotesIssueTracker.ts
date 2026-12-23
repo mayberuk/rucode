@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalDateInEffect:off -- The options' `now` and the note file API both deal in plain Dates.
+// oxlint-disable effecttsgo/global-date -- The options' `now` and the note file API both deal in plain Dates.
 /**
  * A folder of Markdown notes as an issue tracker. Each note is `<key>.md` with its files in
  * `attachments/<key>/`. Editors, agents and sync tools change the folder behind this tracker's

@@ -34,21 +34,16 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
-import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-<<<<<<< HEAD
-
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   CoordinatorThread,
   idleCompactionWindow,
   type IdleCompactionRecords,
 } from "./IdleCompaction.ts";
-=======
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
->>>>>>> refs/upstream-sync/pin
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -74,6 +69,7 @@ function scheduledTaskLookupLayer(tasks: ReadonlyMap<ScheduledTaskId, ScheduledT
       deleteForThread: unsupported,
       moveThreadTasks: unsupported,
       runNow: unsupported,
+      registerRunHandler: unsupported,
       rotateWebhookToken: unsupported,
       listWebhookDeliveries: unsupported,
       getWebhookDelivery: unsupported,
@@ -296,7 +292,6 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
-<<<<<<< HEAD
   it("excludes the coordinator from an otherwise eligible window", () => {
     const data = records({ cacheExpiresInMs: 2 * MINUTE_MS });
     expect(idleCompactionWindow(data, NOW_MS, threadId)).toBeNull();
@@ -306,10 +301,7 @@ describe("idleCompactionWindow", () => {
       endMs: NOW_MS + 120000,
     });
   });
-  it("skips small contexts, unknown expiry, other providers, switched threads, compactions, and side chats", () => {
-=======
   it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
->>>>>>> refs/upstream-sync/pin
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
     expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
     expect(idleCompactionWindow(records(), NOW_MS)).toBeNull();
@@ -384,11 +376,7 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
   ] as const)(
-<<<<<<< HEAD
-    "loads history only for eligible idle compaction: $mode/$coordinator/$override/$enabled/$projectDisabled/$instance/$unconfigured",
-=======
-    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured",
->>>>>>> refs/upstream-sync/pin
+    "loads history only for eligible idle compaction: $mode/$coordinator/$override/$projectDisabled/$instance/$unconfigured",
     (scenario) => {
       const test = {
         override: "default",
@@ -483,24 +471,19 @@ describe("IdleCompactionService", () => {
             ],
           });
           yield* Deferred.await(done);
-<<<<<<< HEAD
         }).pipe(
-          Effect.provide(dependencies),
+          Effect.provide(runtimeLayer),
           Effect.withTracer(tracer),
           Effect.provideService(CoordinatorThread, {
             read: Effect.succeed("coordinator" in test ? test.coordinator : null),
           }),
         );
-=======
-        }).pipe(Effect.provide(runtimeLayer), Effect.withTracer(tracer));
->>>>>>> refs/upstream-sync/pin
         expect(historyReads).toBe(test.reads);
         expect(dispatches).toBe(test.reads);
       });
     },
   );
 
-<<<<<<< HEAD
   it.effect.each([false, true])(
     "rechecks coordinator status after the latest run's timer waits (promoted: %s)",
     (promoted) =>
@@ -524,7 +507,7 @@ describe("IdleCompactionService", () => {
           status: "cancelled" as const,
           startedAt: null,
         };
-        const data: OrchestrationV2ThreadProjection = {
+        const data: IdleCompactionRecords = {
           ...base,
           runs: [earlierRun, laterRun, cancelledRun],
           messages: [
@@ -532,137 +515,63 @@ describe("IdleCompactionService", () => {
             { ...base.messages[0]!, id: laterMessageId, runId: laterRunId, text: "Keep going" },
           ],
           providerThreads: [{ ...base.providerThreads[0]!, lastRunOrdinal: 2 }],
-          attempts: [],
-          nodes: [],
-          subagents: [],
-          providerSessions: [],
-          plans: [],
-          checkpointScopes: [],
-          checkpoints: [],
-          contextHandoffs: [],
-          visibleTurnItems: [],
-          updatedAt: at(),
         };
-        const completed = (run: typeof earlierRun) => ({
-          id: EventId.make(`completed-${run.id}`),
-          type: "run.updated" as const,
-          threadId,
-          runId: run.id,
-          occurredAt: at(),
-          payload: run,
-        });
         const dispatched: Array<string> = [];
-        const streamDone = yield* Deferred.make<void>();
-        const dependencies = Layer.mergeAll(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            // A delegated completion on the earlier run lands after the later run completed.
-            streamDomainEvents: Stream.make(completed(laterRun), completed(earlierRun)).pipe(
-              Stream.ensuring(Deferred.succeed(streamDone, undefined)),
-            ),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatched.push(command.commandId);
-                return { sequence: 1, storedEvents: [] };
-              }),
-          }),
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getThread: () => Effect.succeed(data.thread),
-            getThreadRecords: (_threadId, _keys, options) =>
-              Effect.succeed({
-                ...data,
-                messages: data.messages.filter(
-                  (message) =>
-                    options?.messageRunIds === undefined ||
-                    (message.runId !== null && options.messageRunIds.includes(message.runId)),
-                ),
-              }),
-          }),
-          Layer.mock(ServerSettings.ServerSettingsService)({
-            getSettings: Effect.succeed({
-              ...DEFAULT_SERVER_SETTINGS,
-              idleCompaction: "beforeCacheExpires",
-            }),
-          }),
-        );
+        const waitEnded = yield* Deferred.make<void>();
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            const end = span.end.bind(span);
+            span.end = (...args) => {
+              end(...args);
+              if (span.name === "IdleCompactionService.compactWhenDue") {
+                Deferred.doneUnsafe(waitEnded, Effect.void);
+              }
+            };
+            return span;
+          },
+        });
+        const runtimeLayer = makeIdleCompactionRuntime({
+          settings: { idleCompaction: "beforeCacheExpires" },
+          onDispatch: (commandId) => {
+            dispatched.push(commandId);
+          },
+        });
         const holder: { read: Effect.Effect<ThreadId | null> } = { read: Effect.succeed(null) };
         yield* Effect.gen(function* () {
+          const sink = yield* EventSink.EventSinkV2;
+          yield* sink.write({ events: seedEventsFromRecords(data, "retarget") });
           const service = yield* IdleCompactionService.make;
           yield* service.start();
-          yield* Deferred.await(streamDone);
+          yield* Effect.yieldNow;
+          // Run 2 is already completed in storage; only run 1's late completion arrives, so a
+          // dispatch proves the wait was retargeted from run 1 to run 2.
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`completed-${earlierRun.id}`),
+                type: "run.updated",
+                threadId,
+                runId: earlierRun.id,
+                occurredAt: at(),
+                payload: earlierRun,
+              },
+            ],
+          });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
           yield* TestClock.adjust(MINUTE_MS);
+          expect(dispatched).toEqual([]);
           if (promoted) holder.read = Effect.succeed(threadId);
           yield* TestClock.adjust(8 * MINUTE_MS);
-        }).pipe(Effect.provide(dependencies), Effect.provideService(CoordinatorThread, holder));
+          yield* Deferred.await(waitEnded);
+        }).pipe(
+          Effect.provide(runtimeLayer),
+          Effect.withTracer(tracer),
+          Effect.provideService(CoordinatorThread, holder),
+        );
         expect(dispatched).toEqual(promoted ? [] : ["server:idle-compact:idle-thread:run-2"]);
       }),
-=======
-  it.effect("keeps the latest run's compaction when an earlier run reports completed again", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW_MS);
-      const base = records({ cacheExpiresInMs: 10 * MINUTE_MS });
-      const laterRunId = RunId.make("run-2");
-      const laterMessageId = MessageId.make("message-2");
-      const earlierRun = base.runs[0]!;
-      const laterRun = {
-        ...earlierRun,
-        id: laterRunId,
-        ordinal: 2,
-        userMessageId: laterMessageId,
-      };
-      const cancelledRun = {
-        ...earlierRun,
-        id: RunId.make("run-3"),
-        ordinal: 3,
-        userMessageId: MessageId.make("message-3"),
-        status: "cancelled" as const,
-        startedAt: null,
-      };
-      const data: IdleCompactionRecords = {
-        ...base,
-        runs: [earlierRun, laterRun, cancelledRun],
-        messages: [
-          ...base.messages,
-          { ...base.messages[0]!, id: laterMessageId, runId: laterRunId, text: "Keep going" },
-        ],
-        providerThreads: [{ ...base.providerThreads[0]!, lastRunOrdinal: 2 }],
-      };
-      const dispatched: Array<string> = [];
-      const dispatchedSignal = yield* Deferred.make<void>();
-      const runtimeLayer = makeIdleCompactionRuntime({
-        settings: { idleCompaction: "beforeCacheExpires" },
-        onDispatch: (commandId) => {
-          dispatched.push(commandId);
-          Deferred.doneUnsafe(dispatchedSignal, Effect.void);
-        },
-      });
-      yield* Effect.gen(function* () {
-        const sink = yield* EventSink.EventSinkV2;
-        yield* sink.write({ events: seedEventsFromRecords(data, "retarget") });
-        const service = yield* IdleCompactionService.make;
-        yield* service.start();
-        yield* Effect.yieldNow;
-        // Run 2 is already completed in storage; emit only run 1's late completion so dispatch
-        // proves IdleCompactionService retargeted from run 1 to run 2.
-        yield* sink.write({
-          events: [
-            {
-              id: EventId.make(`completed-${earlierRun.id}`),
-              type: "run.updated",
-              threadId,
-              runId: earlierRun.id,
-              occurredAt: at(),
-              payload: earlierRun,
-            },
-          ],
-        });
-        yield* Effect.yieldNow;
-        yield* Effect.yieldNow;
-        yield* TestClock.adjust(9 * MINUTE_MS);
-        yield* Deferred.await(dispatchedSignal);
-      }).pipe(Effect.provide(runtimeLayer));
-      expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
-    }),
->>>>>>> refs/upstream-sync/pin
   );
 
   it.effect("waits for a background copy still being prepared for the same provider thread", () =>

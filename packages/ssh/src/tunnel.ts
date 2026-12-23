@@ -8,20 +8,16 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
-<<<<<<< HEAD
 import {
   RELEASE_SOURCE_GIT_URL,
   cliReleaseDownloadBaseUrl,
   devBuildCommitOf,
 } from "@t3tools/shared/cliRelease";
-=======
-import { cliReleaseDownloadBaseUrl } from "@t3tools/shared/cliRelease";
 import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
->>>>>>> refs/upstream-sync/pin
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
@@ -367,12 +363,9 @@ const http = require("node:http");
 const port = Number.parseInt(process.argv[2] ?? "", 10);
 const timeoutMs = Number.parseInt(process.argv[3] ?? "", 10);
 const probeTimeoutMs = Number.parseInt(process.argv[4] ?? "", 10);
-<<<<<<< HEAD
-const environmentIdFile = process.argv[5] || "";
-const pid = process.argv[6] ? Number.parseInt(process.argv[6], 10) : undefined;
-=======
 const host = process.argv[5] || "127.0.0.1";
->>>>>>> refs/upstream-sync/pin
+const environmentIdFile = process.argv[6] || "";
+const pid = process.argv[7] ? Number.parseInt(process.argv[7], 10) : undefined;
 if (!Number.isInteger(port) || !Number.isInteger(timeoutMs) || !Number.isInteger(probeTimeoutMs)) {
   process.exit(1);
 }
@@ -426,7 +419,7 @@ function probe() {
         response.once("end", () => {
           resolve(response.statusCode >= 200 && response.statusCode < 300 ? { kind: "ok", body } : { kind: "not-ready" });
         });
-        response.once("close", () => resolve("not-ready"));
+        response.once("close", () => resolve({ kind: "not-ready" }));
       },
     );
     request.once("timeout", () => {
@@ -595,102 +588,6 @@ ensure_remote_node_path() {
 }
 `;
 
-<<<<<<< HEAD
-const REMOTE_INSTALL_LOCK_SCRIPT = `# uutils mkdir can report success on EEXIST, so use shell noclobber.
-# An empty lock gets a short grace period for its owner to publish a PID.
-t3_take_install_lock() {
-  T3_LOCK="$1"
-  T3_LOCK_WAITED=0
-  T3_LOCK_UNOWNED=0
-  while ! (set -C; printf '%s\\n' "$$" > "$T3_LOCK") 2>/dev/null; do
-    T3_LOCK_OWNER="$(cat "$T3_LOCK" 2>/dev/null || true)"
-    if [ -n "$T3_LOCK_OWNER" ]; then
-      T3_LOCK_UNOWNED=0
-      if ! kill -0 "$T3_LOCK_OWNER" 2>/dev/null; then
-        rm -rf "$T3_LOCK"
-        continue
-      fi
-    else
-      T3_LOCK_UNOWNED=$((T3_LOCK_UNOWNED + 1))
-      if [ "$T3_LOCK_UNOWNED" -ge 5 ]; then
-        rm -rf "$T3_LOCK"
-        continue
-      fi
-    fi
-    if [ "$T3_LOCK_WAITED" -ge @@T3_ARCHIVE_LOCK_WAIT_SECONDS@@ ]; then
-      printf 'Another %s has held %s for too long.\\n' "$2" "$T3_LOCK" >&2
-      exit 1
-    fi
-    sleep 1
-    T3_LOCK_WAITED=$((T3_LOCK_WAITED + 1))
-  done
-  trap 'rm -rf "$T3_LOCK"' EXIT
-}`;
-
-// The self-contained archive is not built here: it needs Rust and patchelf on the remote.
-// pnpm runs through npx because Node 26 ships no corepack.
-const REMOTE_SOURCE_BUILD_SCRIPT = `T3_SOURCE_COMMIT=@@T3_SOURCE_COMMIT@@
-T3_SOURCE_GIT_URL=@@T3_SOURCE_GIT_URL@@
-T3_SOURCE_ROOT="$HOME/.t3/runtime/source"
-T3_SOURCE_DIR="$T3_SOURCE_ROOT/$T3_SOURCE_COMMIT"
-t3_source_ready() {
-  [ "$(cat "$T3_SOURCE_DIR/.build-complete" 2>/dev/null)" = "$T3_SOURCE_COMMIT" ]
-}
-t3_source_require_node() {
-  T3_NODE_ENGINE_RANGE="$(sed -n '/"engines"/,/}/s/^[[:space:]]*"node":[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$1/package.json" | head -n 1)"
-  if ! ensure_remote_node_path; then
-    printf 'Running commit %s on this host needs git and Node %s. Install them, or configure a Node version manager for non-interactive shells.\\n' "$T3_SOURCE_COMMIT" "$T3_NODE_ENGINE_RANGE" >&2
-    if [ -n "\${T3_MISE_NODE_UNMATCHED:-}" ]; then
-      printf 'mise has no installed Node matching %s.\\n' "$T3_NODE_ENGINE_RANGE" >&2
-      if [ -n "\${T3_MISE_NODE_NOTE:-}" ]; then
-        printf 'mise reported: %s\\n' "$T3_MISE_NODE_NOTE" >&2
-      fi
-    fi
-    exit 1
-  fi
-}
-if ! t3_source_ready; then
-  mkdir -p "$T3_SOURCE_ROOT"
-  t3_take_install_lock "$T3_SOURCE_ROOT/.$T3_SOURCE_COMMIT.build.lock" "build of commit $T3_SOURCE_COMMIT"
-fi
-if ! t3_source_ready; then
-  if ! command -v git >/dev/null 2>&1; then
-    printf 'Building commit %s on this host needs git and Node. Install git and try again.\\n' "$T3_SOURCE_COMMIT" >&2
-    exit 1
-  fi
-  T3_SOURCE_STAGING="$(mktemp -d "$T3_SOURCE_ROOT/.staging-XXXXXX")"
-  trap 'rm -rf "$T3_SOURCE_STAGING" "$T3_LOCK"' EXIT
-  (cd "$T3_SOURCE_STAGING" && git init -q) >&2
-  # GitHub serves a fetch by object name only for a full SHA of a pushed commit.
-  if ! (cd "$T3_SOURCE_STAGING" && GIT_TERMINAL_PROMPT=0 git fetch --depth 1 "$T3_SOURCE_GIT_URL" "$T3_SOURCE_COMMIT") >&2; then
-    printf 'Could not fetch commit %s from %s. It must be pushed there before this Dev build can run on a remote host.\\n' "$T3_SOURCE_COMMIT" "$T3_SOURCE_GIT_URL" >&2
-    exit 1
-  fi
-  (cd "$T3_SOURCE_STAGING" && git checkout -q FETCH_HEAD) >&2
-  t3_source_require_node "$T3_SOURCE_STAGING"
-  T3_PACKAGE_MANAGER="$(sed -n 's/^[[:space:]]*"packageManager":[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$T3_SOURCE_STAGING/package.json" | head -n 1)"
-  if [ -z "$T3_PACKAGE_MANAGER" ]; then
-    printf 'Commit %s names no packageManager in its package.json.\\n' "$T3_SOURCE_COMMIT" >&2
-    exit 1
-  fi
-  if ! (cd "$T3_SOURCE_STAGING" && npx --yes "$T3_PACKAGE_MANAGER" install --frozen-lockfile --filter 't3...') >"$T3_SOURCE_STAGING/.install.log" 2>&1; then
-    printf 'Installing the dependencies of commit %s failed:\\n' "$T3_SOURCE_COMMIT" >&2
-    tail -n 40 "$T3_SOURCE_STAGING/.install.log" >&2 || true
-    exit 1
-  fi
-  printf '%s\\n' "$T3_SOURCE_COMMIT" > "$T3_SOURCE_STAGING/.build-complete"
-  rm -rf "$T3_SOURCE_DIR"
-  mv "$T3_SOURCE_STAGING" "$T3_SOURCE_DIR"
-fi
-if [ -n "\${T3_LOCK:-}" ]; then
-  rm -rf "$T3_LOCK"
-  trap - EXIT
-  unset T3_LOCK
-fi
-t3_source_require_node "$T3_SOURCE_DIR"
-T3_NODE_SCRIPT_PATH="$T3_SOURCE_DIR/apps/server/src/bin.ts"`;
-
-=======
 const REMOTE_LOCK_SCRIPT = `t3_claim_guard() {
   if command -v flock >/dev/null 2>&1; then
     flock -n 9
@@ -868,11 +765,77 @@ t3_acquire_lock() {
   exit 1
 }`;
 
->>>>>>> refs/upstream-sync/pin
+// The self-contained archive is not built here: it needs Rust and patchelf on the remote.
+// pnpm runs through npx because Node 26 ships no corepack.
+const REMOTE_SOURCE_BUILD_SCRIPT = `T3_SOURCE_COMMIT=@@T3_SOURCE_COMMIT@@
+T3_SOURCE_GIT_URL=@@T3_SOURCE_GIT_URL@@
+T3_SOURCE_ROOT="$HOME/.t3/runtime/source"
+T3_SOURCE_DIR="$T3_SOURCE_ROOT/$T3_SOURCE_COMMIT"
+t3_source_ready() {
+  [ "$(cat "$T3_SOURCE_DIR/.build-complete" 2>/dev/null)" = "$T3_SOURCE_COMMIT" ]
+}
+t3_source_require_node() {
+  T3_NODE_ENGINE_RANGE="$(sed -n '/"engines"/,/}/s/^[[:space:]]*"node":[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$1/package.json" | head -n 1)"
+  if ! ensure_remote_node_path; then
+    printf 'Running commit %s on this host needs git and Node %s. Install them, or configure a Node version manager for non-interactive shells.\\n' "$T3_SOURCE_COMMIT" "$T3_NODE_ENGINE_RANGE" >&2
+    if [ -n "\${T3_MISE_NODE_UNMATCHED:-}" ]; then
+      printf 'mise has no installed Node matching %s.\\n' "$T3_NODE_ENGINE_RANGE" >&2
+      if [ -n "\${T3_MISE_NODE_NOTE:-}" ]; then
+        printf 'mise reported: %s\\n' "$T3_MISE_NODE_NOTE" >&2
+      fi
+    fi
+    exit 1
+  fi
+}
+T3_LOCK="$T3_SOURCE_ROOT/.$T3_SOURCE_COMMIT.build.lock"
+T3_SOURCE_STAGING=
+t3_cleanup_source_build() {
+  if [ -n "$T3_SOURCE_STAGING" ]; then rm -rf "$T3_SOURCE_STAGING"; fi
+  t3_release_lock "$T3_LOCK"
+}
+if ! t3_source_ready; then
+  mkdir -p "$T3_SOURCE_ROOT"
+  trap t3_cleanup_source_build EXIT
+  trap 'exit 1' HUP INT PIPE TERM
+  t3_acquire_lock "$T3_LOCK" @@T3_ARCHIVE_LOCK_WAIT_SECONDS@@ "commit $T3_SOURCE_COMMIT" build
+fi
+if ! t3_source_ready; then
+  if ! command -v git >/dev/null 2>&1; then
+    printf 'Building commit %s on this host needs git and Node. Install git and try again.\\n' "$T3_SOURCE_COMMIT" >&2
+    exit 1
+  fi
+  T3_SOURCE_STAGING="$(mktemp -d "$T3_SOURCE_ROOT/.staging-XXXXXX")"
+  (cd "$T3_SOURCE_STAGING" && git init -q) >&2
+  # GitHub serves a fetch by object name only for a full SHA of a pushed commit.
+  if ! (cd "$T3_SOURCE_STAGING" && GIT_TERMINAL_PROMPT=0 git fetch --depth 1 "$T3_SOURCE_GIT_URL" "$T3_SOURCE_COMMIT") >&2; then
+    printf 'Could not fetch commit %s from %s. It must be pushed there before this Dev build can run on a remote host.\\n' "$T3_SOURCE_COMMIT" "$T3_SOURCE_GIT_URL" >&2
+    exit 1
+  fi
+  (cd "$T3_SOURCE_STAGING" && git checkout -q FETCH_HEAD) >&2
+  t3_source_require_node "$T3_SOURCE_STAGING"
+  T3_PACKAGE_MANAGER="$(sed -n 's/^[[:space:]]*"packageManager":[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$T3_SOURCE_STAGING/package.json" | head -n 1)"
+  if [ -z "$T3_PACKAGE_MANAGER" ]; then
+    printf 'Commit %s names no packageManager in its package.json.\\n' "$T3_SOURCE_COMMIT" >&2
+    exit 1
+  fi
+  if ! (cd "$T3_SOURCE_STAGING" && npx --yes "$T3_PACKAGE_MANAGER" install --frozen-lockfile --filter 't3...') >"$T3_SOURCE_STAGING/.install.log" 2>&1; then
+    printf 'Installing the dependencies of commit %s failed:\\n' "$T3_SOURCE_COMMIT" >&2
+    tail -n 40 "$T3_SOURCE_STAGING/.install.log" >&2 || true
+    exit 1
+  fi
+  printf '%s\\n' "$T3_SOURCE_COMMIT" > "$T3_SOURCE_STAGING/.build-complete"
+  rm -rf "$T3_SOURCE_DIR"
+  mv "$T3_SOURCE_STAGING" "$T3_SOURCE_DIR"
+fi
+t3_release_lock "$T3_LOCK"
+trap - EXIT HUP INT PIPE TERM
+t3_source_require_node "$T3_SOURCE_DIR"
+T3_NODE_SCRIPT_PATH="$T3_SOURCE_DIR/apps/server/src/bin.ts"`;
+
 const REMOTE_RUNNER_SCRIPT = `#!/bin/sh
 set -eu
 @@T3_NODE_ENV_SCRIPT@@
-@@T3_INSTALL_LOCK_SCRIPT@@
+${REMOTE_LOCK_SCRIPT}
 T3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@
 @@T3_SOURCE_BUILD_SCRIPT@@
 if [ -n "$T3_NODE_SCRIPT_PATH" ]; then
@@ -904,17 +867,10 @@ T3_RUNTIME_DIR="$HOME/.t3/runtime/versions/$T3_ARCHIVE_VERSION"
 t3_runtime_ready() {
   [ -x "$T3_RUNTIME_DIR/t3" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
 }
-<<<<<<< HEAD
-if ! t3_runtime_ready; then
-  mkdir -p "$HOME/.t3/runtime/versions"
-  t3_take_install_lock "$HOME/.t3/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock" "t3 $T3_ARCHIVE_VERSION installation"
-fi
-=======
 if t3_runtime_ready; then exec "$T3_RUNTIME_DIR/t3" "$@"; fi
 mkdir -p "$HOME/.t3/runtime/versions"
 T3_LOCK="$HOME/.t3/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
 T3_STAGING=
-${REMOTE_LOCK_SCRIPT}
 t3_cleanup_install() {
   if [ -n "$T3_STAGING" ]; then rm -rf "$T3_STAGING"; fi
   t3_release_lock "$T3_LOCK"
@@ -922,7 +878,6 @@ t3_cleanup_install() {
 trap t3_cleanup_install EXIT
 trap 'exit 1' HUP INT PIPE TERM
 t3_acquire_lock "$T3_LOCK" @@T3_ARCHIVE_LOCK_WAIT_SECONDS@@ "t3 $T3_ARCHIVE_VERSION" installation
->>>>>>> refs/upstream-sync/pin
 if ! t3_runtime_ready; then
   # Keep aligned with CLI_ARCHIVE_PLATFORM_KEYS in packages/shared/src/cliRelease.ts.
   case "$(uname -s) $(uname -m)" in
@@ -1027,6 +982,7 @@ const REMOTE_LAUNCH_SCRIPT = `set -eu
 # taking the lock, then exit without waiting for SSH to deliver EOF.
 {
 @@T3_NODE_ENV_SCRIPT@@
+${REMOTE_LOCK_SCRIPT}
 @@T3_SOURCE_BUILD_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
@@ -1041,7 +997,6 @@ LOG_FILE="$STATE_DIR/server.log"
 RUNNER_FILE="$STATE_DIR/run-t3.sh"
 RUNNER_NEXT="$STATE_DIR/run-t3.next.$$"
 LAUNCH_LOCK="$DEFAULT_SERVER_HOME/ssh-launch/.launch.lock"
-${REMOTE_LOCK_SCRIPT}
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
 # The state directory and log are for their owner only. A umask set here would reach the server.
@@ -1070,53 +1025,8 @@ elif ! ensure_remote_node_path; then
   fi
   exit 1
 fi
-<<<<<<< HEAD
-# Recovery runs under its own lock and re-reads the owner there, so a waiter
-# that judged an earlier lock stale cannot remove its successor's lock. No
-# launch removes another's recovery lock: only SIGKILL inside these lines
-# leaves one behind, and the wait below then fails naming it.
-discard_stale_launch_lock() {
-  (set -C; printf '%s\\n' "$$" >"$LAUNCH_BREAK_LOCK") 2>/dev/null || return 1
-  if [ "$(cat "$LAUNCH_LOCK" 2>/dev/null || true)" = "$1" ]; then
-    rm -f "$LAUNCH_LOCK"
-  fi
-  rm -f "$LAUNCH_BREAK_LOCK"
-}
-# Concurrent launches share this home's owner lock and may share this record.
-# Hold the lock from comparing the runner until the server is recorded and
-# ready, so a waiting launch reuses that server instead of starting or
-# replacing one.
-LAUNCH_LOCK_WAITED=0
-LAUNCH_LOCK_UNOWNED=0
-while ! (set -C; printf '%s\\n' "$$" >"$LAUNCH_LOCK") 2>/dev/null; do
-  LAUNCH_LOCK_OWNER="$(cat "$LAUNCH_LOCK" 2>/dev/null || true)"
-  if [ -n "$LAUNCH_LOCK_OWNER" ]; then
-    LAUNCH_LOCK_UNOWNED=0
-    if ! kill -0 "$LAUNCH_LOCK_OWNER" 2>/dev/null && discard_stale_launch_lock "$LAUNCH_LOCK_OWNER"; then
-      continue
-    fi
-  else
-    LAUNCH_LOCK_UNOWNED=$((LAUNCH_LOCK_UNOWNED + 1))
-    if [ "$LAUNCH_LOCK_UNOWNED" -ge 5 ] && discard_stale_launch_lock ""; then
-      LAUNCH_LOCK_UNOWNED=0
-      continue
-    fi
-  fi
-  if [ "$LAUNCH_LOCK_WAITED" -ge @@T3_LAUNCH_LOCK_WAIT_SECONDS@@ ]; then
-    if [ -e "$LAUNCH_BREAK_LOCK" ]; then
-      printf 'A RuCode server launch stopped while recovering %s. If no launch is running, delete %s.\\n' "$LAUNCH_LOCK" "$LAUNCH_BREAK_LOCK" >&2
-    else
-      printf 'Another RuCode server launch has held %s for too long.\\n' "$LAUNCH_LOCK" >&2
-    fi
-    exit 1
-  fi
-  sleep 1
-  LAUNCH_LOCK_WAITED=$((LAUNCH_LOCK_WAITED + 1))
-done
-=======
 # Hold the home lock until the server is recorded and ready for other launches to reuse.
 t3_acquire_lock "$LAUNCH_LOCK" @@T3_LAUNCH_LOCK_WAIT_SECONDS@@ "RuCode server" launch
->>>>>>> refs/upstream-sync/pin
 RUNNER_CHANGED=0
 if [ ! -f "$RUNNER_FILE" ] || ! cmp -s "$RUNNER_NEXT" "$RUNNER_FILE"; then
   RUNNER_CHANGED=1
@@ -1145,17 +1055,10 @@ NODE
 # also requires the answer to carry this home's environment id.
 wait_ready() {
   if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-<<<<<<< HEAD
-    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$ENVIRONMENT_ID_FILE" \${2:+"$2"}
+    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" "$ENVIRONMENT_ID_FILE" \${2:+"$2"}
     return
   fi
-  node - "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$ENVIRONMENT_ID_FILE" \${2:+"$2"} <<'NODE'
-=======
-    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST"
-    return
-  fi
-  node - "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" <<'NODE'
->>>>>>> refs/upstream-sync/pin
+  node - "$REMOTE_PORT" "$1" "@@T3_READY_PROBE_TIMEOUT_MS@@" "$REMOTE_HOST" "$ENVIRONMENT_ID_FILE" \${2:+"$2"} <<'NODE'
 @@T3_WAIT_READY_SCRIPT@@
 NODE
 }
@@ -1182,8 +1085,12 @@ server_migrating() {
     ! grep -Fq ${shellSingleQuote(DATABASE_MIGRATIONS_FINISHED_MESSAGE)} "$LOG_FILE"
 }
 wait_for_new_server() {
-  wait_ready "@@T3_READY_TIMEOUT_MS@@" && return 0
-  server_migrating && wait_ready "@@T3_MIGRATION_GRACE_MS@@"
+  READY_STATUS=0
+  wait_ready "@@T3_READY_TIMEOUT_MS@@" "$REMOTE_PID" || READY_STATUS=$?
+  if [ "$READY_STATUS" -ne 0 ] && server_migrating; then
+    READY_STATUS=0
+    wait_ready "@@T3_MIGRATION_GRACE_MS@@" "$REMOTE_PID" || READY_STATUS=$?
+  fi
 }
 # An older client replacing a same-or-newer server would run below the database's migrations.
 keeps_running_server() {
@@ -1447,13 +1354,8 @@ elif [ -n "$REMOTE_PORT" ] && managed_server_running "$REMOTE_PID"; then
     REMOTE_PID=""
     REMOTE_PORT=""
     REMOTE_MANAGED=""
-<<<<<<< HEAD
-  elif ! wait_ready "@@T3_READY_TIMEOUT_MS@@"; then
-    printf 'Remote RuCode server is still running but did not become ready. Retry the connection; the server was left running.\\n' >&2
-=======
   elif [ "$READY_STATUS" -ne 0 ] && ! wait_ready "@@T3_READY_TIMEOUT_MS@@"; then
     printf 'Remote RuCode server is still running but did not become ready. Retry the connection; the server was left running.\\n' >&2
->>>>>>> refs/upstream-sync/pin
     exit 1
   elif [ "$FOREIGN_LAUNCHER" -eq 1 ]; then
     REMOTE_MANAGED="external"
@@ -1532,7 +1434,7 @@ while [ -z "$REMOTE_PORT" ] && ! managed_server_running "$(cat "$PID_FILE" 2>/de
   OWNER_WAITED=$((OWNER_WAITED + 1))
 done
 if [ -z "$REMOTE_PORT" ]; then
-<<<<<<< HEAD
+  REMOTE_HOST="127.0.0.1"
   # Users on one host do not share a launch lock, so another home's server can
   # take the picked port before ours binds it. That lost race shows as another
   # environment answering, or as our server exiting with EADDRINUSE.
@@ -1553,7 +1455,7 @@ if [ -z "$REMOTE_PORT" ]; then
     # earlier launch can still hold the old log open and keep writing to it.
     rm -f "$LOG_FILE"
     (umask 077 && : >"$LOG_FILE")
-    nohup env T3CODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
+    nohup env T3CODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" 9>&- >>"$LOG_FILE" 2>&1 < /dev/null &
     REMOTE_PID="$!"
     printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
     printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"
@@ -1561,47 +1463,16 @@ if [ -z "$REMOTE_PORT" ]; then
     # A stop keeps the launcher file; it must name this server's owner.
     if [ -n "$LAUNCHER_ID" ]; then
       printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
-=======
-  REMOTE_HOST="127.0.0.1"
-  REMOTE_PORT="$(pick_port)" || true
-  if [ -z "$REMOTE_PORT" ]; then
-    if [ "$T3_ARCHIVE_MODE" = "1" ]; then
-      printf 'Failed to find an available port on the remote host.\\n' >&2
     else
-      printf 'Failed to find an available port on the remote host. Ensure node is available on PATH.\\n' >&2
+      rm -f "$STATE_DIR/launcher"
     fi
-    exit 1
-  fi
-  # Start this launch's log empty. Unlink rather than truncate: a process from an
-  # earlier launch can still hold the old log open and keep writing to it.
-  rm -f "$LOG_FILE"
-  (umask 077 && : >"$LOG_FILE")
-  nohup env T3CODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" 9>&- >>"$LOG_FILE" 2>&1 < /dev/null &
-  REMOTE_PID="$!"
-  printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
-  printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"
-  printf 'managed\\n' >"$MANAGED_FILE"
-  # A stop keeps the launcher file; it must name this server's owner.
-  if [ -n "$LAUNCHER_ID" ]; then
-    printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
-  else
-    rm -f "$STATE_DIR/launcher"
-  fi
-  if ! wait_for_new_server; then
+    wait_for_new_server
+    [ "$READY_STATUS" -ne 0 ] || break
+    # Check before the lost port race, whose retry would kill the server mid-migration.
     if server_migrating; then
       printf 'The remote RuCode server is still upgrading its database. It was left running. Retry the connection later.\\n' >&2
       exit 1
     fi
-    printf 'Remote RuCode server did not become ready on 127.0.0.1:%s.\\n' "$REMOTE_PORT" >&2
-    if [ -s "$LOG_FILE" ]; then
-      tail -n 80 "$LOG_FILE" >&2 2>/dev/null || true
->>>>>>> refs/upstream-sync/pin
-    else
-      rm -f "$STATE_DIR/launcher"
-    fi
-    READY_STATUS=0
-    wait_ready "@@T3_READY_TIMEOUT_MS@@" "$REMOTE_PID" || READY_STATUS=$?
-    [ "$READY_STATUS" -ne 0 ] || break
     if [ "$READY_STATUS" -eq 3 ] || { [ "$READY_STATUS" -eq 4 ] && grep -q EADDRINUSE "$LOG_FILE" 2>/dev/null; }; then
       kill "$REMOTE_PID" 2>/dev/null || true
       wait_for_pid_exit "$REMOTE_PID"
@@ -1764,21 +1635,17 @@ function remoteLaunchTimeoutMs(mode: RemoteRunnerMode): number {
     case "node-script":
       return REMOTE_LAUNCH_TIMEOUT_MS;
     case "archive":
-      return REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS;
+      // The fixed archive budget must cover migration grace for the lock holder and our launch.
+      return REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS;
     case "source":
       return REMOTE_SOURCE_LAUNCH_TIMEOUT_MS;
   }
 }
 
-function buildRemoteInstallLockScript(): string {
-  return applyScriptPlaceholders(REMOTE_INSTALL_LOCK_SCRIPT, {
-    T3_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
-  });
-}
-
 function buildRemoteSourceBuildScript(mode: RemoteRunnerMode): string {
   if (mode.kind !== "source") return "";
   return applyScriptPlaceholders(REMOTE_SOURCE_BUILD_SCRIPT, {
+    T3_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
     T3_SOURCE_COMMIT: shellSingleQuote(mode.commit),
     T3_SOURCE_GIT_URL: shellSingleQuote(mode.gitUrl),
   });
@@ -1795,7 +1662,7 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
       T3_RELEASE_BASE_URL_SHOWN: shellSingleQuote(redactConfiguredUrl(releaseBaseUrl)),
       T3_ARCHIVE_DOWNLOAD_SECONDS: String(REMOTE_ARCHIVE_DOWNLOAD_SECONDS),
       T3_ARCHIVE_CHECKSUMS_SECONDS: String(REMOTE_ARCHIVE_CHECKSUMS_SECONDS),
-      T3_INSTALL_LOCK_SCRIPT: buildRemoteInstallLockScript(),
+      T3_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
       T3_SOURCE_BUILD_SCRIPT: buildRemoteSourceBuildScript(mode),
       T3_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     }),
@@ -1822,10 +1689,7 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
     T3_ARCHIVE_MODE: mode.kind === "archive" ? "1" : "0",
     T3_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     // Building before the port and readiness probes also settles which Node they run on.
-    T3_SOURCE_BUILD_SCRIPT:
-      mode.kind === "source"
-        ? `${buildRemoteInstallLockScript()}\n${buildRemoteSourceBuildScript(mode)}`
-        : "",
+    T3_SOURCE_BUILD_SCRIPT: buildRemoteSourceBuildScript(mode),
     T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
     T3_PICK_PORT_SCRIPT: stripTrailingNewlines(REMOTE_PICK_PORT_SCRIPT),
     T3_WAIT_READY_SCRIPT: stripTrailingNewlines(REMOTE_WAIT_READY_SCRIPT),
@@ -1907,14 +1771,7 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
     const result = yield* runSshCommand(target, {
       remoteCommandArgs: remoteLoginShellArgs(launchArgs),
       stdin: buildRemoteLaunchScript(runner),
-<<<<<<< HEAD
       timeoutMs: remoteLaunchTimeoutMs(resolveRemoteRunnerMode(runner ?? {})),
-=======
-      // The fixed archive budget must cover migration grace for the lock holder and our launch.
-      timeoutMs: isNodeScriptRunner(runner)
-        ? REMOTE_LAUNCH_TIMEOUT_MS
-        : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS,
->>>>>>> refs/upstream-sync/pin
       ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
       ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
       ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),

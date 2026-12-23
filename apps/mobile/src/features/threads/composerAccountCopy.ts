@@ -11,9 +11,9 @@ import {
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import type { ThreadAccountChipData } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react-native";
+import { msg, mSource } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { accountLabel } from "../usage/accountGlanceCopy";
 
 export type FormatAccountTime = (at: DateTime.Utc) => string;
@@ -44,7 +44,10 @@ const nameProbe = (accountKey: AccountKey): AccountSwitchRecord => ({
 });
 
 /** An account's own label, or its numbered default name ("Personal 2"). */
-export function chipAccountNames(fleet: AccountFleet, resolve: MessageResolver = m): AccountNameOf {
+export function chipAccountNames(
+  fleet: AccountFleet,
+  resolve: MessageResolver = mSource,
+): AccountNameOf {
   return (accountKey) => {
     // The switch view is what numbers default account names, so ask it about this account.
     const record = nameProbe(accountKey);
@@ -65,7 +68,7 @@ export function chipAccountNames(fleet: AccountFleet, resolve: MessageResolver =
 export function accountChipName(
   chip: ThreadAccountChipData,
   nameOf: AccountNameOf,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const account = nameOf(chip.accountKey);
   if (chip.mode._tag !== "pinned") return resolve(msg`Account: ${{ account }}`);
@@ -156,7 +159,7 @@ export function accountChipMenu(
   chip: ThreadAccountChipData,
   nameOf: AccountNameOf,
   formatAt: FormatAccountTime,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountMenu {
   const { mode } = chip;
   return {
@@ -210,7 +213,7 @@ export interface AccountSwitchBannerCopy {
 export function accountSwitchBanner(
   chip: ThreadAccountChipData,
   nameOf: AccountNameOf,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountSwitchBannerCopy | null {
   const { announcement } = chip;
   if (announcement === null) return null;

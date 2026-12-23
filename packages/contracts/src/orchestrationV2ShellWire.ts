@@ -84,11 +84,8 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunCompletedAt: "null",
   latestRunStopRequested: { default: false },
   latestRunBackgroundWake: { default: false },
-<<<<<<< HEAD
   latestRunQuietWake: { default: false },
-=======
   latestRunQuiet: { default: false },
->>>>>>> refs/upstream-sync/pin
   activeRunId: "null",
   activityRunStartedAt: "null",
   activityRunStatus: "null",
@@ -182,11 +179,8 @@ function compilePolicyDefaults(
   const emptyArrayKeys: Array<string> = [];
   const policyByKey = new Map<string, PolicyEntry>();
   for (const [key, entry] of Object.entries(policy)) {
-<<<<<<< HEAD
     if (omitOnly?.has(key)) continue;
-=======
     policyByKey.set(key, entry);
->>>>>>> refs/upstream-sync/pin
     if (entry === "null") {
       nullKeys.push(key);
     } else if (entry === "empty-array") {

@@ -15,7 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { RpcClientError } from "effect/rpc";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -52,7 +52,7 @@ const COORDINATOR = ThreadId.make("thread-coordinator");
 const WORKER = ThreadId.make("thread-worker");
 
 it("labels the agent-message rule Agent messages", () => {
-  expect(mFallback(RULE_LABELS["agent-message"])).toBe("Agent messages");
+  expect(mSource(RULE_LABELS["agent-message"])).toBe("Agent messages");
 });
 
 const secondsAgo = (seconds: number): string =>
@@ -793,9 +793,9 @@ describe("runStageLabel", () => {
   });
 
   it("reads Part merged while the run is open, and Done once it finished", () => {
-    expect(mFallback(runStageLabel(merged, "done"))).toBe("Part merged");
-    expect(mFallback(runStageLabel({ ...merged, settledAt: secondsAgo(5) }, "done"))).toBe("Done");
-    expect(mFallback(runStageLabel(record(), "building"))).toBe("Building");
+    expect(mSource(runStageLabel(merged, "done"))).toBe("Part merged");
+    expect(mSource(runStageLabel({ ...merged, settledAt: secondsAgo(5) }, "done"))).toBe("Done");
+    expect(mSource(runStageLabel(record(), "building"))).toBe("Building");
   });
 });
 

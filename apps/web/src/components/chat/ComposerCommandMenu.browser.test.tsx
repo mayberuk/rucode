@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -16,6 +15,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -55,10 +55,6 @@ vi.mock(
 vi.mock(import("~/hooks/useNowMinute"), () => ({
   useNowMinute: () => "2026-01-02T18:00",
 }));
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 const LONG = "A description long enough to be cut off in a narrow menu row";
 const items: ComposerCommandItem[] = Array.from({ length: 30 }, (_, index) => ({
@@ -78,6 +74,7 @@ function Menu(props: {
     <div className="w-80">
       <ComposerCommandMenu
         listId="suggestions"
+        composerFormRef={{ current: null }}
         items={props.items ?? items}
         resolvedTheme={props.resolvedTheme ?? "light"}
         isLoading={false}
@@ -85,47 +82,12 @@ function Menu(props: {
         activeItemId={props.activeItemId}
         onHighlightedItemChange={() => {}}
         onSelect={() => {}}
+        onDismiss={() => {}}
       />
-=======
-import { useRef, useState } from "react";
-import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
-
-import { render } from "../../../test/render";
-import { ComposerCommandMenu } from "./ComposerCommandMenu";
-
-const UNAVAILABLE = "Pull requests are not available for this project.";
-
-function Composer() {
-  const composerFormRef = useRef<HTMLFormElement>(null);
-  const [open, setOpen] = useState(true);
-  return (
-    <div>
-      <button type="button">Conversation</button>
-      <form ref={composerFormRef}>
-        <textarea aria-label="Message" defaultValue="#" />
-      </form>
-      {open && (
-        <ComposerCommandMenu
-          listId="composer-suggestions"
-          composerFormRef={composerFormRef}
-          items={[]}
-          resolvedTheme="light"
-          isLoading={false}
-          triggerKind="pull-request"
-          emptyStateText={UNAVAILABLE}
-          activeItemId={null}
-          onHighlightedItemChange={() => {}}
-          onSelect={() => {}}
-          onDismiss={() => setOpen(false)}
-        />
-      )}
->>>>>>> refs/upstream-sync/pin
     </div>
   );
 }
 
-<<<<<<< HEAD
 const today = "2026-01-02T18:00:00.000Z";
 const releaseNote: IssueListEntry = {
   projectId: PROJECT_ID,
@@ -232,6 +194,29 @@ it("omits the Notes label when there are only file suggestions", async () => {
   await expect.element(screen.getByText("Notes", { exact: true })).not.toBeInTheDocument();
 });
 
+/** Note lists are saved for the next start, so an earlier case's answer would show in this one. */
+async function clearSavedQueries() {
+  for (const { name } of await indexedDB.databases()) {
+    if (name === undefined) continue;
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const finish = () => {
+          database.close();
+          resolve();
+        };
+        if (!database.objectStoreNames.contains("query")) return finish();
+        const transaction = database.transaction("query", "readwrite");
+        transaction.objectStore("query").clear();
+        transaction.oncomplete = finish;
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }
+}
+
 function installMentionEnvironment(
   name: string,
   supportsIssues = true,
@@ -264,6 +249,7 @@ function installMentionEnvironment(
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   const load = async () => {
     await page.viewport(1400, 900);
+    await clearSavedQueries();
     await router.load();
   };
   return {
@@ -476,7 +462,10 @@ function ProjectlessMenu() {
     sideChatDisabledReason: null,
     freshSessionAvailable: false,
     handoffAvailable: false,
+    forkAvailable: false,
+    secretAvailable: false,
     compactSlashCommandAvailable: false,
+    slashCommandAtPromptStart: false,
     selectedProvider: ProviderDriverKind.make("codex"),
     selectedProviderSkills: [],
     selectedProviderSlashCommands: [],
@@ -488,6 +477,7 @@ function ProjectlessMenu() {
   return (
     <ComposerCommandMenu
       listId="projectless-suggestions"
+      composerFormRef={{ current: null }}
       items={items}
       resolvedTheme="light"
       isLoading={isLoading}
@@ -495,6 +485,7 @@ function ProjectlessMenu() {
       activeItemId={null}
       onHighlightedItemChange={() => {}}
       onSelect={() => {}}
+      onDismiss={() => {}}
     />
   );
 }
@@ -779,7 +770,38 @@ it.each([
       expect.objectContaining({ threadId: environment.threadId, text }),
     ]),
   );
-=======
+});
+
+const UNAVAILABLE = "Pull requests are not available for this project.";
+
+function Composer() {
+  const composerFormRef = useRef<HTMLFormElement>(null);
+  const [open, setOpen] = useState(true);
+  return (
+    <div>
+      <button type="button">Conversation</button>
+      <form ref={composerFormRef}>
+        <textarea aria-label="Message" defaultValue="#" />
+      </form>
+      {open && (
+        <ComposerCommandMenu
+          listId="composer-suggestions"
+          composerFormRef={composerFormRef}
+          items={[]}
+          resolvedTheme="light"
+          isLoading={false}
+          triggerKind="pull-request"
+          emptyStateText={UNAVAILABLE}
+          activeItemId={null}
+          onHighlightedItemChange={() => {}}
+          onSelect={() => {}}
+          onDismiss={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
 it("closes on a click outside the drawer and the composer, and stays open on clicks inside them", async () => {
   await using _ = await render(<Composer />);
   const notice = page.getByText(UNAVAILABLE);
@@ -790,5 +812,4 @@ it("closes on a click outside the drawer and the composer, and stays open on cli
 
   await page.getByRole("button", { name: "Conversation" }).click();
   await expect.element(notice).not.toBeInTheDocument();
->>>>>>> refs/upstream-sync/pin
 });

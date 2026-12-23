@@ -7,12 +7,9 @@ import {
 } from "@t3tools/client-runtime/errors";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-<<<<<<< HEAD
-import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
-=======
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
->>>>>>> refs/upstream-sync/pin
+import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -43,12 +40,8 @@ import {
   type BackgroundWorkStopRequest,
   isBackgroundWorkStopPending,
 } from "@t3tools/client-runtime/state/thread-execution";
-<<<<<<< HEAD
-import { useAcknowledgeThreadWoke, useThreadActions } from "../../hooks/useThreadActions";
-import { useCoordinatorThreadIds } from "../coordinator/useCoordinator";
-=======
 import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
->>>>>>> refs/upstream-sync/pin
+import { useCoordinatorThreadIds } from "../coordinator/useCoordinator";
 import { settleAndAdvance } from "../../settleAndAdvance";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
@@ -226,13 +219,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const router = useRouter();
-<<<<<<< HEAD
-  const { settleThread, pinThread, confirmAndUnpinThread } = useThreadActions();
-  const isCoordinatorThread = useCoordinatorThreadIds().get(environmentId) === activeThreadId;
-=======
   const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
   const returnToMainWindow = useReturnToMainWindow();
->>>>>>> refs/upstream-sync/pin
+  const isCoordinatorThread = useCoordinatorThreadIds().get(environmentId) === activeThreadId;
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });

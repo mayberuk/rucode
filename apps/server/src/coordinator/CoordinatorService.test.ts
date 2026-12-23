@@ -55,14 +55,14 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as Folders from "../project/ManagedProjectFolders.ts";
@@ -2618,7 +2618,7 @@ const claude = ProviderInstanceId.make("claudeAgent");
 const claudeInput = { ...createInput, providerInstanceId: claude };
 
 /** A provider whose turns run until they are interrupted. */
-const endlessTurns = (started: Queue.Queue<ProviderAdapter.ProviderAdapterV2TurnInput>) => {
+const endlessTurns = (started: Queue.Queue<ProviderAdapter.ProviderAdapterTurnInput>) => {
   const turns = new Map<
     ProviderTurnId,
     (status: "running" | "interrupted") => Effect.Effect<void>
@@ -2626,12 +2626,12 @@ const endlessTurns = (started: Queue.Queue<ProviderAdapter.ProviderAdapterV2Turn
   return {
     instanceId: claude,
     driver,
-    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: ({ providerSessionId }) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         return {
           instanceId: claude,
           driver,
@@ -2643,7 +2643,7 @@ const endlessTurns = (started: Queue.Queue<ProviderAdapter.ProviderAdapterV2Turn
             status: "ready",
             cwd: import.meta.dirname,
             model: createInput.model,
-            capabilities: ClaudeProviderCapabilitiesV2,
+            capabilities: ClaudeProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
@@ -2717,7 +2717,7 @@ const endlessTurns = (started: Queue.Queue<ProviderAdapter.ProviderAdapterV2Turn
           forkThread: () => Effect.die("unused"),
         };
       }),
-  } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+  } satisfies ProviderAdapter.ProviderAdapter["Service"];
 };
 
 const pendingItem: WakeItem = {
@@ -2732,7 +2732,7 @@ const pendingItem: WakeItem = {
 
 describe("removing a coordinator through the real orchestrator", () => {
   const orchestrated = Effect.gen(function* () {
-    const started = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2TurnInput>();
+    const started = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterTurnInput>();
     const holder: { read: Effect.Effect<ThreadId | null> } = { read: Effect.succeed(null) };
     const context = yield* Layer.build(
       serviceLayer.pipe(

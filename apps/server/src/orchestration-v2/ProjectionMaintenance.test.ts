@@ -2,11 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-<<<<<<< HEAD
   CommandId,
-=======
   ContextTransferId,
->>>>>>> refs/upstream-sync/pin
   EventId,
   MessageId,
   NodeId,
@@ -344,7 +341,6 @@ it.effect.each([false, true])(
     }).pipe(Effect.provide(layerTest)),
 );
 
-<<<<<<< HEAD
 it.effect("queues a settle script for a settlement, never for an idle one", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -486,21 +482,6 @@ it.effect("still tells an idle settlement from a finished one after its event is
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("keeps the anchor a retained stream head borrows from", () =>
-  Effect.gen(function* () {
-    const sink = yield* EventSink.EventSinkV2;
-    const eventStore = yield* EventStore.EventStoreV2;
-    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
-    const now = yield* DateTime.now;
-    const threadId = ThreadId.make("thread:prune-head");
-    yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
-    yield* sink.write({ events: subagentEvents(threadId, now, 0) });
-    // The stream's newest row borrows prompt A, so it is kept below the boundary.
-    yield* sink.write({ events: subagentEvents(threadId, now, 0, "repeat") });
-    yield* maintenance.pruneEventStore();
-    yield* TestClock.adjust("1 day");
-    assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
-=======
 it.effect.each([
   { offline: false, otherStreams: 0 },
   { offline: true, otherStreams: 0 },
@@ -538,7 +519,6 @@ it.effect.each([
       yield* prune();
       yield* TestClock.adjust("1 day");
       assert.isAbove((yield* prune()).deletedEventCount, 0);
->>>>>>> refs/upstream-sync/pin
 
       assert.include(
         yield* remainingEventIds(threadId),

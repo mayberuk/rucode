@@ -64,9 +64,8 @@ interface SnapshotSource {
 }
 
 function makeSnapshotAtom(resolve: MessageResolver) {
-<<<<<<< HEAD
   return Atom.make((get): SnapshotSource => {
-    const presentations = get(environmentPresentations.presentationsWithProvidersAtom);
+    const presentations = get(settledPresentationsAtom);
     const build = (poolCoverage?: WidgetPoolCoverage) =>
       buildSubscriptionUsageSnapshot(
         presentations,
@@ -77,16 +76,6 @@ function makeSnapshotAtom(resolve: MessageResolver) {
       );
     return { build, key: JSON.stringify(build()) };
   }).pipe(Atom.withEquality((a: SnapshotSource, b: SnapshotSource) => a.key === b.key));
-=======
-  return Atom.make((get) =>
-    buildSubscriptionUsageSnapshot(
-      get(settledPresentationsAtom),
-      "t3nitro://settings/usage?tab=limits",
-      Platform.OS === "android" ? Infinity : 6,
-      resolve,
-    ),
-  ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
->>>>>>> refs/upstream-sync/pin
 }
 
 function snapshotAtom(locale: string, resolve: MessageResolver) {
@@ -151,7 +140,12 @@ function installSubscriptionUsageRefresh(): () => void {
   };
 }
 
-<<<<<<< HEAD
+function widgetTheme(preferences: typeof preferencesAtom extends Atom.Atom<infer A> ? A : never) {
+  const light = themeFor(preferences.lightThemeId, "light").variables;
+  const dark = themeFor(preferences.darkThemeId, "dark").variables;
+  return createWidgetTheme(preferences.theme, { light, dark });
+}
+
 interface PublisherProps {
   /** The snapshot, serialized so it republishes only when its content changes. */
   readonly content: string;
@@ -162,30 +156,6 @@ function SnapshotPublisher({ content, hasPublishedOnceRef }: PublisherProps) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
-=======
-function widgetTheme(preferences: typeof preferencesAtom extends Atom.Atom<infer A> ? A : never) {
-  const light = themeFor(preferences.lightThemeId, "light").variables;
-  const dark = themeFor(preferences.darkThemeId, "dark").variables;
-  return createWidgetTheme(preferences.theme, { light, dark });
-}
-
-/**
- * Publishes throttled, deferred subscription usage and agent activity snapshots to native
- * Home Screen widgets (iOS WidgetKit & Android AppWidgetProvider).
- */
-export function WidgetSyncCoordinator() {
-  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
-  const preferences = useAtomValue(preferencesAtom);
-  const resolve = useMessages();
-  const locale = useLocale();
-  const snapshot = useAtomValue(snapshotAtom(locale, resolve));
-  const homeWidgetSources = useAtomValue(homeWidgetSourcesAtom);
-  const hasPublishedOnceRef = useRef(false);
-
-  // Quota refresher for the usage widget: only while one is installed, after thread shells settle.
-  useEffect(() => installSubscriptionUsageRefresh(), []);
->>>>>>> refs/upstream-sync/pin
 
   useEffect(() => {
     if (!catalog.isReady || !preferencesLoaded) return;
@@ -195,17 +165,8 @@ export function WidgetSyncCoordinator() {
     const timer = setTimeout(() => {
       hasPublishedOnceRef.current = true;
       try {
-<<<<<<< HEAD
         const snapshot = JSON.parse(content) as SubscriptionUsageSnapshot;
-        const light = themeFor(preferences.lightThemeId, "light").variables;
-        const dark = themeFor(preferences.darkThemeId, "dark").variables;
-        const payload = {
-          ...snapshot,
-          theme: createWidgetTheme(preferences.theme, { light, dark }),
-        };
-=======
         const theme = widgetTheme(preferences);
->>>>>>> refs/upstream-sync/pin
         const deadlines = subscriptionUsageDeadlines(snapshot, Date.now());
         t3Platform().setWidgetSnapshot(
           "SubscriptionUsage",
@@ -217,41 +178,7 @@ export function WidgetSyncCoordinator() {
       }
     }, delay);
     return () => clearTimeout(timer);
-<<<<<<< HEAD
-  }, [
-    catalog.isReady,
-    preferencesLoaded,
-    content,
-    preferences.theme,
-    preferences.lightThemeId,
-    preferences.darkThemeId,
-    hasPublishedOnceRef,
-  ]);
-=======
-  }, [catalog.isReady, preferencesLoaded, snapshot, preferences]);
-
-  // Always published, even with no widget placed: the widget picker reads this list.
-  useEffect(() => {
-    if (!catalog.isReady || !preferencesLoaded) return;
-    const timer = setTimeout(() => {
-      try {
-        publishHomeWidgets(homeWidgetSources, widgetTheme(preferences), resolve);
-      } catch {
-        // Non-fatal if widget host is unavailable.
-      }
-    }, INITIAL_WIDGET_PUBLISH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [catalog.isReady, preferencesLoaded, homeWidgetSources, preferences, resolve]);
-
-  // Taps on interactive widgets wait on the phone until the app is back in front.
-  useEffect(
-    () =>
-      onAppStateChange((state) => {
-        if (state === "active") void syncHomeWidgetEdits();
-      }),
-    [],
-  );
->>>>>>> refs/upstream-sync/pin
+  }, [catalog.isReady, preferencesLoaded, content, preferences, hasPublishedOnceRef]);
 
   return null;
 }
@@ -282,8 +209,12 @@ function CoverageSnapshotPublisher({
  * Home Screen widgets (iOS WidgetKit & Android AppWidgetProvider).
  */
 export function WidgetSyncCoordinator() {
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
+  const preferences = useAtomValue(preferencesAtom);
   const resolve = useMessages();
   const locale = useLocale();
+  const homeWidgetSources = useAtomValue(homeWidgetSourcesAtom);
   const { build, key } = useAtomValue(snapshotAtom(locale, resolve));
   const widgetInstalled = useSyncExternalStore(
     subscriptionUsageWidgetPresence.subscribe,
@@ -298,6 +229,28 @@ export function WidgetSyncCoordinator() {
     republishAgentActivityWidget(resolve);
     republishAppShortcuts();
   }, [resolve]);
+
+  // Always published, even with no widget placed: the widget picker reads this list.
+  useEffect(() => {
+    if (!catalog.isReady || !preferencesLoaded) return;
+    const timer = setTimeout(() => {
+      try {
+        publishHomeWidgets(homeWidgetSources, widgetTheme(preferences), resolve);
+      } catch {
+        // Non-fatal if widget host is unavailable.
+      }
+    }, INITIAL_WIDGET_PUBLISH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [catalog.isReady, preferencesLoaded, homeWidgetSources, preferences, resolve]);
+
+  // Taps on interactive widgets wait on the phone until the app is back in front.
+  useEffect(
+    () =>
+      onAppStateChange((state) => {
+        if (state === "active") void syncHomeWidgetEdits();
+      }),
+    [],
+  );
 
   return widgetInstalled ? (
     <CoverageSnapshotPublisher build={build} hasPublishedOnceRef={hasPublishedOnceRef} />

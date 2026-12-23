@@ -1,51 +1,39 @@
-<<<<<<< HEAD
-import { type ComposerFileAttachment } from "../composerDraftStore";
-import { formatInlineContextReference } from "../lib/composerContextReferences";
-=======
 import type { ComposerFileAttachment } from "../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
->>>>>>> refs/upstream-sync/pin
 import { fileContextReference } from "../lib/composerContextRecords";
 import {
   reconcileAttachmentContextReferences,
   type RetainedContextPayloads,
   useRetainedContextPayloads,
 } from "./chat/composerContextUndo";
-<<<<<<< HEAD
-import { type ServerProviderSkill, EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { type Editor } from "@tiptap/core";
-=======
 import {
   clearAllComposerDraftHistory,
   forgetComposerDraftEditorState,
   getOrCreateComposerDraftPayloads,
 } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
 
-import { EnvironmentId, MessageId, type ServerProviderSkill, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  type ServerProviderSkill,
+  ThreadId,
+} from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { AllSelection, TextSelection } from "@tiptap/pm/state";
->>>>>>> refs/upstream-sync/pin
 import { createElement, createRef, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
-<<<<<<< HEAD
-import { userEvent, page } from "vite-plus/test/browser";
-=======
 import { page, userEvent } from "vite-plus/test/browser";
 
->>>>>>> refs/upstream-sync/pin
 import "~/index.css";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { act, fakeTimers, render } from "../../test/render";
-<<<<<<< HEAD
-import { serializeEditorDoc } from "~/composer-rich-text-doc";
-=======
 
 import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
->>>>>>> refs/upstream-sync/pin
 import { isMacPlatform } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { useDictationShortcut } from "~/speech/useDictationShortcut";
@@ -1098,7 +1086,6 @@ it.each([true])(
   },
 );
 
-<<<<<<< HEAD
 it.each([
   { value: "Open @./src/app.ts now", chips: 1 },
   { value: "Open @prod now", chips: 0 },
@@ -1197,7 +1184,6 @@ describe("a note chip in the editor", () => {
     expect(screen.container.querySelector('[data-slot="preview-card-trigger"]')).toBeNull();
   });
 });
-=======
 it("syncs the code block language picker with the composer editable state", async () => {
   const ui = (disabled: boolean) => (
     <Composer value={"```ts\nconst x = 1\n```"} richTextEnabled skills={[]} disabled={disabled} />
@@ -1444,4 +1430,3 @@ it.each([
     expect(editor.state.selection.anchor).toBe(collapsed ? end : 1);
   },
 );
->>>>>>> refs/upstream-sync/pin

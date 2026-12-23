@@ -103,7 +103,6 @@ describe("searchSettings", () => {
     }
   });
 
-<<<<<<< HEAD
   it("lists Coordinators and machines under Connections and finds it by coordinator or machines", () => {
     const connections = settingsNavGroups(false, false).find(
       (group) => group.heading === "Connections",
@@ -113,7 +112,7 @@ describe("searchSettings", () => {
       "/settings/coordinators",
       "/settings/access",
     ]);
-    expect(mFallback(SETTINGS_SECTION_LABELS["/settings/coordinators"])).toBe(
+    expect(mSource(SETTINGS_SECTION_LABELS["/settings/coordinators"])).toBe(
       "Coordinators and machines",
     );
     for (const [query, id] of [
@@ -141,7 +140,7 @@ describe("searchSettings", () => {
       "/settings/devices",
       "/settings/scheduled-tasks",
     ]);
-    expect(mFallback(SETTINGS_SECTION_LABELS["/settings/accounts"])).toBe("Accounts");
+    expect(mSource(SETTINGS_SECTION_LABELS["/settings/accounts"])).toBe("Accounts");
     for (const query of ["accounts", "claude login", "account pool"]) {
       expect(searchSettings(query)[0], query).toMatchObject({
         id: "accounts",
@@ -162,7 +161,8 @@ describe("searchSettings", () => {
     expect(searchSettings("mcp gateway").map((item) => item.id)).toEqual(
       expect.arrayContaining(["mcp-gateway-beta", "slack"]),
     );
-=======
+  });
+
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
     expect(ids("creation")).toEqual(
@@ -176,7 +176,6 @@ describe("searchSettings", () => {
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
->>>>>>> refs/upstream-sync/pin
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {

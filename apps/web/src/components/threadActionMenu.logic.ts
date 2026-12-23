@@ -1,22 +1,14 @@
-<<<<<<< HEAD
-import type { ContextMenuItem, ThreadGroup, ThreadId } from "@t3tools/contracts";
+import type { ContextMenuItem, KeybindingCommand, ThreadGroup, ThreadId } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { msg, plural, type Msg } from "gt-react";
+import { mSource, msg, plural, type Msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import type { PairAction, PairActionItem } from "./chat/pair/pairView.logic";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 
 export type PairMenuId = `pair-${PairAction}`;
 
 export type CoordinatorMenuId = "coordinate-thread" | "stop-coordinating";
-=======
-import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
-import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { mSource, msg } from "gt-react";
-
-import type { MessageResolver } from "../i18n/messages";
->>>>>>> refs/upstream-sync/pin
 
 export type ThreadActionMenuId =
   | "find"
@@ -137,13 +129,9 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
-<<<<<<< HEAD
   /** Absent where no chat view can show a recap; false while the thread has no messages to recap. */
   readonly canRecap?: boolean;
-  /** Labs pop-out windows are on and this surface can open one. */
-=======
   /** Labs pop-out windows are on, or the thread has a window to return from. */
->>>>>>> refs/upstream-sync/pin
   readonly canPopout?: boolean;
   readonly isPoppedOut?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
@@ -179,9 +167,10 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
-<<<<<<< HEAD
   /** Set for Claude threads only. Translated here because native menus show labels as given. */
   readonly continueInTerminal?: { readonly label: string; readonly disabled: boolean } | null;
+  /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
+  readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
 }
 
 const COORDINATOR_MENU_IDS: ReadonlySet<string> = new Set<CoordinatorMenuId>([
@@ -240,10 +229,6 @@ function buildCoordinatorMenuItems(
           icon: "orbit",
         },
   ];
-=======
-  /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
-  readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
->>>>>>> refs/upstream-sync/pin
 }
 
 /**
@@ -353,6 +338,43 @@ function buildPairMenuItems(
   }));
 }
 
+/** What a person who can operate gets above the thread's own actions, on every surface. */
+function buildOperatorMenuItems(
+  state: Pick<ThreadActionMenuState, "canOperate" | "pair" | "coordinator">,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!state.canOperate) return [];
+  return [
+    ...(state.pair !== null ? buildPairMenuItems(state.pair, resolve) : []),
+    {
+      id: "send-instruction",
+      label: resolve(
+        msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
+      ),
+    },
+    ...(state.coordinator ? buildCoordinatorMenuItems(state.coordinator, resolve) : []),
+  ];
+}
+
+/** The server refuses some actions on a coordinator's thread; only Remove in Settings puts it away. */
+function offeredTo(
+  state: Pick<ThreadActionMenuState, "coordinator">,
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  return state.coordinator?.isCoordinator
+    ? items.filter((item) => !COORDINATOR_THREAD_REFUSED.has(item.id))
+    : items;
+}
+
+function dismissQuestionItem(count: number, resolve: MessageResolver) {
+  return {
+    id: "dismiss-question" as const,
+    label: resolve(
+      msg`${plural({ count }, { one: "Dismiss question", other: "Dismiss questions" })}`,
+    ),
+  };
+}
+
 /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
 export function buildGroupMenuItems(
   state: {
@@ -401,6 +423,7 @@ export function buildGroupMenuItems(
 
 /** Thread actions whose keyboard shortcut runs the same action on the open thread. */
 export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+  recap: "thread.recap",
   popout: "thread.popout",
   settle: "thread.settle",
   unsettle: "thread.settle",
@@ -513,8 +536,8 @@ function lockForReadOnly(
 }
 
 /**
- * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
- * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
+ * The sidebar row menu: text only, in five groups (operator items, status, edit and organize,
+ * transfer and copy, remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
  * header and command palette, and project settings and filters stay in the project controls.
  */
 export function buildSidebarThreadMenuItems(
@@ -559,6 +582,9 @@ export function buildSidebarThreadMenuItems(
                 label: resolve(msg({ context: "verb, settle the thread" })`Settle`),
               },
         ]
+      : []),
+    ...(state.dismissibleQuestionCount > 0
+      ? [dismissQuestionItem(state.dismissibleQuestionCount, resolve)]
       : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
@@ -611,7 +637,8 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const groupedItems = joinMenuGroups([
-    status,
+    buildOperatorMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
+    offeredTo(state, status),
     [
       {
         id: "rename",
@@ -634,7 +661,7 @@ export function buildSidebarThreadMenuItems(
           id: "organize",
           label: resolve(msg({ context: "submenu, organize the thread" })`Organize`),
         },
-        organize,
+        offeredTo(state, organize),
       ),
     ],
     [
@@ -653,7 +680,7 @@ export function buildSidebarThreadMenuItems(
           id: "hand-off",
           label: resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
         },
-        handOff,
+        offeredTo(state, handOff),
       ),
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
@@ -662,7 +689,7 @@ export function buildSidebarThreadMenuItems(
         children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
       },
     ],
-    [
+    offeredTo(state, [
       {
         id: "archive",
         label: resolve(msg({ context: "verb, archive the thread" })`Archive`),
@@ -675,7 +702,7 @@ export function buildSidebarThreadMenuItems(
           : resolve(msg({ context: "verb, delete the thread" })`Delete`),
         destructive: true,
       },
-    ],
+    ]),
   ]);
   const items = withShortcutDetails(groupedItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
@@ -685,29 +712,6 @@ export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-<<<<<<< HEAD
-  const pairItems =
-    state.canOperate && state.pair !== null ? buildPairMenuItems(state.pair, resolve) : [];
-  const coordinatorItems =
-    state.canOperate && state.coordinator
-      ? buildCoordinatorMenuItems(state.coordinator, resolve)
-      : [];
-  const ownItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.canFind
-      ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
-      : []),
-    ...(state.canRecap !== undefined
-      ? [
-          {
-            id: "recap" as const,
-            label: resolve(msg({ context: "verb, writes a short summary of the thread" })`Recap`),
-            icon: "scroll-text",
-            disabled: !state.canRecap,
-          },
-        ]
-      : []),
-    ...(state.canPopout
-=======
   const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     // The way back leads a popped-out thread's menu.
     ...(state.canPopout && state.isPoppedOut
@@ -722,8 +726,17 @@ export function buildThreadActionMenuItems(
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
+    ...(state.canRecap !== undefined
+      ? [
+          {
+            id: "recap" as const,
+            label: resolve(msg({ context: "verb, writes a short summary of the thread" })`Recap`),
+            icon: "scroll-text",
+            disabled: !state.canRecap,
+          },
+        ]
+      : []),
     ...(state.canPopout && !state.isPoppedOut
->>>>>>> refs/upstream-sync/pin
       ? [
           {
             id: "popout" as const,
@@ -775,13 +788,7 @@ export function buildThreadActionMenuItems(
     ...(state.dismissibleQuestionCount > 0
       ? [
           {
-            id: "dismiss-question" as const,
-            label: resolve(
-              msg`${plural(
-                { count: state.dismissibleQuestionCount },
-                { one: "Dismiss question", other: "Dismiss questions" },
-              )}`,
-            ),
+            ...dismissQuestionItem(state.dismissibleQuestionCount, resolve),
             icon: "message-square",
           },
         ]
@@ -835,7 +842,6 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-<<<<<<< HEAD
     ...(state.continueInTerminal
       ? [
           {
@@ -846,19 +852,6 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.projectFilter
-      ? [
-          {
-            id: "filter-by-project" as const,
-            label: state.projectFilter.isActive
-              ? resolve(msg("Show all projects"))
-              : resolve(msg`Filter by ${{ project: state.projectFilter.label }}`),
-            icon: "folder-tree",
-          },
-        ]
-      : []),
-=======
->>>>>>> refs/upstream-sync/pin
     ...(state.canTurnIntoProject
       ? [
           {
@@ -917,44 +910,14 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
-<<<<<<< HEAD
-  const operatorItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = state.canOperate
-    ? [
-        ...pairItems,
-        {
-          id: "send-instruction",
-          label: resolve(
-            msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
-          ),
-        },
-        ...coordinatorItems,
-      ]
-    : [];
-  // The server refuses these on a coordinator's thread; only Remove in Settings puts it away.
-  const offered = state.coordinator?.isCoordinator
-    ? ownItems.filter((item) => !COORDINATOR_THREAD_REFUSED.has(item.id))
-    : ownItems;
+  const offered = offeredTo(state, menuItems);
   const [first, ...rest] = offered;
-  const items =
+  const operatorItems = buildOperatorMenuItems(state, resolve);
+  const items = withShortcutDetails(
     operatorItems.length > 0 && first !== undefined
       ? [...operatorItems, { ...first, separatorBefore: true }, ...rest]
-      : offered;
-  return state.canOperate
-    ? items
-    : items.map((item) =>
-        threadActionRequiresOperate(item.id) &&
-        !(state.canTriage === true && isThreadTriageAction(item.id))
-          ? {
-              ...item,
-              disabled: true,
-              ...(item.children
-                ? { children: item.children.map((child) => ({ ...child, disabled: true })) }
-                : {}),
-            }
-          : item,
-      );
-=======
-  const items = withShortcutDetails(menuItems, state.shortcutLabel);
+      : offered,
+    state.shortcutLabel,
+  );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
->>>>>>> refs/upstream-sync/pin
 }

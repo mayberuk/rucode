@@ -1,11 +1,11 @@
-import { useGT, useLocale } from "gt-react-native";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import type { ReactElement } from "react";
 import { View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
-import { relativeTime } from "../../lib/time";
 import type { RunStatusLineView } from "./runPage.logic";
 
 const DOT_CLASS_NAMES: Record<RunStatusLineView["tone"], string> = {
@@ -37,6 +37,7 @@ export function RunStatusLine(props: {
   readonly now: number;
 }): ReactElement {
   const gt = useGT();
+  const messages = useMessages();
   const locale = useLocale();
   const { status, wave, spend, tone } = props.view;
   const env = props.environmentLabel;
@@ -67,7 +68,9 @@ export function RunStatusLine(props: {
   const details: string[] = [];
   if (status.kind === "offline") {
     if (status.lastSeenAt !== null) {
-      details.push(gt`last seen ${{ time: relativeTime(status.lastSeenAt, props.now) }}`);
+      details.push(
+        gt`last seen ${{ time: formatCompactRelativeTime(status.lastSeenAt, messages, props.now) }}`,
+      );
     }
   } else if (status.kind !== "reconnecting") {
     if (status.flagCount === 1) details.push(gt`1 flag`);

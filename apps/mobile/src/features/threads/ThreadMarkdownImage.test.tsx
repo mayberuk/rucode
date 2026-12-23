@@ -98,13 +98,6 @@ vi.mock("../../components/ui/NativePresentation", () => ({
   },
 }));
 vi.mock("../../state/mediaActions", () => ({ useMediaActions: () => ({ actions: [] }) }));
-<<<<<<< HEAD
-vi.mock("../../state/assets", () => ({ useAssetUrlState: vi.fn() }));
-
-import {
-  MarkdownImageAvailableWidthContext,
-  ThreadDirectMarkdownImage,
-=======
 vi.mock("../../state/assets", () => ({ useImageAssetUrlState: vi.fn() }));
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { parse, type JsxAST, type XmlAST } from "react-native-svg";
@@ -114,8 +107,8 @@ import { filePreviewSourceIdentifier } from "../../lib/filePreviewGallery";
 import { useImageAssetUrlState } from "../../state/assets";
 import {
   MarkdownImageAvailableWidthContext,
+  ThreadDirectMarkdownImage,
   ThreadMarkdownImage,
->>>>>>> refs/upstream-sync/pin
   ThreadMarkdownImageView,
 } from "./ThreadMarkdownImage";
 
@@ -370,7 +363,6 @@ it("zooms the inline image around the pinch and keeps it until the source or fra
   }
 });
 
-<<<<<<< HEAD
 const directImage = (uri: string, approvedRemoteUris: Set<string>) => (
   <ThreadDirectMarkdownImage
     uri={uri}
@@ -474,7 +466,9 @@ it("asks again when the same row switches to a different remote source", async (
     expect(view.container.querySelector("img")).toBeNull();
   } finally {
     await view.unmount();
-=======
+  }
+});
+
 it("gives each occurrence of a repeated image its own presentation source", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(useImageAssetUrlState).mockReturnValue({
@@ -568,6 +562,5 @@ it("opens a repeated message image from the tapped copy, inside the message gall
     );
   } finally {
     await act(async () => root.unmount());
->>>>>>> refs/upstream-sync/pin
   }
 });

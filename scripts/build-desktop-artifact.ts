@@ -3019,13 +3019,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac") {
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
-<<<<<<< HEAD
+    buildConfig.afterPack = path.join(repoRoot, "scripts/macos-after-pack.ts");
     const selfSignedIdentity = Option.getOrUndefined(
       yield* Config.String("T3CODE_MACOS_SIGNING_IDENTITY").pipe(Config.option),
     )?.trim();
-=======
-    buildConfig.afterPack = path.join(repoRoot, "scripts/macos-after-pack.ts");
->>>>>>> refs/upstream-sync/pin
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",

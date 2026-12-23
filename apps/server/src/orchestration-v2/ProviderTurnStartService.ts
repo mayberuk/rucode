@@ -507,12 +507,9 @@ export const layer: Layer.Layer<
     );
     const findRemovedWorktree = yield* makeFindRemovedWorktree();
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
-<<<<<<< HEAD
     const externalSessionHolds = yield* ExternalSessionHolds;
-=======
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
->>>>>>> refs/upstream-sync/pin
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1204,7 +1201,7 @@ export const layer: Layer.Layer<
       // runs, restart continuations) or raced a terminal attaching. Settled, not retried.
       const holder = externalSessionHolds.heldBy(input.threadId);
       if (holder !== null) {
-        yield* settleRunBeforeStart({
+        yield* writeBeforeStart({
           run,
           rootNode,
           attempt,

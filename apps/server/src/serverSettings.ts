@@ -289,39 +289,11 @@ export function applyProviderInstanceMutation(
     }
     projectSettingsOverrides[ProjectId.make(projectId)] = next;
   }
-<<<<<<< HEAD
-  return { ...settings, providerInstances, projectSettingsOverrides };
-}
-
-function providerInstanceHolds(
-  settings: ServerSettings,
-  mutation: ProviderInstanceMutation,
-  options: ProviderInstanceUpdateOptions,
-): Effect.Effect<boolean> {
-  if (options.onlyIf === undefined) return Effect.succeed(true);
-  return options.onlyIf(
-    Object.hasOwn(settings.providerInstances, mutation.instanceId)
-      ? settings.providerInstances[mutation.instanceId]
-      : undefined,
-  );
-}
-
-/** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
-function setProjectMcpServer(
-  settings: ServerSettings,
-  projectId: ProjectId,
-  name: McpServerName,
-  server: McpServerProjectOverride | null,
-): ServerSettings {
-  const entry = settings.projectSettingsOverrides[projectId];
-  const { [name]: _replaced, ...others } = entry?.mcpServers ?? {};
-=======
   const { [mutation.instanceId]: _preferences, ...providerModelPreferences } =
     settings.providerModelPreferences ?? {};
   const cleared = Object.fromEntries(
     NULLABLE_MODEL_SELECTION_KEYS.flatMap((key) => (names(settings[key]) ? [[key, null]] : [])),
   );
->>>>>>> refs/upstream-sync/pin
   return {
     ...settings,
     ...cleared,
@@ -335,6 +307,19 @@ function setProjectMcpServer(
       ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
       : settings.textGenerationModelSelection,
   };
+}
+
+function providerInstanceHolds(
+  settings: ServerSettings,
+  mutation: ProviderInstanceMutation,
+  options: ProviderInstanceUpdateOptions,
+): Effect.Effect<boolean> {
+  if (options.onlyIf === undefined) return Effect.succeed(true);
+  return options.onlyIf(
+    Object.hasOwn(settings.providerInstances, mutation.instanceId)
+      ? settings.providerInstances[mutation.instanceId]
+      : undefined,
+  );
 }
 
 const NULLABLE_MODEL_SELECTION_KEYS = [
@@ -406,11 +391,6 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
-<<<<<<< HEAD
-export interface ProviderInstanceUpdateOptions {
-  /** Checked on the settings as they are when the write permit is held; false leaves them unchanged. */
-  readonly onlyIf?: (instance: ProviderInstanceConfig | undefined) => Effect.Effect<boolean>;
-=======
 /** Applies an updater to one project's overrides without replacing concurrent changes. */
 function applyProjectSettingsOverridesUpdate(
   settings: ServerSettings,
@@ -424,7 +404,11 @@ function applyProjectSettingsOverridesUpdate(
       [projectId]: update(settings.projectSettingsOverrides[projectId]),
     },
   };
->>>>>>> refs/upstream-sync/pin
+}
+
+export interface ProviderInstanceUpdateOptions {
+  /** Checked on the settings as they are when the write permit is held; false leaves them unchanged. */
+  readonly onlyIf?: (instance: ProviderInstanceConfig | undefined) => Effect.Effect<boolean>;
 }
 
 export class ServerSettingsService extends Context.Service<

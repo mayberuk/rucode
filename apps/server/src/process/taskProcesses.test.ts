@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fixture owns and reaps real subprocesses.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture owns and reaps real subprocesses.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

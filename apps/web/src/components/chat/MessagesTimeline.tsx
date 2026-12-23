@@ -25,12 +25,8 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
-<<<<<<< HEAD
-import { WorkLogBlock } from "./WorkLog";
-import { CommandNoteRow } from "./commandViews/CommandNoteRow";
-=======
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
->>>>>>> refs/upstream-sync/pin
+import { CommandNoteRow } from "./commandViews/CommandNoteRow";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
@@ -104,16 +100,11 @@ import {
   type RememberedTimelinePosition,
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
-<<<<<<< HEAD
 import {
   AssistantSelectionToolbar,
   type AssistantCommentSelection,
 } from "./AssistantSelectionToolbar";
-=======
-import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
->>>>>>> refs/upstream-sync/pin
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -185,10 +176,7 @@ import {
   McpAppTimelineRow,
 } from "./TimelineAssistantRows";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
-<<<<<<< HEAD
 import { PluginCardTimelineRow } from "./PluginCardTimelineRow";
-import { startTimelinePositionRestore } from "./useTimelinePositionRestore";
-=======
 import {
   lastUserMessageRowIndex,
   resolveTimelineOpeningTarget,
@@ -196,7 +184,6 @@ import {
   startTimelinePositionRestore,
   type TimelineRowTarget,
 } from "./useTimelinePositionRestore";
->>>>>>> refs/upstream-sync/pin
 import {
   attachTimelineViewport,
   nextListOpening,
@@ -303,17 +290,10 @@ interface MessagesTimelineProps {
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
   citationHistory?: CitedHistory;
-<<<<<<< HEAD
   commentsLoading?: boolean;
   optimisticCommentMessages?: ReadonlyArray<ChatMessage>;
   onCommentAssistantText?: (selection: AssistantCommentSelection & { heldId?: string }) => boolean;
-=======
-  onCiteAssistantText?: (
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-  ) => boolean;
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
->>>>>>> refs/upstream-sync/pin
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
@@ -460,18 +440,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
   respondingRequestIds = EMPTY_RESPONDING_REQUEST_IDS,
   canOperateThread = false,
   onRespondToApproval,
-<<<<<<< HEAD
   citationRequest: linkedCitationRequest = null,
   citationHistory: linkedCitationHistory = CITED_HISTORY_LOADING,
   commentsLoading = false,
   optimisticCommentMessages,
   onCommentAssistantText,
-=======
-  citationRequest = null,
-  citationHistory = CITED_HISTORY_LOADING,
-  onCiteAssistantText,
   getShortcutContext,
->>>>>>> refs/upstream-sync/pin
   onAskAssistantTextInSideChat,
   onReplyToResponse,
   isWorking,
@@ -2020,12 +1994,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 isWorking={isWorking}
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
-<<<<<<< HEAD
                 {...(onCommentAssistantText ? { onComment: onCommentAssistantText } : {})}
-=======
-                {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
                 {...(getShortcutContext ? { getShortcutContext } : {})}
->>>>>>> refs/upstream-sync/pin
                 {...(onAskAssistantTextInSideChat
                   ? { onAskInSideChat: onAskAssistantTextInSideChat }
                   : {})}
@@ -2284,11 +2254,8 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "attempt-fold" ||
                   row.kind === "html-render" ||
                   row.kind === "sent-message" ||
-<<<<<<< HEAD
                   row.kind === "system-note" ||
-=======
                   row.kind === "home-widget" ||
->>>>>>> refs/upstream-sync/pin
                   row.kind === "mcp-app" ||
                   row.kind === "plugin-card" ||
                   row.kind === "viewed-images"
@@ -2343,11 +2310,8 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
-<<<<<<< HEAD
       {row.kind === "system-note" ? <CommandNoteRow text={row.text} /> : null}
-=======
       {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
->>>>>>> refs/upstream-sync/pin
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
       {row.kind === "plugin-card" ? <PluginCardTimelineRow row={row} /> : null}

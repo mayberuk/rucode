@@ -72,11 +72,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-<<<<<<< HEAD
-  "Agent feedback is off. Turn it on in RuCode under Settings > Labs, then try again.";
-=======
   "Agent feedback is off. Turn it on in RuCode under Settings > Maintenance, then try again.";
->>>>>>> refs/upstream-sync/pin
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -176,15 +172,12 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 thread start",
   "t3 thread send",
   "t3 thread show",
-<<<<<<< HEAD
   "t3 thread handoff",
-=======
   "t3 thread configure",
   "t3 usage",
   "t3 usage limits",
   "t3 usage tokens",
   "t3 usage cost",
->>>>>>> refs/upstream-sync/pin
   "t3 feedback",
   "t3 feedback list",
   "t3 workflow",

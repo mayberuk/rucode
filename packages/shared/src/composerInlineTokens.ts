@@ -183,25 +183,6 @@ function collectMentionTokens(text: string): ComposerInlineToken[] {
     });
   }
 
-<<<<<<< HEAD
-  for (const match of text.matchAll(MENTION_TOKEN_REGEX)) {
-    const fullMatch = match[0];
-    const prefix = match[1] ?? "";
-    const quotedPath = match[2];
-    const rawPath = match[3] ?? "";
-    const path =
-      quotedPath !== undefined
-        ? quotedPath.replace(/\\(["\\])/g, "$1")
-        : stripTrailingMentionPunctuation(rawPath);
-    if (
-      !path ||
-      (quotedPath === undefined &&
-        (!/[./\\]/.test(path) ||
-          SCOPED_PACKAGE_REFERENCE_REGEX.test(path) ||
-          DECORATOR_CALL_REFERENCE_REGEX.test(path)))
-    ) {
-      continue;
-=======
   if (text.includes("@")) {
     for (const match of text.matchAll(MENTION_TOKEN_REGEX)) {
       const fullMatch = match[0];
@@ -215,7 +196,9 @@ function collectMentionTokens(text: string): ComposerInlineToken[] {
       if (
         !path ||
         (quotedPath === undefined &&
-          (SCOPED_PACKAGE_REFERENCE_REGEX.test(path) || DECORATOR_CALL_REFERENCE_REGEX.test(path)))
+          (!/[./\\]/.test(path) ||
+            SCOPED_PACKAGE_REFERENCE_REGEX.test(path) ||
+            DECORATOR_CALL_REFERENCE_REGEX.test(path)))
       ) {
         continue;
       }
@@ -229,7 +212,6 @@ function collectMentionTokens(text: string): ComposerInlineToken[] {
         start,
         end,
       });
->>>>>>> refs/upstream-sync/pin
     }
   }
 

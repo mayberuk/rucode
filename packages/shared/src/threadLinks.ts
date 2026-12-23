@@ -63,7 +63,8 @@ const titleChars = (forbidden: string) =>
 const LINK_TITLE = String.raw`(?:"${titleChars('"')}"|'${titleChars("'")}'|\(${titleChars("()")}\))`;
 const TITLE_SEPARATOR = String.raw`(?=[ \t\r\n])${DESTINATION_PADDING}`;
 const LINK_TITLE_END = new RegExp(`^${TITLE_SEPARATOR}${LINK_TITLE}${DESTINATION_END}`);
-<<<<<<< HEAD
+// GFM autolinks drop these after a URL, so a `?` followed only by them ends a sentence.
+const TRAILING_PUNCTUATION = String.raw`?!.,:;*_~'")`;
 
 interface HostedLinkPatterns {
   readonly registeredOrigin: string | null;
@@ -86,8 +87,9 @@ function buildHostedLinkPatterns(registeredOrigin: string | null): HostedLinkPat
     // A bare destination is read by readDestination, which balances nested parentheses and escapes.
     String.raw`\[${LABEL}\]\((?:${DESTINATION_PADDING}(?:<[^<>\r\n]*>(?:${TITLE_SEPARATOR}${LINK_TITLE})?${DESTINATION_END}|${LINK_TITLE}${DESTINATION_END}|(?<siteHref>(?=[^\s)])))|${DESTINATION_END})`,
     String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${hostedLink})>`,
-    // After a URL character the hosted link is part of a longer URL, such as a redirect target.
-    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${hostedLink})(?!\.*[\w%/?#-])`,
+    // After a URL character the hosted link is part of a longer URL, such as a redirect target. Before
+    // one, even past trailing punctuation or an entity GFM drops, the URL runs on past the thread ID.
+    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${hostedLink})(?!(?:[${TRAILING_PUNCTUATION}]|&[A-Za-z]+;)*(?:[\w%/#+=@$-]|&(?![A-Za-z]+;)))`,
   ].join("|");
   return {
     registeredOrigin,
@@ -131,30 +133,6 @@ export function registerThreadLinkOrigin(origin: string): void {
 
 const hostedPrefixOf = (href: string) =>
   hostedLinkPatterns().prefixes.find((prefix) => href.startsWith(prefix));
-=======
-// GFM autolinks drop these after a URL, so a `?` followed only by them ends a sentence.
-const TRAILING_PUNCTUATION = String.raw`?!.,:;*_~'")`;
-const LINK_PATTERNS = [
-  String.raw`\[(?<label>${LABEL})\]\(${DESTINATION_PADDING}${THREAD_DESTINATION}`,
-  // A bare destination is read by readDestination, which balances nested parentheses and escapes.
-  String.raw`\[${LABEL}\]\((?:${DESTINATION_PADDING}(?:<[^<>\r\n]*>(?:${TITLE_SEPARATOR}${LINK_TITLE})?${DESTINATION_END}|${LINK_TITLE}${DESTINATION_END}|(?<siteHref>(?=[^\s)])))|${DESTINATION_END})`,
-  String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>`,
-  // After a URL character the hosted link is part of a longer URL, such as a redirect target. Before
-  // one, even past trailing punctuation or an entity GFM drops, the URL runs on past the thread ID.
-  String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HOSTED_LINK})(?!(?:[${TRAILING_PUNCTUATION}]|&[A-Za-z]+;)*(?:[\w%/#+=@$-]|&(?![A-Za-z]+;)))`,
-].join("|");
-const THREAD_LINK = new RegExp(`${ESCAPED_CHARACTER}|${LINK_PATTERNS}`, "gm");
-const THREAD_LINK_OUTSIDE_CODE = new RegExp(
-  [
-    ESCAPED_CHARACTER,
-    fencedCode("`", "bt"),
-    fencedCode("~", "tl"),
-    String.raw`(?<spanTicks>\`+)`,
-    LINK_PATTERNS,
-  ].join("|"),
-  "gm",
-);
->>>>>>> refs/upstream-sync/pin
 
 function codeSpanLines(markdown: string) {
   const lines: Array<{ start: number; depth: number; breaksSpan: boolean }> = [];
@@ -267,11 +245,7 @@ export function hostedThreadLink(ref: ScopedThreadRef, origin = DEFAULT_HOSTED_A
 
 const HOSTED_PATH = new RegExp(`^(${HOSTED_SEGMENT})/(${HOSTED_SEGMENT})$`);
 
-<<<<<<< HEAD
-function parseHostedThreadLink(path: string): ThreadLink | null {
-=======
 function parseHostedThreadLinkPath(path: string): ThreadLink | null {
->>>>>>> refs/upstream-sync/pin
   const match = HOSTED_PATH.exec(path);
   if (!match) return null;
   try {
@@ -316,20 +290,13 @@ function parseAppThreadLink(href: string, appOrigins: ReadonlyArray<string>): Th
  * except in a hosted link, which escapes them itself. `appOrigins` are origins serving RuCode
  * (the page's own, a self-hosted server's), whose thread routes are hosted links too.
  */
-<<<<<<< HEAD
-export function parseThreadLinkHref(href: string): ThreadLink | null {
-  const hostedPrefix = hostedPrefixOf(href);
-  if (hostedPrefix !== undefined) return parseHostedThreadLink(href.slice(hostedPrefix.length));
-=======
 export function parseThreadLinkHref(
   href: string,
   appOrigins: ReadonlyArray<string> = [],
 ): ThreadLink | null {
-  if (href.startsWith(HOSTED_PREFIX)) {
-    return parseHostedThreadLinkPath(href.slice(HOSTED_PREFIX.length));
-  }
+  const hostedPrefix = hostedPrefixOf(href);
+  if (hostedPrefix !== undefined) return parseHostedThreadLinkPath(href.slice(hostedPrefix.length));
   if (appOrigins.length > 0 && /^https?:/i.test(href)) return parseAppThreadLink(href, appOrigins);
->>>>>>> refs/upstream-sync/pin
   if (href.startsWith(V1_PREFIX)) {
     const threadId = Option.getOrNull(decodeThreadId(href.slice(V1_PREFIX.length)));
     return threadId === null ? null : { environmentId: null, threadId };

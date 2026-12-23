@@ -30,12 +30,12 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -72,7 +72,7 @@ const codexSelection = { instanceId: ProviderInstanceId.make("codex"), model: "g
 const adapterFor = (
   instanceId: ProviderInstanceId,
   driver: string,
-  capabilities: typeof ClaudeProviderCapabilitiesV2 | typeof CodexProviderCapabilitiesV2,
+  capabilities: typeof ClaudeProviderCapabilities | typeof CodexProviderCapabilities,
 ) =>
   ({
     instanceId,
@@ -80,7 +80,7 @@ const adapterFor = (
     getCapabilities: () => Effect.succeed(capabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("provider execution is disabled in Jarvis tests"),
-  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+  }) as ProviderAdapter.ProviderAdapter["Service"];
 
 // 2026-12-01 is a Tuesday, so the weekday morning task is due that day and the next.
 const localTime = (day: number, hour: number, minute = 0) =>
@@ -143,8 +143,8 @@ const makeWorld = Effect.fnUntraced(function* (options: {
   const projectsCreated = yield* Ref.make(0);
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
-    adapterFor(claudeSelection.instanceId, "claudeAgent", ClaudeProviderCapabilitiesV2),
-    adapterFor(codexSelection.instanceId, "codex", CodexProviderCapabilitiesV2),
+    adapterFor(claudeSelection.instanceId, "claudeAgent", ClaudeProviderCapabilities),
+    adapterFor(codexSelection.instanceId, "codex", CodexProviderCapabilities),
   ]);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "jarvis-today" },
@@ -204,7 +204,7 @@ const makeWorld = Effect.fnUntraced(function* (options: {
         layerOrchestrator,
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
         NodeServices.layer,
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
       ),
     ),
   );

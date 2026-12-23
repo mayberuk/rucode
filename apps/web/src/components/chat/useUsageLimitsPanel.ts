@@ -1,12 +1,7 @@
-<<<<<<< HEAD
-import { msg, useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
-=======
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import { msg, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 
->>>>>>> refs/upstream-sync/pin
 import type {
   EnvironmentId,
   ProviderInstanceId,
@@ -22,14 +17,11 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
-<<<<<<< HEAD
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
-import { useEnvironment } from "../../state/environments";
-import { providerClients } from "../settings/providerDriverMeta";
-=======
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useEnvironment } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
->>>>>>> refs/upstream-sync/pin
+import { providerClients } from "../settings/providerDriverMeta";
 import { toastManager } from "../ui/toast";
 import { usageLimitsBannerItem, usageNearLimitBannerItem } from "./ComposerUsageLimits";
 import { resolveThreadDetailsVisibility } from "./threadDetailsItems";
@@ -105,11 +97,8 @@ const noLiveProvidersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>(null
 /** Keep opened data live. Retain hidden panels during reconnect; clear when quota-spending work resumes. */
 export function useUsageLimitsPanel(input: {
   readonly environmentId: EnvironmentId;
-<<<<<<< HEAD
   readonly threadRef: ScopedThreadRef;
-=======
   readonly providerEnvironmentId: EnvironmentId | undefined;
->>>>>>> refs/upstream-sync/pin
   readonly threadKey: string;
   readonly panelKey: string | null;
   readonly providerInstanceId: ProviderInstanceId | null;
@@ -120,11 +109,8 @@ export function useUsageLimitsPanel(input: {
 }) {
   const {
     environmentId,
-<<<<<<< HEAD
     threadRef,
-=======
     providerEnvironmentId,
->>>>>>> refs/upstream-sync/pin
     threadKey,
     panelKey,
     providerInstanceId,
@@ -174,13 +160,8 @@ export function useUsageLimitsPanel(input: {
           model,
         )
       : null;
-<<<<<<< HEAD
   const explicitBanner =
-    report !== null && panel !== null
-=======
-  const banner =
     report !== null && activePanel !== null
->>>>>>> refs/upstream-sync/pin
       ? // A fresh id per opening: the stack keeps the last dismissed id as "exiting".
         usageLimitsBannerItem(
           `usage-limits:${activePanel.key}:${activePanel.now}`,

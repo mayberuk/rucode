@@ -72,6 +72,25 @@ const lanFlag = Flag.Boolean("lan").pipe(
   ),
   Flag.optional,
 );
+const panelHostFlag = Flag.String("panel-host").pipe(
+  Flag.withDescription(
+    "Address the desk panel listener binds (equivalent to T3CODE_PANEL_HOST). Defaults to 127.0.0.1.",
+  ),
+  Flag.optional,
+);
+const panelPortFlag = Flag.Int("panel-port").pipe(
+  Flag.withSchema(PortFlagSchema),
+  Flag.withDescription(
+    "Port for a separate listener that serves only the desk panel (equivalent to T3CODE_PANEL_PORT). Off when unset.",
+  ),
+  Flag.optional,
+);
+const panelFrameAncestorsFlag = Flag.String("panel-frame-ancestors").pipe(
+  Flag.withDescription(
+    "Comma-separated http or https origins allowed to frame the desk panel (equivalent to T3CODE_PANEL_FRAME_ANCESTORS).",
+  ),
+  Flag.optional,
+);
 
 export const sharedServerCommandFlags = {
   mode: modeFlag,
@@ -92,4 +111,7 @@ export const sharedServerCommandFlags = {
   tailscaleServeEnabled: tailscaleServeFlag,
   tailscaleServePort: tailscaleServePortFlag,
   lan: lanFlag,
+  panelHost: panelHostFlag,
+  panelPort: panelPortFlag,
+  panelFrameAncestors: panelFrameAncestorsFlag,
 } as const;

@@ -51,7 +51,6 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-<<<<<<< HEAD
 vi.mock("../components/chat/pair/pairState", () => ({
   usePairForThread: (environmentId: string | null, threadId: string | null) => {
     state.pairLookups.push([environmentId, threadId]);
@@ -89,16 +88,9 @@ vi.mock("../components/chat/instruction/InstructionDialogHost", () => ({
 vi.mock("./useContinueInTerminal", () => ({ useContinueInTerminal: () => vi.fn() }));
 vi.mock("../pluginCards/live/liveAtoms", () => ({ readThreadCliSession: () => null }));
 vi.mock("../components/cliSession.logic", () => ({ isClaudeThread: () => false }));
-vi.mock("../components/customSnoozeDialogStore", () => ({ requestCustomSnooze: vi.fn() }));
-=======
-vi.mock("gt-react", async (importOriginal) => {
-  const gt = await importOriginal<typeof import("gt-react")>();
-  return { ...gt, useMessages: () => gt.mSource };
-});
 vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
->>>>>>> refs/upstream-sync/pin
 vi.mock("../components/ThreadGroupDialog", () => ({
   joinableGroups: () => [],
   openThreadGroupDialog: vi.fn(),
@@ -150,10 +142,10 @@ vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => state.primary,
   readEnvironmentProviders: () => [],
 }));
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useGT: () => (text: string) => text,
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useGT: () => (text: string) => text, useMessages: () => gt.mSource };
+});
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: "app-registry" }));
 vi.mock("../state/threadRecap", () => ({
@@ -319,7 +311,6 @@ describe("thread menu permissions", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("thread menu pair controls", () => {
   const ids = () => state.show.mock.calls[0]![0].map((item) => item.id);
 
@@ -633,7 +624,9 @@ describe("thread menu coordinator actions", () => {
     expect(state.commandCalls).toEqual([
       { command: "oversee", value: { environmentId: "secondary", input: { threadId: "thread" } } },
     ]);
-=======
+  });
+});
+
 describe("thread menu settle", () => {
   it("settles through the sidebar so it can move to the next thread", async () => {
     state.granted.add("secondary");
@@ -687,6 +680,5 @@ describe("thread menu snooze", () => {
     createMenu().openMenu(position);
     await state.completed.promise;
     expect(state.effects).toEqual(["snoozeThread"]);
->>>>>>> refs/upstream-sync/pin
   });
 });

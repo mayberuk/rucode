@@ -1,10 +1,11 @@
-// @effect-diagnostics globalDate:off globalTimers:off - A wall-clock tick for relative times in the panel.
 import { useAtomValue } from "@effect/atom-react";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { getMessages, mSource } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -29,6 +30,8 @@ type FeedWithLossTime = CoordinatorFeed & { readonly lostSince?: Date };
 type SidebarHome = ReturnType<typeof coordinatorHomes>[number] & {
   readonly feed: FeedWithLossTime;
 };
+
+const messagesAtom = Atom.make(Effect.promise(() => getMessages()));
 
 const idleFeedAtom = Atom.make<FeedWithLossTime>({ kind: "loading" });
 
@@ -62,7 +65,8 @@ const feedAtomFamily = Atom.family((environmentId: EnvironmentId) => {
       }
       const classified = classifyCoordinatorFailure(result.cause);
       if (classified !== "failed") return { kind: "unavailable", reason: classified, retry };
-      return { kind: "failed", detail: formatEnvironmentQueryError(result.cause), retry };
+      const m = AsyncResult.getOrElse(get(messagesAtom), () => mSource);
+      return { kind: "failed", detail: formatEnvironmentQueryError(result.cause, m), retry };
     }
     return { kind: "loading" };
   });

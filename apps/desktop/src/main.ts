@@ -71,11 +71,8 @@ import * as DesktopSshPasswordPrompts from "./ssh/DesktopSshPasswordPrompts.ts";
 import * as SshLinkRoutesDesktop from "./sshLinkRoutes/SshLinkRoutesDesktop.ts";
 import * as DesktopState from "./app/DesktopState.ts";
 import * as DesktopLegacyLocalStorage from "./app/DesktopLegacyLocalStorage.ts";
-<<<<<<< HEAD
 import * as DesktopSystemResume from "./power/DesktopSystemResume.ts";
-=======
 import * as DesktopLowPowerMode from "./telemetry/DesktopLowPowerMode.ts";
->>>>>>> refs/upstream-sync/pin
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
 import * as DesktopUpdatePolicy from "./updates/DesktopUpdatePolicy.ts";
@@ -248,10 +245,6 @@ const layerDesktopApplication = Layer.mergeAll(
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
-<<<<<<< HEAD
-  DesktopCliCommand.layer,
-  DesktopSystemResume.layer,
-=======
   DesktopCliCommand.layer.pipe(
     Layer.provide(
       Layer.succeed(
@@ -260,7 +253,7 @@ const layerDesktopApplication = Layer.mergeAll(
       ),
     ),
   ),
->>>>>>> refs/upstream-sync/pin
+  DesktopSystemResume.layer,
 ).pipe(
   Layer.provideMerge(DesktopCustomFrontend.layer),
   Layer.provideMerge(layerDesktopSnapShot),

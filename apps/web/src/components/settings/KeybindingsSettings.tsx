@@ -910,16 +910,7 @@ function KeybindingKeyControl({
           type="button"
           onClick={() => setDraft({ isRecording: true })}
           aria-label={gt`Edit shortcut for ${{ command: commandLabel(row.command, m) }}: ${{
-<<<<<<< HEAD
-            shortcut: row.isUnassigned
-              ? gt({ context: "keyboard shortcut with no key assigned" })`Unassigned`
-              : keybindingRowShortcutLabel(row),
-=======
-            shortcut:
-              row.isUnassigned || !row.binding
-                ? gt({ context: "keyboard shortcut with no key assigned" })`Unassigned`
-                : formatShortcutLabel(row.binding.shortcut),
->>>>>>> refs/upstream-sync/pin
+            shortcut: keybindingRowShortcutLabel(row, undefined, m),
           }}`}
           className={cn(
             "inline-flex h-8 cursor-pointer items-center rounded-md border border-transparent px-1.5 sm:h-7 outline-none transition-colors hover:border-border/70 hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/24",

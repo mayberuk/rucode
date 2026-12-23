@@ -47,11 +47,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const note: NoteChipRef = {
   environmentId: ENVIRONMENT_ID,
   projectId: PROJECT_ID,

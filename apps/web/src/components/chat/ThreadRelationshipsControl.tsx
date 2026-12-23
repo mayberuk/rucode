@@ -73,6 +73,7 @@ import { usePairForThread } from "./pair/pairState";
 import {
   useProjects,
   useQuietThreadProjection,
+  useQuietThreadShell,
   useQuietThreadShellSelector,
   useThreadRelationshipShells,
   useReopenedRemoteTasks,
@@ -438,14 +439,16 @@ function RemoteSubagentRow(props: {
   );
 }
 
-<<<<<<< HEAD
 function RelationshipRowTitle(props: {
   readonly title: string;
   readonly label?: string | undefined;
 }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
+      <span
+        className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
+        dir={textDirection(props.title)}
+      >
         {props.title}
       </span>
       {props.label === undefined ? null : (
@@ -457,51 +460,35 @@ function RelationshipRowTitle(props: {
   );
 }
 
+/**
+ * A thread on a linked environment: the one whose agent delegated this thread, or, with
+ * `handoffLabel`, one side of a handoff. A parent opens there when this client is connected to
+ * that environment, else read-only.
+ */
 function LinkedRelationshipRow(props: {
+  readonly childRef: ScopedThreadRef;
   readonly link: OrchestrationV2HandoffLink;
   readonly fallbackLabel?: string | undefined;
-=======
-/**
- * The thread on a linked environment whose agent delegated this one. It opens
- * there when this client is connected to that environment, else read-only.
- */
-function DelegatedFromRow(props: {
-  readonly childRef: ScopedThreadRef;
-  readonly delegatedFrom: OrchestrationV2DelegatedFrom;
-  readonly fallbackLabel: string | undefined;
->>>>>>> refs/upstream-sync/pin
   readonly anyInstanceBadge: boolean;
   readonly handoffLabel?: string | undefined;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-<<<<<<< HEAD
   const { link, handoffLabel } = props;
-  const environment = useEnvironment(link.environmentId);
+  const environmentLabel = useEnvironmentLabel(link.environmentId);
   const linkedRef = scopeThreadRef(link.environmentId, link.threadId);
-  const linkedThread = useQuietThreadShell(linkedRef);
+  // The title it had when it was linked, until this client sees the thread itself.
+  const linkedTitle = useQuietThreadShellSelector(linkedRef, selectShellTitle);
   const readLinkedThread = useAtomCommand(threadTitlesRead);
   const [opening, setOpening] = useState(false);
-  const label = environment?.label ?? props.fallbackLabel;
-  const title = linkedThread?.title ?? link.title;
-  // A missing shell does not distinguish an unloaded thread from a deleted one.
-  const openLinkedThread = async () => {
-=======
-  const { delegatedFrom } = props;
-  const environmentLabel = useEnvironmentLabel(delegatedFrom.environmentId);
-  const parentRef = scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
-  // The title it had at delegation, until this client sees the parent itself.
-  const parentTitle = useQuietThreadShellSelector(parentRef, selectShellTitle);
-  const readParent = useAtomCommand(threadTitlesRead);
-  const [opening, setOpening] = useState(false);
   const label = environmentLabel ?? props.fallbackLabel;
-  const title = parentTitle ?? delegatedFrom.title;
-  const opener = useLinkedThreadOpener(props.childRef, { ...parentRef, label: label ?? "" }, title);
-  // The parent may have been deleted there since delegation, and the shell can't
-  // tell a deleted parent from one this client never loaded, so ask its environment.
-  const openParent = async () => {
->>>>>>> refs/upstream-sync/pin
+  const title = linkedTitle ?? link.title;
+  const opener = useLinkedThreadOpener(props.childRef, { ...linkedRef, label: label ?? "" }, title);
+  const unavailable = handoffLabel !== undefined && environmentLabel === null;
+  // The thread may have been deleted there since it was linked, and the shell can't tell a
+  // deleted thread from one this client never loaded, so ask its environment.
+  const openLinkedThread = async () => {
     if (opening) return;
     setOpening(true);
     const location = router.latestLocation;
@@ -548,14 +535,11 @@ function DelegatedFromRow(props: {
               size="sm"
               variant="ghost"
               part="row"
+              aria-disabled={unavailable || undefined}
               onClick={() => {
-<<<<<<< HEAD
-                if (environment === null) return;
-                void openLinkedThread();
-=======
+                if (unavailable) return;
                 if (opener?.mode === "linked") opener.open("main");
-                else void openParent();
->>>>>>> refs/upstream-sync/pin
+                else void openLinkedThread();
               }}
             />
           }
@@ -565,18 +549,7 @@ function DelegatedFromRow(props: {
             fallbackIcon={handoffLabel === undefined ? CornerLeftUpIcon : ArrowRightIcon}
             status={null}
           />
-<<<<<<< HEAD
           <RelationshipRowTitle title={title} label={handoffLabel} />
-=======
-          <span className="min-w-0 flex-1">
-            <span
-              className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
-              dir={textDirection(title)}
-            >
-              {title}
-            </span>
-          </span>
->>>>>>> refs/upstream-sync/pin
           {label ? (
             <span className="max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground">
               <T>
@@ -589,21 +562,13 @@ function DelegatedFromRow(props: {
           <LineageTooltipContent
             title={title}
             hint={
-<<<<<<< HEAD
               handoffLabel !== undefined
-                ? environment === null
+                ? environmentLabel === null
                   ? gt`Connect to the linked environment to open this thread`
-                  : gt`Open thread on ${{ label: environment.label }}`
-                : environment === null
-                  ? label
-                    ? gt`Delegated from ${{ label }}. Connect to it to open the parent thread.`
-                    : gt`Delegated from a linked environment. Connect to it to open the parent thread.`
-                  : gt`Open parent agent on ${{ label: environment.label }}`
-=======
-              label
-                ? gt`Open parent agent on ${{ label }}`
-                : gt`Open parent agent on a linked environment`
->>>>>>> refs/upstream-sync/pin
+                  : gt`Open thread on ${{ label: environmentLabel }}`
+                : label
+                  ? gt`Open parent agent on ${{ label }}`
+                  : gt`Open parent agent on a linked environment`
             }
           />
         </TooltipPopup>
@@ -612,14 +577,15 @@ function DelegatedFromRow(props: {
   );
 }
 
-<<<<<<< HEAD
 function HandoffLinkRow(props: {
+  readonly childRef: ScopedThreadRef;
   readonly link: OrchestrationV2HandoffLink;
   readonly label: string;
   readonly anyInstanceBadge: boolean;
 }) {
   return (
     <LinkedRelationshipRow
+      childRef={props.childRef}
       link={props.link}
       handoffLabel={props.label}
       anyInstanceBadge={props.anyInstanceBadge}
@@ -627,11 +593,8 @@ function HandoffLinkRow(props: {
   );
 }
 
-export function ThreadRelationshipsPanel(props: {
-=======
 // Memoized: ancestors re-render on every environment config push, and its props are all primitives.
 export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(props: {
->>>>>>> refs/upstream-sync/pin
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly showLineage: boolean;
@@ -644,11 +607,8 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const relationshipShells = useThreadRelationshipShells(ref);
-<<<<<<< HEAD
   const pairForThread = usePairForThread(props.environmentId, props.threadId);
-=======
   const threadHasSubagents = useThreadHasSubagents(ref);
->>>>>>> refs/upstream-sync/pin
   const hiddenKeys = useHiddenThreadKeys();
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
@@ -1185,21 +1145,10 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           fallbackIcon={RelationshipIcon}
           status={rowStatus}
         />
-<<<<<<< HEAD
         <RelationshipRowTitle
           title={threadTitle}
           label={isHandoff ? (incoming ? handedOffFromLabel : handedOffToLabel) : undefined}
         />
-=======
-        <span className="min-w-0 flex-1">
-          <span
-            className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
-            dir={textDirection(threadTitle)}
-          >
-            {threadTitle}
-          </span>
-        </span>
->>>>>>> refs/upstream-sync/pin
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
@@ -1432,9 +1381,9 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         >
           {hasSeparateRelationships ? (
             <ThreadLineageRowList hiddenCount={0} onShowMore={() => {}}>
-<<<<<<< HEAD
               {delegatedFrom === undefined ? null : (
                 <LinkedRelationshipRow
+                  childRef={ref}
                   link={delegatedFrom}
                   fallbackLabel={currentThread?.linkOrigin?.label}
                   anyInstanceBadge={hasInstanceBadge(providerEntries)}
@@ -1443,19 +1392,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
               {separateHandoffLinks.map(({ link, label, direction }) => (
                 <HandoffLinkRow
                   key={direction}
+                  childRef={ref}
                   link={link}
                   label={label}
                   anyInstanceBadge={hasInstanceBadge(providerEntries)}
                 />
               ))}
-=======
-              <DelegatedFromRow
-                childRef={ref}
-                delegatedFrom={delegatedFrom}
-                fallbackLabel={currentThread?.linkOrigin?.label}
-                anyInstanceBadge={hasInstanceBadge(providerEntries)}
-              />
->>>>>>> refs/upstream-sync/pin
             </ThreadLineageRowList>
           ) : null}
           {groups.map((group) => (

@@ -10,11 +10,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-<<<<<<< HEAD
-import * as Result from "effect/Result";
-=======
 import * as Random from "effect/Random";
->>>>>>> refs/upstream-sync/pin
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
@@ -22,11 +19,8 @@ import * as Schema from "effect/Schema";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
-<<<<<<< HEAD
-import * as ActivationGuard from "../launchFence/ActivationGuard.ts";
-=======
 import * as ServerConfig from "../config.ts";
->>>>>>> refs/upstream-sync/pin
+import * as ActivationGuard from "../launchFence/ActivationGuard.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
@@ -879,12 +873,9 @@ export class BootService extends Context.Service<
     readonly install: (options?: {
       readonly allowDowngrade?: boolean;
       readonly start?: boolean;
-<<<<<<< HEAD
       readonly enable?: boolean;
       readonly allowWithoutLinger?: boolean;
-=======
       readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
->>>>>>> refs/upstream-sync/pin
     }) => Effect.Effect<BootServicePlan, BootServiceError>;
     readonly startAfterExit: (pid: number) => Effect.Effect<void, BootServiceError>;
     readonly setStartAtBoot: (enabled: boolean) => Effect.Effect<void, BootServiceError>;
@@ -1562,17 +1553,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     );
   });
 
-<<<<<<< HEAD
   const install = Effect.fn("cloud.boot_service.install")(function* (
     options?: Parameters<BootService["Service"]["install"]>[0],
   ) {
-=======
-  const install = Effect.fn("cloud.boot_service.install")(function* (options?: {
-    readonly allowDowngrade?: boolean;
-    readonly start?: boolean;
-    readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
-  }) {
->>>>>>> refs/upstream-sync/pin
     let manager = yield* requireManager;
     const start = options?.start !== false;
     const enable = !start && options?.enable === true;
@@ -1899,9 +1882,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     if (installedBaseDir === undefined || !(yield* isThisHome(installedBaseDir))) {
       return "skipped" as const;
     }
-<<<<<<< HEAD
     yield* checkActivation;
-=======
     if (
       runningInsideService &&
       manager.kind === "launchd" &&
@@ -1923,7 +1904,6 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       );
       return "queued" as const;
     }
->>>>>>> refs/upstream-sync/pin
     // Writes no state, and the launcher lets an update transition in flight
     // finish before the queued stop tears it down.
     if (runningInsideService && manager.handoff !== undefined) {

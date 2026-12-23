@@ -54,12 +54,8 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useAtomCommand } from "~/state/use-atom-command";
-<<<<<<< HEAD
 import { formatBytes } from "~/lib/formatBytes";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
-=======
 import { RelativeTime } from "~/components/RelativeTime";
->>>>>>> refs/upstream-sync/pin
 
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -96,17 +92,13 @@ import { IssueThreadLinks } from "./IssueThreadLinks";
 import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 import { ReactionBar } from "../pullRequest/PullRequestReactions";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
-<<<<<<< HEAD
-import { issueTrackerPresentation, issueStatePresentation } from "./issuePresentation";
+import { IssueGlyph, issueTrackerPresentation, issueStatePresentation } from "./issuePresentation";
 import {
   NOTE_ACTION_DEADLINE_MS,
   noteChipRefFromEntry,
   noteStateChoices,
   settleWithin,
 } from "./noteSelection.logic";
-=======
-import { IssueGlyph, issueTrackerPresentation, issueStatePresentation } from "./issuePresentation";
->>>>>>> refs/upstream-sync/pin
 
 function IssueReactionBar({
   reactions,
@@ -471,6 +463,7 @@ function NoteRepositoryRow({
   repository: string | undefined;
   canEdit: boolean;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
@@ -680,7 +673,7 @@ export function IssueDetailPanel({
                 host: {
                   url: hostUrl,
                   threadRef,
-                  openLabel: gt`Open on ${{ provider: issueTrackerPresentation(reference.tracker).providerName }}`,
+                  openLabel: gt`Open on ${{ provider: issueTrackerPresentation(reference.tracker, messages).providerName }}`,
                 },
               }
             : {})}
@@ -718,7 +711,7 @@ export function IssueDetailPanel({
   const canAssign = access.assignees;
   const canReact = access.react;
   const otherStates = access.states;
-  const tracker = issueTrackerPresentation(detail.tracker);
+  const tracker = issueTrackerPresentation(detail.tracker, messages);
   const currentState = issueStatePresentation(detail.state, detail.tracker);
   const note = noteChipRefFromEntry({
     environmentId,
@@ -805,7 +798,6 @@ export function IssueDetailPanel({
         ? ({ status: "ok", value: await change() } as const)
         : await settleWithin(change, NOTE_ACTION_DEADLINE_MS);
     setChangingState(false);
-<<<<<<< HEAD
     let cause: unknown = null;
     if (settled.status === "ok") {
       if (settled.value._tag !== "Failure") {
@@ -816,29 +808,15 @@ export function IssueDetailPanel({
     } else if (settled.status === "failed") cause = settled.error;
     toastManager.add({
       type: "error",
-      title: m(msg("The state could not be changed")),
+      title: messages(msg("The state could not be changed")),
       description:
         settled.status === "timed-out"
-          ? m(msg("The server did not answer."))
-          : readableFailure(cause, m(msg("The tracker refused it."))),
+          ? messages(msg("The server did not answer."))
+          : readableFailure(cause, messages(msg("The tracker refused it."))),
       ...(note === null
         ? {}
-        : { actionProps: { children: m(msg("Retry")), onClick: () => void moveTo(state) } }),
+        : { actionProps: { children: messages(msg("Retry")), onClick: () => void moveTo(state) } }),
     });
-=======
-    if (result._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: messages(msg("The state could not be changed")),
-        description: readableFailure(
-          squashAtomCommandFailure(result),
-          messages(msg("The tracker refused it.")),
-        ),
-      });
-      return;
-    }
-    refreshIssueLists(environmentId);
->>>>>>> refs/upstream-sync/pin
   };
 
   const currentStateIcon = (
@@ -1050,84 +1028,9 @@ export function IssueDetailPanel({
             )}
           </PullRequestMetaLine>
 
-<<<<<<< HEAD
           {note === null ? (
-            <WorkflowRunsAbout
-              environmentId={environmentId}
-              item={{
-                subject: detail.url,
-                issue: { ...reference, host: reference.host ?? detail.host },
-              }}
-            />
+            <WorkflowRunsAbout item={workflowRunsAboutIssue(reference, detail)} />
           ) : null}
-
-          <div className="mt-4 space-y-2">
-            <PullRequestMetaRow icon={<TagIcon className="size-3.5" />} label={gt`Labels`}>
-              <span className="flex min-w-0 flex-wrap items-center gap-1">
-                {detail.labels.length === 0 ? (
-                  <span className="text-muted-foreground">
-                    <T context="no labels">None</T>
-                  </span>
-                ) : (
-                  detail.labels.map((label) => (
-                    <PullRequestLabelChip
-                      key={label.name}
-                      label={label}
-                      size="default"
-                      className="max-w-48"
-                    />
-                  ))
-                )}
-                {detail.capabilities.labels ? (
-                  <IssueLabelPicker
-                    environmentId={environmentId}
-                    reference={reference}
-                    detail={detail}
-                    allowed={canLabel}
-                    disabledReason={
-                      blocked ?? gt`Changing labels needs triage access on this tracker.`
-                    }
-                  />
-                ) : null}
-              </span>
-            </PullRequestMetaRow>
-            {note === null ? (
-              <PullRequestMetaRow icon={<UsersIcon className="size-3.5" />} label={gt`Assignees`}>
-                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  {detail.assignees.length === 0 ? (
-                    <span className="text-muted-foreground">
-                      <T context="no assignees">None</T>
-                    </span>
-                  ) : (
-                    detail.assignees.map((actor) => (
-                      <PullRequestActorLabel key={actor.login} actor={actor} />
-                    ))
-                  )}
-                  {detail.capabilities.assignees ? (
-                    <IssueAssigneePicker
-                      environmentId={environmentId}
-                      reference={reference}
-                      detail={detail}
-                      allowed={canAssign}
-                      disabledReason={
-                        blocked ?? gt`Changing assignees needs triage access on this tracker.`
-                      }
-                    />
-                  ) : null}
-                </span>
-              </PullRequestMetaRow>
-            ) : (
-              <NoteRepositoryRow
-                environmentId={environmentId}
-                reference={reference}
-                repository={detail.repository}
-                canEdit={canEdit}
-              />
-            )}
-          </div>
-=======
-          <WorkflowRunsAbout item={workflowRunsAboutIssue(reference, detail)} />
->>>>>>> refs/upstream-sync/pin
         </div>
 
         <PullRequestSection
@@ -1182,17 +1085,6 @@ export function IssueDetailPanel({
           </div>
         </PullRequestSection>
 
-<<<<<<< HEAD
-        {note === null ? null : (
-          <PullRequestSection
-            key={`attachments:${detail.url}`}
-            title={gt`Attachments`}
-            defaultOpen={false}
-          >
-            <NoteAttachmentList files={detail.attachments ?? []} />
-          </PullRequestSection>
-        )}
-=======
         <div className="space-y-2 px-4 pb-3">
           <PullRequestMetaRow icon={<TagIcon className="size-3.5" />} label={gt`Labels`}>
             <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -1223,32 +1115,49 @@ export function IssueDetailPanel({
               ) : null}
             </span>
           </PullRequestMetaRow>
-          <PullRequestMetaRow icon={<UsersIcon className="size-3.5" />} label={gt`Assignees`}>
-            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {detail.assignees.length === 0 ? (
-                <span className="text-muted-foreground">
-                  <T context="no assignees">None</T>
-                </span>
-              ) : (
-                detail.assignees.map((actor) => (
-                  <PullRequestActorLabel key={actor.login} actor={actor} />
-                ))
-              )}
-              {detail.capabilities.assignees ? (
-                <IssueAssigneePicker
-                  environmentId={environmentId}
-                  reference={reference}
-                  detail={detail}
-                  allowed={canAssign}
-                  disabledReason={
-                    blocked ?? gt`Changing assignees needs triage access on this tracker.`
-                  }
-                />
-              ) : null}
-            </span>
-          </PullRequestMetaRow>
+          {note === null ? (
+            <PullRequestMetaRow icon={<UsersIcon className="size-3.5" />} label={gt`Assignees`}>
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {detail.assignees.length === 0 ? (
+                  <span className="text-muted-foreground">
+                    <T context="no assignees">None</T>
+                  </span>
+                ) : (
+                  detail.assignees.map((actor) => (
+                    <PullRequestActorLabel key={actor.login} actor={actor} />
+                  ))
+                )}
+                {detail.capabilities.assignees ? (
+                  <IssueAssigneePicker
+                    environmentId={environmentId}
+                    reference={reference}
+                    detail={detail}
+                    allowed={canAssign}
+                    disabledReason={
+                      blocked ?? gt`Changing assignees needs triage access on this tracker.`
+                    }
+                  />
+                ) : null}
+              </span>
+            </PullRequestMetaRow>
+          ) : (
+            <NoteRepositoryRow
+              environmentId={environmentId}
+              reference={reference}
+              repository={detail.repository}
+              canEdit={canEdit}
+            />
+          )}
         </div>
->>>>>>> refs/upstream-sync/pin
+        {note === null ? null : (
+          <PullRequestSection
+            key={`attachments:${detail.url}`}
+            title={gt`Attachments`}
+            defaultOpen={false}
+          >
+            <NoteAttachmentList files={detail.attachments ?? []} />
+          </PullRequestSection>
+        )}
 
         {detail.linkedPullRequests.length > 0 ? (
           <PullRequestSection
@@ -1279,14 +1188,13 @@ export function IssueDetailPanel({
           </PullRequestSection>
         ) : null}
 
-<<<<<<< HEAD
         {note === null ? (
           <PullRequestSection
             key={`activity:${detail.url}`}
             openKey={`${scrollKey}:activity`}
             title={
               detail.commentCount > 0
-                ? gt`Activity (${{ count: detail.commentCount }})`
+                ? gt`Activity (${{ count: formatCount(detail.commentCount, locale) }})`
                 : gt`Activity`
             }
           >
@@ -1343,105 +1251,24 @@ export function IssueDetailPanel({
                               void openLink(item.comment.url!, { event }).catch(console.error);
                             }}
                           >
-                            {formatRelativeTimeLabel(item.comment.createdAt, undefined, messages)}
+                            <RelativeTime timestamp={item.comment.createdAt} />
                           </InlineButton>
                         ) : (
                           <span>
-                            {formatRelativeTimeLabel(item.comment.createdAt, undefined, messages)}
+                            <RelativeTime timestamp={item.comment.createdAt} />
                           </span>
                         )}
                       </PullRequestMetaLine>
                     </h3>
-=======
-        <PullRequestSection
-          key={`activity:${detail.url}`}
-          openKey={`${scrollKey}:activity`}
-          title={
-            detail.commentCount > 0
-              ? gt`Activity (${{ count: formatCount(detail.commentCount, locale) }})`
-              : gt`Activity`
-          }
-        >
-          <div className="flex flex-col gap-3">
-            {nextCursor !== null ? (
-              <Button
-                size="sm"
-                variant="outline"
-                className="self-start"
-                disabled={!canLoadOlder}
-                onClick={() => void loadOlder()}
-              >
-                {loadingOlder ? <T>Loading…</T> : <T>Load older comments</T>}
-              </Button>
-            ) : null}
-            {detail.commentsUnavailable ? (
-              <p className="text-sm text-muted-foreground">
-                <T>Comments could not be loaded.</T>
-              </p>
-            ) : timeline.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                <T>Nothing has happened here yet.</T>
-              </p>
-            ) : null}
-            {timeline.map((item) =>
-              item.kind === "comment" ? (
-                <article
-                  key={`c:${item.comment.id}`}
-                  className={cn(
-                    "flex flex-col gap-2 rounded-lg border border-border/60 p-3",
-                    item.comment.internal && "border-warning/32 bg-warning-surface",
-                  )}
-                >
-                  <h3>
-                    <PullRequestMetaLine className="text-xs text-muted-foreground">
-                      <PullRequestActorLabel actor={item.comment.author} />
-                      {item.comment.internal ? (
-                        <Badge size="sm" variant="warning">
-                          {gt`Internal note`}
-                        </Badge>
-                      ) : null}
-                      {item.comment.url ? (
-                        <InlineButton
-                          tone="muted"
-                          render={
-                            <a href={item.comment.url} target="_blank" rel="noopener noreferrer" />
-                          }
-                          onClick={(event) => {
-                            event.preventDefault();
-                            void openLink(item.comment.url!, { event }).catch(console.error);
-                          }}
-                        >
-                          <RelativeTime timestamp={item.comment.createdAt} />
-                        </InlineButton>
-                      ) : (
-                        <span>
-                          <RelativeTime timestamp={item.comment.createdAt} />
-                        </span>
-                      )}
-                    </PullRequestMetaLine>
-                  </h3>
-                  <PullRequestMarkdownContext value={markdownContext}>
->>>>>>> refs/upstream-sync/pin
-                    <PullRequestCommentBody
-                      expandedKey={`${scrollKey}:${item.comment.id}`}
-                      text={item.comment.body}
-                      cwd={cwd}
-<<<<<<< HEAD
-=======
-                      environmentId={environmentId}
-                      threadRef={threadRef}
-                    />
-                  </PullRequestMarkdownContext>
-                  {item.comment.reactions !== undefined ? (
-                    <IssueReactionBar
-                      reactions={item.comment.reactions}
-                      canReact={canReact}
-                      subjectId={item.comment.id}
->>>>>>> refs/upstream-sync/pin
-                      environmentId={environmentId}
-                      threadRef={threadRef}
-                    />
-<<<<<<< HEAD
+                    <PullRequestMarkdownContext value={markdownContext}>
+                      <PullRequestCommentBody
+                        expandedKey={`${scrollKey}:${item.comment.id}`}
+                        text={item.comment.body}
+                        cwd={cwd}
+                        environmentId={environmentId}
+                        threadRef={threadRef}
+                      />
+                    </PullRequestMarkdownContext>
                     {item.comment.reactions !== undefined ? (
                       <IssueReactionBar
                         reactions={item.comment.reactions}
@@ -1464,7 +1291,7 @@ export function IssueDetailPanel({
                       onOpen={openEventSource}
                     />
                     <span>
-                      {formatRelativeTimeLabel(item.event.createdAt, undefined, messages)}
+                      <RelativeTime timestamp={item.event.createdAt} />
                     </span>
                   </PullRequestMetaLine>
                 ),
@@ -1472,29 +1299,6 @@ export function IssueDetailPanel({
             </div>
           </PullRequestSection>
         ) : null}
-=======
-                  ) : null}
-                </article>
-              ) : (
-                <PullRequestMetaLine
-                  key={`e:${item.event.id}`}
-                  className="px-1 text-xs text-muted-foreground"
-                >
-                  <PullRequestActorLabel actor={item.event.actor} />
-                  <IssueEventText
-                    event={item.event}
-                    sentence={issueEventSentence(item.event, messages)}
-                    onOpen={openEventSource}
-                  />
-                  <span>
-                    <RelativeTime timestamp={item.event.createdAt} />
-                  </span>
-                </PullRequestMetaLine>
-              ),
-            )}
-          </div>
-        </PullRequestSection>
->>>>>>> refs/upstream-sync/pin
       </div>
 
       {detail.capabilities.comment ? (

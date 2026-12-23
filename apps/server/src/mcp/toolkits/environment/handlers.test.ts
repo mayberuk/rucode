@@ -12,12 +12,9 @@ import {
   type OrchestrationV2DomainEvent,
   type ServerSettings,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
-import * as HostProcess from "@t3tools/shared/HostProcess";
-=======
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
->>>>>>> refs/upstream-sync/pin
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -42,70 +39,6 @@ const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
 const runId = RunId.make("run:preferences");
 
-<<<<<<< HEAD
-const layerEnvironment = (overrides: {
-  readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
-  readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
-  readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
-  readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
-  readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
-  readonly caller?:
-    | Pick<McpInvocationContext.McpInvocationContext["Service"], "thread" | "client">
-    | undefined;
-}) =>
-  Layer.mergeAll(
-    ThreadCommandExecutor.layer,
-    Layer.mock(McpSignIn.McpSignIn)({
-      // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
-      saveServer: ({ name, config }) =>
-        overrides.updateSettings === undefined
-          ? Effect.die("updateSettings not mocked")
-          : overrides.updateSettings({ mcpServers: { [name]: config } }),
-    }),
-    Layer.succeed(McpInvocationContext.McpInvocationContext, {
-      environmentId,
-      requestNamespace: "provider:preferences",
-      ...(overrides.caller ?? {
-        thread: {
-          threadId,
-          providerSessionId: "provider:preferences",
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-        client: undefined,
-      }),
-      capabilities: new Set(["orchestration" as const]),
-      issuedAt: 0,
-    }),
-    Layer.mock(ThreadManagement.ThreadManagementService)({
-      getThreadShell: overrides.getThreadShell,
-    }),
-    Layer.mock(Environment.ServerEnvironment)({
-      getDescriptor: Effect.succeed({
-        environmentId,
-        label: "Test",
-        platform: { os: "linux", arch: "x64" },
-        serverVersion: "0.0.0",
-        capabilities: { repositoryIdentity: false },
-      }),
-    }),
-    Layer.mock(Settings.ServerSettingsService)({
-      getSettings: Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS),
-      ...(overrides.updateSettings === undefined
-        ? {}
-        : { updateSettings: overrides.updateSettings }),
-      ...(overrides.updateProjectMcpServer === undefined
-        ? {}
-        : { updateProjectMcpServer: overrides.updateProjectMcpServer }),
-    }),
-    Layer.mock(Projects.ProjectService)({
-      getById: (id) =>
-        id === projectId
-          ? Effect.succeedSome({ id: projectId } as unknown as Project)
-          : Effect.succeedNone,
-    }),
-    Layer.mock(SecretRequests.SecretRequests)(
-      overrides.consumeSecret === undefined ? {} : { consume: overrides.consumeSecret },
-=======
 const seedState = Layer.effectDiscard(
   Effect.gen(function* () {
     const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -173,6 +106,9 @@ const layerEnvironment = (
   overrides: {
     readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
     readonly settings?: Partial<ServerSettings>;
+    readonly caller?:
+      | Pick<McpInvocationContext.McpInvocationContext["Service"], "thread" | "client">
+      | undefined;
   } = {},
 ) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -206,7 +142,6 @@ const layerEnvironment = (
       Layer.provide(McpSignInNotices.layer),
       Layer.provide(McpProviderSessions.layer),
       Layer.provide(layerSecrets),
->>>>>>> refs/upstream-sync/pin
     ),
   );
 
@@ -217,12 +152,14 @@ const layerEnvironment = (
         Layer.succeed(McpInvocationContext.McpInvocationContext, {
           environmentId,
           requestNamespace: "provider:preferences",
-          thread: {
-            threadId,
-            providerSessionId: "provider:preferences",
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          },
-          client: undefined,
+          ...(overrides.caller ?? {
+            thread: {
+              threadId,
+              providerSessionId: "provider:preferences",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+            client: undefined,
+          }),
           capabilities: new Set(["orchestration" as const]),
           issuedAt: 0,
         }),
@@ -378,10 +315,29 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
   );
 });
 
-<<<<<<< HEAD
-it.effect("t3_environment_read names the server's login to a linked environment only", () => {
+it("preferences cuts writing-style instructions at a whole grapheme", () => {
+  const view = (customInstructions: string) =>
+    EnvironmentHandlers.preferences({
+      ...DEFAULT_SERVER_SETTINGS,
+      sourceControlWritingStyle: {
+        ...DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle,
+        customInstructions,
+      },
+    }).sourceControlWritingStyle;
+
+  expect(view(`${"a".repeat(3999)}🇺🇸`)).toMatchObject({
+    customInstructions: "a".repeat(3999),
+    truncated: true,
+  });
+  expect(view(`${"a".repeat(3999)}ကါ`)).toMatchObject({
+    customInstructions: "a".repeat(3999),
+    truncated: true,
+  });
+});
+
+it.live("t3_environment_read names the server's login to a linked environment only", () => {
   const read = (
-    caller: Parameters<typeof layerEnvironment>[0]["caller"],
+    caller: NonNullable<Parameters<typeof layerEnvironment>[0]>["caller"],
     username: string | null = "work",
   ) =>
     Effect.gen(function* () {
@@ -391,16 +347,7 @@ it.effect("t3_environment_read names the server's login to a linked environment 
         .pipe(Stream.unwrap, Stream.runCollect);
       return result.at(-1)?.result as Record<string, unknown> | undefined;
     }).pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-          Layer.provideMerge(
-            layerEnvironment({
-              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-              caller,
-            }),
-          ),
-        ),
-      ),
+      Effect.provide(layerEnvironment({ caller })),
       Effect.provideService(HostProcess.Username, username),
     );
   const outsideClient = {
@@ -428,24 +375,5 @@ it.effect("t3_environment_read names the server's login to a linked environment 
     );
     expect(unnamed).toMatchObject({ environmentId });
     expect(unnamed).not.toHaveProperty("login");
-=======
-it("preferences cuts writing-style instructions at a whole grapheme", () => {
-  const view = (customInstructions: string) =>
-    EnvironmentHandlers.preferences({
-      ...DEFAULT_SERVER_SETTINGS,
-      sourceControlWritingStyle: {
-        ...DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle,
-        customInstructions,
-      },
-    }).sourceControlWritingStyle;
-
-  expect(view(`${"a".repeat(3999)}🇺🇸`)).toMatchObject({
-    customInstructions: "a".repeat(3999),
-    truncated: true,
-  });
-  expect(view(`${"a".repeat(3999)}ကါ`)).toMatchObject({
-    customInstructions: "a".repeat(3999),
-    truncated: true,
->>>>>>> refs/upstream-sync/pin
   });
 });

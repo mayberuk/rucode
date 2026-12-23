@@ -80,11 +80,8 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
-<<<<<<< HEAD
 import { useCoordinatorFeed } from "../coordinator/useCoordinator";
-=======
 import { ThreadNameLink } from "./ThreadNameLink";
->>>>>>> refs/upstream-sync/pin
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";

@@ -50,6 +50,7 @@ const shownCommands = new Set([
   "composer.sendBackground",
   "chat.citeSelection",
   "terminal.toggle",
+  "thread.nextWaiting",
 ]);
 vi.mock(import("./KeybindingsSettings.logic"), async (original) => {
   const logic = await original();
@@ -105,7 +106,6 @@ it("unassigns a default shortcut and restores its condition when one is assigned
   );
 });
 
-<<<<<<< HEAD
 it.each([
   { platform: "Linux x86_64", prefix: ["Ctrl", "Space"] },
   { platform: "MacIntel", prefix: ["⌃", "Space"] },
@@ -120,7 +120,8 @@ it.each([
     (cap) => cap.textContent,
   );
   expect(caps).toEqual([...prefix, "A"]);
-=======
+});
+
 it("keeps environment-wide keybindings read-only while a project is selected", async () => {
   settingsScope.kind = "project";
   try {
@@ -154,7 +155,6 @@ it("finds a command with no shortcut in search and assigns one", async () => {
       });
     },
   );
->>>>>>> refs/upstream-sync/pin
 });
 
 it("re-enables Save when a When editor closes on an expression it could not parse", async () => {

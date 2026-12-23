@@ -73,7 +73,7 @@ export function AccountSwitchDivider(props: {
   return (
     <TimelineSystemDivider
       label={pill.label}
-      detail={pill.detail}
+      detail={pill.detail ? `·\u00a0${pill.detail}` : null}
       icon={ArrowRightLeftIcon}
       popover={{
         accessibleName: pill.accessibleName,

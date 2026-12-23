@@ -46,37 +46,6 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-uninstall-cli-test-" });
-<<<<<<< HEAD
-      const uninstalls: Array<true> = [];
-      let reads = 0;
-      vi.spyOn(BootService, "layer").mockReturnValue(
-        Layer.succeed(
-          BootService.BootService,
-          BootService.BootService.of({
-            status: Effect.sync(() => ({
-              supported: true,
-              installed: true,
-              current: true,
-              ...(input.installedBaseDir === undefined
-                ? {}
-                : { installedBaseDir: input.installedBaseDir }),
-              ...(++reads >= input.otherFromRead ? { otherBaseDir: "/home/me/.t3" } : {}),
-              unitPath: "/home/me/.config/systemd/user/t3code.service",
-              logPath: "/home/me/.t3/userdata/logs/boot-service.log",
-            })),
-            withStopped: (operation) => operation,
-            startAfterExit: () => Effect.die("unexpected startAfterExit"),
-            setStartAtBoot: () => Effect.die("unexpected setStartAtBoot"),
-            lingerCommand: Effect.succeed(null),
-            runningInsideService: false,
-            restart: Effect.die("unexpected restart"),
-            install: () => Effect.die("unexpected install"),
-            uninstall: Effect.sync(() => {
-              uninstalls.push(true);
-              return true;
-            }),
-          }),
-=======
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-uninstall-service-home-" });
       const unitPath = path.join(
         home,
@@ -107,7 +76,6 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
             Layer.succeed(HostProcess.UserId, 1000),
             ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } })),
           ),
->>>>>>> refs/upstream-sync/pin
         ),
       );
 
@@ -129,6 +97,7 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
         ),
       );
       assert.include(output, "--base-dir '/home/me/.t3'");
+      assert.isTrue(yield* fs.exists(unitPath));
     }),
   );
 
@@ -150,28 +119,6 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
         const launcher = path.join(binDir, "t3");
         yield* fs.makeDirectory(binDir, { recursive: true });
         yield* fs.symlink(installed, launcher);
-<<<<<<< HEAD
-        vi.spyOn(BootService, "layer").mockReturnValue(
-          Layer.succeed(
-            BootService.BootService,
-            BootService.BootService.of({
-              status: Effect.succeed({
-                supported: true,
-                installed: false,
-                current: false,
-                unitPath: path.join(home, "t3code.service"),
-                logPath: path.join(home, "boot-service.log"),
-              }),
-              withStopped: (operation) => operation,
-              startAfterExit: () => Effect.die("unexpected startAfterExit"),
-              setStartAtBoot: () => Effect.die("unexpected setStartAtBoot"),
-              lingerCommand: Effect.succeed(null),
-              runningInsideService: false,
-              restart: Effect.die("unexpected restart"),
-              install: () => Effect.die("unexpected install"),
-              uninstall: Effect.die("unexpected service removal"),
-            }),
-=======
         const bootServiceLayer = BootService.layer({
           baseDir,
           logsDir: path.join(baseDir, "userdata", "logs"),
@@ -184,7 +131,6 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
               Layer.succeed(HostProcess.UserId, 1000),
               ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } })),
             ),
->>>>>>> refs/upstream-sync/pin
           ),
         );
 

@@ -65,14 +65,9 @@ export function ConfirmDialogHost() {
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
-<<<<<<< HEAD
   const confirmLabel = (state.status === "idle" ? undefined : state.confirmLabel) ?? <T>Confirm</T>;
-  const onCancel = () => respondToConfirmDialog(false);
-  const onConfirm = () => respondToConfirmDialog(true);
-=======
   const onCancel = () => queue.respond(state, false);
   const onConfirm = () => queue.respond(state, true);
->>>>>>> refs/upstream-sync/pin
 
   return (
     <AlertDialog

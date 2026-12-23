@@ -193,22 +193,15 @@ it.effect("preserves installed status after probes and cleans failed agent activ
       }
       // The tunnel lives only as long as the server holds the write end of its stdin.
       expect(args).not.toContain("-N");
-<<<<<<< HEAD
       expect(args.filter((arg) => arg.startsWith("ExitOnForwardFailure="))).toEqual([
         "ExitOnForwardFailure=no",
       ]);
       expect(args[args.indexOf("ExitOnForwardFailure=no") - 1]).toBe("-o");
       expect(args.filter((arg) => arg.startsWith("LogLevel="))).toEqual(["LogLevel=ERROR"]);
       expect(args[args.indexOf("LogLevel=ERROR") - 1]).toBe("-o");
-      expect(args.slice(args.indexOf("test.example") + 1)).toEqual([
-        "sh",
-        "-c",
-        "'echo t3-device-forwards-held >&2; exec cat >/dev/null'",
-      ]);
-=======
       const remote = args.slice(args.indexOf("test.example") + 1);
       expect(remote.slice(0, 3)).toEqual(["exec", "sh", "-c"]);
-      expect(remote[3]).toContain("echo t3-device-forwards-held;");
+      expect(remote[3]).toContain("echo t3-device-forwards-held >&2;");
       // Without heartbeats the host ends its own sshd connection, which a lost link never closes.
       expect(remote[3]).toMatch(/kill \$PPID'$/);
     }
@@ -217,7 +210,6 @@ it.effect("preserves installed status after probes and cleans failed agent activ
       if (!Stream.isStream(stdin)) return yield* Effect.die("Missing heartbeat");
       const beat = yield* stdin.pipe(Stream.decodeText(), Stream.runHead);
       expect(Option.getOrNull(beat)).toBe("\n");
->>>>>>> refs/upstream-sync/pin
     }
     expect(commandArgs.length).toBeGreaterThan(0);
     for (const args of commandArgs) {

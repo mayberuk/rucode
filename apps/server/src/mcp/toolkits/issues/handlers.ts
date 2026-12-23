@@ -129,10 +129,12 @@ const make = Effect.gen(function* () {
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();
     const scope = yield* requireProjectScope(input.projectId, { key: input.key });
+    const key = input.key.trim();
     return {
       ...scope,
-      // Every tracker's keys are numbers or case-insensitive like ENG-7; links store them canonical.
-      key: input.key.trim().toUpperCase(),
+      // Other trackers' keys are numbers or case-insensitive like ENG-7, and links store them
+      // canonical; a note's key is its lowercase file name.
+      key: scope.tracker === NOTES_TRACKER_KIND ? key : key.toUpperCase(),
       url: null,
       writable: true,
     } satisfies ResolvedTarget;

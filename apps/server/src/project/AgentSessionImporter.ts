@@ -379,15 +379,6 @@ const make = Effect.gen(function* () {
             const current = yield* threadCommands.withLock(
               threadId,
               Effect.gen(function* () {
-<<<<<<< HEAD
-                const { messages: stored, runs } = yield* orchestrator.getThreadRecords(threadId, [
-                  "messages",
-                  "runs",
-                ]);
-                // The live terminal sync appends to its own threads; rewriting slots would overwrite it.
-                if (stored.some((message) => message.id.startsWith(liveSyncPrefix))) {
-                  return "live-sync" as const;
-=======
                 const {
                   thread: lockedThread,
                   messages: stored,
@@ -395,7 +386,10 @@ const make = Effect.gen(function* () {
                 } = yield* orchestrator.getThreadRecords(threadId, ["messages", "runs"]);
                 if (lockedThread.deletedAt !== null || lockedThread.historyOrigin !== "v1_import") {
                   return false;
->>>>>>> refs/upstream-sync/pin
+                }
+                // The live terminal sync appends to its own threads; rewriting slots would overwrite it.
+                if (stored.some((message) => message.id.startsWith(liveSyncPrefix))) {
+                  return "live-sync" as const;
                 }
                 const changed = thread.messages.flatMap((message, index) =>
                   stored[index]?.role === message.role && stored[index]?.text === message.text
@@ -403,13 +397,6 @@ const make = Effect.gen(function* () {
                     : messageEvents({ threadId, index, message }),
                 );
                 if (changed.length === 0 && stored.length === thread.messages.length) {
-<<<<<<< HEAD
-                  return "current" as const;
-                }
-                if (runs.length > 0 || stored.length > thread.messages.length) {
-                  return "diverged" as const;
-                }
-=======
                   yield* persistRuntime;
                   yield* runtimes.recordImportedTranscript({ threadId, source });
                   return true;
@@ -431,7 +418,6 @@ const make = Effect.gen(function* () {
                   return holdsAll ? null : false;
                 }
                 if (stored.length > thread.messages.length) return false;
->>>>>>> refs/upstream-sync/pin
                 const events = [
                   ...(thread.omittedMessageCount > 0
                     ? [
@@ -453,25 +439,16 @@ const make = Effect.gen(function* () {
                     })),
                   ),
                 });
-<<<<<<< HEAD
-                return "current" as const;
+                yield* persistRuntime;
+                yield* runtimes.recordImportedTranscript({ threadId, source });
+                return true;
               }),
             );
             if (current === "live-sync") {
               importedThreadIds.add(threadId);
               return null;
             }
-            if (current === "diverged") return false;
-            yield* persistRuntime;
-            yield* runtimes.recordImportedTranscript({ threadId, source });
-=======
-                yield* persistRuntime;
-                yield* runtimes.recordImportedTranscript({ threadId, source });
-                return true;
-              }),
-            );
             if (current !== true) return current;
->>>>>>> refs/upstream-sync/pin
             importedThreadIds.add(threadId);
             return null;
           }

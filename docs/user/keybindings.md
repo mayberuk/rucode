@@ -85,25 +85,18 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Commands with special behavior
 
-<<<<<<< HEAD
 - **Notes: Capture** (`notes.capture`, default `alt+n`) opens a [quick note](./notes.md#capture-a-note), including from the composer, when a terminal doesn't have focus. Existing installs with the older default keep `mod+alt+k` alongside it, so an older configuration may still show `Cmd/Ctrl+Alt+K`.
-- `thread.stop`: Interrupts the running turn (unbound by default).
-=======
 - `thread.stop` (`Escape`): Interrupts the running turn when no dialog, menu, Find bar, or text input (except an empty composer) has focus.
 - `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Enable **Settings → Labs → Thread pop-out windows** and assign a shortcut to use it.
->>>>>>> refs/upstream-sync/pin
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.
 - `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
-<<<<<<< HEAD
 - `seat.previous` (`mod+alt+[`) / `seat.next` (`mod+alt+]`): Moves between the planner, driver and supervisor of a [dispatch pair](./dispatch-pairs.md). They don't fire while a terminal has focus.
-=======
 - On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
 - To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
->>>>>>> refs/upstream-sync/pin
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

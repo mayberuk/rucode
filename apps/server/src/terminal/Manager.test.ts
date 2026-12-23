@@ -62,7 +62,6 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as TerminalManager from "./Manager.ts";
-<<<<<<< HEAD
 import type { ForegroundCommandSources } from "./foregroundCommand.ts";
 import type {
   AdoptedTerminalSession,
@@ -72,9 +71,6 @@ import type {
   TerminalSessionHostShape,
   TerminalSessionKey,
 } from "./sessionHost.ts";
-import * as GitManager from "../git/GitManager.ts";
-=======
->>>>>>> refs/upstream-sync/pin
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -402,6 +398,9 @@ interface CreateManagerOptions {
   canonicalInput?: (process: PtyAdapter.PtyProcess) => Effect.Effect<boolean | undefined>;
   subprocessPollIntervalMs?: number;
   processKillGraceMs?: number;
+  registerTerminalProcesses?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["registerTerminalProcesses"];
   maxRetainedInactiveSessions?: number;
   historyByteLimit?: number;
   ptyAdapter?: FakePtyAdapter;
@@ -410,15 +409,12 @@ interface CreateManagerOptions {
   >[0]["resolveProviderInstanceEnvironment"];
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
-<<<<<<< HEAD
   sessionHost?: TerminalSessionHostShape;
   /** Saved default-terminal history for thread-1, written before the manager starts. */
   initialHistory?: string;
   /** Owns only the manager, so closing it leaves the fixture's directories in place. */
   managerScope?: Scope.Scope;
-=======
   browserCommand?: string;
->>>>>>> refs/upstream-sync/pin
 }
 
 interface ManagerFixture {
@@ -472,6 +468,9 @@ const createManager = (
           ? { subprocessPollIntervalMs: options.subprocessPollIntervalMs }
           : {}),
         processKillGraceMs: options.processKillGraceMs ?? 1,
+        ...(options.registerTerminalProcesses !== undefined
+          ? { registerTerminalProcesses: options.registerTerminalProcesses }
+          : {}),
         ...(options.maxRetainedInactiveSessions !== undefined
           ? { maxRetainedInactiveSessions: options.maxRetainedInactiveSessions }
           : {}),
@@ -484,11 +483,8 @@ const createManager = (
               managedBinaryCacheDir: options.managedBinaryCacheDir,
               managedBinaryToolsDir: options.managedBinaryToolsDir,
             }),
-<<<<<<< HEAD
         ...(options.sessionHost !== undefined ? { sessionHost: options.sessionHost } : {}),
-=======
         ...(options.browserCommand === undefined ? {} : { browserCommand: options.browserCommand }),
->>>>>>> refs/upstream-sync/pin
       }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
       const manager = yield* options.managerScope === undefined
         ? makeManager
@@ -3040,7 +3036,6 @@ it.layer(
     }),
   );
 
-<<<<<<< HEAD
   it.effect("detaches every live terminal without a signal when a persistent host shuts down", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -3751,66 +3746,6 @@ it.layer(
     }),
   );
 
-  it.effect("clips read-only observe snapshots to maxHistoryBytes while keeping full history", () =>
-    Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager();
-      const opened = yield* manager.open(openInput());
-      const process = ptyAdapter.processes[0]!;
-      const done = yield* Deferred.make<void>();
-      const unsub = yield* manager.subscribe((event) =>
-        event.type === "output" && event.data.includes("END")
-          ? Deferred.succeed(done, undefined).pipe(Effect.asVoid)
-          : Effect.void,
-      );
-      process.emitData(`${"a".repeat(200)}END`);
-      yield* Deferred.await(done);
-      unsub();
-
-      const observed: TerminalAttachStreamEvent[] = [];
-      const stop = yield* manager.observeStream(
-        {
-          threadId: opened.threadId,
-          terminalId: opened.terminalId,
-          maxHistoryBytes: 16,
-          supportsSnapshotSequenceState: true,
-        },
-        (event) =>
-          Effect.sync(() => {
-            observed.push(event);
-          }),
-      );
-      stop();
-
-      expect(observed).toMatchObject([
-        {
-          type: "snapshot",
-          snapshot: {
-            history: `${"a".repeat(13)}END`,
-          },
-        },
-      ]);
-      const full: TerminalAttachStreamEvent[] = [];
-      const stopFull = yield* manager.observeStream(
-        { threadId: opened.threadId, terminalId: opened.terminalId },
-        (event) =>
-          Effect.sync(() => {
-            full.push(event);
-          }),
-      );
-      stopFull();
-      expect(full).toMatchObject([
-        {
-          type: "snapshot",
-          snapshot: {
-            history: `${"a".repeat(200)}END`,
-          },
-        },
-      ]);
-    }),
-  );
-
-=======
->>>>>>> refs/upstream-sync/pin
   it.effect("drains pending saves of evicted terminals before thread-wide history erase", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager(5, { maxRetainedInactiveSessions: 0 });

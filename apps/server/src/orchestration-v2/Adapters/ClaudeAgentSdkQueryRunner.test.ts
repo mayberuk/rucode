@@ -9,6 +9,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -560,96 +561,6 @@ const openFakeCli = (cli: string) =>
   });
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI process", () => {
-<<<<<<< HEAD
-  it.effect.each([
-    { scoped: true, keep: false },
-    { scoped: false, keep: false },
-    { scoped: true, keep: true },
-    { scoped: false, keep: true },
-  ])(
-    "ends the CLI group and only keeps setsid background jobs on shutdown (scope $scoped, keep $keep)",
-    ({ scoped, keep }) =>
-      Effect.gen(function* () {
-        const cli = fakeClaudeCli(
-          [
-            'dir=$(dirname "$0")',
-            'sleep 600 > "$dir/group" &',
-            `perl -MPOSIX -e 'defined POSIX::setsid() or die; exec @ARGV' sh -c 'exec > "$1/reply"; read -r msg < "$1/request"; echo "$msg"' sh "$dir" &`,
-            "job=$!",
-            'echo "$job" > "$dir/job.pid"',
-            ...(keep ? ["trap 'kill \"$job\"; exit' TERM"] : []),
-            'echo ready > "$dir/ready"',
-            ...(keep ? ['while read -r line; do :; done; kill "$job"'] : ["cat > /dev/null"]),
-          ].join("\n"),
-        );
-        const dir = NodePath.dirname(cli);
-        const file = (name: string) => NodePath.join(dir, name);
-        NodeChildProcess.execFileSync("mkfifo", ["group", "request", "reply", "ready"].map(file));
-        const request = NodeFS.openSync(file("request"), "r+");
-        const reply = NodeFS.createReadStream(file("reply"), { encoding: "utf8" });
-        const jobStarted = new Promise<void>((resolve) => reply.once("open", () => resolve()));
-        const jobStopped = new Promise<void>((resolve) => reply.once("close", () => resolve()));
-        let response = "";
-        reply.on("data", (chunk) => (response += chunk));
-        const jobPid = () => {
-          const pid = Number(NodeFS.readFileSync(file("job.pid"), "utf8"));
-          if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Missing setsid job pid");
-          return pid;
-        };
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            NodeFS.closeSync(request);
-            try {
-              if (!reply.closed) process.kill(jobPid());
-            } catch {}
-            NodeFS.rmSync(dir, { recursive: true, force: true });
-          }),
-        );
-        const group = NodeFS.createReadStream(file("group"));
-        const groupStarted = new Promise<void>((resolve) => group.once("open", () => resolve()));
-        const groupStopped = new Promise<void>((resolve) => group.once("close", () => resolve()));
-        group.resume();
-        const ready = NodeFS.promises.readFile(file("ready"), "utf8");
-        const stops: string[] = [];
-        const unit = "t3code-claude-test.scope";
-        const session = yield* openFakeCli(cli).pipe(
-          Effect.provide(
-            realQueryRunner.pipe(
-              Layer.provide(
-                Layer.succeed(AgentScope, {
-                  ...AgentScope.defaultValue(),
-                  wrap: ({ command, args, name, threadId, env }) => {
-                    assert.deepStrictEqual(
-                      [command, args, name, threadId],
-                      [cli, [], "claude", "thread-fake-cli"],
-                    );
-                    assert.equal(env?.[PortScanner.AGENT_THREAD_ENV], "thread-fake-cli");
-                    return Effect.succeed({ command, args, ...(scoped ? { unit } : {}) });
-                  },
-                  stop: (stopped) =>
-                    Effect.sync(() => {
-                      assert.equal(stopped, unit);
-                      stops.push(stopped);
-                      process.kill(jobPid());
-                    }),
-                }),
-              ),
-            ),
-          ),
-        );
-        yield* Effect.promise(() => groupStarted);
-        assert.equal(yield* Effect.promise(() => ready), "ready\n");
-        yield* Effect.promise(() => jobStarted);
-        yield* keep
-          ? session.close.pipe(Effect.provideService(KeepClaudeBackgroundTasks, true))
-          : session.close;
-        yield* Effect.promise(() => groupStopped);
-        if (keep) NodeFS.writeSync(request, "still-running\n");
-        yield* Effect.promise(() => jobStopped);
-        assert.equal(response, keep ? "still-running\n" : "");
-        assert.deepStrictEqual(stops, scoped && !keep ? [unit] : []);
-      }),
-=======
   const scopes = HostProcess.Platform.defaultValue() === "linux" ? [false, true] : [false];
   it.effect.each(scopes)("stops detached MCP helpers (scope missing: %s)", (missingScope) =>
     Effect.gen(function* () {
@@ -896,7 +807,96 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       yield* session.close;
       yield* Effect.promise(() => leftoverStopped);
     }),
->>>>>>> refs/upstream-sync/pin
+  );
+
+  it.effect.each([
+    { scoped: true, keep: false },
+    { scoped: false, keep: false },
+    { scoped: true, keep: true },
+    { scoped: false, keep: true },
+  ])(
+    "ends the CLI group and only keeps setsid background jobs on shutdown (scope $scoped, keep $keep)",
+    ({ scoped, keep }) =>
+      Effect.gen(function* () {
+        const cli = fakeClaudeCli(
+          [
+            'dir=$(dirname "$0")',
+            'sleep 600 > "$dir/group" &',
+            `perl -MPOSIX -e 'defined POSIX::setsid() or die; exec @ARGV' sh -c 'exec > "$1/reply"; read -r msg < "$1/request"; echo "$msg"' sh "$dir" &`,
+            "job=$!",
+            'echo "$job" > "$dir/job.pid"',
+            ...(keep ? ["trap 'kill \"$job\"; exit' TERM"] : []),
+            'echo ready > "$dir/ready"',
+            ...(keep ? ['while read -r line; do :; done; kill "$job"'] : ["cat > /dev/null"]),
+          ].join("\n"),
+        );
+        const dir = NodePath.dirname(cli);
+        const file = (name: string) => NodePath.join(dir, name);
+        NodeChildProcess.execFileSync("mkfifo", ["group", "request", "reply", "ready"].map(file));
+        const request = NodeFS.openSync(file("request"), "r+");
+        const reply = NodeFS.createReadStream(file("reply"), { encoding: "utf8" });
+        const jobStarted = new Promise<void>((resolve) => reply.once("open", () => resolve()));
+        const jobStopped = new Promise<void>((resolve) => reply.once("close", () => resolve()));
+        let response = "";
+        reply.on("data", (chunk) => (response += chunk));
+        const jobPid = () => {
+          const pid = Number(NodeFS.readFileSync(file("job.pid"), "utf8"));
+          if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Missing setsid job pid");
+          return pid;
+        };
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            NodeFS.closeSync(request);
+            try {
+              if (!reply.closed) process.kill(jobPid());
+            } catch {}
+            NodeFS.rmSync(dir, { recursive: true, force: true });
+          }),
+        );
+        const group = NodeFS.createReadStream(file("group"));
+        const groupStarted = new Promise<void>((resolve) => group.once("open", () => resolve()));
+        const groupStopped = new Promise<void>((resolve) => group.once("close", () => resolve()));
+        group.resume();
+        const ready = NodeFS.promises.readFile(file("ready"), "utf8");
+        const stops: string[] = [];
+        const unit = "t3code-claude-test.scope";
+        const session = yield* openFakeCli(cli).pipe(
+          Effect.provide(
+            realQueryRunner.pipe(
+              Layer.provide(
+                Layer.succeed(AgentScope, {
+                  ...AgentScope.defaultValue(),
+                  wrap: ({ command, args, name, threadId, env }) => {
+                    assert.deepStrictEqual(
+                      [command, args, name, threadId],
+                      [cli, [], "claude", "thread-fake-cli"],
+                    );
+                    assert.equal(env?.[PortScanner.AGENT_THREAD_ENV], "thread-fake-cli");
+                    return Effect.succeed({ command, args, ...(scoped ? { unit } : {}) });
+                  },
+                  stop: (stopped) =>
+                    Effect.sync(() => {
+                      assert.equal(stopped, unit);
+                      stops.push(stopped);
+                      process.kill(jobPid());
+                    }),
+                }),
+              ),
+            ),
+          ),
+        );
+        yield* Effect.promise(() => groupStarted);
+        assert.equal(yield* Effect.promise(() => ready), "ready\n");
+        yield* Effect.promise(() => jobStarted);
+        yield* keep
+          ? session.close.pipe(Effect.provideService(KeepClaudeBackgroundTasks, true))
+          : session.close;
+        yield* Effect.promise(() => groupStopped);
+        if (keep) NodeFS.writeSync(request, "still-running\n");
+        yield* Effect.promise(() => jobStopped);
+        assert.equal(response, keep ? "still-running\n" : "");
+        assert.deepStrictEqual(stops, scoped && !keep ? [unit] : []);
+      }),
   );
 
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
@@ -1008,7 +1008,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       assert.strictEqual(reads, 3);
       assert.isFalse(descendantPoll.hasLive());
       second.work();
-      second.forget();
+      second.retire();
       second.work();
       yield* descendantPoll.poll;
       assert.strictEqual(reads, 3);

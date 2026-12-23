@@ -9,9 +9,9 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 import { spendTone } from "./board/board.logic";
 import { PART_BUCKET_ORDER, partBucket, partBucketLabel } from "./initiativeProgress.logic";
@@ -158,7 +158,7 @@ function waveMetric(
 
 export function initiativeMetrics(
   initiative: PluginLiveInitiative,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<InitiativeMetric> {
   const { running, openDecisions, spend, agents } = initiative;
   return [
@@ -183,7 +183,7 @@ export function initiativeMetrics(
   ];
 }
 
-export function formatAsOf(asOf: string, now: string, resolve: MessageResolver = m): string {
+export function formatAsOf(asOf: string, now: string, resolve: MessageResolver = mSource): string {
   const elapsed = Date.parse(now) - Date.parse(asOf);
   if (!(elapsed >= MINUTE_MS)) return resolve(msg("updated just now"));
   if (elapsed < HOUR_MS) {

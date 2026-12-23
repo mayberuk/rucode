@@ -48,6 +48,9 @@ const folder = (decisionRowKeys: ReadonlySet<string>) => (
       collapsed
       hiddenThreads={[hidden]}
       decisionRowKeys={decisionRowKeys}
+      onDragProject={undefined}
+      draggedProject={undefined}
+      onDropProject={vi.fn()}
       onToggle={vi.fn()}
       onNewThread={vi.fn()}
       onContextMenu={vi.fn()}

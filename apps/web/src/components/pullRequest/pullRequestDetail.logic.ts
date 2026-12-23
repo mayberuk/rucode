@@ -693,16 +693,16 @@ export type PullRequestLinkSubject =
 
 const LINK_EXCERPT_LENGTH = 280;
 
-<<<<<<< HEAD
 /** The words of a markdown body, without markup, HTML or images, for a short preview. */
 export function markdownExcerpt(body: string): string | null {
-=======
-/** The words of a markdown body, without markup, HTML tags or images, for a short preview. */
-function markdownExcerpt(
+  return directedMarkdownExcerpt(body, false).excerpt;
+}
+
+/** `markdownExcerpt` with the direction its prose reads in. */
+function directedMarkdownExcerpt(
   body: string,
   githubEmoji: boolean,
 ): { readonly excerpt: string | null; readonly direction: TextDirection | undefined } {
->>>>>>> refs/upstream-sync/pin
   const words: string[] = [];
   // The same words with inline code masked to non-letters of equal length, so the direction is
   // read from the prose the excerpt shows and cut off where the excerpt is.
@@ -843,7 +843,7 @@ export function pullRequestLinkSubject(
     createdAt: found.createdAt,
     reviewState: comment?.reviewState ?? null,
     approvalConfirmed: comment?.approvalConfirmed,
-    ...markdownExcerpt(
+    ...directedMarkdownExcerpt(
       found.body,
       sourceControlClients.parseChangeRequestUrl(url)?.definition.githubEmoji ?? false,
     ),

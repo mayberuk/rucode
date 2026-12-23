@@ -148,15 +148,14 @@ export type ServiceLauncherChildMessage =
       readonly updateId: string;
     }
   | {
-<<<<<<< HEAD
       readonly type: "quiet-report";
       readonly checkId: string;
       readonly quiet: boolean;
-=======
+    }
+  | {
       /** The trial is still running migrations. Launchers that predate it ignore it. */
       readonly type: "migrating";
       readonly updateId: string;
->>>>>>> refs/upstream-sync/pin
     };
 
 export type ServiceLauncherParentMessage =
@@ -407,7 +406,6 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, targetVersion: value.targetVersion, dbPath: value.dbPath };
   }
-<<<<<<< HEAD
   if (
     value.type === "quiet-report" &&
     typeof value.checkId === "string" &&
@@ -416,11 +414,8 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, checkId: value.checkId, quiet: value.quiet };
   }
-  return value.type === "prepared" && typeof value.updateId === "string"
-=======
   return (value.type === "prepared" || value.type === "migrating") &&
     typeof value.updateId === "string"
->>>>>>> refs/upstream-sync/pin
     ? { type: value.type, updateId: value.updateId }
     : undefined;
 }

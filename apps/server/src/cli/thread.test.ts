@@ -21,7 +21,11 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { vi } from "vite-plus/test";
 
-import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import {
+  AcpMcpBridgeError,
+  type McpToolSession,
+  type mcpToolSession,
+} from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -722,9 +726,7 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
       // Above Linux's PID ceiling, as in pair.test.ts: no process can hold it.
       state: { ...state, pid: 4_194_305 },
     });
-    using session = vi
-      .spyOn(McpBridge, "mcpToolSession")
-      .mockReturnValue(Effect.die("no session should open"));
+    const session = vi.fn<typeof mcpToolSession>(() => Effect.die("no session should open"));
 
     for (const runtimeState of ["stale", "missing"] as const) {
       if (runtimeState === "missing") {
@@ -742,7 +744,7 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
           ...args,
           "--base-dir",
           baseDir,
-        ]).pipe(Effect.flip);
+        ]).pipe(Effect.provideService(ThreadToolSessionConnector, session), Effect.flip);
 
         assert.instanceOf(error, ThreadServerNotRunningError);
         assert.strictEqual(error[Runtime.errorExitCode], 3);
@@ -759,7 +761,7 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
       path: path.join(baseDir, "userdata", "server-runtime.json"),
       state,
     });
-    const refused = new McpBridge.AcpMcpBridgeError({ message: "connection refused" });
+    const refused = new AcpMcpBridgeError({ message: "connection refused" });
     for (const failure of ["connect", "launch"] as const) {
       const calls: Array<string> = [];
       session.mockReturnValue(
@@ -785,7 +787,7 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
         "hi",
         "--base-dir",
         baseDir,
-      ]).pipe(Effect.flip);
+      ]).pipe(Effect.provideService(ThreadToolSessionConnector, session), Effect.flip);
       assert.strictEqual(error._tag, "ThreadServerUnreachableError");
       assert.strictEqual(Runtime.getErrorExitCode(error), 1);
       assert.strictEqual(
@@ -986,7 +988,6 @@ it.effect("start sends each --option as a typed model option", () =>
   }),
 );
 
-<<<<<<< HEAD
 it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new thread's id", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -997,13 +998,6 @@ it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new th
     const cwd = path.join(root, "work");
     const baseDir = path.join(root, "state");
     yield* fs.makeDirectory(cwd);
-=======
-it.effect("configure sets the model, then prints what the thread now uses", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-configure-" });
->>>>>>> refs/upstream-sync/pin
     yield* persistServerRuntimeState({
       path: path.join(baseDir, "userdata", "server-runtime.json"),
       state: yield* makePersistedServerRuntimeState({
@@ -1011,7 +1005,6 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
         port: 3_773,
       }),
     });
-<<<<<<< HEAD
     const started = {
       threadId: "thread-fresh",
       environmentId: "environment-laptop",
@@ -1020,7 +1013,7 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
       message: "Started the fresh thread.",
     };
     const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
-    using session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+    const session = vi.fn<typeof mcpToolSession>(() =>
       Effect.succeed({
         call: (tool, args) => {
           calls.push({ tool, args });
@@ -1037,6 +1030,7 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
         "--base-dir",
         baseDir,
       ]).pipe(
+        Effect.provideService(ThreadToolSessionConnector, session),
         Effect.provideService(HostProcess.WorkingDirectory, cwd),
         Effect.provideService(HostProcess.Environment, env),
       );
@@ -1105,7 +1099,31 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
       assert.strictEqual(Runtime.getErrorExitCode(error), 1);
     }
     assert.strictEqual(session.mock.calls.length, sessions);
-=======
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
+it.effect("configure sets the model, then prints what the thread now uses", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-configure-" });
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
     const calls: Array<unknown> = [];
     let modelSelection: unknown = { instanceId: "codex", model: "gpt-5.4" };
     yield* Command.runWith(threadCommand, { version: "0.0.0" })([
@@ -1150,7 +1168,6 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
       { threadId },
     ]);
     assert.strictEqual((yield* TestConsole.logLines).at(-1), "codex/gpt-5.5  reasoningEffort=high");
->>>>>>> refs/upstream-sync/pin
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -1164,7 +1181,6 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
   ),
 );
 
-<<<<<<< HEAD
 it.effect("start rejects usage errors before reaching the server", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1173,9 +1189,7 @@ it.effect("start rejects usage errors before reaching the server", () =>
     const missing = path.join(root, "missing");
     const file = path.join(root, "file");
     yield* fs.writeFileString(file, "");
-    using session = vi
-      .spyOn(McpBridge, "mcpToolSession")
-      .mockReturnValue(Effect.die("no session should open"));
+    const session = vi.fn<typeof mcpToolSession>(() => Effect.die("no session should open"));
     for (const [args, message] of [
       [
         [
@@ -1205,7 +1219,7 @@ it.effect("start rejects usage errors before reaching the server", () =>
         ".",
         "hi",
         ...args,
-      ]).pipe(Effect.flip);
+      ]).pipe(Effect.provideService(ThreadToolSessionConnector, session), Effect.flip);
 
       assert.strictEqual(error._tag, "ThreadUsageError");
       assert.strictEqual(error.message, message);
@@ -1219,7 +1233,8 @@ it.effect("start rejects usage errors before reaching the server", () =>
       Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer),
     ),
   ),
-=======
+);
+
 it.effect("show counts the replacement reply even when a withdrawn draft sorts last", () =>
   Effect.gen(function* () {
     const message = { type: "assistant_message", status: "completed", text: "" };
@@ -1238,7 +1253,6 @@ it.effect("show counts the replacement reply even when a withdrawn draft sorts l
       ["", "Partial", "Recovered"],
     );
   }),
->>>>>>> refs/upstream-sync/pin
 );
 
 /** Serves t3_thread_read pages the way the server does: positions count every item, and a cursorless read is the newest page. */
@@ -1377,7 +1391,7 @@ it.live("start binds an existing checkout and records its branch", () =>
       }),
     });
     const launches: Array<Readonly<Record<string, unknown>>> = [];
-    using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
+    const session = vi.fn<typeof mcpToolSession>(() =>
       Effect.succeed({
         call: (tool, args) => {
           switch (tool) {
@@ -1407,6 +1421,7 @@ it.live("start binds an existing checkout and records its branch", () =>
         "--base-dir",
         baseDir,
       ]).pipe(
+        Effect.provideService(ThreadToolSessionConnector, session),
         Effect.provideService(HostProcess.WorkingDirectory, repo),
         Effect.provideService(HostProcess.HomeDirectory, root),
       );

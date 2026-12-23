@@ -40,10 +40,6 @@ interface ElectronAppCalls {
 const layerElectronApp = (calls: ElectronAppCalls) =>
   Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-<<<<<<< HEAD
-    name: Effect.succeed("RuCode"),
-=======
->>>>>>> refs/upstream-sync/pin
     systemLocale: Effect.succeed("en-US"),
     preferredSystemLanguages: Effect.succeed(["en-US"]),
     whenReady: Effect.void,

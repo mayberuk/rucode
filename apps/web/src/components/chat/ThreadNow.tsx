@@ -38,12 +38,9 @@ export interface ThreadNowItem {
   readonly title: ReactNode;
   readonly description?: ReactNode;
   readonly actions?: ReactNode;
-<<<<<<< HEAD
   /** The line needs the person, so a screen reader announces it as an alert. */
   readonly needsPerson?: boolean;
-=======
   readonly details?: ReactNode;
->>>>>>> refs/upstream-sync/pin
 }
 
 /** Matches ThreadStatusLine, so every line at the end of the timeline reads as one family. */
@@ -82,60 +79,30 @@ function ThreadNowLine({
     return observeResize(text, measure);
   });
   return (
-<<<<<<< HEAD
-    <div
-      role={role}
-      className={cn(lineClassName, wrap ? "flex-wrap items-baseline" : "items-baseline")}
-      data-thread-now-line="true"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "flex size-3.5 shrink-0 items-center justify-center",
-          wrap ? "self-start mt-px" : "self-center",
-        )}
-      >
-        {item.icon}
-      </span>
-      <span
-        ref={textRef}
-        className={cn("min-w-0", wrap ? "flex-1 basis-40 wrap-anywhere" : "truncate")}
-      >
-        {item.title}
-        {item.description ? (
-          <>
-            {" "}
-            <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
-              {item.description}
-            </span>
-          </>
-        ) : null}
-      </span>
-      {item.actions ? (
-        <span className={cn("ms-1.5 flex items-baseline gap-2.5", wrap ? "flex-wrap" : "shrink-0")}>
-          {item.actions}
-        </span>
-      ) : null}
-    </div>
-=======
     <ThreadNowDisclosureContext value={{ open, setOpen, panelId }}>
       <div className="mx-auto w-full max-w-(--chat-content-max-width)">
         <div
-          className={cn(lineClassName, "items-baseline", open && item.details && "pb-0.5")}
+          role={role}
+          className={cn(
+            lineClassName,
+            wrap ? "flex-wrap items-baseline" : "items-baseline",
+            open && item.details && "pb-0.5",
+          )}
           data-thread-now-line="true"
         >
           <span
             aria-hidden
-            className="flex size-3.5 shrink-0 self-center items-center justify-center"
+            className={cn(
+              "flex size-3.5 shrink-0 items-center justify-center",
+              wrap ? "self-start mt-px" : "self-center",
+            )}
           >
             {item.icon}
           </span>
-          {/* Actions stay outside the alert: their timer would be announced every second. */}
           <span
-            role={announce ? "alert" : undefined}
-            dir="auto"
             ref={textRef}
-            className="min-w-0 truncate"
+            dir="auto"
+            className={cn("min-w-0", wrap ? "flex-1 basis-40 wrap-anywhere" : "truncate")}
           >
             {item.title}
             {item.description ? (
@@ -148,13 +115,18 @@ function ThreadNowLine({
             ) : null}
           </span>
           {item.actions ? (
-            <span className="ms-1.5 flex shrink-0 items-baseline gap-2.5">{item.actions}</span>
+            // An action's timer would otherwise be announced on every tick of an alert line.
+            <span
+              aria-live={role ? "off" : undefined}
+              className={cn("ms-1.5 flex items-baseline gap-2.5", wrap ? "flex-wrap" : "shrink-0")}
+            >
+              {item.actions}
+            </span>
           ) : null}
         </div>
         {item.details}
       </div>
     </ThreadNowDisclosureContext>
->>>>>>> refs/upstream-sync/pin
   );
 }
 

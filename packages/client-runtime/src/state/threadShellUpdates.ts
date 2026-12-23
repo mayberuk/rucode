@@ -12,13 +12,16 @@ import type {
   UpdateThreadMetadataInput,
 } from "../operations/commands.ts";
 import type { ThreadShellUpdate } from "./threadCommandQueue.ts";
+import { isRecordedQuestion } from "./threadShell.ts";
 
 /** What each thread command does to the thread's shell row, shown before the server answers. */
 
-// Until accepted, a thread with work or a question in progress stays: the server may refuse it.
+// Until accepted, a thread with work or a live question stays: the server may refuse it. A recorded
+// question outlives its run, and settling clears it.
 export const settle: ThreadShellUpdate = (thread, now, accepted) =>
   !accepted &&
-  (thread.pendingRuntimeRequest !== null ||
+  ((thread.pendingRuntimeRequest !== null &&
+    !isRecordedQuestion(thread.pendingRuntimeRequest.id)) ||
     ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
     ? thread
     : {

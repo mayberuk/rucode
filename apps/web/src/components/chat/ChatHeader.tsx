@@ -16,14 +16,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-<<<<<<< HEAD
-import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, OrbitIcon } from "lucide-react";
-=======
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
->>>>>>> refs/upstream-sync/pin
+import { ChevronDownIcon, OrbitIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -40,12 +35,9 @@ import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
-<<<<<<< HEAD
 import { useEnvironment } from "../../state/environments";
 import { useCoordinatorHomes } from "../coordinator/useCoordinator";
-=======
 import { useProjectIconFallbacks } from "../../state/projects";
->>>>>>> refs/upstream-sync/pin
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -81,6 +73,7 @@ interface ChatHeaderProps {
   /** How it came from there, for the link's tooltip and accessible name. */
   originDescription: string | null;
   onOpenOrigin: () => void;
+  onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
@@ -108,6 +101,7 @@ export const ChatHeader = memo(function ChatHeader({
   originTitle,
   originDescription,
   onOpenOrigin,
+  onOpenThread,
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
@@ -436,7 +430,6 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-<<<<<<< HEAD
         {coordinatorName !== undefined ? null : (
           <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
             {renamingTitle !== null ? (
@@ -459,52 +452,6 @@ export const ChatHeader = memo(function ChatHeader({
                 }}
                 onFocus={(event) => event.currentTarget.select()}
                 onKeyDown={handleRenameKeyDown}
-=======
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-          {renamingTitle !== null ? (
-            <input
-              autoFocus
-              dir="auto"
-              aria-label={gt`Thread title`}
-              className="min-w-0 flex-1 rounded-sm bg-transparent text-sm font-medium text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
-              defaultValue={renamingTitle}
-              onBlur={(event) => {
-                if (renameCommittedRef.current) return;
-                if (
-                  event.relatedTarget instanceof HTMLElement &&
-                  event.relatedTarget.closest("button")
-                ) {
-                  setRenaming(null);
-                  return;
-                }
-                commitRename(event.currentTarget.value);
-              }}
-              onFocus={(event) => event.currentTarget.select()}
-              onKeyDown={handleRenameKeyDown}
-            />
-          ) : isServerThread ? (
-            <SharedTooltipTrigger
-              render={
-                <button
-                  ref={titleButtonRef}
-                  type="button"
-                  aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
-                  aria-haspopup="menu"
-                  onClick={openMenuFromTitle}
-                  onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
-                  className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                />
-              }
-              label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
-            >
-              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
-              </h2>
-              <ChevronDownIcon
-                aria-hidden
-                data-thread-title-chevron
-                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
->>>>>>> refs/upstream-sync/pin
               />
             ) : switcherNamesThread ? null : isServerThread ? (
               <SharedTooltipTrigger
@@ -519,7 +466,7 @@ export const ChatHeader = memo(function ChatHeader({
                     className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   />
                 }
-                label={activeThreadTitle}
+                label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
               >
                 <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                   <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
@@ -529,7 +476,6 @@ export const ChatHeader = memo(function ChatHeader({
                   data-thread-title-chevron
                   className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
                 />
-<<<<<<< HEAD
               </SharedTooltipTrigger>
             ) : (
               <SharedTooltipTrigger
@@ -540,7 +486,7 @@ export const ChatHeader = memo(function ChatHeader({
                     dir={textDirection(activeThreadTitle)}
                   />
                 }
-                label={activeThreadTitle}
+                label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
               >
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </SharedTooltipTrigger>
@@ -576,32 +522,6 @@ export const ChatHeader = memo(function ChatHeader({
             ) : null}
           </WorkspaceBreadcrumbItem>
         )}
-=======
-              }
-              label={<div dir={textDirection(activeThreadTitle)}>{activeThreadTitle}</div>}
-            >
-              <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
-            </SharedTooltipTrigger>
-          )}
-          {renamingTitle === null && activeThreadLinkOrigin ? (
-            <SharedTooltipTrigger
-              render={<Badge variant="info" size="sm" />}
-              label={
-                <>
-                  <T>
-                    Started by an agent on <Var>{activeThreadLinkOrigin}</Var> through a linked
-                    environment.
-                  </T>
-                </>
-              }
-            >
-              <T>
-                From <Var>{activeThreadLinkOrigin}</Var>
-              </T>
-            </SharedTooltipTrigger>
-          ) : null}
-        </WorkspaceBreadcrumbItem>
->>>>>>> refs/upstream-sync/pin
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

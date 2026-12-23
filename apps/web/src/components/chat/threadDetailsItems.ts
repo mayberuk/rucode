@@ -4,13 +4,9 @@ import { msg } from "gt-react";
 
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_ITEMS = [
-<<<<<<< HEAD
   { id: "coordinator", label: msg("Coordinator"), defaultVisible: true },
-  { id: "environment", label: msg("Environment and worktree"), defaultVisible: true },
-=======
   { id: "environment", label: msg("Environment"), defaultVisible: true },
   { id: "workspace", label: msg("Local checkout or worktree"), defaultVisible: true },
->>>>>>> refs/upstream-sync/pin
   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
   { id: "branch", label: msg("Branch and pull request"), defaultVisible: true },
@@ -121,13 +117,9 @@ export function isDefaultThreadDetailsVisibility(
 // The card's movable blocks. A block in a group shares one section with group neighbors next to it.
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_BLOCKS = [
-<<<<<<< HEAD
   { id: "coordinator", group: null, label: msg("Coordinator") },
-  { id: "environment", group: "workspace", label: msg("Environment and worktree") },
-=======
   { id: "environment", group: "workspace", label: msg("Environment") },
   { id: "workspace", group: "workspace", label: msg("Local checkout or worktree") },
->>>>>>> refs/upstream-sync/pin
   { id: "openIn", group: "workspace", label: msg("Open in editor") },
   { id: "scripts", group: "workspace", label: msg("Project scripts") },
   { id: "branch", group: "versionControl", label: msg("Branch and pull request") },

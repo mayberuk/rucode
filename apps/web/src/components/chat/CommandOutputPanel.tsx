@@ -48,13 +48,10 @@ export function CommandOutputPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly itemId: TurnItemId;
-<<<<<<< HEAD
   /** Without it, the output always renders raw. */
   readonly command?: string | undefined;
   readonly exitCode?: number | undefined;
-=======
   readonly resizable?: "compact" | "full";
->>>>>>> refs/upstream-sync/pin
   readonly source?: TurnItemSource["commandOutput"] | undefined;
 }) {
   const input = { threadId: props.threadId, itemId: props.itemId };
@@ -100,23 +97,7 @@ export function CommandOutputPanel(props: {
   }
   // Parse after all hooks to preserve the text/theme compiler cache.
   const spans = terminalOutputSpans(text, TERMINAL_PALETTES[resolvedTheme]);
-<<<<<<< HEAD
   const raw = (
-    <div
-      ref={scrollRef}
-      onScroll={(event) => {
-        const element = event.currentTarget;
-        followRef.current =
-          element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
-      }}
-      className="max-h-80 overflow-auto text-muted-foreground"
-    >
-      {data?.output.truncated ? (
-        <div className="italic">
-          <T>Earlier output not shown</T>
-        </div>
-=======
-  return (
     <>
       <div
         ref={scrollRef}
@@ -155,6 +136,16 @@ export function CommandOutputPanel(props: {
       {props.resizable ? <OutputResizeHandle output={scrollRef} onResize={setHeight} /> : null}
     </>
   );
+  return (
+    <CommandViewPanel
+      command={props.command ?? ""}
+      output={text}
+      truncated={(data?.output.truncated ?? false) || data?.savedOutputPath !== undefined}
+      running={data?.running ?? true}
+      exitCode={props.exitCode}
+      raw={raw}
+    />
+  );
 }
 
 export function CommandOutputNotice({ path }: { path: string | null }) {
@@ -181,7 +172,6 @@ export function CommandOutputNotice({ path }: { path: string | null }) {
         >
           {isCopied ? gt`Copied` : gt`Copy log path`}
         </SharedTooltipTrigger>
->>>>>>> refs/upstream-sync/pin
       ) : null}
     </div>
   );
@@ -273,15 +263,5 @@ function OutputResizeHandle({
         className="h-0.5 w-8 rounded-full bg-muted-foreground/35 group-hover:bg-muted-foreground group-focus-visible:bg-primary group-active:bg-primary"
       />
     </div>
-  );
-  return (
-    <CommandViewPanel
-      command={props.command ?? ""}
-      output={text}
-      truncated={data?.output.truncated ?? false}
-      running={data?.running ?? true}
-      exitCode={props.exitCode}
-      raw={raw}
-    />
   );
 }

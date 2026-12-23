@@ -26,14 +26,10 @@ const services = Layer.merge(
 const makeInstance = Effect.all({
   sourceControl: GitLabSourceControlProvider.make,
   discovery: Effect.succeed(GitLabSourceControlProvider.discovery),
-<<<<<<< HEAD
   pullRequests: Effect.all([GitLabPullRequestProvider.make, GitLabStreamEvents.make]).pipe(
     Effect.map(([provider, changeRequestEvents]) => ({ ...provider, changeRequestEvents })),
   ),
-=======
-  pullRequests: GitLabPullRequestProvider.make,
   fetchMedia: GitLabMediaFetch.make,
->>>>>>> refs/upstream-sync/pin
   issues: GitLabIssueTracker.make,
 });
 

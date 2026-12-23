@@ -38,6 +38,7 @@ import { beforeEach, vi } from "vite-plus/test";
 
 import * as JarvisCli from "../../jarvis/JarvisCli.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
+import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
@@ -46,7 +47,7 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
-import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof ClaudeSdk>()),
@@ -63,10 +64,10 @@ beforeEach(() => {
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 const MODEL_SELECTION = {
-  instanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
+  instanceId: ProviderInstanceId.make(ClaudeAdapter.CLAUDE_PROVIDER),
   model: "claude-sonnet-4-6",
 } satisfies ModelSelection;
-const FULL_ACCESS = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const FULL_ACCESS = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: "/workspace",
@@ -136,6 +137,7 @@ const readOnlyToolkitToolNames = () =>
     ...Object.values(ProjectToolkit.tools),
     ...Object.values(EnvironmentToolkit.tools),
     ...Object.values(ThemeToolkit.tools),
+    ...Object.values(HomeWidgetToolkit.tools),
     ...Object.values(PreviewControlsToolkit.tools),
     ...Object.values(HtmlToolkit.tools),
     ...Object.values(MessageToolkit.tools),
@@ -151,7 +153,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
     () =>
       Effect.gen(function* () {
         const jarvis = stubJarvisCli("server");
-        const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+        const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
           mcpSession: {
             ...mcpSessionFor(threadId),
             tools: {
@@ -174,7 +176,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
             type: "http",
             url: T3_MCP_ENDPOINT,
             headers: { Authorization: "Bearer jarvis-thread-token" },
-            timeout: ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            timeout: ClaudeAdapter.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
           },
           jarvis: {
             type: "stdio",
@@ -201,7 +203,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
 
   it("pre-approves no t3-code tool that is not annotated read-only, and none of the overhaul's write tools", () => {
     const allowedTools =
-      ClaudeAdapterV2.claudeMcpQueryOverrides({
+      ClaudeAdapter.claudeMcpQueryOverrides({
         mcpSession: mcpSessionFor(threadId),
         readOnlySandbox: false,
         jarvis: { server: Option.some(jarvisServerFor(threadId)) },
@@ -221,7 +223,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
   });
 
   it("omits the Jarvis server, and still restricts the allowlist, when Jarvis has none to give", () => {
-    const withSession = ClaudeAdapterV2.claudeMcpQueryOverrides({
+    const withSession = ClaudeAdapter.claudeMcpQueryOverrides({
       mcpSession: mcpSessionFor(threadId),
       readOnlySandbox: false,
       jarvis: { server: Option.none() },
@@ -229,7 +231,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
     assert.deepEqual(Object.keys(withSession.mcpServers ?? {}), ["t3-code"]);
     assert.notInclude(withSession.allowedTools ?? [], "mcp__t3-code__*");
 
-    const withoutSession = ClaudeAdapterV2.claudeMcpQueryOverrides({
+    const withoutSession = ClaudeAdapter.claudeMcpQueryOverrides({
       mcpSession: undefined,
       readOnlySandbox: false,
       jarvis: { server: Option.none() },
@@ -239,22 +241,22 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
   });
 
   it("opens a new Claude process when a thread gains or loses the Jarvis restrictions", () => {
-    const base: ClaudeAdapterV2.ClaudeRuntimeQueryPolicy = {
+    const base: ClaudeAdapter.ClaudeRuntimeQueryPolicy = {
       permissionMode: "dontAsk",
       tools: [],
       installPermissionCallback: false,
     };
     const overrides = { allowedTools: ["mcp__jarvis__*"] };
-    const baseKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(base, overrides);
+    const baseKey = ClaudeAdapter.claudeEffectiveQueryPolicyKey(base, overrides);
     assert.notEqual(
-      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      ClaudeAdapter.claudeEffectiveQueryPolicyKey(
         { ...base, disallowedTools: ["Bash"] },
         overrides,
       ),
       baseKey,
     );
     assert.notEqual(
-      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey({ ...base, settingSources: [] }, overrides),
+      ClaudeAdapter.claudeEffectiveQueryPolicyKey({ ...base, settingSources: [] }, overrides),
       baseKey,
     );
   });
@@ -269,11 +271,11 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const sdkMessages = yield* Queue.unbounded<SDKMessage>();
-      const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+      const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
       let closedQueries = 0;
-      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
-      const makeAdapter = ClaudeAdapterV2.makeClaudeAdapterV2({
-        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+      const events: Array<ProviderAdapter.ProviderAdapterEvent> = [];
+      const makeAdapter = ClaudeAdapter.makeClaudeAdapter({
+        instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: input.launchArgs ?? "" },
         environment: {},
         attachmentsDir: yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-jarvis-" }),
@@ -303,6 +305,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
                 callMcpTool: () => Effect.die("unexpected MCP tool call"),
                 listPermissionRules: Effect.succeed([]),
                 interrupt: Effect.void,
+                hasListeningServer: Effect.succeed(false),
                 close: Effect.sync(() => {
                   closedQueries += 1;
                 }),
@@ -333,7 +336,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
         modelSelection: MODEL_SELECTION,
         runtimePolicy: FULL_ACCESS,
       });
-      const terminalReceipts = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      const terminalReceipts = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
       yield* runtime.events.pipe(
         Stream.runForEach((event) =>
           Effect.sync(() => events.push(event)).pipe(
@@ -348,7 +351,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
       let turnsStarted = 0;
       const startTurn = Effect.fnUntraced(function* (turn: {
         readonly tags?: ReadonlyArray<string>;
-        readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+        readonly runtimePolicy?: ProviderAdapter.ProviderAdapterRuntimePolicy;
         readonly providerWake?: boolean;
       }) {
         const now = yield* DateTime.now;
@@ -358,7 +361,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
           id: threadId,
           projectId: ProjectId.make("project-jarvis"),
           title: "Jarvis · 2026-12-01",
-          providerInstanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
+          providerInstanceId: ProviderInstanceId.make(ClaudeAdapter.CLAUDE_PROVIDER),
           modelSelection: MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -403,7 +406,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
         return options;
       });
 
-      const askToUse = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions, toolName: string) => {
+      const askToUse = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions, toolName: string) => {
         const canUseTool = options.canUseTool;
         if (canUseTool === undefined) throw new Error("The query has no permission callback.");
         return Effect.promise((): Promise<PermissionResult | null> =>
@@ -457,14 +460,11 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
       };
     });
 
-  const layers = Layer.mergeAll(
-    IdAllocator.layer,
-    McpProviderSessions.layer,
-    NodeServices.layer,
-    NodeCrypto.layer,
+  const layers = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
-  const assertRestricted = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions) => {
+  const assertRestricted = (options: ClaudeAdapter.ClaudeAgentSdkQueryOptions) => {
     assert.equal(options.permissionMode, "dontAsk");
     assert.deepEqual(options.tools, []);
     assert.deepEqual(options.settingSources, []);
@@ -507,7 +507,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
       const harness = yield* makeHarness({ launchArgs: "--permission-mode acceptEdits" });
       const options = yield* harness.startTurn({
         tags: JARVIS_TAGS,
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: "/workspace",
@@ -522,7 +522,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
       const harness = yield* makeHarness({});
       const options = yield* harness.startTurn({
         tags: JARVIS_TAGS,
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "full-access",
           interactionMode: "plan",
           cwd: "/workspace",
@@ -630,7 +630,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness({ launchArgs: "--dangerously-skip-permissions" });
       const options = yield* harness.startTurn({
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: "/workspace",

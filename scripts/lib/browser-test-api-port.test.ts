@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads airspace.toml from disk to check the port variable name against it.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads airspace.toml from disk to check the port variable name against it.
 import * as NodeFS from "node:fs";
 
 import { describe, expect, it } from "vite-plus/test";

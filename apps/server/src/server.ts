@@ -41,6 +41,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
+import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {
@@ -925,7 +926,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerSettledThreadNotesWorker,
   layerIdleCompactionWorker,
-<<<<<<< HEAD
   // Records account switches as they happen and answers the Usage page's reads.
   AccountSwitchLog.layer,
   layerPluginCards,
@@ -939,12 +939,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   CoordinatorLive.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
   ),
-  StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-=======
   StorageCleanup.layer.pipe(
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ThreadCommandExecutor.layer)),
   ),
->>>>>>> refs/upstream-sync/pin
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
     Layer.provide(layerServerRestart),
@@ -1267,7 +1264,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     Layer.merge(
       ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-      HandoffImport.layer,
+      HandoffImport.layer.pipe(Layer.provide(ProjectStore.layer)),
     ).pipe(Layer.provideMerge(HandoffGit.layer)),
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
@@ -1329,12 +1326,7 @@ const layerMakeRoutes = Layer.mergeAll(
 export const layerApplication = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-<<<<<<< HEAD
-    // Before anything opens the database: one server per RuCode home.
-    const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
-=======
     const ownership = yield* ServerOwnership.ServerOwnership;
->>>>>>> refs/upstream-sync/pin
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);

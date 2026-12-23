@@ -35,19 +35,15 @@ const state = vi.hoisted(() => ({
     >(),
   registry: null as unknown as AtomRegistry.AtomRegistry,
   detailReads: [] as Array<string>,
-<<<<<<< HEAD
   issuesSupported: true,
   listPending: false,
-  listError: null as string | null,
   retry: vi.fn(),
-=======
   detailAtomFactory: null as
     | ((target: {
         readonly environmentId: EnvironmentId;
         readonly input: { readonly key: string };
       }) => Atom.Atom<AsyncResult.AsyncResult<IssueDetail, Error>>)
     | null,
->>>>>>> refs/upstream-sync/pin
   search: null as Record<string, string> | null,
   listError: null as string | null,
   reload: vi.fn(),
@@ -111,20 +107,12 @@ vi.mock(import("~/state/issues"), async (original) => {
     useIssueList: () => ({
       answers: useAtomValue(answers),
       readAnswers: () => state.registry.get(answers),
-<<<<<<< HEAD
       isPending: state.listPending,
-      error: state.listError,
-      refresh: () => {},
-      reload: () => {},
-      retry: state.retry,
-=======
-      isPending: false,
-      awaitingFirstAnswer: false,
+      awaitingFirstAnswer: state.listPending,
       error: state.listError,
       refresh: () => {},
       reload: state.reload,
-      retry: () => {},
->>>>>>> refs/upstream-sync/pin
+      retry: state.retry,
     }),
     useIssueFilterCandidates: () => ({
       labels: [
@@ -168,14 +156,10 @@ function setup() {
   state.detailReads = [];
   state.detailAtomFactory = null;
   state.search = null;
-<<<<<<< HEAD
   state.issuesSupported = true;
   state.listPending = false;
   state.listError = null;
   state.retry.mockReset();
-=======
-  state.listError = null;
->>>>>>> refs/upstream-sync/pin
   const registry = AtomRegistry.make();
   state.registry = registry;
   useRightPanelStore.setState({ byThreadKey: {}, userActionRevisionByThreadKey: {} });
@@ -515,7 +499,7 @@ describe("IssuesPage list availability", () => {
       </RegistryContext>
     );
     await using screen = await render(view());
-    const loading = screen.getByRole("status", { name: "Loading pull requests" });
+    const loading = screen.getByRole("status", { name: "Loading issues" });
     await expect.element(loading).toBeVisible();
     state.listPending = false;
     setupState.registry.set(answers, [

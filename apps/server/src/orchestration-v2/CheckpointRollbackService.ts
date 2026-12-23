@@ -531,9 +531,9 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
-          const thread = yield* projections.getThread(input.threadId);
+          const { thread } = freshContext;
           const openQuestions = thread.openQuestions?.filter(
-            (question) => !runsToRollback.some((run) => run.id === question.runId),
+            (question) => !freshContext.runsToRollback.some((run) => run.id === question.runId),
           );
           const rollbackUnrestored =
             input.requestId === undefined || unrestorable.length === 0
@@ -545,34 +545,20 @@ export const layer: Layer.Layer<
                   ),
                 };
           // First, so a client that sees the runs rolled back already knows what was left.
-<<<<<<< HEAD
           if (
             rollbackUnrestored !== undefined ||
             openQuestions?.length !== thread.openQuestions?.length
           ) {
-=======
-          if (input.requestId !== undefined && unrestorable.length > 0) {
->>>>>>> refs/upstream-sync/pin
             events.push(
               yield* makeEvent({
                 type: "thread.metadata-updated",
                 threadId: input.threadId,
-                providerInstanceId: freshContext.thread.providerInstanceId,
+                providerInstanceId: thread.providerInstanceId,
                 occurredAt: now,
                 payload: {
-<<<<<<< HEAD
                   ...thread,
                   ...(openQuestions === undefined ? {} : { openQuestions }),
                   ...(rollbackUnrestored === undefined ? {} : { rollbackUnrestored }),
-=======
-                  ...freshContext.thread,
-                  rollbackUnrestored: {
-                    requestId: input.requestId,
-                    repositories: unrestorable.map(
-                      (repository) => repository.label ?? path.basename(repository.cwd),
-                    ),
-                  },
->>>>>>> refs/upstream-sync/pin
                   updatedAt: now,
                 },
               }),

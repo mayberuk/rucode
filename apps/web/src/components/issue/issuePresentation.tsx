@@ -8,11 +8,11 @@ import {
   NotebookPenIcon,
   TicketIcon,
 } from "lucide-react";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
 import { cn } from "~/lib/utils";
 import { JiraIcon, LinearIcon, type Icon } from "~/components/Icons";
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -27,11 +27,14 @@ const STANDALONE_TRACKERS: Partial<Record<string, { providerName: string; Icon: 
 };
 
 /** A git host's tracker wears the host's own icon and name; a standalone tracker wears its kind. */
-export function issueTrackerPresentation(tracker: IssueTrackerKind | string) {
+export function issueTrackerPresentation(
+  tracker: IssueTrackerKind | string,
+  resolve: MessageResolver = mSource,
+) {
   if (sourceControlClients.find(tracker) !== undefined) {
     return getSourceControlPresentationForKind(tracker);
   }
-  if (tracker === "notes") return { providerName: m(msg("Notes")), Icon: NotebookPenIcon };
+  if (tracker === "notes") return { providerName: resolve(msg("Notes")), Icon: NotebookPenIcon };
   return STANDALONE_TRACKERS[tracker] ?? { providerName: tracker, Icon: TicketIcon };
 }
 

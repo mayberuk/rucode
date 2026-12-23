@@ -18,7 +18,6 @@ import { ThreadTurnRepositoryDiff } from "./checkpointDiff.ts";
 import {
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
-<<<<<<< HEAD
   OrchestrationV2AppThread,
   OrchestrationV2AppThreadJson,
   OrchestrationV2Command,
@@ -26,9 +25,7 @@ import {
   OrchestrationV2CommandSummary,
   OrchestrationV2CommandSummaryChip,
   OrchestrationV2CommandViewKind,
-=======
   OrchestrationV2CheckpointScopeJson,
->>>>>>> refs/upstream-sync/pin
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
@@ -57,14 +54,11 @@ const encodeOrchestrationV2ProviderThreadJson = Schema.encodeSync(
   OrchestrationV2ProviderThreadJson,
 );
 const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(OrchestrationV2ProviderThread);
-<<<<<<< HEAD
 const decodeThreadShellJson = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
 const encodeThreadShellJson = Schema.encodeSync(OrchestrationV2ThreadShellJson);
-=======
 const encodeThreadHistoryPage = Schema.encodeSync(
   Schema.toCodecJson(OrchestrationV2ThreadHistoryPage),
 );
->>>>>>> refs/upstream-sync/pin
 const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
   OrchestrationV2ProviderCapabilities,
 );

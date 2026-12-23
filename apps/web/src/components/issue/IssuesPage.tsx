@@ -198,10 +198,11 @@ function hostOptionsFor(
     ...[...hosts.values()].map((tracker) => ({
       value: tracker.host,
       label:
-        hosts.size > 1 && issueTrackerPresentation(tracker.tracker).providerName === tracker.host
+        hosts.size > 1 &&
+        issueTrackerPresentation(tracker.tracker, resolve).providerName === tracker.host
           ? tracker.host
-          : `${issueTrackerPresentation(tracker.tracker).providerName} (${tracker.host})`,
-      Icon: issueTrackerPresentation(tracker.tracker).Icon,
+          : `${issueTrackerPresentation(tracker.tracker, resolve).providerName} (${tracker.host})`,
+      Icon: issueTrackerPresentation(tracker.tracker, resolve).Icon,
       ...(tracker.configured
         ? {}
         : {
@@ -671,7 +672,7 @@ export function IssuesPage() {
         </div>
       ) : null}
       {groups.map((group) => {
-        const presentation = issueTrackerPresentation(group.tracker.tracker);
+        const presentation = issueTrackerPresentation(group.tracker.tracker, resolve);
         const showScope = new Set(group.rows.map((row) => row.scope.toLowerCase())).size > 1;
         return (
           <section key={issueTrackerKey(group.tracker)} className="flex flex-col gap-1">

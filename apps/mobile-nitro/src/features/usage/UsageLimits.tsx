@@ -22,7 +22,15 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { memo, type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
@@ -400,67 +408,6 @@ const EMPTY_PRESENTATIONS_ATOM = Atom.make<
 const LimitPoolCard = memo(function LimitPoolCard(props: {
   readonly pool: LimitPool;
   readonly now: number;
-<<<<<<< HEAD
-  readonly failedLabels: readonly string[];
-  readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
-  /** Provider instances shown elsewhere, per machine; with any hidden, an empty section renders nothing. */
-  readonly hideInstances?: ReadonlyMap<EnvironmentId, ReadonlySet<ProviderInstanceId>>;
-}) {
-  const { now, failedLabels, selectedEnvironmentIds, hideInstances } = props;
-  const showUsed = useAtomValue(preferencesAtom, (preferences) => preferences.usageLimitsShowUsed);
-  const theme = useTheme();
-  const colors = useProviderColors();
-  const m = useMessages();
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
-  const inSelection = selectPresentations(presentations, selectedEnvironmentIds);
-  const hiding = hideInstances !== undefined && hideInstances.size > 0;
-  const selected = hiding
-    ? new Map(
-        [...inSelection].map(([id, presentation]) => {
-          const hidden = hideInstances.get(id);
-          return [
-            id,
-            presentation.serverConfig === null || hidden === undefined
-              ? presentation
-              : {
-                  ...presentation,
-                  serverConfig: {
-                    ...presentation.serverConfig,
-                    providers: presentation.serverConfig.providers.filter(
-                      (provider) => !hidden.has(provider.instanceId),
-                    ),
-                  },
-                },
-          ];
-        }),
-      )
-    : inSelection;
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
-  const quotaSources = collectHttpQuotaSources(selected);
-  const notices = collectLimitNotices(selected, m);
-  const externalLinks = collectExternalUsageLinks(selected, m);
-  const empty =
-    !hiding &&
-    pools.length === 0 &&
-    notices.length === 0 &&
-    failedLabels.length === 0 &&
-    externalLinks.length === 0 &&
-    quotaSources.length === 0;
-
-  return (
-    <View layout={{ gap: 24 }}>
-      {empty ? (
-        <Text
-          fontSize={16}
-          color={theme.secondary}
-          textAlign="center"
-          numberOfLines={0}
-          layout={{ paddingTop: 48, paddingBottom: 48 }}
-        >
-          {selected.size === 0
-            ? m(msg("Select an environment to see limits."))
-            : m(msg("No provider on the selected environments reports subscription limits."))}
-=======
   readonly environmentIds: readonly string[] | null;
 }) {
   const { pool, now, environmentIds } = props;
@@ -475,7 +422,6 @@ const LimitPoolCard = memo(function LimitPoolCard(props: {
       <View layout={{ flex: 1, gap: 2 }}>
         <Text fontSize={16} fontWeight="medium" color={theme.foreground} numberOfLines={2}>
           {label}
->>>>>>> refs/upstream-sync/pin
         </Text>
         {single?.displayName && single.displayName !== label ? (
           <Text fontSize={13} color={theme.secondary} numberOfLines={1}>
@@ -655,13 +601,14 @@ const LimitNoticesCard = memo(function LimitNoticesCard(props: {
  * Subscription limits for the selected environments as individual list blocks so each provider
  * card mounts lazily in UsageScreen's List rather than all providers inside a single cell.
  */
-export function useUsageLimitBlocks(props: {
+function useUsageLimitBlocks(props: {
   readonly enabled: boolean;
   readonly now: number;
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
+  readonly hideInstances: ReadonlyMap<EnvironmentId, ReadonlySet<ProviderInstanceId>> | undefined;
 }): readonly { readonly key: string; readonly node: ReactNode; readonly signature: string }[] {
-  const { enabled, now, failedLabels, selectedEnvironmentIds } = props;
+  const { enabled, now, failedLabels, selectedEnvironmentIds, hideInstances } = props;
   const theme = useTheme();
   const m = useMessages();
   const presentations = useAtomValue(
@@ -673,7 +620,29 @@ export function useUsageLimitBlocks(props: {
   );
   return useMemo(() => {
     if (!enabled) return [];
-    const selected = selectPresentations(presentations, selectedEnvironmentIds);
+    const inSelection = selectPresentations(presentations, selectedEnvironmentIds);
+    const hiding = hideInstances !== undefined && hideInstances.size > 0;
+    const selected = hiding
+      ? new Map(
+          [...inSelection].map(([id, presentation]) => {
+            const hidden = hideInstances.get(id);
+            return [
+              id,
+              presentation.serverConfig === null || hidden === undefined
+                ? presentation
+                : {
+                    ...presentation,
+                    serverConfig: {
+                      ...presentation.serverConfig,
+                      providers: presentation.serverConfig.providers.filter(
+                        (provider) => !hidden.has(provider.instanceId),
+                      ),
+                    },
+                  },
+            ];
+          }),
+        )
+      : inSelection;
     const pools = collectLimitPools(collectLimitAccounts(selected), now);
     const quotaSources = collectHttpQuotaSources(selected);
     const notices = collectLimitNotices(selected, m);
@@ -681,6 +650,7 @@ export function useUsageLimitBlocks(props: {
     const blocks: { readonly key: string; readonly node: ReactNode; readonly signature: string }[] =
       [];
     if (
+      !hiding &&
       pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
@@ -743,12 +713,36 @@ export function useUsageLimitBlocks(props: {
     enabled,
     presentations,
     selectedEnvironmentIds,
+    hideInstances,
     now,
     m,
     failedLabels,
     theme.secondary,
     environmentIds,
   ]);
+}
+
+export function UsageLimitsSection(props: {
+  readonly now: number;
+  readonly failedLabels: readonly string[];
+  readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
+  /** Provider instances shown elsewhere, per machine; with any hidden, an empty section renders nothing. */
+  readonly hideInstances?: ReadonlyMap<EnvironmentId, ReadonlySet<ProviderInstanceId>>;
+}) {
+  const blocks = useUsageLimitBlocks({
+    enabled: true,
+    now: props.now,
+    failedLabels: props.failedLabels,
+    selectedEnvironmentIds: props.selectedEnvironmentIds,
+    hideInstances: props.hideInstances,
+  });
+  return (
+    <View>
+      {blocks.map((block) => (
+        <Fragment key={block.key}>{block.node}</Fragment>
+      ))}
+    </View>
+  );
 }
 
 export function ManageUsage(props: { readonly url: string }) {

@@ -57,7 +57,7 @@ vi.mock(import("./ui/toast"), async (original) => {
   return { ...actual, toastManager: { ...actual.toastManager, add: testState.toast } };
 });
 
-import { readConfirmDialogState, resetConfirmDialogForTests } from "~/confirmDialog";
+import { confirmDialogsFor, resetConfirmDialogForTests } from "~/confirmDialog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
 import {
@@ -279,7 +279,7 @@ describe("updating while work is running", () => {
       "Restarting stops them. Threads continue after the restart where they can, and dispatch checks its runs before starting more work.",
     );
     expect(dialogButtons()).toEqual(["Cancel", "Restart anyway"]);
-    expect(readConfirmDialogState()).toMatchObject({ variant: "destructive" });
+    expect(confirmDialogsFor(window).read()).toMatchObject({ variant: "destructive" });
     expect(testState.updateServer).toHaveBeenCalledTimes(1);
     expect(testState.toast).not.toHaveBeenCalled();
 

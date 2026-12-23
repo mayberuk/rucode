@@ -585,7 +585,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
       }),
   );
 
-  it.effect("readThread preserves emoji and pages the user reply before quoted excerpts", () =>
+  it.effect("readThread preserves emoji and pages the user reply around its quoted excerpts", () =>
     Effect.gen(function* () {
       const replyId = TurnItemId.make("reply");
       const quotes = ["春", "夏", "秋"].map((season) => {
@@ -781,9 +781,9 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         });
         expect(explicit.recentRuns.map((run) => run.ordinal)).toEqual([6, 5, 4, 3]);
 
-        const read = { threadId: parentThreadId, itemId: replyId, maxCharsPerItem: 1_500 };
+        const read = { threadId: parentThreadId, itemId: replyId, maxCharsPerItem: 600 };
         const page = (yield* service.readThread(makeScope(), read)).items[0]!;
-        expect(page.text).toContain("冬も追加してください。\n\n<assistant_citations>");
+        expect(page.text).toMatch(/^読む順番は\n\n> 春{200}\n/);
         expect(page.text).not.toContain("t3-citation://");
         expect(page.textTruncated).toBe(true);
         const rest = yield* service.readThread(makeScope(), {
@@ -791,6 +791,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           textOffset: page.nextTextOffset!,
         });
         expect(rest.items[0]?.textTruncated).toBe(false);
+        expect(rest.items[0]?.text).toMatch(/です。冬も追加してください。$/);
         expect([page.text, rest.items[0]?.text].join("")).toBe(
           expandAssistantCitationsForProvider(reply),
         );

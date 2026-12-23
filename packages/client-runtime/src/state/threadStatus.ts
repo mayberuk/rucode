@@ -29,14 +29,9 @@ export type ThreadListStatusInput = Pick<
   | "remoteWorking"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
-<<<<<<< HEAD
-  readonly source?: Pick<
-    EnvironmentThreadShell["source"],
-    "pendingBackgroundTasks" | "pendingRuntimeRequest"
-  >;
-=======
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
->>>>>>> refs/upstream-sync/pin
+  readonly source?:
+    | Pick<EnvironmentThreadShell["source"], "pendingBackgroundTasks" | "pendingRuntimeRequest">
+    | undefined;
 };
 
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
@@ -81,13 +76,10 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
     return "approval";
   }
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-<<<<<<< HEAD
     const run = withoutCallCards(thread);
     const runStatus = run === null ? null : resolveThreadListStatus(run);
-    return runStatus === "failed" || runStatus === "limited" ? runStatus : "input";
-=======
+    if (runStatus === "failed" || runStatus === "limited") return runStatus;
     return waitsOnlyOnUserAction(thread) ? "action" : "input";
->>>>>>> refs/upstream-sync/pin
   }
   // A guest is waiting on the owner; the agent's own requests come first.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {

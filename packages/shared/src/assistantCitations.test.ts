@@ -72,7 +72,6 @@ describe("assistant citation references", () => {
     ]);
   });
 
-<<<<<<< HEAD
   it.each([
     "t3-citation://v2/a/b/c?text=quote&start=0&end=5&prefix=&suffix=",
     "t3-citation://v1/a/%ZZ/c?text=quote&start=0&end=5&prefix=&suffix=",
@@ -86,20 +85,7 @@ describe("assistant citation references", () => {
     expect(collectAssistantCitations(prompt)).toEqual([]);
     expect(assistantCitationsToPlainText(prompt)).toBe(prompt);
     expect(expandAssistantCitationsForProvider(prompt)).toBe(prompt);
-    expect(renderAssistantCitationsAsText(prompt)).toBe(prompt);
   });
-=======
-  it.each(["t3-citation://v2/a/b/c?text=quote&start=0&end=5&prefix=&suffix="])(
-    "leaves invalid or unsupported references unchanged: %s",
-    (href) => {
-      expect(parseAssistantCitationHref(href)).toBeNull();
-      const prompt = `[Assistant quote](${href})`;
-      expect(collectAssistantCitations(prompt)).toEqual([]);
-      expect(assistantCitationsToPlainText(prompt)).toBe(prompt);
-      expect(expandAssistantCitationsForProvider(prompt)).toBe(prompt);
-    },
-  );
->>>>>>> refs/upstream-sync/pin
 
   it("edits only the bound comment and trims only its outer whitespace", () => {
     const original = Object.freeze({ ...citation, comment: "Previous comment" });

@@ -1,5 +1,5 @@
 import type { DpPairDigestView } from "@t3tools/shared/commandViews/types";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -22,10 +22,13 @@ function DigestRow(props: { readonly label: string; readonly children: ReactNode
 
 export function DpDigestView({ view }: { readonly view: DpPairDigestView }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const lastCheckIn = digestLastCheckIn(view);
   const lastCheckInText =
-    lastCheckIn === undefined ? "" : formatDayAwareTimestamp(lastCheckIn, timestampFormat);
+    lastCheckIn === undefined
+      ? ""
+      : formatDayAwareTimestamp(lastCheckIn, timestampFormat, undefined, undefined, m);
   const spend = view.spend;
   const spendRatio =
     spend === undefined || spend.ceilingUsd <= 0

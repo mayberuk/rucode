@@ -1054,7 +1054,11 @@ const SPA_FRAME_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-<<<<<<< HEAD
+type EncodedAssets = Map<
+  string,
+  { readonly etag: string; readonly encodings: ImmutableAsset["encodings"] }
+>;
+
 /** Framing headers for the desk panel page: none by default, else only the configured origins. */
 export const panelFrameHeaders = (ancestors: ReadonlyArray<string>): Record<string, string> =>
   ancestors.length === 0
@@ -1073,16 +1077,9 @@ export const staticFileResponse = Effect.fnUntraced(
       readonly htmlHeaders: Readonly<Record<string, string>>;
       readonly fallbackToIndex: boolean;
       readonly immutableBuildAssets: ReadonlySet<string>;
+      /** Compressed copies kept between requests; without it every response is compressed anew. */
+      readonly encodedAssets?: EncodedAssets;
     },
-=======
-const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
-  function* (
-    immutableBuildAssets: ReadonlySet<string>,
-    encodedAssets: Map<
-      string,
-      { readonly etag: string; readonly encodings: ImmutableAsset["encodings"] }
-    >,
->>>>>>> refs/upstream-sync/pin
   ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const config = yield* ServerConfig.ServerConfig;
@@ -1200,7 +1197,14 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       size: number,
       read: ImmutableAsset["read"],
     ) => {
-      if (!immutable || version === undefined || request.method === "HEAD") return response;
+      const { encodedAssets } = options;
+      if (
+        encodedAssets === undefined ||
+        !immutable ||
+        version === undefined ||
+        request.method === "HEAD"
+      )
+        return response;
       let encoded = encodedAssets.get(relativePath);
       if (encoded?.etag !== version) {
         encoded = { etag: version, encodings: new Map() };
@@ -1219,22 +1223,12 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       // Complete fallback reads before success headers; stream errors arrive too late for a 500.
       const bytes = yield* fileSystem.readFile(filePath);
       const info = yield* fileSystem.stat(filePath);
-<<<<<<< HEAD
-      return HttpServerResponse.uint8Array(bytes, {
-        headers: {
-          "Cache-Control": cacheControl,
-          ...(isHtml ? options.htmlHeaders : {}),
-          ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
-        },
-        contentType,
-      });
-=======
       const fallbackValidators = validators({ ...info, size: ByteSize.bytes(bytes.byteLength) });
       return cacheEncodings(
         HttpServerResponse.uint8Array(bytes, {
           headers: {
             "Cache-Control": cacheControl,
-            ...(isHtml ? SPA_FRAME_HEADERS : {}),
+            ...(isHtml ? options.htmlHeaders : {}),
             ...fallbackValidators,
           },
           contentType,
@@ -1243,7 +1237,6 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
         bytes.byteLength,
         Effect.succeed(bytes),
       );
->>>>>>> refs/upstream-sync/pin
     }
     // The request scope closes the handle for GET, HEAD, 304, errors, and cancellation.
     // HEAD still passes through compression, which selects headers without reading the stream.
@@ -1268,6 +1261,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(function* (
   immutableBuildAssets: ReadonlySet<string>,
+  encodedAssets: EncodedAssets,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
@@ -1293,6 +1287,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(functio
       htmlHeaders: SPA_FRAME_HEADERS,
       fallbackToIndex: true,
       immutableBuildAssets,
+      encodedAssets,
     },
   );
 });

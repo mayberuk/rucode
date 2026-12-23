@@ -5,6 +5,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import { ExternalSessionHolds } from "../src/orchestration-v2/ExternalSessionHolds.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Provider turn startup", () => {
@@ -187,6 +188,32 @@ describe("Spec: Provider turn startup", () => {
       );
     },
   );
+
+  it.effect("refuses a queued turn on a session a terminal opened, without retry", () => {
+    const thread = Thread.ref("session-held");
+    let held = false;
+    return story(
+      Story.runningTurn(thread, "Original request"),
+      Story.when(Thread.send(thread, "Continue", { explicitQueue: true })),
+      Story.projection(thread, () => {
+        held = true;
+      }),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.runs(thread, ["completed", "failed"]),
+      Story.advance("1 minute"),
+      Story.runs(thread, ["completed", "failed"]),
+      Story.projection(thread, ({ turnItems }) => {
+        assert.equal(
+          turnItems.findLast((item) => item.type === "error")?.failure.message,
+          "This session is open in a terminal. Close it there to continue here.",
+        );
+      }),
+    ).pipe(
+      Effect.provideService(ExternalSessionHolds, {
+        heldBy: () => (held ? { owner: "terminal", name: null } : null),
+      }),
+    );
+  });
 
   it.effect("retries session-open failures across backoff delays before failing the run", () => {
     const scripted = Story.make({

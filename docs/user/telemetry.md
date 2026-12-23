@@ -1,29 +1,16 @@
 # Product usage data and diagnostics
 
-<<<<<<< HEAD
-RuCode sends product usage events and relay connection traces only after you opt in. This telemetry is off by default. Product usage events and relay connection traces exclude prompts, responses, file contents, and credentials. You can choose to include conversation text in [agent feedback](#agent-feedback).
-=======
-Choose **Off**, **Minimal** (the default), or **Full** for telemetry. Usage events do not include prompts, responses or file contents. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
->>>>>>> refs/upstream-sync/pin
+RuCode sends product usage events and relay connection traces only after you opt in. Choose **Off** (the default), **Minimal** or **Full** for telemetry. Usage events do not include prompts, responses, file contents or credentials. You can include conversation text in an [agent feedback](#agent-feedback) report that you preview and approve.
 
 Change the level in **Settings → General → Privacy & telemetry** in the web and desktop apps. Settings lists a computer only when its level differs from this device. The mobile app has no level: the computer a phone is connected to sends the usage events, at that computer's level.
 
 ## Levels
 
-<<<<<<< HEAD
-## Enable telemetry
-
-- **Server or CLI**. Set `T3CODE_TELEMETRY_ENABLED=true` before starting. Set it to `false` or remove it and restart to turn telemetry off. `DO_NOT_TRACK=1` takes precedence.
-- **Desktop app**. Export `T3CODE_TELEMETRY_ENABLED=true` in your shell profile on macOS or Linux, or set it as a user environment variable on Windows, then restart the app.
-- **Managed policy**. Administrators can disable telemetry with `"telemetry": false` in [managed policy](./managed-policy.md#other-capabilities) for servers and desktop apps.
-- **RuCode mobile app**. Manage **Send crash reports** and **Send connection traces** separately in **Settings → About RuCode → Diagnostics** on your phone.
-=======
 - **Minimal** sends [individual usage events](#what-minimal-sends) with hashed IDs. [T3 Connect diagnostics](#separate-diagnostics) are also on.
 - **Full** adds [custom model names and more diagnostics](#what-full-adds), such as crash and performance reports. A custom model name [can reveal a private deployment](#what-full-can-reveal). Full takes effect as soon as you select it.
 - [**Off**](#turning-telemetry-off) stops usage events, automatic error reports, connection diagnostics and agent feedback delivery. RuCode sends no event when you turn telemetry off. The mobile app's own reports have [separate switches](#separate-diagnostics).
 
 ### What Minimal sends
->>>>>>> refs/upstream-sync/pin
 
 - **App and host:** app version, release channel, operating system, CPU architecture, WSL distribution family (such as Ubuntu or "other"), server mode, and client type.
 - **Clients:** surface (web, desktop, mobile, or CLI), browser name, device type and model, how the client connects, and the number of threads and projects.
@@ -31,13 +18,6 @@ Change the level in **Settings → General → Privacy & telemetry** in the web 
 - **Tools and features:** names of T3 tools that agents call, their outcome and error code, delegated task results, some feature names, and the outcome of ChatGPT sign-in and account transfer.
 - **Links:** hashed IDs that link an install to its devices and T3 Connect account. See [Identifiers](#identifiers).
 
-<<<<<<< HEAD
-T3 Connect sends connection timings, request paths, environment/thread IDs, and error types (no addresses, logs, or stack frames) to Axiom. On RuCode hosts, these traces require the telemetry opt-in above. `T3CODE_OTEL_SDK_DISABLED` or `OTEL_SDK_DISABLED` can disable export.
-
-## Agent feedback
-
-Agent feedback reports bugs or missing capabilities to upstream T3 Code. When server telemetry is enabled, reports go to T3 Code's ingest service at `ingest.t3.codes`. Configure **Settings → Labs → Agent feedback**:
-=======
 Each event has its own ID and timestamp. Minimal omits custom model names. No level sends repository names. A model name is sent when RuCode's bundled catalog has it, or when the provider's own list has it and you sign in to the vendor directly: a personal Google account or Gemini API key for Antigravity, a ChatGPT or OpenAI API key account for Codex, a Claude subscription or Anthropic API key for Claude. A direct sign-in can list early-access models, and their names are then sent. Any other model appears as `custom:<driver>`, for example `custom:codex`. This covers a custom endpoint or gateway, a cloud deployment such as Bedrock, Gemini Enterprise or Agent Platform, and a sign-in that RuCode cannot identify. Grok Build, Kiro and Muse Code have no bundled catalog, so they use the provider's own list in the same way. Mobile crash reporting is separate from the error reports that Full adds.
 
 ### What Full adds
@@ -130,11 +110,10 @@ We use these IDs to find your usage events. Mobile crash reports, connection tra
 
 ## Agent feedback
 
-Ask your agent to report a RuCode bug or missing capability to the T3 team. Choose how reports are sent in **Settings → Maintenance → Agent feedback**.
->>>>>>> refs/upstream-sync/pin
+Agent feedback reports bugs or missing capabilities to upstream T3 Code, through its ingest service at `ingest.t3.codes`. Ask your agent to report a RuCode bug or missing capability. Choose how reports are sent in **Settings → Maintenance → Agent feedback**.
 
-- **When I ask** (default) shows you a report when you ask for one. Nothing is sent until you approve it.
-- **Off** disables feedback tools and `t3 feedback`.
+- **Off** (default) disables feedback tools and `t3 feedback`.
+- **When I ask** shows you a report when you ask for one. Nothing is sent until you approve it.
 - **Automatic** also lets agents report RuCode problems on their own. These reports can include the problem kind, tool or command name, error code, provider, and model. They exclude report and conversation text. This mode enables `t3 feedback` CLI reporting (up to 10 reports per hour).
 
 A report you approve contains what the agent expected, what happened, and any workaround (up to 300 characters each), plus an outline of recent turns without their text. If you select **Include the conversation**, it also contains up to 16 KB of conversation text. A report sent without a card contains only the problem kind, the tool or command name, the error code when known, and the provider and model.

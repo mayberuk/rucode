@@ -1,5 +1,5 @@
 import * as NodeEvents from "node:events";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The launcher uses the Node spawn interface directly.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The launcher uses the Node spawn interface directly.
 import type * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -53,6 +53,7 @@ import { vi } from "vite-plus/test";
 
 import { createPendingAttachmentId } from "../attachmentStore.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as AuthHttp from "../auth/http.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import { repointLauncher } from "../cli/update.ts";
@@ -91,7 +92,7 @@ import * as ProjectHandlers from "../mcp/toolkits/project/handlers.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
@@ -102,10 +103,9 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ThreadImport from "../orchestration-v2/ThreadImportService.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
-import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DecisionAnswerFlow from "../pluginCards/core/decisionAnswerFlow.ts";
@@ -119,6 +119,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
@@ -216,10 +217,10 @@ const recordingAdapter = (
   starts: string[],
   instanceId = modelSelection.instanceId,
   driver = codexProvider.driver,
-): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+): ProviderAdapter.ProviderAdapter["Service"] => ({
   instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: (input) =>
     Effect.gen(function* () {
@@ -235,7 +236,7 @@ const recordingAdapter = (
           status: "ready",
           cwd: input.runtimePolicy.cwd ?? "/workspace",
           model: input.modelSelection.model,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           createdAt: now,
           updatedAt: now,
           lastError: null,
@@ -527,6 +528,7 @@ const makeServerUpdate = Effect.fnUntraced(function* (profile: Profile, supports
           }),
         }),
         Layer.mock(DesktopAppUpdate.DesktopAppUpdate)({ available: false }),
+        Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
         Layer.mock(ServiceLauncherClient.ServiceLauncherClient)({
           managed: true,
           protocol: SERVICE_LAUNCHER_PROTOCOL,
@@ -658,9 +660,13 @@ const makeBootService = Effect.fnUntraced(function* (profile: Profile) {
         if (input.command === "loginctl" && input.args[0] === "show-user") {
           return processResult(input.args.includes("--property=Name") ? "operator\n" : "yes\n");
         }
-        if (input.args.includes("--version")) {
+        if (input.args.includes("--launcher-protocol")) {
           return processResult(
-            `t3 v${input.command.includes(targetVersion) ? targetVersion : oldVersion}\n`,
+            JSON.stringify({
+              status: "ready",
+              version: input.command.includes(targetVersion) ? targetVersion : oldVersion,
+              launcherProtocol: Number(input.args.at(-1)),
+            }),
           );
         }
         if (input.args.includes("is-enabled")) return processResult("enabled\n");
@@ -923,7 +929,9 @@ const prepareWork = Effect.fnUntraced(function* (
         expect(yield* runRecords).toEqual([]);
       }),
       recover: Effect.gen(function* () {
-        yield* tick;
+        const { tracer, next } = yield* spanCompletions("ScheduledTaskService.runTask");
+        yield* tick.pipe(Effect.withTracer(tracer));
+        yield* next;
         yield* worker.drain();
         yield* tick;
         expect((yield* scheduled.list()).tasks).toMatchObject([
@@ -1325,7 +1333,9 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
     }),
     DocumentText.layer,
     Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-    Layer.mock(HandoffImport.HandoffImport)({}),
+    Layer.mock(HandoffImport.HandoffImport)({
+      destination: () => Effect.succeed({ projectId }),
+    }),
     WorktreeSetupTracker.layer,
     Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ get: () => Effect.succeed(null) }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -1338,7 +1348,10 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
     Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
     Layer.mock(TerminalManager.TerminalManager)({}),
     Layer.mock(TextGeneration.TextGeneration)({}),
-    layerNoTaskFolders,
+    Layer.mock(TaskFolders.TaskFolders)({
+      plan: () => Effect.succeed(null),
+      find: () => Effect.succeed(null),
+    }),
   );
   return Layer.mergeAll(
     IntentExecutor.layer,

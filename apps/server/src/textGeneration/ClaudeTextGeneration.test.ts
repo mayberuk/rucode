@@ -1,14 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-<<<<<<< HEAD
-import { ClaudeSettings, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-=======
 import {
   ClaudeSettings,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
+  EnvironmentId,
   ProviderInstanceId,
 } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
@@ -22,14 +19,10 @@ import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
-<<<<<<< HEAD
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { processProbeSource } from "../testUtils/processProbe.ts";
 import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as UsageService from "../usage/UsageService.ts";
-=======
->>>>>>> refs/upstream-sync/pin
 import {
   SYNTHETIC_CLAUDE_CAPABLE_MODEL,
   SYNTHETIC_CLAUDE_MODEL_CATALOG,
@@ -77,6 +70,7 @@ function withFakeClaudeEnv<A, E, R>(
     argsMustContain?: string;
     expectedTools?: string;
     argsMustNotContain?: string;
+    rejectsNoSessionPersistence?: boolean;
     stdinMustContain?: string;
     stdinMustNotContain?: string;
     imageRejection?: string;
@@ -102,6 +96,9 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_EXPECTED_TOOLS: input.expectedTools,
       T3_FAKE_CLAUDE_ARGS_MUST_CONTAIN: input.argsMustContain,
       T3_FAKE_CLAUDE_ARGS_MUST_NOT_CONTAIN: input.argsMustNotContain,
+      T3_FAKE_CLAUDE_REJECTS_NO_SESSION_PERSISTENCE: input.rejectsNoSessionPersistence
+        ? "1"
+        : undefined,
       T3_FAKE_CLAUDE_STDIN_MUST_CONTAIN: input.stdinMustContain,
       T3_FAKE_CLAUDE_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain,
       T3_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
@@ -399,7 +396,33 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     ),
   );
 
-<<<<<<< HEAD
+  it.effect("reports the stdout error over a stderr notice when the Claude CLI fails", () => {
+    const apiError = "API Error: 400 Model blocked by guardrail: 4 endpoints excluded";
+    const wrapperNotice = "Using the OpenRouter credential from the global credential file.";
+    return withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ is_error: true, api_error_status: 400, result: apiError }),
+        stderr: wrapperNotice,
+        exitCode: 1,
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Name this thread",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            }),
+          );
+
+          expect(error.detail).toBe(`Claude CLI command failed: ${apiError}`);
+        }),
+    );
+  });
+
   const titleInput = {
     cwd: process.cwd(),
     message: "Name this thread",
@@ -598,32 +621,4 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
       expect(JSON.stringify(logged)).toContain("Could not record a text generation run");
     }).pipe(Effect.scoped),
   );
-=======
-  it.effect("reports the stdout error over a stderr notice when the Claude CLI fails", () => {
-    const apiError = "API Error: 400 Model blocked by guardrail: 4 endpoints excluded";
-    const wrapperNotice = "Using the OpenRouter credential from the global credential file.";
-    return withFakeClaudeEnv(
-      {
-        output: JSON.stringify({ is_error: true, api_error_status: 400, result: apiError }),
-        stderr: wrapperNotice,
-        exitCode: 1,
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const error = yield* Effect.flip(
-            textGeneration.generateThreadTitle({
-              cwd: process.cwd(),
-              message: "Name this thread",
-              modelSelection: {
-                instanceId: ProviderInstanceId.make("claudeAgent"),
-                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
-              },
-            }),
-          );
-
-          expect(error.detail).toBe(`Claude CLI command failed: ${apiError}`);
-        }),
-    );
-  });
->>>>>>> refs/upstream-sync/pin
 });

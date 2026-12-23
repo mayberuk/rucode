@@ -17,11 +17,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-<<<<<<< HEAD
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
-=======
 import * as Context from "effect/Context";
->>>>>>> refs/upstream-sync/pin
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -2456,7 +2453,6 @@ describe("parseAgentSessionTranscript", () => {
     });
   });
 
-<<<<<<< HEAD
   const reviewCommand =
     "<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>";
   const modelCommand =
@@ -2627,7 +2623,8 @@ describe("parseAgentSessionTranscript", () => {
         "What happened?",
       ])?.messages.map((message) => message.text),
     ).toEqual(["What happened?", "Here is what happened."]);
-=======
+  });
+
   it("keeps a Claude prompt sent mid-turn, which Claude stores as a queued_command attachment", () => {
     const thread = AgentSessionScanner.parseAgentSessionTranscript({
       contents: [
@@ -2804,7 +2801,6 @@ describe("parseAgentSessionTranscript", () => {
     });
 
     expect(thread?.title).toBe("Why is this button red?");
->>>>>>> refs/upstream-sync/pin
   });
 
   it("uses the canonical Codex event when its turn has generated response context", () => {

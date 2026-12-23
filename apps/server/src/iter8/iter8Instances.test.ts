@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - these fixtures exercise Unix and loopback HTTP sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- these fixtures exercise Unix and loopback HTTP sockets.
 import * as NodeHttp from "node:http";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

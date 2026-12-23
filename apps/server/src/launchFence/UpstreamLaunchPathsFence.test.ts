@@ -4,8 +4,10 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  LaunchFenceHeldError,
   MessageId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -19,7 +21,12 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
+  type ServerProvider,
 } from "@t3tools/contracts";
+import {
+  createProviderVersionAdvisory,
+  makeProviderMaintenanceCapabilities,
+} from "@t3tools/provider-core/server/maintenanceResolver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,12 +34,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { repointLauncher } from "../cli/update.ts";
@@ -70,6 +79,9 @@ import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_Wo
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderAutoUpdate from "../provider/ProviderAutoUpdate.ts";
+import * as ProviderMaintenanceRunner from "../provider/providerMaintenanceRunner.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -348,9 +360,16 @@ const settlementLayer = (input: {
             threadId === settledThreadId
               ? Effect.succeed(settledThread)
               : Effect.die(`Unexpected thread read: ${threadId}`),
+          getShellSnapshot: () =>
+            Effect.succeed({
+              schemaVersion: 1,
+              snapshotSequence: 0,
+              threads: [],
+              archivedThreads: [],
+            }),
         }),
         Layer.mock(Orchestrator.OrchestratorV2)({
-          streamDomainEvents: Stream.fromQueue(input.events),
+          streamReactorEvents: () => Stream.fromQueue(input.events),
           dispatch: (command) => Effect.die(`Unexpected command: ${command.type}`),
           getThreadEventSequence: () => Effect.succeed(0),
           streamStoredEventsFrom: () => Stream.empty,
@@ -370,6 +389,7 @@ const settlementLayer = (input: {
         Layer.mock(PullRequestService.PullRequestService)({
           subscribeMerges: Effect.succeed(Stream.never),
           subscribeRefreshes: Stream.never,
+          pollsChecks: () => false,
         }),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
           resolve: () => Effect.succeed(null),
@@ -386,6 +406,15 @@ const settlementLayer = (input: {
       ),
     ),
   );
+
+// The settlement's own write queues its script.
+const persistSettleScript = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql`
+    INSERT INTO pending_settle_scripts (thread_id, settled_at)
+    VALUES (${settledThreadId}, ${DateTime.formatIso(settledAt)})
+  `,
+);
 
 /** Whichever comes first: the script's fence check, or the script itself starting. */
 const firstOf = (
@@ -414,12 +443,7 @@ it.layer(NodeServices.layer)("settle scripts", (it) => {
         const { fence, reads, close, release } = yield* realFence;
         yield* close(state);
         // What the stopped server left behind: a settlement whose script never reached a shell.
-        yield* Effect.provide(
-          Effect.flatMap(Effect.service(PendingSettleScripts.PendingSettleScripts), (pending) =>
-            pending.enqueue(settledThreadId, settledAt),
-          ),
-          PendingSettleScripts.layer,
-        );
+        yield* persistSettleScript;
         const scriptRuns =
           yield* Queue.unbounded<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput>();
         const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
@@ -462,6 +486,7 @@ it.layer(NodeServices.layer)("settle scripts", (it) => {
         yield* Effect.gen(function* () {
           const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
           yield* service.start();
+          yield* persistSettleScript;
           yield* Queue.offer(events, {
             type: "thread.settled",
             id: EventId.make("event:settled:fenced"),
@@ -636,6 +661,97 @@ it.layer(NodeServices.layer)("provider recovery after a restart", (it) => {
         assert.deepEqual(calls, [...testCase.calls]);
       }).pipe(Effect.provide(workerLayer(fence, calls)));
     }).pipe(Effect.scoped),
+  );
+});
+
+it.layer(NodeServices.layer)("provider auto-update", (it) => {
+  it.effect.each(heldStates)(
+    "installs no provider release and logs the fence as the reason while the fence is $state, and installs it after release",
+    ({ state }) =>
+      Effect.gen(function* () {
+        const { fence, close, release } = yield* realFence;
+        const driver = ProviderDriverKind.make("codex");
+        const maintenanceCapabilities = makeProviderMaintenanceCapabilities({
+          provider: driver,
+          packageName: "@openai/codex",
+          updateExecutable: "npm",
+          updateArgs: ["install", "-g", "@openai/codex@latest"],
+          updateLockKey: "npm-global",
+        });
+        const provider: ServerProvider = {
+          instanceId: ProviderInstanceId.make("codex"),
+          driver,
+          enabled: true,
+          installed: true,
+          version: "1.0.0",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-12-01T00:00:00.000Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+          versionAdvisory: createProviderVersionAdvisory({
+            driver,
+            currentVersion: "1.0.0",
+            latestVersion: "1.1.0",
+            maintenanceCapabilities,
+          }),
+        };
+        const installs: Array<string> = [];
+        const logged: Array<unknown> = [];
+        const logger = Logger.make(({ message }) => void logged.push(message));
+        const sweep = ProviderAutoUpdate.sweep(Effect.succeed(false));
+
+        yield* Effect.gen(function* () {
+          // An open fence lets the release start and finish its one-day wait.
+          yield* sweep;
+          yield* TestClock.adjust("1 day");
+
+          yield* close(state);
+          const hold = yield* fence.read;
+          assert.isNotNull(hold);
+          yield* sweep;
+          expect(installs).toEqual([]);
+          expect(logged).toContainEqual([
+            "Provider auto-update refused by the launch fence",
+            { reason: new LaunchFenceHeldError({ hold }).message },
+          ]);
+
+          yield* release;
+          yield* sweep;
+          expect(installs).toEqual(["codex"]);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              SqlitePersistence.layerMemory,
+              ServerSettings.layerTest({
+                autoUpdateProviders: true,
+                enableProviderUpdateChecks: true,
+              }),
+              Layer.succeed(LaunchFence.LaunchFence, fence),
+              Logger.layer([logger]),
+              Layer.mock(ProviderRegistry.ProviderRegistry)({
+                getProviders: Effect.succeed([provider]),
+                refresh: () => Effect.succeed([provider]),
+                getProviderMaintenanceCapabilitiesForInstance: () =>
+                  Effect.succeed(maintenanceCapabilities),
+              }),
+              Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({
+                updateProvider: (target) =>
+                  Effect.gen(function* () {
+                    const { canStart, provider: updated } =
+                      typeof target === "string"
+                        ? { canStart: undefined, provider: target }
+                        : target;
+                    if (canStart === undefined || (yield* canStart("1.1.0")))
+                      installs.push(updated);
+                    return { providers: [provider] };
+                  }),
+              }),
+            ),
+          ),
+        );
+      }).pipe(Effect.scoped),
   );
 });
 

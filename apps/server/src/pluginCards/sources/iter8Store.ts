@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - iter8's store is a plain SQLite file the server does not own.
 import * as NodeSqlite from "node:sqlite";
 
 import {

@@ -18,19 +18,14 @@ import { type M, msg } from "gt-react";
 
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
 
-<<<<<<< HEAD
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { isElectron } from "../env";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-=======
-import { tunnelsEnvironmentLoopback } from "../browser/browserTargetResolver";
 import {
   translatableError,
   markedTextEnglish,
   type MarkedText,
 } from "@t3tools/client-runtime/errors";
->>>>>>> refs/upstream-sync/pin
 import { environmentAtomList } from "./environmentAtomList";
 import { environmentSession } from "./session";
 

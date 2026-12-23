@@ -233,12 +233,8 @@ export function McpAppFrame(props: {
     }),
   );
   const awaitingUser =
-<<<<<<< HEAD
     conversation !== null &&
     (conversation.hasPendingApprovals || isHeldForInput(conversation.source));
-  const live = { awaitingUser, theme: htmlTheme, props, insets, toolDefinition, navigation };
-=======
-    conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
   const live = {
     awaitingUser,
     theme: htmlTheme,
@@ -248,7 +244,6 @@ export function McpAppFrame(props: {
     navigation,
     openInspectorPreview,
   };
->>>>>>> refs/upstream-sync/pin
   const latest = useRef(live);
   const [host, setHost] = useState<McpAppHost | null>(null);
   useEffect(() => {

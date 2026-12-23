@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Digest is effectful; accountKeyFor has a synchronous API.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest is effectful; accountKeyFor has a synchronous API.
 import * as NodeCrypto from "node:crypto";
 import type { ProviderInstanceId } from "@t3tools/contracts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";

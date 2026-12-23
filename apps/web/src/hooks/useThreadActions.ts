@@ -1107,7 +1107,6 @@ export function useThreadActions() {
     showThreadUndoNotice({
       action: "Settled",
       claim: action,
-<<<<<<< HEAD
       notesMarkedDone: changed.length,
       undo: async () => {
         const undone = await runUndoPlan(target, undoPlan);
@@ -1122,11 +1121,7 @@ export function useThreadActions() {
         );
         return restored.find((result) => result._tag === "Failure") ?? undone;
       },
-      failureTitle: m(msg("Failed to undo settle")),
-=======
-      undo: () => runUndoPlan(target, undoPlan),
       failureTitle: msg("Failed to undo settle"),
->>>>>>> refs/upstream-sync/pin
     });
     return result;
   };

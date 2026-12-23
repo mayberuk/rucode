@@ -13,15 +13,15 @@ import {
   useComposerDraftStore,
   type ComposerThreadDraftState,
 } from "../../composerDraftStore";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { buildMessageContext } from "../../lib/composerContextRecords";
 import { type NoteChipRef, noteContextReference } from "../../lib/noteContext";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
-<<<<<<< HEAD
 import { snapshotComposerSend } from "../ChatView.logic";
 import { restoreComposerDraft } from "./chatViewSend";
 import {
   composerDraftContentChanged,
+  environmentsReadingEveryThread,
   linkSentNotes,
   multipleModelSendBlock,
   type NoteSendPreparation,
@@ -29,12 +29,6 @@ import {
   prepareNoteSend,
   skippedNoteFilesCopy,
   referencedNoteContexts,
-=======
-import {
-  composerDraftContentChanged,
-  environmentsReadingEveryThread,
-  multipleModelSendBlock,
->>>>>>> refs/upstream-sync/pin
 } from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");
@@ -174,7 +168,6 @@ describe("multipleModelSendBlock", () => {
   });
 });
 
-<<<<<<< HEAD
 const noteRef = (key: string, title: string, environmentId = local): NoteChipRef => ({
   environmentId,
   projectId: ProjectId.make("project-1"),
@@ -542,7 +535,9 @@ describe("linkSentNotes", () => {
         title: "Beta now",
       },
     ]);
-=======
+  });
+});
+
 describe("environmentsReadingEveryThread", () => {
   const remote = EnvironmentId.make("remote");
   const remoteThread = threadContextRecord(scopeThreadRef(remote, ThreadId.make("b")), "Remote");
@@ -566,6 +561,5 @@ describe("environmentsReadingEveryThread", () => {
     expect(readers([localThread, remoteThread], local, [remote])).toEqual([local]);
     expect(readers([localThread, remoteThread], local, [])).toEqual([]);
     expect(readers([localThread, remoteThread], remote, [])).toEqual([]);
->>>>>>> refs/upstream-sync/pin
   });
 });

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Builds fixture trees synchronously and runs the real CLI against a temp git repo.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds fixture trees synchronously and runs the real CLI against a temp git repo.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -24,17 +24,19 @@ import {
   type ShortcutMatchContext,
 } from "./keybindings";
 
-<<<<<<< HEAD
-export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear" | "handoff";
-=======
 export {
   detectComposerTrigger,
   type ComposerTrigger,
   type ComposerTriggerKind,
 } from "@t3tools/shared/composerTrigger";
-export type ComposerSlashCommand = "model" | "secret" | "side" | "btw" | "clear" | "fork";
->>>>>>> refs/upstream-sync/pin
+export type ComposerSlashCommand =
+  | "model"
+  | "secret"
+  | "side"
+  | "btw"
+  | "clear"
+  | "handoff"
+  | "fork";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export function isPathSuggestionCurrent(

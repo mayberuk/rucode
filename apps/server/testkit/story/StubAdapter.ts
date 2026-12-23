@@ -249,6 +249,7 @@ export const make = (input: {
             attachments: turn.message.attachments.map((attachment) => attachment.name),
             model: turn.modelSelection.model,
             cwd: turn.runtimePolicy.cwd,
+            appContext: turn.appContext ?? [],
             providerThreadId: turn.providerThread.id,
             raw: turn,
           });

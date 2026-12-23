@@ -428,15 +428,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
   t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-<<<<<<< HEAD
+  t3_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_update: tool(
     ["Update", "Updating", "Updated", "RuCode thread metadata"],
     "thread-update",
   ),
-=======
-  t3_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-  t3_thread_update: tool(["Update", "Updating", "Updated", "RuCode thread metadata"], "thread-update"),
->>>>>>> refs/upstream-sync/pin
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -447,6 +443,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_handoff: tool(
     ["Ask", "Asking", "Asked", "to move this thread to another environment"],
     "thread-update",
+  ),
+  t3_thread_fresh_handoff: tool(
+    ["Hand off", "Handing off", "Handed off", "to a fresh thread"],
+    "thread-create",
   ),
   t3_environment_links: tool(
     ["List", "Listing", "Listed", "linked environments"],

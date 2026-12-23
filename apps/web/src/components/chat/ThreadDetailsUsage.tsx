@@ -24,17 +24,12 @@ import {
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { makeWindow } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
-<<<<<<< HEAD
-import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, useGT, useLocale, useMessages, plural, part } from "gt-react";
-import { useId, useRef, useState, type JSX, type ReactNode } from "react";
-=======
 import { groupBy } from "effect/Array";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { msg, part, plural, useGT, useMessages } from "gt-react";
+import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
->>>>>>> refs/upstream-sync/pin
+import { useId, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
@@ -49,29 +44,22 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { useThreadInitiative } from "../../pluginCards/live/liveAtoms";
 import { useEnvironment } from "../../state/environments";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
-<<<<<<< HEAD
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { PaceIcon } from "../usage/UsageLimits";
-import { formatContextWindowCompactionMessage } from "./compaction.logic";
-import { AccountSummary } from "./ComposerUsageLimits";
-=======
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
+import { AccountSummary } from "./ComposerUsageLimits";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
->>>>>>> refs/upstream-sync/pin
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   nextPoolReset,
@@ -138,9 +126,8 @@ export interface ThreadDetailsUsageInput {
 
 export type UsageTone = "error" | "warning" | null;
 
-<<<<<<< HEAD
 function threadUsageAccount(
-  { providerInstanceId, model, providers, sources }: Omit<ThreadDetailsUsageInput, "contextWindow">,
+  { providerInstanceId, model, providers, sources }: Omit<UsageMeterProps, "environmentId">,
   now: number,
 ) {
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
@@ -302,7 +289,27 @@ function visibleUsageEstimate(
 
 type UsageMeterProps = Omit<ThreadDetailsUsageInput, "contextWindow"> & {
   readonly environmentId: EnvironmentId;
+  readonly providers: readonly ServerProvider[];
 };
+
+function useProvidersForCwd(environmentId: EnvironmentId, cwd: string | null) {
+  return resolveProvidersForCwd(
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS,
+    cwd,
+  );
+}
+
+export function ThreadDetailsThreadUsageMeter({
+  cwd,
+  ...props
+}: Omit<UsageMeterProps, "providers"> & {
+  readonly threadId: ThreadId;
+  readonly cwd: string | null;
+}) {
+  return (
+    <ThreadDetailsUsageMeter {...props} providers={useProvidersForCwd(props.environmentId, cwd)} />
+  );
+}
 
 export function ThreadDetailsUsageMeter({
   threadId,
@@ -591,17 +598,14 @@ function UsageMeter({
   );
 }
 
-function limitTone(left: number): UsageTone {
-=======
 function limitTone(left: number, ahead: boolean): UsageTone {
->>>>>>> refs/upstream-sync/pin
   if (left <= 10) return "error";
   if (left <= 20 || ahead) return "warning";
   return null;
 }
 
 function openUsageLimits() {
-  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "limits" });
+  saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "accounts" });
 }
 
 export function ThreadDetailsUsage({
@@ -616,10 +620,7 @@ export function ThreadDetailsUsage({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const providers = resolveProvidersForCwd(
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS,
-    cwd,
-  );
+  const providers = useProvidersForCwd(environmentId, cwd);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();

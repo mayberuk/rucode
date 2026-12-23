@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fixtures need real directory modes, owners and symlinks.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures need real directory modes, owners and symlinks.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

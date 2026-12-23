@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
   EnvironmentId,
@@ -6,22 +5,13 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-=======
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
->>>>>>> refs/upstream-sync/pin
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactElement } from "react";
-<<<<<<< HEAD
-import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
-=======
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
-
->>>>>>> refs/upstream-sync/pin
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import "../index.css";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -30,10 +20,14 @@ import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
 import ChatMarkdown from "./ChatMarkdown";
+import { ChunkedMarkdown } from "./files/ChunkedMarkdown";
 import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
-} from "../markdown-clipboard";
+  serializeTableElementForChat,
+  serializeTableElementToCsv,
+  serializeTableElementToHtml,
+} from "@t3tools/shared/markdownClipboard";
 import { readAloudController } from "../speech/readAloud";
 import {
   jumpReadAloudOnClick,
@@ -57,27 +51,9 @@ const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
 }));
 
 const parsedSources = vi.hoisted(() => [] as string[]);
-<<<<<<< HEAD
 
 const nativeFileDrag = vi.hoisted(() => ({ enabled: false }));
 
-=======
-const resolvedFaviconUrls = vi.hoisted(() => new Set<string>());
-const nativeFileDrag = vi.hoisted(() => ({ enabled: false }));
-vi.mock(import("@t3tools/shared/favicon"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    faviconUrlForOrigin: (...args: Parameters<typeof actual.faviconUrlForOrigin>) => {
-      const resolved = actual.faviconUrlForOrigin(...args);
-      if (resolved === null) return null;
-      resolvedFaviconUrls.add(resolved);
-      // Avoid live favicon fetches (and empty-404 onError races) in browser tests.
-      return "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-    },
-  };
-});
->>>>>>> refs/upstream-sync/pin
 vi.mock(import("../useNativeFileDrag"), async (original) => {
   const actual = await original();
   return {
@@ -184,9 +160,7 @@ vi.mock(import("../state/filesystem"), async (original) => {
         : actual.useFilesystemReadAccess(environmentId)) as never,
   };
 });
-<<<<<<< HEAD
 
-=======
 const contextMenuChoice = vi.hoisted(() => ({ value: null as string | null }));
 vi.mock(import("../localApi"), async (original) => {
   const actual = await original();
@@ -198,7 +172,7 @@ vi.mock(import("../localApi"), async (original) => {
         : { contextMenu: { show: async () => contextMenuChoice.value } }) as never,
   };
 });
->>>>>>> refs/upstream-sync/pin
+
 const threadWorktrees = vi.hoisted(() => new Map<string, string>());
 
 vi.mock(import("../state/entities"), async (original) => {
@@ -298,25 +272,6 @@ vi.mock(import("../speech/readAloud"), async () => {
   };
 });
 
-<<<<<<< HEAD
-=======
-import ChatMarkdown from "./ChatMarkdown";
-import { ChunkedMarkdown } from "./files/ChunkedMarkdown";
-import {
-  chatMarkdownClipboardPayload,
-  serializeRenderedMarkdownFragment,
-  serializeTableElementForChat,
-  serializeTableElementToCsv,
-  serializeTableElementToHtml,
-} from "@t3tools/shared/markdownClipboard";
-import { readAloudController } from "../speech/readAloud";
-import {
-  jumpReadAloudOnClick,
-  readAloudHighlightRoot,
-  readAloudSourceAt,
-} from "../speech/readAloudHighlight";
-
->>>>>>> refs/upstream-sync/pin
 it("paints the block and the repeated word being read aloud, and clears them on stop", async () => {
   const markdown =
     "Status amber complete.\n\nStatus cedar complete.\n\n- The cat saw the **cat** nap.\n  - nested cat\n\nThen:\n\n1. The server starts.\n\n   The server stops.\n\n- Check the logs.\n  > Check the docs.\n\nSources:\n\n- See https://github.com/pingdotgg/t3code\n  - Nested child one\n  - More on GitHub\n- > Quoted alpha words.";
@@ -640,7 +595,6 @@ it("tints a block formula while its words are spoken", async () => {
 function setup() {
   appearance.value = "light";
   parsedSources.length = 0;
-  resolvedFaviconUrls.clear();
   settingsOverrides.mathRenderingEnabled = false;
   nativeFileDrag.enabled = false;
   renderDiagram.mockReset();
@@ -828,19 +782,11 @@ describe("ChatMarkdown favicon privacy", () => {
     const markdown = (url: string) => <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />;
     await using screen = await render(markdown("https://example.com"));
     const { container, rerender } = screen;
-<<<<<<< HEAD
     expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.com");
-=======
-    const expectedExampleFaviconUrl =
-      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&url=http%3A%2F%2Fexample.com&size=32";
-    expect([...resolvedFaviconUrls]).toEqual([expectedExampleFaviconUrl]);
-    expect(container.querySelectorAll("img")).toHaveLength(1);
->>>>>>> refs/upstream-sync/pin
     for (const url of ["http://192.168.1.10:8080", "http://localhost:3000", "http://home.arpa"]) {
       await rerender(markdown(url));
       expect(container.querySelectorAll("img")).toHaveLength(0);
     }
-    expect([...resolvedFaviconUrls]).toEqual([expectedExampleFaviconUrl]);
     await rerender(markdown("https://example.com"));
     expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.com");
     await rerender(markdown("https://github.com/pingdotgg/t3code/pull/1"));
@@ -2056,7 +2002,6 @@ it("reads a list item's word from its text, not from a formula's TeX beside it",
   );
 });
 
-<<<<<<< HEAD
 describe("ChatMarkdown remote media", () => {
   // The approval set lives for the whole module, so every case uses a URL no other case does.
   const pixel =
@@ -3165,7 +3110,8 @@ describe("sent message details", () => {
     expect(screen.container.querySelector("pre")).toBeNull();
     expect(visiblePairs(screen.container).map(([number]) => number)).toEqual(["1"]);
   });
-=======
+});
+
 describe("ChatMarkdown copy of a triple-clicked paragraph", () => {
   it.each([
     "## Next steps",
@@ -3286,5 +3232,4 @@ it("follows a link to a heading in a separate reply in the same pop-out", async 
   doc.querySelector("a")!.click();
   expect(popoutScroll).toHaveBeenCalledOnce();
   expect(mainScroll).not.toHaveBeenCalled();
->>>>>>> refs/upstream-sync/pin
 });

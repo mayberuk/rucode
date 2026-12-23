@@ -57,25 +57,20 @@ export function Notice(props: {
           />
         </View>
       ) : null}
-<<<<<<< HEAD
-      <View className="min-w-0 flex-1 items-start gap-2">
-=======
-      <View className="min-w-0 flex-1 gap-0.5">
+      <View className={cn("min-w-0 flex-1 items-start", props.action ? "gap-2" : "gap-0.5")}>
         {props.title ? (
           <AppText selectable className={cn("text-base font-t3-semibold", tone.text)}>
             {props.title}
           </AppText>
         ) : null}
->>>>>>> refs/upstream-sync/pin
         <AppText
           selectable
           textRole="footnote"
           accessibilityLiveRegion="polite"
-<<<<<<< HEAD
           className={cn(
             "self-stretch",
-            danger ? "text-danger-foreground" : "text-foreground",
-            !props.floating && "font-t3-medium",
+            tone.text,
+            !props.floating && !props.title && "font-t3-medium",
           )}
         >
           {props.message}
@@ -83,17 +78,11 @@ export function Notice(props: {
         {props.action ? (
           <Button
             size="compact"
-            tone={danger ? "danger" : "secondary"}
+            tone={props.tone === "danger" ? "danger" : "secondary"}
             label={props.action.label}
             onPress={props.action.onPress}
           />
         ) : null}
-=======
-          className={cn(tone.text, !props.floating && !props.title && "font-t3-medium")}
-        >
-          {props.message}
-        </AppText>
->>>>>>> refs/upstream-sync/pin
       </View>
       {props.onDismiss ? (
         <Pressable

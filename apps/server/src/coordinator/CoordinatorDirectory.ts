@@ -108,7 +108,7 @@ const make = Effect.gen(function* () {
     | { readonly peers: readonly CoordinatorPeer[] }
     | { readonly ready: Effect.Effect<readonly CoordinatorPeer[]> }
   > = Effect.gen(function* () {
-    if (!(yield* links.enabled)) return { peers: [] };
+    if (links.disabled !== undefined) return { peers: [] };
     const { running, now } = yield* startRefresh;
     if (running !== undefined) {
       const ready = Fiber.join(running.fiber);
@@ -147,11 +147,7 @@ const make = Effect.gen(function* () {
     if ("peers" in read) return yield* resolve(subject, read.peers);
     return {
       kind: "pending" as const,
-      ready: read.ready.pipe(
-        Effect.flatMap((peers) =>
-          links.enabled.pipe(Effect.flatMap((enabled) => resolve(subject, enabled ? peers : []))),
-        ),
-      ),
+      ready: read.ready.pipe(Effect.flatMap((peers) => resolve(subject, peers))),
     };
   });
   return CoordinatorDirectory.of({

@@ -1,14 +1,46 @@
-<<<<<<< HEAD
+import * as NodeWS from "@effect/platform-node/NodeWS";
+import {
+  AuthOrchestrationReadScope,
+  AuthDiagnosticsReadScope,
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  UsageDay,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  WS_METHODS,
+  WsRpcGroup,
+  type ServerConfig as ServerConfigSnapshot,
+  type ServerProviderUsageWindow,
+  type UsageSummary,
+} from "@t3tools/contracts";
+import {
+  collectHttpQuotaSources,
+  collectLimitAccounts,
+  remainingPercent,
+} from "@t3tools/shared/usageLimits";
+import { collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
+import { CacheSavings } from "@t3tools/shared/usageMerge";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
-import { Command } from "effect/cli";
-import * as CliError from "effect/cli/CliError";
+import * as Runtime from "effect/Runtime";
+import * as Schema from "effect/Schema";
+import * as Socket from "effect/socket/Socket";
+import * as Stream from "effect/Stream";
+import { CliError, Command, Flag, GlobalFlag } from "effect/cli";
+import { FetchHttpClient } from "effect/http";
+import { RpcClient, RpcSerialization } from "effect/rpc";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { resolveBaseDir } from "../os-jank.ts";
-import { baseDirFlag } from "./config.ts";
+import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
+import { baseDirFlag, resolveCliAuthConfig, type CliAuthLocationFlags } from "./config.ts";
 
 // Only the presence of a dev URL selects the `dev` state directory; its value is unused.
 const DEV_STATE_PLACEHOLDER_URL = new URL("http://localhost");
@@ -64,48 +96,8 @@ const otelEnvCommand = Command.make("otel-env", { baseDir: baseDirFlag }).pipe(
         userMessage: receiverNotStartedMessage,
       });
     }),
-=======
-import * as NodeWS from "@effect/platform-node/NodeWS";
-import {
-  AuthOrchestrationReadScope,
-  AuthDiagnosticsReadScope,
-  CLIENT_CAPABILITIES_QUERY_PARAM,
-  HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
-  UsageDay,
-  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  WS_METHODS,
-  WsRpcGroup,
-  type ServerConfig as ServerConfigSnapshot,
-  type ServerProviderUsageWindow,
-  type UsageSummary,
-} from "@t3tools/contracts";
-import {
-  collectHttpQuotaSources,
-  collectLimitAccounts,
-  remainingPercent,
-} from "@t3tools/shared/usageLimits";
-import { collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
-import { CacheSavings } from "@t3tools/shared/usageMerge";
-import * as Console from "effect/Console";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
-import * as Option from "effect/Option";
-import * as Runtime from "effect/Runtime";
-import * as Schema from "effect/Schema";
-import * as Socket from "effect/socket/Socket";
-import * as Stream from "effect/Stream";
-import { Command, Flag, GlobalFlag } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
-import { RpcClient, RpcSerialization } from "effect/rpc";
-
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as ServerConfig from "../config.ts";
-import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
-import { baseDirFlag, resolveCliAuthConfig, type CliAuthLocationFlags } from "./config.ts";
+  ),
+);
 
 class UsageCommandError extends Schema.TaggedError<UsageCommandError>()("UsageCommandError", {
   message: Schema.String,
@@ -343,15 +335,10 @@ const runUsage = Effect.fn("cli.usage")(
   },
   Effect.tapError((error) =>
     isUsageCommandError(error) ? Console.error(error.message) : Effect.void,
->>>>>>> refs/upstream-sync/pin
   ),
 );
 
 export const usageCommand = Command.make("usage").pipe(
-<<<<<<< HEAD
-  Command.withDescription("Usage ledger tools."),
-  Command.withSubcommands([otelEnvCommand]),
-=======
   Command.withDescription(
     "Read usage and subscription limits as JSON from the running local server.",
   ),
@@ -384,6 +371,6 @@ export const usageCommand = Command.make("usage").pipe(
         Command.withHandler((flags) => runUsage(name, flags)),
       ),
     ),
+    otelEnvCommand,
   ]),
->>>>>>> refs/upstream-sync/pin
 );

@@ -1,7 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentId, PluginRun, PluginRunRole, PluginRunSession } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -10,7 +11,6 @@ import { cn } from "~/lib/utils";
 import { runsAtoms } from "~/rpc/runs";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
@@ -173,12 +173,13 @@ function SessionRow({
   readonly now: number;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const label = gt`Session ${{ incarnation: session.incarnation }}`;
   const detail = current
     ? gt`Current`
     : session.endedAt === null
       ? null
-      : gt`ended ${{ ago: formatRelativeTimeLabel(session.endedAt, now) }}`;
+      : gt`ended ${{ ago: formatRelativeTimeLabel(session.endedAt, messages, now) }}`;
   if (session.threadId === null) {
     return (
       <div className="flex min-h-7 items-center gap-2 px-2.5 text-xs text-foreground/80">

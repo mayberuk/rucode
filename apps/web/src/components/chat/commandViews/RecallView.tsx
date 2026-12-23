@@ -1,5 +1,5 @@
 import type { RecallView as RecallViewModel } from "@t3tools/shared/commandViews/types";
-import { useGT, plural, part } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { HistoryIcon } from "lucide-react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -37,6 +37,7 @@ function rowsOf(view: RecallViewModel): ReadonlyArray<RecallRow> {
 
 export function RecallView({ view }: { readonly view: RecallViewModel }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const rows = rowsOf(view);
   const sessionCount =
@@ -75,7 +76,8 @@ export function RecallView({ view }: { readonly view: RecallViewModel }) {
                   </span>
                 ) : null}
                 <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                  {formatDayAwareTimestamp(row.ts, timestampFormat) || row.ts}
+                  {formatDayAwareTimestamp(row.ts, timestampFormat, undefined, undefined, m) ||
+                    row.ts}
                 </span>
               </div>
               {row.snippet ? (

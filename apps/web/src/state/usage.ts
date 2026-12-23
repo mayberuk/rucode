@@ -3,11 +3,6 @@ import {
   AuthProvidersManageScope,
   AuthDiagnosticsReadScope,
   type EnvironmentId,
-<<<<<<< HEAD
-  type UsageAccessRequest,
-  type UsageSummary,
-=======
->>>>>>> refs/upstream-sync/pin
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -106,16 +101,6 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
-<<<<<<< HEAD
-function mergeAnsweredUsage(environments: readonly EnvironmentUsageStatus[]): MergedUsage {
-  const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
-    summary === null ? [] : [{ environmentId, label, summary }],
-  );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
-}
-
-=======
->>>>>>> refs/upstream-sync/pin
 const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
 
 function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean {

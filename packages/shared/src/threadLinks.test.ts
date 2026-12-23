@@ -306,15 +306,14 @@ describe("thread links", () => {
   });
 });
 
-<<<<<<< HEAD
 describe.each([
   ["with no other origin registered", null],
   ["beside a registered origin", DEVBOX],
 ])("hosted thread links %s", (_state, registered) => {
   beforeEach(() => {
     if (registered !== null) registerThreadLinkOrigin(registered);
-=======
-describe("hosted thread links", () => {
+  });
+
   it("reads either thread route on an app origin, and nothing else there", () => {
     const origins = ["https://t3.example.com:8443"];
     const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
@@ -327,7 +326,6 @@ describe("hosted thread links", () => {
     for (const path of ["/api/environment", "/settings/about", "/draft/draft-1", "/a/b/c"]) {
       expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`, origins)).toBeNull();
     }
->>>>>>> refs/upstream-sync/pin
   });
 
   it("escapes every id character a sentence or path could claim, and reads it back", () => {

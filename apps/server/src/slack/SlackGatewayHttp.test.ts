@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/require-post-message-target-origin -- SlackWriter.postMessage is a Slack post, not a window message.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeUtil from "node:util";

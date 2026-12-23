@@ -1,9 +1,17 @@
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  ProviderInstanceId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { mSource, type M } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
+import { presentThreadShell } from "./models.ts";
 import { threadGroupEditTargets } from "./threadGroups.ts";
 import { sortActiveThreadsByOrderKey } from "./threadSort.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
@@ -133,6 +141,63 @@ describe("buildThreadListItems", () => {
         settledOpen!.id,
       ],
     );
+  });
+
+  it("leaves out a thread a coordinator runs until it is released or waits for the person", () => {
+    const base = active!;
+    const thread = (id: string, shell: Partial<OrchestrationV2ThreadShell> = {}) => ({
+      ...presentThreadShell(base.environmentId, {
+        ...base.source,
+        pendingRuntimeRequest: null,
+        overseenByThreadId: ThreadId.make("coordinator"),
+        ...shell,
+        id: ThreadId.make(id),
+        title: `Overseen ${id}`,
+      }),
+      pinnedAt: null,
+      settledOverride: null,
+    });
+    const request = (
+      id: string,
+      kind: "command" | "user_input",
+      fields: { readonly userOnly?: true } = {},
+    ) => ({
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make(id),
+        kind,
+        createdAt: DateTime.makeUnsafe(NOW),
+        ...fields,
+      },
+    });
+    const threads = [
+      thread("driver"),
+      thread("failed", { status: "failed" }),
+      thread("recorded-question", request("question:3f2a", "user_input")),
+      thread("approval", request("request-1", "command")),
+      thread("secret", request("item-1", "user_input", { userOnly: true })),
+      thread("sign-in", {
+        pendingBackgroundTasks: [
+          { taskId: "login", kind: "command", needsUserAction: true, needsUserActionAt: NOW },
+        ],
+      }),
+      { ...thread("subagent-approval"), pendingSubagentRequest: "approval" as const },
+      thread("released", { overseenByThreadId: null }),
+    ];
+    const list = (input: { searchQuery?: string; selectedThreadKey?: string } = {}) =>
+      buildThreadListItems({
+        threads,
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        ...input,
+      }).items.map((item) => item.thread.id);
+
+    const listed = ["approval", "secret", "sign-in", "subagent-approval", "released"];
+    expect(list().toSorted()).toEqual(listed.toSorted());
+    expect(list({ selectedThreadKey: `${base.environmentId}:driver` }).toSorted()).toEqual(
+      ["driver", ...listed].toSorted(),
+    );
+    expect(list({ searchQuery: "Overseen driver" })).toEqual(["driver"]);
   });
 
   it("lays out collapsible group headings and shares snooze wake labels", () => {

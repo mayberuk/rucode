@@ -60,20 +60,14 @@ import {
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
-<<<<<<< HEAD
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
+import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { LocalCommandChip } from "./commandViews/LocalCommandChip";
 import { SentAnswersCard } from "./confirmBlock/SentAnswersCard";
 import { useSentAnswers } from "./confirmBlock/useSentAnswers";
 import type { LocalCommandParts } from "./commandViews/commandNote.logic";
-=======
-import { Button } from "../ui/button";
-import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
->>>>>>> refs/upstream-sync/pin
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -430,7 +424,6 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
     ) : null;
   return (
     <>
-<<<<<<< HEAD
       {item?.type === "user_message" && item.freshContext ? (
         <FreshSessionRow
           threadRef={ctx.threadRef}
@@ -438,12 +431,6 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
           timestampFormat={ctx.timestampFormat}
         />
       ) : null}
-      {modelSwitch ? (
-        <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
-      ) : null}
-      <UserMessageContent row={row} />
-=======
-      {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
       {specialRow ? (
         <>
           {specialRow}
@@ -451,36 +438,12 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         </>
       ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
         <AutomationMessageRow row={row} note={note} />
+      ) : row.message.senderThreadId === undefined || row.message.linkedSender !== undefined ? (
+        <UserTimelineRow row={row} supervisor={null} note={note} />
       ) : (
-        <UserTimelineRow row={row} note={note} />
+        <SupervisorAwareRow row={row} senderThreadId={row.message.senderThreadId} note={note} />
       )}
->>>>>>> refs/upstream-sync/pin
     </>
-  );
-}
-
-<<<<<<< HEAD
-function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
-  const ctx = use(TimelineRowCtx);
-  return ctx.workflowOpening?.messageId === row.message.id ? (
-    <WorkflowOpeningBlock
-      opening={ctx.workflowOpening}
-      environmentId={ctx.activeThreadEnvironmentId}
-      onOpenThread={(threadId, intent) =>
-        ctx.onOpenThread(ThreadId.make(threadId), undefined, intent)
-      }
-    />
-  ) : isThreadMoveMessage(row.message) ? (
-    <ThreadMovedRow
-      fromEnvironmentId={row.message.linkedSender?.environmentId ?? null}
-      toEnvironmentId={ctx.activeThreadEnvironmentId}
-    />
-  ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
-    <AutomationMessageRow row={row} />
-  ) : row.message.senderThreadId === undefined || row.message.linkedSender !== undefined ? (
-    <UserTimelineRow row={row} supervisor={null} />
-  ) : (
-    <SupervisorAwareRow row={row} senderThreadId={row.message.senderThreadId} />
   );
 }
 
@@ -488,6 +451,7 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
 function SupervisorAwareRow(props: {
   readonly row: Extract<TimelineRow, { kind: "message" }>;
   readonly senderThreadId: ThreadId;
+  readonly note: ReactNode;
 }) {
   const ctx = use(TimelineRowCtx);
   const supervisor = useSupervisorNote({
@@ -496,11 +460,9 @@ function SupervisorAwareRow(props: {
     senderThreadId: props.senderThreadId,
     messageId: props.row.message.id,
   });
-  return <UserTimelineRow row={props.row} supervisor={supervisor} />;
+  return <UserTimelineRow row={props.row} supervisor={supervisor} note={props.note} />;
 }
 
-=======
->>>>>>> refs/upstream-sync/pin
 /**
  * Where a thread that moved from another machine picks up; what is above it happened there.
  * Drawn as a context handoff is, with the two machines in place of the two models.
@@ -740,17 +702,12 @@ export function FoldedMessageHeader(props: {
 
 function UserTimelineRow({
   row,
-<<<<<<< HEAD
   supervisor,
-}: {
-  row: Extract<TimelineRow, { kind: "message" }>;
-  supervisor: SupervisorNoteView | null;
-=======
   note,
 }: {
   row: Extract<TimelineRow, { kind: "message" }>;
+  supervisor: SupervisorNoteView | null;
   note: ReactNode;
->>>>>>> refs/upstream-sync/pin
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
@@ -790,7 +747,12 @@ function UserTimelineRow({
   const userMessage = resolveUserMessagePresentation(row.message);
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
-  const author = userMessage.attribution === "t3code" ? "RuCode" : ownerAuthor;
+  const author =
+    supervisor !== null
+      ? supervisorLabel
+      : userMessage.attribution === "t3code"
+        ? "RuCode"
+        : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent" && supervisor === null;
   const [expanded, setExpanded] = useState(false);
@@ -802,19 +764,11 @@ function UserTimelineRow({
   const senderLabel =
     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-<<<<<<< HEAD
-  const citations = collectAssistantCitations(resolvedContext.text);
-  const sentAnswers = useSentAnswers(
-    ctx.threadRef,
-    row.message.id,
-    resolvedContext.text,
-    citations,
-  );
+  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  const citations = collectAssistantCitations(body.text);
+  const sentAnswers = useSentAnswers(ctx.threadRef, row.message.id, body.text, citations);
   const commentCount = citations.length;
   const showSentDetails = commentCount > 0 || sentAnswers !== null;
-=======
-  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
->>>>>>> refs/upstream-sync/pin
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -1204,15 +1158,6 @@ function UserTimelineRow({
         floatActions || showSentDetails ? "max-w-full flex-wrap" : "shrink-0",
       )}
     >
-<<<<<<< HEAD
-      {folded && senderRef && canOpenSender ? (
-        <InlineButton
-          onClick={() => ctx.onOpenThread(senderRef.threadId, senderRef.environmentId)}
-          tone="muted"
-        >
-          <T>Open thread</T>
-        </InlineButton>
-      ) : null}
       {showSentDetails ? (
         <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
           <ChevronRightIcon
@@ -1222,8 +1167,6 @@ function UserTimelineRow({
           {gt`What the agent receives`}
         </CollapsibleTrigger>
       ) : null}
-=======
->>>>>>> refs/upstream-sync/pin
       <SharedTooltipTrigger
         render={
           <time
@@ -1281,7 +1224,9 @@ function UserTimelineRow({
     </div>
   );
   const footerActions =
-    !folded || expanded ? (
+    folded && !expanded ? null : showSentDetails ? (
+      <SentMessageDetails key={row.message.id} text={row.message.text} actions={messageActions} />
+    ) : (
       <div
         className={cn(
           "flex justify-end",
@@ -1292,7 +1237,7 @@ function UserTimelineRow({
       >
         {messageActions}
       </div>
-    ) : null;
+    );
   return (
     <div
       className="group @container flex flex-col items-end gap-1"
@@ -1313,32 +1258,15 @@ function UserTimelineRow({
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-<<<<<<< HEAD
       {supervisor?.readState != null ? (
         <SupervisorNoteStatus state={supervisor.readState} />
-      ) : (row.message.inputIntent === "steer" ||
-          row.message.inputIntent === "promoted_queued_to_steer") &&
-        !row.continuesSteer ? (
-        <UserMessageIntentMarker
-          intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
-        />
-      ) : null}
-      {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
-          {/* The heading leads the media so screen readers reach it before the images. */}
-          <MessageAuthorHeading>
-            {supervisor !== null
-              ? supervisorLabel
-              : gt({ context: "author of the user's own message" })`You`}
-          </MessageAuthorHeading>
-=======
-      <UserMessageDeliveryMarker row={row} />
+      ) : (
+        <UserMessageDeliveryMarker row={row} />
+      )}
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
->>>>>>> refs/upstream-sync/pin
           {mediaBlock}
         </div>
       ) : null}
@@ -1374,17 +1302,9 @@ function UserTimelineRow({
           <MessageAuthorHeading>
             {folded
               ? senderLabel
-<<<<<<< HEAD
-              : supervisor !== null
-                ? supervisorLabel
-                : userMessage.guestName === undefined
-                  ? gt({ context: "author of the user's own message" })`You`
-                  : gt`${{ name: userMessage.guestName }} (guest)`}
-=======
               : userMessage.guestName === undefined
                 ? author
                 : gt`${{ name: userMessage.guestName }} (guest)`}
->>>>>>> refs/upstream-sync/pin
           </MessageAuthorHeading>
         )}
         {supervisor !== null ? (
@@ -1415,48 +1335,6 @@ function UserTimelineRow({
         ) : null}
         {/* Find reads the DOM, so a folded message stays mounted but hidden while find is open. */}
         {!folded || expanded || ctx.findActive ? (
-<<<<<<< HEAD
-          <div
-            ref={folded ? revealFoldRef : undefined}
-            hidden={folded && !expanded}
-            dir={markdownProseDirection(resolvedContext.text)}
-            className={cn(
-              folded && "px-3 pb-3",
-              supervisor !== null && "px-3 pt-1 pb-3",
-              folded && !ctx.findActive && "max-h-96 overflow-auto",
-            )}
-          >
-            {!mediaAboveText && mediaBlock}
-            {userAudio.length > 0 ? (
-              <div className={cn("flex max-w-full flex-col gap-1", !audioOnly && "mb-2")}>
-                {userAudio.map((file) => (
-                  <InlineAudioPreview
-                    key={file.id}
-                    name={file.name}
-                    variant={audioOnly ? "bubble" : "chip"}
-                    environmentId={ctx.activeThreadEnvironmentId}
-                    resource={{
-                      _tag: "attachment",
-                      attachmentId: file.id,
-                      fileName: file.name,
-                      mimeType: file.mimeType,
-                      disposition: "inline",
-                    }}
-                    onOpen={() => ctx.onFileOpen(file)}
-                  />
-                ))}
-              </div>
-            ) : null}
-            {fileCardsOnly ? (
-              <div className="flex flex-col items-end gap-1" onCopyCapture={onBodyCopyCapture}>
-                {otherUserFiles.map((file) => (
-                  <UserFileCard
-                    key={file.id}
-                    file={file}
-                    copyMarkdown={
-                      attachmentReferences.find((reference) => reference.attachmentId === file.id)
-                        ?.source
-=======
           <div className={cn(folded && FOLDED_BODY_CLIP_CLASS_NAME)}>
             <div
               ref={folded ? revealFoldRef : undefined}
@@ -1464,6 +1342,7 @@ function UserTimelineRow({
               dir={markdownProseDirection(resolvedContext.text)}
               className={cn(
                 folded && "px-3 pb-3",
+                supervisor !== null && "px-3 pt-1 pb-3",
                 folded && !ctx.findActive && "max-h-96 overflow-auto",
               )}
             >
@@ -1560,7 +1439,6 @@ function UserTimelineRow({
                           </SharedTooltipTrigger>
                         </div>
                       );
->>>>>>> refs/upstream-sync/pin
                     }
 
                     return (
@@ -1586,35 +1464,6 @@ function UserTimelineRow({
                         {attachment.name}
                       </span>
                     </div>
-<<<<<<< HEAD
-                  );
-                })}
-                {unknownAttachments.map((attachment) => (
-                  <div key={attachment.id} className="flex min-w-0 items-center gap-2 py-1 text-sm">
-                    <PierreEntryIcon
-                      pathValue={attachment.name}
-                      kind="file"
-                      theme={ctx.resolvedTheme}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{attachment.name}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {fileCardsOnly || audioOnly ? null : (
-              <div onCopyCapture={onBodyCopyCapture}>
-                <CollapsibleUserMessageBody
-                  text={resolvedContext.text}
-                  sentAnswers={sentAnswers}
-                  renderContextReference={renderContextReference}
-                  skills={ctx.skills}
-                  markdownCwd={ctx.markdownCwd}
-                  collapsible={!folded && sentAnswers === null}
-                  localCommand={row.localCommand}
-                />
-              </div>
-            )}
-=======
                   ))}
                 </div>
               ) : null}
@@ -1623,15 +1472,16 @@ function UserTimelineRow({
                   <CollapsibleUserMessageBody
                     text={body.text}
                     quotes={body.quotes}
+                    sentAnswers={sentAnswers}
                     renderContextReference={renderContextReference}
                     skills={ctx.skills}
                     markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
+                    collapsible={!folded && sentAnswers === null}
+                    localCommand={row.localCommand}
                   />
                 </div>
               )}
             </div>
->>>>>>> refs/upstream-sync/pin
           </div>
         ) : null}
         {floatActions ? (
@@ -1645,25 +1495,15 @@ function UserTimelineRow({
           </div>
         ) : null}
       </div>
-<<<<<<< HEAD
-      <UserMessageProjectedStatus row={row} />
-      {(!folded || expanded) && showSentDetails ? (
-        <SentMessageDetails key={row.message.id} text={row.message.text} actions={messageActions} />
-      ) : !folded || expanded ? (
-        <div
-          className={cn(
-            "flex w-full max-w-[80%] justify-end pe-1",
-            floatActions && "@min-[37rem]:hidden",
-            ACTIONS_REVEAL_CLASS_NAME,
-          )}
-        >
-          {messageActions}
-=======
-      {note ? (
+      {showSentDetails ? (
+        <>
+          {footerActions}
+          {note ? <div className="flex justify-end pe-1">{note}</div> : null}
+        </>
+      ) : note ? (
         <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
           {footerActions}
           {note}
->>>>>>> refs/upstream-sync/pin
         </div>
       ) : (
         footerActions
@@ -1675,7 +1515,6 @@ function UserTimelineRow({
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
 
-<<<<<<< HEAD
 function SentMessageDetails({ text, actions }: { text: string; actions: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -1703,16 +1542,7 @@ function SentMessageDetails({ text, actions }: { text: string; actions: ReactNod
   );
 }
 
-function UserMessageIntentMarker({
-  intent,
-  unread,
-}: {
-  readonly intent: "steer" | "promoted_queued_to_steer";
-  readonly unread: boolean;
-}) {
-=======
 function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
->>>>>>> refs/upstream-sync/pin
   const gt = useGT();
   const intent = row.message.inputIntent;
   const delivery = resolveUserMessageDelivery({
@@ -1797,11 +1627,8 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
-<<<<<<< HEAD
   sentAnswers: ReturnType<typeof useSentAnswers>;
-=======
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
->>>>>>> refs/upstream-sync/pin
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ProviderMentionSkill>;
   markdownCwd: string | undefined;
@@ -1840,8 +1667,10 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               : undefined
           }
         >
-<<<<<<< HEAD
-          <div ref={contentRef}>
+          <div
+            ref={contentRef}
+            className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
+          >
             {props.localCommand ? (
               <p className="whitespace-pre-wrap">
                 <LocalCommandChip name={props.localCommand.name} />
@@ -1876,23 +1705,11 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
                 markdownCwd={props.markdownCwd}
               />
             )}
-=======
-          <div
-            ref={contentRef}
-            className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
-          >
-            <UserMessageBody
-              text={props.text}
-              renderContextReference={props.renderContextReference}
-              skills={props.skills}
-              markdownCwd={props.markdownCwd}
-            />
             {props.quotes.map(({ record, start }) => (
               <div key={start} className="min-w-0">
                 {props.renderContextReference(record)}
               </div>
             ))}
->>>>>>> refs/upstream-sync/pin
           </div>
         </div>
       ) : null}
@@ -1956,12 +1773,8 @@ const UserMessageBody = memo(function UserMessageBody(props: {
       lineBreaks
       parseRawHtml={false}
       extensions={USER_MESSAGE_MARKDOWN}
-<<<<<<< HEAD
       citationNumberOffset={props.citationNumberOffset}
-      renderContextReference={props.renderContextReference}
-=======
       renderContextReference={secrets.length ? renderReference : props.renderContextReference}
->>>>>>> refs/upstream-sync/pin
       headingLevelOffset={MESSAGE_HEADING_LEVEL}
     />
   );

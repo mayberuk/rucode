@@ -5,19 +5,13 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
-<<<<<<< HEAD
-import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
-import { skippedV2Migrations } from "../persistence/Migrations.ts";
-import { forkHistoryRefusal } from "../persistence/reconcileForkMigrations.ts";
-import { reconciledV2PreviewHistory } from "../persistence/reconcileV2PreviewMigration.ts";
-=======
 import { recordedMigrations } from "../persistence/databaseMigrationHead.ts";
 import {
   BUILD_MIGRATION_HEAD,
   checkMigrationHistory,
   LATEST_DEADLINE_BREAKING_MIGRATION_ID,
 } from "../persistence/Migrations.ts";
->>>>>>> refs/upstream-sync/pin
+import { forkHistoryRefusal } from "../persistence/reconcileForkMigrations.ts";
 import type * as ProcessRunner from "../processRunner.ts";
 import { bootServiceUnitPath } from "./bootService.ts";
 import {
@@ -110,15 +104,9 @@ export function runServicePreflight(input: {
       reason: `Could not read this database to confirm t3@${version} supports it.`,
     };
   }
-<<<<<<< HEAD
+  if ("message" in recorded) return { status: "blocked", version, reason: recorded.message };
   const forkRefusal = forkHistoryRefusal(recorded);
   if (forkRefusal !== null) return { status: "blocked", version, reason: forkRefusal };
-  const newer = recorded
-    .filter(({ id }) => id > BUILD_MIGRATION_HEAD)
-    .map(({ id, name }) => `${id}_${name}`);
-  if (newer.length > 0) {
-=======
-  if ("message" in recorded) return { status: "blocked", version, reason: recorded.message };
   const { reason, latest = 0 } = checkMigrationHistory(recorded);
   if (reason) return { status: "blocked", version, reason };
 
@@ -139,7 +127,6 @@ export function runServicePreflight(input: {
     isExactServiceVersion(launcherVersion) &&
     compareExactServiceVersions(launcherVersion, FIRST_LAUNCHER_WITH_LONG_TRIAL_DEADLINE) < 0
   ) {
->>>>>>> refs/upstream-sync/pin
     return {
       status: "blocked",
       version,

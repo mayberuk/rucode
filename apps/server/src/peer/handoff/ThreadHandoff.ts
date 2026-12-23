@@ -40,21 +40,16 @@ import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
-<<<<<<< HEAD
 import {
   DEFAULT_CONTINUATION,
   DEFAULT_CONVERSATION_CONTINUATION,
+  importedThreadId,
   REFUSED_BEFORE_WRITE,
 } from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { dispatchInitiativesRoot } from "../../pluginCards/dispatch/liveRegistry.ts";
-=======
-import { importedThreadId } from "../../orchestration-v2/ThreadImportService.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
->>>>>>> refs/upstream-sync/pin
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -73,11 +68,7 @@ const LFS_DOWNLOAD_GUIDANCE =
 type HandoffState = OrchestrationV2ThreadHandoff["state"];
 
 const holdsCheckout = (run: { readonly status: string }) =>
-  run.status === "running" ||
-  run.status === "starting" ||
-  run.status === "waiting" ||
-  run.status === "queued" ||
-  run.status === "preparing";
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((status) => status === run.status);
 
 /**
  * Moves a thread to a linked environment with its conversation and files. One copy stays
@@ -191,20 +182,23 @@ const isLegacyWorkspaceRefusal = (message: string) =>
     " here has commits the handed-off work lacks. Reconcile the branches, then hand off again.",
   );
 
+/** RuCode peers mark a refusal that proves no thread landed by its message; RuCode's by its code. */
+const provenMiss = (failure: OrchestratorMcpFailure) =>
+  failure.message.startsWith(REFUSED_BEFORE_WRITE)
+    ? new OrchestratorMcpFailure({
+        code: "thread_not_found",
+        message: failure.message.slice(REFUSED_BEFORE_WRITE.length),
+      })
+    : failure;
+
 const fromRemote = (cause: OrchestratorMcpFailure) =>
   new ThreadHandoffError({
     reason: "failed",
-<<<<<<< HEAD
-    message: refusesArgument(cause, "subagentBranches")
-      ? "Update RuCode on the other machine before moving a thread with subagent branches."
-      : cause.message,
-=======
     message: refusesArgument(cause, "scratch")
       ? "Update RuCode on the other machine before moving a No project thread."
       : refusesArgument(cause, "subagentBranches")
         ? "Update RuCode on the other machine before moving a thread with subagent branches."
         : cause.message,
->>>>>>> refs/upstream-sync/pin
     cause,
   });
 
@@ -670,7 +664,6 @@ const make = Effect.gen(function* () {
     return prepared.attachmentId;
   });
 
-<<<<<<< HEAD
   const checkoutOf = (thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath">) =>
     projects.getById(thread.projectId).pipe(
       Effect.map(Option.getOrUndefined),
@@ -687,7 +680,6 @@ const make = Effect.gen(function* () {
     if (cwd !== undefined) yield* git.forgetDeparture({ cwd, handoffId });
   });
 
-=======
   type Departing = Extract<OrchestrationV2ThreadHandoff, { state: "departing" }>;
   // Subagent snapshot commits belong to a particular upload. Repacking can change their ids.
   interface Recovery {
@@ -699,7 +691,6 @@ const make = Effect.gen(function* () {
     };
   }
   const recovering = new Map<ThreadId, Recovery>();
->>>>>>> refs/upstream-sync/pin
   /** The move itself, from `departing`: package, send, import, then mark departed. */
   const departOnce = Effect.fn("ThreadHandoff.depart")(function* (
     thread: OrchestrationV2AppThread,
@@ -847,28 +838,21 @@ const make = Effect.gen(function* () {
                   (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
                 ),
               );
-<<<<<<< HEAD
-      const uploaded =
-        packed === undefined
-          ? undefined
-          : yield* upload(scope, handoff.environmentId, packed).pipe(
-              Effect.map((attachmentId) => ({
-                attachmentId,
-                branch: packed.branch,
-                tip: packed.tip,
-                snapshot: packed.snapshot,
-                ...(packed.leftOut.length === 0 ? {} : { leftOut: packed.leftOut }),
-              })),
-              Effect.catch(orSentBundle),
-            );
-      const bundle = uploaded ?? handoff.sentBundle;
-      const extras = packed?.extras ?? [];
-=======
       if (packed !== undefined) {
         if (replaceBundle) uncertain = true;
         const attachmentId = yield* upload(scope, handoff.environmentId, packed);
-        const { branch, tip, snapshot, extras, lfs } = packed;
-        recovery.upload = { bundle: { attachmentId, branch, tip, snapshot }, extras, lfs };
+        const { branch, tip, snapshot, leftOut, extras, lfs } = packed;
+        recovery.upload = {
+          bundle: {
+            attachmentId,
+            branch,
+            tip,
+            snapshot,
+            ...(leftOut.length === 0 ? {} : { leftOut }),
+          },
+          extras,
+          lfs,
+        };
       }
       // Save a reusable replacement before import, even on a retry of a failed state write.
       // Bundles with extra branches still need their in-memory snapshot ids.
@@ -888,22 +872,13 @@ const make = Effect.gen(function* () {
         recovery.upload?.bundle ??
         (confirmOnly ? { ...saved, attachmentId: "confirm-only" } : saved);
       const extras = recovery.upload?.extras ?? [];
->>>>>>> refs/upstream-sync/pin
       const subagentBranches = extras.flatMap(({ branch, commit }) =>
         commit === null ? [] : [{ branch, commit }],
       );
       const continuation =
         handoff.continuationPrompt ??
-<<<<<<< HEAD
-        (bundle === undefined ? DEFAULT_CONVERSATION_CONTINUATION : DEFAULT_CONTINUATION);
-      const lfsNotice = packed?.lfs
-        ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-        : extras.some((extra) => extra.commit !== null && extra.lfs)
-          ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-          : "";
-=======
         (bundle === undefined && scratch === undefined
-          ? "This thread was moved here with its conversation. Continue where it left off."
+          ? DEFAULT_CONVERSATION_CONTINUATION
           : DEFAULT_CONTINUATION);
       const lfsNotice = saved
         ? ` If the moved checkout or its subagent branches contain Git LFS pointers, follow this guidance. ${LFS_DOWNLOAD_GUIDANCE}`
@@ -912,7 +887,6 @@ const make = Effect.gen(function* () {
           : extras.some((extra) => extra.commit !== null && extra.lfs)
             ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
             : "";
->>>>>>> refs/upstream-sync/pin
       const importArgs = {
         source: {
           environmentId: hereId,
@@ -931,12 +905,14 @@ const make = Effect.gen(function* () {
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         Effect.suspend(() =>
-          forwarding.call(
-            scope,
-            ProjectToolkit.tools.t3_thread_import,
-            handoff.environmentId,
-            scratch === undefined ? args : { ...args, scratch },
-          ),
+          forwarding
+            .call(
+              scope,
+              ProjectToolkit.tools.t3_thread_import,
+              handoff.environmentId,
+              scratch === undefined ? args : { ...args, scratch },
+            )
+            .pipe(Effect.mapError(provenMiss)),
         );
       const group = thread.group;
       const sendImport = group
@@ -1065,19 +1041,10 @@ const make = Effect.gen(function* () {
         return yield* fromRemote(reply.failure);
       }
       if (reply.failure.code !== "orchestration_error") {
-<<<<<<< HEAD
-        uncertain =
-          handoff.confirmingImport === true &&
-          !(
-            reply.failure.code === "invalid_request" &&
-            reply.failure.message.startsWith(REFUSED_BEFORE_WRITE)
-          );
-=======
         // On retry even a peer's invalid_request can precede the import lookup.
         uncertain =
           ALREADY_IMPORTED_REFUSAL.test(reply.failure.message) ||
           (handoff.confirmingImport === true && reply.failure.code !== "thread_not_found");
->>>>>>> refs/upstream-sync/pin
         return yield* fromRemote(reply.failure);
       }
       uncertain = true;
@@ -1479,13 +1446,7 @@ const make = Effect.gen(function* () {
         projectHint,
       );
       const handoffId = (yield* random.uuidV4()).replaceAll("-", "");
-<<<<<<< HEAD
       const busy = records.runs.some(holdsCheckout);
-=======
-      const busy = records.runs.some((run) =>
-        ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((status) => status === run.status),
-      );
->>>>>>> refs/upstream-sync/pin
       const base = {
         handoffId,
         environmentId: input.environmentId,
@@ -1643,21 +1604,12 @@ const make = Effect.gen(function* () {
           : yield* checkoutInUse(records.thread);
         if (blocked !== undefined) {
           const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
-<<<<<<< HEAD
-          yield* setHandoff(
-            threadId,
-            "pending",
-            { ...failed, state: "failed", lastError: blocked },
-            "failed",
-          );
-          yield* forgetDeparture(records.thread, handoff.handoffId);
-=======
           yield* failMove(threadId, "pending", {
             ...failed,
             state: "failed",
-            lastError: SUBAGENTS_STILL_WORK,
+            lastError: blocked,
           });
->>>>>>> refs/upstream-sync/pin
+          yield* forgetDeparture(records.thread, handoff.handoffId);
           return;
         }
         const { acceptedAt: _accepted, ...moving } = handoff;

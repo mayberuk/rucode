@@ -1,11 +1,8 @@
 import {
   CommandId,
-<<<<<<< HEAD
-  LaunchFenceHeldError,
-=======
   type EnvironmentId,
   GitRefName,
->>>>>>> refs/upstream-sync/pin
+  LaunchFenceHeldError,
   linkOriginIsFenced,
   MessageId,
   type ModelSelection,
@@ -64,11 +61,8 @@ import { launcherFor, recordInitiativeLaunch } from "./initiativeLaunch.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
-<<<<<<< HEAD
   dispatchFailure,
-=======
   launchCommandId,
->>>>>>> refs/upstream-sync/pin
   loadCaller,
   newCommandId,
   readCaller,
@@ -344,9 +338,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const context = yield* readCaller();
       const { caller } = context;
-<<<<<<< HEAD
       const launcherThreadId = yield* launcherFor(context, input.initiative);
-=======
       if (input.reviewPullRequest !== undefined && !scope.capabilities.has("pull-requests")) {
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
@@ -368,7 +360,6 @@ const launchesThread = McpToolAccess.startsThreads(
                   }),
               ),
             );
->>>>>>> refs/upstream-sync/pin
       // A retry with the same key replays the first launch: the ids derive
       // from the caller and the key, and the launch service replays a
       // command it already accepted.
@@ -673,16 +664,10 @@ const launchesThread = McpToolAccess.startsThreads(
         commandId,
         threadId,
         projectId,
-<<<<<<< HEAD
+        ...(reviewPullRequest === undefined ? {} : { reviewPullRequest }),
         title,
         ...(generateTitle === undefined ? {} : { generateTitle }),
         ...(generateTitle === true ? {} : { titleRenamed: true }),
-=======
-        ...(reviewPullRequest === undefined ? {} : { reviewPullRequest }),
-        title: firstLineTitle(input.title) ?? input.title,
-        ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
-        ...(input.generateTitle === true ? {} : { titleRenamed: true }),
->>>>>>> refs/upstream-sync/pin
         modelSelection,
         runtimeMode: startedRuntimeMode,
         interactionMode,
@@ -710,13 +695,10 @@ const launchesThread = McpToolAccess.startsThreads(
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
         ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
-<<<<<<< HEAD
         ...(linkOrigin === undefined || input.handedOffFrom === undefined
           ? {}
           : { handedOffFrom: input.handedOffFrom }),
-=======
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
->>>>>>> refs/upstream-sync/pin
         // A link's word for it, like `delegatedFrom`: nothing else may name a run.
         ...(linkOrigin === undefined || input.workflowRun === undefined
           ? {}
@@ -748,7 +730,6 @@ const launchesThread = McpToolAccess.startsThreads(
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
-<<<<<<< HEAD
       const launchRecord =
         input.initiative === undefined
           ? undefined
@@ -760,7 +741,6 @@ const launchesThread = McpToolAccess.startsThreads(
               launcherThreadId,
               fresh,
             });
-=======
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({
@@ -770,7 +750,6 @@ const launchesThread = McpToolAccess.startsThreads(
           runId: run.id,
           link,
         });
->>>>>>> refs/upstream-sync/pin
       return {
         threadId: thread.id,
         link,
@@ -792,10 +771,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-<<<<<<< HEAD
-        // A task or a workflow step there belongs to its run here, not to a group. An initiative's
-        // driver is recorded and filed by the machine that runs it.
-=======
         if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
           yield* notifyWhenLaunchEnds(
             {
@@ -807,8 +782,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             },
             environmentId,
           );
-        // A task or a workflow step there belongs to its run here, not to a group.
->>>>>>> refs/upstream-sync/pin
+        // A task or a workflow step there belongs to its run here, not to a group. An initiative's
+        // driver is recorded and filed by the machine that runs it.
         if (
           caller === undefined ||
           Option.isNone(forwarding) ||
@@ -929,17 +904,21 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(
-            Effect.mapError(
-              (error) =>
-                new OrchestratorMcpFailure({
-                  // Only workspace preparation runs after the locked lookup found no imported thread.
-                  code:
-                    error._tag === "OrchestratorMcpFailure"
-                      ? "thread_not_found"
-                      : "orchestration_error",
+            Effect.mapError((error) => {
+              if (error._tag !== "OrchestratorMcpFailure") {
+                return new OrchestratorMcpFailure({
+                  code: "orchestration_error",
                   message: error.message,
-                }),
-            ),
+                });
+              }
+              // Any other failure can follow the write, so the sender must keep asking.
+              return error.message.startsWith(ThreadImportService.REFUSED_BEFORE_WRITE)
+                ? new OrchestratorMcpFailure({
+                    code: "thread_not_found",
+                    message: error.message.slice(ThreadImportService.REFUSED_BEFORE_WRITE.length),
+                  })
+                : error;
+            }),
           );
       }),
     // A moved thread carries the link that moved it, like a launch.

@@ -7,10 +7,13 @@ import {
 } from "@t3tools/contracts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { CodexAppServerRequestError } from "effect-codex-app-server/errors";
 import { vi } from "vite-plus/test";
 import * as McpAppModelContext from "../src/mcpApps/McpAppModelContext.ts";
+import { CoordinatorTurnContext } from "../src/mcp/toolkits/coordinator/turnContext.ts";
 
 const messageText = (projection: OrchestrationV2ThreadProjection, id: string) =>
   projection.messages.find((message) => message.id === id)?.text;
@@ -397,6 +400,108 @@ describe("Spec: Turn Lifecycle & Runtime Requests", () => {
 
 const errorText = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) => (item.type === "error" ? [item.failure.message] : []));
+
+describe("Spec: Turn app context", () => {
+  const mcpNote = {
+    key: "mcp_app_item-1",
+    text: "2 overdue",
+    updatedAt: "2026-11-23T14:02:17.000Z",
+  };
+  const coordinatorEntry = { key: "rucode_coordinator", text: "Your overseer is Coordinator." };
+
+  it.effect.each([
+    {
+      scenario: "thread facts after MCP notes on successive starts",
+      threadFactsEnabled: true,
+      hasFacts: true,
+      hasNote: true,
+      hasOverseer: false,
+      turns: 2,
+      expected: ["note", "facts"],
+    },
+    {
+      scenario: "thread facts alone when there are no MCP notes",
+      threadFactsEnabled: true,
+      hasFacts: true,
+      hasNote: false,
+      hasOverseer: false,
+      turns: 1,
+      expected: ["facts"],
+    },
+    {
+      scenario: "MCP notes alone when the thread has no facts",
+      threadFactsEnabled: true,
+      hasFacts: false,
+      hasNote: true,
+      hasOverseer: false,
+      turns: 1,
+      expected: ["note"],
+    },
+    {
+      scenario: "MCP notes alone with thread facts disabled",
+      threadFactsEnabled: false,
+      hasFacts: true,
+      hasNote: true,
+      hasOverseer: false,
+      turns: 1,
+      expected: ["note"],
+    },
+    {
+      scenario: "no app context with thread facts disabled and no MCP notes",
+      threadFactsEnabled: false,
+      hasFacts: true,
+      hasNote: false,
+      hasOverseer: false,
+      turns: 1,
+      expected: [],
+    },
+    {
+      scenario: "the coordinator entry after the thread facts",
+      threadFactsEnabled: true,
+      hasFacts: true,
+      hasNote: true,
+      hasOverseer: true,
+      turns: 1,
+      expected: ["note", "facts", "coordinator"],
+    },
+  ] as const)(
+    "passes $scenario to the provider",
+    ({ threadFactsEnabled, hasFacts, hasNote, hasOverseer, turns, expected }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-app-context-" });
+        const thread = Thread.ref("app-context");
+        const entries = {
+          note: mcpNote,
+          facts: {
+            key: "rucode_thread_facts",
+            text: `RuCode thread facts (current as of this message):\nWorktree: ${worktreePath}\nBranch: feature/widgets`,
+          },
+          coordinator: coordinatorEntry,
+        };
+        const appContext = expected.map((name) => entries[name]);
+        using _notes = vi
+          .spyOn(McpAppModelContext, "forProvider")
+          .mockReturnValue(Effect.succeed(hasNote ? [mcpNote] : []));
+        yield* Story.make({ name: "turn-app-context", settings: { threadFactsEnabled } })(
+          Story.when(
+            Thread.create(thread, hasFacts ? { worktreePath, branch: "feature/widgets" } : {}),
+          ),
+          Array.from({ length: turns }, (_, index) => [
+            Story.when(Thread.send(thread, `question ${index + 1}`)),
+            Story.call(Provider.startTurn, { threadId: thread, appContext }),
+            Story.succeed(Provider.startTurn),
+            Story.emit(Provider.turnRunning(thread)),
+            Story.emit(Provider.turnCompleted(thread)),
+          ]).flat(),
+        ).pipe(
+          Effect.provideService(CoordinatorTurnContext, {
+            provider: () => Effect.succeed(hasOverseer ? [coordinatorEntry] : []),
+          }),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
 
 /** High-consequence regression guards migrated from RunExecutionService. */
 describe("Regressions: Run Execution", () => {

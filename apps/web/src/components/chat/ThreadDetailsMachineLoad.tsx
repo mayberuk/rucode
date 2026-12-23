@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { refereeOverview } from "@t3tools/client-runtime/state/referee";
 import {
-<<<<<<< HEAD
+  type HostStorageSummary,
+  percentOf,
+  summarizeHostStorage,
+} from "@t3tools/client-runtime/host-storage";
+import {
   type EnvironmentId,
   type HostPressureLevel,
   type HostResourcesSnapshot,
@@ -9,15 +13,7 @@ import {
   type RefereeAbsent,
   type RefereePresent,
   type RefereeStatus,
-  worstHostPressureLevel,
 } from "@t3tools/contracts";
-=======
-  type HostStorageSummary,
-  percentOf,
-  summarizeHostStorage,
-} from "@t3tools/client-runtime/host-storage";
-import type { EnvironmentId, HostPressureLevel, HostResourcesSnapshot } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
@@ -269,9 +265,6 @@ export function ThreadDetailsMachineLoad({
             }
           />
         ) : null}
-<<<<<<< HEAD
-        {liveReferee !== null ? <RefereeRow status={liveReferee} /> : null}
-=======
         {ioTone !== null ? (
           <UsageRow
             label={gt({ context: "machine load row label" })`Disk I/O`}
@@ -286,7 +279,7 @@ export function ThreadDetailsMachineLoad({
             tooltip={ioDetail}
           />
         ) : null}
->>>>>>> refs/upstream-sync/pin
+        {liveReferee !== null ? <RefereeRow status={liveReferee} /> : null}
       </div>
       {liveReferee?.status === "present" ? <RefereeQueueNote status={liveReferee} /> : null}
     </ThreadDetailsSection>

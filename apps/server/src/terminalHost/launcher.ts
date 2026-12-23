@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The host must outlive this process, which Effect's ChildProcessSpawner scope forbids.
+// oxlint-disable effecttsgo/node-builtin-import -- The host must outlive this process, which Effect's ChildProcessSpawner scope forbids.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

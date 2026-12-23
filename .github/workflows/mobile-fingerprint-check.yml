@@ -93,15 +93,10 @@ jobs:
 
   fingerprint:
     name: Native fingerprint diff
-<<<<<<< HEAD
-    if: github.event.action != 'edited' || github.event.changes.base
-    runs-on: ubuntu-24.04
-=======
     needs: detect
     if: needs.detect.outputs.relevant == 'true'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
->>>>>>> refs/upstream-sync/pin
     permissions:
       contents: read
     env:

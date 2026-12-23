@@ -32,11 +32,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 vi.mock(import("~/state/entities"), async (original) => {
   const actual = await original();
   return { ...actual, useQuietThreadShells: vi.fn(actual.useQuietThreadShells) };

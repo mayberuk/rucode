@@ -5,9 +5,9 @@ import type {
   ThreadPullRequestLink,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 type ReviewAskRecord = EnvironmentRpcStreamValue<typeof WS_METHODS.reviewAskSubscribe>;
 type ReviewAskAsk = NonNullable<ReviewAskRecord["ask"]>;
@@ -74,14 +74,17 @@ export function slackOriginOf(
   return null;
 }
 
-export function defaultReviewAskMessage(input: {
-  prRef: string;
-  title: string;
-  prUrl: string;
-  reviewerSlackId: string;
-}): string {
+export function defaultReviewAskMessage(
+  input: {
+    prRef: string;
+    title: string;
+    prUrl: string;
+    reviewerSlackId: string;
+  },
+  resolve: MessageResolver = mSource,
+): string {
   const { prRef, title, prUrl, reviewerSlackId } = input;
-  const request = m(
+  const request = resolve(
     msg`${{ reviewer: `<@${reviewerSlackId}>` }} could you review ${{ prRef }} when you have a moment? ${{ title }}`,
   );
   return `${request}\n${prUrl}`;

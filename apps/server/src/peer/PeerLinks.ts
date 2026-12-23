@@ -103,9 +103,8 @@ export const LINK_CLIENT_NAME_PREFIX = "RuCode · ";
 export class PeerLinks extends Context.Service<
   PeerLinks,
   {
-<<<<<<< HEAD
-    /** Whether the Linked environments beta (Settings → Labs) is on here. */
-    readonly enabled: Effect.Effect<boolean>;
+    /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
+    readonly disabled?: string | undefined;
     /**
      * A picked machine at this machine's loopback is linked only when it answers with this
      * machine's key and, where the OS says, its port's owner is `expectedLogin`.
@@ -114,11 +113,6 @@ export class PeerLinks extends Context.Service<
       input: PeerLinksLinkInput,
       source?: "card",
     ) => Effect.Effect<PeerLink, PeerLinkError>;
-=======
-    /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
-    readonly disabled?: string | undefined;
-    readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
->>>>>>> refs/upstream-sync/pin
     /**
      * Links like `link`, except that a machine whose link has not expired is
      * left as it is, with its pairing code unused.
@@ -406,25 +400,8 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
-<<<<<<< HEAD
   const fileSystem = yield* FileSystem.FileSystem;
-  const enabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
-  );
-
-  const policy = serverSettings.managedPolicy;
-  const policyDenial =
-    policy !== undefined && isManagedSettingPath(policy, "linkedEnvironmentsEnabled")
-      ? enabled.pipe(
-          Effect.map((on) =>
-            on ? undefined : managedPolicyDeniedMessage(policy.organization, "linked environments"),
-          ),
-        )
-      : Effect.undefined;
-=======
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
->>>>>>> refs/upstream-sync/pin
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -892,16 +869,12 @@ const make = Effect.gen(function* () {
     // Linking again replaces the old token and ends its session there, as unlinking does.
     // A racing link may leave its own behind; it is unused either way.
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
-      const token = yield* secrets
-        .get(previous.value.secret_name)
-        .pipe(Effect.orElseSucceed(() => Option.none()));
+      const credential = yield* readCredential(previous.value.secret_name).pipe(
+        Effect.orElseSucceed(() => Option.none()),
+      );
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
-      if (Option.isSome(token)) {
-        yield* revokeAtPeer(
-          peer.environmentId,
-          previous.value.urls_json,
-          new TextDecoder().decode(token.value),
-        );
+      if (Option.isSome(credential)) {
+        yield* revokeAtPeer(peer.environmentId, previous.value.urls_json, credential.value);
       }
     }
     return { link: linked, alreadyLinked: false };
@@ -924,12 +897,11 @@ const make = Effect.gen(function* () {
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
     row: PeerLinkRow,
     now: DateTime.Utc,
-    denial: string | undefined,
   ): Effect.fn.Return<PeerLinkSummary, PeerLinkError> {
     const link = yield* toLink(row);
     const expired = DateTime.isLessThanOrEqualTo(link.expiresAt, now);
-    if (denial !== undefined) {
-      return { ...link, status: expired ? "expired" : "unreachable", lastError: denial };
+    if (disabled !== undefined) {
+      return { ...link, status: expired ? "expired" : "unreachable", lastError: disabled };
     }
     if (expired) return { ...link, status: "expired" };
     // A race over no addresses never settles.
@@ -949,19 +921,7 @@ const make = Effect.gen(function* () {
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
     const rows = yield* readRows;
     const now = yield* DateTime.now;
-<<<<<<< HEAD
-    const denial = yield* policyDenial;
-    return yield* Effect.forEach(rows, (row) => statusOf(row, now, denial), {
-=======
-    if (disabled !== undefined) {
-      return links.map((link) => ({
-        ...link,
-        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
-        lastError: disabled,
-      }));
-    }
-    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
->>>>>>> refs/upstream-sync/pin
+    return yield* Effect.forEach(rows, (row) => statusOf(row, now), {
       concurrency: "unbounded",
     });
   });
@@ -1052,7 +1012,7 @@ const make = Effect.gen(function* () {
       let row = yield* readRow(environmentId);
       if (Option.isNone(row)) return yield* notLinked;
       let link = yield* toLink(row.value);
-      let stored: Option.Option<Uint8Array> = Option.none();
+      let stored: Option.Option<LinkCredential> = Option.none();
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
           return yield* new PeerLinkError({
@@ -1060,7 +1020,7 @@ const make = Effect.gen(function* () {
             message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
           });
         }
-        stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+        stored = yield* readCredential(row.value.secret_name).pipe(Effect.catch(failStorage));
         if (Option.isSome(stored)) break;
         const latest = yield* readRow(environmentId);
         // An unlink between the two reads removes the row before its secret.
@@ -1076,10 +1036,6 @@ const make = Effect.gen(function* () {
           message: `The link to ${link.label} lost its credential. Link it again.`,
         });
       }
-<<<<<<< HEAD
-      const stored = yield* readCredential(row.value.secret_name).pipe(Effect.catch(failStorage));
-=======
->>>>>>> refs/upstream-sync/pin
       if (Option.isNone(stored)) {
         return yield* new PeerLinkError({
           reason: "unknown_link",

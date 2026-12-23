@@ -48,116 +48,14 @@ import { render } from "../../../test/render";
 import { backgroundWorkNowItems } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
 
+const backgroundWork = () => page.getByRole("region", { name: "Background work" });
+
 it("offers to open a subagent running in a linked environment", async () => {
   const remoteItemId = TurnItemId.make("subagent-item-1");
   await using screen = await render(
     <ThreadNow
       attention={null}
       goal={null}
-<<<<<<< HEAD
-      work={backgroundWorkNowItem({
-        environmentId: EnvironmentId.make("mac"),
-        threadId: ThreadId.make("parent"),
-        tasks: [
-          {
-            taskId: "remote-task",
-            itemId: remoteItemId,
-            kind: "subagent",
-            description: "Implement Anzen",
-          },
-        ],
-        turnItems: [
-          {
-            id: remoteItemId,
-            threadId: ThreadId.make("parent"),
-            runId: null,
-            nodeId: null,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 1,
-            status: "running",
-            title: "Implement Anzen",
-            startedAt: null,
-            completedAt: null,
-            updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-            type: "subagent",
-            subagentId: NodeId.make("subagent-1"),
-            origin: "app_owned",
-            driver: ProviderDriverKind.make("remote"),
-            providerInstanceId: ProviderInstanceId.make("remote"),
-            childThreadId: null,
-            remoteChild: {
-              environmentId: EnvironmentId.make("boat"),
-              threadId: ThreadId.make("remote-child"),
-              label: "Boat",
-            },
-            prompt: "",
-            result: null,
-          },
-        ],
-        stopDisabled: false,
-        stopping: false,
-        onStop: async () => undefined,
-        onOpenThread: () => undefined,
-      })}
-    />,
-  );
-  await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await expect
-    .element(page.getByRole("dialog").getByRole("button", { name: "Open subagent" }))
-    .toBeVisible();
-});
-
-const CODEX_COMMAND = "codex exec -s read-only - < prompt.md";
-const CODEX_CHILD_ID = ThreadId.make("codex-run:thread:codex-1");
-
-function codexRunView(command: string, onOpenThread: (threadId: ThreadId) => void) {
-  return (
-    <ThreadNow
-      attention={null}
-      syncPhase={null}
-      goal={null}
-      work={backgroundWorkNowItem({
-        environmentId: EnvironmentId.make("test"),
-        threadId: ThreadId.make("thread"),
-        tasks: [
-          {
-            taskId: "native-task",
-            itemId: TurnItemId.make("codex-1"),
-            kind: "command",
-            command,
-          },
-        ],
-        turnItems: [
-          {
-            id: TurnItemId.make("codex-1"),
-            threadId: ThreadId.make("thread"),
-            runId: null,
-            nodeId: null,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 1,
-            status: "running" as const,
-            title: null,
-            startedAt: null,
-            completedAt: null,
-            updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-            type: "command_execution" as const,
-            input: command,
-            output: "",
-          },
-        ],
-        stopDisabled: false,
-        stopping: false,
-        onStop: async () => undefined,
-        onOpenThread,
-      })}
-    />
-=======
       work={
         backgroundWorkNowItems({
           environmentId: EnvironmentId.make("mac"),
@@ -211,7 +109,7 @@ function codexRunView(command: string, onOpenThread: (threadId: ThreadId) => voi
     />,
   );
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  const details = page.getByRole("region", { name: "Background work" });
+  const details = backgroundWork();
   await expect.element(details.getByRole("heading", { name: "Subagents" })).toBeVisible();
   const agent = details.getByRole("button", { name: "Open subagent: Implement Anzen" });
   await expect.element(agent.getByText("Running")).toBeVisible();
@@ -219,57 +117,56 @@ function codexRunView(command: string, onOpenThread: (threadId: ThreadId) => voi
   await expect.element(details).not.toBeInTheDocument();
 });
 
-it("offers Details for a task the line already shows only when the line is cut off", async () => {
-  const view = (width: number) => (
-    <div style={{ width }}>
-      <ThreadNow
-        attention={null}
-        goal={null}
-        work={
-          backgroundWorkNowItems({
-            environmentId: EnvironmentId.make("test"),
-            threadId: ThreadId.make("thread"),
-            locale: undefined,
-            tasks: [
-              {
-                taskId: "shell-task",
-                itemId: TurnItemId.make("shell-item"),
-                kind: "command",
-                description: "sleep 600 && echo done",
-                command: "sleep 600 && echo done",
-                awaited: true,
-              },
-            ],
-            // A running command whose output can stream, as OpenCode reports a background shell.
-            turnItems: [
-              {
-                id: TurnItemId.make("shell-item"),
-                threadId: ThreadId.make("thread"),
-                runId: null,
-                nodeId: null,
-                providerThreadId: null,
-                providerTurnId: null,
-                nativeItemRef: null,
-                parentItemId: null,
-                ordinal: 1,
-                status: "running",
-                title: null,
-                startedAt: null,
-                completedAt: null,
-                updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-                type: "command_execution",
-                input: "sleep 600 && echo done",
-              },
-            ],
-            stopDisabled: false,
-            stopping: false,
-            onStop: async () => undefined,
-            onOpenThread: () => undefined,
-          }).background
-        }
-      />
-    </div>
->>>>>>> refs/upstream-sync/pin
+const CODEX_COMMAND = "codex exec -s read-only - < prompt.md";
+const CODEX_CHILD_ID = ThreadId.make("codex-run:thread:codex-1");
+
+function codexRunView(command: string, onOpenThread: (threadId: ThreadId) => void) {
+  return (
+    <ThreadNow
+      attention={null}
+      syncPhase={null}
+      goal={null}
+      work={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make("thread"),
+          locale: undefined,
+          tasks: [
+            {
+              taskId: "native-task",
+              itemId: TurnItemId.make("codex-1"),
+              kind: "command",
+              command,
+            },
+          ],
+          turnItems: [
+            {
+              id: TurnItemId.make("codex-1"),
+              threadId: ThreadId.make("thread"),
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "running" as const,
+              title: null,
+              startedAt: null,
+              completedAt: null,
+              updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+              type: "command_execution" as const,
+              input: command,
+              output: "",
+            },
+          ],
+          stopDisabled: false,
+          stopping: false,
+          onStop: async () => undefined,
+          onOpenThread,
+        }).background
+      }
+    />
   );
 }
 
@@ -280,7 +177,7 @@ it("offers Open agent for a Codex run only once its child thread exists", async 
   await screen.getByRole("button", { name: "Details", exact: true }).click();
 
   await expect.element(page.getByRole("heading", { name: "Codex run" })).toBeVisible();
-  expect(page.getByRole("dialog").element().textContent).toContain(CODEX_COMMAND);
+  expect(backgroundWork().element().textContent).toContain(CODEX_COMMAND);
   await expect.element(page.getByText("Open agent")).not.toBeInTheDocument();
   await expect.element(page.getByText("Show command")).not.toBeInTheDocument();
   await expect.element(page.getByText(/No transcript/)).not.toBeInTheDocument();
@@ -288,20 +185,19 @@ it("offers Open agent for a Codex run only once its child thread exists", async 
   shells.byId.set(CODEX_CHILD_ID, { id: CODEX_CHILD_ID, title: "List the files" });
   await screen.rerender(codexRunView(CODEX_COMMAND, onOpenThread));
   await expect.element(page.getByRole("heading", { name: "List the files" })).toBeVisible();
-  expect(page.getByRole("dialog").element().textContent).not.toContain(CODEX_COMMAND);
+  expect(backgroundWork().element().textContent).not.toContain(CODEX_COMMAND);
 
   const toggle = page.getByRole("button", { name: "Show command", exact: true });
   await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
-  expect(page.getByRole("dialog").element().textContent).toContain(CODEX_COMMAND);
+  expect(backgroundWork().element().textContent).toContain(CODEX_COMMAND);
   const hide = page.getByRole("button", { name: "Hide command", exact: true });
   await expect.element(hide).toHaveAttribute("aria-expanded", "true");
   await hide.click();
-  expect(page.getByRole("dialog").element().textContent).not.toContain(CODEX_COMMAND);
+  expect(backgroundWork().element().textContent).not.toContain(CODEX_COMMAND);
 
   await page.getByRole("button", { name: "Open agent: List the files", exact: true }).click();
   expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(CODEX_CHILD_ID);
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("says an --ephemeral Codex run has no transcript and offers no Open agent", async () => {
@@ -320,7 +216,7 @@ it("says an --ephemeral Codex run has no transcript and offers no Open agent", a
     .toBeVisible();
   await expect.element(page.getByText("Open agent")).not.toBeInTheDocument();
   await expect.element(page.getByText("Show command")).not.toBeInTheDocument();
-  expect(page.getByRole("dialog").element().textContent).toContain(command);
+  expect(backgroundWork().element().textContent).toContain(command);
 });
 
 it("renders a command that is not a Codex run, and a subagent, as before", async () => {
@@ -332,44 +228,44 @@ it("renders a command that is not a Codex run, and a subagent, as before", async
       attention={null}
       syncPhase={null}
       goal={null}
-      work={backgroundWorkNowItem({
-        environmentId: EnvironmentId.make("test"),
-        threadId: ThreadId.make("thread"),
-        tasks: [
-          {
-            taskId: "native-task",
-            itemId: TurnItemId.make("codex-1"),
-            kind: "command",
-            command,
-          },
-          {
-            taskId: "agent-task",
-            kind: "subagent",
-            description: `Review the diff ${"and report every finding in full ".repeat(8)}`,
-            childThreadId: ThreadId.make("child"),
-          },
-        ],
-        turnItems: [],
-        stopDisabled: false,
-        stopping: false,
-        onStop: async () => undefined,
-        onOpenThread,
-      })}
+      work={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make("thread"),
+          locale: undefined,
+          tasks: [
+            {
+              taskId: "native-task",
+              itemId: TurnItemId.make("codex-1"),
+              kind: "command",
+              command,
+            },
+            {
+              taskId: "agent-task",
+              kind: "subagent",
+              description: `Review the diff ${"and report every finding in full ".repeat(8)}`,
+              childThreadId: ThreadId.make("child"),
+            },
+          ],
+          turnItems: [],
+          stopDisabled: false,
+          stopping: false,
+          onStop: async () => undefined,
+          onOpenThread,
+        }).background
+      }
     />
   );
   await using screen = await render(view("echo codex exec"));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
 
-  await expect.element(page.getByRole("heading", { name: "Command", exact: true })).toBeVisible();
   await expect.element(page.getByText("Open agent")).not.toBeInTheDocument();
   await expect.element(page.getByText("Show command")).not.toBeInTheDocument();
-  expect(page.getByRole("dialog").element().textContent).toContain("echo codex exec");
-  const title = page.getByRole("heading", { name: /^Review the diff/ }).element();
-  expect(title.getBoundingClientRect().height).toBeGreaterThan(
-    parseFloat(getComputedStyle(title).lineHeight) * 1.5,
-  );
-  await page.getByRole("button", { name: "Open subagent", exact: true }).click();
-  expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(ThreadId.make("child"));
+  expect(backgroundWork().element().textContent).toContain("echo codex exec");
+  await backgroundWork()
+    .getByRole("button", { name: /^Review the diff/ })
+    .click();
+  expect(onOpenThread.mock.calls.map(([threadId]) => threadId)).toEqual(["child"]);
 });
 
 const backgroundCommandView = (width: number) => (
@@ -377,45 +273,48 @@ const backgroundCommandView = (width: number) => (
     <ThreadNow
       attention={null}
       goal={null}
-      work={backgroundWorkNowItem({
-        environmentId: EnvironmentId.make("test"),
-        threadId: ThreadId.make("thread"),
-        tasks: [
-          {
-            taskId: "shell-task",
-            itemId: TurnItemId.make("shell-item"),
-            kind: "command",
-            description: "sleep 600 && echo done",
-            command: "sleep 600 && echo done",
-            awaited: true,
-          },
-        ],
-        // A running command whose output can stream, as OpenCode reports a background shell.
-        turnItems: [
-          {
-            id: TurnItemId.make("shell-item"),
-            threadId: ThreadId.make("thread"),
-            runId: null,
-            nodeId: null,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 1,
-            status: "running",
-            title: null,
-            startedAt: null,
-            completedAt: null,
-            updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-            type: "command_execution",
-            input: "sleep 600 && echo done",
-          },
-        ],
-        stopDisabled: false,
-        stopping: false,
-        onStop: async () => undefined,
-        onOpenThread: () => undefined,
-      })}
+      work={
+        backgroundWorkNowItems({
+          environmentId: EnvironmentId.make("test"),
+          threadId: ThreadId.make("thread"),
+          locale: undefined,
+          tasks: [
+            {
+              taskId: "shell-task",
+              itemId: TurnItemId.make("shell-item"),
+              kind: "command",
+              description: "sleep 600 && echo done",
+              command: "sleep 600 && echo done",
+              awaited: true,
+            },
+          ],
+          // A running command whose output can stream, as OpenCode reports a background shell.
+          turnItems: [
+            {
+              id: TurnItemId.make("shell-item"),
+              threadId: ThreadId.make("thread"),
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "running",
+              title: null,
+              startedAt: null,
+              completedAt: null,
+              updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+              type: "command_execution",
+              input: "sleep 600 && echo done",
+            },
+          ],
+          stopDisabled: false,
+          stopping: false,
+          onStop: async () => undefined,
+          onOpenThread: () => undefined,
+        }).background
+      }
     />
   </div>
 );
@@ -430,7 +329,7 @@ it("offers Details for a task the line already shows only when the line is cut o
 
   await screen.rerender(backgroundCommandView(160));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  const details = page.getByRole("region", { name: "Background work" });
+  const details = backgroundWork();
   await expect.element(details.getByText("sleep 600 && echo done")).toBeVisible();
   await screen.getByRole("button", { name: "Hide", exact: true }).click();
 
@@ -517,5 +416,5 @@ it("offers Details when output cannot be loaded and the line fits", async () => 
   );
   await using screen = await render(backgroundCommandView(600));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
-  await expect.element(page.getByRole("dialog", { name: "Background work" })).toBeVisible();
+  await expect.element(backgroundWork()).toBeVisible();
 });

@@ -52,14 +52,10 @@ import { vcsEnvironment } from "../state/vcs";
 import { cn } from "../lib/utils";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./chat/threadDetailsPanelStyles";
 import { ThreadDetailsThreadPrRows } from "./chat/ThreadDetailsPrRows";
-<<<<<<< HEAD
 import { ThreadDetailsIssueRows } from "./chat/ThreadDetailsIssueRows";
 import { threadNoteLinkTarget } from "./chat/notePicker/noteLinkTargets";
 import { ThreadDetailsNoteRows } from "./chat/notePreview/ThreadDetailsNoteRows";
 import { noteLinkOptions } from "./notes/notesSearch.logic";
-=======
-import { ThreadDetailsThreadIssueRows } from "./chat/ThreadDetailsIssueRows";
->>>>>>> refs/upstream-sync/pin
 import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
 import { getSourceControlPresentation } from "../sourceControlPresentation";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
@@ -1046,7 +1042,6 @@ export function BranchToolbarBranchSelector({
             composerTarget={composerTarget}
           />
         ) : null}
-<<<<<<< HEAD
         {displayMode === "panel" ? (
           <>
             <ThreadDetailsIssueRows
@@ -1062,9 +1057,6 @@ export function BranchToolbarBranchSelector({
             />
           </>
         ) : null}
-=======
-        {displayMode === "panel" ? <ThreadDetailsThreadIssueRows threadRef={threadRef} /> : null}
->>>>>>> refs/upstream-sync/pin
       </div>
     </BranchPicker>
   );

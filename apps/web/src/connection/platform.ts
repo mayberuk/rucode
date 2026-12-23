@@ -124,7 +124,6 @@ const networkPathChanges = Stream.callback<"network-changed">((queue) =>
   ).pipe(Effect.asVoid),
 );
 
-<<<<<<< HEAD
 export function desktopSystemResumeWakeups(
   bridge: Pick<DesktopBridge, "onSystemResume"> | undefined,
 ): Stream.Stream<"application-active-long"> {
@@ -142,25 +141,12 @@ export function desktopSystemResumeWakeups(
   );
 }
 
-const layerWakeups = Wakeups.layer({
-  changes: Stream.mergeAll(
-=======
 const layerWakeups = Layer.effect(
   Wakeups.ConnectionWakeups,
   Stream.mergeAll(
->>>>>>> refs/upstream-sync/pin
     [
       // A lid wake can leave the window visible and the old socket open but silent.
-      Stream.callback<"application-active-long">((queue) =>
-        Effect.acquireRelease(
-          Effect.sync(() =>
-            window.desktopBridge?.onSystemResume?.(() => {
-              Queue.offerUnsafe(queue, "application-active-long");
-            }),
-          ),
-          (unsubscribe) => Effect.sync(() => unsubscribe?.()),
-        ).pipe(Effect.asVoid),
-      ),
+      Stream.suspend(() => desktopSystemResumeWakeups(window.desktopBridge)),
       Stream.callback<"application-active">((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
@@ -196,7 +182,6 @@ const layerWakeups = Layer.effect(
             }),
         ).pipe(Effect.asVoid),
       ),
-      Stream.suspend(() => desktopSystemResumeWakeups(window.desktopBridge)),
       managedRelayAccountChanges(appAtomRegistry).pipe(
         Stream.map(() => "credentials-changed" as const),
       ),

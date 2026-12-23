@@ -1,21 +1,14 @@
-import { ThreadId, type CoordinatorSnapshot } from "@t3tools/contracts";
+import { ThreadId, type ContextMenuItem, type CoordinatorSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-<<<<<<< HEAD
 import type { PairActionItem } from "./chat/pair/pairView.logic";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 import {
+  buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
   coordinatorMenuState,
   pairActionOfMenuId,
   threadActionRequiresOperate,
-=======
-import type { ContextMenuItem } from "@t3tools/contracts";
-
-import {
-  buildSidebarThreadMenuItems,
-  buildThreadActionMenuItems,
->>>>>>> refs/upstream-sync/pin
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -147,7 +140,6 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("send instruction in the thread menu", () => {
   const ids = (state: Partial<ThreadActionMenuState>) =>
     buildThreadActionMenuItems({ ...baseState, ...state }).map((item) => item.id);
@@ -434,7 +426,9 @@ describe("coordinatorMenuState", () => {
       lost,
     ];
     for (const feed of feeds) expect(coordinatorMenuState(feed, thread)).toBeNull();
-=======
+  });
+});
+
 describe("buildSidebarThreadMenuItems", () => {
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
@@ -464,6 +458,41 @@ describe("buildSidebarThreadMenuItems", () => {
       "archive",
       "delete",
     ]);
->>>>>>> refs/upstream-sync/pin
+  });
+
+  it("leads with the operator items and leaves out what the server refuses on a coordinator's thread", () => {
+    const sidebarState = {
+      ...baseState,
+      pair: { slug: "checkout", actions: [{ id: "stop", disabledReason: null }] },
+      canContinueElsewhere: true,
+      canShareWithGuest: true,
+      canMoveWorkspace: true,
+      dismissibleQuestionCount: 1,
+      confirmsDelete: true,
+    } satisfies Parameters<typeof buildSidebarThreadMenuItems>[0];
+    const coordinator = { isCoordinated: false, isCoordinator: false, available: true };
+    const ids = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [item.id, ...ids(item.children ?? [])]);
+
+    const items = buildSidebarThreadMenuItems({ ...sidebarState, coordinator });
+    expect(items.slice(0, 4).map((item) => [item.id, item.separatorBefore === true])).toEqual([
+      ["pair-stop", false],
+      ["send-instruction", false],
+      ["coordinate-thread", false],
+      ["pin", true],
+    ]);
+    expect(ids(items)).toContain("dismiss-question");
+
+    const own = ids(
+      buildSidebarThreadMenuItems({
+        ...sidebarState,
+        coordinator: { ...coordinator, isCoordinator: true },
+      }),
+    );
+    for (const refused of ["archive", "delete", "settle", "move-workspace", "continue-elsewhere"]) {
+      expect(ids(items)).toContain(refused);
+      expect(own).not.toContain(refused);
+    }
+    expect(own).toContain("share-guest");
   });
 });

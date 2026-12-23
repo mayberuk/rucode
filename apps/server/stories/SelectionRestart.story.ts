@@ -1,8 +1,22 @@
-import { assert, describe, it } from "@effect/vitest";
+import { afterEach, assert, describe, it } from "@effect/vitest";
 import { ProviderInstanceId, TurnItemId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { vi } from "vite-plus/test";
+
+const nativeSwitch = vi.hoisted(() => ({ codex: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CODEX_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.codex;
+  },
+}));
+
+afterEach(() => {
+  nativeSwitch.codex = false;
+});
 
 describe("Spec: Selection Restart & Account Switches", () => {
   const primaryId = ProviderInstanceId.make("codex_primary");
@@ -86,6 +100,7 @@ describe("Spec: Selection Restart & Account Switches", () => {
     (mode) => {
       const active = mode === "active";
       const separateHome = mode === "separate-home";
+      nativeSwitch.codex = !separateHome;
       const pooled = mode === "pooled";
       const capabilities = pooled
         ? {}

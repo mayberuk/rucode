@@ -1,9 +1,9 @@
 import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
-import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { THREAD_FACTS_APP_CONTEXT_KEY } from "./threadFacts.ts";
 
-type AppContext = NonNullable<ProviderAdapterV2TurnInput["appContext"]>;
+type AppContext = NonNullable<ProviderAdapterTurnInput["appContext"]>;
 
 export function makeThreadFactsCompactDelivery() {
   let entry: AppContext[number] | undefined;

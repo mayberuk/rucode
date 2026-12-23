@@ -117,8 +117,8 @@ export default function ProjectScriptsControl({
   const messages = useMessages();
   const locale = useLocale();
   const isPanel = displayMode === "panel";
-  // The placeholder, the Suggest button and the Undo notice are panel surfaces; the toolbar and menu keep today's behavior.
-  const suggestions = isPanel && presentation === "toolbar" ? suggestionsProp : undefined;
+  // The placeholder, the Suggest button and the Undo notice are panel surfaces; the toolbar keeps today's behavior.
+  const suggestions = isPanel ? suggestionsProp : undefined;
   const ActionGroup = isPanel ? "div" : Group;
   const panelAnchorRef = React.useRef<HTMLDivElement | null>(null);
   const keybindings =
@@ -248,7 +248,7 @@ export default function ProjectScriptsControl({
         stackedThreadToast({
           type: "error",
           title: gt`Could not remove the added actions`,
-          description: thrownErrorMessage(error, m) ?? gt`An unexpected error occurred.`,
+          description: thrownErrorMessage(error, messages) ?? gt`An unexpected error occurred.`,
         }),
       );
     }
@@ -397,18 +397,14 @@ export default function ProjectScriptsControl({
         );
       })}
       {importMenuItems}
-<<<<<<< HEAD
       {canSuggest && scripts.length > 0 && <MenuSeparator />}
       {canSuggest && (
-        <MenuItem density="default" onClick={() => void runSuggest("manual")}>
+        <MenuItem onClick={() => void runSuggest("manual")}>
           <LightbulbIcon className="size-4" />
           <MenuItemLabel>{gt`Suggest more actions`}</MenuItemLabel>
         </MenuItem>
       )}
-      <MenuItem density={presentation === "menu" ? "touch" : "default"} onClick={openAddDialog}>
-=======
       <MenuItem onClick={openAddDialog}>
->>>>>>> refs/upstream-sync/pin
         <PlusIcon className="size-4" />
         <MenuItemLabel>{isPanel ? gt`Add project script` : gt`Add action`}</MenuItemLabel>
       </MenuItem>
@@ -445,52 +441,7 @@ export default function ProjectScriptsControl({
 
   return (
     <>
-<<<<<<< HEAD
-      {presentation === "menu" ? (
-        <>
-          {primaryScript && (
-            <MenuItem
-              density={presentation === "menu" ? "touch" : "default"}
-              disabled={!onRunScript}
-              onClick={() => onRunScript?.(primaryScript)}
-            >
-              <ScriptIcon icon={primaryScript.icon} className="size-4" />
-              <MenuItemLabel>
-                <T>
-                  Run <Var>{primaryScript.name}</Var>
-                </T>
-              </MenuItemLabel>
-              <MenuShortcut>
-                {shortcutLabelForCommand(keybindings, commandForProjectScript(primaryScript.id))}
-              </MenuShortcut>
-            </MenuItem>
-          )}
-          {scripts.length > 0 || importableScripts.length > 0 ? (
-            <MenuSub
-              open={actionsMenuOpen.scripts}
-              onOpenChange={(open) => openActionsMenu({ scripts: open, imports: false })}
-            >
-              <MenuSubTrigger density="touch">
-                <ScriptIcon icon="play" className="size-4" />
-                <MenuItemLabel>
-                  <T>Project actions</T>
-                </MenuItemLabel>
-              </MenuSubTrigger>
-              <MenuSubPopup>{scriptItems}</MenuSubPopup>
-            </MenuSub>
-          ) : (
-            <MenuItem
-              density={presentation === "menu" ? "touch" : "default"}
-              onClick={openAddDialog}
-            >
-              <PlusIcon className="size-4" />
-              <MenuItemLabel>
-                <T>Add project action…</T>
-              </MenuItemLabel>
-            </MenuItem>
-          )}
-        </>
-      ) : suggesting ? (
+      {suggesting ? (
         <div
           role="status"
           className={cn(
@@ -504,9 +455,6 @@ export default function ProjectScriptsControl({
           </span>
         </div>
       ) : primaryScript ? (
-=======
-      {primaryScript ? (
->>>>>>> refs/upstream-sync/pin
         <ActionGroup
           role="group"
           aria-label={gt`Project scripts`}

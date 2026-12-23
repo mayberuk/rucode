@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the probes need Unix sockets and a caller-set Host header.
+// oxlint-disable effecttsgo/node-builtin-import -- the probes need Unix sockets and a caller-set Host header.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";

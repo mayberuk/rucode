@@ -16,15 +16,12 @@ import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
 import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePaths.ts";
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
-<<<<<<< HEAD
 import {
   DESKTOP_APP_IDENTITIES,
   desktopAppIdentityOf,
   isDevBuildVersion,
 } from "@t3tools/shared/cliRelease";
-=======
 import { CLIENT_SETTINGS_FILE_NAME } from "@t3tools/shared/clientSettingsFile";
->>>>>>> refs/upstream-sync/pin
 import type { OtlpProtocol } from "@t3tools/shared/observability";
 
 export interface MakeDesktopEnvironmentInput {

@@ -1,14 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-<<<<<<< HEAD
-import type { LaunchFenceHold, ManagedPolicyDocument } from "@t3tools/contracts";
-=======
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  type LaunchFenceHold,
   type ManagedPolicyDocument,
 } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -16,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -56,7 +54,6 @@ interface HarnessOptions {
   readonly omitRestartGuard?: boolean;
 }
 
-<<<<<<< HEAD
 const quietWork = {
   workingThreads: 0,
   runningParts: 0,
@@ -80,7 +77,7 @@ const fenceWith = (hold: LaunchFenceHold | null, enforced = true) => ({
   enforced,
   read: Effect.succeed(hold),
 });
-=======
+
 // Three full days before the test clock's start, so background staging runs.
 const alwaysOnHistory = new TextEncoder().encode(
   Schema.encodeSync(Schema.fromJsonString(UptimeHistory))({
@@ -88,7 +85,6 @@ const alwaysOnHistory = new TextEncoder().encode(
     slots: Array.from({ length: 864 }, (_, index) => index - 864),
   }),
 );
->>>>>>> refs/upstream-sync/pin
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
 const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Effect.Effect<void>) =>
@@ -202,7 +198,6 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   const config = yield* ServerConfig.ServerConfig.pipe(
     Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
-<<<<<<< HEAD
   const guard =
     options.omitRestartGuard === true ||
     (options.work === undefined && options.protectedWork === undefined && !options.fence?.enforced)
@@ -214,8 +209,14 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
               : Effect.succeed(options.work),
           protectedWork: options.protectedWork ?? RestartGuard.idle.protectedWork,
         });
+  const secrets = yield* ServerSecretStore.make.pipe(
+    Effect.provideService(ServerConfig.ServerConfig, config),
+    Effect.provide(NodeCrypto.layer),
+  );
+  yield* secrets.set("environment-uptime", alwaysOnHistory);
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
     guard,
+    Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(LaunchFence.LaunchFence, options.fence ?? fenceWith(null, false)),
     Effect.provideService(HostProcess.Environment, {
       [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
@@ -224,15 +225,6 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
         supportsQuietCheck: options.supportsQuietCheck,
       }),
     }),
-=======
-  const secrets = yield* ServerSecretStore.make.pipe(
-    Effect.provideService(ServerConfig.ServerConfig, config),
-    Effect.provide(NodeCrypto.layer),
-  );
-  yield* secrets.set("environment-uptime", alwaysOnHistory);
-  const selfUpdate = yield* ServerSelfUpdate.make().pipe(
-    Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
->>>>>>> refs/upstream-sync/pin
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
     Effect.provideService(ServiceLauncherClient.ServiceLauncherClient, launcher),
     Effect.provideService(
@@ -525,6 +517,52 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+  it.effect.each([
+    { state: "closed and work is quiet", hold: closedFence, owedWakes: 0, refusal: undefined },
+    { state: "open", hold: null, owedWakes: 0, refusal: "no fence is held" },
+    { state: "closed but work is owed", hold: closedFence, owedWakes: 1, refusal: "owed wakes 1" },
+  ])(
+    "background staging on an enforced profile downloads only behind a quiet closed fence: $state",
+    ({ hold, owedWakes, refusal }) =>
+      Effect.gen(function* () {
+        const outcome = yield* Deferred.make<string>();
+        const logger = Logger.make(({ message }) => {
+          const line = JSON.stringify(message);
+          if (/Could not stage a server update|Server update ready to install/.test(line)) {
+            Deferred.doneUnsafe(outcome, Effect.succeed(line));
+          }
+        });
+        const requests: string[] = [];
+        yield* makeHarness({
+          fence: fenceWith(hold),
+          protectedWork: Effect.succeed({ ...quietWork, owedWakes }),
+          policy: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
+          },
+          httpClient: releaseHttpClient([], requests).pipe(
+            HttpClient.transform((response, request) =>
+              request.url.startsWith("https://updates.example.com/latest")
+                ? Effect.succeed(
+                    HttpClientResponse.fromWeb(request, new Response("version: 1.1.0")),
+                  )
+                : response,
+            ),
+          ),
+        }).pipe(Effect.provide(Logger.layer([logger])));
+        yield* TestClock.adjust("1 minute");
+        const line = yield* Deferred.await(outcome);
+        if (refusal === undefined) {
+          expect(line).toContain("1.1.0");
+          expect(requests).toContainEqual(expect.stringMatching(/t3-1\.1\.0-linux-x64\.tar\.gz$/));
+        } else {
+          expect(line).toContain(refusal);
+          expect(requests).toEqual([]);
+        }
+      }),
+  );
+
   it.effect("forwards desktop staging while the enforced fence is open and work is running", () =>
     Effect.gen(function* () {
       const { selfUpdate } = yield* makeHarness({
@@ -752,7 +790,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect.each([
     { name: "one thread is waiting on background work", workingThreads: 1, runningParts: 0 },
     { name: "dispatch parts are running", workingThreads: 0, runningParts: 2 },
@@ -908,7 +945,8 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       );
       expect(order).toEqual(["download", "extract", "preflight", "accept"]);
     }),
-=======
+  );
+
   it.effect(
     "an update during a background mirror download shares the archive and restarts once",
     () =>
@@ -947,7 +985,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         expect(transfers).toEqual(["download"]);
         expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
       }),
->>>>>>> refs/upstream-sync/pin
   );
 
   it.effect("keeps preparing after the progress stream closes", () =>
@@ -1119,7 +1156,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
           fence: fenceWith(hold),
         });
         expect(removed).toEqual([]);
-        expect(remaining).toEqual([staleVersion, packageJson.version].toSorted());
+        expect(remaining).toEqual([staleVersion, packageJson.version, "1.0.0", "1.1.0"].toSorted());
       }),
   );
 

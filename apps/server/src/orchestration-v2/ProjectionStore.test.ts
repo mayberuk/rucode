@@ -16,11 +16,8 @@ import {
   ContextHandoffId,
   MessageId,
   type ModelSelection,
-<<<<<<< HEAD
   type OrchestrationV2AppThread,
-=======
   type OrchestrationV2DelegatedFrom,
->>>>>>> refs/upstream-sync/pin
   type OrchestrationV2TurnItem,
   type OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadShellJson,
@@ -38,6 +35,7 @@ import {
   RunId,
   ThreadId,
   type ThreadAccountMode,
+  type ThreadPullRequestLink,
   TurnItemId,
   isLiveSubagentShell,
   isListedThreadLineage,
@@ -2007,7 +2005,6 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
   }).pipe(Effect.provide(layerTest)),
 );
 
-<<<<<<< HEAD
 it.effect("a coordinator's successful wake is quiet unless it hides the end of earlier work", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -2124,7 +2121,9 @@ it.effect("a coordinator's successful wake is quiet unless it hides the end of e
       assert.equal(memoryShell.latestRunQuietWake, quiet, name);
     }
     yield* assertShellIndexCoversShells();
-=======
+  }).pipe(Effect.provide(layerTest)),
+);
+
 // A removed queue entry is hidden once an earlier run outlives it. The running run right before
 // it proves that, so 5,000 older completed runs must not add to the shell's cost.
 it.effect("shows the running run past removed queue entries without walking older runs", () =>
@@ -2192,7 +2191,6 @@ it.effect("shows the running run past removed queue entries without walking olde
        WHERE run_id LIKE 'run:removed-queue:%' AND ordinal BETWEEN 3 AND ${history + 1}`,
     );
     assert.isAtMost(withHistory, steps() * 1.1);
->>>>>>> refs/upstream-sync/pin
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -3065,7 +3063,6 @@ it.effect("SQL projection keeps background thread updates out of updatedAt", () 
   backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
 );
 
-<<<<<<< HEAD
 it.effect.each([
   {
     description: "with a left-out list",
@@ -3258,7 +3255,6 @@ it.effect.each([
     }).pipe(Effect.provide(layerTest)),
 );
 
-=======
 it.effect("stopping a settled thread's idle provider session keeps its updatedAt", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -3307,7 +3303,6 @@ it.effect("stopping a settled thread's idle provider session keeps its updatedAt
   }).pipe(Effect.provide(layerTest)),
 );
 
->>>>>>> refs/upstream-sync/pin
 const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = yield* addRolledBackRecoveryCandidate("runless-native-recovery");
@@ -12012,7 +12007,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("an open question takes a watched pull request out of Working until cleared", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -12163,161 +12157,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
-  it.effect("dates a completion released by held background work at the release", () =>
-    Effect.gen(function* () {
-      const store = yield* ProjectionStore.ProjectionStoreV2;
-      const threadId = ThreadId.make("thread:held-completion");
-      const runId = RunId.make("run:held-completion");
-      const providerThreadId = ProviderThreadId.make("provider-thread:held-completion");
-      const completedAt = DateTime.makeUnsafe("2026-09-28T12:00:00.000Z");
-      const releasedAt = DateTime.makeUnsafe("2026-09-28T12:05:00.000Z");
-      const providerThread = {
-        id: providerThreadId,
-        driver,
-        providerInstanceId,
-        providerSessionId: null,
-        appThreadId: threadId,
-        ownerNodeId: null,
-        nativeThreadRef: null,
-        nativeConversationHeadRef: null,
-        status: "idle" as const,
-        firstRunOrdinal: 1,
-        lastRunOrdinal: 1,
-        handoffIds: [],
-        forkedFrom: null,
-        pendingBackgroundTasks: [
-          { taskId: "watch", kind: "monitor" as const, awaited: true as const },
-        ],
-        createdAt: completedAt,
-        updatedAt: completedAt,
-      };
-      yield* store.apply({
-        id: EventId.make("event:held-completion:thread"),
-        type: "thread.created",
-        threadId,
-        occurredAt: completedAt,
-        payload: {
-          createdBy: "user",
-          creationSource: "web",
-          id: threadId,
-          projectId: ProjectId.make("project:held-completion"),
-          title: "Watch the build",
-          providerInstanceId,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          activeProviderThreadId: null,
-          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-          forkedFrom: null,
-          createdAt: completedAt,
-          updatedAt: completedAt,
-          archivedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          lastVisitedAt: null,
-          deletedAt: null,
-        },
-      });
-      yield* store.apply({
-        id: EventId.make("event:held-completion:run"),
-        type: "run.created",
-        threadId,
-        runId,
-        driver,
-        providerInstanceId,
-        occurredAt: completedAt,
-        payload: {
-          id: runId,
-          threadId,
-          ordinal: 1,
-          providerInstanceId,
-          modelSelection,
-          providerThreadId,
-          userMessageId: MessageId.make("message:held-completion"),
-          rootNodeId: null,
-          activeAttemptId: null,
-          status: "completed",
-          requestedAt: completedAt,
-          startedAt: completedAt,
-          completedAt,
-          checkpointId: null,
-          contextHandoffId: null,
-        },
-      });
-      yield* store.apply({
-        id: EventId.make("event:held-completion:monitor-running"),
-        type: "provider-thread.updated",
-        threadId,
-        driver,
-        providerInstanceId,
-        occurredAt: completedAt,
-        payload: providerThread,
-      });
-      const project = { title: "Project" };
-      const environmentId = EnvironmentId.make("environment:held-completion");
-      yield* assertShellIndexCoversShells();
-      const held = yield* store.getThreadShell(threadId);
-      assert.equal(
-        held && projectThreadAwarenessV2({ environmentId, project, thread: held })?.phase,
-        "running",
-      );
-
-      yield* store.apply({
-        id: EventId.make("event:held-completion:monitor-ended"),
-        type: "provider-thread.updated",
-        threadId,
-        driver,
-        providerInstanceId,
-        occurredAt: releasedAt,
-        payload: { ...providerThread, pendingBackgroundTasks: [], updatedAt: releasedAt },
-      });
-      yield* assertShellIndexCoversShells();
-      const released = yield* store.getThreadShell(threadId);
-      const state =
-        released && projectThreadAwarenessV2({ environmentId, project, thread: released });
-      assert.equal(state?.phase, "completed");
-      assert.equal(state?.updatedAt, DateTime.formatIso(releasedAt));
-
-      yield* store.apply({
-        id: EventId.make("event:held-completion:monitor-restarted"),
-        type: "provider-thread.updated",
-        threadId,
-        occurredAt: releasedAt,
-        payload: { ...providerThread, updatedAt: releasedAt },
-      });
-      const newerRunId = RunId.make("run:held-completion:new-provider");
-      yield* store.apply({
-        id: EventId.make("event:held-completion:new-provider"),
-        type: "run.created",
-        threadId,
-        runId: newerRunId,
-        occurredAt: releasedAt,
-        payload: {
-          ...(yield* store.getThreadProjection(threadId)).runs[0]!,
-          id: newerRunId,
-          ordinal: 2,
-          providerThreadId: ProviderThreadId.make("provider-thread:held-completion:new-provider"),
-          requestedAt: releasedAt,
-          startedAt: releasedAt,
-          completedAt: releasedAt,
-        },
-      });
-      const { statements, tracer } = traceSqlStatements();
-      assert.deepEqual(
-        (yield* store
-          .getRuntimeRecoveryProjection(threadId)
-          .pipe(Effect.withTracer(tracer))).runs.map((run) => run.id),
-        [runId, newerRunId],
-      );
-      assert.lengthOf(statements, 2);
-      // Live-item filters must hit the active partial indexes, not walk the thread's history.
-=======
   it.effect("getRuntimeRecoveryProjection reads live items through active partial indexes", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
->>>>>>> refs/upstream-sync/pin
       const sql = yield* SqlClient.SqlClient;
       const threadId = ThreadId.make("thread:recovery-partial-indexes");
       const firstRunId = RunId.make("run:recovery-partial-indexes:1");

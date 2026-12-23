@@ -164,12 +164,9 @@ export function useComposerMenuItems({
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
-<<<<<<< HEAD
   handoffAvailable,
-=======
   forkAvailable,
   secretAvailable,
->>>>>>> refs/upstream-sync/pin
   compactSlashCommandAvailable,
   slashCommandAtPromptStart,
   selectedProvider,
@@ -192,12 +189,9 @@ export function useComposerMenuItems({
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
-<<<<<<< HEAD
   readonly handoffAvailable: boolean;
-=======
   readonly forkAvailable: boolean;
   readonly secretAvailable: boolean;
->>>>>>> refs/upstream-sync/pin
   readonly compactSlashCommandAvailable: boolean;
   readonly slashCommandAtPromptStart: boolean;
   readonly selectedProvider: ProviderDriverKind;
@@ -245,11 +239,6 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
-<<<<<<< HEAD
-  const mentionableEnvironments = environmentIdentities.map((identity) => ({
-    ...identity,
-    machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
-  }));
   const serverConfigs = useServerConfigs();
   const noteQuery = isPathTrigger ? pathTriggerQuery.trim() : "";
   const noteSearchWord = composerNoteSearchWord(noteQuery);
@@ -272,8 +261,6 @@ export function useComposerMenuItems({
   const noteList = useIssueList(noteListTargets);
   const noteListPending =
     noteListTargets.length > 0 && noteList.isPending && noteList.answers.length === 0;
-=======
->>>>>>> refs/upstream-sync/pin
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
@@ -518,13 +505,9 @@ export function useComposerMenuItems({
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
-<<<<<<< HEAD
+          item.command.name !== "fork" &&
           (item.command.name !== "clear" || !freshSessionAvailable) &&
           (item.command.name !== "handoff" || !handoffAvailable),
-=======
-          item.command.name !== "fork" &&
-          (item.command.name !== "clear" || !freshSessionAvailable),
->>>>>>> refs/upstream-sync/pin
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
         [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],

@@ -137,11 +137,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
-  onSystemResume: (listener) => {
-    const handler = () => listener();
-    ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
-    return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
-  },
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_BEGIN_CHANNEL, handler);
@@ -371,7 +366,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, wrappedListener);
     };
   },
-<<<<<<< HEAD
   onSystemResume: (listener) => {
     const wrappedListener = () => {
       listener();
@@ -380,7 +374,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SYSTEM_RESUMED_CHANNEL, wrappedListener);
     return () => {
       ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUMED_CHANNEL, wrappedListener);
-=======
+    };
+  },
   onWindowHiddenStateChange: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, hidden: unknown) => {
       if (typeof hidden === "boolean") listener(hidden);
@@ -389,7 +384,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.WINDOW_HIDDEN_STATE_CHANNEL, wrappedListener);
     return () => {
       ipcRenderer.removeListener(IpcChannels.WINDOW_HIDDEN_STATE_CHANNEL, wrappedListener);
->>>>>>> refs/upstream-sync/pin
     };
   },
   getUpdateState: () => ipcRenderer.invoke(IpcChannels.UPDATE_GET_STATE_CHANNEL),

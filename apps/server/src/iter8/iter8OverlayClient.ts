@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a caller-set Host header needs node:http; fetch implementations may drop it.
+// oxlint-disable effecttsgo/node-builtin-import -- a caller-set Host header needs node:http; fetch implementations may drop it.
 import * as NodeHttp from "node:http";
 
 import {

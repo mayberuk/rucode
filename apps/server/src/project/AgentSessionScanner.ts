@@ -528,25 +528,6 @@ function claudeUserText(text: string): { readonly text: string; readonly titleTe
   );
 }
 
-<<<<<<< HEAD
-function claudeVisibleText(record: DecodedTranscriptRecord): {
-  readonly text: string;
-  readonly titleText: string;
-  readonly command?: "prompt" | "output";
-} {
-  const text = extractText(record.message?.content);
-  if (record.type !== "user") return { text, titleText: text };
-  // Terminal session sync reads commands through the same record parser, so both show a
-  // skill as `$name`; raw local output stays for the wire projection to present as a note.
-  const command = claudeCommandRecord(text);
-  if (command === null) return claudeUserText(text);
-  if (command.kind === "output") return { text, titleText: "", command: "output" };
-  return {
-    text: command.text,
-    titleText: claudeUserText(text.trim()).titleText,
-    command: "prompt",
-  };
-=======
 // Claude Code saves a prompt the user sent during a turn as a queued command, not a user turn.
 function claudeRole(record: DecodedTranscriptRecord): "user" | "assistant" | undefined {
   if (record.type === "user" || record.type === "assistant") return record.type;
@@ -557,12 +538,25 @@ function claudeRole(record: DecodedTranscriptRecord): "user" | "assistant" | und
     : undefined;
 }
 
-function claudeVisibleText(record: DecodedTranscriptRecord) {
+function claudeVisibleText(record: DecodedTranscriptRecord): {
+  readonly text: string;
+  readonly titleText: string;
+  readonly command?: "prompt" | "output";
+} {
   const text = extractText(
     record.type === "attachment" ? record.attachment?.prompt : record.message?.content,
   );
-  return claudeRole(record) === "user" ? claudeUserText(text) : { text, titleText: text };
->>>>>>> refs/upstream-sync/pin
+  if (claudeRole(record) !== "user") return { text, titleText: text };
+  // Terminal session sync reads commands through the same record parser, so both show a
+  // skill as `$name`; raw local output stays for the wire projection to present as a note.
+  const command = claudeCommandRecord(text);
+  if (command === null) return claudeUserText(text);
+  if (command.kind === "output") return { text, titleText: "", command: "output" };
+  return {
+    text: command.text,
+    titleText: claudeUserText(text.trim()).titleText,
+    command: "prompt",
+  };
 }
 
 /** Saved titles can be the raw markup of a user turn, such as the command that opened the session. */
@@ -813,22 +807,14 @@ function parseAgentSessionRecords(
       continue;
     }
     if (input.source === "claudeAgent") {
-<<<<<<< HEAD
-      if (isHiddenClaudeRecord(record)) continue;
-      if (record.type !== "user" && record.type !== "assistant") continue;
+      const role = claudeRole(record);
+      if (isHiddenClaudeRecord(record) || role === undefined) continue;
       const { text, titleText, command } = claudeVisibleText(record);
       if (text.length === 0) continue;
       // A command's output is shown under the command; anywhere else it would only take a slot.
       if (command === "output" && previousClaudeCommand !== "prompt") continue;
       previousClaudeCommand = command;
-      if (record.type === "assistant") {
-=======
-      const role = claudeRole(record);
-      if (isHiddenClaudeRecord(record) || role === undefined) continue;
-      const { text, titleText } = claudeVisibleText(record);
-      if (text.length === 0) continue;
       if (role === "assistant") {
->>>>>>> refs/upstream-sync/pin
         if (record.message?.model?.trim() === CLAUDE_SYNTHETIC_MODEL)
           hasClaudeSyntheticReply = true;
         else hasClaudeModelReply = true;
@@ -981,20 +967,17 @@ function createClaudeHistoryWindow() {
   return {
     // Takes a record shouldRetainDecodedRecord kept; returns the bytes it released.
     push: (record: DecodedTranscriptRecord, bytes: number): number => {
-<<<<<<< HEAD
+      const role = claudeRole(record);
       // Same pairing as the parser: output away from its command never takes a slot.
       const previous = recent.at(-1)?.record;
       if (
-        record.type === "user" &&
+        role === "user" &&
         claudeVisibleText(record).command === "output" &&
         (previous === undefined || claudeVisibleText(previous).command !== "prompt")
       ) {
         return bytes;
       }
-      if (firstUser === undefined && record.type === "user") firstUser = record;
-=======
-      if (firstUser === undefined && claudeRole(record) === "user") firstUser = record;
->>>>>>> refs/upstream-sync/pin
+      if (firstUser === undefined && role === "user") firstUser = record;
       recent.push({ record, bytes });
       if (recent.length <= MAX_IMPORTED_MESSAGES) return 0;
       const evicted = recent.shift();

@@ -69,19 +69,15 @@ export function ThreadTimeline({
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
   return (
-<<<<<<< HEAD
-    <MessagesTimeline
-      {...timelineProps}
-      syncing={syncing}
-      timelineEntries={displayedEntries}
-      commentsLoading={detailLoading}
-      optimisticCommentMessages={entriesInput.optimisticMessages}
-      pluginCards={draftEntries === null ? pluginCards : undefined}
-    />
-=======
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <MessagesTimeline
+        {...timelineProps}
+        syncing={syncing}
+        timelineEntries={displayedEntries}
+        commentsLoading={detailLoading}
+        optimisticCommentMessages={entriesInput.optimisticMessages}
+        pluginCards={draftEntries === null ? pluginCards : undefined}
+      />
     </FileLinkOpenerContext>
->>>>>>> refs/upstream-sync/pin
   );
 }

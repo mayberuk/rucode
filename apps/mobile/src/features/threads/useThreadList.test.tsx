@@ -651,7 +651,7 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
     ),
   );
   const onlineFolderRow = latest!.items.find(
-    (entry) => entry.type === "v2-thread" && entry.item.thread.id === "online-active",
+    (entry) => entry.type === "list-thread" && entry.item.thread.id === "online-active",
   );
   expect(onlineFolderRow).toMatchObject({ item: { variant: "folder" }, reorderSupported: false });
   expect(reorderFlags()["single-pinned"]).toBe(true);

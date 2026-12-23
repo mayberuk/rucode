@@ -201,7 +201,14 @@ it.effect("refuses anything but a link's own session before reading the ledger",
       yield* refusalOf({ authorization: linkBearer }, JSON.stringify({ _tag: "spend" })),
       { status: 400, json: { error: "invalid_request" }, cache: "no-store" },
     );
-    yield* b.settings.updateSettings({ linkedEnvironmentsEnabled: false });
+    // The link was made before the policy that turns links off here.
+    Object.assign(b.settings, {
+      managedPolicy: {
+        organization: "Example Corp",
+        lockedSettings: [],
+        limits: { linkedEnvironments: false },
+      },
+    });
     assert.deepEqual(yield* refusalOf({ authorization: linkBearer }), {
       status: 403,
       json: { error: "linked_environments_off" },

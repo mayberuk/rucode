@@ -9,21 +9,16 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadImportInput,
   ProjectId,
-<<<<<<< HEAD
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-=======
   ProviderDriverKind,
->>>>>>> refs/upstream-sync/pin
   ProviderInstanceId,
+  RunId,
   ThreadId,
   threadMoveMessageId,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
-=======
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
->>>>>>> refs/upstream-sync/pin
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -34,14 +29,11 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-<<<<<<< HEAD
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ImportedHistory from "./importedHistory.ts";
-=======
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
->>>>>>> refs/upstream-sync/pin
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -91,8 +83,63 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   openSession: () => Effect.die("ThreadImportService test does not run the effect worker"),
 };
 
-<<<<<<< HEAD
 type Command = OrchestrationV2ServerCommand;
+
+/** The real thread runtime, so a continuation leaves a run to read back. */
+const layerRuntimeFor = (
+  dispatched: Ref.Ref<ReadonlyArray<Command>>,
+  rejectContinuation = false,
+) => {
+  const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+    { name: "thread-import-service" },
+    ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    {
+      databaseLayer: SqlitePersistence.layerMemory,
+      runEffectWorker: false,
+      settings: {
+        providerInstances: {
+          [modelSelection.instanceId]: { driver: codexAdapter.driver, enabled: true },
+        },
+      },
+    },
+  );
+  const decoratedThreads = Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      return ThreadManagement.ThreadManagementService.of({
+        ...threads,
+        dispatch: (command) =>
+          Ref.update(dispatched, (seen) => [...seen, command]).pipe(
+            Effect.andThen(
+              rejectContinuation
+                ? Effect.fail(
+                    new OrchestratorDispatchError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      cause: "The model is unavailable.",
+                    }),
+                  )
+                : threads.dispatch(command),
+            ),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(baseRuntime));
+
+  return Layer.mergeAll(
+    baseRuntime,
+    ThreadImportService.layer.pipe(
+      Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads)),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-import-" })),
+      Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
+    ),
+  );
+};
+
+const stores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer).pipe(
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+);
 
 const layerDeparture = (
   departure:
@@ -106,7 +153,6 @@ const layerDeparture = (
 const layerFor = (
   dispatched: Ref.Ref<ReadonlyArray<Command>>,
   options: {
-    readonly rejectContinuation?: boolean;
     /** While positive, a `message.dispatch` is rejected, and it counts down. */
     readonly rejectMessages?: Ref.Ref<number>;
     readonly departure?: Effect.Success<
@@ -134,7 +180,6 @@ const layerFor = (
                     : Effect.succeed(0),
                 ),
                 Effect.andThen((rejectingMessage) =>
-                  options.rejectContinuation === true ||
                   rejectingMessage > 0 ||
                   (command.type === "message.dispatch" &&
                     options.configuredInstances !== undefined &&
@@ -212,53 +257,7 @@ const layerFor = (
     ),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-import-" })),
     Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
-=======
-const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuation = false) => {
-  const baseRuntime = ProviderReplayHarness.layerWithRegistry(
-    { name: "thread-import-service" },
-    ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
-    {
-      databaseLayer: SqlitePersistence.layerMemory,
-      runEffectWorker: false,
-      settings: {
-        providerInstances: {
-          [modelSelection.instanceId]: { driver: codexAdapter.driver, enabled: true },
-        },
-      },
-    },
->>>>>>> refs/upstream-sync/pin
   );
-  const decoratedThreads = Layer.effect(
-    ThreadManagement.ThreadManagementService,
-    Effect.gen(function* () {
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      return ThreadManagement.ThreadManagementService.of({
-        ...threads,
-        dispatch: (command) =>
-          Ref.update(dispatched, (seen) => [...seen, command.commandId]).pipe(
-            Effect.andThen(
-              rejectContinuation
-                ? Effect.fail(
-                    new OrchestratorDispatchError({
-                      commandId: command.commandId,
-                      commandType: command.type,
-                      cause: "The model is unavailable.",
-                    }),
-                  )
-                : threads.dispatch(command),
-            ),
-          ),
-      });
-    }),
-  ).pipe(Layer.provide(baseRuntime));
-
-  return Layer.mergeAll(
-    baseRuntime,
-    ThreadImportService.layer.pipe(
-      Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer)),
-    ),
-  );
-};
 
 it.effect("an import writes the conversation as imported history, once", () =>
   Effect.gen(function* () {
@@ -319,7 +318,7 @@ it.effect("an import writes the conversation as imported history, once", () =>
       assert.notEqual(again.threadId, first.threadId);
       assert.isNull(again.runId);
       assert.equal((yield* Ref.get(dispatched)).length, 2);
-    }).pipe(Effect.provide(layerFor(dispatched)));
+    }).pipe(Effect.provide(layerRuntimeFor(dispatched)));
   }),
 );
 
@@ -333,7 +332,7 @@ it.effect("a continuation failure still confirms the imported thread", () =>
       assert.isNull(first.runId);
       const retried = yield* imports.importThread(request);
       assert.deepEqual(retried, { ...first, created: false });
-    }).pipe(Effect.provide(layerFor(dispatched, { rejectContinuation: true })));
+    }).pipe(Effect.provide(layerRuntimeFor(dispatched, true)));
   }),
 );
 
@@ -438,7 +437,7 @@ it.effect.each([
         const landed = yield* imports.importThread({
           ...request,
           bundle: decoded.bundle,
-          workspace,
+          workspace: () => workspace,
         });
         const projection = yield* projections.getThreadProjection(landed.threadId);
         assert.equal(projection.thread.title, request.title);
@@ -470,7 +469,7 @@ it.effect("concurrent imports and later retries keep the first workspace's left-
             undo: Effect.void,
           }),
         );
-      const firstRequest = { ...request, bundle, workspace: workspace("vendor/first") };
+      const firstRequest = { ...request, bundle, workspace: () => workspace("vendor/first") };
       const [first, concurrent] = yield* Effect.all(
         [imports.importThread(firstRequest), imports.importThread(firstRequest)],
         { concurrency: 2 },
@@ -479,7 +478,7 @@ it.effect("concurrent imports and later retries keep the first workspace's left-
       assert.deepEqual([first.created, concurrent.created].sort(), [false, true]);
       const retried = yield* imports.importThread({
         ...firstRequest,
-        workspace: workspace("vendor/later"),
+        workspace: () => workspace("vendor/later"),
       });
       assert.equal(retried.threadId, first.threadId);
       assert.isFalse(retried.created);
@@ -637,9 +636,14 @@ it.effect("a thread moved back by the thread it became continues as itself, once
       const imports = yield* ThreadImportService.ThreadImportService;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       yield* writeDepartedThread();
-      const workspace = recordingWorkspace(seen).pipe(
-        Effect.map((checkout) => ({ ...checkout, leftOut: ["vendor/on-the-box"] })),
-      );
+      const preparedFor: Array<ThreadId> = [];
+      const workspace = (threadId: ThreadId) =>
+        recordingWorkspace(seen).pipe(
+          Effect.map((checkout) => {
+            preparedFor.push(threadId);
+            return { ...checkout, leftOut: ["vendor/on-the-box"] };
+          }),
+        );
 
       const returned = yield* imports.importThread({ ...returnRequest, bundle, workspace });
       assert.deepEqual(returned, {
@@ -661,6 +665,7 @@ it.effect("a thread moved back by the thread it became continues as itself, once
       assert.deepEqual(yield* Ref.get(seen), [
         { _tag: "InPlace", worktreePath: originalCheckout, departureHandoffId: "departure-1" },
       ]);
+      assert.deepEqual(preparedFor, [originalId]);
       const commands = yield* Ref.get(dispatched);
       const cleared = commands.filter((command) => command.type === "thread.handoff.update");
       assert.equal(cleared.length, 1);
@@ -828,7 +833,11 @@ it.effect.each([
           Effect.map((checkout) => ({ ...checkout, leftOut: ["vendor/on-the-box"] })),
         );
 
-        const landed = yield* imports.importThread({ ...returnRequest, bundle, workspace });
+        const landed = yield* imports.importThread({
+          ...returnRequest,
+          bundle,
+          workspace: () => workspace,
+        });
         assert.notEqual(landed.threadId, originalId);
         assert.isTrue(landed.created);
         const fresh = (yield* Ref.get(seen)).at(-1);
@@ -852,7 +861,11 @@ it.effect.each([
         assert.equal(returnMessages(commands, originalId).length, 0);
 
         // A retry keeps the new thread and prepares nothing again.
-        const retried = yield* imports.importThread({ ...returnRequest, bundle, workspace });
+        const retried = yield* imports.importThread({
+          ...returnRequest,
+          bundle,
+          workspace: () => workspace,
+        });
         assert.deepEqual(retried, { ...landed, created: false });
         assert.equal((yield* Ref.get(seen)).length, departure._tag === "Left" ? 2 : 1);
       }).pipe(Effect.provide(layerFor(dispatched, { departure })));
@@ -877,7 +890,7 @@ it.effect("a return refused before its checkout changed tells the sender nothing
       });
 
       const refused = yield* imports
-        .importThread({ ...returnRequest, bundle, workspace: lacksBase })
+        .importThread({ ...returnRequest, bundle, workspace: () => lacksBase })
         .pipe(Effect.flip);
 
       // The sender may release its copy only on a refusal that opens this way.
@@ -906,7 +919,7 @@ it.effect("a return whose message cannot start is not confirmed, and asking agai
       const workspace = recordingWorkspace(seen);
 
       const failed = yield* imports
-        .importThread({ ...returnRequest, bundle, workspace })
+        .importThread({ ...returnRequest, bundle, workspace: () => workspace })
         .pipe(Effect.flip);
 
       // The thread here is live again: the sender must neither take its copy back nor call the
@@ -919,7 +932,11 @@ it.effect("a return whose message cannot start is not confirmed, and asking agai
       const first = yield* Ref.get(dispatched);
       assert.equal(first.filter((command) => command.type === "thread.handoff.update").length, 1);
 
-      const retried = yield* imports.importThread({ ...returnRequest, bundle, workspace });
+      const retried = yield* imports.importThread({
+        ...returnRequest,
+        bundle,
+        workspace: () => workspace,
+      });
       assert.deepEqual(retried, {
         threadId: originalId,
         projectId: laptopProject,
@@ -953,7 +970,7 @@ it.effect("a return over a link below full access leaves the thread it left alon
         ...returnRequest,
         linkOrigin: limited,
         bundle,
-        workspace: recordingWorkspace(seen),
+        workspace: () => recordingWorkspace(seen),
       });
 
       assert.notEqual(landed.threadId, originalId);
@@ -1000,7 +1017,7 @@ const returnWhile = (input: {
       const landed = yield* imports.importThread({
         ...returnRequest,
         bundle,
-        workspace: recordingWorkspace(seen),
+        workspace: () => recordingWorkspace(seen),
       });
       const original = yield* projections.getThreadShell(originalId);
       const reason =
@@ -1144,7 +1161,12 @@ it.effect.each([
       const imports = yield* ThreadImportService.ThreadImportService;
       yield* writeDepartedThread();
       const workspace = recordingWorkspace(seen);
-      const returning = { ...returnRequest, modelSelection: incoming, bundle, workspace };
+      const returning = {
+        ...returnRequest,
+        modelSelection: incoming,
+        bundle,
+        workspace: () => workspace,
+      };
 
       const returned = yield* imports.importThread(returning);
       assert.deepEqual(returned, {

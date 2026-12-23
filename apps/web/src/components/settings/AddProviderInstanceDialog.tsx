@@ -1,10 +1,4 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-<<<<<<< HEAD
-import { m as resolveMessage } from "~/i18n/messages";
-=======
-
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
->>>>>>> refs/upstream-sync/pin
 
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";

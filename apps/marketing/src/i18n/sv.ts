@@ -6,7 +6,7 @@ export const sv: Messages = {
     defaultDescription: "RuCode. Bästa sättet att hantera dina agenter.",
     socialImageAlt:
       "RuCode: bästa sättet att hantera dina agenter. Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity",
-    homeLabel: "T3 Codes startsida",
+    homeLabel: "RuCodes startsida",
     docs: "Dokumentation",
     webApp: "Webbapp",
     download: "Ladda ned",
@@ -75,7 +75,7 @@ export const sv: Messages = {
   download: {
     title: "Ladda ned RuCode för macOS, Windows och Linux | RuCode",
     description:
-      "Ladda ned den officiella skrivbordsappen RuCode för macOS, Windows eller Linux, eller hämta apparna för iOS och Android. t3.codes är den enda officiella webbplatsen för nedladdning.",
+      "Ladda ned RuCodes skrivbordsapp för macOS, Windows eller Linux. t3.codes är den officiella webbplatsen för ursprungsprojektet RuCode.",
     breadcrumb: "Ladda ned",
     heading: "Ladda ned RuCode",
     channelLabel: "Releasekanal",

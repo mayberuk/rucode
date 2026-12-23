@@ -59,14 +59,9 @@ import {
 } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
-<<<<<<< HEAD
 import { msg, plural, type Msg } from "gt-i18n";
-import { memo } from "react";
-=======
-import { msg, type Msg } from "gt-i18n";
 import { sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import { memo, type ReactNode, useRef } from "react";
->>>>>>> refs/upstream-sync/pin
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Platform } from "nitro-ui-core";
@@ -2027,62 +2022,11 @@ function threadRowMenu(input: {
       title: m(msg({ context: "verb, enters multi-select mode for threads" })`Select`),
       image: "checkmark.circle",
     },
-<<<<<<< HEAD
-    ...(thread.branch
-      ? [
-          {
-            id: "new-thread-on-branch",
-            title: m(msg("New thread on branch")),
-            image: "square.and.pencil",
-          },
-        ]
-      : []),
-    { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
-    { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
-    ...(input.canShareWithGuest
-      ? [{ id: "share-guest", title: m(msg("Share with guest")), image: "person.badge.plus" }]
-      : []),
-    ...(input.canMoveWorkspace
-      ? [
-          {
-            id: "move-workspace",
-            title: m(msg("Move to project…")),
-            image: "folder",
-            disabled: !threadRuntimeCanArchive(thread.runtime),
-          },
-        ]
-      : []),
-    ...(input.canContinueElsewhere
-      ? [
-          {
-            id: "continue-elsewhere",
-            title: m(msg("Continue on another machine")),
-            image: "arrow.up.right",
-            disabled: !threadRuntimeCanArchive(thread.runtime),
-          },
-        ]
-      : []),
-    ...(dismissibleQuestionCount > 0
-      ? [
-          {
-            id: "dismiss-question",
-            title: m(
-              msg`${plural(
-                { count: dismissibleQuestionCount },
-                { one: "Dismiss question", other: "Dismiss questions" },
-              )}`,
-            ),
-            image: "questionmark.bubble",
-          },
-        ]
-      : []),
-=======
     {
       id: "rename",
       title: m(msg({ context: "verb, thread action" })`Rename`),
       image: "square.and.pencil",
     },
->>>>>>> refs/upstream-sync/pin
   ];
   const arrangeAction: RowMenuAction = {
     id: "arrange",
@@ -2146,6 +2090,20 @@ function threadRowMenu(input: {
             title: input.regenerating ? m(msg("Regenerating…")) : m(msg("Regenerate title")),
             image: "arrow.clockwise",
             disabled: input.regenerating,
+          },
+        ]
+      : []),
+    ...(dismissibleQuestionCount > 0
+      ? [
+          {
+            id: "dismiss-question",
+            title: m(
+              msg`${plural(
+                { count: dismissibleQuestionCount },
+                { one: "Dismiss question", other: "Dismiss questions" },
+              )}`,
+            ),
+            image: "questionmark.bubble",
           },
         ]
       : []),

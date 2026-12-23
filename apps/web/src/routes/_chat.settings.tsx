@@ -1,11 +1,6 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-<<<<<<< HEAD
-import { Outlet, createFileRoute, redirect, useLocation, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useState, type ReactNode } from "react";
-=======
 import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
->>>>>>> refs/upstream-sync/pin
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";

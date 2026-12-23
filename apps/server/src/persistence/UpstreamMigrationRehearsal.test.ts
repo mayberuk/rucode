@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The launcher spawns its children through the Node interface directly.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The launcher spawns its children through the Node interface directly.
 import type * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeSqlite from "node:sqlite";
@@ -151,6 +151,52 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [131, "WorkflowRunResultPreviews"],
   [132, "DropCommandReceiptSequenceIndex"],
   [133, "StripStoredToolOutputImageBytes"],
+  [134, "RefreshLinkLabelSearchText"],
+  [135, "ScheduledTaskGateScript"],
+  [136, "DropUnusedNodeAndTurnItemIndexes"],
+  [137, "EffectClaimIndex"],
+  [138, "ActiveShellIndexDelegatedFrom"],
+  [139, "TurnItemFoldPlanningIndexes"],
+  [140, "LimitRecoveryWakeIndex"],
+  [141, "PendingHandoffIndex"],
+  [142, "ThreadWorktreeLookupIndex"],
+  [143, "IssueThreadIndex"],
+  [144, "ScheduledTaskSendMode"],
+  [145, "SubagentResultTransferIndex"],
+  [146, "EffectOutboxPruneIndex"],
+  [147, "WorkflowStepThreadIndex"],
+  [148, "HomeWidgets"],
+  [149, "HomeWidgetInlineWorkOutput"],
+  [150, "ActiveThreadGroupIndex"],
+  [151, "WebhookTaskDueIndex"],
+  [152, "GuestShareLookupIndex"],
+  [153, "RunUpdatedEventIndex"],
+  [154, "WorkflowRunsByWorkflowIndex"],
+  [155, "WorkflowExpiryIndexes"],
+  [156, "WorkflowRunningStepIndex"],
+  [157, "FreshContextRunIndex"],
+  [158, "WorkflowRunsParentWaitIndex"],
+  [159, "LiveRunForkIndex"],
+  [160, "ProjectSettledThreadsIndex"],
+  [161, "TimelineHistoryReadIndexes"],
+  [162, "LegacyCommandReceiptsIndex"],
+  [163, "ThreadMessageCjkSearch"],
+  [164, "ProviderThreadNativeIdIndex"],
+  [165, "ProviderTurnUsageIndex"],
+  [166, "PendingMergeBackTransferIndex"],
+  [167, "RemoteDelegatedTaskIndex"],
+  [168, "TurnPlanningIndexes"],
+  [169, "LiveWindowReadIndexes"],
+  [170, "TaskFolderBaseBranch"],
+  [171, "DeletedThreadWorktreeIndex"],
+  [172, "PullRequestWatchCandidateIndex"],
+  [173, "RemoteResultIndex"],
+  [174, "DeletedThreadIndex"],
+  [175, "RunProviderInstanceIndex"],
+  [176, "WorkflowStepThreadIndexes"],
+  [177, "ProviderAutoUpdateReleases"],
+  [178, "ScheduledTaskCreatedFrom"],
+  [179, "ContextHandoffWindowIndex"],
 ];
 
 const FORK_TABLES = [
@@ -212,7 +258,7 @@ const seedOldThread = Effect.gen(function* () {
 
 const headOf = (databasePath: string) => {
   const recorded = recordedMigrations(databasePath);
-  assert.isNotNull(recorded);
+  if (recorded === null || "message" in recorded) assert.fail("cannot read the migration ledger");
   return recorded.map(({ id }) => id);
 };
 
@@ -239,6 +285,7 @@ const oldThreadRows = (databasePath: string) => {
 const launcherSpawn = vi.hoisted(() => ({
   current: undefined as typeof NodeChildProcess.spawn | undefined,
 }));
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the launcher spawns through Node itself; only its server children are replaced.
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeChildProcess>();
   const spawn = (...args: Parameters<typeof actual.spawn>) => {
@@ -445,7 +492,7 @@ const migrateUnderHeldFence = Effect.fnUntraced(function* () {
   };
 });
 
-it.layer(NodeServices.layer)("migrations 121-133 under a held fence", (it) => {
+it.layer(NodeServices.layer)("migrations 121-179 under a held fence", (it) => {
   it.effect(
     "migrates an old thread, reads it back, then restores the old runtime and verified backup",
     () =>
@@ -453,7 +500,7 @@ it.layer(NodeServices.layer)("migrations 121-133 under a held fence", (it) => {
         const rehearsal = yield* migrateUnderHeldFence();
 
         assert.deepStrictEqual(rehearsal.applied, migrationsAfter120);
-        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(133));
+        assert.deepStrictEqual(headOf(rehearsal.dbPath), idsThrough(179));
         assert.deepStrictEqual(rehearsal.forkTables, FORK_TABLES);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.thread, expectedThread);
         assert.deepEqual<unknown>(rehearsal.snapshot.projection.runs, [expectedRun]);
@@ -513,7 +560,7 @@ it.layer(NodeServices.layer)("migrations 121-133 under a held fence", (it) => {
       assert.strictEqual(yield* Queue.size(children), 0);
       assert.strictEqual(yield* fileSha256(dbPath), databaseBeforeExit);
       assert.strictEqual(yield* walSha256, walBeforeExit);
-      assert.deepStrictEqual(headOf(dbPath), idsThrough(133));
+      assert.deepStrictEqual(headOf(dbPath), idsThrough(179));
       assert.strictEqual(integrityOf(dbPath), "ok");
       assert.strictEqual(yield* fileSha256(backupPath), truncatedBackup);
       assert.isFalse(yield* fs.exists(path.join(backupDir, ".restore-pending")));

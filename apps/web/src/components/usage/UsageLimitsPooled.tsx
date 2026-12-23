@@ -848,7 +848,6 @@ export function UsageLimitsPooled({
     now,
   );
   const quotaSources = collectHttpQuotaSources(presentations);
-<<<<<<< HEAD
   const notices = [
     ...new Set(collectLimitNotices(presentations, m).map((notice) => redactAddresses(notice, m))),
   ];
@@ -856,13 +855,9 @@ export function UsageLimitsPooled({
     ...link,
     accounts: link.accounts.map((name) => redactAddresses(name, m)),
   }));
-=======
-  const notices = collectLimitNotices(presentations, m);
-  const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
     (link) => !pools.some((pool) => pool.driver === link.driver),
   );
->>>>>>> refs/upstream-sync/pin
   return (
     <div className="flex flex-col gap-8">
       {pools.length === 0 &&
@@ -926,8 +921,7 @@ export function UsageLimitsPooled({
           ))}
         </section>
       ))}
-<<<<<<< HEAD
-      <ExternalUsageLinks links={externalLinks} />
+      <ExternalUsageLinks links={unplacedLinks} />
       <LimitNotices notices={notices} />
     </div>
   );
@@ -938,13 +932,9 @@ export function ExternalUsageLinks({
 }: {
   readonly links: ReturnType<typeof collectExternalUsageLinks>;
 }) {
-  const gt = useGT();
   return (
     <>
       {links.map((link) => (
-=======
-      {unplacedLinks.map((link) => (
->>>>>>> refs/upstream-sync/pin
         <section
           key={`${link.driver}:${link.url}`}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"

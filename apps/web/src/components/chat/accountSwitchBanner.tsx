@@ -1,8 +1,8 @@
 import type { ThreadAccountMode } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { GaugeIcon, TriangleAlertIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import type { DraftAccountMode } from "../../composerDraftStore";
@@ -32,7 +32,7 @@ export function accountSwitchBannerItem(
     readonly onPin: (mode: ThreadAccountMode) => void;
     readonly onDismiss: (dismissKey: string) => void;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ComposerBannerStackItem | null {
   const unverified = accountPinUnverifiedNotice(unverifiedPin, resolve);
   const notice =

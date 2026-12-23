@@ -1,5 +1,5 @@
 import type { SlackSearchView as SlackSearchViewModel } from "@t3tools/shared/commandViews/types";
-import { useGT, plural, part } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { HashIcon } from "lucide-react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -16,6 +16,7 @@ function slackTimestamp(ts: string): string | undefined {
 
 export function SlackSearchView({ view }: { readonly view: SlackSearchViewModel }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   return (
     <div className="space-y-1.5">
@@ -47,7 +48,7 @@ export function SlackSearchView({ view }: { readonly view: SlackSearchViewModel 
                   ) : null}
                   {iso ? (
                     <span className="shrink-0 text-muted-foreground tabular-nums">
-                      {formatDayAwareTimestamp(iso, timestampFormat)}
+                      {formatDayAwareTimestamp(iso, timestampFormat, undefined, undefined, m)}
                     </span>
                   ) : null}
                 </div>

@@ -85,12 +85,8 @@ import {
   FeedbackNotRequestedError,
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
-<<<<<<< HEAD
-import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
 import { CoordinatorToolkit } from "../../apps/server/src/mcp/toolkits/coordinator/tools.ts";
-=======
 import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
->>>>>>> refs/upstream-sync/pin
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -695,14 +691,9 @@ const visibleT3Tools = (options: {
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
-<<<<<<< HEAD
       !linkedOutsideCallersOnly.has(tool.name) &&
-      (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
-      ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
-=======
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
->>>>>>> refs/upstream-sync/pin
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(coordinatorOnly.has(tool.name) && options.role !== "coordinator") &&
       !(overseenOnly.has(tool.name) && options.role !== "overseen") &&
@@ -2064,14 +2055,6 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
-<<<<<<< HEAD
-/** Fields T3 adds to tool results, applied to mocks and defaults alike. */
-const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
-  if (!isRecord(value)) return value;
-  // The guide is the checkout's text, so a case's mock cannot go stale.
-  if (name === "t3_theme_read") return { ...value, guide: THEME_GUIDE };
-  if (Object.hasOwn(SlackToolkit.tools, name)) return { ...value, note: SLACK_REFERENCE_NOTE };
-=======
 const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
 const isRelationshipToParent = Schema.is(
   Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
@@ -2124,7 +2107,7 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
   if (name === "t3_theme_read") {
     return { ...value, guide: `${THEME_GUIDE}\n\n${SIDEBAR_ROW_LAYOUT_GUIDE}` };
   }
->>>>>>> refs/upstream-sync/pin
+  if (Object.hasOwn(SlackToolkit.tools, name)) return { ...value, note: SLACK_REFERENCE_NOTE };
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
     const id = thread[idKey] ?? thread.id;
@@ -3740,12 +3723,8 @@ const main = Effect.gen(function* () {
     deviceAccess: boolean,
     browserAccess: boolean,
     forge: boolean,
-<<<<<<< HEAD
-    agentFeedback: Contracts.AgentFeedbackMode = "off",
-    coordinatorRole?: typeof CoordinatorRole.Type,
-=======
     agentFeedback: Contracts.AgentFeedbackMode = defaultAgentFeedback,
->>>>>>> refs/upstream-sync/pin
+    coordinatorRole?: typeof CoordinatorRole.Type,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3787,31 +3766,20 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-<<<<<<< HEAD
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.coordinatorRole ?? ""}`;
-  const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>([["top:true:true:false:true:off:", base]]);
-  for (const testCase of selected) {
-    const key = baseKey(testCase);
-    if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge, feedback, coordinatorRole] = key.split(
-      ":",
-    ) as [McpToolUseCase["setup"]["role"], string, string, string, string, string, string];
-=======
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.coordinatorRole ?? ""}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}`, base]]);
+  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback] = key.split(":") as [
+    const [role, device, browser, forge, feedback, coordinatorRole] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
       string,
       string,
       string,
       string,
+      string,
     ];
->>>>>>> refs/upstream-sync/pin
     bases.set(
       key,
       yield* buildFor(

@@ -80,7 +80,7 @@ import {
   type CanvasShape,
 } from "./accountsCanvas.logic";
 import { accountRowStatus, type PoolGroup } from "./accountsSettings.logic";
-import { zoomFleetView, type FleetViewTransform } from "./environmentsMap.logic";
+import { zoomFleetView, type FleetViewTransform } from "@t3tools/client-runtime/environments-map";
 
 export const CANVAS_POSITIONS_STORAGE_KEY = "rucode.accounts.canvas.v1";
 

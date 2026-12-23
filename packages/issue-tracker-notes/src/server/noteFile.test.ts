@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Fixed instants keep the date assertions exact.
+// oxlint-disable effecttsgo/global-date -- Fixed instants keep the date assertions exact.
 import { describe, expect, it, vi } from "@effect/vitest";
 
 import {

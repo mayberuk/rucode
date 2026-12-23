@@ -300,7 +300,6 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   expect(panel().surfaces).toHaveLength(1);
 });
 
-<<<<<<< HEAD
 const driverThreadId = "thread:dp-pair:driver";
 const supervisorThreadId = "thread:dp-pair:supervisor";
 
@@ -330,18 +329,10 @@ function setupPlanner(role: string, seats: ReadonlyArray<string | null> = [drive
 
 const renderLineage = () =>
   render(
-=======
-it("lays a right-to-left parent thread title out right to left", async () => {
-  setup();
-  const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة";
-  state.threadTitles = { source: parentTitle };
-  await using screen = await render(
->>>>>>> refs/upstream-sync/pin
     <ThreadRelationshipsPanel
       environmentId={environmentId}
       threadId={threadId}
       showLineage
-<<<<<<< HEAD
       showSideChats={false}
     />,
   );
@@ -478,7 +469,17 @@ it.each([
   state.relatedShells = [childOf(driverThreadId, "Pair driver thread")];
   await using screen = await renderLineage();
   await expect.element(screen.getByRole("button", { name: /^Pair driver thread/ })).toBeVisible();
-=======
+});
+
+it("lays a right-to-left parent thread title out right to left", async () => {
+  setup();
+  const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة";
+  state.threadTitles = { source: parentTitle };
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
       showSideChats
     />,
   );
@@ -621,5 +622,4 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   await screen.getByRole("button", { name: /Placeholder child/ }).hover();
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
->>>>>>> refs/upstream-sync/pin
 });

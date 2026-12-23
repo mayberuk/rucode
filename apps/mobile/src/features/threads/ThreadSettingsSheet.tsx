@@ -219,10 +219,8 @@ function ProviderHeader(props: {
 function OptionMenu(props: {
   readonly label: string;
   readonly value: string | undefined;
-<<<<<<< HEAD
-  readonly onPress?: (() => void) | undefined;
-=======
-  readonly choices: ReadonlyArray<{
+  /** Omitted when the value is read-only. */
+  readonly choices?: ReadonlyArray<{
     id: string;
     label: string;
     description?: string | undefined;
@@ -230,28 +228,40 @@ function OptionMenu(props: {
     selected: boolean;
     onPress: () => void;
   }>;
->>>>>>> refs/upstream-sync/pin
   readonly isLast?: boolean;
 }) {
-  const Row = props.onPress === undefined ? View : Pressable;
-  return (
-<<<<<<< HEAD
-    <Row
-      {...(props.onPress === undefined
-        ? {}
-        : { accessibilityRole: "button", onPress: props.onPress })}
+  const { choices } = props;
+  const row = (
+    <View
       className={cn(
-        "flex-row items-center gap-2 bg-grouped-card px-4 py-2",
-        props.onPress !== undefined && "active:bg-subtle",
+        "min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px]",
         !props.isLast && "border-b border-border-subtle",
       )}
-      style={{ minHeight: ROW_MIN_HEIGHT.item }}
-=======
+    >
+      <Text className="shrink text-base text-foreground" numberOfLines={1}>
+        {props.label}
+      </Text>
+      <View className="grow" />
+      <Text className="shrink text-[15px] text-foreground-muted" numberOfLines={1}>
+        {props.value}
+      </Text>
+      {choices === undefined ? null : (
+        <SymbolView
+          name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
+          size={12}
+          tintColorClassName="accent-icon-subtle"
+          type="monochrome"
+        />
+      )}
+    </View>
+  );
+  if (choices === undefined) return row;
+  return (
     <Menu
       accessible
       accessibilityRole="button"
       accessibilityLabel={[props.label, props.value].filter(Boolean).join(", ")}
-      actions={props.choices.map((item) => ({
+      actions={choices.map((item) => ({
         id: item.id,
         title: item.label,
         ...(item.description ? { subtitle: item.description } : {}),
@@ -259,47 +269,15 @@ function OptionMenu(props: {
         attributes: { disabled: !!item.disabled },
       }))}
       onPressAction={({ nativeEvent }) => {
-        const choice = props.choices.find((item) => item.id === nativeEvent.event);
+        const choice = choices.find((item) => item.id === nativeEvent.event);
         if (choice && !choice.disabled) {
           void Haptics.selectionAsync();
           choice.onPress();
         }
       }}
->>>>>>> refs/upstream-sync/pin
     >
-      <View
-        className={cn(
-          "min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px]",
-          !props.isLast && "border-b border-border-subtle",
-        )}
-      >
-        <Text className="shrink text-base text-foreground" numberOfLines={1}>
-          {props.label}
-        </Text>
-        <View className="grow" />
-        <Text className="shrink text-[15px] text-foreground-muted" numberOfLines={1}>
-          {props.value}
-        </Text>
-<<<<<<< HEAD
-      ) : null}
-      {props.onPress === undefined ? null : (
-        <SymbolView
-          name="chevron.right"
-=======
-        <SymbolView
-          name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
->>>>>>> refs/upstream-sync/pin
-          size={12}
-          tintColorClassName="accent-icon-subtle"
-          type="monochrome"
-        />
-<<<<<<< HEAD
-      )}
-    </Row>
-=======
-      </View>
+      {row}
     </Menu>
->>>>>>> refs/upstream-sync/pin
   );
 }
 
@@ -959,20 +937,18 @@ function ThreadSettingsOptionsItem(props: {
               )?.label;
               return label === undefined ? undefined : m(label);
             })()}
-<<<<<<< HEAD
-            onPress={
-              session.runtimeReadOnly ? undefined : () => props.onOpenSubmenu({ kind: "runtime" })
-            }
-=======
-            choices={session.runtimeModeChoices.map((choice) => ({
-              id: choice.mode,
-              label: m(choice.label),
-              description: choice.disabledReason ?? m(choice.description),
-              disabled: choice.disabledReason !== undefined,
-              selected: choice.mode === session.runtimeMode,
-              onPress: () => session.onUpdateRuntimeMode(choice.mode),
-            }))}
->>>>>>> refs/upstream-sync/pin
+            {...(session.runtimeReadOnly
+              ? {}
+              : {
+                  choices: session.runtimeModeChoices.map((choice) => ({
+                    id: choice.mode,
+                    label: m(choice.label),
+                    description: choice.disabledReason ?? m(choice.description),
+                    disabled: choice.disabledReason !== undefined,
+                    selected: choice.mode === session.runtimeMode,
+                    onPress: () => session.onUpdateRuntimeMode(choice.mode),
+                  })),
+                })}
           />
         </Animated.View>
       </Animated.View>

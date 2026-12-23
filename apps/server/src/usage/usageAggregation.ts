@@ -539,16 +539,8 @@ export class UsageAggregator<Origin = unknown> {
     }
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-<<<<<<< HEAD
     if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket, origin });
-    if (bucket === null) {
-      this.#outOfWindow += 1;
-      return false;
-    }
-=======
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
     if (bucket === null) return false;
->>>>>>> refs/upstream-sync/pin
     // Keyed usage is counted in finish(), once all its copies are merged.
     if (record.dedupeKey === null) this.#accumulate(bucket, record, origin);
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);

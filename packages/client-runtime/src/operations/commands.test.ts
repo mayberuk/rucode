@@ -52,11 +52,8 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import { isAtomCommandOutcomeUnknown } from "../state/runtime.ts";
 import {
-<<<<<<< HEAD
-  dismissThreadQuestions,
-=======
   confirmSideChatTurn,
->>>>>>> refs/upstream-sync/pin
+  dismissThreadQuestions,
   forkSideChat,
   interruptThreadTurn,
   promoteQueuedRun,

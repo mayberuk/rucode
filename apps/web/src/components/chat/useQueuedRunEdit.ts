@@ -361,23 +361,6 @@ export function useQueuedRunEdit(input: {
     const originalModelSelection = followsThreadSelection
       ? serverProjection?.thread.modelSelection
       : run?.modelSelection;
-<<<<<<< HEAD
-    if (run && !followsThreadSelection)
-      store.setModelSelection(target, run.modelSelection, { explicit: true, replaceOptions: true });
-    store.setThreadContexts(
-      target,
-      records.filter((record): record is ThreadContextRecord => record.kind === "thread"),
-    );
-    store.setEnvironmentContexts(
-      target,
-      records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
-    );
-    store.setSlackContexts(
-      target,
-      records.filter((record): record is SlackContextRecord => record.kind === "slack"),
-    );
-    if (reply) store.setReplyTo(target, reply);
-=======
     if (!resume) {
       const store = useComposerDraftStore.getState();
       store.clearComposerContent(target);
@@ -398,6 +381,10 @@ export function useQueuedRunEdit(input: {
           (record): record is EnvironmentContextRecord => record.kind === "environment",
         ),
       );
+      store.setSlackContexts(
+        target,
+        records.filter((record): record is SlackContextRecord => record.kind === "slack"),
+      );
       if (reply) store.setReplyTo(target, reply);
     }
     // Only the prompt was saved. As in the composer, a file goes with its last chip; an image stays.
@@ -412,7 +399,6 @@ export function useQueuedRunEdit(input: {
             );
             return chips.length === 0 || chips.some((contextId) => savedChipIds.has(contextId));
           });
->>>>>>> refs/upstream-sync/pin
     const threadRef = { environmentId, threadId: activeThreadId };
     queuedRunEdits.begin(
       editKey,

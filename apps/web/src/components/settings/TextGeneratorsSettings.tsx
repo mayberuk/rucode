@@ -8,13 +8,9 @@ import {
   type TextGeneratorModel,
   type TextGeneratorUpdate,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { resolveThreadRecapModelSelection } from "@t3tools/shared/serverSettings";
-=======
-import { pickModelSelection } from "@t3tools/shared/model";
 import { foldSearchText } from "@t3tools/shared/path";
->>>>>>> refs/upstream-sync/pin
+import { resolveThreadRecapModelSelection } from "@t3tools/shared/serverSettings";
 import { AsyncResult } from "effect/reactivity";
 import { formatEnvironmentQueryError } from "~/state/query";
 import * as Option from "effect/Option";

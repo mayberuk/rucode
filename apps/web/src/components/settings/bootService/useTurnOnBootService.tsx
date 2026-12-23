@@ -6,10 +6,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { BootServiceStatus, EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -44,6 +43,7 @@ export function useTurnOnBootService(environmentId: EnvironmentId): {
   readonly confirmDialog: ReactNode;
 } {
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const environment = useEnvironment(environmentId);
   const { view, isPending } = useBootServiceStatus(environmentId);

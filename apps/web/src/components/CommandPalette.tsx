@@ -636,13 +636,9 @@ function OpenCommandPaletteDialog(props: {
       )
     : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
-<<<<<<< HEAD
   const jarvisEnabled = useJarvisEnabled();
-  const activeThreadServerConfig = useServerConfigs().get(
-=======
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
->>>>>>> refs/upstream-sync/pin
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
   const canShareActiveThreadWithGuest = useAtomValue(
@@ -668,16 +664,6 @@ function OpenCommandPaletteDialog(props: {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
   };
-<<<<<<< HEAD
-  // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
-  const threads = filterSearchableThreads(useVisibleThreadShells()).filter(
-    (thread) => !isCoordinatorThread(thread.environmentId, thread.id),
-  );
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const providersByEnvironment = useEnvironmentProviders();
-  const activeThreadRefForSubagents = activeThread
-    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
-=======
   // The thread menu's Copy link, kept findable when the context-sensitive row copies something else.
   const activeThreadLinkCopyTarget = activeThread
     ? resolveActiveReferenceCopyTarget(
@@ -691,7 +677,6 @@ function OpenCommandPaletteDialog(props: {
         },
         messages,
       )
->>>>>>> refs/upstream-sync/pin
     : null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const activeThreadHasSubagents = useThreadHasSubagents(
@@ -1127,7 +1112,10 @@ function OpenCommandPaletteDialog(props: {
     const now = new Date().toISOString();
     // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
     const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
-      (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
+      (thread) =>
+        !isCoordinatorThread(thread.environmentId, thread.id) &&
+        thread.settledOverride !== "settled" &&
+        !effectiveSnoozed(thread, { now }),
     );
     const latestThread = groupedProjectKeys
       ? (sortThreads(
@@ -1230,14 +1218,9 @@ function OpenCommandPaletteDialog(props: {
   );
 
   const {
-<<<<<<< HEAD
     threadItems,
     threadMessageItems: messageItems,
-=======
-    threadItems: allThreadItems,
-    threadMessageItems,
     leadingMessageValue,
->>>>>>> refs/upstream-sync/pin
     now: searchNow,
     isSearchPending: isThreadSearchPending,
     isSearchFailed: isThreadSearchFailed,
@@ -1882,9 +1865,6 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (
-<<<<<<< HEAD
-    activeThread != null &&
-=======
     activeThreadLinkCopyTarget !== null &&
     activeThreadLinkCopyTarget.value !== activeThreadReferenceCopyTarget?.value
   ) {
@@ -1901,8 +1881,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (
-    activeThread !== null &&
->>>>>>> refs/upstream-sync/pin
+    activeThread != null &&
     threadPullRequestLinkMode(activeThreadServerConfig?.environment.capabilities) !== "unsupported"
   ) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -2616,7 +2595,9 @@ function OpenCommandPaletteDialog(props: {
       }
       const latestThread = getLatestThreadForProject(
         filterSearchableThreads(readVisibleThreadShells()).filter(
-          (thread) => thread.environmentId === existing.environmentId,
+          (thread) =>
+            thread.environmentId === existing.environmentId &&
+            !isCoordinatorThread(thread.environmentId, thread.id),
         ),
         existing.id,
         clientSettings.sidebarThreadSortOrder,

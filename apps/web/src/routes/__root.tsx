@@ -1,10 +1,6 @@
-<<<<<<< HEAD
-import { PENDING_PANEL_PATH, type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
-=======
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
-import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
+import { PENDING_PANEL_PATH, type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -196,20 +192,7 @@ function RootRouteBranch() {
     authGateState.status === "hosted-static",
   );
 
-<<<<<<< HEAD
-  if (pathname === GUEST_PAGE_PATH || pathname === PENDING_PANEL_PATH) return <Outlet />;
-
-  if (
-    pathname === "/pair" ||
-    pathname === "/connect" ||
-    pathname === "/connect-agent" ||
-    pathname === "/approve-agent"
-  ) {
-    return <Outlet />;
-  }
-=======
   if (isShellLessPage(pathname)) return <Outlet />;
->>>>>>> refs/upstream-sync/pin
 
   // Handle links before onboarding redirects lose them.
   if (hostedPromptLinkLanding !== null) {

@@ -516,8 +516,13 @@ const person: CoordinatorCaller = { kind: "person" };
 const refuse = (detail: string) =>
   Effect.fail(new CoordinatorError({ reason: "grant_refused", detail }));
 
-const sourceFailure = (detail: string) =>
-  Effect.mapError(() => new CoordinatorError({ reason: "source_unreadable", detail }));
+const sourceFailure =
+  (detail: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.tapError((error) => Effect.logWarning(detail, { error })),
+      Effect.mapError(() => new CoordinatorError({ reason: "source_unreadable", detail })),
+    );
 
 const personOnly = (caller: CoordinatorCaller, what: string) =>
   caller.kind === "person" ? Effect.void : refuse(`${what} is the person's to change.`);

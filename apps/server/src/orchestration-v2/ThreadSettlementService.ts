@@ -42,12 +42,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-<<<<<<< HEAD
 import { CoordinatorThread } from "./IdleCompaction.ts";
-=======
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { makeForegroundWorkTracker } from "./foregroundWork.ts";
->>>>>>> refs/upstream-sync/pin
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -359,7 +356,7 @@ function resolveAutoSettlement(
   if (input.autoSettleKeepPullRequests === true && hasPullRequest) return null;
   // An idle settlement skips the cleanup, and a settled thread is never reconsidered, so its
   // cleanup would not run once this pull request lands.
-  if (agentThread && (hasOpenLink || pullRequest?.state === "open")) return null;
+  if (agentThread && (hasUnfinishedLink || pullRequest?.state === "open")) return null;
   const idleAfterMs = agentThread
     ? AGENT_THREAD_IDLE_MS
     : input.autoSettleAfterDays === null
@@ -377,7 +374,7 @@ function resolveAutoSettlement(
   return elapsed ? { settledAt: DateTime.makeUnsafe(inactivityAtMs), idle: agentThread } : null;
 }
 
-class ThreadSettlementServiceV2 extends Context.Service<
+export class ThreadSettlementServiceV2 extends Context.Service<
   ThreadSettlementServiceV2,
   {
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
@@ -490,14 +487,10 @@ export const make = Effect.gen(function* () {
     const coordinatorId = yield* coordinator.read;
     const candidates = threads.filter(
       (thread) =>
-<<<<<<< HEAD
         thread.id !== coordinatorId &&
         (automaticSettlementEnabled ||
-          isDelegatedAppThread(thread) ||
+          settlesWithoutTimer(thread) ||
           thread.createdBy === "agent") &&
-=======
-        (automaticSettlementEnabled || settlesWithoutTimer(thread)) &&
->>>>>>> refs/upstream-sync/pin
         isAutoSettlementCandidate(thread, nowMs),
     );
 
@@ -969,23 +962,18 @@ export const make = Effect.gen(function* () {
   const settleScriptRuns = yield* FiberSet.make<void>();
   const settleScriptSlot = yield* Semaphore.make(1);
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
-<<<<<<< HEAD
   const sql = yield* SqlClient.SqlClient;
-=======
   // Scripts waiting for the last open thread in their worktree, bound to that worktree.
   const heldSettleScripts = new Map<
     ThreadId,
     { readonly worktreePath: string; readonly settledAt: DateTime.Utc }
   >();
->>>>>>> refs/upstream-sync/pin
 
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(
     function* (threadId: ThreadId, queuedAt: DateTime.Utc) {
-<<<<<<< HEAD
       // Held in the slot, still queued, so it survives a restart and runs once the fence opens.
       while ((yield* launchFence.read) !== null) yield* Effect.sleep(FENCE_RECHECK);
-=======
       const action = settleActions.get(threadId);
       if (action?.at === DateTime.toEpochMillis(queuedAt)) {
         if (action.pendingWrites > 0) {
@@ -995,7 +983,6 @@ export const make = Effect.gen(function* () {
         }
         return;
       }
->>>>>>> refs/upstream-sync/pin
       // Leaving the script queued instead runs it again after a restart.
       const dequeue = pendingSettleScripts.settle(threadId, queuedAt);
       const held = heldSettleScripts.get(threadId);

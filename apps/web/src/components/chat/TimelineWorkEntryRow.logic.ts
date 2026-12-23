@@ -1,19 +1,13 @@
 import { mSource, msg } from "gt-react";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-<<<<<<< HEAD
-import {
-  resolveWorkEntryToolPresentation,
-  toolGroupAction,
-} from "@t3tools/client-runtime/work-log/presentation";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import * as DateTime from "effect/DateTime";
+import { markdownProseDirection, type TextDirection } from "~/textDirection";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
-import { type TimelineWorkEntry, type TimelineRow } from "./timelineRowContext";
-import { type WorkEntryIconName } from "./TimelineToolActivityIcon";
+import { type TimelineWorkEntry } from "./timelineRowContext";
 import {
   commandDurationSeconds,
   commandSummaryRowModel,
@@ -45,13 +39,6 @@ export function workEntryCommandSummary(workEntry: TimelineWorkEntry): {
     durationSeconds: commandDurationSeconds(startedAtMs, completedAtMs),
   };
 }
-=======
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { markdownProseDirection, type TextDirection } from "~/textDirection";
-import { formatWorkspaceRelativePath } from "../../filePathDisplay";
-import type { MessageResolver } from "../../i18n/messages";
-import { type TimelineWorkEntry } from "./timelineRowContext";
->>>>>>> refs/upstream-sync/pin
 
 export function workToneIconClassName(tone: TimelineWorkEntry["tone"]): string {
   if (tone === "thinking") return "text-icon-muted";

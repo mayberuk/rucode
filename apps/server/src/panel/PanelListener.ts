@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The panel listener is its own node:http server.
+// oxlint-disable effecttsgo/node-builtin-import -- The panel listener is its own node:http server.
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -174,6 +174,7 @@ const listen = Effect.fnUntraced(function* (host: string, port: number) {
         reason: bindFailureReason(error.cause),
       }),
     ),
+    // oxlint-disable-next-line t3code/no-unbounded-retry -- a taken port can free up at any time; ends when the bind succeeds or the listener is interrupted
     Effect.retry(Schedule.spaced(PANEL_BIND_RETRY_INTERVAL)),
   );
 });

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off -- Fixtures need a real host process, real PTYs, a directory watch and the live environment.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/process-env-in-effect -- Fixtures need a real host process, real PTYs, a directory watch and the live environment.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

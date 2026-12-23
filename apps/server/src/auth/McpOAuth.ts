@@ -13,11 +13,8 @@ import {
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-<<<<<<< HEAD
   EnvironmentId,
-=======
   managedCapabilityDenial,
->>>>>>> refs/upstream-sync/pin
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
   parseMcpApprovalCode,
@@ -370,12 +367,7 @@ const make = Effect.gen(function* () {
       if (peerLink && linksDisabled !== undefined) {
         return yield* new AuthMcpRegistrationError({
           error: "invalid_client_metadata",
-<<<<<<< HEAD
-          error_description:
-            'Linked environments is off on that machine. Turn it on in its Settings → Labs, or without a desktop, set "linkedEnvironmentsEnabled": true in userdata/settings.json in its RuCode home (~/.t3 by default).',
-=======
           error_description: linksDisabled,
->>>>>>> refs/upstream-sync/pin
         });
       }
       const linkedEnvironmentId = peerLink ? metadata.environment_id : undefined;
@@ -670,31 +662,6 @@ export const layerMcpClientAuthenticator = Layer.effect(
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
           return environmentAuth.authenticateMcpClient(request).pipe(
-<<<<<<< HEAD
-            Effect.flatMap((client) =>
-              Clock.currentTimeMillis.pipe(
-                Effect.map((issuedAt): McpInvocationContext.McpInvocationScope => ({
-                  environmentId,
-                  requestNamespace: `client:${client.sessionId}`,
-                  thread: undefined,
-                  client: {
-                    sessionId: client.sessionId,
-                    label: client.label,
-                    access: client.access,
-                    linked: client.peerLink,
-                    linkedEnvironmentId: client.linkedEnvironmentId,
-                    linkExpiresAt: client.linkExpiresAt,
-                    ...(client.peerLink ? {} : { hostedAppUrl }),
-                  },
-                  capabilities: new Set<McpInvocationContext.McpCapability>([
-                    "orchestration",
-                    "worktree",
-                    "pull-requests",
-                  ]),
-                  issuedAt,
-                })),
-              ),
-=======
             Effect.zipWith(
               Clock.currentTimeMillis,
               (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
@@ -706,6 +673,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   label: client.label,
                   access: client.access,
                   linked: client.peerLink,
+                  linkedEnvironmentId: client.linkedEnvironmentId,
                   linkExpiresAt: client.linkExpiresAt,
                   ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),
                 },
@@ -716,7 +684,6 @@ export const layerMcpClientAuthenticator = Layer.effect(
                 ]),
                 issuedAt,
               }),
->>>>>>> refs/upstream-sync/pin
             ),
             Effect.catch((error) =>
               (EnvironmentAuth.isServerAuthCredentialError(error)

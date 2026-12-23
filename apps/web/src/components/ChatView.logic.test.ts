@@ -21,7 +21,6 @@ import {
   hasThreadStartCheckpoint,
   snapshotComposerSend,
   resolveProactiveSubagentsOfferRevision,
-<<<<<<< HEAD
   resolveThreadErrorBanner,
   getAntigravitySendBlockReason,
   resolveComposerProviderSelection,
@@ -33,26 +32,12 @@ import {
   deriveLockedProvider,
   hasServerAcknowledgedLocalDispatch,
   waitForRevertedMessage,
-=======
   resolveProactiveTurnDiffRevision,
->>>>>>> refs/upstream-sync/pin
 } from "./ChatView.logic";
 import {
   deriveProactiveSubagentsKey,
   reconcileProjectedSubagent,
 } from "./chat/threadSubagentsPanel.logic";
-<<<<<<< HEAD
-=======
-import { NodeId, TurnItemId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import { resolveThreadErrorBanner } from "./ChatView.logic";
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
-import { deriveProviderInstanceEntries } from "../providerInstances";
-import {
-  ensureInlineContextReferences,
-  formatInlineContextReference,
-} from "@t3tools/client-runtime/composer-editor/inline-context-references";
->>>>>>> refs/upstream-sync/pin
 import {
   NodeId,
   ProviderDriverKind,
@@ -68,11 +53,15 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
+  TurnItemId,
   RunId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { deriveProviderInstanceEntries } from "../providerInstances";
-import { ensureInlineContextReferences } from "../lib/composerContextReferences";
+import {
+  ensureInlineContextReferences,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import * as Option from "effect/Option";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { AsyncResult, Atom } from "effect/reactivity";

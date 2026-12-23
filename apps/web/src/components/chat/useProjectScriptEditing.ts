@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 import { useAtomValue } from "@effect/atom-react";
-import { msg } from "gt-react";
-=======
 import { useMessages, msg } from "gt-react";
->>>>>>> refs/upstream-sync/pin
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type {

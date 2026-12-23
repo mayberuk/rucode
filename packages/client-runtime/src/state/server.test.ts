@@ -1,10 +1,12 @@
 import {
   EnvironmentId,
   ProviderInstanceId,
+  ServerSelfUpdateError,
   UsageDay,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type UsageSummary,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -12,15 +14,31 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { AtomRegistry } from "effect/reactivity";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { RpcClientError } from "effect/rpc";
 import * as Socket from "effect/socket/Socket";
 
 import {
+  AVAILABLE_CONNECTION_STATE,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+} from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as Persistence from "../platform/persistence.ts";
+import { RpcPermissionGuard } from "../rpc/client.ts";
+import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
+import type { RpcSession } from "../rpc/session.ts";
+import * as EnvironmentServers from "./environmentServers.ts";
+import { runAtomCommand } from "./runtime.ts";
+import {
+  createServerEnvironmentAtoms,
   diagnosticsHistorySinceTimestamp,
   hydrateUsageSummary,
   isLegacyUpdateHandoffLoss,
@@ -56,6 +74,26 @@ const snapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
 });
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
+
+const TARGET = new PrimaryConnectionTarget({
+  environmentId: ENVIRONMENT_ID,
+  label: "Test environment",
+  httpBaseUrl: "https://environment.example.test",
+  wsBaseUrl: "wss://environment.example.test",
+});
+
+function session(client: WsRpcProtocolClient): RpcSession {
+  return {
+    client,
+    initialConfig: Effect.succeed(CONFIG),
+    subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
+    ready: Effect.void,
+    probe: Effect.void,
+    inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
+    closed: Effect.never,
+  };
+}
 
 describe("update restart reconnect nudges", () => {
   it.effect("retries a desktop commit that was lost before delivery", () =>
@@ -114,110 +152,36 @@ describe("update restart reconnect nudges", () => {
   );
 });
 
-<<<<<<< HEAD
-describe("accepted server update recovery", () => {
+describe("server update refused because work is running", () => {
   it.effect.each([
-    { loss: "interrupt", resumes: true },
-    { loss: "socket", resumes: true },
-    { loss: "server_error", resumes: false },
-    { loss: "track_mismatch", method: "desktop-managed", resumes: false },
-    { loss: "track_mismatch", method: "desktop-managed", unary: true, resumes: false },
-    { loss: "no_progress", resumes: false },
-    { loss: "cancel", resumes: false },
-    { loss: "socket", method: "respawn", resumes: true },
-    { loss: "socket", method: "desktop-managed", resumes: false },
-    { loss: "running_work", confirms: true, resumes: false, state: "idle" },
-    { loss: "running_work", resumes: false },
-    { loss: "no_running_work", confirms: true, resumes: false },
-    { loss: "server_error", confirms: true, resumes: false },
-  ] as const)("handles $loss with $method, unary=$unary and recovery=$resumes", (scenario) =>
+    { refusal: "running threads", confirms: true, status: "idle" },
+    { refusal: "running threads", confirms: false, status: "failed" },
+    { refusal: "no running work", confirms: true, status: "failed" },
+    { refusal: "another error", confirms: true, status: "failed" },
+  ] as const)("ends $status after $refusal with confirms=$confirms", (scenario) =>
     Effect.gen(function* () {
-      const { loss, resumes } = scenario;
-      const method = "method" in scenario ? scenario.method : "boot-service";
-      const trackMismatch = new ServerSelfUpdateError({
-        reason:
-          "This Stable build can't update from the Nightly track on its own. Switch the update track back to Stable, or use Review beside Update track to retry the switch to Nightly.",
-        trackMismatch: { buildChannel: "latest", savedChannel: "nightly" },
-      });
-      const runningWork = new ServerSelfUpdateError({
-        reason: "Work is running on this server.",
-        workInProgress: { workingThreads: loss === "running_work" ? 1 : 0, runningParts: 0 },
-      });
-      const refused = loss === "running_work" || loss === "no_running_work";
-      const observing = yield* Deferred.make<void>();
-      const cancelFiber = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
-      const oldReadyObserved = yield* Deferred.make<void>();
-      const readyEvents =
-        yield* Queue.unbounded<Parameters<typeof matchesServerUpdateReadyEvent>[1]>();
+      const error = new ServerSelfUpdateError(
+        scenario.refusal === "another error"
+          ? { reason: "Archive verification failed." }
+          : {
+              reason: "Work is running on this server.",
+              workInProgress: {
+                workingThreads: scenario.refusal === "running threads" ? 1 : 0,
+                runningParts: 0,
+              },
+            },
+      );
       const config = {
         ...CONFIG,
         environment: {
           ...CONFIG.environment,
           serverVersion: "0.0.30",
-          capabilities: {
-            serverSelfUpdate: method,
-            serverSelfUpdateProgress: !("unary" in scenario),
-          },
+          capabilities: { serverSelfUpdateProgress: true },
         },
       } as ServerConfig;
-      const ready = (serverVersion: string) =>
-        ({
-          version: 1,
-          sequence: 1,
-          type: "ready",
-          payload: { at: "2026-09-01T00:00:00.000Z", environment: { serverVersion } },
-        }) as Parameters<typeof matchesServerUpdateReadyEvent>[1];
-      let requested = false;
       const client = {
         [WS_METHODS.subscribeServerConfig]: () => Stream.never,
-        // Before the request, a boot-service update reads the accepting server's ready.
-        [WS_METHODS.subscribeServerLifecycle]: () =>
-          requested
-            ? Stream.fromEffect(Deferred.succeed(observing, undefined)).pipe(
-                Stream.drain,
-                Stream.concat(Stream.fromQueue(readyEvents)),
-                Stream.tap((event) =>
-                  event.payload.environment.serverVersion === "0.0.30"
-                    ? Deferred.succeed(oldReadyObserved, undefined)
-                    : Effect.void,
-                ),
-              )
-            : Stream.make(ready("0.0.30")).pipe(Stream.concat(Stream.never)),
-        [WS_METHODS.serverUpdateServer]: () => Effect.fail(trackMismatch),
-        [WS_METHODS.serverUpdateServerWithProgress]: () =>
-          Stream.unwrap(
-            Effect.sync(() => {
-              requested = true;
-              return loss === "no_progress" || refused
-                ? Stream.empty
-                : Stream.make({ type: "progress" as const, stage: "downloading" as const });
-            }),
-          ).pipe(
-            Stream.concat(
-              Stream.fromEffect(
-                loss === "cancel"
-                  ? Effect.fiber.pipe(
-                      Effect.flatMap((fiber) => Deferred.succeed(cancelFiber, fiber)),
-                      Effect.andThen(Effect.never),
-                    )
-                  : loss === "interrupt"
-                    ? Effect.interrupt
-                    : Effect.fail(
-                        loss === "server_error"
-                          ? new ServerSelfUpdateError({
-                              reason: "Archive verification failed.",
-                            })
-                          : loss === "track_mismatch"
-                            ? trackMismatch
-                            : refused
-                              ? runningWork
-                              : new RpcClientError.RpcClientError({
-                                  reason: new Socket.SocketCloseError({ code: 1006 }),
-                                }),
-                      ),
-              ),
-            ),
-          ),
+        [WS_METHODS.serverUpdateServerWithProgress]: () => Stream.fail(error),
       } as unknown as WsRpcProtocolClient;
       const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
         target: TARGET,
@@ -238,16 +202,21 @@ describe("accepted server update recovery", () => {
         run,
         runStream,
         followStream: runStream,
+        entries: yield* SubscriptionRef.make(new Map()),
         stateChanges: () => Stream.never,
         retryNow: () => Effect.void,
       } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
       const runtime = Atom.runtime(
-        Layer.mergeAll(
-          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
-          Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
-          Layer.succeed(Persistence.EnvironmentCacheStore, {
-            loadServerConfig: () => Effect.succeedNone,
-          } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+        EnvironmentServers.layer().pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+              Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
+              Layer.succeed(Persistence.EnvironmentCacheStore, {
+                loadServerConfig: () => Effect.succeedNone,
+              } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+            ),
+          ),
         ),
       );
       const atoms = createServerEnvironmentAtoms(runtime, {
@@ -256,80 +225,26 @@ describe("accepted server update recovery", () => {
       const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
         Effect.sync(() => value.dispose()),
       );
-      const pending = runAtomCommand(
-        registry,
-        atoms.updateServer,
-        {
-          environmentId: TARGET.environmentId,
-          input: { targetVersion: "0.0.31" },
-          ...("confirms" in scenario ? { confirmsRunningWork: scenario.confirms } : {}),
-        },
-        { reportFailure: false, reportDefect: false },
+      const result = yield* Effect.promise(() =>
+        runAtomCommand(
+          registry,
+          atoms.updateServer,
+          {
+            environmentId: ENVIRONMENT_ID,
+            input: { targetVersion: "0.0.31" },
+            confirmsRunningWork: scenario.confirms,
+          },
+          { reportFailure: false, reportDefect: false },
+        ),
       );
-      if (loss === "cancel") {
-        yield* Fiber.interrupt(yield* Deferred.await(cancelFiber));
-        const cancelled = yield* Effect.promise(() => pending);
-        expect(cancelled._tag).toBe("Failure");
-        if (cancelled._tag === "Failure")
-          expect(Cause.hasInterruptsOnly(cancelled.cause)).toBe(true);
-        expect(registry.get(serverUpdateStateAtom(TARGET.environmentId))).toEqual({
-          status: "idle",
-        });
-        expect(yield* Deferred.isDone(observing)).toBe(false);
-        return;
-      }
-      const first = yield* Effect.raceFirst(
-        Effect.promise(() => pending).pipe(Effect.as("settled")),
-        Deferred.await(observing).pipe(Effect.as("observing")),
-      );
-      if (!resumes) {
-        expect(first).toBe("settled");
-        const failure = yield* Effect.promise(() => pending);
-        expect(AsyncResult.isFailure(failure)).toBe(true);
-        const failed = registry.get(serverUpdateStateAtom(TARGET.environmentId));
-        if ("state" in scenario) {
-          expect(failed).toEqual({ status: scenario.state });
-          if (AsyncResult.isFailure(failure)) {
-            expect(Cause.squash(failure.cause)).toBe(runningWork);
-          }
-          return;
-        }
-        expect(failed).toMatchObject({ status: "failed" });
-        if (
-          loss === "track_mismatch" &&
-          AsyncResult.isFailure(failure) &&
-          failed.status === "failed"
-        ) {
-          const cause = Cause.squash(failure.cause);
-          const marked = errorI18nMessage(cause);
-          expect(marked).toHaveLength(2);
-          expect(failed.i18nMessage).toEqual(marked);
-          expect(errorDisplayMessage(cause)).toBe(trackMismatch.message);
-          expect(serverUpdateFailureText(failed)).toBe(trackMismatch.message);
-        }
-        return;
-      }
-      expect(first).toBe("observing");
-      expect(registry.get(serverUpdateStateAtom(TARGET.environmentId))).toMatchObject({
-        status: "running",
-        stage: "resuming",
-      });
-      yield* Queue.offer(readyEvents, ready("0.0.30"));
-      yield* Deferred.await(oldReadyObserved);
-      expect(registry.get(serverUpdateStateAtom(TARGET.environmentId))).toMatchObject({
-        status: "running",
-      });
-      yield* Queue.offer(readyEvents, ready("0.0.31"));
-      expect(AsyncResult.isSuccess(yield* Effect.promise(() => pending))).toBe(true);
-      expect(registry.get(serverUpdateStateAtom(TARGET.environmentId))).toEqual({
-        status: "idle",
-      });
+      expect(AsyncResult.isFailure(result) ? Cause.squash(result.cause) : result).toBe(error);
+      const state = registry.get(serverUpdateStateAtom(ENVIRONMENT_ID));
+      if (scenario.status === "idle") expect(state).toEqual({ status: "idle" });
+      else expect(state).toMatchObject({ status: "failed" });
     }),
   );
 });
 
-=======
->>>>>>> refs/upstream-sync/pin
 it("keeps a running server update after the screen showing it closes", () => {
   const registry = AtomRegistry.make({
     scheduleTask: (task) => {

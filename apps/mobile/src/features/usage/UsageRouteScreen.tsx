@@ -268,9 +268,9 @@ function UsageScreen(props: {
     })),
   };
   const filterMenu = {
-    title: showingLimits ? gt`Filter usage environments` : gt`Filters`,
+    title: showingAccounts ? gt`Filter usage environments` : gt`Filters`,
     icon:
-      selectedEnvironmentIds === null && (showingLimits || hiddenProviders.size === 0)
+      selectedEnvironmentIds === null && (showingAccounts || hiddenProviders.size === 0)
         ? ("line.3.horizontal.decrease" as const)
         : ("line.3.horizontal.decrease.circle.fill" as const),
     items: [
@@ -291,7 +291,7 @@ function UsageScreen(props: {
             toggleUsageEnvironment(selected, environments, environment.environmentId),
           ),
       })),
-      ...(showingLimits ? [] : [providerGroup]),
+      ...(showingAccounts ? [] : [providerGroup]),
     ],
   };
 

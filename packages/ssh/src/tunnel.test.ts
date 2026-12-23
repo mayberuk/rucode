@@ -1298,7 +1298,7 @@ describe("SSH tunnel revalidation", () => {
       });
 
       assert.equal(launches.length, 2);
-      assert.notEqual(second.httpBaseUrl, first.httpBaseUrl);
+      assert.equal(second.httpBaseUrl, first.httpBaseUrl);
       assert.deepEqual(forwarded, [first.httpBaseUrl, second.httpBaseUrl]);
       assert.deepEqual(closed, [first.httpBaseUrl]);
       assert.deepEqual(remoteShellCommands, []);
@@ -1485,17 +1485,9 @@ describe("SSH tunnel revalidation", () => {
       const reused = yield* manager.ensureEnvironment(live.target);
       assert.equal(reused.httpBaseUrl, live.httpBaseUrl);
       assert.deepEqual(forwarded, [stale.httpBaseUrl, live.httpBaseUrl]);
-      const nextProbe = yield* Deferred.make<string>();
-      const freshUrl = "http://127.0.0.1:41775/";
-      responses.set(
-        stale.httpBaseUrl,
-        Deferred.succeed(nextProbe, stale.httpBaseUrl).pipe(Effect.andThen(Effect.never)),
-      );
-      responses.set(freshUrl, Deferred.succeed(nextProbe, freshUrl).pipe(Effect.as(200)));
-      const replacement = yield* Effect.forkChild(manager.ensureEnvironment(stale.target));
-      assert.equal(yield* Deferred.await(nextProbe), freshUrl);
-      const fresh = yield* Fiber.join(replacement);
-      assert.equal(fresh.httpBaseUrl, freshUrl);
+      responses.delete(stale.httpBaseUrl);
+      const fresh = yield* manager.ensureEnvironment(stale.target);
+      assert.equal(fresh.httpBaseUrl, stale.httpBaseUrl);
       assert.deepEqual(probes, [live.httpBaseUrl, fresh.httpBaseUrl]);
       assert.deepEqual(forwarded, [stale.httpBaseUrl, live.httpBaseUrl, fresh.httpBaseUrl]);
       assert.deepEqual(remoteShellCommands, []);
@@ -1529,7 +1521,8 @@ describe("SSH tunnel revalidation", () => {
       const manager = yield* SshTunnel.SshEnvironmentManager;
       const stale = yield* manager.ensureEnvironment(target("stale"));
       // An unanswering forward with a listener is kept as slow; without one it is replaced.
-      unlistenedPorts.add(Number(new URL(stale.httpBaseUrl).port));
+      const stalePort = Number(new URL(stale.httpBaseUrl).port);
+      unlistenedPorts.add(stalePort);
       const ensureProbed = yield* Deferred.make<void>();
       responses.set(
         stale.httpBaseUrl,
@@ -1544,10 +1537,15 @@ describe("SSH tunnel revalidation", () => {
       assert.deepEqual(closed, []);
       assert.deepEqual(probes, [stale.httpBaseUrl]);
       yield* TestClock.adjust(3_500);
+      assert.deepEqual(closed, [stale.httpBaseUrl]);
 
+      // The replacement forward reuses the freed port and answers.
+      responses.delete(stale.httpBaseUrl);
+      unlistenedPorts.delete(stalePort);
+      yield* TestClock.adjust(100);
       const fresh = yield* Fiber.join(ensure);
       yield* Fiber.join(revalidation);
-      assert.equal(fresh.httpBaseUrl, "http://127.0.0.1:41774/");
+      assert.equal(fresh.httpBaseUrl, stale.httpBaseUrl);
       assert.deepEqual(probes, [stale.httpBaseUrl, fresh.httpBaseUrl]);
       assert.deepEqual(closed, [stale.httpBaseUrl]);
       assert.deepEqual(remoteShellCommands, []);
@@ -1911,6 +1909,8 @@ describe("remote runner mode", () => {
 
 describe("Dev build source runner", () => {
   const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+  // The lock keeps its guard file in place; the lock itself and the staging directory must go.
+  const LOCK_GUARD = `.${COMMIT}.build.lock.guard`;
   const ENGINE_RANGE = ">=24.10";
   const CHECKOUT_PACKAGE_JSON = `${JSON.stringify(
     {
@@ -2072,7 +2072,7 @@ esac`,
     assert.deepEqual(run.events, BUILD_EVENTS);
     assert.equal(run.stdout, `entry ${run.entry} mise serve --port 1`);
     assert.equal(run.buildComplete, COMMIT);
-    assert.deepEqual(run.sourceEntries, [COMMIT]);
+    assert.deepEqual(run.sourceEntries, [LOCK_GUARD, COMMIT]);
   });
 
   it.each([
@@ -2093,7 +2093,7 @@ esac`,
     assert.match(run.stderr, /push/i);
     assert.equal(run.stdout, "");
     assert.isFalse(run.events.some((event) => event.startsWith("npx")));
-    assert.deepEqual(run.sourceEntries, []);
+    assert.deepEqual(run.sourceEntries, [LOCK_GUARD]);
   });
 
   it("stops naming the engine range and git when the host's Node is too old", () => {
@@ -2388,7 +2388,6 @@ const canBind = (port) =>
   );
 
   it.live.skipIf(windowsHost)(
-<<<<<<< HEAD
     "a Dev client replaces a newer release server and keeps its own build on reconnect",
     () =>
       Effect.gen(function* () {
@@ -2406,7 +2405,10 @@ const canBind = (port) =>
 
         assert.equal(yield* connect(devVersion), devPid);
         assert.equal(yield* readServerVersion, devVersion);
-=======
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.skipIf(windowsHost)(
     "reconnects to the same server after migration outlasts both waits",
     () =>
       Effect.gen(function* () {
@@ -2419,7 +2421,6 @@ const canBind = (port) =>
         const pid = yield* launch.readManagedPid;
         assert.isTrue(isAlive(pid));
         assert.equal(yield* launch.connect("0.1.6"), pid);
->>>>>>> refs/upstream-sync/pin
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

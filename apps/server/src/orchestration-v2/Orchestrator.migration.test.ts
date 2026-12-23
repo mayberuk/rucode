@@ -15,18 +15,18 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { importedThreadRows } from "../project/AgentSessionImporter.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
 const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
-const claudeAdapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+const claudeAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   instanceId: CLAUDE_INSTANCE,
   driver: CLAUDE,
-  getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("The effect worker is off, so no provider session opens"),
 };

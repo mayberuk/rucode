@@ -14,7 +14,7 @@ export function TimelineSystemDivider(props: {
   readonly icon?: LucideIcon;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
-  /** Opens `content` from the pill; takes precedence over `onAction`. */
+  /** Opens `content` from the row; takes precedence over `onAction`. */
   readonly popover?: { readonly accessibleName: string; readonly content: ReactNode };
 }) {
   const Icon = props.icon;
@@ -37,7 +37,8 @@ export function TimelineSystemDivider(props: {
         "flex min-w-0 flex-wrap gap-1.5",
         props.centerDetail ? "items-center" : "items-baseline",
         danger && "text-destructive",
-        props.onAction && !danger && "group-hover/timeline-row:text-foreground",
+        (props.onAction || props.popover) && !danger && "group-hover/timeline-row:text-foreground",
+        props.popover && "group-data-popup-open/timeline-row:text-foreground",
       )}
     >
       <span className="max-w-full shrink-0">{props.label}</span>
@@ -53,54 +54,34 @@ export function TimelineSystemDivider(props: {
       ) : null}
     </span>
   );
-  const pillButtonClassName = cn(
-    "min-w-0 cursor-pointer rounded-full border border-border/70 bg-background px-2.5 py-1 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-    props.wrapDetail ? "text-center" : "flex items-center gap-1.5",
-  );
 
   return (
-<<<<<<< HEAD
-    <div
-      className={cn(
-        "flex min-w-0 items-center gap-2 py-2 text-2xs text-muted-foreground",
-        props.tone === "danger" && "text-destructive",
-      )}
-    >
-      <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
+    <div className="py-1">
       {props.popover ? (
         <Popover>
           <PopoverTrigger
             render={
-              <button
-                type="button"
+              <WorkLogButton
                 aria-label={props.popover.accessibleName}
-                className={cn(pillButtonClassName, "data-popup-open:bg-accent")}
+                icon={icon}
+                label={label}
+                wrapLabel
               />
             }
-          >
-            {content}
-          </PopoverTrigger>
+          />
           <PopoverPopup width="lg" padding="compact">
             {props.popover.content}
           </PopoverPopup>
         </Popover>
       ) : props.onAction ? (
-=======
-    <div className="py-1">
-      {props.onAction ? (
->>>>>>> refs/upstream-sync/pin
         <SharedTooltipTrigger
           render={
             <WorkLogButton
               aria-label={props.actionLabel}
               onClick={props.onAction}
-<<<<<<< HEAD
-              className={pillButtonClassName}
-=======
               icon={icon}
               label={label}
               wrapLabel
->>>>>>> refs/upstream-sync/pin
             />
           }
           label={props.actionLabel}

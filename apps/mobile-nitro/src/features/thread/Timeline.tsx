@@ -724,18 +724,7 @@ const UserMessage = memo(function UserMessage(props: {
   // The column right of USER_OUTER_LAYOUT's 56 pt inset.
   const mediaWidth = Math.max(0, useTimelineEmbedWidth() - 40);
   const bubbleViews = useState(() => new Map<string, NativeView>())[0];
-<<<<<<< HEAD
-  if (isThreadMoveMessage(message)) {
-    return (
-      <ThreadMovedDivider
-        fromEnvironmentId={message.linkedSender?.environmentId}
-        toEnvironmentId={threadRef.environmentId}
-      />
-    );
-  }
   // The account divider already says what changed on a turn that moved accounts.
-=======
->>>>>>> refs/upstream-sync/pin
   const modelSwitch =
     message.projectedItem?.item.type === "user_message" && !props.entry.coveredByAccountSwitch
       ? message.projectedItem.item.modelSwitch
@@ -2096,7 +2085,6 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
   }
 }
 
-<<<<<<< HEAD
 function AccountSwitchEntry(props: {
   readonly entry: Extract<ThreadFeedEntry, { type: "account-switch" }>;
 }) {
@@ -2107,15 +2095,11 @@ function AccountSwitchEntry(props: {
   );
 }
 
-function SentMessageEntry(props: { readonly text: string }) {
-  const { threadRef } = useActions();
-=======
 function SentMessageEntry(props: { readonly itemId: string; readonly text: string }) {
   const theme = useTheme();
   const { threadRef, workspaceRoot, canQuote, onQuote } = useActions();
   const onCite = useCiteSelection(MessageId.make(props.itemId));
   const hasText = props.text.trim().length > 0;
->>>>>>> refs/upstream-sync/pin
   return (
     <View layout={SENT_MESSAGE_OUTER}>
       <MessageMarkdown

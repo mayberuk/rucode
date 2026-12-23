@@ -228,7 +228,7 @@ const make = Effect.gen(function* () {
   });
 
   const peers = Effect.fn("UsageFederation.peers")(function* (request: UsageReadRequest) {
-    if (!(yield* links.enabled)) return [];
+    if (links.disabled !== undefined) return [];
     const listed = yield* links.list.pipe(
       Effect.catch((cause) =>
         Effect.logWarning("Could not list linked environments for a usage read", { cause }).pipe(

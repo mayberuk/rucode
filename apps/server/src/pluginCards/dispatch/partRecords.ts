@@ -1,6 +1,6 @@
 import * as NodeBuffer from "node:buffer";
 import { isBareGitConfig } from "@t3tools/shared/git";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Registry matching is synchronous and uses host path semantics.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Registry matching is synchronous and uses host path semantics.
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

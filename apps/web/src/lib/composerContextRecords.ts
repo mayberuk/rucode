@@ -37,12 +37,8 @@ import type {
   ThreadId,
   UnknownContextRecord,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
 import * as Schema from "effect/Schema";
-import { mFallback, msg, plural as gtPlural, part, select } from "gt-react";
-=======
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
->>>>>>> refs/upstream-sync/pin
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
@@ -448,20 +444,6 @@ export function environmentContextReference(
   return { kind: "environment", contextId: record.contextId, label: record.label };
 }
 
-<<<<<<< HEAD
-export function environmentContextRecord(
-  environmentId: EnvironmentId,
-  label: string,
-): EnvironmentContextRecord {
-  return {
-    version: 1,
-    kind: "environment",
-    contextId: toKindScopedComposerContextId("environment", environmentId),
-    label: sanitizeComposerContextLabel(label, "environment"),
-    environmentId,
-  };
-}
-
 export function slackContextReference(record: SlackContextRecord): ComposerContextReference {
   return { kind: "slack", contextId: record.contextId, label: record.label };
 }
@@ -484,8 +466,6 @@ export function slackContextRecord(input: {
   };
 }
 
-=======
->>>>>>> refs/upstream-sync/pin
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {
   return {
     version: 1,

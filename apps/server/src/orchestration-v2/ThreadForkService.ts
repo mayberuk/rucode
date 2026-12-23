@@ -108,12 +108,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       // Nor is a fork a step of the run its source was one of, or part of its move.
       const {
         delegatedFrom: _delegatedFrom,
-<<<<<<< HEAD
         handedOffFrom: _handedOffFrom,
         handedOffTo: _handedOffTo,
-=======
         launchedFrom: _launchedFrom,
->>>>>>> refs/upstream-sync/pin
         workflowRun: _workflowRun,
         handoff: _handoff,
         movedSubagentBranches: _movedSubagentBranches,
@@ -124,12 +121,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         // The source is still the one a coordinator runs.
         overseenByThreadId: _overseenByThreadId,
         ...inherited
-<<<<<<< HEAD
       } = withoutQuestions(input.sourceProjection.thread);
-=======
-      } = input.sourceProjection.thread;
       const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);
->>>>>>> refs/upstream-sync/pin
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
         ...(input.group === undefined ? {} : { group: input.group }),

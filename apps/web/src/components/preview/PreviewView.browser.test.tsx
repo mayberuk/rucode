@@ -358,7 +358,6 @@ describe("PreviewView", () => {
     expect(mocks.readArtifact).toHaveBeenCalledOnce();
   });
 
-<<<<<<< HEAD
   it("gives the review dock a new load key each time the page finishes loading again", async () => {
     setup();
     const lastKey = () => mocks.iter8Frames.at(-1)?.pageLoadKey;
@@ -432,7 +431,8 @@ describe("PreviewView", () => {
     await using _screen = await render(view());
     expect(mocks.resolveIter8PageExternalUrl).not.toHaveBeenCalled();
     expect(mocks.iter8Frames.at(-1)?.openExternallyUnavailable).toBeNull();
-=======
+  });
+
   it("disables Float preview over chat on an idle server tab until a page loads", async () => {
     setup();
     mocks.idleServerTab = true;
@@ -447,6 +447,5 @@ describe("PreviewView", () => {
     await expect
       .element(page.getByRole("button", { name: "Float preview over chat" }))
       .toBeEnabled();
->>>>>>> refs/upstream-sync/pin
   });
 });

@@ -1,5 +1,5 @@
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE, type LaunchFenceHold } from "@t3tools/contracts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Cross-process launcher contention uses real filesystem leases and IPC barriers.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Cross-process launcher contention uses real filesystem leases and IPC barriers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -16,16 +16,13 @@ import * as Path from "effect/Path";
 import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-<<<<<<< HEAD
 import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
 import * as ActivationGuard from "../launchFence/ActivationGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
-import { serviceLauncherLockPath } from "../serviceLauncher.ts";
-=======
 import { restoreMarkerPath, serviceLauncherLockPath } from "../serviceLauncher.ts";
->>>>>>> refs/upstream-sync/pin
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import { runServicePreflight } from "./servicePreflight.ts";
@@ -41,6 +38,24 @@ import {
   serviceStateHasPendingUpdate,
   serviceUnitLogPathOf,
 } from "./serviceProtocol.ts";
+
+const leaseObserver = vi.hoisted(() => ({ contended: (_destination: string) => {} }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    renameSync: (...args: Parameters<typeof actual.renameSync>) => {
+      try {
+        return actual.renameSync(...args);
+      } catch (error) {
+        if (["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+          leaseObserver.contended(String(args[1]));
+        }
+        throw error;
+      }
+    },
+  };
+});
 
 const SCHTASKS = "D:\\WinNT\\System32\\schtasks.exe";
 const TASKKILL = "D:\\WinNT\\System32\\taskkill.exe";
@@ -180,6 +195,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   installerPath = macInstallerPath,
   xdgConfigHome?: string,
   managerXdgConfigHome = xdgConfigHome,
+  installBinDir?: string,
   installerPwd?: string,
   homePrefix = "t3-boot-service-test-",
 ) {
@@ -214,28 +230,31 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     linger: string | undefined;
     loginctlUsername: string;
     managerReachable: boolean;
+    /** The user bus is found only through `XDG_RUNTIME_DIR`, as without a login session. */
+    busNeedsRuntimeDir: boolean;
     lingerStartsManager: boolean;
     enabled: boolean;
     active: boolean;
+    /** systemd refuses starts until `reset-failed`, as after `StartLimitBurst` trips. */
+    startLimitHit: boolean;
     /** A Windows launcher: it holds its lock until its task ends. */
     launcher?: { readonly close: () => void };
     /** Task Scheduler's own copy of the task. */
     task?: { xml: string; enabled: boolean };
-<<<<<<< HEAD
     /** Runs before the next command, once. */
     beforeNextCommand?: Effect.Effect<void, BootService.BootServiceError>;
-=======
     /** What Win32_Process lists for the launcher query. */
     processes?: ReadonlyArray<object>;
->>>>>>> refs/upstream-sync/pin
   } = {
     failCommand: undefined,
     linger: "yes",
     loginctlUsername: "login-user",
     managerReachable: true,
+    busNeedsRuntimeDir: false,
     lingerStartsManager: true,
     enabled: true,
     active: true,
+    startLimitHit: false,
   };
   const runner = ProcessRunner.ProcessRunner.of({
     run: Effect.fn("test.run_boot_service_command")(function* (
@@ -267,7 +286,12 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       if (command === control.interruptCommand) return yield* Effect.interrupt;
       invocations.push(input);
       timeouts.set(command, input.timeout);
-      const failed = command === control.failCommand;
+      if (command === "systemctl --user reset-failed t3code.service") control.startLimitHit = false;
+      const refusedStart = control.startLimitHit && command.startsWith("systemctl --user restart ");
+      // `--no-block` only queues the job, so systemd reports success even when it refuses it.
+      const failed =
+        command === control.failCommand ||
+        (refusedStart && command === "systemctl --user restart t3code.service");
       if (!failed && command.startsWith("loginctl enable-linger --no-ask-password ")) {
         control.linger = "yes";
         control.managerReachable ||= control.lingerStartsManager;
@@ -295,6 +319,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       if (command === `${TASKKILL} /PID 4242 /F`) control.launcher?.close();
       if (
+        !refusedStart &&
         !failed &&
         (command.startsWith("systemctl --user restart ") ||
           command.startsWith("launchctl bootstrap "))
@@ -322,34 +347,6 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       return {
         stdout:
-<<<<<<< HEAD
-          input.command === "busctl"
-            ? JSON.stringify({
-                type: "as",
-                data: [
-                  "/usr/lib/systemd/user",
-                  `${managerUnitDir}.control`,
-                  "/run/user/501/systemd/transient",
-                  managerUnitDir,
-                  "/etc/systemd/user",
-                ],
-              })
-            : input.args[0] === "--version"
-              ? `t3 v${/versions[\\/]([^\\/]+)[\\/]/.exec(input.command)?.[1] ?? "1.2.3"}\n`
-              : input.command === SCHTASKS && input.args.includes("/XML")
-                ? control.task?.enabled === false
-                  ? disabledServiceTask(control.task.xml)
-                  : (control.task?.xml ?? "")
-                : input.command === "loginctl" && input.args[0] === "show-user"
-                  ? `${input.args.includes("--property=Name") ? control.loginctlUsername : (control.linger ?? "")}\n`
-                  : input.command === "launchctl" && input.args[0] === "print-disabled"
-                    ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
-                    : input.args[1] === "is-enabled"
-                      ? control.enabled
-                        ? "enabled\n"
-                        : "disabled\n"
-                      : "",
-=======
           input.command === POWERSHELL
             ? JSON.stringify(control.processes ?? [])
             : input.command === "busctl"
@@ -376,7 +373,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                     ? disabledServiceTask(control.task.xml)
                     : (control.task?.xml ?? "")
                   : input.command === "loginctl" && input.args[0] === "show-user"
-                    ? `${control.linger ?? ""}\n`
+                    ? `${input.args.includes("--property=Name") ? control.loginctlUsername : (control.linger ?? "")}\n`
                     : input.command === "launchctl" && input.args[0] === "print-disabled"
                       ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
                       : input.args[1] === "is-enabled"
@@ -384,7 +381,6 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                           ? "enabled\n"
                           : "disabled\n"
                         : "",
->>>>>>> refs/upstream-sync/pin
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
           taskMissing && input.args.includes("/HRESULT")
@@ -393,7 +389,8 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
                 taskMissing ||
                 unitOutsideManager ||
                 ((command === "systemctl --user show-environment" || input.command === "busctl") &&
-                  !control.managerReachable) ||
+                  (!control.managerReachable ||
+                    (control.busNeedsRuntimeDir && input.env?.XDG_RUNTIME_DIR === undefined))) ||
                 (input.command === "loginctl" &&
                   input.args[0] === "show-user" &&
                   control.linger === undefined) ||
@@ -419,6 +416,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     insideService = false,
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
+    serviceInstallBinDir: string | null | undefined = installBinDir,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
@@ -446,6 +444,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
             ConfigProvider.fromEnv({
               env: {
                 HOME: home,
+                ...(serviceInstallBinDir === undefined || serviceInstallBinDir === null
+                  ? {}
+                  : { T3CODE_INSTALL_BIN_DIR: serviceInstallBinDir }),
                 ...(xdgConfigHome === undefined ? {} : { XDG_CONFIG_HOME: xdgConfigHome }),
                 USERPROFILE: home,
                 LOCALAPPDATA: path.join(home, "AppData", "Local"),
@@ -493,6 +494,15 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 
 const commandArgv = (invocations: ReadonlyArray<ProcessRunner.ProcessRunInput>) =>
   invocations.map(({ command, args }) => [command, ...args]);
+
+const preflightArgv = (entryPath: string, baseDir: string) => [
+  entryPath,
+  "__service-preflight",
+  "--database-path",
+  `${baseDir}/userdata/statev2.sqlite`,
+  "--launcher-protocol",
+  String(SERVICE_LAUNCHER_PROTOCOL),
+];
 
 const activationOperations = [
   {
@@ -767,7 +777,6 @@ it.layer(NodeServices.layer)("boot service activation fence", (it) => {
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
-<<<<<<< HEAD
   it.effect.each([
     {
       platform: "linux",
@@ -795,10 +804,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
           ? [
               ["systemctl", "--user", "show-environment"],
               ["loginctl", "show-user", "501", "--property=Linger", "--value"],
-              [runtime.entryPath, "--version"],
+              preflightArgv(runtime.entryPath, baseDir),
               ...steps,
             ]
-          : [[runtime.entryPath, "--version"], ...steps],
+          : [preflightArgv(runtime.entryPath, baseDir), ...steps],
       );
       expect(control.active).toBe(false);
       expect(yield* fs.readFileString(path.join(baseDir, "runtime", ".restart-pending"))).toBe(
@@ -839,7 +848,8 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
   it.effect("installs without lingering after rechecking the user manager", () =>
     Effect.gen(function* () {
-      const { service, fs, statePath, invocations, control, runtime } = yield* makeHarness();
+      const { service, fs, baseDir, statePath, invocations, control, runtime } =
+        yield* makeHarness();
       control.linger = "no";
       control.failCommand = "loginctl enable-linger --no-ask-password 501";
       invocations.length = 0;
@@ -851,7 +861,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         ["loginctl", "show-user", "501", "--property=Linger", "--value"],
         ["loginctl", "enable-linger", "--no-ask-password", "501"],
         ["systemctl", "--user", "show-environment"],
-        [runtime.entryPath, "--version"],
+        preflightArgv(runtime.entryPath, baseDir),
         ["systemctl", "--user", "daemon-reload"],
         ["/bin/sh", "-c", RESTORE_OOMD_WATCH_SCRIPT],
         ["systemctl", "--user", "enable", "t3code.service"],
@@ -1162,7 +1172,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
-=======
   it.effect("refuses an incompatible runtime before stopping or replacing the service", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, markersAtStop } = yield* makeHarness();
@@ -1182,7 +1191,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
->>>>>>> refs/upstream-sync/pin
   it.effect(
     "fails before installing files or validating a runtime when lingering needs an administrator",
     () =>
@@ -1259,22 +1267,16 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-<<<<<<< HEAD
+  // regression: #29881
   it.effect.each([
     { logind: "has lingering disabled", linger: "no" },
     { logind: "does not know the user", linger: undefined },
   ])(
     "enables lingering to bring up an unreachable user manager when logind $logind",
     ({ linger }) =>
-=======
-  // regression: #29881
-  it.effect(
-    "enables lingering to bring up an unreachable user manager when logind does not know the user",
-    () =>
->>>>>>> refs/upstream-sync/pin
       Effect.gen(function* () {
         const { service, commands, control } = yield* makeHarness();
-        control.linger = undefined;
+        control.linger = linger;
         control.managerReachable = false;
 
         yield* service.install();
@@ -1313,7 +1315,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("installs into the unit directory of the user manager that lingering starts", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -1337,44 +1338,48 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  // regression: #29881
   it.effect.each([
     { manager: "starts after three probes", upAfterPauses: 3, pauses: 3 },
     { manager: "never starts", upAfterPauses: undefined, pauses: 10 },
   ])(
     "waits a bounded time for the user manager lingering starts when it $manager",
     ({ upAfterPauses, pauses }) =>
-=======
-  // regression: #29881
-  it.effect(
-    "waits a bounded time for the user manager lingering starts when it starts after three probes",
-    () =>
->>>>>>> refs/upstream-sync/pin
       Effect.gen(function* () {
-        const { service, control } = yield* makeHarness();
+        const { service, fs, control } = yield* makeHarness();
+        const { unitPath } = yield* service.status;
         control.linger = "no";
         control.managerReachable = false;
         control.lingerStartsManager = false;
         const clock = yield* Clock.Clock;
         const waited: number[] = [];
 
-        yield* service.install().pipe(
+        const result = yield* service.install().pipe(
           Effect.provideService(Clock.Clock, {
             ...clock,
             sleep: (duration) =>
               Effect.sync(() => {
-                if (waited.push(Duration.toMillis(duration)) === 3) {
+                if (waited.push(Duration.toMillis(duration)) === upAfterPauses) {
                   control.managerReachable = true;
                 }
               }),
           }),
+          Effect.result,
         );
 
-        expect(waited).toEqual([500, 500, 500]);
-        expect((yield* service.status).current).toBe(true);
+        expect(waited).toEqual(Array.from({ length: pauses }, () => 500));
+        if (upAfterPauses === undefined) {
+          expect(result).toMatchObject({
+            failure: { _tag: "BootServicePrerequisiteError", problem: "user-manager-unavailable" },
+          });
+          expect(yield* fs.exists(unitPath)).toBe(false);
+        } else {
+          expect(result._tag).toBe("Success");
+          expect((yield* service.status).current).toBe(true);
+        }
       }),
   );
 
-<<<<<<< HEAD
   it.effect("points systemd user commands at the user's runtime directory when none is set", () =>
     Effect.gen(function* () {
       const { service, invocations, makeService } = yield* makeHarness();
@@ -1407,20 +1412,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       });
       expect(yield* fs.exists(statePath)).toBe(false);
     }),
-=======
-  it.effect(
-    "reports failed prerequisite probes without installing: systemctl --user show-environment",
-    () =>
-      Effect.gen(function* () {
-        const { service, fs, statePath, control } = yield* makeHarness();
-        control.failCommand = "systemctl --user show-environment";
-        expect(yield* service.install().pipe(Effect.flip)).toMatchObject({
-          _tag: "BootServicePrerequisiteError",
-          problem: "user-manager-unavailable",
-        });
-        expect(yield* fs.exists(statePath)).toBe(false);
-      }),
->>>>>>> refs/upstream-sync/pin
   );
 
   it.effect.each(["linux", "darwin"] as const)(
@@ -1575,36 +1566,29 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect.each(["linux", "darwin"] as const)(
     "reports the installed version across launcher protocols on %s",
     (platform) =>
       Effect.gen(function* () {
         const { service, fs, statePath } = yield* makeHarness(platform);
         yield* service.install();
-=======
-  it.effect("reports the installed version across launcher protocols on linux", () =>
-    Effect.gen(function* () {
-      const { service, fs, statePath } = yield* makeHarness();
-      yield* service.install();
->>>>>>> refs/upstream-sync/pin
 
-      for (const protocol of [SERVICE_LAUNCHER_PROTOCOL - 1, SERVICE_LAUNCHER_PROTOCOL + 1]) {
-        yield* fs.writeFileString(
-          statePath,
-          `{"protocol":${protocol},"activeVersion":"1.2.4-nightly.1","update":{"status":"unknown"}}`,
-        );
-        expect(yield* service.status).toMatchObject({
-          current: false,
-          installedVersion: "1.2.4-nightly.1",
-        });
-        yield* service.install({ allowDowngrade: true });
-        expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
-          protocol: SERVICE_LAUNCHER_PROTOCOL,
-          activeVersion: "1.2.3",
-        });
-      }
-    }),
+        for (const protocol of [SERVICE_LAUNCHER_PROTOCOL - 1, SERVICE_LAUNCHER_PROTOCOL + 1]) {
+          yield* fs.writeFileString(
+            statePath,
+            `{"protocol":${protocol},"activeVersion":"1.2.4-nightly.1","update":{"status":"unknown"}}`,
+          );
+          expect(yield* service.status).toMatchObject({
+            current: false,
+            installedVersion: "1.2.4-nightly.1",
+          });
+          yield* service.install({ allowDowngrade: true });
+          expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+            protocol: SERVICE_LAUNCHER_PROTOCOL,
+            activeVersion: "1.2.3",
+          });
+        }
+      }),
   );
 
   it.effect.each(["linux", "darwin"] as const)(
@@ -1629,7 +1613,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
-<<<<<<< HEAD
   it.effect("reports an unknown version for invalid service state", () =>
     Effect.gen(function* () {
       const { service, fs, statePath } = yield* makeHarness();
@@ -1651,10 +1634,46 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
   it.effect.each(["linux", "darwin"] as const)(
     "preserves a newer version that finishes updating during stop on %s",
-=======
+    (platform) =>
+      Effect.gen(function* () {
+        const { service, fs, statePath, commands, control } = yield* makeHarness(platform);
+        const plan = yield* service.install();
+        const unit = yield* fs.readFileString(plan.unitPath);
+        control.stateAfterStop = `{"protocol":${SERVICE_LAUNCHER_PROTOCOL + 1},"activeVersion":"1.2.4"}`;
+        commands.length = 0;
+
+        const error = yield* service.install().pipe(Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "BootServiceDowngradeRefusedError",
+          installedVersion: "1.2.4",
+          targetVersion: "1.2.3",
+        });
+        expect(yield* fs.readFileString(statePath)).toBe(control.stateAfterStop);
+        expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
+        expect(
+          commands.filter(
+            (command) =>
+              command.startsWith(platform === "linux" ? "systemctl " : "launchctl ") &&
+              !command.includes("show-environment"),
+          ),
+        ).toEqual(
+          platform === "linux"
+            ? [
+                "systemctl --user stop t3code.service",
+                "systemctl --user reset-failed t3code.service",
+                "systemctl --user restart t3code.service",
+              ]
+            : [
+                "launchctl bootout --wait gui/501/com.t3tools.t3code.service",
+                `launchctl bootstrap gui/501 ${plan.unitPath}`,
+              ],
+        );
+      }),
+  );
+
   it.effect.each(["linux", "darwin"] as const)(
     "installs again after the service was uninstalled during a pending update on %s",
->>>>>>> refs/upstream-sync/pin
     (platform) =>
       Effect.gen(function* () {
         const { service, fs, statePath } = yield* makeHarness(platform);
@@ -1685,7 +1704,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       }),
   );
 
-<<<<<<< HEAD
   it.effect("allows an explicit downgrade", () =>
     Effect.gen(function* () {
       const { service, fs, statePath } = yield* makeHarness();
@@ -1717,10 +1735,6 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect.each(["linux", "darwin"] as const)(
-    "install with start=false rewrites files, preserves service.env, and marks a restart pending on %s",
-    (platform) =>
-=======
   it.effect("keeps an interrupted rollback for the old launcher after uninstall on linux", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath } = yield* makeHarness();
@@ -1753,41 +1767,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-  it.effect("preserves a newer version that finishes updating during stop on linux", () =>
-    Effect.gen(function* () {
-      const { service, fs, statePath, commands, control } = yield* makeHarness();
-      const plan = yield* service.install();
-      const unit = yield* fs.readFileString(plan.unitPath);
-      control.stateAfterStop = `{"protocol":${SERVICE_LAUNCHER_PROTOCOL + 1},"activeVersion":"1.2.4"}`;
-      commands.length = 0;
-
-      const error = yield* service.install().pipe(Effect.flip);
-
-      expect(error).toMatchObject({
-        _tag: "BootServiceDowngradeRefusedError",
-        installedVersion: "1.2.4",
-        targetVersion: "1.2.3",
-      });
-      expect(yield* fs.readFileString(statePath)).toBe(control.stateAfterStop);
-      expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-      expect(
-        commands.filter(
-          (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
-        ),
-      ).toEqual([
-        "systemctl --user stop t3code.service",
-        "systemctl --user reset-failed t3code.service",
-        "systemctl --user restart t3code.service",
-      ]);
-    }),
-  );
-
-  it.effect(
-    "install with start=false rewrites files, preserves service.env, and marks a restart pending on linux",
-    () =>
->>>>>>> refs/upstream-sync/pin
+  it.effect.each(["linux", "darwin"] as const)(
+    "install with start=false rewrites files, preserves service.env, and marks a restart pending on %s",
+    (platform) =>
       Effect.gen(function* () {
-        const { service, fs, baseDir, statePath, commands, makeService } = yield* makeHarness();
+        const { service, fs, baseDir, statePath, commands, makeService } =
+          yield* makeHarness(platform);
         const path = yield* Path.Path;
         const envPath = path.join(baseDir, SERVICE_ENV_FILE);
         const envBytes = new TextEncoder().encode(
@@ -1802,16 +1787,27 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
 
         const newer = yield* makeService(undefined, "1.2.4");
         const plan = yield* newer.install({ start: false });
+        // The systemd unit names the version; the launch agent names the fixed launcher copy.
+        const expectStarts = (version: string) =>
+          Effect.gen(function* () {
+            if (platform === "linux") {
+              expect(yield* fs.readFileString(plan.unitPath)).toContain(`versions/${version}/t3`);
+              return;
+            }
+            const installed = path.join(baseDir, "runtime", "launcher", ".install-complete");
+            expect(yield* fs.readFileString(installed)).toBe(`${version}\n`);
+          });
         expect(new Uint8Array(yield* fs.readFile(envPath))).toEqual(envBytes);
 
         expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
           protocol: SERVICE_LAUNCHER_PROTOCOL,
           activeVersion: "1.2.4",
         });
-        expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/1.2.4/t3");
+        yield* expectStarts("1.2.4");
         expect(
           commands.filter(
-            (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
+            (command) =>
+              /^(systemctl|launchctl) /.test(command) && !command.includes("show-environment"),
           ),
         ).toEqual([]);
         const status = yield* newer.status;
@@ -1829,7 +1825,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
           protocol: SERVICE_LAUNCHER_PROTOCOL,
           activeVersion: "1.2.5",
         });
-        expect(yield* fs.readFileString(plan.unitPath)).toContain("versions/1.2.5/t3");
+        yield* expectStarts("1.2.5");
         expect((yield* latest.status).current).toBe(true);
         expect(
           yield* fs.exists(path.join(path.dirname(statePath), SERVICE_RESTART_PENDING_FILE)),
@@ -2007,7 +2003,8 @@ process.disconnect();
 
   it.effect("install with start=false refuses while a remote update is pending", () =>
     Effect.gen(function* () {
-      const { service, fs, statePath } = yield* makeHarness();
+      const { service, fs, baseDir, statePath } = yield* makeHarness();
+      const path = yield* Path.Path;
       yield* service.install();
       const pendingState = JSON.stringify({
         protocol: SERVICE_LAUNCHER_PROTOCOL,
@@ -2026,6 +2023,10 @@ process.disconnect();
       expect(error._tag).toBe("BootServiceUpdatePendingError");
       expect(yield* fs.readFileString(statePath)).toBe(pendingState);
       yield* fs.remove((yield* service.status).unitPath);
+      // Without a unit, only the old launcher can finish a rollback it had started.
+      const marker = restoreMarkerPath(baseDir, "u");
+      yield* fs.makeDirectory(path.dirname(marker), { recursive: true });
+      yield* fs.writeFileString(marker, "");
       expect((yield* service.install({ start: false }).pipe(Effect.flip))._tag).toBe(
         "BootServiceUpdatePendingError",
       );
@@ -2659,7 +2660,6 @@ process.disconnect();
     }),
   );
 
-<<<<<<< HEAD
   it.effect("reconstructs a launch agent search path when the installer has no PATH", () =>
     Effect.gen(function* () {
       const { service, fs } = yield* makeHarness("darwin", "");
@@ -2681,7 +2681,9 @@ process.disconnect();
         "    <key>PATH</key>\n    <string>/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin</string>",
       );
       expect((yield* service.status).current).toBe(true);
-=======
+    }),
+  );
+
   it.effect("hands an in-service install and restart to launchd on macOS", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, commands, invocations, control, makeService } =
@@ -2725,7 +2727,6 @@ process.disconnect();
       expect(yield* inside.restart).toBe("restarted");
       expect(commands).toContain(bootout);
       expect(control.active).toBe(true);
->>>>>>> refs/upstream-sync/pin
     }),
   );
 
@@ -2867,6 +2868,7 @@ process.disconnect();
           `${root}/tools`,
           "/usr/bin",
         ].join(":"),
+        undefined,
         undefined,
         undefined,
         path.join(linked, "packages", "app"),

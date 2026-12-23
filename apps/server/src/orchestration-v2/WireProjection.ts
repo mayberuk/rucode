@@ -32,11 +32,8 @@ import {
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 
-<<<<<<< HEAD
 import { claudeCommandRecord } from "../provider/Drivers/ClaudeCommandTranscript.ts";
-=======
 import { graphemePrefix } from "@t3tools/shared/graphemes";
->>>>>>> refs/upstream-sync/pin
 
 // A checkpoint over vendored or generated trees can list 15k+ files; the card needs a prefix.
 const MAX_WIRE_CHECKPOINT_FILES = 200;
@@ -538,15 +535,16 @@ function projectTurnItemForWireBase(item: OrchestrationV2TurnItem): Orchestratio
       return projected;
     }
     case "command_execution": {
-<<<<<<< HEAD
-      const { output, summary: existingSummary, ...projected } = item;
+      const {
+        output,
+        summary: existingSummary,
+        savedOutputPath: _savedOutputPath,
+        ...projected
+      } = item;
       const summary =
         output === undefined && existingSummary !== undefined
           ? existingSummary
           : commandSummary(item);
-=======
-      const { output, savedOutputPath: _savedOutputPath, ...projected } = item;
->>>>>>> refs/upstream-sync/pin
       // A successful search can print "ENOENT" or "exit code 2", so output text
       // decides only when the provider reported no exit code.
       const failed = commandIndicatesFailure(item);

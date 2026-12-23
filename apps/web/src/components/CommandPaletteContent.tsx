@@ -10,23 +10,15 @@ import { Kbd, KbdGroup } from "./ui/kbd";
  * mounts with focus on the body, and enabling or disabling the input moves focus
  * between it and the dialog. Focus the user put on another control stays there.
  */
-<<<<<<< HEAD
-function claimFocusInOpenDialog(input: HTMLInputElement) {
+function claimFocusInOpenDialog(input: HTMLInputElement, disabled: boolean, isMount: boolean) {
   const doc = input.ownerDocument;
   const active = doc.activeElement;
   const dialog = input.closest<HTMLElement>('[role="dialog"]');
-  if (active === null || active === doc.body || dialog?.contains(active)) {
-    (input.disabled ? dialog : input)?.focus();
-    // The dialog can queue a refocus after the next view takes over if focus stays on the body.
-    if (!input.disabled && doc.activeElement === doc.body) dialog?.focus();
-=======
-function claimFocusInOpenDialog(input: HTMLInputElement, disabled: boolean, isMount: boolean) {
-  const active = input.ownerDocument.activeElement;
-  const dialog = input.closest<HTMLElement>('[role="dialog"]');
-  const onShell = !active || active === input.ownerDocument.body || active === dialog;
+  const onShell = !active || active === doc.body || active === dialog;
   if (onShell || active === input || (isMount && dialog?.contains(active))) {
     (disabled ? dialog : input)?.focus();
->>>>>>> refs/upstream-sync/pin
+    // The dialog can queue a refocus after the next view takes over if focus stays on the body.
+    if (!disabled && doc.activeElement === doc.body) dialog?.focus();
   }
 }
 

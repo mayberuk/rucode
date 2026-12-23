@@ -1,20 +1,14 @@
-<<<<<<< HEAD
-import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { dispatchPairForThread } from "@t3tools/client-runtime/state/dispatch-pair";
-import type { AnyRouter } from "@tanstack/react-router";
-import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
-=======
 import {
   AuthPreviewOperateScope,
   type EnvironmentId,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { dispatchPairForThread } from "@t3tools/client-runtime/state/dispatch-pair";
 import type { AnyRouter } from "@tanstack/react-router";
+import { AsyncResult } from "effect/reactivity";
 import { msg, mSource, type M } from "gt-react";
->>>>>>> refs/upstream-sync/pin
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";

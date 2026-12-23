@@ -228,24 +228,9 @@ export function T3ConnectHostRequests() {
               <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1 text-xs leading-4.5 text-muted-foreground">
                   <h4 className="truncate text-sm font-medium text-foreground">{hostName}</h4>
-<<<<<<< HEAD
-                  <p className="mt-1">
-                    <T>
-                      Reported: <Var>{platform}</Var> <Var>{arch}</Var>, RuCode <Var>{version}</Var>
-                    </T>
-                  </p>
-                  {observed ? (
-                    <p>
-                      <T>
-                        Seen from <Var>{observed}</Var>
-                      </T>
-                    </p>
-                  ) : null}
-=======
                   <div className="mt-1">
                     <HostRequestDetails request={request} />
                   </div>
->>>>>>> refs/upstream-sync/pin
                   <p>
                     <T>
                       Requested <Var>{formatRelativeTimeLabel(request.createdAt, m, now)}</Var>

@@ -163,7 +163,6 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
     },
   );
 
-<<<<<<< HEAD
   it("applies a thread's new account mode without counting it as activity", () => {
     const accountMode = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
     const later = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
@@ -175,7 +174,9 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
       payload: { ...emptyProjection.thread, accountMode },
     });
     expect(next?.thread).toStrictEqual({ ...emptyProjection.thread, accountMode });
-=======
+    expect(next?.updatedAt).toEqual(emptyProjection.updatedAt);
+  });
+
   it("keeps the thread's activity time when recovery ends leftover work", () => {
     const item = { ...commandItem("item-stale"), status: "cancelled" as const };
     const next = applyOrchestrationV2ProjectionEvent(emptyProjection, {
@@ -187,7 +188,6 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
       payload: item,
     });
     expect(next?.turnItems).toEqual([item]);
->>>>>>> refs/upstream-sync/pin
     expect(next?.updatedAt).toEqual(emptyProjection.updatedAt);
   });
 

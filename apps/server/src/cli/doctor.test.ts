@@ -216,18 +216,7 @@ it.effect(
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
-<<<<<<< HEAD
-              Layer.mock(BootService.BootService)({
-                runningInsideService: false,
-                withStopped: (operation) =>
-                  Effect.sync(() => calls.push("pause")).pipe(
-                    Effect.andThen(operation),
-                    Effect.ensuring(Effect.sync(() => calls.push("resume"))),
-                  ),
-              }),
-=======
               makeBootServiceLayer(stateDir, calls),
->>>>>>> refs/upstream-sync/pin
               Layer.succeed(DatabaseMaintenance, {
                 inspect: () =>
                   Effect.succeed({
@@ -307,18 +296,7 @@ it.effect(
       ).pipe(
         Effect.provide(
           Layer.mergeAll(
-<<<<<<< HEAD
-            Layer.mock(BootService.BootService)({
-              runningInsideService: false,
-              withStopped: (operation) =>
-                Effect.sync(() => calls.push("pause")).pipe(
-                  Effect.andThen(operation),
-                  Effect.ensuring(Effect.sync(() => calls.push("resume"))),
-                ),
-            }),
-=======
             makeBootServiceLayer(stateDir, calls),
->>>>>>> refs/upstream-sync/pin
             Layer.succeed(DatabaseMaintenance, {
               inspect: () =>
                 Effect.succeed({

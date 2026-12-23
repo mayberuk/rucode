@@ -334,7 +334,7 @@ const cursorSource = (refreshing: boolean): UsageSource => ({
 });
 
 const makeUsageSummary = (
-  input: UsageSummaryInput,
+  { limitEstimate: _limitEstimate, ...input }: UsageSummaryInput,
   price: number,
   overrides: Partial<UsageSummary> = {},
 ): UsageSummary => ({

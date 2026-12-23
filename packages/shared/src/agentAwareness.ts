@@ -185,14 +185,11 @@ export interface ProjectThreadAwarenessV2Input {
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
-<<<<<<< HEAD
     | "latestRunCompletedAt"
+    | "latestRunQuiet"
     | "latestRunQuietWake"
     | "latestRunRequestedAt"
     | "latestRunStartedAt"
-=======
-    | "latestRunQuiet"
->>>>>>> refs/upstream-sync/pin
     | "latestRunStopRequested"
     | "latestUserAuthoredMessageAt"
     | "modelSelection"
@@ -282,16 +279,12 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
-<<<<<<< HEAD
+  // A stopped run, a coordinator's quiet wake, or a scheduled check that said nothing, has no result to announce.
   if (
     phase === "completed" &&
-    (thread.latestRunStopRequested === true || thread.latestRunQuietWake === true)
-=======
-  // A stopped run, or a scheduled check that said nothing, has no result to announce.
-  if (
-    phase === "completed" &&
-    (thread.latestRunStopRequested === true || thread.latestRunQuiet === true)
->>>>>>> refs/upstream-sync/pin
+    (thread.latestRunStopRequested === true ||
+      thread.latestRunQuietWake === true ||
+      thread.latestRunQuiet === true)
   ) {
     return null;
   }

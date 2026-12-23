@@ -596,14 +596,9 @@ export function UsageLimitsSection({
   const colors = useProviderColors();
   const gt = useGT();
   return (
-<<<<<<< HEAD
-    <View className="gap-6">
+    <View className="gap-4">
       {!hiding &&
       pools.length === 0 &&
-=======
-    <View className="gap-4">
-      {pools.length === 0 &&
->>>>>>> refs/upstream-sync/pin
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&

@@ -607,23 +607,6 @@ const layerBase: Layer.Layer<
       );
       return Effect.forEach(
         events,
-<<<<<<< HEAD
-        (event): Effect.Effect<OrchestrationV2DomainEvent, unknown> => {
-          if (event.type !== "turn-item.updated") return Effect.succeed(event);
-          const rangeRunId =
-            event.payload.runId === null && isExternalHistoryItemId(event.payload.id)
-              ? event.runId
-              : undefined;
-          const positionRunId = event.payload.runId ?? rangeRunId;
-          return turnItemPositions
-            .normalize(
-              event.payload,
-              positionRunId === undefined ? undefined : runOrdinals.get(positionRunId),
-              { rangeRunId, moveToEnd: event.payload.id === moveTurnItemToEnd },
-            )
-            .pipe(Effect.map((payload) => ({ ...event, payload })));
-        },
-=======
         (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
             const event = yield* keepNewerContextUsage(
@@ -631,14 +614,18 @@ const layerBase: Layer.Layer<
               keepStoredContextUsage,
             );
             if (event.type !== "turn-item.updated") return event;
+            const rangeRunId =
+              event.payload.runId === null && isExternalHistoryItemId(event.payload.id)
+                ? event.runId
+                : undefined;
+            const positionRunId = event.payload.runId ?? rangeRunId;
             const payload = yield* turnItemPositions.normalize(
               event.payload,
-              event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
-              event.payload.id === moveTurnItemToEnd,
+              positionRunId === undefined ? undefined : runOrdinals.get(positionRunId),
+              { rangeRunId, moveToEnd: event.payload.id === moveTurnItemToEnd },
             );
             return { ...event, payload };
           }),
->>>>>>> refs/upstream-sync/pin
         { concurrency: 1 },
       );
     };
@@ -1281,21 +1268,11 @@ const layerBase: Layer.Layer<
             error: null,
           };
           yield* commandReceipts.upsert(receipt);
-<<<<<<< HEAD
           // Unqueued here, not by the event's reader: a server without idle settlement would run
           // a script left queued by a stop.
           if (isIdleSettlementCommandId(input.commandId)) {
             yield* sql`DELETE FROM pending_settle_scripts WHERE thread_id = ${input.threadId}`;
           }
-          const cancelledEffectIds =
-            input.cancelUnsettledEffects === undefined
-              ? []
-              : yield* effectOutbox.cancelUnsettled({
-                  threadId: input.threadId,
-                  ...input.cancelUnsettledEffects,
-                });
-=======
->>>>>>> refs/upstream-sync/pin
           return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
         }),
         (result) =>

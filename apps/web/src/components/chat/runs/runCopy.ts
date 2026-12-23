@@ -1,17 +1,19 @@
 import { minuteTick } from "@t3tools/client-runtime/clock";
+import {
+  formatRelativeElapsed,
+  formatRelativeTimeLabel,
+  relativeTimeElapsedMs,
+} from "@t3tools/client-runtime/relative-time";
 import type { RunRoleRow, RunStatus } from "@t3tools/client-runtime/runs/presentation";
 import type { PluginRunFlag, PluginRunRole } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
-import { useGT, plural, part } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { usePrimarySettings } from "~/hooks/useSettings";
-import {
-  formatRelativeTime,
-  formatRelativeTimeLabel,
-  formatUpcomingTimestamp,
-} from "~/timestampFormat";
+import type { MessageResolver } from "~/i18n/messages";
+import { formatUpcomingTimestamp } from "~/timestampFormat";
 
 import type { RunBudget } from "./runView.logic";
 
@@ -26,6 +28,11 @@ export function useRunNowMinute(active: boolean): string {
   );
 }
 
+export function lastSeenAgo(at: string | null, now: number, messages: MessageResolver) {
+  const elapsed = at === null ? null : relativeTimeElapsedMs(at, now);
+  return elapsed === null ? null : formatRelativeElapsed(elapsed, messages).value;
+}
+
 function useNowMs(): number {
   return Date.parse(`${useNowMinute()}:00Z`);
 }
@@ -33,6 +40,7 @@ function useNowMs(): number {
 /** @public */
 export function useRunStatusLabel(status: RunStatus | null, environmentLabel: string): string {
   const gt = useGT();
+  const messages = useMessages();
   const now = Date.parse(`${useRunNowMinute(status !== null)}:00Z`);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   if (status === null) return "";
@@ -46,12 +54,12 @@ export function useRunStatusLabel(status: RunStatus | null, environmentLabel: st
     case "rate-limited":
       return status.resumesAt === null
         ? gt`Rate-limited`
-        : gt`Rate-limited · resumes ${{ time: formatUpcomingTimestamp(status.resumesAt, timestampFormat, now) }}`;
+        : gt`Rate-limited · resumes ${{ time: formatUpcomingTimestamp(status.resumesAt, timestampFormat, now, undefined, messages) }}`;
     case "offline": {
-      const seen = status.lastSeenAt === null ? null : formatRelativeTime(status.lastSeenAt, now);
+      const seen = lastSeenAgo(status.lastSeenAt, now, messages);
       return seen === null
         ? gt`${{ environment: environmentLabel }} offline`
-        : gt`${{ environment: environmentLabel }} offline · last seen ${{ ago: seen.value }}`;
+        : gt`${{ environment: environmentLabel }} offline · last seen ${{ ago: seen }}`;
     }
     case "reconnecting":
       return gt`Reconnecting`;
@@ -94,6 +102,7 @@ export function useRunActivityText(
   checkedInAt: string | null,
 ): string | null {
   const gt = useGT();
+  const messages = useMessages();
   const now = useNowMs();
   if (activity === null) return null;
   if (activity.kind === "part") {
@@ -103,7 +112,7 @@ export function useRunActivityText(
   }
   return checkedInAt === null
     ? null
-    : gt`checked in ${{ ago: formatRelativeTimeLabel(checkedInAt, now) }}`;
+    : gt`checked in ${{ ago: formatRelativeTimeLabel(checkedInAt, messages, now) }}`;
 }
 
 /** @public */

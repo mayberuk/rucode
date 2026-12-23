@@ -42,12 +42,9 @@ import {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
-<<<<<<< HEAD
   OrchestrationV2HandedOffFrom,
   OrchestrationV2HandoffLink,
-=======
   OrchestrationV2FileOperation,
->>>>>>> refs/upstream-sync/pin
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItemStatus,
   type OrchestrationV2ThreadHandoff,
@@ -567,13 +564,10 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   movedTo: OrchestratorMcpThreadMovedTo,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-<<<<<<< HEAD
   handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
   handedOffTo: Schema.optional(OrchestrationV2HandoffLink),
-=======
   /** Set on archived threads only. */
   archivedAt: Schema.optional(IsoDateTime),
->>>>>>> refs/upstream-sync/pin
   itemCount: NonNegativeInt,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -741,7 +735,6 @@ const sentMessage = {
   link: Schema.optional(Schema.String),
   messageId: MessageId,
   taskId: Schema.optional(NodeId),
-<<<<<<< HEAD
 };
 export const OrchestratorMcpThreadSendResult = Schema.Union([
   Schema.Struct({
@@ -749,6 +742,8 @@ export const OrchestratorMcpThreadSendResult = Schema.Union([
     runId: RunId,
     status: OrchestrationV2RunStatus,
     delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
+    /** With `steered`: whether the provider has read the message yet. */
+    read: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     ...sentMessage,
@@ -758,13 +753,6 @@ export const OrchestratorMcpThreadSendResult = Schema.Union([
     status: Schema.optionalKey(OrchestrationV2RunStatus),
   }),
 ]);
-=======
-  status: OrchestrationV2RunStatus,
-  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
-  /** With `steered`: whether the provider has read the message yet. */
-  read: Schema.optional(Schema.Boolean),
-});
->>>>>>> refs/upstream-sync/pin
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({

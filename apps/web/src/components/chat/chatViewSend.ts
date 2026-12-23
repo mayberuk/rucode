@@ -49,11 +49,6 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
-<<<<<<< HEAD
-import { fileContextReference, imageContextReference } from "../../lib/composerContextRecords";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
-import { type NoteChipRef, noteContextId } from "../../lib/noteContext";
-=======
 import {
   asKnownContextRecord,
   fileContextReference,
@@ -67,7 +62,7 @@ import {
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
->>>>>>> refs/upstream-sync/pin
+import { type NoteChipRef, noteContextId } from "../../lib/noteContext";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -365,9 +360,7 @@ export async function rewindToMessage(input: {
     store.addEnvironmentContexts(draftTarget, mentions.environmentContexts, {
       appendReference: false,
     });
-<<<<<<< HEAD
     store.addSlackContexts(draftTarget, mentions.slackContexts, { appendReference: false });
-=======
     store.addTerminalContexts(
       draftTarget,
       terminalContexts.filter((context) =>
@@ -380,7 +373,6 @@ export async function rewindToMessage(input: {
         store.addReviewComment(draftTarget, comment, { appendReference: false });
       }
     }
->>>>>>> refs/upstream-sync/pin
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
     return { error: null, prompt: nextPrompt };

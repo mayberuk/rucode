@@ -136,17 +136,12 @@ const recapSingleLine = (text: string) =>
 export function fromRunner(
   name: string,
   runner: Runner,
-<<<<<<< HEAD
-  options?: { readonly timesResponse?: boolean },
-) {
-=======
   options?: {
     readonly timesResponse?: boolean;
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
   },
-): ProviderTextGeneration {
->>>>>>> refs/upstream-sync/pin
+) {
   const run: Runner = options?.timesResponse
     ? runner
     : (request) => runner(request).pipe(timeoutResponse(request));

@@ -1,6 +1,5 @@
-import { DEFAULT_RUN_RECIPIENT } from "@t3tools/client-runtime/runs/presentation";
 import type { PluginRunMessage, PluginRunRole } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import {
   useEffect,
   useEffectEvent,
@@ -28,13 +27,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 import {
-  ComposerDictationCancelAction,
-  ComposerDictationDraftContent,
+  ComposerDictationButton,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
-  ComposerDictationStartAction,
-  ComposerDictationStatus,
-  ComposerDictationToolbar,
+  ComposerDictationLevelPill,
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
@@ -144,11 +139,9 @@ function RunRecipientMenu(props: Pick<RunComposerProps, "to" | "onChangeTo">): R
   );
 }
 
-export function RunComposer({
-  to = DEFAULT_RUN_RECIPIENT,
-  ...props
-}: RunComposerProps): ReactElement {
+export function RunComposer({ to, ...props }: RunComposerProps): ReactElement {
   const gt = useGT();
+  const messages = useMessages();
   const view = runComposerView({
     text: props.text,
     to,
@@ -187,9 +180,13 @@ export function RunComposer({
   });
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
-    voiceInput.elapsedSeconds,
+    messages,
+    voiceInput.rawAudio,
   );
-  const dictating = voicePresentation.statusKind === "active";
+  const showDictationLevel =
+    voiceInput.state.phase === "recording" ||
+    voiceInput.state.phase === "transcribing" ||
+    voiceInput.state.phase === "post-processing";
   const locked = props.sending || voiceInput.blocksSubmission;
   const sendDisabled = !view.canSend || locked;
   const sending = useRef(false);
@@ -239,6 +236,9 @@ export function RunComposer({
           ))}
         </ScrollView>
       ) : null}
+      {showDictationLevel ? (
+        <ComposerDictationLevelPill audioLevels={voiceInput.audioLevels} />
+      ) : null}
       <ComposerSurface
         animateLayout={false}
         style={{
@@ -250,14 +250,15 @@ export function RunComposer({
       >
         <ComposerDictationError
           error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
+          code={voiceInput.state.phase === "error" ? voiceInput.state.errorCode : undefined}
           onDismiss={voiceInput.cancel}
         />
-        <ComposerDictationDraftContent className="px-3.5" compact={false} hidden={dictating}>
+        <View className="px-3.5">
           <ComposerEditor
             ref={editorRef}
             multiline
             value={props.text}
-            readOnly={locked}
+            readOnly={props.sending || voiceInput.freezesEditor}
             selection={selection}
             onChangeText={changeText}
             onSelectionChange={setSelection}
@@ -279,58 +280,30 @@ export function RunComposer({
           >
             {hint}
           </Text>
-        </ComposerDictationDraftContent>
-        <ComposerDictationToolbar showsDictation={dictating}>
-          <ComposerToolbarRow paddingTop={0} paddingBottom={0}>
-            {dictating ? (
-              <>
-                <ComposerDictationCancelAction
-                  size={chrome.controlSize}
-                  presentation={voicePresentation}
-                  onCancel={voiceInput.cancel}
-                />
-                <ComposerDictationStatus
-                  audioLevels={voiceInput.audioLevels}
-                  elapsedSeconds={voiceInput.elapsedSeconds}
-                  phase={voiceInput.state.phase}
-                  presentation={voicePresentation}
-                />
-                <ComposerDictationPrimaryAction
-                  size={chrome.controlSize}
-                  state={voiceInput.state}
-                  presentation={voicePresentation}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={locked}
-                  onStart={voiceInput.start}
-                  onConfirm={voiceInput.stop}
-                  onCancel={voiceInput.cancel}
-                />
-              </>
-            ) : (
-              <>
-                <View className="min-w-0 flex-1 items-start">
-                  <RunRecipientMenu to={to} onChangeTo={props.onChangeTo} />
-                </View>
-                <ComposerDictationStartAction
-                  size={chrome.controlSize}
-                  state={voiceInput.state}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={locked || props.block !== null}
-                  onStart={voiceInput.start}
-                  onCancel={voiceInput.cancel}
-                />
-                <ComposerActionButton
-                  size={chrome.controlSize}
-                  accessibilityLabel={props.sending ? gt`Sending` : sendLabel}
-                  icon="arrow.up"
-                  variant="primary"
-                  disabled={sendDisabled}
-                  onPress={send}
-                />
-              </>
-            )}
-          </ComposerToolbarRow>
-        </ComposerDictationToolbar>
+        </View>
+        <ComposerToolbarRow paddingTop={0} paddingBottom={0}>
+          <View className="min-w-0 flex-1 items-start">
+            <RunRecipientMenu to={to} onChangeTo={props.onChangeTo} />
+          </View>
+          <ComposerDictationButton
+            size={chrome.controlSize}
+            state={voiceInput.state}
+            statusLabel={voicePresentation.statusLabel}
+            isAvailable={voiceInput.isAvailable}
+            disabled={locked || props.block !== null}
+            onStart={voiceInput.start}
+            onStop={voiceInput.stop}
+            onCancel={voiceInput.cancel}
+          />
+          <ComposerActionButton
+            size={chrome.controlSize}
+            accessibilityLabel={props.sending ? gt`Sending` : sendLabel}
+            icon="arrow.up"
+            variant="primary"
+            disabled={sendDisabled}
+            onPress={send}
+          />
+        </ComposerToolbarRow>
       </ComposerSurface>
     </View>
   );

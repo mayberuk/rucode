@@ -14,44 +14,8 @@ import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import packageJson from "../package.json" with { type: "json" };
-<<<<<<< HEAD
-import { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
-import { authCommand } from "./cli/auth.ts";
-import { environmentCommand } from "./cli/environment.ts";
-import { appCommand, fenceCommand, readActivationStatus } from "./cli/app.ts";
-import { browserCommand } from "./cli/browser.ts";
-import { pairCommand } from "./cli/pair.ts";
-import { usageCommand } from "./cli/usage.ts";
-import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
-import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
-import { sharedServerCommandFlags } from "./cli/config.ts";
-import { projectCommand } from "./cli/project.ts";
-import { feedbackCommand } from "./cli/feedback.ts";
-import { threadCommand } from "./cli/thread.ts";
-import { workflowCommand } from "./cli/workflow.ts";
-import { runDefaultServerCommand, serveCommand, startCommand } from "./cli/server.ts";
-import { updateCommand } from "./cli/update.ts";
-import {
-  confirmCliInstall,
-  inTerminalForeground,
-  installCommand,
-  offerCliInstall,
-} from "./cli/install.ts";
-import { uninstallCommand } from "./cli/uninstall.ts";
-import { runServiceLauncherCli } from "./cli/serviceLauncher.ts";
-import { speechWorkerCommand } from "./cli/speechWorker.ts";
-import { claudeHistoryCommand } from "./cli/claudeHistory.ts";
-import { sshHelperCommand } from "./cli/sshHelper.ts";
-import { serviceCommand } from "./cli/service.ts";
-import { servicePreflightCommand } from "./cli/servicePreflight.ts";
-import { themeCommand } from "./cli/theme.ts";
-import { traceCommand } from "./cli/trace.ts";
-import { triageCommand } from "./cli/triage.ts";
-import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
-import * as ActivationGuard from "./launchFence/ActivationGuard.ts";
-=======
 import type { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
-import type { appCommand } from "./cli/app.ts";
+import type { appCommand, fenceCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
 import type { browserCommand } from "./cli/browser.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
@@ -85,13 +49,23 @@ import {
   keepOutboundFetchOnHttp1,
   trustSystemCertificates,
 } from "./outboundHttp.ts";
->>>>>>> refs/upstream-sync/pin
 
 const layerCliRuntime = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
   NetService.layer,
   FetchHttpClient.layer,
+);
+
+// Provided to every command: without it the guard's default allows service activation.
+const layerActivationGuard = Layer.unwrap(
+  Effect.promise(() =>
+    Promise.all([import("./launchFence/ActivationGuard.ts"), import("./cli/app.ts")]),
+  ).pipe(
+    Effect.map(([ActivationGuard, { readActivationStatus }]) =>
+      ActivationGuard.layerCli(readActivationStatus),
+    ),
+  ),
 );
 
 const connectPublicConfigMissingMessage =
@@ -161,6 +135,7 @@ type LoadedCliSubcommand =
   | typeof startCommand
   | typeof serveCommand
   | typeof appCommand
+  | typeof fenceCommand
   | typeof pairCommand
   | typeof authCommand
   | typeof environmentCommand
@@ -234,6 +209,11 @@ function makeSubcommandEntries(
       name: "app",
       description: "Open a project in the running RuCode desktop app.",
       load: () => import("./cli/app.ts").then((m) => m.appCommand),
+    },
+    {
+      name: "fence",
+      description: "Inspect the launch fence for this RuCode server.",
+      load: () => import("./cli/app.ts").then((m) => m.fenceCommand),
     },
     {
       name: "pair",
@@ -427,51 +407,9 @@ async function buildCli({
       Effect.promise(() => import("./cli/serverCommand.ts")).pipe(
         Effect.flatMap(({ runDefaultServerCommand }) => runDefaultServerCommand(flags)),
       ),
-<<<<<<< HEAD
-      acpMcpBridgeCommand,
-      acpMcpCallCommand,
-      startCommand,
-      serveCommand,
-      appCommand,
-      fenceCommand,
-      pairCommand,
-      usageCommand,
-      authCommand,
-      environmentCommand,
-      browserCommand,
-      projectCommand,
-      threadCommand,
-      feedbackCommand,
-      workflowCommand,
-      upCommand,
-      statusCommand,
-      serviceCommand,
-      updateCommand,
-      installCommand,
-      uninstallCommand,
-      // bin.ts runs the bare service invocation; this keeps flags and help working like other commands.
-      Command.make("__service-launcher").pipe(
-        Command.unlisted,
-        // The launcher owns shutdown until its child exits; `runMain` would interrupt that shutdown.
-        Command.withHandler(() => Effect.sync(() => void runServiceLauncherCli())),
-      ),
-      claudeHistoryCommand,
-      speechWorkerCommand,
-      sshHelperCommand,
-
-      servicePreflightCommand,
-      themeCommand,
-      traceCommand,
-      doctorCommand,
-      policyCommand,
-      triageCommand,
-      cloudEnabled ? connectCommand : connectUnavailableCommand,
-    ]),
-    Command.provide(ActivationGuard.layerCli(readActivationStatus)),
-=======
     ),
     Command.withSubcommands(subcommands),
->>>>>>> refs/upstream-sync/pin
+    Command.provide(layerActivationGuard),
   );
 }
 
@@ -496,27 +434,16 @@ export const runCliWith = (
 export function runCli() {
   extendConnectionAttemptTimeout();
   keepOutboundFetchOnHttp1();
-<<<<<<< HEAD
+  trustSystemCertificates();
   const args = process.argv.slice(2);
   const command = args.find(
     (arg, index) => !arg.startsWith("-") && args[index - 1] !== "--log-level",
   );
-  offerCliInstall({
-    args,
-    // A fence check must leave installation state alone, and a launcher child has no one to answer.
-    interactive:
-      command !== "fence" &&
-      Boolean(process.stdin.isTTY && process.stdout.isTTY) &&
-      process.send === undefined,
-    foreground: inTerminalForeground,
-    confirm: confirmCliInstall,
-  }).pipe(
-=======
-  trustSystemCertificates();
-  const args = process.argv.slice(2);
-  // A child started over IPC (a service launcher) has no one to answer.
+  // A fence check must leave installation state alone, and a launcher child has no one to answer.
   const interactive =
-    Boolean(process.stdin.isTTY && process.stdout.isTTY) && process.send === undefined;
+    command !== "fence" &&
+    Boolean(process.stdin.isTTY && process.stdout.isTTY) &&
+    process.send === undefined;
   const maybeOfferInstall = !interactive
     ? Effect.succeed(true)
     : Effect.flatMap(HostProcess.Environment, (env) =>
@@ -542,7 +469,6 @@ export function runCli() {
   process.on("SIGTERM", onSigterm);
 
   maybeOfferInstall.pipe(
->>>>>>> refs/upstream-sync/pin
     // The offer handles its own errors; even an unexpected defect must not stop the command.
     Effect.catchDefect(() => Effect.succeed(true)),
     Effect.flatMap((proceed) =>

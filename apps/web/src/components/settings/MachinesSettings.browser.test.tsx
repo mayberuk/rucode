@@ -177,7 +177,7 @@ function setup({
           settings: { linkedEnvironmentsEnabled: !disabled },
         },
         connection: { phase: "connected" },
-      }) as EnvironmentPresentation,
+      }) as unknown as EnvironmentPresentation,
   );
   state.mint.mockReset().mockImplementation(async (id) => mintedCode(id));
   state.revoke.mockReset();

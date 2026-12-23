@@ -15,10 +15,10 @@ import {
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
-import { fitFleetLayout, type FleetViewTransform } from "./environmentsMap.logic";
+import type { MessageResolver } from "../../i18n/messages";
+import { fitFleetLayout, type FleetViewTransform } from "@t3tools/client-runtime/environments-map";
 
 /** Card and frame sizes in scene pixels, matched to the Environments map's node cards. */
 export const CANVAS = {
@@ -335,7 +335,7 @@ export function signInLineStyle(status: AccountSignInStatus, busy: boolean): Can
 export function signInLineLabel(
   signIn: Pick<AccountFleetSignIn, "status" | "mismatchKind" | "loginExpiresAt">,
   now: DateTime.Utc,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   switch (signIn.status) {
     case "signedIn":

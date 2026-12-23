@@ -20,12 +20,9 @@ import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-route
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
-<<<<<<< HEAD
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-=======
 import { isHomeDraftOpen } from "../../homeDraft";
->>>>>>> refs/upstream-sync/pin
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -460,13 +457,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-<<<<<<< HEAD
-=======
-  const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
-  });
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
->>>>>>> refs/upstream-sync/pin
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
@@ -506,12 +497,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   };
 
   return (
-<<<<<<< HEAD
-    <SidebarMenu className="shrink-0 flex-row flex-wrap items-center">
-=======
     // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
->>>>>>> refs/upstream-sync/pin
+    <SidebarMenu className="shrink-0 flex-row flex-wrap items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -577,12 +564,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   );
 });
 
-<<<<<<< HEAD
 /** `hiddenDecisionCount` is the waiting decisions no listed thread row can show; the Board counts them. */
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   hiddenDecisionCount = 0,
+  isElectron = false,
 }: {
   hiddenDecisionCount?: number;
+  isElectron?: boolean;
 }) {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
@@ -596,38 +584,22 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   const { machines, warns } = useSidebarMachines(!isOnUtilityPage);
 
   return (
-    <SidebarFooter className="min-h-0">
+    <SidebarFooter className="@container min-h-0">
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex min-h-0 flex-col gap-2 empty:hidden">
         {machinesOpen && !isOnUtilityPage ? <SidebarMachineLines machines={machines} /> : null}
-        <SidebarHostPressureWarning />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
-      <SidebarUtilityMenu
-        hiddenDecisionCount={hiddenDecisionCount}
-        isOnUtilityPage={isOnUtilityPage}
-        machinesOpen={machinesOpen}
-        machinesWarn={warns}
-        onToggleMachines={toggleMachines}
-      />
-=======
-export const SidebarChromeFooter = memo(function SidebarChromeFooter({
-  isElectron,
-}: {
-  isElectron: boolean;
-}) {
-  return (
-    <SidebarFooter className="@container">
-      {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
-      <div className="-mb-1 flex flex-col gap-2 empty:hidden">
-        <SidebarProviderUpdatePill />
-        <SidebarUpdateArchitectureWarning />
+      <div className={cn("shrink-0", isElectron && "drag-region")}>
+        <SidebarUtilityMenu
+          hiddenDecisionCount={hiddenDecisionCount}
+          isOnUtilityPage={isOnUtilityPage}
+          machinesOpen={machinesOpen}
+          machinesWarn={warns}
+          onToggleMachines={toggleMachines}
+        />
       </div>
-      <div className={cn(isElectron && "drag-region")}>
-        <SidebarUtilityMenu />
-      </div>
->>>>>>> refs/upstream-sync/pin
     </SidebarFooter>
   );
 });

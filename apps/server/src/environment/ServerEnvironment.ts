@@ -37,12 +37,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import { SlackFixtureState } from "../slack/SlackFixture.ts";
 import { SLACK_FIXTURE_ENV } from "../slack/SlackLayer.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
-<<<<<<< HEAD
 import { readMachineKey } from "./MachineKey.ts";
 import { makeStaleWhileRevalidate } from "./staleWhileRevalidate.ts";
-=======
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
->>>>>>> refs/upstream-sync/pin
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 

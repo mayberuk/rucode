@@ -1,3 +1,4 @@
+import { getMessages } from "gt-react";
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -69,13 +70,11 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
-<<<<<<< HEAD
 vi.mock(import("../rpc/coordinator"), async (original) => ({
   ...(await original()),
   coordinatorSnapshotAtomFamily: ((target: { environmentId: string }) =>
     coordinatorAtom(target.environmentId)) as never,
 }));
-=======
 vi.mock(import("../state/projects"), async (original) => {
   const actual = await original();
   return {
@@ -88,7 +87,6 @@ vi.mock(import("../state/projects"), async (original) => {
     },
   };
 });
->>>>>>> refs/upstream-sync/pin
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -116,7 +114,7 @@ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const coordinatorAtom = Atom.family((_id: string) =>
-  Atom.make<AsyncResult.AsyncResult<unknown>>(AsyncResult.initial()),
+  Atom.make<AsyncResult.AsyncResult<unknown>>(AsyncResult.initial()).pipe(Atom.keepAlive),
 );
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
@@ -363,9 +361,10 @@ it("notifies a newer question, and stays quiet about the older one once the newe
     );
   asking("question:older:1", "2026-09-13T07:01:00.000Z");
   asking("question:newer:2", "2026-09-13T07:02:00.000Z");
-  expect(TestNotification.sent).toHaveLength(2);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
   // The request keeps the newer question's id and takes the older one's time.
   asking("question:newer:2", "2026-09-13T07:01:00.000Z");
+  await getMessages();
   expect(TestNotification.sent).toHaveLength(2);
 });
 
@@ -459,11 +458,12 @@ it("stays quiet when a coordinator's automatic wake succeeds, but not when one f
   wake("wake", "running", null);
   wake("wake", "completed", "2026-09-13T07:00:01.000Z");
   vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  await getMessages();
   expect(titles()).toEqual([]);
 
   wake("wake-2", "running", null);
   wake("wake-2", "error", "2026-09-13T07:00:09.000Z");
-  expect(titles()).toEqual(["Thread failed"]);
+  await vi.waitFor(() => expect(titles()).toEqual(["Thread failed"]));
 });
 
 it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
@@ -529,19 +529,21 @@ it("stays quiet about a thread a coordinator runs, except for a request only the
   driver(ended("turn", "completed", "2026-09-13T07:01:00.000Z"));
   driver(ended("turn-2", "error", "2026-09-13T07:02:00.000Z"));
   driver(question);
+  await getMessages();
   expect(titles()).toEqual([]);
 
   driver({ hasPendingApprovals: true });
-  expect(titles()).toEqual(["Approval needed"]);
+  await vi.waitFor(() => expect(titles()).toEqual(["Approval needed"]));
 
   // Released: what ended meanwhile stays quiet, a question still open now waits for the person.
   const failed = ended("turn-3", "error", "2026-09-13T07:03:00.000Z");
   driver(failed);
   driver({ ...failed, overseenByThreadId: null });
+  await getMessages();
   expect(titles()).toEqual(["Approval needed"]);
   driver(question);
   driver({ ...question, overseenByThreadId: null });
-  expect(titles()).toEqual(["Approval needed", "Input needed"]);
+  await vi.waitFor(() => expect(titles()).toEqual(["Approval needed", "Input needed"]));
 });
 
 it("announces a call card once and still announces how the runs beside it end", async () => {
@@ -560,19 +562,21 @@ it("announces a call card once and still announces how the runs beside it end", 
   const titles = () => TestNotification.sent.map(({ title }) => title);
 
   show("turn", "running", null);
-  expect(titles()).toEqual(["Input needed"]);
+  await vi.waitFor(() => expect(titles()).toEqual(["Input needed"]));
   show("turn", "completed", "2026-09-13T07:01:00.000Z");
-  expect(titles()).toEqual(["Input needed", "Thread completed"]);
+  await vi.waitFor(() => expect(titles()).toEqual(["Input needed", "Thread completed"]));
   expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
   expect(TestNotification.sent[1]!.tag).not.toBe(TestNotification.sent[0]!.tag);
   show("turn-2", "running", null);
   show("turn-2", "error", "2026-09-13T07:02:00.000Z");
-  expect(titles()).toEqual(["Input needed", "Thread completed", "Thread failed"]);
+  await vi.waitFor(() =>
+    expect(titles()).toEqual(["Input needed", "Thread completed", "Thread failed"]),
+  );
   show("turn-2", "error", "2026-09-13T07:02:00.000Z", {
     ...card,
     pendingRequestId: "question:call-2",
   });
-  expect(titles().slice(3)).toEqual(["Input needed"]);
+  await vi.waitFor(() => expect(titles().slice(3)).toEqual(["Input needed"]));
 });
 
 it("opens the coordinator's page with its desk from the coordinator's notification", async () => {
@@ -594,6 +598,7 @@ it("opens the coordinator's page with its desk from the coordinator's notificati
       callCardsOnly: true,
     }),
   );
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   TestNotification.sent[0]!.dispatchEvent(new Event("click"));
 
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith({

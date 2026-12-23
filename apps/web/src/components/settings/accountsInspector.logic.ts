@@ -22,9 +22,9 @@ import {
 import type { ExpectedPoolMove, PoolSwitchingState } from "@t3tools/shared/accountSwitching";
 import { blockingWindows, tighterWindow, type PoolCoverage } from "@t3tools/shared/usageInsights";
 import * as DateTime from "effect/DateTime";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { consumerName } from "../usage/usageAccounts.logic";
 import {
   canvasDropVerdict,
@@ -74,7 +74,7 @@ export interface WindowMeter {
 export function accountWindowMeters(
   reading: UsageAccountReading | null,
   now: DateTime.Utc,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<WindowMeter> {
   if (reading === null) return [];
   const windows = blockingWindows(reading.windows);
@@ -129,7 +129,7 @@ export function accountStatusSentence(
     readonly nameOf: (accountKey: AccountKey) => string;
     readonly when: (at: DateTime.Utc) => string;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const { accountKey, nameOf, when } = input;
   const count = input.reading?.activeSessions ?? 0;
@@ -185,7 +185,7 @@ export function accountStatusSentence(
 export function poolStateText(
   state: PoolSwitchingState | null,
   accountCount: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (state === null) return null;
   if (accountCount < 2) return resolve(msg("One account"));
@@ -201,7 +201,7 @@ export function poolStateText(
   }
 }
 
-export function machineScopeText(scope: MachineAccountScope, resolve: MessageResolver = m) {
+export function machineScopeText(scope: MachineAccountScope, resolve: MessageResolver = mSource) {
   switch (scope) {
     case "personal":
       return resolve(msg("Personal accounts only"));
@@ -212,7 +212,7 @@ export function machineScopeText(scope: MachineAccountScope, resolve: MessageRes
   }
 }
 
-export function rulesSummary(rules: AccountSwitchingSettings, resolve: MessageResolver = m) {
+export function rulesSummary(rules: AccountSwitchingSettings, resolve: MessageResolver = mSource) {
   return rules.automatic
     ? resolve(
         msg`Move at ${{ percent: rules.moveAtFiveHourLeftPercent }}% left · compact over ${{ tokens: Math.round(rules.compactOverTokens / 1000) }}k`,
@@ -242,7 +242,7 @@ export function signInStatusText(
   signIn: Pick<AccountFleetSignIn, "status" | "mismatchKind" | "loginExpiresAt">,
   now: DateTime.Utc,
   when: (at: DateTime.Utc) => string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (signIn.status === "signedIn") {
     const days =
@@ -288,7 +288,7 @@ export function linkTargets(
     }>;
     readonly manageable: ReadonlySet<EnvironmentId>;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<LinkTarget> {
   const personal = poolScopeOf(derivedPoolKey(input.account)) === "personal";
   return input.machines.map(({ environmentId, label }) => {
@@ -343,7 +343,7 @@ export function runningRows(
   activity: UsageActivityResult,
   accountKey: AccountKey,
   pinned: ReadonlySet<ThreadId>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<RunningRow> {
   return activity.rows
     .filter(
@@ -369,7 +369,7 @@ export function runningRows(
 export function removeAccountConfirmText(
   account: string,
   runningAgents: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (runningAgents === 0) {
     return resolve(
@@ -390,7 +390,7 @@ export function removeAccountConfirmText(
 export function notSignedOutText(
   machines: ReadonlyArray<string>,
   locale: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const list = new Intl.ListFormat(locale, { type: "conjunction" }).format(machines);
   return resolve(msg`${{ machines: list }} did not sign out. Try again.`);
@@ -406,7 +406,7 @@ export function unreachableMachines(
 export function notConnectedText(
   machines: ReadonlyArray<string>,
   locale: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (machines.length === 0) return null;
   const list = new Intl.ListFormat(locale, { type: "conjunction" }).format(machines);

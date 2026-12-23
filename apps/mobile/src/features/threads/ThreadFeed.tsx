@@ -2717,8 +2717,9 @@ function renderFeedEntry(
     const hasWideBlock = hasWideMarkdownBlock(renderedText, WIDE_MARKDOWN_BLOCK_OPTIONS);
     const showAssistantMeta =
       entry.terminalAssistant && message.runId !== props.unsettledTurnId && !message.streaming;
+    // The account divider already says what changed on a turn that moved accounts.
     const modelSwitch =
-      message.projectedItem?.item.type === "user_message"
+      message.projectedItem?.item.type === "user_message" && !entry.coveredByAccountSwitch
         ? message.projectedItem.item.modelSwitch
         : undefined;
     const modelSwitchNote = modelSwitch ? (
@@ -5443,20 +5444,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               iconColor={iconSubtleColor}
             />
           ) : null}
-<<<<<<< HEAD
-          {info.item.type === "message" &&
-          !info.item.coveredByAccountSwitch &&
-          !isCompactionCommandFeedEntry(info.item) &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.modelSwitch ? (
-            <ThreadModelSwitchDivider
-              environmentId={props.environmentId}
-              modelSwitch={info.item.message.projectedItem.item.modelSwitch}
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-=======
->>>>>>> refs/upstream-sync/pin
           {renderFeedEntry(info, {
             m,
             detailRef: props.detailRef,

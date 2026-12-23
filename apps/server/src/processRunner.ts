@@ -331,24 +331,11 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   const hostPlatform = yield* HostProcess.Platform;
   const options = {
     ...((input.spawnCwd ?? input.cwd) ? { cwd: input.spawnCwd ?? input.cwd } : {}),
-    ...(input.env !== undefined
-      ? {
-          env: input.env,
-          extendEnv,
-        }
-      : {}),
+    ...(env === undefined ? {} : { env, extendEnv }),
     forceKillAfter: FORCE_KILL_AFTER,
   } satisfies ChildProcess.CommandOptions;
   const spawn = spawner
     .spawn(
-<<<<<<< HEAD
-      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        ...((input.spawnCwd ?? input.cwd) ? { cwd: input.spawnCwd ?? input.cwd } : {}),
-        ...(env === undefined ? {} : { env, extendEnv }),
-        shell: spawnCommand.shell,
-        forceKillAfter: FORCE_KILL_AFTER,
-      }),
-=======
       input.shell
         ? ChildProcess.make(input.args.join(" "), [], { ...options, shell: spawnCommand.command })
         : ChildProcess.make(spawnCommand.command, spawnCommand.args, {
@@ -359,7 +346,6 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
               ? { detached: true, windowsHide: true }
               : {}),
           }),
->>>>>>> refs/upstream-sync/pin
     )
     .pipe(
       Effect.mapError(toSpawnError),

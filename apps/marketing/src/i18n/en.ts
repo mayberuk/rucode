@@ -2,19 +2,11 @@
 // `{name}` placeholders are filled at render time and must survive translation.
 export const en = {
   layout: {
-<<<<<<< HEAD
-    defaultTitle: "RuCode",
-    defaultDescription: "RuCode. The open-source control plane for coding agents.",
-    socialImageAlt:
-      "RuCode: the open-source control plane for coding agents, with Claude Code, Codex, OpenCode, Grok Build, Muse Code and Antigravity.",
-    homeLabel: "RuCode home",
-=======
     defaultTitle: "RuCode",
     defaultDescription: "RuCode. The best way to manage your agents.",
     socialImageAlt:
       "RuCode: the best way to manage your agents. Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity",
     homeLabel: "RuCode home",
->>>>>>> refs/upstream-sync/pin
     docs: "Docs",
     webApp: "Web app",
     download: "Download",
@@ -29,19 +21,11 @@ export const en = {
     security: "Security",
   },
   home: {
-<<<<<<< HEAD
-    title: "RuCode | The open-source control plane for coding agents",
-    description: "RuCode. The open-source control plane for coding agents.",
-    heroTitle: ["The open-source", "control plane", "for coding agents."],
-    heroSub:
-      "Orchestrate Claude Code, Codex, Antigravity, OpenCode, Grok Build, and Muse Code from one surface. Bring your own subscription. Fork the whole thing.",
-=======
     title: "RuCode | The best way to manage your agents",
     description: "RuCode. The best way to manage your agents.",
     heroTitle: ["The best way to", "manage your", "agents."],
     heroSub: "Built for your computers, your agents, and {subs}. RuCode works with everything.",
     heroSubs: "your subscriptions",
->>>>>>> refs/upstream-sync/pin
     downloadForMac: "Download for macOS",
     downloadForWindows: "Download for Windows",
     downloadForLinux: "Download for Linux",
@@ -51,39 +35,6 @@ export const en = {
     heroSource: "Steal our code",
     appOfTheYear: "App of the Year",
     sourceLink: "Steal our code (legally)",
-<<<<<<< HEAD
-    alsoOnPhone: "Also on your phone:",
-    screenshotAlt: "RuCode running Claude, Codex, Muse, and Gemini subagents in one thread",
-    endorsementsTitle: "Tolerated by over {users} devs",
-    endorsementsSub: "Some of them even tweeted about it.",
-    endorsementsLabel: "Developer endorsements",
-    readPost: "Read {handle}'s post on X",
-    harnessTitle: "Bring your own sub",
-    harnessBody:
-      "RuCode doesn't resell tokens. Plug in Claude Code, Codex, Antigravity, OpenCode, Grok Build, or Muse Code with the credentials you already have. We orchestrate them, you keep your plan.",
-    googleSignIn: "Google sign-in",
-    harnessPoints: [
-      "No keys resold. No quota caps.",
-      "Switch models mid-thread.",
-      "More harnesses shipping weekly.",
-    ],
-    gitVisualLabel:
-      "Illustration of the RuCode Git workflow: review a diff, commit and push changes, and open a pull request.",
-    prReady: "Ready",
-    prCommits: "3 commits",
-    viewDiff: "View diff",
-    openPullRequest: "Open pull request",
-    commitPush: "Commit & push",
-    gitTitle: "One button to commit, push, and make a PR.",
-    gitBody:
-      "Every agent thread writes to its own branch. When it's good, one button opens the PR on GitHub with a generated title, body and changelog. No terminal dance required.",
-    gitPoints: [
-      "Auto-generated PR titles & bodies",
-      "Inline diff review before you push",
-      "Draft PRs, stack PRs, amend PRs",
-      "Works with your existing GitHub auth",
-    ],
-=======
     screenshotAlt: "RuCode running Claude, Codex, Muse, and Gemini subagents in one thread",
     endorsementsTitle: "Tolerated by over {users} devs",
     harnessTitle: ["Bring your", "own sub."],
@@ -109,7 +60,6 @@ export const en = {
       done: "It's built and ready to try.",
     },
     relayDone: "Done",
->>>>>>> refs/upstream-sync/pin
     openTitle: "If you don't like something, fork it.",
     openLead: "Every line is open source.",
     openPoints: [
@@ -117,17 +67,7 @@ export const en = {
       { lead: "Add an agent.", rest: "Wire in your own tools, models, and flows." },
       { lead: "Ship your own build.", rest: "Self-host it, or ship it under your own name." },
     ],
-<<<<<<< HEAD
-    stars: "{stars} stars",
-    forkOnGithub: "Fork on GitHub",
-    browseSource: "Browse source",
-    ctaTitle: "Your agents deserve better than a terminal.",
-    ctaSub:
-      "RuCode is free, open source and fast. Install it, plug in the harness you already pay for, and let your agents get to work.",
-    otherPlatforms: "Other platforms",
-=======
     ctaTitle: ["Your agents deserve", "better than a terminal."],
->>>>>>> refs/upstream-sync/pin
   },
   download: {
     title: "Download RuCode for macOS, Windows, and Linux | RuCode",

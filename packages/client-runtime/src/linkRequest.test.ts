@@ -335,6 +335,7 @@ describe("linkableMachines", () => {
         connected: true,
         connectOnly: false,
         linked: false,
+        saved: { enabled: work.entry.enabled, connection: work.connection },
         urls: ["http://localhost:3774", "https://devbox.ts.net:8444", "http://127.0.0.1:3774"],
         sameMachine: true,
       },
@@ -345,6 +346,7 @@ describe("linkableMachines", () => {
         connected: true,
         connectOnly: false,
         linked: false,
+        saved: { enabled: elsewhere.entry.enabled, connection: elsewhere.connection },
         urls: ["https://elsewhere.ts.net"],
       },
       {
@@ -354,6 +356,7 @@ describe("linkableMachines", () => {
         connected: true,
         connectOnly: false,
         linked: false,
+        saved: { enabled: keyless.entry.enabled, connection: keyless.connection },
         urls: [],
       },
       {
@@ -363,6 +366,7 @@ describe("linkableMachines", () => {
         connected: true,
         connectOnly: false,
         linked: false,
+        saved: { enabled: older.entry.enabled, connection: older.connection },
         urls: [],
       },
     ]);
@@ -414,6 +418,7 @@ describe("linkableMachines", () => {
         connected: false,
         connectOnly: true,
         linked: false,
+        saved: null,
         urls: ["http://127.0.0.1:3778/"],
         sameMachine: true,
       },

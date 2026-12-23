@@ -14,7 +14,6 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { ClockIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { m } from "../../i18n/messages";
 import { accountEnvironment } from "../../state/accounts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -25,6 +24,7 @@ import { signInAction, signInStatusText } from "./accountsInspector.logic";
 
 export function useCommandFailure() {
   const gt = useGT();
+  const m = useMessages();
   return (result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
     return (

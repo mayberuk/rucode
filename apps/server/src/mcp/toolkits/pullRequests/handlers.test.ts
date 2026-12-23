@@ -2,13 +2,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type CoordinatorError,
   EnvironmentId,
-<<<<<<< HEAD
+  GitRefName,
   type GrantEntry,
   GrantEntryId,
   type GrantRequest,
-=======
-  GitRefName,
->>>>>>> refs/upstream-sync/pin
   ProjectId,
   ProviderInstanceId,
   PullRequestOperationError,
@@ -24,23 +21,19 @@ import {
   type PullRequestListInput,
   type PullRequestRef,
   type PullRequestReviewGuideResult,
-<<<<<<< HEAD
-  type RepositoryIdentity,
-  type ThreadPullRequestLink,
-=======
   type PullRequestSubmitReviewInput,
   type PullRequestSummary,
   type PullRequestThreadComment,
->>>>>>> refs/upstream-sync/pin
+  type RepositoryIdentity,
   type RuntimeMode,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
 import { evaluateGrant } from "@t3tools/shared/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { fakeSourceControlProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
-import { describe, expect, it } from "@effect/vitest";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -51,29 +44,20 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { McpSchema, type Tool } from "effect/ai";
 
-<<<<<<< HEAD
-import { CoordinatorService } from "../../../coordinator/CoordinatorService.ts";
-import * as GitManager from "../../../git/GitManager.ts";
-import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
-=======
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
->>>>>>> refs/upstream-sync/pin
 import {
   gitManagerTestLayer,
   pullRequestServiceTestLayer,
   type PullRequestTestThread,
   v2PullRequestThread,
 } from "../../../../testkit/PullRequestFixtures.ts";
+import { CoordinatorService } from "../../../coordinator/CoordinatorService.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
-<<<<<<< HEAD
 import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
-import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
-=======
->>>>>>> refs/upstream-sync/pin
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
@@ -193,12 +177,14 @@ interface HarnessOptions {
   readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
+  readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
   readonly resolveIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
   readonly forge?: Layer.Layer<
     | SourceControlHost.SourceControlHost
-    | SourceControlProviderRegistry.SourceControlProviderRegistry
+    | SourceControlProviderRegistry.SourceControlProviderRegistry,
+    never,
+    SourceControlProviderRegistry.SourceControlProviderRegistry
   >;
-  readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
   readonly coordinator?: Layer.Layer<CoordinatorService>;
 }
 
@@ -220,12 +206,25 @@ const layerBaseSupport = WorkspaceFolders.layer.pipe(
   ),
 );
 
+/** A forge the handlers cannot ask for a destination, so the checkout's own identity stands. */
+const layerForgeWithoutDestination = Layer.effect(
+  SourceControlProviderRegistry.SourceControlProviderRegistry,
+  Effect.map(SourceControlProviderRegistry.SourceControlProviderRegistry, (real) =>
+    SourceControlProviderRegistry.SourceControlProviderRegistry.of({
+      ...real,
+      resolveHandle: () =>
+        Effect.succeed({ provider: fakeSourceControlProvider("unknown"), context: null }),
+    }),
+  ),
+);
+
 const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
   options: HarnessOptions = {},
 ) {
   const realProjects = yield* ProjectService.ProjectService;
   const realOrchestrator = yield* Orchestrator.OrchestratorV2;
   const realThreads = yield* ThreadManagement.ThreadManagementService;
+  const realIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const realWorkspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const commands = yield* Ref.make<ReadonlyArray<OrchestrationCommand>>([]);
   const guideRequests = yield* Ref.make<ReadonlyArray<PullRequestRef>>([]);
@@ -245,34 +244,6 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       return { sequence: 1, storedEvents: [] };
     });
   const layerDependencies = Layer.mergeAll(
-<<<<<<< HEAD
-    Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
-    Layer.mock(ProjectService.ProjectService)({
-      getShell: () => Effect.succeed(Option.fromNullishOr(project)),
-      listShells: () => Effect.succeed(options.projects ?? (project ? [project] : [])),
-    }),
-    Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-      resolve:
-        options.resolveIdentity ?? (() => Effect.succeed(project?.repositoryIdentity ?? null)),
-    }),
-    options.forge ?? Layer.empty,
-    options.coordinator ?? Layer.empty,
-    Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({
-      get: () => Effect.succeed(NO_GUIDE),
-      generate: (input) =>
-        Ref.update(guideRequests, (recorded) => [...recorded, input]).pipe(
-          Effect.andThen(
-            options.generate?.(input) ??
-              Effect.succeed({
-                ...NO_GUIDE,
-                run: {
-                  _tag: "Running" as const,
-                  headSha: "head-1",
-                  startedAt: "2026-10-11T00:00:00.000Z",
-                },
-                started: true,
-              }),
-=======
     Layer.succeed(
       PullRequestSyncReactor.PullRequestSyncReactor,
       PullRequestSyncReactor.PullRequestSyncReactor.of({
@@ -296,6 +267,16 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       }),
     ),
     Layer.succeed(
+      RepositoryIdentityResolver.RepositoryIdentityResolver,
+      RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+        ...realIdentities,
+        resolve:
+          options.resolveIdentity ?? (() => Effect.succeed(project.repositoryIdentity ?? null)),
+      }),
+    ),
+    options.forge ?? layerForgeWithoutDestination,
+    options.coordinator ?? Layer.empty,
+    Layer.succeed(
       PullRequestReviewGuideService.PullRequestReviewGuideService,
       PullRequestReviewGuideService.PullRequestReviewGuideService.of({
         get: () => Effect.succeed(NO_GUIDE),
@@ -310,7 +291,6 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
               },
               started: true,
             }),
->>>>>>> refs/upstream-sync/pin
           ),
       }),
     ),
@@ -528,38 +508,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
-<<<<<<< HEAD
-    describe("in a thread whose adapter shows the request to the person", () => {
-      const UNCONFIRMED =
-        "RuCode has no approval from the person for this repository's push hooks. Nothing was pushed and no PR was opened. Call again to ask.";
-      const question = (branch = "tools") =>
-        `Push ${branch} and run this repository's hook file .husky/pre-push (contents digest-1)?`;
-      /** The thread's requests, kept for an adapter that passes on what the person answered. */
-      const shown = Effect.gen(function* () {
-        const sessions = yield* McpProviderSessions.McpProviderSessions;
-        yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
-        const provide =
-          (client: ReturnType<typeof asClient>) =>
-          <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-            effect.pipe(
-              Effect.provideService(McpClientInput.McpClientInput, {
-                request: client.request,
-                sessions,
-              }),
-              client.provide,
-            );
-        return { sessions, provide };
-      });
-      /** One call that ends asking; returns the state its request went out with. */
-      const ask = (
-        harness: Effect.Success<ReturnType<typeof makeHarness>>,
-        provide: Effect.Success<typeof shown>["provide"],
-      ) =>
-        Effect.gen(function* () {
-          const client = asClient(true);
-          yield* harness.call("pull_request_create", args).pipe(provide(client), Effect.flip);
-          return Ref.getUnsafe(client.request)!.requestState!;
-=======
     it.effect("deduplicates and unlinks an unrecognised URL by its explicit key", () =>
       Effect.gen(function* () {
         const url = "https://vcs.example.com/review/123456";
@@ -567,7 +515,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           thread: makeThread([
             makeLink(123456, { host: "vcs.example.com", repository: "team/project", url }),
           ]),
->>>>>>> refs/upstream-sync/pin
         });
         const input = { url, repository: "Team/Project", number: 123456 };
         expect(yield* harness.call("link_pull_request", input)).toMatchObject({
@@ -2241,16 +2188,15 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
               { id: "core", kind: "team" },
             ],
           ],
-<<<<<<< HEAD
-        ],
-        ["action", "close"],
-      ]);
-      const unknown = yield* harness
-        .call("pull_request_update", { requestReviewers: ["nobody"] })
-        .pipe(Effect.flip);
-      expect(unknown.message).toContain("No reviewer named nobody");
-    }),
-  );
+          ["action", "close"],
+        ]);
+        const unknown = yield* harness
+          .call("pull_request_update", { requestReviewers: ["nobody"] })
+          .pipe(Effect.flip);
+        expect(unknown.message).toContain("No reviewer named nobody");
+      }),
+    );
+  });
 
   describe("pull_request_create on another repository", () => {
     const args = { title: "Add tools", body: "Adds tools." };
@@ -2312,12 +2258,18 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       Layer.mergeAll(
         Layer.succeed(HostProcess.Environment, {}),
         TestSourceControlHost.layer({ process: { run } }),
-        Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-          resolveHandle: ({ cwd: checkout }) => {
-            expect(checkout).toBe(cwd);
-            return Effect.succeed({ provider: fakeSourceControlProvider(kind), context: null });
-          },
-        }),
+        Layer.effect(
+          SourceControlProviderRegistry.SourceControlProviderRegistry,
+          Effect.map(SourceControlProviderRegistry.SourceControlProviderRegistry, (real) =>
+            SourceControlProviderRegistry.SourceControlProviderRegistry.of({
+              ...real,
+              resolveHandle: ({ cwd: checkout }) => {
+                expect(checkout).toBe(cwd);
+                return Effect.succeed({ provider: fakeSourceControlProvider(kind), context: null });
+              },
+            }),
+          ),
+        ),
       );
     const githubForge = (destination = Effect.succeed("acme/app")) =>
       forge("github", ({ command, args }) => {
@@ -2617,290 +2569,285 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         });
         expect(yield* Ref.get(request)).toBeUndefined();
         expect(yield* Ref.get(harness.commands)).toEqual([]);
-      }).pipe(Effect.provide(McpProviderSessions.layer)),
+      }).pipe(Effect.provide(Layer.fresh(McpProviderSessions.layer))),
     );
   });
-});
 
-describe("pull_request_merge and pull_request_create for the coordinator thread", () => {
-  const grantEntry = (
-    action: GrantEntry["action"],
-    repositories?: ReadonlyArray<string>,
-  ): GrantEntry => ({
-    id: GrantEntryId.make(`grant_${action}`),
-    section: "without-asking",
-    action,
-    label: action,
-    words: "quoted words",
-    saidOn: "2026-12-12",
-    limits: repositories === undefined ? {} : { repositories },
-    enabled: true,
-    updatedAt: "2026-12-12T09:00:00.000Z",
-    retiredAt: null,
-    usedToday: 0,
-  });
-  const ledger = [
-    grantEntry("merge", ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"]),
-    grantEntry("open-draft-pull-request", ["github.com/mayberuk/*"]),
-  ];
-
-  // The verdicts come from the real grant rules over the seeded entries, so a wrong request
-  // reaching checkGrant changes the outcome instead of being waved through.
-  const makeCoordinator = (isCoordinator: boolean) => {
-    const checks: Array<{
-      readonly caller: unknown;
-      readonly request: GrantRequest;
-      readonly record: boolean;
-    }> = [];
-    const uses: Array<GrantRequest> = [];
-    const layer = Layer.mock(CoordinatorService)({
-      isCoordinatorThread: (threadId) => Effect.succeed(isCoordinator && threadId === THREAD_ID),
-      checkGrant: (caller, input) =>
-        Effect.sync(() => {
-          checks.push({ caller, ...input });
-          const verdict = evaluateGrant(input.request, ledger, {
-            pendingWaits: 0,
-            pendingSubagents: 0,
-            runsMidStep: 0,
-            ownCreation: false,
-            overseenWorktrees: [],
-          });
-          if (verdict.allowed && input.record) uses.push(input.request);
-          return verdict;
-        }),
+  describe("pull_request_merge and pull_request_create for the coordinator thread", () => {
+    const grantEntry = (
+      action: GrantEntry["action"],
+      repositories?: ReadonlyArray<string>,
+    ): GrantEntry => ({
+      id: GrantEntryId.make(`grant_${action}`),
+      section: "without-asking",
+      action,
+      label: action,
+      words: "quoted words",
+      saidOn: "2026-12-12",
+      limits: repositories === undefined ? {} : { repositories },
+      enabled: true,
+      updatedAt: "2026-12-12T09:00:00.000Z",
+      retiredAt: null,
+      usedToday: 0,
     });
-    return { layer, checks, uses };
-  };
+    const ledger = [
+      grantEntry("merge", ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"]),
+      grantEntry("open-draft-pull-request", ["github.com/mayberuk/*"]),
+    ];
 
-  const originIdentity = (repository: string): RepositoryIdentity => ({
-    canonicalKey: `github.com/${repository}`,
-    locator: {
-      source: "git-remote",
-      remoteName: "origin",
-      remoteUrl: `https://github.com/${repository}.git`,
-    },
-  });
-
-  const mergeThread = (repository: string) => ({
-    ...makeThread([]),
-    worktreePath: "/workspace/worktree",
-    branchPullRequest: {
-      projectId: PROJECT_ID,
-      repository,
-      number: 42,
-      url: `https://github.com/${repository}/pull/42`,
-    },
-  });
-
-  const mergeHarness = (
-    repository: string,
-    coordinator: Layer.Layer<CoordinatorService> | undefined,
-  ) => {
-    const actions: Array<PullRequestActionInput> = [];
-    return makeHarness({
-      thread: mergeThread(repository),
-      ...(coordinator === undefined ? {} : { coordinator }),
-      pullRequests: {
-        runAction: (input) => Effect.sync(() => void actions.push(input)),
-        summary: () => Effect.succeed({ state: "merged" } as never),
-      },
-    }).pipe(Effect.map((harness) => ({ harness, actions })));
-  };
-
-  const createHarness = (
-    repository: string | null,
-    coordinator: Layer.Layer<CoordinatorService> | undefined,
-  ) => {
-    const pushes: Array<string> = [];
-    const identity = repository === null ? null : originIdentity(repository);
-    return makeHarness({
-      thread: { ...makeThread([]), worktreePath: "/workspace/worktree" },
-      project: makeProject(identity),
-      resolveIdentity: () => Effect.succeed(identity),
-      ...(coordinator === undefined ? {} : { coordinator }),
-      git: {
-        createPullRequest: (input) =>
-          Effect.sync(() => void pushes.push(input.cwd)).pipe(
-            Effect.as({
-              status: "created" as const,
-              url: `https://github.com/${repository}/pull/43`,
-              number: 43,
-              baseBranch: "main",
-              headBranch: "tools",
-              title: input.title,
-            }),
-          ),
-      },
-    }).pipe(Effect.map((harness) => ({ harness, pushes })));
-  };
-
-  const args = { title: "Add tools", body: "Adds tools." };
-  const caller = { kind: "thread", threadId: THREAD_ID };
-
-  it.effect("merges inside the grant and records one use", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(true);
-      const { harness, actions } = yield* mergeHarness("mayberuk/rucode", coordinator.layer);
-      const result = yield* harness.call("pull_request_merge", { expectedHeadSha: "abc123" });
-      expect(result).toMatchObject({ repository: "mayberuk/rucode", number: 42, state: "merged" });
-      expect(actions).toMatchObject([{ number: 42, action: "merge" }]);
-      expect(coordinator.checks).toEqual([
-        {
-          caller,
-          request: { action: "merge", repository: "github.com/mayberuk/rucode", pullRequest: 42 },
-          record: true,
-        },
-      ]);
-      expect(coordinator.uses).toEqual([
-        { action: "merge", repository: "github.com/mayberuk/rucode", pullRequest: 42 },
-      ]);
-    }),
-  );
-
-  it.effect("refuses a merge on another owner's repository and calls no forge", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(true);
-      const { harness, actions } = yield* mergeHarness("Acme/App", coordinator.layer);
-      const error = yield* harness
-        .call("pull_request_merge", { expectedHeadSha: "abc123" })
-        .pipe(Effect.flip);
-      expect(error._tag).toBe("PullRequestForgeError");
-      expect((error as { detail?: string }).detail).toBe(
-        "outside_grant: outside-grant; raise a call card for Biruk instead",
-      );
-      expect(actions).toEqual([]);
-      expect(coordinator.checks).toHaveLength(1);
-      expect(coordinator.checks[0]?.request).toEqual({
-        action: "merge",
-        repository: "github.com/acme/app",
-        pullRequest: 42,
-      });
-      expect(coordinator.uses).toEqual([]);
-    }),
-  );
-
-  it.effect("refuses a merge when the grant check itself fails", () =>
-    Effect.gen(function* () {
+    // The verdicts come from the real grant rules over the seeded entries, so a wrong request
+    // reaching checkGrant changes the outcome instead of being waved through.
+    const makeCoordinator = (isCoordinator: boolean) => {
+      const checks: Array<{
+        readonly caller: unknown;
+        readonly request: GrantRequest;
+        readonly record: boolean;
+      }> = [];
+      const uses: Array<GrantRequest> = [];
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; only its grant answers matter here.
       const layer = Layer.mock(CoordinatorService)({
-        isCoordinatorThread: () => Effect.succeed(true),
-        checkGrant: () =>
-          Effect.fail({
-            _tag: "CoordinatorError",
-            reason: "source_unreadable",
-            detail: "store down",
-            message: "source_unreadable: store down",
-          } as unknown as CoordinatorError),
+        isCoordinatorThread: (threadId) => Effect.succeed(isCoordinator && threadId === THREAD_ID),
+        checkGrant: (caller, input) =>
+          Effect.sync(() => {
+            checks.push({ caller, ...input });
+            const verdict = evaluateGrant(input.request, ledger, {
+              pendingWaits: 0,
+              pendingSubagents: 0,
+              runsMidStep: 0,
+              ownCreation: false,
+              overseenWorktrees: [],
+            });
+            if (verdict.allowed && input.record) uses.push(input.request);
+            return verdict;
+          }),
       });
-      const { harness, actions } = yield* mergeHarness("mayberuk/rucode", layer);
-      const error = yield* harness
-        .call("pull_request_merge", { expectedHeadSha: "abc123" })
-        .pipe(Effect.flip);
-      expect((error as { detail?: string }).detail).toMatch(/^outside_grant:/);
-      expect(actions).toEqual([]);
-    }),
-  );
+      return { layer, checks, uses };
+    };
 
-  it.effect("refuses a non-draft create, even on a repository the grant names", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(true);
-      const { harness, pushes } = yield* createHarness("mayberuk/x", coordinator.layer);
-      const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
-      expect(error._tag).toBe("PullRequestForgeError");
-      expect((error as { detail?: string }).detail).toBe(
-        "outside_grant: outside-grant; raise a call card for Biruk instead",
-      );
-      expect(coordinator.checks[0]?.request).toEqual({
-        action: "open-pull-request",
-        repository: "github.com/mayberuk/x",
-        draft: false,
-      });
-      expect(pushes).toEqual([]);
-      expect(yield* Ref.get(harness.commands)).toEqual([]);
-    }),
-  );
+    const originIdentity = (repository: string): RepositoryIdentity => ({
+      canonicalKey: `github.com/${repository}`,
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: `https://github.com/${repository}.git`,
+      },
+    });
 
-  it.effect("refuses a draft create outside github.com/mayberuk", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(true);
-      const { harness, pushes } = yield* createHarness("acme/app", coordinator.layer);
-      const error = yield* harness
-        .call("pull_request_create", { ...args, draft: true })
-        .pipe(Effect.flip);
-      expect((error as { detail?: string }).detail).toMatch(/^outside_grant: /);
-      expect(pushes).toEqual([]);
-      expect(coordinator.uses).toEqual([]);
-    }),
-  );
+    const mergeThread = (repository: string) => ({
+      ...makeThread([]),
+      worktreePath: "/workspace/worktree",
+      branchPullRequest: {
+        projectId: PROJECT_ID,
+        repository,
+        number: 42,
+        url: `https://github.com/${repository}/pull/42`,
+      },
+    });
 
-  it.effect("refuses a create in a project with no repository identity and creates nothing", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(true);
-      const { harness, pushes } = yield* createHarness(null, coordinator.layer);
-      const error = yield* harness
-        .call("pull_request_create", { ...args, draft: true })
-        .pipe(Effect.flip);
-      expect(error._tag).toBe("PullRequestForgeError");
-      expect((error as { detail?: string }).detail).toMatch(/^outside_grant: /);
-      expect(coordinator.checks).toEqual([]);
-      expect(pushes).toEqual([]);
-      expect(yield* Ref.get(harness.commands)).toEqual([]);
-    }),
-  );
-
-  it.effect("opens a draft on github.com/mayberuk/x and records one use", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(true);
-      const { harness, pushes } = yield* createHarness("mayberuk/x", coordinator.layer);
-      const result = yield* harness.call("pull_request_create", { ...args, draft: true });
-      expect(result).toMatchObject({ repository: "mayberuk/x", number: 43, created: true });
-      expect(pushes).toEqual(["/workspace/worktree"]);
-      expect(coordinator.checks).toEqual([
-        {
-          caller,
-          request: {
-            action: "open-pull-request",
-            repository: "github.com/mayberuk/x",
-            draft: true,
-          },
-          record: true,
+    const mergeHarness = (
+      repository: string,
+      coordinator: Layer.Layer<CoordinatorService> | undefined,
+    ) => {
+      const actions: Array<PullRequestActionInput> = [];
+      return makeHarness({
+        thread: mergeThread(repository),
+        ...(coordinator === undefined ? {} : { coordinator }),
+        pullRequests: {
+          runAction: (input) => Effect.sync(() => void actions.push(input)),
+          summary: () => Effect.succeed({ state: "merged" } as never),
         },
-      ]);
-      expect(coordinator.uses).toHaveLength(1);
-    }),
-  );
+      }).pipe(Effect.map((harness) => ({ harness, actions })));
+    };
 
-  it.effect("checks no grant for a thread that is not the coordinator", () =>
-    Effect.gen(function* () {
-      const coordinator = makeCoordinator(false);
-      const merging = yield* mergeHarness("Acme/App", coordinator.layer);
-      yield* merging.harness.call("pull_request_merge", { expectedHeadSha: "abc123" });
-      expect(merging.actions).toMatchObject([{ action: "merge" }]);
-      const creating = yield* createHarness("acme/app", coordinator.layer);
-      yield* creating.harness.call("pull_request_create", args);
-      expect(creating.pushes).toEqual(["/workspace/worktree"]);
-      expect(coordinator.checks).toEqual([]);
-    }),
-  );
+    const createHarness = (
+      repository: string | null,
+      coordinator: Layer.Layer<CoordinatorService> | undefined,
+    ) => {
+      const pushes: Array<string> = [];
+      const identity = repository === null ? null : originIdentity(repository);
+      return makeHarness({
+        thread: { ...makeThread([]), worktreePath: "/workspace/worktree" },
+        project: makeProject(identity),
+        resolveIdentity: () => Effect.succeed(identity),
+        ...(coordinator === undefined ? {} : { coordinator }),
+        git: {
+          createPullRequest: (input) =>
+            Effect.sync(() => void pushes.push(input.cwd)).pipe(
+              Effect.as({
+                status: "created" as const,
+                url: `https://github.com/${repository}/pull/43`,
+                number: 43,
+                baseBranch: "main",
+                headBranch: "tools",
+                title: input.title,
+              }),
+            ),
+        },
+      }).pipe(Effect.map((harness) => ({ harness, pushes })));
+    };
 
-  it.effect("behaves as before when the coordinator service is absent", () =>
-    Effect.gen(function* () {
-      const merging = yield* mergeHarness("Acme/App", undefined);
-      yield* merging.harness.call("pull_request_merge", { expectedHeadSha: "abc123" });
-      expect(merging.actions).toMatchObject([{ action: "merge" }]);
-      const creating = yield* createHarness("acme/app", undefined);
-      yield* creating.harness.call("pull_request_create", args);
-      expect(creating.pushes).toEqual(["/workspace/worktree"]);
-    }),
-  );
-=======
-          ["action", "close"],
+    const args = { title: "Add tools", body: "Adds tools." };
+    const caller = { kind: "thread", threadId: THREAD_ID };
+
+    it.effect("merges inside the grant and records one use", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(true);
+        const { harness, actions } = yield* mergeHarness("mayberuk/rucode", coordinator.layer);
+        const result = yield* harness.call("pull_request_merge", { expectedHeadSha: "abc123" });
+        expect(result).toMatchObject({
+          repository: "mayberuk/rucode",
+          number: 42,
+          state: "merged",
+        });
+        expect(actions).toMatchObject([{ number: 42, action: "merge" }]);
+        expect(coordinator.checks).toEqual([
+          {
+            caller,
+            request: { action: "merge", repository: "github.com/mayberuk/rucode", pullRequest: 42 },
+            record: true,
+          },
         ]);
-        const unknown = yield* harness
-          .call("pull_request_update", { requestReviewers: ["nobody"] })
+        expect(coordinator.uses).toEqual([
+          { action: "merge", repository: "github.com/mayberuk/rucode", pullRequest: 42 },
+        ]);
+      }),
+    );
+
+    it.effect("refuses a merge on another owner's repository and calls no forge", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(true);
+        const { harness, actions } = yield* mergeHarness("Acme/App", coordinator.layer);
+        const error = yield* harness
+          .call("pull_request_merge", { expectedHeadSha: "abc123" })
           .pipe(Effect.flip);
-        expect(unknown.message).toContain("No reviewer named nobody");
+        expect(error._tag).toBe("PullRequestForgeError");
+        expect((error as { detail?: string }).detail).toBe(
+          "outside_grant: outside-grant; raise a call card for Biruk instead",
+        );
+        expect(actions).toEqual([]);
+        expect(coordinator.checks).toHaveLength(1);
+        expect(coordinator.checks[0]?.request).toEqual({
+          action: "merge",
+          repository: "github.com/acme/app",
+          pullRequest: 42,
+        });
+        expect(coordinator.uses).toEqual([]);
+      }),
+    );
+
+    it.effect("refuses a merge when the grant check itself fails", () =>
+      Effect.gen(function* () {
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; only its grant answers matter here.
+        const layer = Layer.mock(CoordinatorService)({
+          isCoordinatorThread: () => Effect.succeed(true),
+          checkGrant: () =>
+            Effect.fail({
+              _tag: "CoordinatorError",
+              reason: "source_unreadable",
+              detail: "store down",
+              message: "source_unreadable: store down",
+            } as unknown as CoordinatorError),
+        });
+        const { harness, actions } = yield* mergeHarness("mayberuk/rucode", layer);
+        const error = yield* harness
+          .call("pull_request_merge", { expectedHeadSha: "abc123" })
+          .pipe(Effect.flip);
+        expect((error as { detail?: string }).detail).toMatch(/^outside_grant:/);
+        expect(actions).toEqual([]);
+      }),
+    );
+
+    it.effect("refuses a non-draft create, even on a repository the grant names", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(true);
+        const { harness, pushes } = yield* createHarness("mayberuk/x", coordinator.layer);
+        const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
+        expect(error._tag).toBe("PullRequestForgeError");
+        expect((error as { detail?: string }).detail).toBe(
+          "outside_grant: outside-grant; raise a call card for Biruk instead",
+        );
+        expect(coordinator.checks[0]?.request).toEqual({
+          action: "open-pull-request",
+          repository: "github.com/mayberuk/x",
+          draft: false,
+        });
+        expect(pushes).toEqual([]);
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
+    );
+
+    it.effect("refuses a draft create outside github.com/mayberuk", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(true);
+        const { harness, pushes } = yield* createHarness("acme/app", coordinator.layer);
+        const error = yield* harness
+          .call("pull_request_create", { ...args, draft: true })
+          .pipe(Effect.flip);
+        expect((error as { detail?: string }).detail).toMatch(/^outside_grant: /);
+        expect(pushes).toEqual([]);
+        expect(coordinator.uses).toEqual([]);
+      }),
+    );
+
+    it.effect("refuses a create in a project with no repository identity and creates nothing", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(true);
+        const { harness, pushes } = yield* createHarness(null, coordinator.layer);
+        const error = yield* harness
+          .call("pull_request_create", { ...args, draft: true })
+          .pipe(Effect.flip);
+        expect(error._tag).toBe("PullRequestForgeError");
+        expect((error as { detail?: string }).detail).toMatch(/^outside_grant: /);
+        expect(coordinator.checks).toEqual([]);
+        expect(pushes).toEqual([]);
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
+    );
+
+    it.effect("opens a draft on github.com/mayberuk/x and records one use", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(true);
+        const { harness, pushes } = yield* createHarness("mayberuk/x", coordinator.layer);
+        const result = yield* harness.call("pull_request_create", { ...args, draft: true });
+        expect(result).toMatchObject({ repository: "mayberuk/x", number: 43, created: true });
+        expect(pushes).toEqual(["/workspace/worktree"]);
+        expect(coordinator.checks).toEqual([
+          {
+            caller,
+            request: {
+              action: "open-pull-request",
+              repository: "github.com/mayberuk/x",
+              draft: true,
+            },
+            record: true,
+          },
+        ]);
+        expect(coordinator.uses).toHaveLength(1);
+      }),
+    );
+
+    it.effect("checks no grant for a thread that is not the coordinator", () =>
+      Effect.gen(function* () {
+        const coordinator = makeCoordinator(false);
+        const merging = yield* mergeHarness("Acme/App", coordinator.layer);
+        yield* merging.harness.call("pull_request_merge", { expectedHeadSha: "abc123" });
+        expect(merging.actions).toMatchObject([{ action: "merge" }]);
+        const creating = yield* createHarness("acme/app", coordinator.layer);
+        yield* creating.harness.call("pull_request_create", args);
+        expect(creating.pushes).toEqual(["/workspace/worktree"]);
+        expect(coordinator.checks).toEqual([]);
+      }),
+    );
+
+    it.effect("behaves as before when the coordinator service is absent", () =>
+      Effect.gen(function* () {
+        const merging = yield* mergeHarness("Acme/App", undefined);
+        yield* merging.harness.call("pull_request_merge", { expectedHeadSha: "abc123" });
+        expect(merging.actions).toMatchObject([{ action: "merge" }]);
+        const creating = yield* createHarness("acme/app", undefined);
+        yield* creating.harness.call("pull_request_create", args);
+        expect(creating.pushes).toEqual(["/workspace/worktree"]);
       }),
     );
   });
->>>>>>> refs/upstream-sync/pin
 });

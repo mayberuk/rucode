@@ -246,26 +246,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
         probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
-<<<<<<< HEAD
-          Effect.flatMap((capabilities) =>
-            readOrganization.pipe(
-              Effect.map((organization) => ({
-                _tag: "fresh" as const,
-                capabilities: {
-                  ...capabilities,
-                  ...(organization?.id ? { workspaceId: organization.id } : {}),
-                  ...(organization?.name ? { organizationName: organization.name } : {}),
-                },
-              })),
-            ),
-          ),
-=======
-          Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
+          Effect.zipWith(readOrganization, (capabilities, organization) => ({
             _tag: "fresh" as const,
-            capabilities:
-              workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
+            capabilities: {
+              ...capabilities,
+              ...(organization?.id ? { workspaceId: organization.id } : {}),
+              ...(organization?.name ? { organizationName: organization.name } : {}),
+            },
           })),
->>>>>>> refs/upstream-sync/pin
           Effect.tap(({ capabilities }) =>
             Ref.set(lastGoodCapabilities, capabilities).pipe(
               Effect.andThen(modelRoutes.record(capabilities.models ?? [])),

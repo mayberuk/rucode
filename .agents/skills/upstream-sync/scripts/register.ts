@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - runs as plain `node` from the repo root, where `effect` does not resolve.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/extends-native-error, effecttsgo/global-console, effecttsgo/global-date -- runs as plain `node` from the repo root, where `effect` does not resolve; it runs where `effect` does not resolve, so its errors are plain classes; console is this command-line script's output; it runs where `effect` does not resolve, so it reads the clock directly.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

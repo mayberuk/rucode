@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import {
   EnvironmentId,
   IssueTrackerKind,
@@ -8,9 +7,6 @@ import {
   type IssueState,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
-=======
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -346,7 +342,6 @@ describe("settle and snooze Undo", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("settling threads with linked notes", () => {
   const open = { category: "open", name: "Open" } satisfies IssueState;
   const inProgress = { category: "open", name: "In progress" } satisfies IssueState;
@@ -409,6 +404,7 @@ describe("settling threads with linked notes", () => {
       count: 1,
       notesMarkedDone: 2,
     });
+    await vi.advanceTimersByTimeAsync(0);
     expect(announce).toHaveBeenCalledWith(
       "Settled 1 thread and marked 2 notes done, Undo",
       "thread-undo-notice",
@@ -421,6 +417,7 @@ describe("settling threads with linked notes", () => {
     commands.setIssueState.mockReturnValueOnce(restored.promise);
     const undo = currentUndo();
     const undoing = undo();
+    await vi.advanceTimersByTimeAsync(0);
     expect(commands.unsettle).toHaveBeenCalledOnce();
     expect(commands.setIssueState).not.toHaveBeenCalled();
     await undo();
@@ -560,11 +557,13 @@ describe("settling threads with linked notes", () => {
       count: 1,
       notesMarkedDone: 0,
     });
+    await vi.advanceTimersByTimeAsync(0);
     expect(announce).toHaveBeenCalledExactlyOnceWith(
       "Settled 1 thread, Undo",
       "thread-undo-notice",
     );
     expect(undoLatestThreadAction()).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
     expect(commands.unsettle).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, reason: "user", restoreUnsettledAt: null },
@@ -598,7 +597,9 @@ describe("settling threads with linked notes", () => {
     expect(issueReads).toHaveBeenCalledOnce();
     expect(useThreadUndoNotice.getState().notice).toBeNull();
     expect(commands.setIssueState).not.toHaveBeenCalled();
-=======
+  });
+});
+
 describe("Undo of a snooze that replaced an earlier wake time", () => {
   const earlierWake = "2100-01-08T00:00:00.000Z";
   const newWake = "2100-01-01T00:00:00.000Z";
@@ -641,6 +642,5 @@ describe("Undo of a snooze that replaced an earlier wake time", () => {
       input: { threadId: target.threadId, reason: "user" },
     });
     expect(add).not.toHaveBeenCalled();
->>>>>>> refs/upstream-sync/pin
   });
 });

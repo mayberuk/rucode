@@ -2303,7 +2303,6 @@ it.each([
   ).toBe(next);
 });
 
-<<<<<<< HEAD
 it("refreshes a wake row when Find gains a member inside it", () => {
   const row: Extract<MessagesTimelineRow, { kind: "coordinator-wakes" }> = {
     kind: "coordinator-wakes",
@@ -2477,7 +2476,7 @@ describe("account switch rows", () => {
     ]);
     const stable = computeStableMessagesTimelineRows(settled, {
       result: pending,
-      byId: new Map(pending.map((row) => [row.id, row])),
+      byId: new Map(pending.map((row, index) => [row.id, index])),
     });
     const [row] = stable.result;
     expect(row).toBe(settled[0]);
@@ -2566,7 +2565,8 @@ describe("account switch rows", () => {
     });
     expect(rows.map((row) => row.id)).toEqual(["switch-after", "attempt-fold:attempt-1", "steer"]);
   });
-=======
+});
+
 it("keeps the latest stable rows when a text change is followed by a reorder", () => {
   const row = (
     id: string,
@@ -2618,7 +2618,6 @@ it("keeps a rebuilt work row without rereading its shared entries", () => {
   const next = computeStableMessagesTimelineRows([row()], previous);
   expect(next.result[0]).toBe(first);
   expect(toolDataReads).toBe(0);
->>>>>>> refs/upstream-sync/pin
 });
 
 describe("streaming v2 row projection", () => {

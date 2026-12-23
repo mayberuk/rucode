@@ -1,26 +1,16 @@
 import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
-<<<<<<< HEAD
 import { AsyncResult } from "effect/reactivity";
-import { msg, plural, part } from "gt-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
-import {
-  isClearComposerCommand,
-  parseHandoffCommand,
-  parseSideChatCommand,
-} from "@t3tools/shared/composerTrigger";
-import { freshHandoffRequestPrompt } from "@t3tools/shared/threadHandoff";
-=======
-import { type M, useMessages, msg } from "gt-react";
+import { type M, useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
   isClearComposerCommand,
   isForkComposerCommand,
+  parseHandoffCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
->>>>>>> refs/upstream-sync/pin
+import { freshHandoffRequestPrompt } from "@t3tools/shared/threadHandoff";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -179,21 +169,17 @@ import {
   holdComposerSend,
   watchComposerSendEdits,
 } from "./preparingComposerImages";
-<<<<<<< HEAD
-import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
+import {
+  composerImageDedupKey,
+  environmentFileUploadLimit,
+  fileAttachmentCapabilityBlockReason,
+} from "./composerAttachmentFiles";
 import { composeOutgoingPrompt, type HeldComment } from "./comments/heldComments.logic";
 import { useHeldCommentsStore } from "./comments/heldCommentsStore";
 import { getComposerPromptLengthValidationMessage } from "./composerSubmission";
 import { buildAnswersBlock } from "./confirmBlock/confirmBlock.logic";
 import { useHeldAnswersStore } from "./confirmBlock/heldAnswersStore";
 import { answerableConfirmMessageIdAtom } from "./confirmBlock/useSentAnswers";
-=======
-import {
-  composerImageDedupKey,
-  environmentFileUploadLimit,
-  fileAttachmentCapabilityBlockReason,
-} from "./composerAttachmentFiles";
->>>>>>> refs/upstream-sync/pin
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
@@ -528,7 +514,18 @@ export function useComposerSend(input: ComposerSendInput) {
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
 
-<<<<<<< HEAD
+  // After a wait the composer can show another draft: another thread's, a question's answer, or a
+  // queued message opened for an edit. Then only the store takes the prompt.
+  const writeToEditor = (
+    prompt: string,
+    cursorState?: { readonly cursor: number; readonly detectTrigger: boolean },
+  ) => {
+    const composer = composerRef.current;
+    if (composer?.getAttachmentTargetKey() !== composerTargetKey(composerDraftTarget)) return false;
+    promptRef.current = prompt;
+    composer.resetCursorState({ prompt, ...cursorState });
+    return true;
+  };
   const removeNoteChip = (note: NoteChipRef) => {
     const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     if (!draft) return;
@@ -536,17 +533,15 @@ export function useComposerSend(input: ComposerSendInput) {
       composerDraftTarget,
       draft.noteContexts.filter((candidate) => !noteChipRefsEqual(candidate, note)),
     );
-    if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
-    const prompt =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
-    promptRef.current = prompt;
-    composerRef.current?.resetCursorState({ prompt });
+    writeToEditor(
+      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "",
+    );
   };
   const reportNoteSendFailure = (
     preparation: Exclude<NoteSendPreparation, { readonly status: "ready" }>,
     retry: () => void,
   ) => {
-    const copy = noteSendFailureCopy(preparation);
+    const copy = noteSendFailureCopy(preparation, m);
     const note = "note" in preparation ? preparation.note : null;
     const retryable = preparation.status === "failed" || preparation.status === "timed-out";
     const toastId = toastManager.add(
@@ -584,7 +579,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const reportSkippedNoteFiles = (skippedFiles: ReadonlyArray<SkippedNoteFile>) => {
     if (skippedFiles.length === 0) return;
     toastManager.add(
-      stackedThreadToast({ type: "warning", ...skippedNoteFilesCopy(skippedFiles) }),
+      stackedThreadToast({ type: "warning", ...skippedNoteFilesCopy(skippedFiles, m) }),
     );
   };
   const reportUnlinkedNotes = (unlinked: ReadonlyArray<NoteChipRef>) => {
@@ -603,21 +598,6 @@ export function useComposerSend(input: ComposerSendInput) {
   // Named so a note's Retry can send again without reaching back through `onSendWithRouting`,
   // which wraps this and would make the callback capture itself.
   const onSend = async function sendComposerMessage(
-=======
-  // After a wait the composer can show another draft: another thread's, a question's answer, or a
-  // queued message opened for an edit. Then only the store takes the prompt.
-  const writeToEditor = (
-    prompt: string,
-    cursorState?: { readonly cursor: number; readonly detectTrigger: boolean },
-  ) => {
-    const composer = composerRef.current;
-    if (composer?.getAttachmentTargetKey() !== composerTargetKey(composerDraftTarget)) return false;
-    promptRef.current = prompt;
-    composer.resetCursorState({ prompt, ...cursorState });
-    return true;
-  };
-  const onSend = async (
->>>>>>> refs/upstream-sync/pin
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
@@ -1519,7 +1499,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const validateProviderInput = (text: string) => {
       const composer = isCurrentRouteThread() ? composerRef.current : null;
       if (composer) return composer.validateProviderInput(text);
-      const error = getComposerPromptLengthValidationMessage(text);
+      const error = getComposerPromptLengthValidationMessage(text, m);
       if (error === null) return true;
       setThreadError(threadIdForSend, error);
       return false;
@@ -2106,7 +2086,6 @@ export function useComposerSend(input: ComposerSendInput) {
             checkoutPullRequestUrl,
           );
         }
-<<<<<<< HEAD
         if (sentNotes.length > 0) {
           void linkSentNotes({
             notes: sentNotes,
@@ -2116,11 +2095,8 @@ export function useComposerSend(input: ComposerSendInput) {
             link: linkNoteToThread,
           }).then(reportUnlinkedNotes);
         }
-        setKeepFullHistory(routeThreadKey, false);
-=======
         // Like the fresh-session arm, a toggle made during this send belongs to the next message.
         if (keepFullHistory) setKeepFullHistory(routeThreadKey, false);
->>>>>>> refs/upstream-sync/pin
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {

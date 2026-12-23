@@ -21,11 +21,8 @@ import { mSource, msg, type Msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 import {
-<<<<<<< HEAD
   effectiveShortcutsForCommand,
-=======
   formatShortcutKeyParts,
->>>>>>> refs/upstream-sync/pin
   formatShortcutLabel,
   shortcutConflictKey,
   shortcutForContext,
@@ -349,9 +346,10 @@ function whenRequiresPrefix(node: KeybindingWhenNode | undefined): boolean {
 export function keybindingRowShortcutLabel(
   row: KeybindingRow,
   platform = navigator.platform,
+  resolve: MessageResolver = mSource,
 ): string {
-  if (row.isUnassigned) {
-    return m(msg({ context: "keyboard shortcut with no key assigned" })`Unassigned`);
+  if (row.isUnassigned || row.binding === null) {
+    return resolve(msg({ context: "keyboard shortcut with no key assigned" })`Unassigned`);
   }
   const label = formatShortcutLabel(row.binding.shortcut, platform);
   return row.prefixShortcut
@@ -427,6 +425,7 @@ export function buildKeybindingRows(
       defaultWhen: "",
       binding: null,
       conflicts: [],
+      prefixShortcut: null,
       previewLabels: [],
     });
   }

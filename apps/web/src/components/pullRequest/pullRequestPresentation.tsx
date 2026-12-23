@@ -22,13 +22,8 @@ import {
   UserRoundIcon,
   UserRoundXIcon,
 } from "lucide-react";
-<<<<<<< HEAD
-import { msg, useGT, useMessages, plural, part, type Msg } from "gt-react";
-import { Children, type CSSProperties, isValidElement, type ReactNode } from "react";
-=======
 import { mSource, msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
-import { Children, type CSSProperties, isValidElement, type ReactNode, useState } from "react";
->>>>>>> refs/upstream-sync/pin
+import { Children, type CSSProperties, isValidElement, type ReactNode } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { useOpenLink } from "~/browser/useOpenLink";

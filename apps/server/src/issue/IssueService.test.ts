@@ -1,22 +1,13 @@
-<<<<<<< HEAD
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
-=======
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
->>>>>>> refs/upstream-sync/pin
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-<<<<<<< HEAD
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-=======
->>>>>>> refs/upstream-sync/pin
 import {
   EventId,
   IssueTrackerAccountId,
@@ -35,7 +26,6 @@ import {
 } from "@t3tools/source-control-core/server/IssueTracker";
 import { IssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
 
-<<<<<<< HEAD
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 
 import {
@@ -43,13 +33,9 @@ import {
   createPendingAttachmentId,
   resolveAttachmentPathById,
 } from "../attachmentStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { PersistenceSqlError } from "../persistence/Errors.ts";
-=======
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
->>>>>>> refs/upstream-sync/pin
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import IssueTrackerBindingsMigration from "../persistence/Migrations/097_IssueTrackerBindings.ts";
 import IssueTrackerAdditionalScopesMigration from "../persistence/Migrations/103_IssueTrackerAdditionalScopes.ts";
@@ -57,13 +43,8 @@ import IssueTrackerAccountsMigration from "../persistence/Migrations/109_IssueTr
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 
-<<<<<<< HEAD
-import * as ServerConfig from "../config.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-=======
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
->>>>>>> refs/upstream-sync/pin
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -198,42 +179,6 @@ function fakeTracker(overrides: Partial<IssueTrackerApi> = {}): IssueTrackerApi 
   };
 }
 
-<<<<<<< HEAD
-function makeService(input: {
-  readonly projects: ReadonlyArray<OrchestrationProjectShell>;
-  readonly trackers: ReadonlyArray<IssueTrackerApi>;
-  readonly bindings?: Record<string, IssueTrackerProjectBinding>;
-  /** Where the server keeps its state; a fresh temporary folder when absent. */
-  readonly baseDir?: string;
-  readonly readBindings?: ReturnType<
-    IssueTrackerBindings.IssueTrackerBindingsRepository["Service"]["list"]
-  >;
-}) {
-  return IssueService.IssueService.pipe(
-    Effect.provide(
-      IssueService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ServerConfig.layerTest(
-              process.cwd(),
-              input.baseDir ?? { prefix: "t3-issue-service-" },
-            ).pipe(Layer.provideMerge(NodeServices.layer)),
-            Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
-              list: () =>
-                input.readBindings ??
-                Effect.succeed(
-                  new Map(
-                    Object.entries(input.bindings ?? {}).map(([id, binding]) => [
-                      id as ProjectId,
-                      binding,
-                    ]),
-                  ),
-                ),
-            }),
-            Layer.succeed(
-              IssueTrackerRegistry.IssueTrackerRegistry,
-              IssueTrackerRegistry.fromTrackers(input.trackers),
-=======
 function projectServiceLayer(projects: ReadonlyArray<OrchestrationProjectShell>) {
   const seededIdentities = new Map<string, RepositoryIdentity | null>();
   for (const project of projects) {
@@ -260,7 +205,6 @@ function projectServiceLayer(projects: ReadonlyArray<OrchestrationProjectShell>)
               workspacePaths,
               T3ProjectFileLoader.layer.pipe(Layer.provide(NodeServices.layer)),
               NodeServices.layer,
->>>>>>> refs/upstream-sync/pin
             ),
           ),
         ),
@@ -316,6 +260,8 @@ function makeService(input: {
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
   readonly unreadableBindings?: boolean;
+  /** Where the server keeps its state; a fresh temporary folder when absent. */
+  readonly baseDir?: string;
 }) {
   return Effect.gen(function* () {
     const bindingsLayer = Layer.effect(
@@ -343,6 +289,10 @@ function makeService(input: {
     const serviceLayer = IssueService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          ServerConfig.layerTest(
+            process.cwd(),
+            input.baseDir ?? { prefix: "t3-issue-service-" },
+          ).pipe(Layer.provideMerge(NodeServices.layer)),
           bindingsLayer,
           Layer.succeed(
             IssueTrackerRegistry.IssueTrackerRegistry,

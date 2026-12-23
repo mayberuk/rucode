@@ -291,14 +291,10 @@ interface ChatMarkdownProps {
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
-<<<<<<< HEAD
   /**
-   * The message id: identifies a streaming reply across remounts, so text already shown does not
-   * fade in again, and names the message a question block's held answers belong to.
+   * The message id: keeps a reply's blocks on completion, avoids replaying the fade on remount, and
+   * names the message a question block's held answers belong to.
    */
-=======
-  /** Identifies a reply to keep its blocks on completion and avoid replaying the fade on remount. */
->>>>>>> refs/upstream-sync/pin
   streamingId?: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
   className?: string;
@@ -2627,14 +2623,14 @@ const MarkdownSource = memo(function MarkdownSource({
   offset,
   markdown,
   cache,
-  citationNumberOffset,
+  citationNumberOffset = 0,
 }: {
   text: string;
   offset: number;
   markdown: MarkdownParseOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
-  citationNumberOffset: number;
+  citationNumberOffset?: number;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text, offset);
@@ -2705,11 +2701,8 @@ function ChatMarkdown({
   extensions = NO_EXTENSIONS,
   citationNumberOffset = 0,
   renderInsights = false,
-<<<<<<< HEAD
   confirmBlock,
-=======
   speechOffsets = false,
->>>>>>> refs/upstream-sync/pin
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2730,11 +2723,12 @@ function ChatMarkdown({
     confirmBlock !== undefined && !inline && isStreaming !== true
       ? parseConfirmSection(text)
       : null;
+  const shownText = confirmSection?.body ?? text;
   // Streaming re-renders only the last block; offsets for task edits, and extensions that read
   // the whole message, need the whole text.
   const canSplitStreamingBlocks =
     keepBlocks && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange;
-  const streamingBlocks = canSplitStreamingBlocks ? splitMarkdownStreamBlocks(text) : null;
+  const streamingBlocks = canSplitStreamingBlocks ? splitMarkdownStreamBlocks(shownText) : null;
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
     useChatMarkdownState(
       { text, inline, ...props },
@@ -2758,17 +2752,15 @@ function ChatMarkdown({
           streamingBlocks.tail.includes("★ Insight")
         : text.includes("★ Insight")),
   });
-<<<<<<< HEAD
-  const blocks = streamingBlocks ?? [confirmSection?.body ?? text];
-=======
   const sources =
     streamingBlocks === null
       ? [
           <MarkdownSource
             key={0}
-            text={text}
+            text={shownText}
             offset={0}
             markdown={markdown}
+            citationNumberOffset={citationNumberOffset}
             cache={!props.isStreaming}
           />,
         ]
@@ -2783,7 +2775,6 @@ function ChatMarkdown({
             cache={!props.isStreaming}
           />,
         ];
->>>>>>> refs/upstream-sync/pin
 
   return (
     <Root
@@ -2800,20 +2791,7 @@ function ChatMarkdown({
       onCopy={handleCopy}
       onDoubleClick={selectInlineCode}
     >
-<<<<<<< HEAD
-      <ChatMarkdownRendererContext value={componentState}>
-        {blocks.map((source, index) => (
-          <MarkdownSource
-            // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
-            key={index}
-            text={source}
-            markdown={markdown}
-            citationNumberOffset={citationNumberOffset}
-            // Every block before the last is finished, so its parse can be reused.
-            cache={!props.isStreaming || index < blocks.length - 1}
-          />
-        ))}
-      </ChatMarkdownRendererContext>
+      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
       {confirmSection && confirmBlock ? (
         <ConfirmBlock
           section={confirmSection}
@@ -2822,9 +2800,6 @@ function ChatMarkdown({
           messageId={streamingId}
         />
       ) : null}
-=======
-      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
->>>>>>> refs/upstream-sync/pin
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}

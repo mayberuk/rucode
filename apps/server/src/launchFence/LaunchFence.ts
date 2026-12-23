@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The standalone launcher resolves fence paths without a Path layer.
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone launcher resolves fence paths without a Path layer.
 /**
  * LaunchFence - the outside operator's record that this account is paused for an update. The
  * server only reads it, live, at each choke point; `dp fence` alone writes and releases it.

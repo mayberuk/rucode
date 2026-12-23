@@ -251,12 +251,8 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
       const current = yield* fs.readFileString(shimPath).pipe(Effect.option);
       // Only a shim exactly as written; an edited one is the user's own wrapper.
       const quoted = Option.isSome(current) ? generatedWindowsShimTarget(current.value) : undefined;
-<<<<<<< HEAD
-      if (quoted === undefined || !ownsTarget(quoted)) continue;
-      yield* ActivationGuard.checkForHome(input.baseDir);
-=======
       if (quoted === undefined || !(yield* ownsTarget(quoted))) continue;
->>>>>>> refs/upstream-sync/pin
+      yield* ActivationGuard.checkForHome(input.baseDir);
       yield* remember(shimPath);
       yield* fs.writeFileString(shimPath, `@echo off\r\n"${input.targetEntryPath}" %*`).pipe(
         Effect.mapError(

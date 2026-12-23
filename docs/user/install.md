@@ -46,11 +46,7 @@ node apps/server/dist/bin.mjs
 
 ## Desktop app
 
-<<<<<<< HEAD
 Download RuCode from the fork's [GitHub Releases](https://github.com/mayberuk/rucode/releases). The package manager commands and Linux packages below are for upstream T3 Code:
-=======
-Choose your installer on the [download page](https://t3.codes/download) or install via a package manager:
->>>>>>> refs/upstream-sync/pin
 
 | Platform                | Command                                                          |
 | ----------------------- | ---------------------------------------------------------------- |
@@ -75,11 +71,7 @@ The desktop app bundles `t3` and sets it up on first launch (manage anytime unde
 
 ### Windows Subsystem for Linux
 
-<<<<<<< HEAD
-Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). RuCode manages its own server runtime inside WSL automatically.
-=======
 Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). RuCode manages its own server runtime inside WSL automatically. With **WSL only** on, the `t3` command installs inside that distro, where it uses the same server and data as the app.
->>>>>>> refs/upstream-sync/pin
 
 ## Mobile app
 

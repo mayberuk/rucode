@@ -125,7 +125,7 @@ vi.mock(import("~/state/entities"), async (original) => ({
     )) as never,
   useProjectOrganizationEnvironmentIds: (() =>
     new Set(
-      environments
+      useAtomValue(environmentsAtom)
         .filter(
           (environment) =>
             environment.serverConfig?.environment.capabilities.projectOrganization === true,

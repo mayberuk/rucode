@@ -2,20 +2,11 @@ import type { Messages } from "./en";
 
 export const es: Messages = {
   layout: {
-<<<<<<< HEAD
-    defaultTitle: "RuCode",
-    defaultDescription:
-      "RuCode. El panel de control de código abierto para agentes de programación.",
-    socialImageAlt:
-      "RuCode: el panel de control de código abierto para agentes de programación, con Claude Code, Codex, OpenCode, Grok Build, Muse Code y Antigravity.",
-    homeLabel: "Inicio de RuCode",
-=======
     defaultTitle: "RuCode",
     defaultDescription: "RuCode. La mejor forma de gestionar tus agentes.",
     socialImageAlt:
       "RuCode: la mejor forma de gestionar tus agentes. Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity",
     homeLabel: "Inicio de RuCode",
->>>>>>> refs/upstream-sync/pin
     docs: "Docs",
     webApp: "App web",
     download: "Descargar",
@@ -30,19 +21,11 @@ export const es: Messages = {
     security: "Seguridad",
   },
   home: {
-<<<<<<< HEAD
-    title: "RuCode | El panel de control de código abierto para agentes de programación",
-    description: "RuCode. El panel de control de código abierto para agentes de programación.",
-    heroTitle: ["El panel de control", "de código abierto", "para agentes de código."],
-    heroSub:
-      "Orquesta Claude Code, Codex, Antigravity, OpenCode, Grok Build y Muse Code desde un solo lugar. Usa tu propia suscripción. Haz un fork del proyecto entero.",
-=======
     title: "RuCode | La mejor forma de gestionar tus agentes",
     description: "RuCode. La mejor forma de gestionar tus agentes.",
     heroTitle: ["La mejor forma", "de gestionar", "tus agentes."],
     heroSub: "Hecho para tus equipos, tus agentes y {subs}. RuCode funciona con todo.",
     heroSubs: "tus suscripciones",
->>>>>>> refs/upstream-sync/pin
     downloadForMac: "Descargar para macOS",
     downloadForWindows: "Descargar para Windows",
     downloadForLinux: "Descargar para Linux",
@@ -52,39 +35,6 @@ export const es: Messages = {
     heroSource: "Roba nuestro código",
     appOfTheYear: "App del año",
     sourceLink: "Roba nuestro código (legalmente)",
-<<<<<<< HEAD
-    alsoOnPhone: "También en tu teléfono:",
-    screenshotAlt: "RuCode ejecutando subagentes de Claude, Codex, Muse y Gemini en un mismo hilo",
-    endorsementsTitle: "Tolerado por más de {users} desarrolladores",
-    endorsementsSub: "Algunos hasta tuitearon cosas buenas.",
-    endorsementsLabel: "Opiniones de desarrolladores",
-    readPost: "Leer la publicación de {handle} en X",
-    harnessTitle: "Trae tu propia suscripción",
-    harnessBody:
-      "RuCode no revende tokens. Conecta Claude Code, Codex, Antigravity, OpenCode, Grok Build o Muse Code con las credenciales que ya tienes. Nosotros los orquestamos, tú conservas tu plan.",
-    googleSignIn: "Inicio de sesión con Google",
-    harnessPoints: [
-      "Sin venta de claves. Sin límites de cuota.",
-      "Cambia de modelo a mitad del hilo.",
-      "Nuevas integraciones cada semana.",
-    ],
-    gitVisualLabel:
-      "Ilustración del flujo de Git en RuCode: revisar un diff, hacer commit y push de los cambios y abrir un pull request.",
-    prReady: "Listo",
-    prCommits: "3 commits",
-    viewDiff: "Ver diff",
-    openPullRequest: "Abrir pull request",
-    commitPush: "Commit y push",
-    gitTitle: "Un botón para hacer commit, push y abrir un PR.",
-    gitBody:
-      "Cada hilo de agente escribe en su propia rama. Cuando está listo, un botón abre el PR en GitHub con título, descripción y changelog generados. Sin malabares en la terminal.",
-    gitPoints: [
-      "Títulos y descripciones de PR generados automáticamente",
-      "Revisa el diff en la app antes de hacer push",
-      "Crea PRs en borrador, apílalos o modifícalos",
-      "Funciona con tu autenticación de GitHub actual",
-    ],
-=======
     screenshotAlt: "RuCode ejecutando subagentes de Claude, Codex, Muse y Gemini en un mismo hilo",
     endorsementsTitle: "Tolerado por más de {users} desarrolladores",
     harnessTitle: ["Trae tu propia", "suscripción."],
@@ -111,7 +61,6 @@ export const es: Messages = {
       done: "Ya puedes probarlo.",
     },
     relayDone: "Listo",
->>>>>>> refs/upstream-sync/pin
     openTitle: "Si algo no te gusta, haz un fork.",
     openLead: "Cada línea es de código abierto.",
     openPoints: [
@@ -122,17 +71,7 @@ export const es: Messages = {
         rest: "Alójala tú mismo o publícala con tu propio nombre.",
       },
     ],
-<<<<<<< HEAD
-    stars: "{stars} estrellas",
-    forkOnGithub: "Hacer fork en GitHub",
-    browseSource: "Ver el código",
-    ctaTitle: "Tus agentes merecen algo mejor que una terminal.",
-    ctaSub:
-      "RuCode es gratis, de código abierto y rápido. Instálalo, conecta la herramienta que ya pagas y deja que tus agentes se pongan a trabajar.",
-    otherPlatforms: "Otras plataformas",
-=======
     ctaTitle: ["Tus agentes merecen algo", "mejor que una terminal."],
->>>>>>> refs/upstream-sync/pin
   },
   download: {
     title: "Descarga RuCode para macOS, Windows y Linux | RuCode",

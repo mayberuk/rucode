@@ -1,7 +1,7 @@
 import type { PluginInitiativeOutcome, PluginRun } from "@t3tools/contracts";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 import { agentModelFamily, groupByModel, type AgentModelCatalog } from "../agentModels.logic";
 import type { BoardLaneCard } from "./boardList.logic";
@@ -117,7 +117,7 @@ export function boardCardSpend(card: BoardLaneCard): BoardCardSpend {
 export function boardCardAgentsLine(
   card: Pick<BoardLaneCard, "agentsRunning">,
   catalog: AgentModelCatalog,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const { agentsRunning } = card;
   if (agentsRunning.length === 0) return null;

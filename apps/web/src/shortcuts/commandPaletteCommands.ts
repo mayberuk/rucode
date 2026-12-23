@@ -48,12 +48,8 @@ export function installCommandPaletteCommands(
   router: AnyRouter,
   options: Pick<CommandScopeOptions, "keybindings"> & { messages?: M } = {},
 ): () => void {
-<<<<<<< HEAD
-=======
   const m = options.messages ?? mSource;
-  const readRouteTarget = () => resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
 
->>>>>>> refs/upstream-sync/pin
   // A child search (files, contents) goes back to the palette on Escape before
   // its own widgets or the dialog can treat the key as a close.
   const disposeEscape = registerCommands(

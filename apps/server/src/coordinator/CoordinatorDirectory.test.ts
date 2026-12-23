@@ -72,7 +72,7 @@ const fixture = (
   options: {
     links?: readonly PeerLinkSummary[] | PeerLinkError;
     reply?: (id: EnvironmentId) => unknown;
-    enabled?: boolean;
+    disabled?: string;
   } = {},
 ) => {
   const calls: EnvironmentId[] = [];
@@ -81,7 +81,7 @@ const fixture = (
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(PeerLinks)({
-          enabled: Effect.succeed(options.enabled ?? true),
+          disabled: options.disabled,
           list: isLinkError(links) ? Effect.fail(links) : Effect.succeed(links),
         }),
         Layer.mock(PeerMcpClient)({
@@ -191,7 +191,7 @@ it.effect.each([
 
 it.effect.each([
   ["no links", { links: [] }],
-  ["disabled", { enabled: false }],
+  ["disabled", { disabled: "Your administrator turned links off." }],
   ["storage failure", { links: new PeerLinkError({ reason: "storage", message: "unavailable" }) }],
 ] as const)("keeps local resolution with %s", ([_, options]) => {
   const { live, calls } = fixture(options);

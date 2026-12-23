@@ -307,19 +307,17 @@ interface WebhookDeliverySummaryRow {
   readonly error: string | null;
 }
 
-<<<<<<< HEAD
 type ScheduledTaskRunHandler = (input: {
   readonly task: ScheduledTask;
   readonly trigger: "scheduled" | "manual" | "missed";
 }) => Effect.Effect<{ readonly threadId: ThreadId }, ScheduledTaskError>;
-=======
+
 interface WebhookDeliveryRow extends WebhookDeliverySummaryRow {
   readonly query: string;
   readonly body: string;
   readonly body_truncated: number;
   readonly rendered_prompt: string | null;
 }
->>>>>>> refs/upstream-sync/pin
 
 export class ScheduledTaskService extends Context.Service<
   ScheduledTaskService,
@@ -604,7 +602,6 @@ export const layer = Layer.effect(
     let lastFenceRelease: DateTime.DateTime | undefined;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
-<<<<<<< HEAD
     const runHandlers = yield* Ref.make<
       ReadonlyMap<ScheduledTaskId, { readonly handler: ScheduledTaskRunHandler }>
     >(new Map());
@@ -623,12 +620,9 @@ export const layer = Layer.effect(
           }),
       );
     });
-    // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
-=======
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
->>>>>>> refs/upstream-sync/pin
     // Checked at fire time too: rows saved before this fallback, or whose folder has
     // since changed, still carry a worktree strategy.
     const resolveWorkspaceStrategy = Effect.fn("ScheduledTaskService.resolveWorkspaceStrategy")(
@@ -1597,8 +1591,7 @@ export const layer = Layer.effect(
           trigger === "webhook" ? undefined : (yield* Ref.get(runHandlers)).get(active.id);
         let missedAt: DateTime.DateTime | null = null;
         if (input.trigger === "scheduled" && Option.isSome(parsedNextRunAt)) {
-          // A handler needs to know if it starts late because an earlier task held up the poll.
-          const checkedAt = registration === undefined ? input.polledAt : startedAt;
+          const checkedAt = input.polledAt;
           const dueAt = parsedNextRunAt.value;
           // Time spent behind the fence does not count toward the missed-run grace.
           const graceFrom = DateTime.max(dueAt, lastFenceRelease ?? dueAt);
@@ -1622,16 +1615,11 @@ export const layer = Layer.effect(
         }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
-<<<<<<< HEAD
-        if (
+        const checksQueuedRun =
           trigger === "scheduled" &&
           registration === undefined &&
           active.schedule.type !== "once" &&
-          active.threadId !== null
-        ) {
-=======
-        const checksQueuedRun =
-          trigger === "scheduled" && active.schedule.type !== "once" && active.threadId !== null;
+          active.threadId !== null;
         if (checksQueuedRun && active.threadId !== null) {
           const threadId = ThreadId.make(active.threadId);
           // A promoted message has left the queue. Check delivery first so a declined steer
@@ -1651,7 +1639,6 @@ export const layer = Layer.effect(
             yield* rescheduleMissedRun(active, startedAt, "previous steer still unread");
             return { task: active, threadId: null, dispatchFailed: false };
           }
->>>>>>> refs/upstream-sync/pin
           const occurrence = yield* unfinishedOccurrence(
             active.id,
             threadId,
@@ -1773,7 +1760,7 @@ export const layer = Layer.effect(
                   task: active,
                   trigger: missedAt === null ? trigger : "missed",
                 }),
-              ).pipe(Effect.map(({ threadId }) => threadId));
+              ).pipe(Effect.map(({ threadId }) => ({ threadId, queued: false })));
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
         // The orchestrator queues a steer-or-start prompt that would not join the running turn as is.
@@ -1816,9 +1803,8 @@ export const layer = Layer.effect(
               }),
             );
 
-<<<<<<< HEAD
         const launchOrSend =
-          active.threadId === null
+          boundThreadId === null
             ? resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
                 Effect.flatMap((workspaceStrategy) =>
                   threadLaunch.launch({
@@ -1844,61 +1830,22 @@ export const layer = Layer.effect(
                 Effect.tap((threadId) =>
                   threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
                 ),
+                Effect.map((threadId) => ({ threadId, queued: false })),
               )
             : // The stored selection only seeds fresh threads. A bound run
               // follows the thread's current provider, so it passes none.
-              sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                Effect.as(ThreadId.make(active.threadId)),
-=======
-        // Capture defects and interrupts too so dispatch failures still reach markCompleted.
-        const dispatch =
-          boundThreadId === null
-            ? yield* Effect.exit(
-                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                  Effect.flatMap((workspaceStrategy) =>
-                    threadLaunch.launch({
-                      commandId,
-                      projectId: active.projectId,
-                      title: active.title,
-                      titleRenamed: true,
-                      modelSelection: active.modelSelection,
-                      runtimeMode: active.runtimeMode,
-                      interactionMode: active.interactionMode,
-                      workspaceStrategy,
-                      initialMessage: {
-                        messageId,
-                        scheduledTaskId: active.id,
-                        text: prompt,
-                        attachments: [],
-                      },
-                      createdBy: active.createdBy,
-                      creationSource: active.creationSource,
-                    }),
-                  ),
-                  Effect.map((launched) => launched.threadId),
-                  Effect.tap((threadId) =>
-                    threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
-                  ),
-                  Effect.map((threadId) => ({ threadId, queued: false })),
-                ),
-              )
-            : yield* Effect.exit(
-                // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
-                sendBound(boundThreadId, active.projectId, 2).pipe(
-                  Effect.map((sent) => ({
-                    threadId: boundThreadId,
-                    queued: sent.delivery === "queued",
-                  })),
-                ),
->>>>>>> refs/upstream-sync/pin
+              sendBound(boundThreadId, active.projectId, 2).pipe(
+                Effect.map((sent) => ({
+                  threadId: boundThreadId,
+                  queued: sent.delivery === "queued",
+                })),
               );
-        const dispatch: Effect.Effect<
-          ThreadId,
+        const attempt: Effect.Effect<
+          { readonly threadId: ThreadId; readonly queued: boolean },
           ScheduledTaskError | Effect.Error<typeof launchOrSend>
         > = handlerDispatch ?? launchOrSend;
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
-        const result = yield* dispatch.pipe(Effect.exit);
+        const dispatch = yield* Effect.exit(attempt);
 
         // A lost reply can hide a committed command. Check on the writer so a reader
         // failure cannot strand an immediate delivery's replay key without a retry window.
@@ -2099,20 +2046,15 @@ export const layer = Layer.effect(
 
     const runDueTasks = Effect.fn("ScheduledTaskService.runDueTasks", { attributes: routineSpan })(
       function* () {
-<<<<<<< HEAD
         if ((yield* launchFence.read) !== null) {
           fenceWasHeld = true;
           return;
         }
-        const now = yield* localNow;
         if (fenceWasHeld) {
-          lastFenceRelease = now;
+          lastFenceRelease = yield* localNow;
           fenceWasHeld = false;
         }
-        const nowMs = DateTime.toEpochMillis(now);
-=======
         const nowMs = yield* Clock.currentTimeMillis;
->>>>>>> refs/upstream-sync/pin
         if (yield* dueTasks.isIdle(nowMs)) return;
         const now = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
         const readVersion = yield* dueTasks.version;

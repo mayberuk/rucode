@@ -130,12 +130,7 @@ import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
 import { dismissThreadQuestions } from "./dismissThreadQuestions";
-import { threadCanArchive } from "../home/threadArchive";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-=======
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
 import {
   addThreadToNewGroup,
   joinThreadGroup,
@@ -157,17 +152,6 @@ import {
   resolveThreadSwipeButtons,
   THREAD_LIST_SETTLED_PAGE_COUNT,
   threadHasUnseenCompletion,
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
-  resolveThreadListV2RowStatus,
-  runRowNeedsAttention,
-  resolveThreadListV2Status,
-  resolveThreadListV2ProviderStack,
-  resolveThreadListV2SwipeActions,
-  layoutThreadListV2RowMenuActions,
-  threadListV2RowAccessibilityLabel,
-  type ThreadListV2Status,
-} from "./threadListV2";
-=======
   threadListMinute,
   type ThreadListStatus,
   type ThreadSwipePreferences,
@@ -181,8 +165,8 @@ import {
 import {
   threadListRowAccessibilityLabel,
   threadListShowMoreAccessibilityLabel,
+  runRowNeedsAttention,
 } from "./threadList";
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldFadeThreadRow } from "./thread-row-emphasis";
 import { ThreadSearchMatchExcerpt } from "./thread-search-match";
@@ -1455,11 +1439,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   );
 }, rowPropsEqual);
 
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
-type ThreadListV2RowProps = {
-=======
-export const ThreadListRow = memo(function ThreadListRow(props: {
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
+type ThreadListRowProps = {
   readonly outline?: ThreadGroupRow | undefined;
   /** The last row under its group's heading: the connector ends here. */
   readonly groupEnd?: boolean;
@@ -1577,15 +1557,15 @@ function runStatusText(gt: ReturnType<typeof useGT>, status: RunStatus): string 
   return gt`${{ status: label }} · ${{ flags }}`;
 }
 
-function ThreadListV2RunRow(
-  props: ThreadListV2RowProps & { readonly match: Extract<RunForThread, { kind: "run" }> },
+function ThreadListRunRow(
+  props: ThreadListRowProps & { readonly match: Extract<RunForThread, { kind: "run" }> },
 ) {
   const { match, ...rowProps } = props;
   const gt = useGT();
   const context = useRunViewContext(rowProps.thread.environmentId, match.live);
   const status = runStatus(match.run, context);
   return (
-    <ThreadListV2RowBody
+    <ThreadListRowBody
       {...rowProps}
       run={{
         title: runTitle(match.run, match.live),
@@ -1597,14 +1577,14 @@ function ThreadListV2RunRow(
 }
 
 /** Reads the run before the row body so a plain thread does not subscribe to run view state. */
-export const ThreadListV2Row = memo(function ThreadListV2Row(props: ThreadListV2RowProps) {
+export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowProps) {
   const match = useRunForThread(props.preview ? null : props.thread.environmentId, props.thread.id);
-  if (match.kind !== "run") return <ThreadListV2RowBody {...props} run={null} />;
-  return <ThreadListV2RunRow {...props} match={match} />;
+  if (match.kind !== "run") return <ThreadListRowBody {...props} run={null} />;
+  return <ThreadListRunRow {...props} match={match} />;
 });
 
-const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
-  props: ThreadListV2RowProps & { readonly run: RunRowView | null },
+const ThreadListRowBody = memo(function ThreadListRowBody(
+  props: ThreadListRowProps & { readonly run: RunRowView | null },
 ) {
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
@@ -1745,24 +1725,13 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
     },
     m,
   );
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
   const runAccessibilityLabel = props.run
     ? gt`Run, ${{ title: props.run.title }}, ${{ status: props.run.statusText }}`
     : baseAccessibilityLabel;
-  const threadAccessibilityLabel =
+  const rowAccessibilityLabel =
     hostPressure === null
       ? runAccessibilityLabel
       : `${runAccessibilityLabel}, ${hostPressure.title}`;
-  // The group heading is drawn inside its first row, so that row announces it.
-  const rowAccessibilityLabel = props.outline?.heading
-    ? `${props.outline.heading}, ${threadAccessibilityLabel}`
-    : threadAccessibilityLabel;
-=======
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -2028,6 +1997,7 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
     ],
     [canMarkUnread, gt, m, props.titleRegenerationSupported, isRegeneratingTitle],
   );
+  const dismissibleQuestionCount = dismissibleQuestionKeys(thread.source).length;
   const menuActions = useMemo<MenuAction[]>(() => {
     const localized = (action: UnresolvedMenuAction): MenuAction => ({
       ...action,
@@ -2074,37 +2044,6 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
             } satisfies MenuAction,
           ]
         : []),
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
-    ],
-    [
-      canTurnIntoProject,
-      gt,
-      m,
-      props.titleRegenerationSupported,
-      thread.latestRun,
-      thread.runtime,
-      isRegeneratingTitle,
-    ],
-  );
-  const dismissibleQuestionCount = dismissibleQuestionKeys(thread.source).length;
-  const menuActions = useMemo<MenuAction[]>(() => {
-    const nested = Platform.OS === "ios";
-    const localized = (action: UnresolvedMenuAction): MenuAction => ({
-      ...action,
-      title: m(action.title),
-    });
-    const direct: MenuAction[] = [
-      ...(onStartMultiSelect
-        ? [
-            {
-              id: "select",
-              title: gt({ context: "verb, enters multi-select mode for threads" })`Select`,
-              image: "checkmark.circle",
-            },
-          ]
-        : []),
-=======
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
       ...(thread.branch
         ? [
             {
@@ -2127,7 +2066,6 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
             } satisfies MenuAction,
           ]
         : []),
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
       ...(dismissibleQuestionCount > 0
         ? [
             {
@@ -2139,10 +2077,9 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
               image: "questionmark.bubble",
             },
           ]
-=======
+        : []),
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt`Share with guest`, image: "person.badge.plus" }]
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
         : []),
     ];
     const copyActions: MenuAction[] = [
@@ -2225,12 +2162,9 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
     canShareWithGuest,
     canContinueElsewhere,
     canMoveWorkspace,
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
     dismissibleQuestionCount,
-=======
     canTurnIntoProject,
     groupMenuItems,
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
     onStartMultiSelect,
     thread.runtime,
     canUnsettle,
@@ -2513,28 +2447,15 @@ const ThreadListV2RowBody = memo(function ThreadListV2RowBody(
         : null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
-<<<<<<< HEAD:apps/mobile/src/features/threads/thread-list-v2-items.tsx
     agents:
       providerInstance && !props.run
         ? {
             instance: providerInstance,
             iconUrl: providerIconUrl,
-            nameLabel: props.outline?.differences.model
-              ? formatModelSlugName(thread.modelSelection.model)
-              : providerNameLabel,
-            earlier: props.outline ? [] : providerStack.slice(0, -1),
+            nameLabel: providerNameLabel,
+            earlier: providerStack.slice(0, -1),
           }
         : null,
-=======
-    agents: providerInstance
-      ? {
-          instance: providerInstance,
-          iconUrl: providerIconUrl,
-          nameLabel: providerNameLabel,
-          earlier: providerStack.slice(0, -1),
-        }
-      : null,
->>>>>>> refs/upstream-sync/pin:apps/mobile/src/features/threads/thread-list-items.tsx
     subagents: thread.runningSubagentCount ?? 0,
     timeLabel,
     metrics,

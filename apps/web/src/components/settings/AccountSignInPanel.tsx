@@ -10,10 +10,9 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { CircleCheckIcon, CopyIcon, ExternalLinkIcon, HourglassIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { isWebUrl } from "../../browser/webUrl";
+import { isWebUrl } from "@t3tools/shared/url";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { m } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -79,9 +78,10 @@ export function AccountSignInPanel({
   readonly onSignedIn: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const query = useEnvironmentQuery(
     serverEnvironment.providerAuthState({ environmentId, input: { instanceId } }),
-    useMessages(),
+    m,
   );
   const commands = { reportFailure: false, reportDefect: false };
   const start = useAtomCommand(serverEnvironment.startProviderAuth, commands);

@@ -54,28 +54,19 @@ export function LabsSettingsPanel() {
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
-<<<<<<< HEAD
         <ReviewAskRow />
-        <PromptSuggestionsRow />
         <WhoseTurnCardRow />
-        <McpGatewayRow />
-        <SimlockHostsRow />
-        <FastWorktreeCheckoutRow />
-        <AgentFeedbackRow />
-        <ThreadFactsRow />
-=======
         <BackgroundCompactionRow />
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <DeleteOldToolCallsRow />
->>>>>>> refs/upstream-sync/pin
+        <ThreadFactsRow />
       </SettingsSection>
     </SettingsPageContainer>
   );
 }
 
-<<<<<<< HEAD
 function ThreadFactsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
@@ -96,7 +87,9 @@ function ThreadFactsRow() {
         />
       }
     />
-=======
+  );
+}
+
 function LabsNotice() {
   const gt = useGT();
   const hydrationStatus = useClientSettingsHydrationStatus();
@@ -122,7 +115,6 @@ function LabsNotice() {
         </Button>
       </AlertAction>
     </Alert>
->>>>>>> refs/upstream-sync/pin
   );
 }
 
@@ -467,11 +459,7 @@ function McpGatewayRow() {
       serverScoped
       {...searchableSetting("mcp-gateway-beta")}
       settingKeys={["mcpGatewayEnabled"]}
-<<<<<<< HEAD
-      description={gt`Agents reach HTTP MCP servers through RuCode, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
-=======
       description={gt`RuCode handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once RuCode knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.`}
->>>>>>> refs/upstream-sync/pin
       control={
         <ScopedSwitch
           settingKeys={["mcpGatewayEnabled"]}
@@ -586,28 +574,7 @@ function FastWorktreeCheckoutRow() {
   );
 }
 
-<<<<<<< HEAD
-/** Shows only when every machine in scope honors it; older servers drop the setting. */
-const AGENT_FEEDBACK_MODES = AgentFeedbackMode.literals;
-const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
-  off: msg("Off"),
-  "on-request": msg("When I ask"),
-  auto: msg("Automatic"),
-};
-const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
-  off: msg("Agents send no feedback to the T3 team."),
-  "on-request": msg(
-    "When you ask, agents show you a short report about RuCode and send it to the T3 team if you approve.",
-  ),
-  auto: msg(
-    "Agents also report RuCode problems they hit on their own, such as a T3 tool that failed.",
-  ),
-};
-
-function AgentFeedbackRow() {
-=======
 function DeleteOldToolCallsRow() {
->>>>>>> refs/upstream-sync/pin
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments } = useSettingsScope();
   const settings = useScopedSettings();

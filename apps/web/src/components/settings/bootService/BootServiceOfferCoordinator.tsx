@@ -1,13 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useEffect, useRef } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
 import { type EnvironmentPresentation, useEnvironments } from "~/state/environments";
 import { toastManager } from "../../ui/toast";
 import { stackedThreadToast } from "../../ui/toastHelpers";
@@ -31,6 +30,7 @@ function EnvironmentBootServiceOffer({
 }: {
   readonly environment: EnvironmentPresentation;
 }) {
+  const m = useMessages();
   const view = useBootServiceView(environmentId);
   const navigate = useNavigate();
   const canEnable = useAtomValue(setBootServiceEnabled.permissionAtom(environmentId));
@@ -99,7 +99,7 @@ function EnvironmentBootServiceOffer({
       active = false;
       toastManager.close(id);
     };
-  }, [startsAt, machine, enable, dismiss]);
+  }, [startsAt, machine, m, enable, dismiss]);
 
   return confirmDialog;
 }

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeNet from "node:net";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- In-memory Node streams hold the relay's writes to model a backpressured socket.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- In-memory Node streams hold the relay's writes to model a backpressured socket.
 import * as NodeStream from "node:stream";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

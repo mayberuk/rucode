@@ -350,32 +350,14 @@ export const resolveProjectId = (context: Caller, projectId: ProjectId | undefin
     ? Effect.succeed(projectId)
     : context.caller !== undefined
       ? Effect.succeed(context.caller.projectId)
-<<<<<<< HEAD
-      : Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "target_required",
-            message: "Pass projectId: this MCP client is not running inside a RuCode thread.",
-          }),
-        );
-=======
       : Effect.fail(targetRequired(context.scope, "projectId"));
->>>>>>> refs/upstream-sync/pin
 
 const resolveThreadId = (context: Caller, threadId: ThreadId | undefined) =>
   threadId !== undefined
     ? Effect.succeed(threadId)
     : context.caller !== undefined
       ? Effect.succeed(context.caller.id)
-<<<<<<< HEAD
-      : Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "target_required",
-            message: "Pass threadId: this MCP client is not running inside a RuCode thread.",
-          }),
-        );
-=======
       : Effect.fail(targetRequired(context.scope, "threadId"));
->>>>>>> refs/upstream-sync/pin
 
 export const readThread = Effect.fn("mcp.readThread")(function* <
   K extends ProjectionRecordField = never,

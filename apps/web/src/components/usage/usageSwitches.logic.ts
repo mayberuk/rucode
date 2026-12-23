@@ -1,8 +1,8 @@
 import type { AccountKey, AccountSwitchRecord, UsageWindowForecast } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -58,13 +58,13 @@ export function switchesInWindow(
 export function switchMoveText(
   record: AccountSwitchRecord,
   nameOf: (accountKey: AccountKey) => string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(
     msg`${{ from: nameOf(record.fromAccountKey) }} → ${{ to: nameOf(record.toAccountKey) }}`,
   );
 }
 
-export function switchThreadName(record: AccountSwitchRecord, resolve: MessageResolver = m) {
+export function switchThreadName(record: AccountSwitchRecord, resolve: MessageResolver = mSource) {
   return record.threadTitle ?? resolve(msg("Untitled thread"));
 }

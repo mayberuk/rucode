@@ -102,7 +102,6 @@ describe("main app return location", () => {
     expect(go.mock.calls).toEqual([[-1]]);
   });
 
-<<<<<<< HEAD
   it.each(["/board", "/slack"] as const)(
     "returns from %s to the thread without reopening its quote source",
     async (path) => {
@@ -128,7 +127,6 @@ describe("main app return location", () => {
       await vi.waitFor(() => expect(router.state.location.href).toBe(THREAD_PATH));
     },
   );
-=======
   // Client navigation drops the trailing slash; only a page load keeps it in the pathname.
   it("closes Usage loaded at its trailing-slash URL", async () => {
     await using screen = await render(<ReturnControls />, { router: "/usage/" });
@@ -226,7 +224,6 @@ describe("main app return location", () => {
     await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
     await vi.waitFor(() => expect(router.state.location.href).toBe(importerHref));
   });
->>>>>>> refs/upstream-sync/pin
 
   it("leaves no stop on Settings for history back after it closes", async () => {
     const otherThreadPath = "/environment-one/thread-two";
@@ -568,7 +565,7 @@ describe("sidebar Notes entry", () => {
 
   it.each([
     ["/notes", true],
-    ["/notes/", false],
+    ["/notes/", true],
     ["/notebook", false],
     ["/note", false],
   ])("classifies %j as a sidebar utility page: %s", (pathname, expected) => {

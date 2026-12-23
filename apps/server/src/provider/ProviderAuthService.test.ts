@@ -1,8 +1,5 @@
-<<<<<<< HEAD
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-=======
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
->>>>>>> refs/upstream-sync/pin
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
@@ -20,11 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-<<<<<<< HEAD
-import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
-=======
->>>>>>> refs/upstream-sync/pin
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -257,66 +250,6 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
         ]
       : []),
   ];
-<<<<<<< HEAD
-  const service = yield* ProviderAuthService.makeProviderAuthService.pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        NodeFileSystem.layer,
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-          getInstance: (id) =>
-            Effect.gen(function* () {
-              const found = instances.find((instance) => instance.instanceId === id);
-              yield* input.onLookup ?? Effect.void;
-              return found;
-            }),
-          listInstances: Effect.succeed(instances),
-          subscribeChanges: PubSub.subscribe(registryChanges),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getRecoveryThreadIds: () =>
-            Effect.gen(function* () {
-              assert.isTrue(gateClosed);
-              actions.push("list-threads");
-              input.onListThreads?.(instances);
-              yield* input.beforeListSessions ?? Effect.void;
-              return yield* input.shellError
-                ? Effect.fail(
-                    new ProjectionStore.ProjectionStoreReadError({
-                      threadId: ThreadId.make("shell"),
-                      cause: new Error("private database diagnostics"),
-                    }),
-                  )
-                : Effect.succeed(threads.map((thread) => thread.id));
-            }),
-          getThreadRecords: (threadId) =>
-            Effect.sync(() => {
-              actions.push(`sessions:${threadId}`);
-              return {
-                providerSessions: sessions.get(threadId) ?? [],
-              } as never;
-            }),
-        }),
-        Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
-          release: ({ providerSessionId, reason }) =>
-            Effect.gen(function* () {
-              assert.isTrue(gateClosed);
-              actions.push(`stop:${providerSessionId}`);
-              yield* input.beforeStop ?? Effect.void;
-              if (input.stopError) {
-                return yield* new ProviderSessionManager.ProviderSessionReleaseError({
-                  providerSessionId,
-                  reason,
-                  cause: new Error("private process diagnostics"),
-                });
-              }
-              released.push(providerSessionId);
-              for (const [threadId, list] of sessions) {
-                const remaining = list.filter((session) => session.id !== providerSessionId);
-                if (remaining.length === 0) sessions.delete(threadId);
-                else sessions.set(threadId, remaining);
-              }
-            }),
-=======
   const projectionsLayer = Layer.effect(
     ProjectionStore.ProjectionStoreV2,
     Effect.gen(function* () {
@@ -381,7 +314,6 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
             if (remaining.length === 0) sessions.delete(threadId);
             else sessions.set(threadId, remaining);
           }
->>>>>>> refs/upstream-sync/pin
         }),
       ),
     ).pipe(
@@ -399,6 +331,7 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
             }),
           ),
           projectionsLayer,
+          NodeFileSystem.layer,
         ),
       ),
     ),
@@ -411,6 +344,10 @@ const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* 
     actions,
     released,
     sessions,
+    auth,
+    replaceAuth: (next: ProviderAuthService.ProviderAuthController) => {
+      instances[0] = makeInstance({ instanceId, enabled: true, auth: next });
+    },
   };
 });
 
@@ -442,30 +379,6 @@ const makeSubscriptionHarness = Effect.fn("ProviderAuthService.test.makeSubscrip
   function* (initial: ProviderInstance) {
     const changes = yield* PubSub.unbounded<void>();
     let current: ProviderInstance | undefined = initial;
-<<<<<<< HEAD
-    let pendingReplacement = replaceDuringFirstLookup;
-    let subscribed = false;
-    const service = yield* ProviderAuthService.makeProviderAuthService.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          NodeFileSystem.layer,
-          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-            subscribeChanges: Effect.gen(function* () {
-              const subscription = yield* PubSub.subscribe(changes);
-              subscribed = true;
-              return subscription;
-            }),
-            getInstance: () =>
-              Effect.gen(function* () {
-                const instance = current;
-                if (pendingReplacement) {
-                  assert.isTrue(subscribed, "Registry changes must be subscribed before lookup.");
-                  current = pendingReplacement;
-                  pendingReplacement = undefined;
-                  yield* PubSub.publish(changes, undefined);
-                }
-                return instance;
-=======
     const context = yield* Layer.build(
       Layer.effect(
         ProviderAuthService.ProviderAuthService,
@@ -481,10 +394,10 @@ const makeSubscriptionHarness = Effect.fn("ProviderAuthService.test.makeSubscrip
                 listInstances: Effect.sync(() => (current ? [current] : [])),
                 listUnavailable: Effect.succeed([]),
                 getInstance: () => Effect.sync(() => current),
->>>>>>> refs/upstream-sync/pin
               }),
             ),
             makeProjectionStoreLayer(),
+            NodeFileSystem.layer,
           ),
         ),
       ),

@@ -214,10 +214,6 @@ import {
 import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
-<<<<<<< HEAD
-import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
-import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
-=======
 import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
@@ -227,8 +223,6 @@ import {
   ComposerSpeechControls,
   ComposerSpeechNotice,
 } from "./ComposerSpeechButton";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
->>>>>>> refs/upstream-sync/pin
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
   type TerminalContextDraft,
@@ -304,23 +298,18 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
-<<<<<<< HEAD
-import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
-import { CommentTray } from "./comments/CommentTray";
-import type { HeldComment } from "./comments/heldComments.logic";
-import { useHeldCommentsStore } from "./comments/heldCommentsStore";
-import { AnswersPill, useComposerAnswers } from "./confirmBlock/AnswersPill";
-import { useHeldAnswersStore } from "./confirmBlock/heldAnswersStore";
-=======
 import {
   CollapsedComposerStopAction,
   ComposerPrimaryActions,
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
-import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
->>>>>>> refs/upstream-sync/pin
+import { CommentTray } from "./comments/CommentTray";
+import type { HeldComment } from "./comments/heldComments.logic";
+import { useHeldCommentsStore } from "./comments/heldCommentsStore";
+import { AnswersPill, useComposerAnswers } from "./confirmBlock/AnswersPill";
+import { useHeldAnswersStore } from "./confirmBlock/heldAnswersStore";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { ComposerPluginDecisionPanel } from "./ComposerPluginDecisionPanel";
 import {
@@ -1568,11 +1557,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // so collapsing would leave the surface empty and squashed beneath it.
   const isComposerCollapsedMobile =
     isMobileViewport &&
-<<<<<<< HEAD
     !notePickerOpen &&
-=======
     keys.length === 0 &&
->>>>>>> refs/upstream-sync/pin
     !forceExpandedOnMobile &&
     !isComposerFocused &&
     !hasMultilinePrompt &&
@@ -1601,12 +1587,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const backgroundThread = use(BackgroundThreadContext);
-<<<<<<< HEAD
-=======
-  const hiddenThread = use(HiddenThreadContext);
   // The window that shows this composer: a thread pop-out's keys and focus are its own.
   const view = useOwnerWindow();
->>>>>>> refs/upstream-sync/pin
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to keydown, window blur and the desktop paste-as-text event to arm plain-text paste
   useEffect(() => {
     // A background composer listens on its own form, so it never hears the main composer's keys.
@@ -1814,19 +1796,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     hiddenBlockCount: expandedControlsHiddenBlockCount,
     iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
   } = useRestingComposerControlsLayout(null, true);
-<<<<<<< HEAD
-  const pendingPrimaryAction = activePendingProgress
-    ? {
-        questionIndex: activePendingProgress.questionIndex,
-        isLastQuestion: activePendingProgress.isLastQuestion,
-        canAdvance:
-          activePendingProgress.canAdvance &&
-          !attachmentBlockReason &&
-          !(questionPreparations[attachmentTargetKey] ?? 0),
-        isResponding: activePendingIsResponding,
-        isComplete: Boolean(activePendingResolvedAnswers),
-      }
-    : null;
   const threadKey = scopedThreadKey(routeThreadRef);
   const heldComments = useHeldCommentsStore((state) => state.byThread[threadKey]);
   const includesHeldItems =
@@ -1845,9 +1814,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const answersPlaceholder = answers ? gt`Add a message to send with your answers` : null;
   const hasMessageToSend =
     composerSendState.hasSendableContent || messageHasPreparingImages || hasHeldItems;
-=======
-  const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
->>>>>>> refs/upstream-sync/pin
   const showResumeAction =
     canResume &&
     !hasHeldItems &&
@@ -2497,22 +2463,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selection?.start ?? options?.expandedCursorAfterReplace ?? next.cursor,
       isLiteralPendingAnswer,
     );
-<<<<<<< HEAD
-=======
     const nextExpandedCursor =
       selection?.start ??
       expandCollapsedComposerCursor(next.text, nextCursor, isLiteralPendingAnswer);
     if (selection) composerEditorRef.current?.requestSelectionRange(next.text, selection);
-    if (options?.citationComment) {
-      composerEditorRef.current?.requestCitationComment({
-        previousValue: currentText,
-        value: next.text,
-        citationStart: options.citationComment.start,
-        sourceAnchor: options.citationComment.sourceAnchor,
-        insertedSpaces: options.citationComment.insertedSpaces,
-      });
-    }
->>>>>>> refs/upstream-sync/pin
     promptRef.current = next.text;
     pendingPromptCursorRef.current = {
       targetKey: attachmentTargetKeyRef.current,
@@ -2735,6 +2689,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
+  const composerMenuLayerOpen = notePickerOpen || composerSuggestionsVisible;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
@@ -2764,7 +2719,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       className={cn(
         "pointer-events-none absolute inset-x-0 bottom-full z-20 flex justify-center",
         // Both sit centered above the composer, so the pill moves above the button.
-        props.scrollToEndShown && !composerSuggestionsVisible ? "mb-12" : "mb-2",
+        props.scrollToEndShown && !composerMenuLayerOpen ? "mb-12" : "mb-2",
       )}
     >
       <ComposerDictationLevelPill
@@ -2932,10 +2887,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-<<<<<<< HEAD
-      if (item.command === "side" || item.command === "btw" || item.command === "handoff") {
-        if (item.command !== "handoff" && props.sideChatDisabledReason) return;
-=======
       if (item.command === "clear" || item.command === "fork") {
         const clearCommand = () => {
           if (
@@ -2961,9 +2912,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         else if (clearCommand()) props.onFreshSession?.();
         return;
       }
-      if (item.command === "side" || item.command === "btw") {
-        if (props.sideChatDisabledReason) return;
->>>>>>> refs/upstream-sync/pin
+      if (item.command === "side" || item.command === "btw" || item.command === "handoff") {
+        if (item.command !== "handoff" && props.sideChatDisabledReason) return;
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,
@@ -3673,7 +3623,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     dismiss: dismissNotePicker,
   });
   const handleAttachNoteShortcut = useStableCallback((event: KeyboardEvent) => {
-    if (!notesOffered) return false;
+    if (!notesOffered || speechInput.freezesEditor) return false;
     const target = event.target;
     if (
       isCommandPaletteOpen() ||
@@ -3940,27 +3890,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     position: "cursor" | "end" | number,
     options?: {
       ensureLeadingBoundary?: boolean;
-<<<<<<< HEAD
-=======
-      citationCommentAnchor?: AssistantCitationSourceAnchor;
       reservedDraftKey?: string;
->>>>>>> refs/upstream-sync/pin
       clipboardPaste?: PastedComposerClipboard;
       focus?: boolean;
     },
   ): boolean => {
-<<<<<<< HEAD
-    if (text.length === 0 || !canInsertComposerText) return false;
-=======
     if (
       text.length === 0 ||
       !acceptsComposerText ||
-      (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey) ||
-      (options?.citationCommentAnchor && !composerEditorRef.current)
+      (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey)
     ) {
       return false;
     }
->>>>>>> refs/upstream-sync/pin
     if (options?.clipboardPaste) {
       text = importPastedComposerText(options.clipboardPaste, importContextFragment);
     }
@@ -3976,24 +3917,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return applyPromptReplacement(
       cursor,
       rangeEnd,
-<<<<<<< HEAD
-      needsLeadingSpace ? ` ${text}` : text,
-      options?.focus === false ? { focusEditorAfterReplace: false } : undefined,
-=======
       `${boundary}${text}`,
-      options?.citationCommentAnchor
-        ? {
-            citationComment: {
-              start: cursor + boundary.length,
-              sourceAnchor: options.citationCommentAnchor,
-              insertedSpaces: { before: boundary !== "", after: rangeEnd === cursor },
-            },
-            focusEditorAfterReplace: false,
-          }
-        : options?.focus === false
-          ? { focusEditorAfterReplace: false }
-          : undefined,
->>>>>>> refs/upstream-sync/pin
+      options?.focus === false ? { focusEditorAfterReplace: false } : undefined,
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -5312,29 +5237,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
-<<<<<<< HEAD
-  const composerAttachButton = showComposerAttachAction ? (
-    <ComposerAttachButton
-      onOpenPicker={() => composerAttachInputRef.current?.click()}
-      onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
-      onPickNote={notesOffered ? openNotePickerStable : undefined}
-      noteShortcutLabel={
-        notesOffered ? shortcutLabelForCommand(keybindings, "composer.attachNote") : null
-      }
-    />
-  ) : null;
-=======
   const composerAttachButton =
     showComposerAttachAction && !speechInput.freezesEditor ? (
       <ComposerAttachButton
         onOpenPicker={() => composerAttachInputRef.current?.click()}
         onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+        onPickNote={notesOffered ? openNotePickerStable : undefined}
+        noteShortcutLabel={
+          notesOffered ? shortcutLabelForCommand(keybindings, "composer.attachNote") : null
+        }
         onAddSecret={
           canStorePastedSecrets && !requiresSelections ? () => openAddSecret() : undefined
         }
       />
     ) : null;
->>>>>>> refs/upstream-sync/pin
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -5348,9 +5264,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
-<<<<<<< HEAD
   const answersPill =
-    includesHeldItems && composerAnswers && !dictationTakesFooter ? (
+    includesHeldItems && composerAnswers ? (
       <AnswersPill
         key={`${threadKey}:${composerAnswers.messageId}`}
         threadKey={threadKey}
@@ -5360,13 +5275,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         revealAssistantMessage={props.revealAssistantMessage}
       />
     ) : null;
-=======
   const stopShortcutLabel = backgroundThread
     ? null
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
->>>>>>> refs/upstream-sync/pin
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5432,7 +5345,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {dictationPill === null || composerSuggestionsVisible ? null : dictationPillHost ? (
+      {dictationPill === null || composerMenuLayerOpen ? null : dictationPillHost ? (
         createPortal(dictationPill, dictationPillHost)
       ) : (
         // Zero height, so the composer and its banners keep their place under the floating meter.
@@ -5446,32 +5359,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
                 {pendingUserInputs.length > 0 ? (
-<<<<<<< HEAD
-                  <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
-                    cwd={gitCwd ?? undefined}
-                    threadRef={routeThreadRef}
-                    disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
-                    answers={activePendingDraftAnswers}
-                    questionIndex={activePendingQuestionIndex}
-                    onToggleOption={onSelectActivePendingUserInputOption}
-                    onAdvance={onAdvanceActivePendingUserInput}
-                    onDismiss={onDismissActivePendingUserInput}
-                  />
-                ) : drawerDecision ? (
-                  <ComposerPluginDecisionPanel
-                    key={drawerDecision.decision.id}
-                    decision={drawerDecision.decision}
-                    index={drawerDecision.index}
-                    total={drawerDecision.total}
-                    threadRef={routeThreadRef}
-                  />
-=======
                   <FileLinkOpenerContext value={openFileLinkFromChat}>
                     <ComposerPendingUserInputPanel
                       pendingUserInputs={pendingUserInputs}
@@ -5490,7 +5377,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       onDismiss={onDismissActivePendingUserInput}
                     />
                   </FileLinkOpenerContext>
->>>>>>> refs/upstream-sync/pin
+                ) : drawerDecision ? (
+                  <ComposerPluginDecisionPanel
+                    key={drawerDecision.decision.id}
+                    decision={drawerDecision.decision}
+                    index={drawerDecision.index}
+                    total={drawerDecision.total}
+                    threadRef={routeThreadRef}
+                  />
                 ) : null}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
@@ -5673,12 +5567,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   : ""}
               </div>
               <DeferredComposerCommandMenuLayer
-                open={notePickerOpen || composerSuggestionsVisible}
+                open={composerMenuLayerOpen}
                 anchor={composerMenuAnchor}
                 inSideChatPane={backgroundThread}
                 clearTopBar={notePickerOpen}
               >
-<<<<<<< HEAD
+                {dictationPill}
                 {notePickerOpen && activeProjectId !== null ? (
                   <NotePicker
                     environmentId={environmentId}
@@ -5689,6 +5583,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 ) : (
                   <ComposerCommandMenu
                     listId={composerSuggestionListId}
+                    composerFormRef={composerFormRef}
                     items={composerMenuItems}
                     resolvedTheme={resolvedTheme}
                     isLoading={isComposerMenuLoading}
@@ -5697,24 +5592,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     activeItemId={activeComposerMenuItem?.id ?? null}
                     onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                     onSelect={onSelectComposerItemStable}
+                    onDismiss={onDismissComposerMenuStable}
                   />
                 )}
-=======
-                {dictationPill}
-                <ComposerCommandMenu
-                  listId={composerSuggestionListId}
-                  composerFormRef={composerFormRef}
-                  items={composerMenuItems}
-                  resolvedTheme={resolvedTheme}
-                  isLoading={isComposerMenuLoading}
-                  triggerKind={composerTriggerKind}
-                  emptyStateText={composerMenuEmptyState}
-                  activeItemId={activeComposerMenuItem?.id ?? null}
-                  onHighlightedItemChange={onComposerMenuItemHighlightedStable}
-                  onSelect={onSelectComposerItemStable}
-                  onDismiss={onDismissComposerMenuStable}
-                />
->>>>>>> refs/upstream-sync/pin
               </DeferredComposerCommandMenuLayer>
 
               <div className="contents" inert={speechInput.freezesEditor || undefined}>

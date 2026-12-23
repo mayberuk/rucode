@@ -94,9 +94,6 @@ export class PullRequestThreadRequiredError extends Schema.TaggedError<PullReque
   },
 ) {
   override get message(): string {
-<<<<<<< HEAD
-    return "Pass threadId: this MCP client is not running inside a RuCode thread.";
-=======
     if (this.linked === true) {
       return this.acceptsThreadId === false
         ? "This tool acts on the calling thread, so it cannot run in a linked environment."
@@ -105,7 +102,6 @@ export class PullRequestThreadRequiredError extends Schema.TaggedError<PullReque
     return this.acceptsThreadId === false
       ? "This tool requires a RuCode thread: this MCP client is not running inside one."
       : "Pass threadId: this MCP client is not running inside a RuCode thread.";
->>>>>>> refs/upstream-sync/pin
   }
 }
 

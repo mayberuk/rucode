@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off globalTimers:off - Board reads are throttled on the browser's own clock.
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type {
@@ -127,6 +126,7 @@ interface BoardState {
 }
 
 function useBoardRequest(environmentId: EnvironmentId, feed: SettledFeed, now: Date) {
+  const m = useMessages();
   const load = useAtomCommand(getCoordinatorBoard, { reportFailure: false });
   const [state, setState] = useState<BoardState>({ board: null, status: "pending", detail: "" });
   const latest = useRef(0);
@@ -156,7 +156,7 @@ function useBoardRequest(environmentId: EnvironmentId, feed: SettledFeed, now: D
           : {
               ...previous,
               status: "failed",
-              detail: formatEnvironmentQueryError(result.cause),
+              detail: formatEnvironmentQueryError(result.cause, m),
             },
       );
     });

@@ -513,11 +513,14 @@ function recordRate(table: RateTable, record: PricedRecord): ModelRate | null {
   return rate ?? lookupRate(table, record.model);
 }
 
-export interface PricedUsageWithSavings {
+export interface PricedUsage {
   readonly costUsd: number;
   readonly costSource: UsageCostSource;
   readonly categoryCostUsd: UsageCategoryCost | null;
   readonly speedPremiumUsd: number;
+}
+
+export interface PricedUsageWithSavings extends PricedUsage {
   readonly cacheSavingsUsd: number | null;
 }
 
@@ -603,4 +606,17 @@ export function priceUsageWithCacheSavings(
     speedPremiumUsd: premiumUsd * scale,
     cacheSavingsUsd: savings,
   };
+}
+
+export function priceUsage(
+  table: RateTable,
+  record: PricedRecord,
+  overrides?: RateTable,
+): PricedUsage {
+  const { cacheSavingsUsd: _savings, ...priced } = priceUsageWithCacheSavings(
+    table,
+    record,
+    overrides,
+  );
+  return priced;
 }

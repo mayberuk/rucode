@@ -939,13 +939,8 @@ export function useThreadComposerState(input: {
       compactTokens !== null &&
       !freshContext &&
       followUpDispatchMode === null &&
-<<<<<<< HEAD
-      appAtomRegistry.get(fullHistoryThreadKeysAtom)[threadKey] !== true &&
-      resumeCompactionTokens(modelSelection, outgoingText, metadata.createdAt) !== null;
-=======
       !keptFullHistory &&
-      resumeCompactionTokens(modelSelection, text, metadata.createdAt) !== null;
->>>>>>> refs/upstream-sync/pin
+      resumeCompactionTokens(modelSelection, outgoingText, metadata.createdAt) !== null;
     const messageId = MessageId.make(metadata.messageId);
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);

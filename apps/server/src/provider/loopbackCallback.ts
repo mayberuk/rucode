@@ -105,6 +105,10 @@ export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(func
         return fetch(input, directInit as Omit<typeof directInit, "dispatcher">);
       }),
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      // Only the tag: the request error carries the URL, which holds the one-time code.
+      Effect.tapError((error) =>
+        Effect.logWarning("Sign-in callback request failed.", { error: error._tag }),
+      ),
       Effect.mapError(
         () =>
           new ProviderSetupError({

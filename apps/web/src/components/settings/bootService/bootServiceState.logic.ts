@@ -1,8 +1,8 @@
 import { isTransportConnectionErrorMessage } from "@t3tools/client-runtime/errors";
 import type { BootServiceStatus, ExecutionEnvironmentPlatformOs } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../../i18n/messages";
+import type { MessageResolver } from "../../../i18n/messages";
 
 export type BootServiceView =
   | { readonly kind: "loading" }
@@ -113,7 +113,7 @@ export function bootServiceRowModel(
   view: BootServiceView,
   machine: string,
   platform: ExecutionEnvironmentPlatformOs | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): BootServiceRowModel | null {
   if (view.kind === "unknown" && view.reason === "disconnected") return null;
   const login = startTrigger(view, platform) === "login";

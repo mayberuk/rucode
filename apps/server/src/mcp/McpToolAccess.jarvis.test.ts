@@ -171,7 +171,7 @@ const withServer = Effect.fn("McpToolAccessJarvisTest.withServer")(function* <A,
       getThreadShell: (id) => (id === caller.id ? Ref.get(shell) : Effect.succeed(target)),
       getThreadRecords: () => Effect.succeed(idleThreadProjection(caller)),
       getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(target)),
-      listProjectThreads: () => record("thread list").pipe(Effect.as([])),
+      listActiveThreadPage: () => record("thread list").pipe(Effect.as({ threads: [], total: 0 })),
       sendToThread: (input) =>
         record({
           threadId: input.threadId,
@@ -181,7 +181,8 @@ const withServer = Effect.fn("McpToolAccessJarvisTest.withServer")(function* <A,
           Effect.as({
             run: { id: sentRunId, status: "running" },
             delivery: "started",
-          } as ThreadManagement.ThreadManagementSendResult),
+            dispatch: { storedEvents: [] },
+          } as unknown as ThreadManagement.ThreadManagementSendResult),
         ),
       submitRunOutput: ({ threadId, json }) =>
         record({ threadId, json }).pipe(Effect.as({ runId: sentRunId })),

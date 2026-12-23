@@ -1003,7 +1003,6 @@ export const layerWithOptions = (
           }).pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
           if (cancelledBeforeExecution) return true;
 
-<<<<<<< HEAD
           if (startsProviderTurn(effect.request.type) && (yield* launchFence.read) !== null) {
             const deferral = outbox.defer(effect, FENCE_DEFERRAL_DELAY_MS);
             const deferred = yield* deferral.pipe(
@@ -1022,7 +1021,6 @@ export const layerWithOptions = (
             });
           }
 
-=======
           const slot =
             launchSlot &&
             effect.request.type === "provider-turn.start" &&
@@ -1036,7 +1034,6 @@ export const layerWithOptions = (
                     ),
                 }
               : launchSlot;
->>>>>>> refs/upstream-sync/pin
           const execution = executor
             .execute(effect, {
               willRetry: effect.attemptCount < maxAttempts,

@@ -36,34 +36,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           unitPath: "/home/me/.config/systemd/user/t3code.service",
           logPath: "/home/me/.t3/userdata/logs/boot-service.log",
         };
-<<<<<<< HEAD
-        vi.spyOn(BootService, "layer").mockReturnValue(
-          Layer.succeed(
-            BootService.BootService,
-            BootService.BootService.of({
-              status: Effect.succeed(status),
-              withStopped: (operation) => operation,
-              startAfterExit: () => Effect.die("unexpected startAfterExit"),
-              setStartAtBoot: () => Effect.die("unexpected setStartAtBoot"),
-              lingerCommand: Effect.succeed(null),
-              runningInsideService: false,
-              restart: Effect.sync(() => events.push("restart")).pipe(
-                Effect.andThen(
-                  Effect.fail(new BootService.BootServiceCommandError({ step: "restart" })),
-                ),
-              ),
-              install: () => Effect.die("an installed, current service is not reinstalled"),
-              uninstall: Effect.succeed(false),
-            }),
-=======
         const bootService = BootService.BootService.of({
           status: Effect.succeed(status),
           withStopped: (operation) => operation,
+          startAfterExit: () => Effect.die("unexpected startAfterExit"),
+          setStartAtBoot: () => Effect.die("unexpected setStartAtBoot"),
+          lingerCommand: Effect.succeed(null),
+          runningInsideService: false,
           restart: Effect.sync(() => events.push("restart")).pipe(
             Effect.andThen(
               Effect.fail(new BootService.BootServiceCommandError({ step: "restart" })),
             ),
->>>>>>> refs/upstream-sync/pin
           ),
           install: () => Effect.die("an installed, current service is not reinstalled"),
           uninstall: Effect.succeed(false),

@@ -402,11 +402,8 @@ const cleanupFixture = (
       remove: () => Effect.succeed({ removed: [], kept: [] }),
     };
     let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
-<<<<<<< HEAD
     let settleCommandId: string | null = "server:auto-settle:stored";
-=======
     const threadCommands = yield* ThreadCommandExecutor.make;
->>>>>>> refs/upstream-sync/pin
     const activated = yield* Deferred.make<void>();
     const context = yield* Layer.build(StorageCleanup.layer).pipe(
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
@@ -527,27 +524,6 @@ const cleanupFixture = (
                         }),
                       },
                     ]
-<<<<<<< HEAD
-                  : outboxStatus !== null &&
-                      strings.join("").includes("orchestration_v2_effect_outbox")
-                    ? [{ status: outboxStatus }]
-                    : strings.join("").includes("deleted_at IS NOT NULL")
-                      ? deletedThreads.map((thread) => ({
-                          payload_json: JSON.stringify(thread),
-                          workspaceRoot: repo,
-                        }))
-                      : strings.join("").includes('AS "worktreePath"')
-                        ? [
-                            ...threads.flatMap((thread) => thread.worktreePath ?? []),
-                            ...storedWorktreePaths,
-                          ].map((worktreePath) => ({ worktreePath }))
-                        : strings.join("").includes("scheduled_tasks")
-                          ? scheduledThreadIds.map((threadId) => ({ threadId }))
-                          : strings.join("").includes("orchestration_command_receipts") &&
-                              settleCommandId !== null
-                            ? [{ commandId: settleCommandId }]
-                            : [],
-=======
                   : strings.join("").includes("deleted_at IS NOT NULL")
                     ? deletedThreads.map((thread) => ({
                         payload_json: JSON.stringify(thread),
@@ -560,8 +536,10 @@ const cleanupFixture = (
                         ].map((worktreePath) => ({ worktreePath }))
                       : strings.join("").includes("scheduled_tasks")
                         ? scheduledThreadIds.map((threadId) => ({ threadId }))
-                        : [],
->>>>>>> refs/upstream-sync/pin
+                        : strings.join("").includes("orchestration_command_receipts") &&
+                            settleCommandId !== null
+                          ? [{ commandId: settleCommandId }]
+                          : [],
             )) as unknown as SqlClient.SqlClient),
       ),
       Effect.provideService(GitManager.GitManager, {

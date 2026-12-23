@@ -186,13 +186,9 @@ vi.mock(import("~/state/issues"), async (original) => {
           ? serviceDeskAtom
           : input.key === "SUP-13"
             ? otherIssueAtom
-<<<<<<< HEAD
-            : (noteAtoms.get(input.key) ?? detailAtom)) as never,
-=======
             : input.key === "404"
               ? failedAtom
-              : detailAtom) as never,
->>>>>>> refs/upstream-sync/pin
+              : (noteAtoms.get(input.key) ?? detailAtom)) as never,
       candidates: (() => candidatesAtom) as never,
       comment: { ...actual.issueEnvironment.comment, permissionAtom: () => allowed },
     },

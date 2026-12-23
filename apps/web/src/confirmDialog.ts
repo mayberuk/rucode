@@ -1,35 +1,12 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
 
-<<<<<<< HEAD
-export type ConfirmDialogState =
-  | { readonly status: "idle" }
-  | {
-      readonly status: "confirming";
-      readonly message: string;
-      readonly variant: ConfirmDialogVariant;
-      readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-      readonly confirmLabel: ConfirmDialogOptions["confirmLabel"];
-    }
-  | {
-      readonly status: "closing";
-      readonly message: string;
-      readonly variant: ConfirmDialogVariant;
-      readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-      readonly confirmLabel: ConfirmDialogOptions["confirmLabel"];
-    };
-=======
 import { useThreadPopoutStore } from "./threadPopoutStore";
->>>>>>> refs/upstream-sync/pin
 
 type Confirmation = {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-<<<<<<< HEAD
   readonly confirmLabel: ConfirmDialogOptions["confirmLabel"];
-  readonly resolve: (confirmed: boolean) => void;
-=======
->>>>>>> refs/upstream-sync/pin
 };
 
 type ConfirmDialogState =
@@ -51,8 +28,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus } = next;
-    publish({ status: "confirming", message, variant, initialFocus });
+    const { message, variant, initialFocus, confirmLabel } = next;
+    publish({ status: "confirming", message, variant, initialFocus, confirmLabel });
   }
 
   function reset() {
@@ -76,6 +53,7 @@ function createConfirmDialogQueue() {
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
+          confirmLabel: options?.confirmLabel,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -119,83 +97,12 @@ export function requestConfirmDialog(
   options?: ConfirmDialogOptions,
   view = workingWindow(),
 ): Promise<boolean> | undefined {
-<<<<<<< HEAD
-  if (listeners.size === 0) return undefined;
-
-  const confirmation = new Promise<boolean>((resolve) => {
-    const pending = {
-      message,
-      variant: options?.variant ?? "default",
-      initialFocus: options?.initialFocus,
-      confirmLabel: options?.confirmLabel,
-      resolve,
-    } satisfies PendingConfirmation;
-    if (activeConfirmation || state.status === "closing") {
-      queuedConfirmations.push(pending);
-      return;
-    }
-
-    activeConfirmation = pending;
-    publish({
-      status: "confirming",
-      message,
-      variant: pending.variant,
-      initialFocus: pending.initialFocus,
-      confirmLabel: pending.confirmLabel,
-    });
-  });
-
-  return confirmation;
-=======
   if (view?.closed) return undefined;
   return confirmDialogsFor(view).request(message, options);
->>>>>>> refs/upstream-sync/pin
 }
 
 export function isConfirmDialogActive(): boolean {
   return confirmDialogsFor(workingWindow()).read().status !== "idle";
 }
 
-<<<<<<< HEAD
-export function respondToConfirmDialog(confirmed: boolean): void {
-  if (state.status !== "confirming" || !activeConfirmation) return;
-
-  const confirmation = activeConfirmation;
-  activeConfirmation = null;
-  confirmation.resolve(confirmed);
-  publish({
-    status: "closing",
-    message: state.message,
-    variant: state.variant,
-    initialFocus: state.initialFocus,
-    confirmLabel: state.confirmLabel,
-  });
-}
-
-export function completeConfirmDialogClose(): void {
-  if (state.status !== "closing") return;
-
-  const next = queuedConfirmations.shift();
-  if (!next) {
-    publish(idleState);
-    return;
-  }
-
-  activeConfirmation = next;
-  publish({
-    status: "confirming",
-    message: next.message,
-    variant: next.variant,
-    initialFocus: next.initialFocus,
-    confirmLabel: next.confirmLabel,
-  });
-}
-
-export function resetConfirmDialogForTests(): void {
-  listeners.clear();
-  resolvePendingConfirmations(false);
-  publish(idleState);
-}
-=======
 export const resetConfirmDialogForTests = mainQueue.reset;
->>>>>>> refs/upstream-sync/pin

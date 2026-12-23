@@ -56,10 +56,10 @@ export function revealServerTabs(
   if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
   const hostRef = rightPanelHostRef(threadRef);
   for (const session of sessions) {
-<<<<<<< HEAD
-=======
+    const isIter8Page =
+      session.navStatus._tag !== "Idle" && iter8PageAddress(session.navStatus.url) !== null;
     const force = session.revealRequest?.force === true;
-    if (!options.autoShowFloatingPreview && !force) continue;
+    if (!options.autoShowFloatingPreview && !force && !isIter8Page) continue;
     if (hostRef !== threadRef) {
       // The host's panel cannot hold another thread's browser, so the tab floats over its chat.
       usePreviewMiniPlayerStore
@@ -67,18 +67,15 @@ export function revealServerTabs(
         .open(hostRef, browserMiniPlayerSource(session.tabId, threadRef.threadId));
       continue;
     }
->>>>>>> refs/upstream-sync/pin
     const panel = useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)];
     const surface = panel?.surfaces.find(
       (surface) => surface.kind === "preview" && surface.resourceId === session.tabId,
     );
-    if (session.navStatus._tag !== "Idle" && iter8PageAddress(session.navStatus.url) !== null) {
+    if (isIter8Page) {
       if (surface) useRightPanelStore.getState().revealSurface(threadRef, surface.id);
       else useRightPanelStore.getState().openBrowser(threadRef, session.tabId);
       continue;
     }
-    const force = session.revealRequest?.force === true;
-    if (!options.autoShowFloatingPreview && !force) continue;
     if (surface && force) {
       useRightPanelStore.getState().revealSurface(threadRef, surface.id);
       setActivePreviewTab(threadRef, session.tabId);

@@ -10,9 +10,10 @@ import {
   type PluginLiveState,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { mSource } from "gt-react";
 import { expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   boardIsLoading,
   cliSessionForThread,
@@ -405,7 +406,7 @@ it("spend without a ceiling keeps the plain amount, and a null ceiling is the sa
 });
 
 // The initiative block's copy passes through the resolver; counts and money stay as computed.
-const marked = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+const marked = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
 
 it("metrics take their copy from the resolver", () => {
   const busy = initiative({

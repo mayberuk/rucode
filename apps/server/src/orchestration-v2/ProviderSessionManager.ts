@@ -2101,20 +2101,15 @@ export const layerWithOptions = (
           const hasListeningAgentServer = runtimeProcessBound
             ? false
             : yield* hasListeningAgentServerFor(entry.attachedThreadIds);
-<<<<<<< HEAD
+          // Releasing the session drops its background copies, while preparing and once ready.
+          const hasBackgroundCompaction =
+            (yield* Ref.get(entry.preparingCompactions)) > 0 ||
+            (yield* Ref.get(entry.readyCompactions)).size > 0;
           // Closing now would skip the archive of a child whose parent has not taken its result.
           const hasPendingDelegatedChildResult =
             !hasPendingRuntimeWork &&
             !hasListeningAgentServer &&
-=======
-          const hasPendingWork =
-            hasPendingRuntimeWork ||
-            hasListeningAgentServer ||
-            // Releasing the session drops its background copies, while preparing and once ready.
-            (yield* Ref.get(entry.preparingCompactions)) > 0 ||
-            (yield* Ref.get(entry.readyCompactions)).size > 0 ||
-            // Closing now would skip the archive of a child whose parent has not taken its result.
->>>>>>> refs/upstream-sync/pin
+            !hasBackgroundCompaction &&
             Option.isSome(
               yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
                 delegatedChildArchive(threadId).pipe(
@@ -2126,9 +2121,11 @@ export const layerWithOptions = (
             ? "background_work"
             : hasListeningAgentServer
               ? "listening_agent_server"
-              : hasPendingDelegatedChildResult
-                ? "delegated_child_result"
-                : yield* getKeepAliveReason(entry);
+              : hasBackgroundCompaction
+                ? "background_compaction"
+                : hasPendingDelegatedChildResult
+                  ? "delegated_child_result"
+                  : yield* getKeepAliveReason(entry);
           if (reason !== null) {
             const now = yield* Clock.currentTimeMillis;
             const pinnedSinceMs = entry.pinnedSinceMs ?? now;

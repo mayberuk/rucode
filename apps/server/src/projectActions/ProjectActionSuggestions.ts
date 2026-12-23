@@ -42,6 +42,9 @@ const make = Effect.gen(function* () {
   const inFlight = yield* Ref.make(HashSet.empty<ProjectId>());
 
   const readSettings = serverSettings.getSettings.pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("Project action suggestions could not read settings.", { error }),
+    ),
     Effect.mapError(
       () => new ProjectActionsSuggestError({ message: "Could not read project settings." }),
     ),
@@ -54,13 +57,17 @@ const make = Effect.gen(function* () {
     const resolved = resolveProjectSettings(settings, projectId).settings;
     if (!resolved.suggestProjectActions) return { _tag: "Skipped", reason: "disabled" } as const;
 
-    const found = yield* projects
-      .getById(projectId)
-      .pipe(
-        Effect.mapError(
-          () => new ProjectActionsSuggestError({ message: "Could not read the project." }),
-        ),
-      );
+    const found = yield* projects.getById(projectId).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Project action suggestions could not read the project.", {
+          projectId,
+          error,
+        }),
+      ),
+      Effect.mapError(
+        () => new ProjectActionsSuggestError({ message: "Could not read the project." }),
+      ),
+    );
     if (Option.isNone(found))
       return yield* new ProjectActionsSuggestError({ message: "Project not found." });
     const project = found.value;
@@ -84,6 +91,9 @@ const make = Effect.gen(function* () {
         const isolatedCwd = yield* fileSystem
           .makeTempDirectoryScoped({ prefix: "t3code-project-actions-" })
           .pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Project action suggestions could not make a directory.", { error }),
+            ),
             Effect.mapError(
               () => new ProjectActionsSuggestError({ message: "Could not prepare suggestions." }),
             ),
@@ -128,6 +138,12 @@ const make = Effect.gen(function* () {
             },
           })
           .pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Project action suggestions could not be saved.", {
+                projectId,
+                error,
+              }),
+            ),
             Effect.mapError(
               () => new ProjectActionsSuggestError({ message: "Could not save project actions." }),
             ),

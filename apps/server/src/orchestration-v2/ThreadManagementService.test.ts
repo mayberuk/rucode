@@ -138,7 +138,6 @@ it.each([true, false])("stamps creation provenance (handoff: %s)", (hasHandoff) 
       threadId: ThreadId.make("thread:elsewhere"),
       title: "Somewhere else",
     },
-<<<<<<< HEAD
     ...(hasHandoff
       ? {
           handedOffFrom: {
@@ -150,8 +149,6 @@ it.each([true, false])("stamps creation provenance (handoff: %s)", (hasHandoff) 
         }
       : {}),
     // A client's message goes through intake; only the server folds one into the creation.
-=======
->>>>>>> refs/upstream-sync/pin
     initialMessage: {
       messageId: MessageId.make("message:thread-management:forged"),
       text: "Forged",
@@ -169,7 +166,6 @@ it.each([true, false])("stamps creation provenance (handoff: %s)", (hasHandoff) 
     createdBy: "user",
     creationSource: "web",
   });
-<<<<<<< HEAD
   expect(stamped).toMatchObject({
     type: "thread.create",
     threadId: ThreadId.make("thread:thread-management:create"),
@@ -177,10 +173,7 @@ it.each([true, false])("stamps creation provenance (handoff: %s)", (hasHandoff) 
     createdBy: "user",
     creationSource: "web",
   });
-=======
-  expect(stamped).toMatchObject({ createdBy: "user", creationSource: "web" });
   expect(stamped).not.toHaveProperty("reviewPullRequest");
->>>>>>> refs/upstream-sync/pin
   expect(stamped).not.toHaveProperty("linkOrigin");
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("handedOffFrom");

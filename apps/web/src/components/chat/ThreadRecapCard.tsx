@@ -1,3 +1,4 @@
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -47,7 +48,7 @@ import {
   type ThreadRecapMemo,
 } from "~/state/threadRecap";
 import { vcsEnvironment } from "~/state/vcs";
-import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatElapsedDurationLabel } from "~/timestampFormat";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
@@ -280,7 +281,7 @@ function RecapCard({
   const updating = loading && recap !== null;
   const [hasUpdated, setHasUpdated] = useState(false);
   if (updating && !hasUpdated) setHasUpdated(true);
-  const age = recap === null ? "" : formatRelativeTimeLabel(recap.generatedAt, nowMs, messages);
+  const age = recap === null ? "" : formatRelativeTimeLabel(recap.generatedAt, messages, nowMs);
   let status = age;
   if (updating) {
     status = behind
@@ -419,7 +420,7 @@ function UpdateFailedSentence({ generatedAt, nowMs }: { generatedAt: string; now
   const messages = useMessages();
   // Held at the failure: a screen reader re-reads the whole alert whenever its text changes.
   const [failedAtMs] = useState(nowMs);
-  const age = formatRelativeTimeLabel(generatedAt, failedAtMs, messages);
+  const age = formatRelativeTimeLabel(generatedAt, messages, failedAtMs);
   return <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>;
 }
 
@@ -441,7 +442,7 @@ function FactItem({ fact, nowMs }: { fact: ThreadRecapFact; nowMs: number }) {
           </li>
         );
       }
-      const age = fact.at === null ? "" : formatRelativeTimeLabel(fact.at, nowMs, messages);
+      const age = fact.at === null ? "" : formatRelativeTimeLabel(fact.at, messages, nowMs);
       return (
         <li className={FACT_CLASS}>
           {fact.state === "failed" ? (

@@ -49,11 +49,8 @@ import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   OrchestratorProviderSelectionBusyError,
-<<<<<<< HEAD
   OrchestratorSessionHeldExternallyError,
-=======
   OrchestratorThreadMovedError,
->>>>>>> refs/upstream-sync/pin
 } from "../../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -70,22 +67,9 @@ import * as AttachmentHandlers from "./attachment/handlers.ts";
 import { McpAttachmentInput } from "./attachment/input.ts";
 import * as EnvironmentHandlers from "./environment/handlers.ts";
 
-<<<<<<< HEAD
-const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
-  Layer.provide(NodeServices.layer),
-  Layer.provide(
-    ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-core-" }).pipe(
-      Layer.provide(NodeServices.layer),
-    ),
-  ),
-  Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-  Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
-);
-=======
 const environmentId = EnvironmentId.make("mcp-core-environment");
 const threadId = ThreadId.make("mcp-core-thread");
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
->>>>>>> refs/upstream-sync/pin
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
@@ -270,7 +254,6 @@ it("bounds public command rejections and redacts internal dispatch causes", () =
     threadId,
   });
   expect(dispatchFailure(busy)).toMatchObject({ code: "invalid_request", message: busy.message });
-<<<<<<< HEAD
   const held = new OrchestratorSessionHeldExternallyError({
     commandId: command.commandId,
     threadId,
@@ -278,7 +261,6 @@ it("bounds public command rejections and redacts internal dispatch causes", () =
     sessionName: "repo-work",
   });
   expect(dispatchFailure(held)).toMatchObject({ code: "invalid_request", message: held.message });
-=======
   for (const state of ["departed", "departing"] as const) {
     const moved = new OrchestratorThreadMovedError({
       commandId: command.commandId,
@@ -291,7 +273,6 @@ it("bounds public command rejections and redacts internal dispatch causes", () =
       message: moved.message,
     });
   }
->>>>>>> refs/upstream-sync/pin
   for (const cause of [
     undefined,
     "",
@@ -1246,14 +1227,16 @@ it.effect("replays an attachment send after the client loses the reply", () => {
     expect(after.messages.filter((message) => message.createdBy === "agent")).toHaveLength(5);
 
     // A send dispatch rejected replays that rejection on a retry with the same key.
+    // Control characters are longer in the expanded quote than in its link.
+    const quotedText = "\u0001".repeat(200);
     const quote = `[Assistant quote](${formatAssistantCitationHref({
       version: 1,
       environmentId,
       threadId,
       messageId: MessageId.make("mcp-core-quoted"),
-      text: "quoted",
+      text: quotedText,
       start: 0,
-      end: 6,
+      end: quotedText.length,
       prefix: "",
       suffix: "",
     })})`;

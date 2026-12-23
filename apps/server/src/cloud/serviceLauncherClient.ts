@@ -2,22 +2,16 @@ import type { ServerSelfUpdateOutcome } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
-<<<<<<< HEAD
 import * as Deferred from "effect/Deferred";
-=======
 import * as Duration from "effect/Duration";
->>>>>>> refs/upstream-sync/pin
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-<<<<<<< HEAD
 import * as Queue from "effect/Queue";
-=======
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
->>>>>>> refs/upstream-sync/pin
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -356,7 +350,6 @@ export const awaitServiceLauncherStop = Effect.fn("cloud.service_launcher_client
   },
 );
 
-<<<<<<< HEAD
 export const respondToServiceLauncherUpdates = Effect.fn(
   "cloud.service_launcher_client.respond_to_updates",
 )(function* <CheckError>(input: {
@@ -416,7 +409,7 @@ export const respondToServiceLauncherUpdates = Effect.fn(
     }),
   ).pipe(Effect.raceFirst(Deferred.await(disconnected)));
 }, Effect.scoped);
-=======
+
 /**
  * A protocol-3 launcher predates the launcher's 10 MiB log cap, and a remote update never
  * replaces it, so the server caps the log that launchd or systemd appends to. Caps it once,
@@ -445,7 +438,6 @@ export const capLegacyLauncherLog = Effect.fn(
     Effect.forkScoped,
   );
 });
->>>>>>> refs/upstream-sync/pin
 
 export const make = Effect.fn("cloud.service_launcher_client.make")(function* (options?: {
   readonly currentVersion?: string;

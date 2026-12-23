@@ -76,11 +76,8 @@ import {
   isOrchestrationV2WorkActive,
   type MessageId,
   type OrchestrationV2IdleCompaction,
-<<<<<<< HEAD
   type OrchestrationV2OpenQuestion,
-=======
   type OrchestrationV2ThreadReference,
->>>>>>> refs/upstream-sync/pin
   type WorktreeSetupSnapshot,
   type OrchestrationV2ProjectedTurnItem,
   type PluginCard,
@@ -2736,7 +2733,7 @@ export function deriveMessagesTimelineRows(
         nextEntry.entry.tone === "error" ||
         nextEntry.entry.sourceActivityKind === "runtime.error" ||
         nextEntry.entry.itemType === "system_notice" ||
-        nextEntry.entry.itemType === "notification" ||
+        isStandaloneNotification(nextEntry.entry) ||
         nextEntry.entry.itemType === "todo_list" ||
         nextEntry.entry.questionAnswer !== undefined ||
         isPendingApproval(nextEntry.entry) ||
@@ -2764,34 +2761,8 @@ export function deriveMessagesTimelineRows(
       if (!standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
         while (cursor < timelineEntries.length && cursor !== activeTurnHeaderIndex) {
           const nextEntry = timelineEntries[cursor];
-<<<<<<< HEAD
           if (endsGroup(nextEntry) || nextEntry?.kind !== "work") break;
           if (runKey === null ? commandRunKey(nextEntry.entry) !== null : !continuesRun(cursor)) {
-=======
-          if (
-            !nextEntry ||
-            nextEntry.kind !== "work" ||
-            standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
-            isHiddenDeferredTurnAnchor(nextEntry.entry) ||
-            nextEntry.entry.sourceActivityKind === "context-compaction" ||
-            (nextEntry.entry.itemType === "error" &&
-              nextEntry.entry.toolLifecycleStatus === "failed") ||
-            nextEntry.entry.tone === "error" ||
-            nextEntry.entry.sourceActivityKind === "runtime.error" ||
-            nextEntry.entry.itemType === "system_notice" ||
-            isStandaloneNotification(nextEntry.entry) ||
-            nextEntry.entry.itemType === "todo_list" ||
-            nextEntry.entry.questionAnswer !== undefined ||
-            isPendingApproval(nextEntry.entry) ||
-            activeWorkEntryIds.has(nextEntry.id) ||
-            collapsedEntryIds.has(nextEntry.id) ||
-            collapsedSupersededEntryIds.has(nextEntry.id) ||
-            foldsByAnchorEntryId.has(nextEntry.id) ||
-            supersededFoldsByAnchorEntryId.has(nextEntry.id) ||
-            (nextEntry.entry.runId ?? null) !== (timelineEntry.entry.runId ?? null) ||
-            nextEntry.attempt?.id !== timelineEntry.attempt?.id
-          ) {
->>>>>>> refs/upstream-sync/pin
             break;
           }
           groupedEntries.push(nextEntry.entry);
@@ -3222,7 +3193,16 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-<<<<<<< HEAD
+  nextRows.push(...pendingSecrets);
+  for (const steer of pendingSteers) {
+    nextRows.push({
+      ...steer,
+      showAssistantMeta: false,
+      showAssistantCopyButton: false,
+      assistantCopyStreaming: false,
+      revertTurnCount: revertTurnCountByUserMessageId.get(steer.message.id),
+    });
+  }
   const result = foldCoordinatorWakes(
     insertTimePlacedCards(
       attachTrailingToolGroupsToAssistant(
@@ -3238,20 +3218,6 @@ export function deriveMessagesTimelineRows(
       entry.sourceActivityKind === "runtime.error",
     input.revealedMessageId,
     input.openQuestions ?? [],
-=======
-  nextRows.push(...pendingSecrets);
-  for (const steer of pendingSteers) {
-    nextRows.push({
-      ...steer,
-      showAssistantMeta: false,
-      showAssistantCopyButton: false,
-      assistantCopyStreaming: false,
-      revertTurnCount: revertTurnCountByUserMessageId.get(steer.message.id),
-    });
-  }
-  const result = attachTrailingToolGroupsToAssistant(
-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
->>>>>>> refs/upstream-sync/pin
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3554,9 +3520,9 @@ function rowOrdersTimeCards(row: MessagesTimelineRow): boolean {
 }
 
 function insertTimePlacedCards(
-  rows: MessagesTimelineRow[],
+  rows: ReadonlyArray<MessagesTimelineRow>,
   timeCards: ReadonlyArray<{ readonly row: MessagesTimelineRow; readonly at: number | null }>,
-): MessagesTimelineRow[] {
+): ReadonlyArray<MessagesTimelineRow> {
   if (timeCards.length === 0) return rows;
   const rowTimes = rows.map((row) => (rowOrdersTimeCards(row) ? isoMillis(row.createdAt) : null));
   const cardsAfterIndex = new Map<number, MessagesTimelineRow[]>();
@@ -4099,15 +4065,14 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return a.createdAt === bs.createdAt && a.text === bs.text;
     }
 
-<<<<<<< HEAD
     case "system-note": {
       const bn = b as typeof a;
       return a.createdAt === bn.createdAt && a.text === bn.text;
-=======
+    }
+
     case "home-widget": {
       const bw = b as typeof a;
       return a.createdAt === bw.createdAt && a.widgetId === bw.widgetId;
->>>>>>> refs/upstream-sync/pin
     }
 
     case "mcp-app": {

@@ -3,21 +3,13 @@ import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
-<<<<<<< HEAD
 import {
   isLeftToCoordinator,
   isShownUnderParent,
   withoutCallCards,
   type CoordinatedThreadFields,
 } from "@t3tools/client-runtime/state/threads";
-import {
-  filterVisibleThreadListThreads,
-  type ThreadListSection,
-} from "@t3tools/client-runtime/state/thread-list";
-=======
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
->>>>>>> refs/upstream-sync/pin
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,
@@ -25,24 +17,16 @@ import {
   shouldRecedeThreadListRow,
   type ThreadListStatus,
   type ThreadListStatusInput,
-<<<<<<< HEAD
   type ThreadUnseenCompletionInput,
-=======
   waitsOnlyOnUserAction,
->>>>>>> refs/upstream-sync/pin
 } from "@t3tools/client-runtime/state/thread-status";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import { isDispatchPairSeatThreadId } from "@t3tools/contracts";
 import * as React from "react";
-<<<<<<< HEAD
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
-import type { PairWaitingKind } from "./chat/pair/pairState";
-=======
 import { type M, mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
->>>>>>> refs/upstream-sync/pin
+import type { PairWaitingKind } from "./chat/pair/pairState";
 import {
   isAtomCommandInterrupted,
   type AtomCommandResult,
@@ -869,7 +853,6 @@ export async function deleteSelectedThreadEntries<
   return { deletedThreadKeys, firstFailure };
 }
 
-<<<<<<< HEAD
 type SeatRequestFields = Partial<
   Pick<
     SidebarThreadSummary,
@@ -952,11 +935,7 @@ export function resolveNestedPairSeatPlanner(
     ? scopeThreadRef(ref.environmentId, plannerId)
     : ref;
 }
-export function buildBulkTitleRegenerationContextMenuItem(input: {
-  supportedCount: number;
-  actionableCount: number;
-}): ContextMenuItem<"regenerate-title"> | null {
-=======
+
 export function buildBulkTitleRegenerationContextMenuItem(
   input: {
     supportedCount: number;
@@ -964,7 +943,6 @@ export function buildBulkTitleRegenerationContextMenuItem(
   },
   m: M,
 ): ContextMenuItem<"regenerate-title"> | null {
->>>>>>> refs/upstream-sync/pin
   if (input.supportedCount === 0) return null;
   if (input.actionableCount === 0) {
     return {
@@ -1009,23 +987,17 @@ type ThreadStatusInput = Pick<
   | "runtime"
   | "connectionPhase"
   | "remoteWorking"
-<<<<<<< HEAD
-> &
-  Pick<ThreadListStatusInput, "source"> & {
-    lastVisitedAt?: string | null | undefined;
-    pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
-    blockedOnThreadWait?: boolean | undefined;
-  };
-=======
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   source?:
-    | Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest" | "latestRunQuiet">
+    | Pick<
+        SidebarThreadSummary["source"],
+        "pendingBackgroundTasks" | "pendingRuntimeRequest" | "latestRunQuiet"
+      >
     | undefined;
   blockedOnThreadWait?: boolean | undefined;
 };
->>>>>>> refs/upstream-sync/pin
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
 export function threadShortcutContext(routeThreadRef: ScopedThreadRef | null) {
@@ -1288,7 +1260,7 @@ function sidebarStatusWithPair<T extends SidebarThreadStatusInput>(thread: T) {
 }
 
 function resolveDispatchDecision(thread: SidebarThreadStatusInput, status: ThreadListStatus) {
-  if (status === "approval" || status === "input") return status;
+  if (status === "approval" || status === "input" || status === "action") return status;
   return thread.hasDispatchDecision === true || thread.pairWaiting === "decision"
     ? ("decision" as const)
     : status;
@@ -1340,6 +1312,7 @@ export function resolveSidebarFolderDot(
     const status = resolveSidebarRowStatus(thread);
     if (
       status === "input" ||
+      status === "action" ||
       status === "approval" ||
       status === "decision" ||
       status === "request" ||
@@ -1361,6 +1334,7 @@ export function sidebarStatusCountsAsWaiting(status: SidebarThreadStatus): boole
   switch (status) {
     case "approval":
     case "input":
+    case "action":
     case "request":
     case "decision":
     case "failed":

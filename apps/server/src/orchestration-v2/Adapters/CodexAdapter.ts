@@ -2469,12 +2469,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   adapterOptions: CodexAdapterOptions,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts
-  // The elicitation handler shows RuCode's own requests and passes on the person's answer to each.
-=======
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   // The elicitation handler shows RuCode's own requests and passes on the person's answer to each.
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
@@ -7583,10 +7579,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
             );
-<<<<<<< HEAD:apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts
-            const response = toMcpElicitationResponse(payload, resolved);
-            // The person's answer in the app is what RuCode's own request goes by, so it is
-=======
             if (resolved === "acceptAlways" && projectApproval !== undefined) {
               yield* serverSettings
                 .updateSettings({ rememberCodexMcpToolApproval: projectApproval })
@@ -7610,7 +7602,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ? acceptance
                 : toMcpElicitationResponse(payload, resolved);
             // The person's answer in the app is what RuCode's own request goes by, so it is
->>>>>>> refs/upstream-sync/pin:apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts
             // left with the request before Codex carries a reply back.
             if (ownRequest !== undefined) {
               yield* mcpSessions.answerApprovalRequests(

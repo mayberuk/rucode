@@ -57,21 +57,16 @@ import {
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
 } from "../state/entities";
-<<<<<<< HEAD
+import { projectFaviconUrlAtom } from "../state/assets";
 import {
   useConnectedEnvironmentIds,
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
 } from "../state/environments";
-=======
-import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
->>>>>>> refs/upstream-sync/pin
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
-<<<<<<< HEAD
 import {
   useDispatchDecisionCounts,
   useDispatchDecisionThreadKeys,
@@ -85,9 +80,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { toastManager } from "./ui/toast";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-=======
 import { useUiStateStore } from "../uiStateStore";
->>>>>>> refs/upstream-sync/pin
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -1860,18 +1853,8 @@ describe("sidebar waiting filter", () => {
       routeThreadRef: null,
     });
     // Settled and snoozed shelves place a thread only once its environment's config is loaded.
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [
-          listProject.environmentId,
-          {
-            scratchWorkspaceRoot: null,
-            shellThreadFamilies: false,
-          } as unknown as EnvironmentServerConfig,
-        ],
-      ]),
-    );
-    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([listProject.environmentId]));
+    stack.defer(() => vi.mocked(useServerConfigEnvironmentIds).mockRestore());
     return stack;
   }
 
@@ -2117,18 +2100,8 @@ describe("sidebar Jarvis days", () => {
       routeDraftId: null,
       routeThreadRef: routeRef,
     });
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [
-          environmentId,
-          {
-            scratchWorkspaceRoot: null,
-            shellThreadFamilies: false,
-          } as unknown as EnvironmentServerConfig,
-        ],
-      ]),
-    );
-    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([environmentId]));
+    stack.defer(() => vi.mocked(useServerConfigEnvironmentIds).mockRestore());
     const cardRefs: Array<ScopedThreadRef | null> = [];
     vi.mocked(usePluginThreadCards).mockImplementation((threadRef) => {
       cardRefs.push(threadRef);
@@ -2212,7 +2185,6 @@ describe("sidebar Jarvis days", () => {
     using _stack = stack;
     await using screen = await render(ui());
     await vi.waitFor(() => expect(row(screen.container, malformed)).not.toBeNull());
-    await setSettledShelf(screen.container, false);
 
     const malformedRow = row(screen.container, malformed)!;
     expect(malformedRow.getAttribute("data-sidebar-parent")).toBeNull();
@@ -2346,19 +2318,10 @@ describe("sidebar coordinator", () => {
     vi.mocked(useProjects).mockReturnValue(
       multiple ? [listProject, scratchProject] : [listProject],
     );
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map(
-        [environmentId, remoteEnvironmentId].map((id) => [
-          id,
-          {
-            environment: { capabilities: {} },
-            settings: DEFAULT_CLIENT_SETTINGS,
-            scratchWorkspaceRoot: null,
-          } as unknown as EnvironmentServerConfig,
-        ]),
-      ),
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
+      new Set([environmentId, remoteEnvironmentId]),
     );
-    stack.defer(() => vi.mocked(useServerConfigs).mockRestore());
+    stack.defer(() => vi.mocked(useServerConfigEnvironmentIds).mockRestore());
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({

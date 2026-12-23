@@ -142,11 +142,12 @@ const decodeReturnMarker = Schema.decodeUnknownOption(ReturnMarkerJson);
 const encodeReturnMarker = Schema.encodeSync(ReturnMarkerJson);
 
 type ImportInput<E> = OrchestratorMcpThreadImportInput & {
+  readonly projectId: ProjectId;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
   /** Prepares the thread's checkout, only when this import creates or returns the thread. */
-  readonly workspace?: Effect.Effect<ImportedWorkspace, E>;
+  readonly workspace?: (threadId: ThreadId) => Effect.Effect<ImportedWorkspace, E>;
 };
 
 /**
@@ -158,7 +159,6 @@ export class ThreadImportService extends Context.Service<
   ThreadImportService,
   {
     readonly importThread: <E = never>(
-<<<<<<< HEAD
       input: ImportInput<E>,
     ) => Effect.Effect<
       OrchestratorMcpThreadImportResult,
@@ -274,18 +274,6 @@ type ReturnOutcome =
   | { readonly _tag: "Fallback"; readonly branch: string; readonly reason: string };
 
 const HOLDS_CHECKOUT = new Set(["running", "starting", "waiting", "queued", "preparing"]);
-=======
-      input: OrchestratorMcpThreadImportInput & {
-        readonly projectId: ProjectId;
-        readonly runtimeMode: RuntimeMode;
-        readonly interactionMode: ProviderInteractionMode;
-        readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
-        /** Prepares the thread's checkout, only when this import creates the thread. */
-        readonly workspace?: (threadId: ThreadId) => Effect.Effect<ImportedWorkspace, E>;
-      },
-    ) => Effect.Effect<OrchestratorMcpThreadImportResult, ThreadImportError | E>;
-  }
->()("t3/orchestration-v2/ThreadImportService") {}
 
 /** The thread an import of `source` creates here, the same on every retry. */
 export const importedThreadId = (
@@ -301,7 +289,6 @@ export const importedThreadId = (
       Effect.map((digest) => ThreadId.make(`thread:import:${Hex.encode(digest).slice(0, 32)}`)),
       Effect.orDie,
     );
->>>>>>> refs/upstream-sync/pin
 
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
@@ -313,7 +300,6 @@ const make = Effect.gen(function* () {
   const initiativesDir = yield* dispatchInitiativesRoot;
   const imports = yield* KeyedLock.make<ThreadId>();
 
-<<<<<<< HEAD
   const sourceDigest = (source: OrchestratorMcpThreadImportInput["source"]) =>
     crypto
       .digest(
@@ -323,12 +309,6 @@ const make = Effect.gen(function* () {
         ),
       )
       .pipe(Effect.map(Hex.encode), Effect.orDie);
-
-  /** The thread an import of `source` creates here, the same on every retry. */
-  const importedThreadId = (source: OrchestratorMcpThreadImportInput["source"]) =>
-    sourceDigest(source).pipe(
-      Effect.map((digest) => ThreadId.make(`thread:import:${digest.slice(0, 32)}`)),
-    );
 
   /** Written once a return commits, so a retry finds the thread it returned to. */
   const returnMarkerPath = (source: OrchestratorMcpThreadImportInput["source"]) =>
@@ -356,8 +336,6 @@ const make = Effect.gen(function* () {
     yield* fileSystem.rename(temp, file);
   });
 
-=======
->>>>>>> refs/upstream-sync/pin
   const historyEvents = (
     threadId: ThreadId,
     messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>,
@@ -373,7 +351,7 @@ const make = Effect.gen(function* () {
 
   /** The thread here that moved to the import's source, which this import would bring back. */
   const departedTo = Effect.fn("ThreadImportService.departedTo")(function* (
-    input: OrchestratorMcpThreadImportInput,
+    input: OrchestratorMcpThreadImportInput & { readonly projectId: ProjectId },
     importedId: ThreadId,
   ) {
     const shells = yield* threads
@@ -583,7 +561,7 @@ const make = Effect.gen(function* () {
         if (inPlace !== undefined && input.workspace !== undefined) {
           const applied = yield* Effect.result(
             restore(
-              input.workspace.pipe(
+              input.workspace(threadId).pipe(
                 Effect.provideService(ReturningCheckout, {
                   _tag: "InPlace",
                   worktreePath: inPlace.checkout,
@@ -623,8 +601,7 @@ const make = Effect.gen(function* () {
   const importThread: ThreadImportService["Service"]["importThread"] = Effect.fn(
     "ThreadImportService.importThread",
   )(function* (input) {
-<<<<<<< HEAD
-    const threadId = yield* importedThreadId(input.source);
+    const threadId = yield* importedThreadId(crypto, input.source);
     const markerPath = yield* returnMarkerPath(input.source);
     const returning =
       (yield* readReturnMarker(markerPath))?.threadId ?? (yield* departedTo(input, threadId));
@@ -672,9 +649,6 @@ const make = Effect.gen(function* () {
       }
       if (outcome._tag === "Fallback") fallback = outcome;
     }
-=======
-    const threadId = yield* importedThreadId(crypto, input.source);
->>>>>>> refs/upstream-sync/pin
     const created = yield* imports.withLock(
       threadId,
       Effect.gen(function* () {
@@ -684,13 +658,12 @@ const make = Effect.gen(function* () {
         let landed = existing;
         let workspace: ImportedWorkspace | undefined;
         if (existing === null) {
-<<<<<<< HEAD
-          const workspace =
+          workspace =
             input.workspace === undefined
               ? undefined
               : yield* fallback === undefined
-                  ? input.workspace.pipe(Effect.mapError(refusedBeforeWrite))
-                  : input.workspace.pipe(
+                  ? input.workspace(threadId).pipe(Effect.mapError(refusedBeforeWrite))
+                  : input.workspace(threadId).pipe(
                       Effect.provideService(ReturningCheckout, {
                         _tag: "FreshBranch",
                         branch: fallback.branch,
@@ -699,9 +672,6 @@ const make = Effect.gen(function* () {
                       Effect.mapError(refusedBeforeWrite),
                     );
           const leftOut = workspace?.leftOut;
-=======
-          workspace = input.workspace === undefined ? undefined : yield* input.workspace(threadId);
->>>>>>> refs/upstream-sync/pin
           const now = yield* DateTime.now;
           const thread: OrchestrationV2AppThread = {
             createdBy: "agent",

@@ -24,20 +24,6 @@ import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { SlackContextChip } from "../slack/mention/SlackContextChip";
 import { openSlackConversationInPanel } from "../slack/slackPanel";
 import { ThreadContextChip } from "../ThreadContextChip";
-<<<<<<< HEAD
-import { ResponseReplyCard } from "./AssistantCitationChip";
-import {
-  MessageCircleIcon,
-  MousePointerClickIcon,
-  NotebookPenIcon,
-  PaintbrushIcon,
-} from "lucide-react";
-import type {
-  ComposerContextId,
-  KnownComposerContextRecord,
-  SlackContextRecord,
-} from "@t3tools/contracts";
-=======
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
 import { HighlightedTokens } from "./HighlightedTokens";
@@ -50,9 +36,17 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
-import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
+import {
+  MessageCircleIcon,
+  MousePointerClickIcon,
+  NotebookPenIcon,
+  PaintbrushIcon,
+} from "lucide-react";
+import type {
+  ComposerContextId,
+  KnownComposerContextRecord,
+  SlackContextRecord,
+} from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
@@ -729,12 +723,7 @@ export function UserMessageContextReferenceChip(props: {
     contextId: props.reference.contextId as ComposerContextId,
     label: props.reference.label,
   });
-<<<<<<< HEAD
   const context = {
-    environmentId: activeThreadEnvironmentId,
-=======
-  return userMessageContextPresentationRegistry.render(props.reference.kind, props.record, {
->>>>>>> refs/upstream-sync/pin
     reference: props.reference,
     annotationImage: props.annotationImage,
     attachment: props.attachment,

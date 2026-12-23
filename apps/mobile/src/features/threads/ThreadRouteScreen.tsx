@@ -801,14 +801,9 @@ function ThreadRouteContent(
     selectedThread?.environmentId ?? null,
     AuthTerminalOperateScope,
   );
-<<<<<<< HEAD
-  const selectedThreadDetailState = props.selectedThreadDetailState;
-  const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
-  const runRoute = use(RunRouteContext);
-=======
   const selectedThreadDetail = useSelectedQuietThreadStructure()?.projection ?? null;
   const detailHistory = useSelectedThreadDetailHistory();
->>>>>>> refs/upstream-sync/pin
+  const runRoute = use(RunRouteContext);
   const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
   const startSideChat = useStartSideChat();
   const missingWorkspace = useMissingWorkspace(selectedThread);
@@ -987,21 +982,17 @@ function ThreadRouteContent(
       ? null
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
-<<<<<<< HEAD
-  const delegatedFromThread = useThreadShell(delegatedFromRef);
+  const delegatedFromThread = useQuietThreadShell(delegatedFromRef);
   const handedOffFrom = selectedThread?.handedOffFrom ?? null;
   const handedOffTo = selectedThread?.handedOffTo ?? null;
-  const handedOffFromThread = useThreadShell(
+  const handedOffFromThread = useQuietThreadShell(
     handedOffFrom === null
       ? null
       : scopeThreadRef(handedOffFrom.environmentId, handedOffFrom.threadId),
   );
-  const handedOffToThread = useThreadShell(
+  const handedOffToThread = useQuietThreadShell(
     handedOffTo === null ? null : scopeThreadRef(handedOffTo.environmentId, handedOffTo.threadId),
   );
-=======
-  const delegatedFromThread = useQuietThreadShell(delegatedFromRef);
->>>>>>> refs/upstream-sync/pin
   // A linked environment's delegated task names its parent; other linked work its origin.
   const originLabel =
     delegatedFrom !== null

@@ -707,65 +707,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const sweepStarted = yield* Deferred.make<void>();
         const commands: Array<OrchestrationV2ServerCommand> = [];
         let snapshotThread: unknown;
-<<<<<<< HEAD
-        const dependencies = Layer.mergeAll(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            streamDomainEvents: Stream.never,
-            getPullRequestSnapshot: (options) =>
-              Effect.gen(function* () {
-                const store = yield* ProjectionStore.ProjectionStoreV2;
-                const {
-                  openQuestions: _openQuestions,
-                  openQuestionCount: _openQuestionCount,
-                  possibleQuestionAt: _possibleQuestionAt,
-                  lastVisitedAt,
-                  ...createdThread
-                } = thread;
-                yield* store.apply({
-                  id: EventId.make(`event:${thread.id}:created`),
-                  type: "thread.created",
-                  threadId: thread.id,
-                  occurredAt: NOW,
-                  payload: { ...createdThread, lastVisitedAt: lastVisitedAt ?? null },
-                });
-                const sql = yield* SqlClient.SqlClient;
-                yield* sql`INSERT INTO orchestration_events (
-                    sequence, event_id, aggregate_kind, stream_id, stream_version, event_type,
-                    occurred_at, actor_kind, payload_json, metadata_json, application_event_version
-                  ) VALUES (7, 'pr-discovery', 'thread', ${thread.id}, 1, 'thread.created',
-                    '2026-09-20T00:00:00.000Z', 'system', '{}', '{}', 2)`;
-                for (const table of [
-                  "orchestration_v2_projection_turn_items",
-                  "orchestration_v2_projection_messages",
-                  "orchestration_v2_projection_provider_threads",
-                  "orchestration_v2_projection_runs",
-                ])
-                  yield* sql.unsafe(`DROP TABLE ${table}`);
-                const snapshot = yield* store.getPullRequestSnapshot(options);
-                snapshotThread = snapshot.threads[0];
-                yield* Deferred.succeed(sweepStarted, undefined);
-                return snapshot;
-              }).pipe(
-                Effect.provide(
-                  ProjectionStore.layer.pipe(
-                    Layer.provide(NodeCrypto.layerDigest),
-                    Layer.provideMerge(SqlitePersistence.layerMemory),
-                  ),
-                ),
-                Effect.orDie,
-              ),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                commands.push(command);
-                return { sequence: 2, storedEvents: [] };
-              }),
-          }),
-          Layer.mock(ProjectStore.ProjectStoreV2)({
-            listShells: () => Effect.succeed([project]),
-            getShell: () => Effect.succeedSome(project),
-          }),
-          Layer.mock(GitManager.GitManager)({
-=======
         let dropped = false;
         const dependencies = makeHarnessLayer({
           projects: [project],
@@ -798,7 +739,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             commands.push(command);
           },
           gitManager: {
->>>>>>> refs/upstream-sync/pin
             branchPullRequest: () => Effect.succeed(null),
           },
           pullRequestService: {

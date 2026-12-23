@@ -20,7 +20,7 @@ import { IssueStateGlyph, issueTrackerPresentation } from "./issuePresentation";
 export function IssueDetailGhost({ seed }: { seed?: IssueListEntry | null }) {
   const gt = useGT();
   const messages = useMessages();
-  const tracker = seed ? issueTrackerPresentation(seed.tracker) : null;
+  const tracker = seed ? issueTrackerPresentation(seed.tracker, messages) : null;
   return (
     <div
       role="status"

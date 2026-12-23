@@ -16,20 +16,13 @@ import {
   expandProviderModelCapabilities,
   expandSnapshotUnchangedConfig,
   resolveEnvironmentMachineKind,
-<<<<<<< HEAD
   ServerConfig,
   ServerConfigProviderStatusDeltasPayload,
   ServerConfigStreamEvent,
   ServerProvider,
   ServerProviderAuth,
-=======
-  type ServerConfig,
-  ServerConfigProviderStatusDeltasPayload,
-  ServerConfigStreamEvent,
-  ServerProvider,
   serverConfigSnapshotDigest,
   serverConfigSnapshotUnchangedEvent,
->>>>>>> refs/upstream-sync/pin
   serverProviderCheckStamps,
   serverProviderDeltas,
   ServerProviders,
@@ -460,7 +453,11 @@ describe("ServerConfig host", () => {
     },
     settings: {},
   };
-  const expected = { ...config, settings: DEFAULT_SERVER_SETTINGS };
+  const expected = {
+    ...config,
+    // A config without this key came from a server too old to have it.
+    settings: { ...DEFAULT_SERVER_SETTINGS, promptSuggestionsEnabled: false },
+  };
 
   it("decodes legacy config without a host", () => {
     expect(decodeConfig(config)).toEqual(expected);

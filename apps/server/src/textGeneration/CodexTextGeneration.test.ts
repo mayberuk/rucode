@@ -16,13 +16,8 @@ import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
-<<<<<<< HEAD
-import * as TextGeneration from "./TextGeneration.ts";
-import * as TextGenerators from "./TextGenerators.ts";
-import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
-=======
 import type * as TextGeneration from "./TextGeneration.ts";
->>>>>>> refs/upstream-sync/pin
+import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -189,17 +184,8 @@ function withFakeCodexEnv<A, E, R>(
           capabilities: null,
         })),
       }),
-<<<<<<< HEAD
-      input.managedRuntime
-        ? Effect.succeed({
-            config,
-            environment: input.environment ?? process.env,
-            revision: "test",
-          })
-        : undefined,
+      undefined,
       input.instanceId,
-=======
->>>>>>> refs/upstream-sync/pin
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);

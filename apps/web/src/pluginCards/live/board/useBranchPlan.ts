@@ -3,10 +3,9 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, PluginBranchPlan, PluginInitiativePart } from "@t3tools/contracts";
 import type { AtomRegistry } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { readPluginBranchPlan } from "~/rpc/pluginCards";
 
 type BranchPlanResult =
@@ -36,10 +35,12 @@ function readPlan(
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PLAN_READ_TIMEOUT_MS);
-  function failed(error: unknown): BranchPlanResult {
+  async function failed(error: unknown): Promise<BranchPlanResult> {
+    const timedOut = controller.signal.aborted;
+    const m = await getMessages();
     return {
       status: "failed",
-      message: controller.signal.aborted
+      message: timedOut
         ? m(msg("The plan request timed out."))
         : thrownErrorMessage(error, m)?.trim() || m(msg("The plan request failed.")),
     };
@@ -49,7 +50,7 @@ function readPlan(
     reportDefect: false,
     signal: controller.signal,
   })
-    .then((result): BranchPlanResult =>
+    .then((result): BranchPlanResult | Promise<BranchPlanResult> =>
       result._tag === "Success"
         ? { status: "ready", plan: result.value }
         : failed(squashAtomCommandFailure(result)),

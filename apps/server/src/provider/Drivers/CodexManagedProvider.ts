@@ -83,7 +83,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const installation = runtime.installation;
   const updateChecksEnabled = host.settings.get.pipe(
     Effect.map((current) => current.enableProviderUpdateChecks),
-    Effect.orElseSucceed(() => true),
+    Effect.orElseSucceed(() => false),
   );
   const updateManagedRuntime: ProviderMaintenanceManagedAction["run"] = Effect.fn(
     "CodexManagedProvider.updateManagedRuntime",
@@ -346,24 +346,6 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   // Launch settings bind the refresh command to the signed-in profile. The registry
   // already wraps openSession in withAccess, so resolve without re-entering it.
   const models = snapshot.getSnapshot.pipe(Effect.map((value) => value.models));
-<<<<<<< HEAD
-  const orchestrationAdapter = yield* createCodexAdapterV2(input, {
-    onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-    models,
-    resolveRuntime: runtime.resolve,
-  }).pipe(
-    Effect.mapError(
-      (cause) =>
-        new ProviderDriverError({
-          driver: DRIVER,
-          instanceId,
-          detail: "Failed to build Codex orchestration adapter.",
-          cause,
-        }),
-    ),
-  );
-  const nativeGeneration: ProviderInstance["textGeneration"] = yield* makeCodexTextGeneration(
-=======
   const orchestrationAdapter = yield* makeLazyProviderAdapter({
     instanceId,
     driver: DRIVER,
@@ -380,8 +362,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         resolveRuntime: runtime.resolve,
       }),
   });
-  const nativeGeneration = yield* makeCodexTextGeneration(
->>>>>>> refs/upstream-sync/pin
+  const nativeGeneration: ProviderInstance["textGeneration"] = yield* makeCodexTextGeneration(
     config,
     undefined,
     snapshot.getSnapshot,

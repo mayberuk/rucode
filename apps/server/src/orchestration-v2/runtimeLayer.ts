@@ -263,7 +263,11 @@ const layerNeedsYouQuestionReactorProvided = Layer.effectDiscard(
   }),
 ).pipe(
   Layer.provide(NeedsYouQuestionReactor.layer),
-  Layer.provide(Layer.mergeAll(layerOrchestratorProvided, layerEventSink, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(layerOrchestratorProvided, layerEventSink).pipe(
+      Layer.provideMerge(ProjectionStore.layer),
+    ),
+  ),
 );
 
 // One scanner serves the wizard's scan and imports, so imports can reuse its candidates.
@@ -425,7 +429,6 @@ export const layerCore = Layer.mergeAll(
   DelegateLaunches.layer,
   BackgroundCompactionService.layer,
   layerOrchestratorProvided,
-  layerNeedsYouQuestionReactorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,
   layerThreadManagementProvided,
@@ -451,7 +454,9 @@ const layerLeaves = Layer.mergeAll(
   layerThreadWorktreeRestore,
 );
 
-export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));
+export const layer = Layer.merge(layerCore, layerNeedsYouQuestionReactorProvided).pipe(
+  Layer.provideMerge(layerLeaves),
+);
 
 export const layerScheduledTask = layerScheduledTaskProvided.pipe(Layer.provide(layerLeaves));
 
@@ -459,6 +464,7 @@ export const layerProduction = Layer.mergeAll(
   layerCommandReceiptStoreProvided,
   WorktreeBranchSync.layer.pipe(Layer.provide(layerThreadManagementProvided)),
   layerCore,
+  layerNeedsYouQuestionReactorProvided,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
   layerThreadImportProvided,

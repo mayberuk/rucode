@@ -1,17 +1,13 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-<<<<<<< HEAD
-import { m } from "~/i18n/messages";
+
+import { useScopedSettingsWriteAllowed, useUpdateScopedSettings } from "./useScopedSettings";
+import { scopedSettingsTargetMember } from "./scopedSettings";
 import {
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   type T3ProjectFileScript,
 } from "@t3tools/contracts";
-=======
-
-import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
->>>>>>> refs/upstream-sync/pin
-import { scopedSettingsTargetMember } from "./scopedSettings";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -44,31 +40,16 @@ import {
 import { ProjectActionsList } from "./ProjectActionsList";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useProjectScriptSettings } from "./useProjectScriptSettings";
-<<<<<<< HEAD
-import { SettingsRow, SettingsSection, SettingResetButton } from "./settingsLayout";
-=======
 import {
+  SettingResetButton,
   SettingsInertControl,
   SettingsRow,
   SettingsSection,
   useSettingsControlLock,
 } from "./settingsLayout";
->>>>>>> refs/upstream-sync/pin
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useScopedSettingsWriteAllowed, useUpdateScopedSettings } from "./useScopedSettings";
 
 const ACTION_SETTING_KEYS = ["defaultProjectScripts"] as const;
-
-export function ProjectActionsSettings() {
-  const m = useMessages();
-  const gt = useGT();
-  return (
-    <SettingsSection id="project-actions" title={gt`Actions`}>
-      <ProjectActionsEditor />
-      <SuggestProjectActionsSetting />
-    </SettingsSection>
-  );
-}
 
 function SuggestProjectActionsSetting() {
   const gt = useGT();
@@ -109,7 +90,8 @@ function SuggestProjectActionsSetting() {
   );
 }
 
-function ProjectActionsEditor() {
+export function ProjectActionsSettings() {
+  const m = useMessages();
   const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
   const { environments } = useEnvironments();
@@ -187,62 +169,6 @@ function ProjectActionsEditor() {
     }
   };
 
-<<<<<<< HEAD
-  return (
-    <>
-      <SettingsRow
-        serverScoped
-        settingKeys={["defaultProjectScripts"]}
-        mixed={mixed}
-        title={gt`Actions`}
-        description={gt`Commands that run in this project's checkout or its worktree, with optional shortcuts.`}
-        onResetOverride={() => void persist(() => null)}
-        control={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {importableScripts.length > 0 ? (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      id="import-scripts"
-                      size="xs"
-                      variant="ghost"
-                      disabled={saving || !canWriteSettings}
-                      type="button"
-                    />
-                  }
-                >
-                  <T>Import scripts</T>
-                  <ChevronDownIcon className="size-3.5" />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuGroup>
-                    <MenuGroupLabel>
-                      <T>Import from t3.json</T>
-                    </MenuGroupLabel>
-                    <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
-                      <T>Add actions declared by this checkout without editing them first.</T>
-                    </p>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  {importableScripts.map((fileScript) => (
-                    <MenuItem
-                      key={`${fileScript.name} ${fileScript.command}`}
-                      onClick={() => void importFileScript(fileScript)}
-                    >
-                      <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium">{fileScript.name}</div>
-                        <div className="truncate font-mono text-muted-foreground">
-                          {fileScript.command}
-                        </div>
-                      </div>
-                    </MenuItem>
-                  ))}
-                </MenuPopup>
-              </Menu>
-            ) : null}
-=======
   const isEnvironmentScope = scope.kind !== "project" && scope.kind !== "checkout";
   const actionsLock = useSettingsControlLock({
     serverScoped: true,
@@ -253,7 +179,6 @@ function ProjectActionsEditor() {
       <Menu>
         <MenuTrigger
           render={
->>>>>>> refs/upstream-sync/pin
             <Button
               id="import-scripts"
               size="xs"
@@ -362,6 +287,7 @@ function ProjectActionsEditor() {
           className="text-warning"
         />
       ) : null}
+      <SuggestProjectActionsSetting />
       {target && (
         <ProjectScriptEditorDialog
           environmentId={target.environmentId}
@@ -375,6 +301,6 @@ function ProjectActionsEditor() {
           onClose={() => setRequest(null)}
         />
       )}
-    </>
+    </SettingsSection>
   );
 }

@@ -13,10 +13,9 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { environmentAtomList } from "./environmentAtomList";
 import { peerLinkEnvironment } from "./peerLinks";
 
@@ -63,6 +62,7 @@ export async function linkSameMachine(
     (origin.protocol !== "http:" && origin.protocol !== "https:") ||
     !isLocalLoopbackHost(origin.hostname)
   ) {
+    const m = await getMessages();
     return m(msg("A same-machine link needs a loopback address."));
   }
   const result = await runAtomCommand(registry, linkWithDeadline, target, {
@@ -91,6 +91,7 @@ export async function linkSameMachine(
     }
   }
 
+  const m = await getMessages();
   if (timedOut) return m(msg("The link request timed out."));
   return isPeerLinkError(failure) ? failure.message : linkRequestFailureMessage(failure, m);
 }

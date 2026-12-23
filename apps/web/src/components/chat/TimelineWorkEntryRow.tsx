@@ -814,55 +814,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         runCall ? (
           runCall.showMark && runCall.markKey ? (
             <span
-<<<<<<< HEAD
               className={cn(
                 "flex transition-colors duration-300 ease-out",
                 runCall.running ? "text-info-foreground" : "text-icon-muted",
-=======
-              ref={commandNotice ? undefined : labelRef}
-              className={cn(
-                answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
-                wrapLabel
-                  ? "whitespace-pre-wrap wrap-anywhere"
-                  : commandNotice
-                    ? "flex"
-                    : "truncate",
-                selectableLabel && "select-text!",
-                headingClass,
->>>>>>> refs/upstream-sync/pin
               )}
-              dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
             >
-<<<<<<< HEAD
               <CommandRunMarkIcon markKey={runCall.markKey} />
-=======
-              {thoughtPreview !== null ? (
-                <ChatMarkdown
-                  inline
-                  text={thoughtPreview}
-                  cwd={ctx.markdownCwd}
-                  parseRawHtml={false}
-                  extensions={
-                    workEntry.toolLifecycleStatus === "inProgress"
-                      ? thoughtPreviewMarkdown(gt`Thinking`)
-                      : thoughtPreviewMarkdown(gt`Thought`)
-                  }
-                />
-              ) : commandNotice ? (
-                <>
-                  <span ref={labelRef} className="truncate">
-                    {commandNotice.label}
-                  </span>
-                  <span className="shrink-0">{commandNotice.suffix}</span>
-                </>
-              ) : threadLabel ? (
-                <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
-              ) : (
-                threadNames.parts.map((part) =>
-                  typeof part === "string" ? part : threadLink(part),
-                )
-              )}
->>>>>>> refs/upstream-sync/pin
             </span>
           ) : undefined
         ) : commandSummary ? (
@@ -903,38 +860,23 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
               <span
-<<<<<<< HEAD
-                ref={labelRef}
-                onClick={
-                  wrapLabel
-                    ? (event) => {
-                        const selection = window.getSelection();
-                        if (
-                          selection &&
-                          !selection.isCollapsed &&
-                          event.currentTarget.contains(selection.anchorNode)
-                        ) {
-                          event.stopPropagation();
-                        }
-                      }
-                    : undefined
-                }
+                ref={commandNotice ? undefined : labelRef}
                 className={cn(
                   answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
-                  wrapLabel ? "whitespace-pre-wrap select-text! wrap-anywhere" : "truncate",
+                  wrapLabel
+                    ? "whitespace-pre-wrap wrap-anywhere"
+                    : commandNotice
+                      ? "flex"
+                      : "truncate",
+                  selectableLabel && "select-text!",
                   headingClass,
-=======
-                dir="auto"
-                className={cn(
-                  "min-w-0 truncate",
-                  expanded ? "text-muted-foreground" : "text-foreground",
->>>>>>> refs/upstream-sync/pin
                 )}
+                dir={thoughtPreview === null ? undefined : thoughtPreviewDirection(thoughtPreview)}
               >
-                {isReasoning && !expanded ? (
+                {thoughtPreview !== null ? (
                   <ChatMarkdown
                     inline
-                    text={sliceThoughtPreviewSource(workEntry.detail ?? previewText)}
+                    text={thoughtPreview}
                     cwd={ctx.markdownCwd}
                     parseRawHtml={false}
                     extensions={
@@ -943,21 +885,27 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                         : thoughtPreviewMarkdown(gt`Thought`)
                     }
                   />
+                ) : commandNotice ? (
+                  <>
+                    <span ref={labelRef} className="truncate">
+                      {commandNotice.label}
+                    </span>
+                    <span className="shrink-0">{commandNotice.suffix}</span>
+                  </>
                 ) : threadLabel ? (
                   <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
                 ) : (
-                  previewText
+                  threadNames.parts.map((part) =>
+                    typeof part === "string" ? part : threadLink(part),
+                  )
                 )}
               </span>
               {answerPreview ? (
                 <span
+                  dir="auto"
                   className={cn(
                     "min-w-0 truncate",
-                    !expanded &&
-                      workEntry.questionAnswer &&
-                      hasQuestionAnswer(workEntry.questionAnswer)
-                      ? "text-foreground"
-                      : "text-muted-foreground",
+                    expanded ? "text-muted-foreground" : "text-foreground",
                   )}
                 >
                   {answerPreview}

@@ -139,7 +139,6 @@ it("advertises null for t3_queue beforeRunId, which moves a queued message to th
   });
 });
 
-<<<<<<< HEAD
 it("merges an untagged object union whose shared properties agree, requiring only what every branch requires", () => {
   const tool = Tool.make("example", {
     parameters: Schema.Struct({
@@ -234,7 +233,9 @@ it("advertises the usage tool's five arguments, all of them optional", () => {
         required: ["groupBy", "range"],
       },
     },
-=======
+  });
+});
+
 it("advertises null for the nested model selection ids t3_thread_import accepts as null", () => {
   expect(
     advertisedOptions(ProjectToolkit.tools.t3_thread_import, ["modelSelection"]),
@@ -245,6 +246,5 @@ it("advertises null for the nested model selection ids t3_thread_import accepts 
       model: { type: "string" },
     },
     required: ["model"],
->>>>>>> refs/upstream-sync/pin
   });
 });

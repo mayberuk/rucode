@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - pure string helper, and Path is an Effect service.
+// oxlint-disable effecttsgo/node-builtin-import -- pure string helper, and Path is an Effect service.
 import * as NodePathPosix from "node:path/posix";
 
 export interface CommandSegment {

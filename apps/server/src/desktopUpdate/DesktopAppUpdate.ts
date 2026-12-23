@@ -91,12 +91,8 @@ export class DesktopAppUpdate extends Context.Service<
       reportProgress: (
         stage: ServerSelfUpdateProgressStage,
       ) => Effect.Effect<void, ServerSelfUpdateError>,
-<<<<<<< HEAD
-      trackSwitch?: DesktopTelemetryReceiver.DesktopTrackSwitch,
-      options?: { readonly stageOnly: true },
-=======
       target?: DesktopTelemetryReceiver.DesktopUpdateTarget,
->>>>>>> refs/upstream-sync/pin
+      options?: { readonly stageOnly: true },
     ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
     /** Success stops the server; returns only on installation failure or timeout. */
     readonly commit: (
@@ -205,11 +201,7 @@ export const make = Effect.fn("desktopUpdate.desktopAppUpdate.make")(function* (
   });
 
   const run: DesktopAppUpdate["Service"]["run"] = Effect.fn("desktopUpdate.desktopAppUpdate.run")(
-<<<<<<< HEAD
-    function* (reportProgress, trackSwitch, options) {
-=======
-    function* (reportProgress, target) {
->>>>>>> refs/upstream-sync/pin
+    function* (reportProgress, target, options) {
       if (!available) {
         return yield* failWith(
           "This server was not started by the RuCode desktop app, so it cannot drive a desktop update.",

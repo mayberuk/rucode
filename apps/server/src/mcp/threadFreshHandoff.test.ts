@@ -1,5 +1,3 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -19,27 +17,17 @@ import { McpSchema, McpServer } from "effect/ai";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { vi } from "vite-plus/test";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
-import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
-import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
-import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-import * as SecretRequests from "../secrets/SecretRequests.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { freshHandoff } from "./threadFreshHandoff.ts";
@@ -54,27 +42,16 @@ const repositoryKey = "github.com/example/t3code";
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for these commands"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
-const layerDatabase = SqlitePersistence.layerMemory;
-const layerOrchestration = ThreadManagement.layer.pipe(
-  Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerDatabase,
-      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
-      ProviderReplayHarness.layerWithRegistry(
-        { name: "fresh-handoff" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
-      ),
-      ServerSettings.layerTest(),
-    ),
-  ),
-);
+const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+  prefix: "t3-fresh-handoff-",
+  name: "fresh-handoff",
+  adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([adapter]),
+});
 
 /** What each test arranged, read by the stubs below. */
 const world = {
@@ -126,93 +103,91 @@ const layerLaunches = Layer.effect(
   }),
 );
 
-const layerProjects = Layer.mock(ProjectService.ProjectService)({
-  getById: (id) =>
-    Effect.succeed(
-      id === projectId
-        ? Option.some({
-            id,
-            title: "t3code",
-            workspaceRoot: world.projectRoot,
-            repositoryIdentity: { canonicalKey: repositoryKey } as never,
-            defaultModelSelection: null,
-            scripts: [],
-            createdAt: "2026-12-07T00:00:00.000Z",
-            updatedAt: "2026-12-07T00:00:00.000Z",
-            deletedAt: null,
-          })
-        : Option.none(),
-    ),
-});
+const layerProjects = Layer.effect(
+  ProjectService.ProjectService,
+  Effect.map(ProjectService.ProjectService, (real) =>
+    ProjectService.ProjectService.of({
+      ...real,
+      getById: (id) =>
+        Effect.succeed(
+          id === projectId
+            ? Option.some({
+                id,
+                title: "t3code",
+                workspaceRoot: world.projectRoot,
+                repositoryIdentity: { canonicalKey: repositoryKey } as never,
+                defaultModelSelection: null,
+                scripts: [],
+                createdAt: "2026-12-07T00:00:00.000Z",
+                updatedAt: "2026-12-07T00:00:00.000Z",
+                deletedAt: null,
+              })
+            : Option.none(),
+        ),
+    }),
+  ),
+);
 
-const layerForwarding = Layer.mock(PeerForwarding.PeerForwarding)({
-  call: ((
-    _scope: unknown,
-    tool: { readonly name: string },
-    environmentId: EnvironmentId,
-    params: Record<string, unknown>,
-  ) => {
-    world.forwarded.push({ tool: tool.name, environmentId, params });
-    if (tool.name === "t3_project_list") {
-      return Effect.succeed({
-        projects: [
-          { id: ProjectId.make("project:laptop-other"), title: "other", repositoryIdentity: null },
-          {
-            id: laptopProject,
-            title: "t3code",
-            repositoryIdentity: { canonicalKey: repositoryKey },
-          },
-        ],
-        nextCursor: null,
-      });
-    }
-    return Effect.succeed({
-      threadId: ThreadId.make("thread:on-the-laptop"),
-      link: "[There](t3-thread://v2/environment:laptop/thread:on-the-laptop)",
-      projectId: laptopProject,
-      modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus" },
-      runId: null,
-      status: null,
-    });
-  }) as never,
-});
+const layerForwarding = Layer.effect(
+  PeerForwarding.PeerForwarding,
+  Effect.map(PeerForwarding.PeerForwarding, (real) =>
+    PeerForwarding.PeerForwarding.of({
+      ...real,
+      call: ((
+        _scope: unknown,
+        tool: { readonly name: string },
+        environmentId: EnvironmentId,
+        params: Record<string, unknown>,
+      ) => {
+        world.forwarded.push({ tool: tool.name, environmentId, params });
+        if (tool.name === "t3_project_list") {
+          return Effect.succeed({
+            projects: [
+              {
+                id: ProjectId.make("project:laptop-other"),
+                title: "other",
+                repositoryIdentity: null,
+              },
+              {
+                id: laptopProject,
+                title: "t3code",
+                repositoryIdentity: { canonicalKey: repositoryKey },
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        return Effect.succeed({
+          threadId: ThreadId.make("thread:on-the-laptop"),
+          link: "[There](t3-thread://v2/environment:laptop/thread:on-the-laptop)",
+          projectId: laptopProject,
+          modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus" },
+          runId: null,
+          status: null,
+        });
+      }) as never,
+    }),
+  ),
+);
 
-const layerLinks = Layer.mock(PeerLinks.PeerLinks)({
-  get: (environmentId) =>
-    Effect.succeed(
-      environmentId === laptop
-        ? Option.some({ environmentId, label: "Laptop", access: "full-access" } as never)
-        : Option.none(),
-    ),
-});
+const layerLinks = Layer.effect(
+  PeerLinks.PeerLinks,
+  Effect.map(PeerLinks.PeerLinks, (real) =>
+    PeerLinks.PeerLinks.of({
+      ...real,
+      get: (environmentId) =>
+        Effect.succeed(
+          environmentId === laptop
+            ? Option.some({ environmentId, label: "Laptop", access: "full-access" } as never)
+            : Option.none(),
+        ),
+    }),
+  ),
+);
 
 const layerTools = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provideMerge(layerLaunches),
-  Layer.provideMerge(layerProjects),
-  Layer.provideMerge(layerForwarding),
-  Layer.provideMerge(layerLinks),
-  Layer.provideMerge(NodeCrypto.layer),
-  Layer.provide(
-    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-  ),
-  Layer.provide(
-    Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-      list: () => Effect.succeed([]),
-    }),
-  ),
-  Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
-  Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
-  Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
-  Layer.provide(HandoffTestkit.layerUnused),
-  Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
-  Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
-  Layer.provideMerge(
-    ServerConfig.layerTest(process.cwd(), { prefix: "t3-fresh-handoff-" }).pipe(
-      Layer.provide(NodeServices.layer),
-    ),
-  ),
-  Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(Layer.mergeAll(layerLaunches, layerProjects, layerForwarding, layerLinks)),
 );
 
 const mcpClient = McpSchema.McpServerClient.of({
@@ -323,7 +298,7 @@ const arrange = Effect.gen(function* () {
 
 const content = "# Auth refactor\n\nNext: wire the token refresh. Branch feature/auth, pushed.\n";
 
-it.layer(Layer.provideMerge(layerTools, layerOrchestration))("t3_thread_fresh_handoff", (it) => {
+it.layer(Layer.provideMerge(layerTools, layerBase))("t3_thread_fresh_handoff", (it) => {
   it.effect(
     "starts a fresh thread here in the source's worktree, model and modes, linked both ways",
     () =>

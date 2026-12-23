@@ -5,16 +5,12 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-<<<<<<< HEAD
+import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import {
   isLeftToCoordinator,
   isShownUnderParent,
   withoutCallCards,
 } from "@t3tools/client-runtime/state/threads";
-=======
-import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
->>>>>>> refs/upstream-sync/pin
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type {
@@ -115,23 +111,16 @@ export function startThreadNotifications(
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
 
-  const activeThread = () =>
-    (router.state.matches.at(-1)?.params ?? {}) as {
-      environmentId?: EnvironmentId;
-      threadId?: ThreadId;
-    };
+  const activeThread = () => readThreadRouteRef(router, registry);
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
-<<<<<<< HEAD
   // A card keeps its own notification, so the end of the run that raised it does not replace it.
   const cardTag = (tag: string) => `${tag}-card`;
-=======
   const forgetNotification = (tag: string, notification: Notification) => {
     if (pending.get(tag)?.notification !== notification) return;
     pending.delete(tag);
     if (badged.delete(tag)) setNotificationBadge(badged.size);
   };
->>>>>>> refs/upstream-sync/pin
   const trackNotification = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
@@ -152,33 +141,24 @@ export function startThreadNotifications(
     }
   };
   const closeVisitedPending = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
-<<<<<<< HEAD
     const threadTag = threadNotificationTag(environmentId, thread.id);
     for (const tag of [threadTag, cardTag(threadTag)]) {
       const entry = pending.get(tag);
       if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) continue;
+      // Refocusing the already-open thread also marks it visited.
+      if (macDesktop) {
+        const active = activeThread();
+        if (
+          (document.hasFocus() &&
+            active?.environmentId === environmentId &&
+            active.threadId === thread.id) ||
+          isThreadPopoutFocused(entry)
+        )
+          continue;
+      }
       entry.notification.close();
-      pending.delete(tag);
-      setNotificationBadge(pending.size);
+      forgetNotification(tag, entry.notification);
     }
-=======
-    const tag = threadNotificationTag(environmentId, thread.id);
-    const entry = pending.get(tag);
-    if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
-    // Refocusing the already-open thread also marks it visited.
-    if (macDesktop) {
-      const active = activeThread();
-      if (
-        (document.hasFocus() &&
-          active.environmentId === environmentId &&
-          active.threadId === thread.id) ||
-        isThreadPopoutFocused(entry)
-      )
-        return;
-    }
-    entry.notification.close();
-    forgetNotification(tag, entry.notification);
->>>>>>> refs/upstream-sync/pin
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
   const openToasts = new Map<string, Array<ToastId>>();
@@ -194,13 +174,6 @@ export function startThreadNotifications(
       openToasts.delete(key);
     }
   };
-<<<<<<< HEAD
-  const activeThread = () => readThreadRouteRef(router, registry);
-  const closeOpenedThreadToasts = () => {
-    const ref = activeThread();
-    if (ref === null) return;
-    const opened = threadKey(ref);
-=======
   const closeMatchingNotifications = (shouldClose: (key: string) => boolean) => {
     closeToasts(shouldClose);
     const count = badged.size;
@@ -213,17 +186,18 @@ export function startThreadNotifications(
     if (count !== badged.size) setNotificationBadge(badged.size);
   };
   const closeOpenedThreadNotifications = () => {
-    const { environmentId, threadId } = activeThread();
-    if (environmentId === undefined || threadId === undefined) return;
-    const opened = threadKey({ environmentId, threadId });
->>>>>>> refs/upstream-sync/pin
+    const ref = activeThread();
+    if (ref === null) return;
+    const opened = threadKey(ref);
     closeToasts((key) => key === opened);
     if (macDesktop) {
-      const tag = threadNotificationTag(environmentId, threadId);
-      const entry = pending.get(tag);
-      if (entry && !badged.has(tag)) {
-        entry.notification.close();
-        forgetNotification(tag, entry.notification);
+      const threadTag = threadNotificationTag(ref.environmentId, ref.threadId);
+      for (const tag of [threadTag, cardTag(threadTag)]) {
+        const entry = pending.get(tag);
+        if (entry && !badged.has(tag)) {
+          entry.notification.close();
+          forgetNotification(tag, entry.notification);
+        }
       }
     }
   };
@@ -435,13 +409,8 @@ export function startThreadNotifications(
       let status = resolveThreadListStatus(run);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
-<<<<<<< HEAD
         // Left unrecorded, a question still open when the coordinator lets go is announced then.
-        (status === "input" && !isLeftToCoordinator(thread)) ||
-=======
-        status === "input" ||
-        status === "action" ||
->>>>>>> refs/upstream-sync/pin
+        ((status === "input" || status === "action") && !isLeftToCoordinator(thread)) ||
         status === "request" ||
         status === "approval" ||
         status === "failed" ||
@@ -480,16 +449,12 @@ export function startThreadNotifications(
     const now = Date.now();
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
-<<<<<<< HEAD
         unlisted: state.thread.archivedAt !== null || isLeftToCoordinator(state.thread),
-        quiet: state.raw.latestRunStopRequested === true || state.raw.latestRunQuietWake === true,
-=======
-        archived: state.thread.archivedAt !== null,
         quiet:
           state.raw.latestRunStopRequested === true ||
+          state.raw.latestRunQuietWake === true ||
           state.raw.latestRunQuiet === true ||
           !inProjectScope(environmentId, state.thread),
->>>>>>> refs/upstream-sync/pin
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
@@ -655,11 +620,11 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
-<<<<<<< HEAD
-  const unsubscribeRoute = subscribeThreadRouteTarget(router, closeOpenedThreadToasts, registry);
-=======
-  const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadNotifications);
->>>>>>> refs/upstream-sync/pin
+  const unsubscribeRoute = subscribeThreadRouteTarget(
+    router,
+    closeOpenedThreadNotifications,
+    registry,
+  );
   onSettings();
 
   return () => {

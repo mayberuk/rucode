@@ -27,7 +27,6 @@ import {
   FOREIGN_CALLBACK_DETAIL,
   forwardLoopbackCallback,
   LoopbackCallbackInstanceId,
-  loopbackRedirectUri,
 } from "./loopbackCallback.ts";
 
 const CLAUDE_AUTH_METHODS: ReadonlyArray<ProviderAuthMethod> = [
@@ -291,13 +290,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         Effect.fail(failure("start", "Claude Code stopped before it showed a sign-in link.")),
       ),
     );
-<<<<<<< HEAD
-    // Claude prints a link for its pasted-code flow separately from the one it opens for loopback.
     const useOpenedUrl = context.callbackMode === "server" && capturing;
-    const url = yield* Effect.raceFirst(
-      Deferred.await(useOpenedUrl ? openedUrl : printedUrl),
-=======
-    const useOpenedUrl = sameMachine && capturing;
     // If Claude skips $BROWSER in server mode (e.g. headless/SSH), fall back to the printed link.
     const [url, fromOpenedBrowser] = yield* Effect.raceFirst(
       useOpenedUrl
@@ -324,10 +317,9 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         : Deferred.await(printedUrl).pipe(
             Effect.map((u): readonly [string, boolean] => [u, false]),
           ),
->>>>>>> refs/upstream-sync/pin
       stoppedEarly,
     );
-    const acceptsCodeCallback = !fromOpenedBrowser || !claudeSignInUsesLoopbackCallback(url);
+    const acceptsOnlyCode = !fromOpenedBrowser || !claudeSignInUsesLoopbackCallback(url);
     let submitted = false;
     yield* context.setInteraction(
       {
@@ -335,12 +327,14 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         id: context.flowId,
         url,
         requiresConsent: false,
-<<<<<<< HEAD
-        acceptsCallback: !useOpenedUrl || loopbackRedirectUri(url) !== null,
+        acceptsCallback: true,
+        // A localhost redirect can also be finished by pasting the address the browser ended on.
+        ...(acceptsOnlyCode ? { callbackKind: "code" as const } : {}),
       },
       undefined,
+      // Untraced, and never logged: the argument is the one-time code.
       Effect.fnUntraced(function* (pasted: string) {
-        const submission = classifyPastedSignIn(pasted, useOpenedUrl ? url : null);
+        const submission = classifyPastedSignIn(pasted, fromOpenedBrowser ? url : null);
         if (submission._tag === "foreignAddress") {
           return yield* failure("complete", FOREIGN_CALLBACK_DETAIL);
         }
@@ -364,34 +358,6 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         yield* Queue.offer(stdin, `${code}\n`);
         yield* context.verifying;
       }),
-=======
-        // A localhost redirect completes automatically; claude.ai's code page shows a code to paste back.
-        acceptsCallback: acceptsCodeCallback,
-        callbackKind: "code",
-      },
-      undefined,
-      acceptsCodeCallback
-        ? // Untraced, and never logged: the argument is the one-time code.
-          Effect.fnUntraced(function* (pasted: string) {
-            const code = pasted.trim();
-            if (submitted) {
-              return yield* failure(
-                "complete",
-                "A code was already sent. Start sign-in again to retry.",
-              );
-            }
-            if (code.length === 0 || code.length > MAX_CODE_LENGTH || /\s/u.test(code)) {
-              return yield* failure(
-                "complete",
-                "Paste the code that claude.ai shows, then try again.",
-              );
-            }
-            submitted = true;
-            yield* Queue.offer(stdin, `${code}\n`);
-            yield* context.verifying;
-          })
-        : undefined,
->>>>>>> refs/upstream-sync/pin
     );
 
     const exitCode = yield* Fiber.join(exited);

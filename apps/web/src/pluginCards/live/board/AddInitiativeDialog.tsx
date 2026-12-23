@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { Atom } from "effect/reactivity";
 import { useState } from "react";
 
@@ -11,7 +12,6 @@ import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { CommandDialog, CommandDialogPopup } from "~/components/ui/command";
 import { runsAtoms } from "~/rpc/runs";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import type { BoardLaneCard } from "./boardList.logic";
 
@@ -58,6 +58,7 @@ export function AddInitiativeDialog({
   readonly onAdd: (card: BoardLaneCard) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const [query, setQuery] = useState("");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -77,7 +78,11 @@ export function AddInitiativeDialog({
       ...(card.activityAt === null
         ? {}
         : {
-            timestamp: formatRelativeTimeLabel(new Date(card.activityAt).toISOString(), nowMs),
+            timestamp: formatRelativeTimeLabel(
+              new Date(card.activityAt).toISOString(),
+              messages,
+              nowMs,
+            ),
           }),
       icon: (
         <EnvironmentMachineIcon

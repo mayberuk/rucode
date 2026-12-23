@@ -1,12 +1,10 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   isDeliveredProviderTurn,
-<<<<<<< HEAD
+  isDispatchPairSeatThreadId,
   isOrchestrationV2WorkActive,
-=======
   latestProviderTurnForAttempt,
   type MessageId,
->>>>>>> refs/upstream-sync/pin
   type NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
@@ -161,6 +159,7 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
 /** The task itself, even when a subagent started it. */
 export function rosterTaskWork(task: OrchestrationV2PendingBackgroundTask): Work {
   const kind = restartWorkKind(task);
+  const owner = task.runId === undefined ? {} : { runId: task.runId };
   const description = compactLabel(task.description);
   return {
     kind,
@@ -200,6 +199,36 @@ export function restartAdoptedBackgroundWorkNote(work: ReadonlyArray<Work>): str
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");
+}
+
+/** The waiting native subagents a continuation of `source` can resume in its Claude session. */
+export function restartResumableSubagents(
+  source: Pick<OrchestrationV2Run, "providerThreadId" | "providerInstanceId">,
+  projection: {
+    readonly providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
+    readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "providerThreadId">>;
+    readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
+  },
+): ReadonlyArray<OrchestrationV2Subagent> {
+  const owner = projection.providerThreads.find((thread) => thread.id === source.providerThreadId);
+  if (
+    owner?.driver !== "claudeAgent" ||
+    owner.ownerNodeId !== null ||
+    owner.providerInstanceId !== source.providerInstanceId ||
+    owner.nativeThreadRef?.driver !== owner.driver ||
+    owner.nativeThreadRef.strength !== "strong" ||
+    owner.nativeThreadRef.nativeId === null ||
+    owner.status === "closed" ||
+    owner.status === "archived"
+  )
+    return [];
+  return projection.subagents.filter(
+    (task) =>
+      task.status === "waiting" &&
+      task.providerInstanceId === source.providerInstanceId &&
+      resumableClaudeSubagentId(task) !== undefined &&
+      projection.runs.some((run) => run.id === task.runId && run.providerThreadId === owner.id),
+  );
 }
 
 export function restartResumableSubagentsNote(
@@ -712,11 +741,48 @@ export function latestRestartContinuation(
   return current;
 }
 
+/** The run's turn ended before the restart, so only the work it left behind can wake it. */
+export function isSettledBeforeRestart(
+  source: Pick<OrchestrationV2Run, "status" | "activeAttemptId">,
+  providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>,
+): boolean {
+  return (
+    source.status === "completed" ||
+    source.status === "waiting" ||
+    (source.status === "cancelled" &&
+      providerTurns.some(
+        (turn) => turn.runAttemptId === source.activeAttemptId && turn.status === "completed",
+      ))
+  );
+}
+
+/** A server rule's snooze lets a run that began under it go on; a person's snooze holds every run. */
+function snoozeHoldsRun(
+  thread: Pick<OrchestrationV2AppThread, "ruleSnoozedUntil" | "snoozedAt" | "snoozedUntil">,
+  run: Pick<OrchestrationV2Run, "requestedAt" | "startedAt">,
+  now: DateTime.Utc,
+): boolean {
+  if (thread.snoozedUntil == null || !DateTime.isGreaterThan(thread.snoozedUntil, now))
+    return false;
+  return (
+    thread.ruleSnoozedUntil == null ||
+    !DateTime.Equivalence(thread.ruleSnoozedUntil, thread.snoozedUntil) ||
+    thread.snoozedAt == null ||
+    !DateTime.isGreaterThan(run.startedAt ?? run.requestedAt, thread.snoozedAt)
+  );
+}
+
 export function restartContinuationBlockReason(
   projection: {
     readonly thread: Pick<
       OrchestrationV2AppThread,
-      "archivedAt" | "deletedAt" | "settledOverride" | "snoozedUntil"
+      | "id"
+      | "archivedAt"
+      | "deletedAt"
+      | "settledOverride"
+      | "ruleSnoozedUntil"
+      | "snoozedAt"
+      | "snoozedUntil"
     >;
     readonly runtimeRequests: ReadonlyArray<
       Pick<
@@ -732,7 +798,10 @@ export function restartContinuationBlockReason(
     >;
     readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
   },
-  source: Pick<OrchestrationV2Run, "id" | "activeAttemptId" | "completedAt">,
+  source: Pick<
+    OrchestrationV2Run,
+    "id" | "activeAttemptId" | "completedAt" | "requestedAt" | "startedAt"
+  >,
   now: DateTime.Utc,
   settled: boolean,
 ) {
@@ -740,8 +809,9 @@ export function restartContinuationBlockReason(
   if (thread.archivedAt !== null) return "archived";
   if (thread.deletedAt !== null) return "deleted";
   if (thread.settledOverride === "settled") return "settled";
-  if (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
-    return "snoozed";
+  // dp's reconcile restarts a pair seat with its context; a generic continue prompt races it.
+  if (isDispatchPairSeatThreadId(thread.id)) return "pair-seat";
+  if (snoozeHoldsRun(thread, source, now)) return "snoozed";
   const turn = latestProviderTurnForAttempt(projection.providerTurns, source.activeAttemptId);
   if (
     !settled &&

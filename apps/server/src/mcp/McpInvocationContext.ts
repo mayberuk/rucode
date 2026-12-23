@@ -268,14 +268,10 @@ export const linkedCallersOnly = (): boolean => {
   return scope?.client?.linked === true;
 };
 
-<<<<<<< HEAD
 /** `linkedCallersOnly`, and also hidden from a session that carries both a thread and a link. */
 export const linkedOutsideCallersOnly = (): boolean => hiddenFromThreads() && linkedCallersOnly();
 
-/** `McpSchema.EnabledWhen` for tools that only serve links, hidden while the beta is off. */
-=======
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */
->>>>>>> refs/upstream-sync/pin
 export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);

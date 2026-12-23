@@ -1,15 +1,10 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { m } from "../i18n/messages";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
-<<<<<<< HEAD
-import { isElementOfAnyWindow } from "../lib/ownerWindow";
-=======
-import { eventDocument } from "../lib/ownerWindow";
->>>>>>> refs/upstream-sync/pin
+import { eventDocument, isElementOfAnyWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
@@ -196,11 +191,13 @@ function handlePrefixKeyDown(event: KeyboardEvent, view: Window): boolean {
     }
   }
   if (bound) {
-    toastManager.add(
-      stackedThreadToast({
-        type: "info",
-        title: m(msg("That shortcut can't follow the prefix")),
-      }),
+    void getMessages().then((m) =>
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: m(msg("That shortcut can't follow the prefix")),
+        }),
+      ),
     );
   }
   return true;

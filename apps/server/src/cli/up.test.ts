@@ -264,58 +264,19 @@ it.layer(
         current: input.installed,
         ...input.status,
       };
-<<<<<<< HEAD
-      vi.spyOn(BootService, "layer").mockReturnValue(
-        Layer.succeed(
-          BootService.BootService,
-          BootService.BootService.of({
-            status: Effect.succeed(status),
-            withStopped: (operation) => operation,
-            startAfterExit: () => Effect.die("unexpected startAfterExit"),
-            setStartAtBoot: () => Effect.die("unexpected setStartAtBoot"),
-            lingerCommand: Effect.succeed(null),
-            runningInsideService: false,
-            restart: Effect.sync(() => restarts++).pipe(
-              Effect.andThen(
-                input.restartFails === true
-                  ? Effect.fail(new BootService.BootServiceCommandError({ step: "restart" }))
-                  : Effect.succeed("restarted" as const),
-              ),
-            ),
-            install: () =>
-              status.otherBaseDir !== undefined
-                ? Effect.fail(
-                    new BootService.BootServiceOtherBaseDirError({
-                      installedBaseDir: status.otherBaseDir,
-                      baseDir,
-                    }),
-                  )
-                : input.installFails === true
-                  ? Effect.fail(
-                      new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
-                    )
-                  : Effect.sync(() => {
-                      installs++;
-                      return {
-                        program: ["t3"],
-                        baseDir,
-                        unitPath: status.unitPath,
-                        logPath: status.logPath,
-                      };
-                    }),
-            uninstall: Effect.succeed(false),
-          }),
-=======
       const bootService = BootService.BootService.of({
         status: Effect.succeed(status),
         withStopped: (operation) => operation,
+        startAfterExit: () => Effect.die("unexpected startAfterExit"),
+        setStartAtBoot: () => Effect.die("unexpected setStartAtBoot"),
+        lingerCommand: Effect.succeed(null),
+        runningInsideService: false,
         restart: Effect.sync(() => restarts++).pipe(
           Effect.andThen(
             input.restartFails === true
               ? Effect.fail(new BootService.BootServiceCommandError({ step: "restart" }))
               : Effect.succeed("restarted" as const),
           ),
->>>>>>> refs/upstream-sync/pin
         ),
         install: () =>
           status.otherBaseDir !== undefined

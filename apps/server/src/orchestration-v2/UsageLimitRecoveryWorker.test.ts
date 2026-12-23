@@ -1,15 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-<<<<<<< HEAD
   AccountKey,
-  CommandId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
-=======
   CommandId,
   EnvironmentId,
   MessageId,
@@ -20,10 +11,10 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ServerCommand,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
->>>>>>> refs/upstream-sync/pin
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -34,28 +25,26 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-<<<<<<< HEAD
 import {
   AccountTurnPlannerSlot,
   type AccountTurnPlanner,
   type TurnStartDecision,
   type TurnStartInput,
 } from "../accounts/switching/AccountTurnPlanner.ts";
-=======
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
->>>>>>> refs/upstream-sync/pin
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
   makeRun,
@@ -517,7 +506,7 @@ describe("cross-account retry", () => {
                   queries.push({ crossAccount: query.crossAccount });
                   return dispatched.length > 0 && options.declined !== true
                     ? []
-                    : [options.candidate];
+                    : [{ ...options.candidate, latestRunModel: "gpt-5.1-codex" }];
                 }),
               getLimitRecoveryWakeAt: () => Effect.succeed(null),
               hasRunInterruptRequest: () => Effect.succeed(options.stopped === true),

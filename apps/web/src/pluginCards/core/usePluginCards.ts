@@ -14,11 +14,10 @@ import type {
 import type * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg, useMessages } from "gt-react";
 import { useContext, useEffect, useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { newMessageId } from "~/lib/utils";
 import {
   pluginLiveStateAtomFamily,
@@ -68,6 +67,7 @@ export function usePluginLiveState(environmentId: EnvironmentId | null): PluginL
 
 /** @public Runs a card's server-handled action and reports failures to the user. */
 export function useRunPluginCardAction(threadRef: ScopedThreadRef) {
+  const m = useMessages();
   const runAction = useAtomCommand(runPluginCardAction, { reportFailure: false });
   return async (cardId: PluginCardId, actionId: string): Promise<boolean> => {
     const result = await runAction({
@@ -127,10 +127,13 @@ function readAssetBlob(
   if (pending !== undefined) return pending;
   const read = runAtomCommand(registry, readPluginCardAsset, request, {
     reportFailure: false,
-  }).then((result): AssetBlobResult => {
+  }).then(async (result): Promise<AssetBlobResult> => {
     assetReads.delete(key);
     if (result._tag === "Failure") {
-      return { message: failureMessage(result) ?? m(msg("The image could not be read.")) };
+      return {
+        message:
+          failureMessage(result) ?? (await getMessages())(msg("The image could not be read.")),
+      };
     }
     // Decoded from base64, so the bytes never sit on a SharedArrayBuffer.
     const bytes = result.value.bytes as Uint8Array<ArrayBuffer>;
@@ -181,6 +184,7 @@ export function usePluginCardAsset(
 
 /** @public Posts a message as the user and queues it behind any running turn. */
 export function usePostPluginCardMessage(threadRef: ScopedThreadRef) {
+  const m = useMessages();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });

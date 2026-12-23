@@ -29,13 +29,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { CircleArrowUpIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
-<<<<<<< HEAD
-import { msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
-=======
-import { type M, mSource, msg, T, useGT, useMessages } from "gt-react";
+import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
->>>>>>> refs/upstream-sync/pin
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -107,6 +102,7 @@ function updateFailureMessage(error: unknown, m: M): string {
 /** Re-sends with `force` once the person accepts what the restart would stop. */
 async function sendConfirmingRunningWork<R extends AtomCommandResult<unknown, unknown>>(
   send: (override: { readonly force?: true }) => Promise<R>,
+  m: M,
 ): Promise<{ readonly result: R; readonly declined: boolean }> {
   const result = await send({});
   if (result._tag !== "Failure") return { result, declined: false };
@@ -196,30 +192,27 @@ export function useServerUpdate() {
     )
       return { status: "skipped" };
     pendingUpdateEnvironmentIds.add(environmentId);
-    const { result, declined } = await sendConfirmingRunningWork((override) =>
-      updateServer({
-        environmentId,
-        input: {
-          targetVersion,
-          ...(target.channel === undefined ? {} : { channel: target.channel }),
-          ...(target.targetDatabaseMigration === undefined
-            ? {}
-            : { targetDatabaseMigration: target.targetDatabaseMigration }),
-          ...override,
-        },
-        confirmsRunningWork: override.force !== true,
-      }),
+    const { result, declined } = await sendConfirmingRunningWork(
+      (override) =>
+        updateServer({
+          environmentId,
+          input: {
+            targetVersion,
+            ...(target.channel === undefined ? {} : { channel: target.channel }),
+            ...(target.targetDatabaseMigration === undefined
+              ? {}
+              : { targetDatabaseMigration: target.targetDatabaseMigration }),
+            ...override,
+          },
+          confirmsRunningWork: override.force !== true,
+        }),
+      m,
     );
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return { status: "skipped" };
-<<<<<<< HEAD
-      const message = updateFailureMessage(squashAtomCommandFailure(result));
-      if (!quiet && !declined) {
-=======
       const message = updateFailureMessage(squashAtomCommandFailure(result), m);
-      if (!quiet) {
->>>>>>> refs/upstream-sync/pin
+      if (!quiet && !declined) {
         toastManager.add({
           type: "error",
           title: m(msg`${{ serverLabel }} update failed`),
@@ -523,7 +516,7 @@ export function OutdatedServerUpdateAction({
         appAtomRegistry.set(serverUpdateStateAtom(environmentId), { status: "idle" });
       }
       return sent;
-    });
+    }, m);
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
       if (declined || isAtomCommandInterrupted(result)) return;

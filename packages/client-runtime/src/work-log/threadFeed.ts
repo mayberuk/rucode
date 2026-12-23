@@ -266,11 +266,15 @@ export interface ThreadFeedStreamingTextSource {
 type ThreadFeedEntryContent =
   | Extract<
       RawThreadFeedEntry,
-<<<<<<< HEAD
-      { type: "message" | "account-switch" | "html-render" | "sent-message" | "mcp-app" }
-=======
-      { type: "message" | "html-render" | "home-widget" | "sent-message" | "mcp-app" }
->>>>>>> refs/upstream-sync/pin
+      {
+        type:
+          | "message"
+          | "account-switch"
+          | "html-render"
+          | "home-widget"
+          | "sent-message"
+          | "mcp-app";
+      }
     >
   | {
       readonly type: "activity-group";
@@ -3498,18 +3502,7 @@ export function buildThreadFeed(
   // An answer that started a later run stays a normal message at that run's position.
   const foldedAnswerRunIdByMessageId = new Map<string, RunId | null>();
   const delegatedChildrenByRun = new Map<RunId, Set<string>>();
-<<<<<<< HEAD
   const switchedRunIds = new Set<RunId>();
-  for (const { item } of visibleTurnItems) {
-    if (item.type === "user_input_request" && item.questionAnswer) {
-      foldedAnswerRunIdByMessageId.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
-    } else if (item.type === "subagent" && item.origin === "app_owned" && item.runId !== null) {
-      const children = delegatedChildrenByRun.get(item.runId) ?? new Set<string>();
-      children.add(item.subagentId);
-      delegatedChildrenByRun.set(item.runId, children);
-    } else if (item.type === "account_switch" && item.switch.runId !== null) {
-      switchedRunIds.add(item.switch.runId);
-=======
   // A stopped compaction's own row already says it stopped. A `/compact` run stopped
   // before its provider started has no such row, so it keeps the interrupted one.
   const compactPromptRunIds = new Set<RunId>();
@@ -3531,7 +3524,8 @@ export function buildThreadFeed(
       compactPromptRunIds.add(item.runId);
     } else if (item.type === "compaction" && item.runId !== null) {
       compactedRunIds.add(item.runId);
->>>>>>> refs/upstream-sync/pin
+    } else if (item.type === "account_switch" && item.switch.runId !== null) {
+      switchedRunIds.add(item.switch.runId);
     }
   }
 
@@ -3640,7 +3634,12 @@ export function buildThreadFeed(
         runId: item.runId,
         widgetId: homeWidgetId,
       };
-      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      projectedEntriesCache.set(row, {
+        attemptId,
+        locale,
+        coveredByAccountSwitch,
+        entries: [entry],
+      });
       entries.push(entry);
       entryRows.push(index);
       continue;

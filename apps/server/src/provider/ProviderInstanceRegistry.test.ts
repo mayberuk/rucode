@@ -757,12 +757,15 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(repeatedFailure.slashCommands).not.toEqual(
         expect.arrayContaining([expect.objectContaining({ name: "recovered" })]),
       );
-<<<<<<< HEAD
-      expect(probeCount).toBeGreaterThan(sameAccountFailureProbeCount);
+      expect(yield* readProbeCount).toBeGreaterThan(sameAccountFailureProbeCount);
 
-      failProbe = false;
       yield* TestClock.adjust("1 second");
       yield* claude!.invalidateCaches ?? Effect.void;
+      yield* setProbeState({
+        fail: false,
+        command: "recovered",
+        email: "account-b@example.com",
+      });
       yield* claude!.snapshot.refresh;
       yield* fs.writeFileString(
         accountConfigPath,
@@ -772,13 +775,14 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       );
       yield* TestClock.adjust("1 second");
       yield* claude!.invalidateCaches ?? Effect.void;
-      failProbe = true;
+      yield* setProbeState({
+        fail: true,
+        command: "recovered",
+        email: "account-b@example.com",
+      });
       const renamedFailure = yield* claude!.snapshot.refresh;
       expect(renamedFailure).toMatchObject({ status: "warning", auth: { status: "unknown" } });
       expect(renamedFailure.auth.organizationName).toBeUndefined();
-=======
-      expect(yield* readProbeCount).toBeGreaterThan(sameAccountFailureProbeCount);
->>>>>>> refs/upstream-sync/pin
     }).pipe(Effect.provide(layerTest)),
   );
 

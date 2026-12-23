@@ -4,9 +4,9 @@ import {
   type PluginCard,
   type PluginCheckState,
 } from "@t3tools/contracts";
-import { msg, plural, part } from "gt-react";
+import { mSource, msg, plural, part } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   hasPlanFooter,
   isDraftPlan,
@@ -131,7 +131,7 @@ function verifyOutcome(
 export function cardSummary(
   card: PluginCard,
   formatTime: (iso: string) => string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): CardSummary {
   switch (card.kind) {
     case "dispatch.decision":

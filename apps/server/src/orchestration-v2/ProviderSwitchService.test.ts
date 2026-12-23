@@ -84,13 +84,8 @@ function deadSessionRecord(
 }
 
 function layerTest(
-<<<<<<< HEAD
   metadata: Readonly<Record<string, { continuationKey: string; driver?: string }>>,
-  planSelectionTransition: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"] = () =>
-=======
-  metadata: Readonly<Record<string, { continuationKey: string }>>,
   planSelectionTransition: ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"] = () =>
->>>>>>> refs/upstream-sync/pin
     Effect.succeed({ type: "restart_session" }),
 ) {
   const adapter = (instanceId: ProviderInstanceId): ProviderAdapter.ProviderAdapter["Service"] => ({
@@ -100,31 +95,6 @@ function layerTest(
     planSelectionTransition,
     openSession: () => Effect.die("ProviderSwitchService tests do not open sessions."),
   });
-<<<<<<< HEAD
-  const layerRegistry = Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-    get: (instanceId) =>
-      metadata[instanceId] === undefined
-        ? Effect.fail(
-            new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
-          )
-        : Effect.succeed(adapter(instanceId)),
-    list: () => Effect.succeed(Object.keys(metadata).map((id) => ProviderInstanceId.make(id))),
-    getMetadata: (instanceId) => {
-      const value = metadata[instanceId];
-      return value === undefined
-        ? Effect.fail(
-            new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
-          )
-        : Effect.succeed({
-            driver: ProviderDriverKind.make(value.driver ?? driver),
-            continuationKey: value.continuationKey,
-            enabled: true,
-            capabilities: capabilitiesWithoutModelSwitch,
-          });
-    },
-  });
-  return ProviderSwitch.layer.pipe(Layer.provide(layerRegistry));
-=======
   const adapters = Object.keys(metadata).map((id) => adapter(ProviderInstanceId.make(id)));
   const continuationKeys = Object.fromEntries(
     Object.entries(metadata).map(([id, value]) => [id, value.continuationKey]),
@@ -132,7 +102,6 @@ function layerTest(
   return ProviderSwitch.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromAdapters(adapters, { continuationKeys })),
   );
->>>>>>> refs/upstream-sync/pin
 }
 
 it.effect("releases the newest live session, not the newest record overall", () =>
@@ -221,7 +190,6 @@ it.effect("rejects a model change the dead record never negotiated support for",
   ),
 );
 
-<<<<<<< HEAD
 it.effect("distinguishes compatible and incompatible instances of the same driver", () =>
   Effect.gen(function* () {
     nativeSwitch.codex = true;
@@ -335,8 +303,6 @@ it.effect(
     ),
 );
 
-=======
->>>>>>> refs/upstream-sync/pin
 it.effect(
   "applies a next-turn selection change when a shared session's cwd is another thread's",
   () =>

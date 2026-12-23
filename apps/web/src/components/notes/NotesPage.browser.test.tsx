@@ -123,6 +123,7 @@ vi.mock(import("~/state/issues"), async (original) => {
               ]),
         readAnswers: () => state.registry.get(answers),
         isPending: state.listPending,
+        awaitingFirstAnswer: state.listPending,
         error: state.listError,
         refresh: state.refresh,
         reload: () => {},

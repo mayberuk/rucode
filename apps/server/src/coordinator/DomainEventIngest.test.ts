@@ -71,7 +71,7 @@ const testLayer = registryLayer.pipe(
     directoryLayer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(PeerLinks)({ enabled: Effect.succeed(true), list: Effect.succeed([]) }),
+          Layer.mock(PeerLinks)({ list: Effect.succeed([]) }),
           Layer.mock(PeerMcpClient)({}),
         ),
       ),
@@ -2025,7 +2025,7 @@ it.effect("routes catch-up oversight only after the first peer refresh completes
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(PeerLinks)({
-                enabled: Effect.succeed(true),
+                disabled: undefined,
                 list: Effect.succeed([
                   {
                     environmentId: workPeer.environmentId,

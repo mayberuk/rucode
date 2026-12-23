@@ -1,5 +1,6 @@
 import type { EnvironmentIssueEntry } from "@t3tools/client-runtime/issue-list";
 import { formatCount } from "@t3tools/shared/usageFormat";
+import { useMessages } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
 import { memo } from "react";
 
@@ -46,7 +47,7 @@ function IssueRowImpl({
   onIntent?: (entry: IssueRowTarget | null) => void;
 }) {
   const locale = useFormattingLocale();
-  const tracker = issueTrackerPresentation(entry.tracker);
+  const tracker = issueTrackerPresentation(entry.tracker, useMessages());
   return (
     <div
       className={cn(
@@ -111,18 +112,14 @@ function IssueRowImpl({
                 </span>
               ) : null}
               {showScope ? <span className="truncate">{entry.scope}</span> : null}
-<<<<<<< HEAD
               {entry.repository !== undefined ? (
                 <span className="min-w-0 truncate font-mono">{entry.repository}</span>
               ) : null}
-              {environmentLabel ? <span className="truncate">{environmentLabel}</span> : null}
-=======
               {environmentLabel ? (
                 <span dir="auto" className="truncate">
                   {environmentLabel}
                 </span>
               ) : null}
->>>>>>> refs/upstream-sync/pin
               {entry.labels.length > 0 ? (
                 <span className="hidden min-w-0 items-center gap-1 @xl/issue-row-meta:flex">
                   {entry.labels.slice(0, 3).map((label, index) => (

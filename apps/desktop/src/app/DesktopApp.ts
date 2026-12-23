@@ -252,13 +252,8 @@ const startLocalBackend = Effect.gen(function* () {
       owner: Option.getOrNull(owner),
     });
     yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
-<<<<<<< HEAD
-      m(msg("This RuCode home is unavailable")),
-      DesktopHomeOwner.homeOwnedMessage(owner),
-=======
       m(msg("This RuCode home is unavailable")),
       DesktopHomeOwner.homeOwnedMessage(owner, environment.baseDir),
->>>>>>> refs/upstream-sync/pin
     );
     yield* (yield* ElectronApp.ElectronApp).quit;
     return false;

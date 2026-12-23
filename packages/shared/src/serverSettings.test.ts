@@ -764,7 +764,6 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("resolveThreadRecapModelSelection", () => {
   const claude = {
     instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -971,7 +970,9 @@ describe("applyServerSettingsPatch GitLab stream hosts", () => {
       "gitlab.example.com": "https://streams.example.com",
       "code.example.com": "https://code-streams.example.com",
     });
-=======
+  });
+});
+
 describe("resolveReviewGuideModelSelection", () => {
   it("falls back when the saved review guide provider cannot investigate a checkout", () => {
     const writer = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna");
@@ -1031,6 +1032,5 @@ describe("resolveReviewGuideModelSelection", () => {
         null,
       ),
     ).toBe(openCode);
->>>>>>> refs/upstream-sync/pin
   });
 });

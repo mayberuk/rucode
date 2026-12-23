@@ -165,14 +165,12 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
   });
 
-<<<<<<< HEAD
   it("requires settings-write permission to suggest project actions", () => {
     expect(WS_METHODS.projectActionsSuggest).toBe("projectActions.suggest");
     expect(requiredScopeForRpcMethod(WS_METHODS.projectActionsSuggest)).toBe(
       AuthSettingsWriteScope,
     );
   });
-=======
   it("permits project layout commands only for sessions that may operate threads or terminals", () => {
     expect(projectCommandsForScopes([AuthSourceControlWriteScope])).toBe("request-not-permitted");
     expect(
@@ -200,7 +198,6 @@ describe("RPC authorization scopes", () => {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
   });
->>>>>>> refs/upstream-sync/pin
 });
 
 it("requires operate permission for host retry while preserving read-only listing", () => {

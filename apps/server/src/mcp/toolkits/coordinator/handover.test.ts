@@ -760,7 +760,7 @@ it.effect("holds on a real file system for .. and symlinks that leave the roots"
       yield* fs.writeFileString(`${evil}/compass.md`, "Real evil.");
       yield* fs.writeFileString(`${outside}/secret.md`, "Real secret.");
       yield* fs.symlink(`${outside}/secret.md`, `${workspace}/to-secret.md`);
-      yield* fs.symlink(`${outside}`, `${workspace}/to-outside`);
+      yield* fs.symlink(outside, `${workspace}/to-outside`);
       yield* fs.symlink(`${workspace}/compass.md`, `${outside}/to-compass.md`);
       yield* fs.symlink(workspace, `${base}/ws-link`);
 

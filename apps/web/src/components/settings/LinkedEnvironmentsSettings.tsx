@@ -27,14 +27,9 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-<<<<<<< HEAD
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useContext, useId, useRef, useState } from "react";
-=======
 import { getMessages, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import { textDirection } from "../../textDirection";
->>>>>>> refs/upstream-sync/pin
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
@@ -47,16 +42,12 @@ import {
 } from "~/state/peerLinks";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-<<<<<<< HEAD
 import { linkSameMachine } from "~/state/sameMachine";
-import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
-=======
 import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
   usePreparedConnection,
 } from "~/state/session";
->>>>>>> refs/upstream-sync/pin
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
@@ -377,12 +368,8 @@ export function LinkEnvironmentDialog({
   const prefilledExpected = prefilledAddress ? (prefill?.expected ?? null) : null;
   const machine = machines.find((candidate) => candidate.environmentId === selected) ?? null;
   const targetId = machine?.environmentId ?? null;
-<<<<<<< HEAD
   const targetLogin = useEnvironment(targetId)?.serverConfig?.host?.login ?? null;
-  const connected = usePreparedConnection(targetId);
-=======
   const prepared = usePreparedConnection(targetId);
->>>>>>> refs/upstream-sync/pin
   const mayMint = useEnvironmentScope(targetId, AuthAccessWriteScope);
   const mintDenied = useEnvironmentScopeDenied(targetId, AuthAccessWriteScope);
   // A picked machine that left the list has no address here either.

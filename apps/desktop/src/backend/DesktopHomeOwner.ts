@@ -252,17 +252,10 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: strin
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-<<<<<<< HEAD
-              msg`The RuCode background service is using this RuCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`t3 service uninstall\`, passing \`--base-dir\` with this RuCode home, and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server.`,
-            )
-          : m(
-              msg`The RuCode background service is using this RuCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`t3 service uninstall\`, passing \`--base-dir\` with this RuCode home, and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server.`,
-=======
               msg`The RuCode background service is using this RuCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
               msg`The RuCode background service is using this RuCode home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server.`,
->>>>>>> refs/upstream-sync/pin
             );
       }
       return owner.serverVersion

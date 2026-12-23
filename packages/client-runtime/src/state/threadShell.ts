@@ -17,15 +17,10 @@ import {
 import { requestOutlivesRun } from "@t3tools/shared/agentAwareness";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
-<<<<<<< HEAD
-import { Atom } from "effect/reactivity";
-import { sameData } from "./sameData.ts";
-=======
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sameData, sameDataIgnoring } from "./sameData.ts";
 import { getShellArrayReplacementIndex } from "./shellReducer.ts";
->>>>>>> refs/upstream-sync/pin
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import {
@@ -246,8 +241,10 @@ export function isHeldForInput(
 export function withoutCallCards<
   T extends {
     readonly hasPendingUserInput: boolean;
-    readonly source?: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
-      Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>;
+    readonly source?:
+      | (Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest"> &
+          Partial<Pick<OrchestrationV2ThreadShell, "pendingBackgroundTasks">>)
+      | undefined;
   },
 >(thread: T): T | null {
   const { source } = thread;

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads must work without platform services, and writes need an owner-only temp file renamed into place.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads must work without platform services, and writes need an owner-only temp file renamed into place.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

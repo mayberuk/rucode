@@ -24,7 +24,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { v2PullRequestThread } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+import { v2PullRequestThread } from "../../testkit/PullRequestFixtures.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -242,6 +242,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options = {}) {
       status: Ref.get(status).pipe(Effect.tap(() => Queue.offer(statusReads, undefined))),
     }),
     Layer.mock(PullRequestService.PullRequestService)({
+      pollsChecks: () => false,
       runAction: (input) =>
         Effect.suspend(() => {
           calls.push("pr:runAction");

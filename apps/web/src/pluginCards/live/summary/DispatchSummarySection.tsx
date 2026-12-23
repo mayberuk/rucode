@@ -1,3 +1,4 @@
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useLocale, useMessages, num, plural, part } from "gt-react";
 import { useId } from "react";
@@ -5,7 +6,7 @@ import { useId } from "react";
 import { Badge } from "~/components/ui/badge";
 import { useNowAfter } from "~/hooks/useDeadline";
 import { usePrimarySettings } from "~/hooks/useSettings";
-import { formatRelativeTimeLabel, formatShortTimestamp } from "~/timestampFormat";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 import { toneClassName } from "../../cards/dispatchCards.logic";
 import { CardStatusLabel } from "../../cards/shared/CardStatusLabel";
@@ -29,7 +30,7 @@ export function DispatchSummarySection({
   const { summary, cached, label } = selection;
   const now = Math.max(nowMs, useNowAfter(summaryStaleAt(summary.generatedAt)));
   const { attention, allowance, pauseCandidates, counts, outOfDate } = summaryView(summary, now);
-  const age = formatRelativeTimeLabel(summary.generatedAt, now, resolve);
+  const age = formatRelativeTimeLabel(summary.generatedAt, resolve, now);
   const percentFormat = new Intl.NumberFormat(locale, {
     style: "percent",
     maximumFractionDigits: 1,

@@ -219,7 +219,10 @@ vi.mock("../state/accounts", () => ({
   useSetThreadAccountMode: () => accounts.setMode,
 }));
 vi.mock("../features/usage/AccountGlanceRow", () => ({ AccountSwatch: () => null }));
-vi.mock("./clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-24T15:15:00.000Z") }));
+vi.mock("./clock", () => ({
+  useDeadlinePassed: () => false,
+  useNowMinuteMs: () => Date.parse("2026-12-24T15:15:00.000Z"),
+}));
 vi.mock("../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: null }),
 }));
@@ -354,18 +357,13 @@ vi.mock("./copyTextWithHaptic", () => ({}));
 vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
-<<<<<<< HEAD
 vi.mock("../features/threads/thread-context-divider", () => ({
   ThreadContextDivider: ({ label, children }: { label: string; children?: ReactNode }) =>
     createElement("div", null, label, children),
 }));
 vi.mock("../features/threads/thread-handoff-row", () => ({
-  ThreadModelSwitchDivider: () => createElement("span", { "data-model-switch": true }),
+  ThreadModelSwitchNote: () => createElement("span", { "data-model-switch": true }),
 }));
-=======
-vi.mock("../features/threads/thread-context-divider", () => ({}));
-vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchNote: () => null }));
->>>>>>> refs/upstream-sync/pin
 vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare: () => null }));
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));

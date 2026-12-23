@@ -50,13 +50,8 @@ T3CODE_HOST=127.0.0.1
 
 ## Platform support
 
-<<<<<<< HEAD
-- **Linux**: Requires systemd user services with lingering enabled so RuCode starts at boot and survives logout.
-- **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `t3` path in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`.
-=======
 - **Linux**: Requires systemd user services with lingering enabled so RuCode starts at boot and survives logout.
 - **macOS**: Starts at login, stops at logout. Keep the Mac logged in and awake for unattended access. If agents can't read Desktop/Documents/Downloads, grant Full Disk Access to the `t3` path in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`. That path stays the same across updates, so the grant carries over; a service installed by an older version moves to it on its next update and needs the grant once more.
->>>>>>> refs/upstream-sync/pin
 - **Windows**: Runs windowless via Task Scheduler (`t3code-<domain>-<user>`) while signed in and auto-restarts on exit. Lock the screen instead of signing out for unattended access.
 
 > Note: Signing out of T3 Connect does not stop or uninstall the background service.
@@ -73,14 +68,9 @@ It previews system changes, asks for confirmation and `sudo`, and optionally pro
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
 list on mobile) says so: **Low on memory** (this can happen before
-<<<<<<< HEAD
-memory runs out), **Almost out of disk space** (where RuCode keeps its data and
-worktrees), or **Machine overloaded** (work waiting for a CPU or for the disk).
-=======
 memory runs out), **Almost out of disk space** (where RuCode keeps its data and
 worktrees), **Machine overloaded** (work waiting for a CPU), or **Disk I/O waits**
 (some tasks are waiting for disk reads or writes).
->>>>>>> refs/upstream-sync/pin
 A machine that is merely busy shows nothing. With several machines in trouble,
 one notice covers them all. On Linux the warning names the agents using the most
 memory or CPU, and you can force stop one there to free the machine for the
@@ -111,9 +101,6 @@ For T3 Connect issues, see [T3 Connect troubleshooting](./t3-connect-troubleshoo
 
 ## Reclaim database space
 
-<<<<<<< HEAD
-RuCode automatically prunes old internal history while keeping conversations. Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
-=======
 RuCode automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each machine. Once its database passes 1 GiB, RuCode then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
 
 - **Subagents:** after 2 days without activity. The parent thread keeps the prompt and the answer.
@@ -125,7 +112,6 @@ Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats 
 With or without it, very long tool input and output is shortened when it is saved.
 
 Older databases that still hold freed space show a **Reclaim** button in **Settings → Maintenance** when at least 1 GiB is reclaimable (pauses the server/agents during repair).
->>>>>>> refs/upstream-sync/pin
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 

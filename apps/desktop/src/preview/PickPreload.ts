@@ -1058,11 +1058,7 @@ function startAnnotation(
   submit.className +=
     " h-8 shrink-0 border-primary bg-primary px-3 text-primary-foreground shadow-sm hover:bg-primary/90";
   composerRow.appendChild(submit);
-<<<<<<< HEAD
-  editor.append(intentGroup, composerRow, voicePreview, voiceRow);
-=======
-  editor.append(composerRow, voiceRow, voiceProgress);
->>>>>>> refs/upstream-sync/pin
+  editor.append(intentGroup, composerRow, voiceRow, voiceProgress);
 
   const stylePanel = document.createElement("div");
   stylePanel.className =
@@ -1630,7 +1626,6 @@ function startAnnotation(
   dragHandle.addEventListener("pointerup", onEditorPointerUp);
   dragHandle.addEventListener("pointercancel", onEditorPointerUp);
 
-<<<<<<< HEAD
   // Pointer events over a frame go to the frame's own document, never this one, so each frame
   // gets a transparent shield that lets a pick land on the frame element as a whole.
   const frameShields = new Map<Element, HTMLElement>();
@@ -1664,7 +1659,6 @@ function startAnnotation(
     }
   };
 
-=======
   // A scroll moves the page under a still pointer without a pointermove.
   const paintHoverOutline = (): void => {
     if (hoverPoint === null) return;
@@ -1672,7 +1666,6 @@ function startAnnotation(
     if (target) positionBox(hoverOutline, visibleElementRect(target));
     else hoverOutline.style.display = "none";
   };
->>>>>>> refs/upstream-sync/pin
   const repaint = (): void => {
     syncFrameShields();
     for (const target of selected.values()) updateSelectedVisual(target);
@@ -2012,21 +2005,13 @@ function startAnnotation(
       teardown(true);
       return;
     }
-<<<<<<< HEAD
     if (iter8 || shadowRoot.activeElement?.matches("input, textarea, select")) return;
-    if (event.key === "v") tool = "select";
-    else if (event.key === "r") tool = "marquee";
-    else if (event.key === "d") tool = "draw";
-    else if (event.key === "e") tool = "erase";
-=======
-    if (shadowRoot.activeElement?.matches("input, textarea, select")) return;
     // Only a letter falls back to its physical key; Dvorak's "." on KeyE is not E.
     const keys = /^\p{L}$/u.test(event.key) ? resolveEventKeys(event) : new Set<string>();
     if (keys.has("v")) tool = "select";
     else if (keys.has("r")) tool = "marquee";
     else if (keys.has("d")) tool = "draw";
     else if (keys.has("e")) tool = "erase";
->>>>>>> refs/upstream-sync/pin
     else return;
     refreshToolButtons();
   };

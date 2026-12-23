@@ -3,9 +3,10 @@ import {
   type DispatchDecisionCard,
   type DispatchDecisionCardData,
 } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   decisionAnswerView,
   decisionContextLabel,
@@ -217,7 +218,7 @@ describe("decisionCourse", () => {
 
 // The panel's and card's copy passes through the resolver; option labels and dp's chooser names do not.
 describe("decision copy", () => {
-  const marked = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+  const marked = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
 
   it("takes the answer failures it words itself from the resolver", () => {
     const unknownFailure: DispatchDecisionCard = {

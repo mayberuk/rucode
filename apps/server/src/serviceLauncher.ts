@@ -1,12 +1,6 @@
-<<<<<<< HEAD
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalTimers:off
-// The launcher must survive unloadable server versions; keep recovery independent of server layers.
-=======
 // oxlint-disable effecttsgo/node-builtin-import -- the launcher must survive unloadable server versions, so it uses Node built-ins without Effect
 // oxlint-disable effecttsgo/global-timers -- the launcher has no Effect runtime; its kill grace, lock retries and polls are plain timers
-// The launcher must survive unloadable server versions; use Node built-ins without Effect.
->>>>>>> refs/upstream-sync/pin
+// The launcher must survive unloadable server versions; keep recovery independent of server layers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -56,13 +50,10 @@ import {
 } from "./legacyServerOwner.ts";
 
 const HANDOFF_DELAY_MS = 2_000;
-<<<<<<< HEAD
 const QUIET_CHECK_TIMEOUT_MS = 5_000;
-=======
 // The client stops listening after 30s. Leave time to persist the selection and send acceptance.
 const UPDATE_REPLY_TIMEOUT_MS = 30_000;
 const UPDATE_SELECTION_BUDGET_MS = UPDATE_REPLY_TIMEOUT_MS - 5_000;
->>>>>>> refs/upstream-sync/pin
 /**
  * Restarts whenever the trial reports it is still migrating: migrations scale with the database,
  * and a missed window rolls back the database, so the next attempt would pay the same cost.
@@ -635,19 +626,11 @@ const filesystemBackupSpaceProbe: BackupSpaceProbe = {
     readCloneMetadataSpace(dbPath, backupRoot).catch(() => undefined),
 };
 
-<<<<<<< HEAD
-// A killed launcher skips the backup's cleanup, and retries only clear their own update's copy.
-// Update requests are refused while one is pending, so these scratch copies are no longer in use.
-async function removeAbandonedBackupCopies(backupRoot: string): Promise<void> {
-  for (const entry of await NodeFSP.readdir(backupRoot)) {
-    if (!entry.endsWith(".staging") && !entry.endsWith(".verify")) continue;
-=======
 // A new update request means the previous server got through startup. A local install can
 // clear the update record, so identify retained snapshots by name, never by exclusion.
 async function removeAbandonedBackupCopies(backupRoot: string): Promise<void> {
   for (const entry of await NodeFSP.readdir(backupRoot)) {
-    if (!entry.endsWith(".staging") && !entry.endsWith(".retained")) continue;
->>>>>>> refs/upstream-sync/pin
+    if (![".staging", ".verify", ".retained"].some((suffix) => entry.endsWith(suffix))) continue;
     await NodeFSP.rm(NodePath.join(backupRoot, entry), { recursive: true, force: true }).catch(
       () => undefined,
     );
@@ -1018,7 +1001,6 @@ async function restoreTarget(path: string): Promise<string> {
   throw new Error(`Too many symbolic links resolving ${path}.`);
 }
 
-<<<<<<< HEAD
 type DatabaseBackupProblem =
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "disk-space"; readonly reason: string };
@@ -1073,7 +1055,6 @@ async function databaseBackupProblem(
   }
 }
 
-=======
 // SQLite lets a database leave WAL mode only when no other connection holds state for it. One
 // that is open but has not read yet does not count: under exclusive locking mode, which keeps
 // the lock with no gap, it waits on its busy timeout and continues on the restored file.
@@ -1142,7 +1123,6 @@ async function applyStagedWal(staged: string): Promise<void> {
 // SQLite's lock no such process exists, so copy in place. Otherwise rename new files into place:
 // the holder keeps the old inodes, and SQLite skips its close-time checkpoint and WAL delete
 // once the file it opened has moved.
->>>>>>> refs/upstream-sync/pin
 async function restoreDatabaseBackup(
   baseDir: string,
   pending: PendingServiceUpdate,
@@ -2057,15 +2037,9 @@ export class Launcher {
     this.#child = managed;
     child.on("message", (value) => {
       const message = decodeServiceLauncherChildMessage(value);
-<<<<<<< HEAD
-      if (message !== undefined && message.type !== "quiet-report") {
-        this.#enqueue(() => this.#handleMessage(managed, message));
-      }
-=======
-      if (message === undefined) return;
+      if (message === undefined || message.type === "quiet-report") return;
       const receivedAt = performance.now();
       this.#enqueue(() => this.#handleMessage(managed, message, receivedAt));
->>>>>>> refs/upstream-sync/pin
     });
     child.once("exit", (code, signal) =>
       this.#enqueue(() => this.#handleExit(managed, code, signal)),
@@ -2074,11 +2048,6 @@ export class Launcher {
     if (role === "trial") this.#armPreparedTimeout(managed);
   }
 
-<<<<<<< HEAD
-  async #handleMessage(
-    child: ManagedChild,
-    message: Exclude<ServiceLauncherChildMessage, { readonly type: "quiet-report" }>,
-=======
   #armPreparedTimeout(child: ManagedChild): void {
     this.#clearTimer();
     this.#timer = setTimeout(
@@ -2089,9 +2058,8 @@ export class Launcher {
 
   async #handleMessage(
     child: ManagedChild,
-    message: ServiceLauncherChildMessage,
+    message: Exclude<ServiceLauncherChildMessage, { readonly type: "quiet-report" }>,
     receivedAt: number,
->>>>>>> refs/upstream-sync/pin
   ): Promise<void> {
     if (this.#child !== child || this.#stopping) return;
     if (message.type === "request-update") {
@@ -2429,7 +2397,6 @@ export class Launcher {
     else await this.#startChild(this.#state.activeVersion, "active", update);
   }
 
-<<<<<<< HEAD
   #holdRefusedRestore(pending: PendingServiceUpdate, reason: string): void {
     if (this.#stopRequested) return;
     this.#clearTimer();
@@ -2439,7 +2406,8 @@ export class Launcher {
       `[service-launcher] Refused to restore the database backup for update ${pending.id}: ${reason}. No server was started and the database was left as the failed update left it. Backup: ${backupDir}.\n`,
     );
     this.#timer = setInterval(() => undefined, 60 * 60_000);
-=======
+  }
+
   // Only a durable rollback can retire the snapshot from crash recovery.
   async #retainDatabaseBackup(updateId: string, reason: string): Promise<void> {
     const backupDir = databaseBackupDir(this.#baseDir, updateId);
@@ -2455,7 +2423,6 @@ export class Launcher {
     this.#log(
       `[service-launcher] Update failed (${reason}). Kept the pre-update database in ${retained} until the next update request.\n`,
     );
->>>>>>> refs/upstream-sync/pin
   }
 
   async #returnToPrevious(
@@ -2468,19 +2435,15 @@ export class Launcher {
       this.#child = null;
       await this.#terminate(child.process);
     }
-<<<<<<< HEAD
+    // A crash can leave a staged copy that holds the space the check below waits for.
+    await stagedRestorePath(pending)
+      .then(removeStagedRestore)
+      .catch(() => undefined);
     const retry = () => this.#returnToPrevious(pending, status, reason);
     if (await this.#deferForDiskSpace(retry)) return;
     const problem = await restoreDatabaseBackup(this.#baseDir, pending);
     if (problem?.kind === "disk-space") {
       await this.#deferForDiskSpace(retry, problem.reason);
-=======
-    // A crash can leave a staged copy that holds the space the check below waits for.
-    await stagedRestorePath(pending)
-      .then(removeStagedRestore)
-      .catch(() => undefined);
-    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
->>>>>>> refs/upstream-sync/pin
       return;
     }
     if (problem?.kind === "refused") {

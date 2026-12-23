@@ -3,7 +3,6 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-<<<<<<< HEAD
 import {
   EnvironmentId,
   RunId,
@@ -12,10 +11,6 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
-=======
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
->>>>>>> refs/upstream-sync/pin
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -49,7 +44,6 @@ const RIGHT_PANEL_KINDS = [
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
-<<<<<<< HEAD
 /** Holds ids only: Slack's API terms bar persisting message text. */
 export interface SlackSurface {
   readonly id: "slack";
@@ -57,10 +51,7 @@ export interface SlackSurface {
   readonly conversation?: SlackConversationRef;
 }
 
-export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
-=======
 export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code" | "artifacts";
->>>>>>> refs/upstream-sync/pin
 
 export type FileTabMode = "preview" | "kept";
 

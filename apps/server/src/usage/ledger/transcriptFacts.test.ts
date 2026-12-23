@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The cases write transcript files and hash the spec's input independently.
+// oxlint-disable effecttsgo/node-builtin-import -- The cases write transcript files and hash the spec's input independently.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

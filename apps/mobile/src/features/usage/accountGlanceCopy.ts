@@ -8,9 +8,9 @@ import type {
 import type { AccountProvider, EnvironmentId } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
-import { msg, part, plural } from "gt-react-native";
+import { msg, part, plural, mSource } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const DAY_MS = 86_400_000;
 
@@ -90,7 +90,7 @@ function whenText(at: DateTime.Utc, clock: GlanceClock, resolve: MessageResolver
 
 const PROVIDER_NAME: Record<AccountProvider, string> = { claudeAgent: "Claude", codex: "Codex" };
 
-export function poolTitle(pool: GlancePool, resolve: MessageResolver = m): string {
+export function poolTitle(pool: GlancePool, resolve: MessageResolver = mSource): string {
   if (pool.name !== null) return pool.name;
   const provider = PROVIDER_NAME[pool.defaultName.provider];
   const { ordinal } = pool.defaultName;
@@ -106,7 +106,7 @@ export function poolTitle(pool: GlancePool, resolve: MessageResolver = m): strin
 
 export function accountLabel(
   row: Pick<GlanceAccountRow, "label" | "defaultLabel">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (row.label !== null) return row.label;
   const { scope, ordinal } = row.defaultLabel;
@@ -134,7 +134,7 @@ export function accountStateText(
   state: GlanceAccountState,
   clock: GlanceClock,
   machineLabel: (environmentId: EnvironmentId) => string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GlanceText | null {
   switch (state._tag) {
     case "inUse":
@@ -198,7 +198,7 @@ export function forecastText(
   forecast: GlanceForecast,
   pool: Pick<GlancePool, "rows">,
   clock: GlanceClock,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GlanceText | null {
   switch (forecast._tag) {
     case "handsOff": {
@@ -252,7 +252,7 @@ export function forecastText(
 export function poolSentence(
   pool: Pick<GlancePool, "coverage">,
   clock: GlanceClock,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GlanceText | null {
   const { coverage } = pool;
   if (coverage === null) return null;
@@ -285,7 +285,7 @@ export function meterText(
   window: GlanceWindow,
   observedAt: DateTime.Utc | null,
   clock: GlanceClock,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): MeterText {
   const weekly = window.kind === "weekly";
   return {
@@ -304,14 +304,14 @@ export function meterText(
   };
 }
 
-export function machineNotReportingText(label: string, resolve: MessageResolver = m): string {
+export function machineNotReportingText(label: string, resolve: MessageResolver = mSource): string {
   return resolve(msg`${{ machine: label }} isn't reporting`);
 }
 
 export function partialUsageText(
   answered: number,
   total: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(msg`Usage from ${{ answered }} of ${{ total }} machines`);
 }

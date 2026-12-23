@@ -21,17 +21,8 @@ export function isAppModalPage(pathname: string) {
 
 export function isSidebarUtilityPage(pathname: string) {
   return (
-<<<<<<< HEAD
     pathname.startsWith("/projects/") ||
-    pathname === "/pull-requests" ||
-    pathname === "/issues" ||
-    pathname === "/notes" ||
-    pathname === "/workflows" ||
-    pathname === "/slack" ||
-    pathname === "/board"
-=======
-    pathname.startsWith("/projects/") || /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
->>>>>>> refs/upstream-sync/pin
+    /^\/(pull-requests|issues|notes|workflows|slack|board)\/?$/.test(pathname)
   );
 }
 
@@ -42,13 +33,9 @@ const SHELL_LESS_PATHS = new Set([
   "/pair",
   "/connect",
   "/connect-agent",
-<<<<<<< HEAD
-  GUEST_PAGE_PATH,
-  PENDING_PANEL_PATH,
-]);
-=======
   "/approve-agent",
   GUEST_PAGE_PATH,
+  PENDING_PANEL_PATH,
 ]);
 
 export function isShellLessPage(pathname: string) {
@@ -56,7 +43,6 @@ export function isShellLessPage(pathname: string) {
 }
 
 const isImporterPage = (pathname: string) => /^\/welcome\/?$/.test(pathname);
->>>>>>> refs/upstream-sync/pin
 
 let mainAppHref: string | null = null;
 interface AppModalReturnLocation {
@@ -137,21 +123,13 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       return;
     }
     const href = withoutAssistantCitationHash(router.state.location.href);
-<<<<<<< HEAD
-    appModalReturnHref = href;
-    // Only an entry that is exactly the return location can be stepped back to.
-    appModalReturnHistoryIndex =
-      href === router.state.location.href ? router.state.location.state.__TSR_index : null;
-    appModalReturnThreadTarget = readThreadRouteTarget(router);
-=======
     appModalReturnLocations.push({
       href,
       historyIndex,
       isHistoryEntry: href === router.state.location.href,
-      threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
+      threadTarget: readThreadRouteTarget(router),
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
->>>>>>> refs/upstream-sync/pin
     if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
   };
   record();

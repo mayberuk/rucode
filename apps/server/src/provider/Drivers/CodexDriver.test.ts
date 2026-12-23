@@ -33,6 +33,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelManifest from "../ModelManifest.ts";
@@ -421,6 +422,15 @@ it.layer(layerTest)("CodexDriver", (it) => {
         updateCommand: null,
       });
     }).pipe(
+      Effect.updateService(ProviderHost.ProviderHost, (host) => ({
+        ...host,
+        settings: {
+          ...host.settings,
+          get: host.settings.get.pipe(
+            Effect.map((settings) => ({ ...settings, enableProviderUpdateChecks: true })),
+          ),
+        },
+      })),
       Effect.provide(
         ServerSecretStore.layer.pipe(
           Layer.provide(
@@ -555,11 +565,12 @@ it.layer(layerTest)("CodexDriver", (it) => {
   it.effect.skipIf(windowsHost)("signs out through the home its credential key names", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const tempDir = yield* fs
         .makeTempDirectoryScoped({ prefix: "t3-codex-signout-" })
         .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
-      const realHome = NodePath.join(tempDir, "real-home");
-      const alias = NodePath.join(tempDir, "alias");
+      const realHome = path.join(tempDir, "real-home");
+      const alias = path.join(tempDir, "alias");
       yield* fs.makeDirectory(realHome);
       yield* fs.symlink(realHome, alias);
       const launchedHomes: Array<unknown> = [];

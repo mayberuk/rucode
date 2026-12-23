@@ -7,7 +7,6 @@ import {
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
-  ProviderRequestKind,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -143,17 +142,13 @@ import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
-<<<<<<< HEAD
-import { readableSearchText } from "./messageSearchIndex.ts";
-import { CALL_KEY, pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
-=======
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
+import { CALL_KEY, pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 import {
   OPEN_REMOTE_DELEGATED_TASK,
   REMOTE_DELEGATED_TASK_CONDITION,
 } from "./remoteDelegatedTask.ts";
->>>>>>> refs/upstream-sync/pin
 import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
@@ -1071,13 +1066,9 @@ export interface ProjectionStoreV2Shape {
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
     readonly snooze: boolean;
-<<<<<<< HEAD
     /** Also returns a failure from the last day that nothing waits on, so another account can take it. */
     readonly crossAccount?: boolean;
-  }) => Effect.Effect<ReadonlyArray<ProjectionLimitRecoveryCandidate>, ProjectionStoreV2Error>;
-=======
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
->>>>>>> refs/upstream-sync/pin
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
@@ -1868,17 +1859,12 @@ type ShellThreadRow = {
   readonly latest_run_completed_at: string | null;
   readonly latest_run_stop_requested: number;
   readonly latest_run_background_wake: number;
-<<<<<<< HEAD
   readonly latest_run_quiet_wake: number | null;
-  readonly active_run_id: string | null;
-  readonly active_run_status: string | null;
-  readonly active_run_requested_at: string | null;
-=======
   readonly latest_run_quiet_tools_json: string | null;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
+  readonly active_run_requested_at: string | null;
   readonly handoff_blocked: number;
->>>>>>> refs/upstream-sync/pin
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
   readonly runless_work_status: string | null;
@@ -2087,6 +2073,7 @@ const decodeSubagentThreadIds = Schema.decodeUnknownEffect(
 
 const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   ...PullRequestThread.fields,
+  createdBy: fields.createdBy,
   handoff: fields.handoff,
   activeProviderThreadId: fields.activeProviderThreadId,
   delegatedFrom: fields.delegatedFrom,
@@ -2096,6 +2083,7 @@ const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   snoozedUntil: fields.snoozedUntil,
   snoozedAt: fields.snoozedAt,
   lastSnoozeWakeAt: fields.lastSnoozeWakeAt,
+  possibleQuestionAt: fields.possibleQuestionAt,
 }));
 const decodeSweepThread = Schema.decodeUnknownEffect(Schema.fromJsonString(SweepThread));
 
@@ -2734,11 +2722,8 @@ export function threadShellFromProjection(
       ),
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
-<<<<<<< HEAD
     latestRunQuietWake: latestRun != null && isQuietWakeRunForShell(latestRun, projection),
-=======
     latestRunQuiet: latestRun != null && isQuietRunForShell(latestRun, projection),
->>>>>>> refs/upstream-sync/pin
     activeRunId: activeRun?.id ?? null,
     blockedOnThreadWait: deriveBlockedOnThreadWait({ activeRun, turnItems: projection.turnItems }),
     // Every run, silent and held ones too, as ThreadHandoff.start checks them.
@@ -2883,7 +2868,6 @@ function isBackgroundWakeRunForShell(
 }
 
 /**
-<<<<<<< HEAD
  * A wake is the latest run when an earlier run it queued behind ends, or when a subagent holding
  * back that run's completion does, so it announces both.
  */
@@ -2910,7 +2894,11 @@ function isQuietWakeRunForShell(
           )) &&
         !isSilentRunForShell(earlier, projection) &&
         !isBackgroundWakeRunForShell(earlier, projection),
-=======
+    )
+  );
+}
+
+/**
  * A scheduled task run that completed and said nothing: no text, attachment, steer, output,
  * sent message or rendered page.
  */
@@ -2936,13 +2924,10 @@ function isQuietRunForShell(
         item.type === "dynamic_tool" &&
         item.status === "completed" &&
         isToolReply(item),
->>>>>>> refs/upstream-sync/pin
     )
   );
 }
 
-<<<<<<< HEAD
-=======
 /** A tool call that showed the user a message or page, which counts as the run's reply. */
 function isToolReply(item: { readonly toolName: string | null; readonly output?: unknown }) {
   return sentMessageFromToolItem(item) !== undefined || htmlRenderFromToolItem(item) !== undefined;
@@ -2965,7 +2950,6 @@ const quietRunFromToolsJson = (json: string | null) =>
           Effect.orElseSucceed(() => false),
         );
 
->>>>>>> refs/upstream-sync/pin
 function isInterruptibleRunForShell(run: OrchestrationV2ThreadProjection["runs"][number]): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
 }
@@ -2989,11 +2973,8 @@ type ShellThreadState = {
   readonly latestRunCompletedAt: DateTime.Utc | null;
   readonly latestRunStopRequested: boolean;
   readonly latestRunBackgroundWake: boolean;
-<<<<<<< HEAD
   readonly latestRunQuietWake: boolean;
-=======
   readonly latestRunQuiet: boolean;
->>>>>>> refs/upstream-sync/pin
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
   readonly handoffBlocked: boolean;
@@ -3099,11 +3080,8 @@ function shellFromState(input: {
     latestRunCompletedAt: input.state.latestRunCompletedAt,
     latestRunStopRequested: input.state.latestRunStopRequested,
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
-<<<<<<< HEAD
     latestRunQuietWake: input.state.latestRunQuietWake,
-=======
     latestRunQuiet: input.state.latestRunQuiet,
->>>>>>> refs/upstream-sync/pin
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
@@ -3159,26 +3137,16 @@ function shellFromState(input: {
   };
 }
 
-<<<<<<< HEAD
-// Dynamic tool output the client reads inline (HTML, MCP apps, images, delegated tasks, sent
-// messages, coordinator calls for the wake row), so its work group never defers. Mirrors migration
-// 095's LIKE backfill (raise_call came later); a tool name counts anywhere after the first toolName.
-=======
-// Dynamic tool output the client renders inline (HTML, MCP apps, viewed images, delegated
-// tasks, messages sent to the user, Home Screen widgets), so its work group never defers. Mirrors the LIKE backfill
-// in migration 095, where a tool name counts anywhere after the first toolName. Searching from
-// that first one once avoids rescanning the payload for every nested toolName.
->>>>>>> refs/upstream-sync/pin
+// Dynamic tool output the client reads inline (HTML, MCP apps, images, tasks, sent messages,
+// widgets, coordinator calls) never defers its work group. Mirrors migration 095's LIKE backfill
+// (raise_call came later): a tool name counts anywhere after the first toolName, and searching
+// from there once avoids rescanning the payload for every nested toolName.
 const INLINE_WORK_OUTPUT = new RegExp(
   `htmlRender|${MCP_APP_OUTPUT_KEY}|"viewedImagePath"|sentMessage`,
   "i",
 );
 const TOOL_NAME_PREFIX = /"toolName":"/i;
-<<<<<<< HEAD
-const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|coordinator.raise.call)"/is;
-=======
-const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.widget.set)"/is;
->>>>>>> refs/upstream-sync/pin
+const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.widget.set|coordinator.raise.call)"/is;
 
 const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
@@ -7502,7 +7470,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
-        const crossAccount = options.crossAccount === true;
+        // Ends with refusedContinuationRetryAt's last backoff step.
+        const waitsOnLimit = sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))`;
+        const crossAccountRetry = sql`(
+          ${booleanInt(options.crossAccount === true)}
+          AND julianday(COALESCE(r.completed_at, r.requested_at)) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
+        )`;
         const rows = yield* sql<{
           readonly payload_json: string;
           readonly run_id: string;
@@ -7575,38 +7548,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             )
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
-<<<<<<< HEAD
-            AND (
-              (
-                ${booleanInt(crossAccount)}
-                AND julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt'))) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
-              )
-              OR (
-                json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
-                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
-              )
-            )
-            AND (
-              (
-                json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
-                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
-                AND json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
-                AND json_extract(t.payload_json, '$.limitRecovery.resetAt') IS json_extract(item.payload_json, '$.failure.resetAt')
-                AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
-                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(options.now)})
-=======
             AND ${
               options.activeLimitsOnly
                 ? sql`(julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
                   OR (json_extract(item.payload_json, '$.failure.resetAt') IS NULL
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
-                : sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))
+                : sql`(${waitsOnLimit} OR ${crossAccountRetry})
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND (
               (
-                json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
->>>>>>> refs/upstream-sync/pin
+                ${waitsOnLimit}
+                AND json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
                 AND (
                   json_extract(t.payload_json, '$.limitRecovery.resetAt') IS json_extract(item.payload_json, '$.failure.resetAt')
                   OR NOT ${laterReset}
@@ -7628,23 +7581,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   json_extract(t.payload_json, '$.limitRecovery.runId') IS NOT r.run_id
                   OR (
                     json_extract(t.payload_json, '$.limitRecovery.resetAt') IS NOT json_extract(item.payload_json, '$.failure.resetAt')
-                    AND ${laterReset}
+                    AND (${laterReset} OR NOT ${refusedContinuation})
                   )
                 )
                 AND (
                   ${booleanInt(options.autoResume)}
                   OR (${booleanInt(options.snooze)} AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)}))
-<<<<<<< HEAD
-                  OR (
-                    ${booleanInt(crossAccount)}
-                    AND julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt'))) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
-=======
+                  OR ${crossAccountRetry}
                   -- A per-thread resume of the run a refused continuation retries carries over.
                   OR (
                     ${refusedContinuation}
                     AND json_extract(t.payload_json, '$.limitRecovery.runId') IS json_extract(r.payload_json, '$.usageLimitContinuationOfRunId')
                     AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
->>>>>>> refs/upstream-sync/pin
                   )
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
@@ -12960,7 +12908,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
-<<<<<<< HEAD
     // Mirrors isQuietWakeRunForShell.
     const isQuietWakeShellRun = (alias: string) => {
       const run = sql.literal(alias);
@@ -12995,7 +12942,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       )`;
     };
 
-=======
     // Mirrors isQuietRunForShell up to the tool check, which quietRunFromToolsJson finishes.
     // NULL when the run is not a quiet candidate, else a JSON array of its possible tool replies.
     // A sent message or rendered page always sets inline_work_output, and the markers keep
@@ -13095,14 +13041,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     )`;
     const latestUserMessageAt = latestUserMessage(false);
     const latestUserAuthoredMessageAt = latestUserMessage(true);
-    const linkReplyAt = sql`CASE WHEN EXISTS (
+    // Only a waiting link card or an open question reads the reply time.
+    const awarenessReplyAt = sql`CASE WHEN EXISTS (
       SELECT 1 FROM orchestration_v2_projection_turn_items link
         INDEXED BY orchestration_v2_projection_turn_items_waiting_link_idx
       WHERE link.thread_id = t.thread_id
         AND link.type = 'link_request' AND link.status = 'waiting'
-    ) THEN ${latestUserAuthoredMessageAt} END`;
+    ) OR CASE WHEN instr(t.payload_json, '"openQuestions"') > 0
+      THEN json_type(t.payload_json, '$.openQuestions[0]') IS NOT NULL
+      ELSE 0 END
+    THEN ${latestUserAuthoredMessageAt} END`;
 
->>>>>>> refs/upstream-sync/pin
     const selectShellThreadRows = (
       threadId?: ThreadId,
       {
@@ -13139,24 +13088,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND stop_request.type = 'run_interrupt_request' AND stop_request.status <> 'cancelled'
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
-<<<<<<< HEAD
               ${isQuietWakeShellRun("presented")} AS latest_run_quiet_wake,
-              active.run_id AS active_run_id,
-              active.status AS active_run_status,
-              active.requested_at AS active_run_requested_at,
-              (
-                SELECT r.status
-                -- Read active runs by status. Walking the ordinal index to skip this sort
-                -- reads every run of a thread with none active.
-                FROM orchestration_v2_projection_runs r
-=======
               ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
+              active.requested_at AS active_run_requested_at,
               -- Mirrors ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES over every run, held ones too.
               EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs r
->>>>>>> refs/upstream-sync/pin
                   INDEXED BY orchestration_v2_projection_runs_thread_status_idx
                 WHERE r.thread_id = t.thread_id
                   AND r.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
@@ -13257,7 +13196,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS pending_link_request_payload_json,
               ${awarenessOnly ? sql`NULL` : latestUserMessageAt} AS latest_user_message_at,
-              ${awarenessOnly ? linkReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
+              ${awarenessOnly ? awarenessReplyAt : latestUserAuthoredMessageAt} AS latest_user_authored_message_at,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -13607,17 +13546,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               r.status AS latest_run_status,
               r.requested_at AS latest_run_requested_at,
               json_extract(r.payload_json, '$.startedAt') AS latest_run_started_at,
-<<<<<<< HEAD
               -- A provider-native child has no run; its task's end stands in for one.
               COALESCE(r.completed_at, CASE WHEN r.run_id IS NULL THEN (
                 SELECT MAX(json_extract(task.payload_json, '$.completedAt'))
                 FROM orchestration_v2_projection_subagents task
                 WHERE task.child_thread_id = t.thread_id
               ) END) AS latest_run_completed_at,
-=======
-              r.completed_at AS latest_run_completed_at,
               ${quietShellRunTools("r")} AS latest_run_quiet_tools_json,
->>>>>>> refs/upstream-sync/pin
               (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
@@ -13991,11 +13926,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             : DateTime.makeUnsafe(row.latest_run_completed_at);
         let latestRunStopRequested = row.latest_run_stop_requested === 1;
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
-<<<<<<< HEAD
         let latestRunQuietWake = row.latest_run_quiet_wake === 1;
-=======
         let latestRunQuiet = yield* quietRunFromToolsJson(row.latest_run_quiet_tools_json);
->>>>>>> refs/upstream-sync/pin
         if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
           const blockingFailure = yield* decodeTurnItemPayload(
             row.blocking_failure_payload_json,
@@ -14010,11 +13942,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             latestRunId = RunId.make(row.blocking_run_id);
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
-<<<<<<< HEAD
             latestRunQuietWake = false;
-=======
             latestRunQuiet = false;
->>>>>>> refs/upstream-sync/pin
             latestRunStatus = "failed";
             latestRunRequestedAt =
               row.blocking_run_requested_at === null
@@ -14065,11 +13994,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunCompletedAt,
           latestRunStopRequested,
           latestRunBackgroundWake,
-<<<<<<< HEAD
           latestRunQuietWake,
-=======
           latestRunQuiet,
->>>>>>> refs/upstream-sync/pin
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:
@@ -14358,15 +14284,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_provider_threads provider_thread
         WHERE ${providerThreadHasPendingTasksSql}
       )
-<<<<<<< HEAD
-      -- CASE limits json_each to linked threads. SQLite 3.50 evaluates both AND operands here.
-      OR CASE WHEN ${indexedField("$.pullRequests[0]", "json_type")} IS NOT NULL
-        THEN EXISTS (
-          SELECT 1 FROM json_each(t.payload_json, '$.pullRequests') link
-          WHERE json_type(link.value, '$.watch') IS NOT NULL
-        )
-        ELSE 0 END
-=======
       -- One list for the whole read: only watch candidates parse their links. CASE, not AND:
       -- SQLite 3.50 evaluates both AND operands here.
       OR t.thread_id IN (
@@ -14389,7 +14306,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
       AND ${indexedField("$.lineage.sideChat")} IS NOT 1
       AND ${indexedField("$.lineage.workflowStep")} IS NOT 1
->>>>>>> refs/upstream-sync/pin
     `;
 
     const getAgentAwarenessSnapshot = Effect.fn("ProjectionStore.getAgentAwarenessSnapshot")(
@@ -14541,12 +14457,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               latestRunCompletedAt: state.latestRunCompletedAt,
               latestRunStopRequested: state.latestRunStopRequested,
               latestRunBackgroundWake: state.latestRunBackgroundWake,
-<<<<<<< HEAD
               latestRunQuietWake: state.latestRunQuietWake,
               latestUserAuthoredMessageAt: state.latestUserAuthoredMessageAt,
-=======
               latestRunQuiet: state.latestRunQuiet,
->>>>>>> refs/upstream-sync/pin
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,
               runningSubagentCount: state.runningSubagentCount,

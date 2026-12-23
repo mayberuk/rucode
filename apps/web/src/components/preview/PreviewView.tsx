@@ -59,22 +59,13 @@ import {
   resolveExternalServerUrl,
   resolveIter8PageExternalUrl,
 } from "~/browser/browserTargetResolver";
-<<<<<<< HEAD
+import { environmentCatalog } from "~/connection/catalog";
 import {
   useEnvironmentSupportsServerBrowser,
   useProject,
   useQuietThreadShell,
 } from "~/state/entities";
-import {
-  useEnvironment,
-  useEnvironmentHttpBaseUrl,
-  usePrimaryEnvironmentId,
-} from "~/state/environments";
-=======
-import { environmentCatalog } from "~/connection/catalog";
-import { useEnvironmentSupportsServerBrowser } from "~/state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
->>>>>>> refs/upstream-sync/pin
 import { previewEnvironment } from "~/state/preview";
 import { usePreviewStreamAccess } from "~/state/previewStream";
 import { useAtomCommand } from "~/state/use-atom-command";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect has no raw loopback HTTP listener or constant-time compare.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect has no raw loopback HTTP listener or constant-time compare.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 

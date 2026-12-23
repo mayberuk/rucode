@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatFileAttachment,
@@ -11,16 +10,10 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, plural, part } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
-import { collectInlineContextIds } from "../../lib/composerContextReferences";
-import { type NoteChipRef, noteContextId, noteSnapshotRecords } from "../../lib/noteContext";
-=======
-import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
-import { mSource, msg } from "gt-react";
+import { mSource, msg, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
->>>>>>> refs/upstream-sync/pin
+import { type NoteChipRef, noteContextId, noteSnapshotRecords } from "../../lib/noteContext";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 
 /** Compare user content, including edited image bytes, without treating upload metadata as an edit. */
@@ -58,7 +51,6 @@ export function referencedThreadContexts(draft: {
   return draft.threadContexts.filter((record) => referenced.has(record.contextId));
 }
 
-<<<<<<< HEAD
 /** Attached notes the prompt still links to, in the order the prompt names them. */
 export function referencedNoteContexts(draft: {
   readonly prompt: string;
@@ -153,7 +145,7 @@ export async function prepareNoteSend(input: {
 
 export function skippedNoteFilesCopy(
   skippedFiles: ReadonlyArray<SkippedNoteFile>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly description: string } {
   const reasonOf = (file: IssueSnapshotSkippedFile) => {
     switch (file.reason) {
@@ -179,7 +171,7 @@ export function skippedNoteFilesCopy(
 
 export function noteSendFailureCopy(
   preparation: Exclude<NoteSendPreparation, { readonly status: "ready" }>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly description: string } {
   switch (preparation.status) {
     case "elsewhere":
@@ -252,7 +244,8 @@ export async function linkSentNotes(input: {
     }),
   );
   return outcomes.filter((note): note is NoteChipRef => note !== null);
-=======
+}
+
 interface ThreadReaders {
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly candidateEnvironmentIds: ReadonlyArray<EnvironmentId>;
@@ -279,7 +272,6 @@ export function environmentsReadingEveryThread(input: ThreadReaders): Environmen
           input.linkedEnvironments.has(record.environmentId),
       ),
   );
->>>>>>> refs/upstream-sync/pin
 }
 
 /** Why a send waits for the user to pick a machine when no machine was chosen automatically. */
