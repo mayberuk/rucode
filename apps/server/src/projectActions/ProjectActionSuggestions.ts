@@ -92,7 +92,9 @@ const make = Effect.gen(function* () {
           .makeTempDirectoryScoped({ prefix: "t3code-project-actions-" })
           .pipe(
             Effect.tapError((error) =>
-              Effect.logWarning("Project action suggestions could not make a directory.", { error }),
+              Effect.logWarning("Project action suggestions could not make a directory.", {
+                error,
+              }),
             ),
             Effect.mapError(
               () => new ProjectActionsSuggestError({ message: "Could not prepare suggestions." }),
