@@ -2015,9 +2015,8 @@ it("a rate-limited run shows its banner in the composer", async () => {
   expect(runHeader()).not.toBeNull();
 });
 
-/** Resubscribes the shell, which still lists the threads of the first case in this file to load it. */
-async function reloadShell(threadId: ThreadId) {
-  appAtomRegistry.refresh(environmentShell.stateAtom(ENVIRONMENT_ID));
+/** Offline, the thread view stays only for a thread the shell lists. */
+async function shellLists(threadId: ThreadId) {
   await vi.waitFor(() =>
     expect(
       Option.getOrNull(
@@ -2055,8 +2054,7 @@ it("an offline run's banner replaces the environment banner, and its Retry now r
     }),
   );
   await vi.waitFor(() => expect(runHeader()).not.toBeNull());
-  // Offline, the thread view stays only for a thread the shell lists.
-  await reloadShell(driver.id);
+  await shellLists(driver.id);
 
   using connection = await dropConnection();
   const runBanner = page.getByText(
@@ -2140,7 +2138,7 @@ it("a device awaiting approval keeps its environment banner in the run view", as
     }),
   );
   await vi.waitFor(() => expect(runHeader()).not.toBeNull());
-  await reloadShell(driver.id);
+  await shellLists(driver.id);
 
   using _connection = await dropConnection();
   await expect
