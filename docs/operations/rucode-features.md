@@ -175,3 +175,4 @@ A pull request that touches a path an adoption row owns must update that row or 
 | Row | Paths | Behavior check | Reason | Date |
 | --- | --- | --- | --- | --- |
 | Lockfile | `pnpm-lock.yaml` | `scripts/check-changed.ts` | The fork lockfile carries extra packages and `vp i` regenerates it after every sync. The script's dependency-change install check verifies the result. | 2026-12-23 |
+| Handoff and peer links | `apps/server/src/peer/PeerForwarding.ts`<br>`apps/server/src/peer/PeerForwarding.test.ts` | `apps/server/src/peer/PeerForwarding.test.ts` | `t3_thread_read` removes `include` before forwarding to a linked environment, because older versions refuse unknown arguments. Keep this and its test when taking upstream's side. | 2026-12-23 |
