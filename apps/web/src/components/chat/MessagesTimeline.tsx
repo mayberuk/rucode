@@ -2367,7 +2367,7 @@ function CoordinatorWakesTimelineRow({
               <span className="w-16 shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">
                 {formatShortTimestamp(wake.createdAt, ctx.timestampFormat)}
               </span>
-              <div className="min-w-0 break-words">
+              <div className="flex min-w-0 flex-col gap-2 break-words">
                 {wake.items.length > 0 ? (
                   <ul className="flex flex-col gap-1 text-muted-foreground">
                     {wake.items.map((item, index) => (
