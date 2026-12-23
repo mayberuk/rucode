@@ -13,7 +13,7 @@
 3. Sign in on the page that opens in your browser. For Claude, if the page shows a code, paste it into RuCode. For Codex on another machine, RuCode shows a code instead: enter it on the sign-in page. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
 4. Give the account a name, icon and colour, then confirm.
 
-You can start **Add account** from the web or desktop app on another computer, or from a browser on your phone. **Settings → Accounts** and **Add account** are unavailable in the native mobile app. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
+You can start **Add account** from the web or desktop app on another computer, or from a browser on your phone. The native mobile app starts it from **Usage → Accounts**; it has no **Settings → Accounts** canvas. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
 
 ## Sign in again
 
@@ -73,7 +73,7 @@ A Codex thread whose account has run out of allowance either moves to another ac
 
 A Claude thread never moves at a limit on its own. It follows the resume settings above, and you can pin it to another account yourself.
 
-Each move leaves a divider in the thread. Select it to see the reason, the two accounts and how long until the old window would have reset. The account chip shows which account the thread is on. The native mobile app shows no chip, banner or divider, though threads there still move by the same rules. For a Codex thread, the banner above the composer says when the next turn will move: "Next turn moves to Spare" when it moves now, or "Moves to Spare at 5% left" when a move point is within 3 points.
+Each move leaves a divider in the thread. Select it to see the reason, the two accounts and how long until the old window would have reset. The account chip shows which account the thread is on. The native mobile app shows the chip, the banner and the divider too, except that its banner does not warn about an early move, which only the divider reports afterwards. For a Codex thread, the banner above the composer says when the next turn will move: "Next turn moves to Spare" when it moves now, or "Moves to Spare at 5% left" when a move point is within 3 points.
 
 **Pin to an account** keeps a thread on that account until you choose **Automatic** again, and it works for Claude and Codex threads alike. Open the account chip in the composer and choose **Pin to** an account, or use **Pin to** in the banner or on a divider. A pin to another account takes effect on the thread's next turn. A pinned thread never moves on its own: at a limit it stays on its account and follows the resume settings above.
 
