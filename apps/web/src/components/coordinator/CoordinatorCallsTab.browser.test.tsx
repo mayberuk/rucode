@@ -231,6 +231,14 @@ const setup = () => {
   generation = 0;
 };
 
+async function openGroup(screen: Screen, name: RegExp) {
+  const trigger = screen.getByRole("button", { name });
+  await trigger.click();
+  const panel = document.getElementById(trigger.element().getAttribute("aria-controls")!)!;
+  // While it opens, scrolling a clipped button into view moves it off the mouse again.
+  await vi.waitFor(() => expect(panel.clientHeight).toBe(panel.scrollHeight));
+}
+
 describe("Desk call card encodings", () => {
   const full = waiting("full", {
     options: [
@@ -382,7 +390,7 @@ describe("Desk call card encodings", () => {
       ),
     );
     await using screen = await render(<Calls />);
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
     expect(screen.container.querySelector("[data-call-reverse]")).toBeNull();
     await screen.getByRole("button", { name: "Ask why" }).click();
     const chip = screen.container.querySelector<HTMLElement>('[data-call-reverse="irreversible"]')!;
@@ -497,7 +505,7 @@ describe("Desk call decisions", () => {
       AsyncResult.success({ call: call(value.input.callId.slice(5)) }),
     );
     await using screen = await renderTab();
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
     const within = (id: string) => {
       const article = screen.container.querySelector(`[data-call-id="call_${id}"]`)!;
       return (name: string) =>
@@ -662,7 +670,7 @@ describe("Desk call decisions", () => {
 
     await vi.waitFor(() => expect(screen.container.querySelector("article")).toBeNull());
     expect(screen.container.textContent).not.toContain("Not confirmed");
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Reviewed today/);
     expect(screen.container.querySelector('[data-reviewed-call="call_w1"]')).toMatchTextContent(
       /Approved at (2:30|14:30)/,
     );
@@ -689,7 +697,7 @@ describe("Desk reviewed today", () => {
     );
     await using screen = await render(<Calls />);
 
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Reviewed today/);
     const today = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
     const earlier = screen.container.querySelector('[data-reviewed-call="call_d1"]')!;
 
@@ -712,7 +720,7 @@ describe("Desk reviewed today", () => {
     decideWith(["call_k1"], () => AsyncResult.success({ call: review("k1") }));
     await using screen = await render(<Calls />);
 
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Reviewed today/);
     await screen.getByRole("button", { name: "Undo" }).click();
 
     expect(rpc.decide).toHaveBeenCalledExactlyOnceWith({
@@ -722,7 +730,7 @@ describe("Desk reviewed today", () => {
     await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     await setFeed(liveFeed(snapshot({ open: [review("k1")] })));
     expect(screen.container.textContent).not.toContain("Reviewed today");
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
     await expect.element(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
   });
 
@@ -734,7 +742,7 @@ describe("Desk reviewed today", () => {
     decideWith(["call_k1"], () => refusal("Too late to undo"));
     await using screen = await render(<Calls />);
 
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Reviewed today/);
     await screen.getByRole("button", { name: "Undo" }).click();
 
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Too late to undo");
@@ -752,7 +760,7 @@ describe("Desk reviewed today", () => {
       .element(screen.getByRole("button", { name: /Reviewed today.*1/ }))
       .toHaveAttribute("aria-expanded", "false");
     expect(screen.container.querySelector('[data-reviewed-call="call_k1"]')).toBeNull();
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Reviewed today/);
     expect(screen.container.querySelector('[data-reviewed-call="call_k1"]')).not.toBeNull();
   });
 
@@ -767,7 +775,7 @@ describe("Desk reviewed today", () => {
     );
     await using screen = await render(<Calls />);
 
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Reviewed today/);
     await expect.element(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     const row = screen.container.querySelector('[data-reviewed-call="call_k1"]')!;
     await userEvent.hover(page.elementLocator(row));
@@ -790,7 +798,7 @@ describe("Desk call ask why", () => {
       Promise.resolve(AsyncResult.success({ call: review("w1", { askWhy: [asked] }) })),
     );
     await using screen = await renderTab();
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
 
     // The group slides open and can carry the button away between mouse down and mouse up.
     const askWhy = screen.getByRole("button", { name: "Ask why" });
@@ -835,7 +843,7 @@ describe("Desk call ask why", () => {
     setup();
     await setFeed(liveFeed(snapshot({ open: [review("w1")] })));
     await using screen = await renderTab();
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
 
     await screen.getByRole("button", { name: "Ask why" }).click();
     await expect.element(screen.getByRole("button", { name: "Send question" })).toBeDisabled();
@@ -851,7 +859,7 @@ describe("Desk call ask why", () => {
       ),
     );
     await using screen = await renderTab();
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
 
     await screen.getByRole("button", { name: "Ask why" }).click();
     await screen.getByRole("textbox", { name: "Ask about this call" }).fill("Why?");
@@ -888,7 +896,7 @@ describe("Desk call ask why", () => {
       ),
     );
     await using screen = await renderTab();
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
+    await openGroup(screen, /Decided for you/);
 
     await expect.element(screen.getByText("Is it safe?")).toBeVisible();
     await expect.element(screen.getByText("Yes, reversible.")).toBeVisible();
@@ -912,8 +920,8 @@ describe("Desk call read-only access", () => {
         <Calls />
       </CoordinatorReadOnlyProvider>,
     );
-    await screen.getByRole("button", { name: /Decided for you/ }).click();
-    await screen.getByRole("button", { name: /Reviewed today/ }).click();
+    await openGroup(screen, /Decided for you/);
+    await openGroup(screen, /Reviewed today/);
     for (const name of ["Approve", "Not now", "Keep", "Reverse", "Undo"]) {
       await expect.element(screen.getByRole("button", { name })).toBeDisabled();
     }
@@ -941,7 +949,7 @@ it("prevents stale decisions until the connection recovers", async () => {
   const snap = snapshot({ open: [waiting("w1"), review("r1")] });
   await setFeed(lostFeed(snap));
   await using screen = await renderTab();
-  await screen.getByRole("button", { name: /Decided for you/ }).click();
+  await openGroup(screen, /Decided for you/);
   for (const name of ["Approve", "Not now", "Keep", "Reverse", "Ask why"]) {
     const action = screen.getByRole("button", { name, exact: true });
     await expect.element(action).toBeDisabled();

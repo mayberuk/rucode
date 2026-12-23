@@ -307,6 +307,9 @@ const cardRow = (id: string) => card()?.querySelector<HTMLElement>(`[data-card-r
 async function openCard(screen: Screen) {
   await userEvent.hover(coordinatorRow(screen));
   await vi.waitFor(() => expect(card()).not.toBeNull());
+  // The card grows as it opens, which would slide a small target out from under the mouse.
+  const popup = card()!.closest("[data-slot=preview-card-popup]")!;
+  await vi.waitFor(() => expect(getComputedStyle(popup).scale).toBe("none"));
 }
 
 describe("SidebarCoordinatorRow", () => {
