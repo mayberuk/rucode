@@ -28,9 +28,9 @@ import type {
 } from "@t3tools/contracts";
 import { paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
-import { T, useMessages } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -192,8 +192,11 @@ export function AccountGlanceRow(props: {
   readonly waiting: boolean;
   readonly machineLabel: (environmentId: EnvironmentId) => string;
   readonly first: boolean;
+  /** Set when this connection may sign the account in again on the machine that lost it. */
+  readonly onSignIn?: () => void;
 }) {
   const { row, clock } = props;
+  const gt = useGT();
   const m = useMessages();
   const state = accountStateText(row.state, clock, props.machineLabel, m);
   const forecast = forecastText(row.forecast, props.pool, clock, m);
@@ -203,15 +206,17 @@ export function AccountGlanceRow(props: {
     row.forecast._tag === "lastReading"
       ? []
       : [row.fiveHour, row.weekly].filter((window) => window !== null);
+  const name = accountLabel(row, m);
+  // A grouped row hides its children from assistive tech, which would hide the Sign in pill.
   return (
     <View
-      accessible
+      accessible={props.onSignIn === undefined}
       className={cn("gap-1 px-4 py-3", !props.first && "border-t border-border-subtle")}
     >
       <View className="flex-row items-center gap-2">
         <AccountSwatch icon={row.icon} color={row.color} />
         <Text className="shrink text-sm font-t3-medium text-foreground" numberOfLines={1}>
-          {accountLabel(row, m)}
+          {name}
         </Text>
         {plan === null ? null : (
           <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
@@ -232,6 +237,19 @@ export function AccountGlanceRow(props: {
               {state.text}
             </Text>
           </View>
+        )}
+        {props.onSignIn === undefined ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Sign in to ${{ account: name }}`}
+            hitSlop={8}
+            onPress={props.onSignIn}
+            className="rounded-full bg-subtle-strong px-3 py-1 active:opacity-70"
+          >
+            <Text className="text-xs font-t3-medium text-foreground">
+              <T>Sign in</T>
+            </Text>
+          </Pressable>
         )}
       </View>
       {forecast === null ? null : (

@@ -145,6 +145,7 @@ import {
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
+import { AccountSignInRouteScreen } from "./features/accounts/AccountSignInRouteScreen";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
@@ -866,6 +867,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: GitConfirmSheet,
       linking: `${THREAD_LINKING_PREFIX}/git-confirm`,
       options: sheetRoute({ detent: 0.55, maxDetent: 0.7, androidFit: true }),
+    }),
+    AccountSignIn: createNativeStackScreen({
+      screen: AccountSignInRouteScreen,
+      options: sheetRoute({ detent: 0.55 }),
     }),
     ...SETTINGS_SCREENS,
     SettingsLegal: createNativeStackScreen({

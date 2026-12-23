@@ -11388,6 +11388,69 @@
   "a1a79b14515e8dba": "Não foi possível carregar este vídeo. Verifique a conexão e tente novamente.",
   "df9802dc2391f80d": "Não foi possível abrir o vídeo",
   "1f38fd1449f594cc": "Não foi possível carregar ou reproduzir este vídeo. Verifique a conexão ou toque e segure o vídeo para salvar ou compartilhar o original.",
+  "c943cb9a79d665ba": "Cole o código ou o endereço em que o navegador parou",
+  "982c471455cc6737": "Código ou endereço",
+  "486875c2bf7a5c8c": "Não foi possível copiar o código.",
+  "9748c9521b19387c": "Aguardando você terminar no navegador. Isto fecha sozinho.",
+  "6935c2db23e386b8": "Colar o endereço em que o navegador parou",
+  "6d1af0c523757132": "Abrir claude.ai",
+  "cd31ebcb15054d4a": "Nome",
+  "8b2ce05242d06d4b": "Entrar mesmo assim",
+  "130f894b6471301c": "Entrar mesmo assim…",
+  "783bc75769839629": "Adicionar conta",
+  "0829c83ad016e14c": "Usar como conta nova",
+  "a8b563c9ef3ecc62": "Se a página não carregou (localhost:…), copie o endereço da barra de endereços.",
+  "381a3077dbd41278": [
+    "Digite este código em",
+    " ",
+    {
+      "t": "Text",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "6efa332c94daa959": "O navegador parou em localhost:1455? Cole o endereço em vez disso",
+  "26e0357aa9504bdc": ["Entrar no ", ["provider"], " em ", ["machine"]],
+  "0731d3d57bf6ea63": [
+    "O login é feito em ",
+    ["machine"],
+    ". O RuCode repassa o código ou o endereço à CLI; ele nunca vê sua senha."
+  ],
+  "ec3f08a50e06f23e": ["Link de retorno · concluindo o login em ", ["machine"]],
+  "2c0b89d878f628e1": ["Iniciando o login em ", ["machine"], "…"],
+  "c1283c7cfeec454e": ["Concluindo o login em ", ["machine"], "…"],
+  "9fc2ebc04b5c77bc": ["Lendo a conta em ", ["machine"], "…"],
+  "6824d5cc5fcf6372": "Organização de trabalho",
+  "cc3ca0c6619d8bc9": "Contas pessoais",
+  "c363f9f286ae2705": [["provider"], " de trabalho"],
+  "3a41d632f160f429": [["provider"], " de trabalho ", ["ordinal"]],
+  "97b90801a4366413": [["provider"], " pessoal"],
+  "e5bdfefaea06874a": [["provider"], " pessoal ", ["ordinal"]],
+  "b644504fb33fe9ed": [["account"], " adicionada a ", ["pool"]],
+  "0ee086621a10a7a9": "Login feito novamente",
+  "b6ab481c123893dc": [
+    ["machine"],
+    " só aceita contas de trabalho, então esta conta pessoal não é adicionada lá."
+  ],
+  "02d1b51819f8089f": [
+    ["machine"],
+    " só aceita contas pessoais, então esta conta de trabalho não é adicionada lá."
+  ],
+  "6d6b640e0194366c": "O login dela ficaria em uma máquina de trabalho, onde sua empresa pode conseguir lê-lo. Mesmo assim, conversas de trabalho nunca a usam.",
+  "29a9477db964ab3d": "O login dela ficaria em uma máquina pessoal, fora do controle da sua empresa. Mesmo assim, conversas pessoais nunca a usam.",
+  "0930ad3df8f400be": ["Outra conta entrou em ", ["machine"], "."],
+  "6f4c8e2f93cf27f3": [
+    "A conexão com ",
+    ["machine"],
+    " caiu antes da resposta. Vamos verificar de novo quando reconectar."
+  ],
+  "34dc568415955c0b": [["machine"], " não adicionou a conta."],
+  "17cc59d210f04625": ["A conexão com ", ["machine"], " caiu. Tente de novo quando ela voltar."],
+  "e65d3e4e6a7680af": "O login não foi concluído.",
   "25d449961765212f": "Falha ao ler as permissões de notificação.",
   "e2609c7786505d7f": "Falha ao solicitar as permissões de notificação.",
   "6a23e2b2e563f467": "Alertas de agentes",
@@ -13749,6 +13812,7 @@
   "33ceaf55cd028504": "Uma nova versão foi baixada e será instalada automaticamente na próxima vez que você sair do app. Instalar agora?",
   "e821adbeb7085e2f": "Depois",
   "f6b7dae49b652100": "Instalar agora",
+  "62bdf2efa3c6ccd4": ["Entrar em ", ["account"]],
   "7cfd321d052c5fe2": "Carregando uso…",
   "6753deea17e91bf5": "Uso compartilhado do ChatGPT",
   "6548d89073d94bb4": [
@@ -14047,10 +14111,6 @@
   "d1c32e217a2344a5": "Verificando as transcrições dos provedores…",
   "49c4cd88ca4d260a": "Nenhuma atividade nesta janela.",
   "4dae288a1d2ec708": "ontem",
-  "c363f9f286ae2705": [["provider"], " de trabalho"],
-  "3a41d632f160f429": [["provider"], " de trabalho ", ["ordinal"]],
-  "97b90801a4366413": [["provider"], " pessoal"],
-  "e5bdfefaea06874a": [["provider"], " pessoal ", ["ordinal"]],
   "c5b58e0e3814184e": "Trabalho",
   "85e139f2d0305dbe": ["Trabalho ", ["ordinal"]],
   "594d9409e78d87ad": "Pessoal",

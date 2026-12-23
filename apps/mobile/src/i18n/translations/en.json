@@ -11209,6 +11209,69 @@
   "a1a79b14515e8dba": "Could not load this video. Check the connection and try again.",
   "df9802dc2391f80d": "Could not open video",
   "1f38fd1449f594cc": "This video couldn't be loaded or played. Check the connection, or touch and hold the video to save or share the original.",
+  "c943cb9a79d665ba": "Paste the code, or the address the browser ended on",
+  "982c471455cc6737": "Code or address",
+  "486875c2bf7a5c8c": "Could not copy the code.",
+  "9748c9521b19387c": "Waiting for you to finish in the browser. This closes on its own.",
+  "6935c2db23e386b8": "Paste the address the browser ended on",
+  "6d1af0c523757132": "Open claude.ai",
+  "cd31ebcb15054d4a": "Label",
+  "8b2ce05242d06d4b": "Sign in anyway",
+  "130f894b6471301c": "Sign in anyway…",
+  "783bc75769839629": "Add account",
+  "0829c83ad016e14c": "Use as a new account",
+  "a8b563c9ef3ecc62": "If the page didn't load (localhost:…), copy its address from the address bar.",
+  "381a3077dbd41278": [
+    "Enter this code at",
+    " ",
+    {
+      "t": "Text",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "6efa332c94daa959": "Browser ended on localhost:1455? Paste the address instead",
+  "26e0357aa9504bdc": ["Sign in to ", ["provider"], " on ", ["machine"]],
+  "0731d3d57bf6ea63": [
+    "The sign-in runs on ",
+    ["machine"],
+    ". RuCode hands the code or address to the CLI; it never sees your password."
+  ],
+  "ec3f08a50e06f23e": ["Callback link · finishing sign-in on ", ["machine"]],
+  "2c0b89d878f628e1": ["Starting sign-in on ", ["machine"], "…"],
+  "c1283c7cfeec454e": ["Finishing sign-in on ", ["machine"], "…"],
+  "9fc2ebc04b5c77bc": ["Reading the account on ", ["machine"], "…"],
+  "6824d5cc5fcf6372": "Work org",
+  "cc3ca0c6619d8bc9": "Personal accounts",
+  "c363f9f286ae2705": ["Work ", ["provider"]],
+  "3a41d632f160f429": ["Work ", ["provider"], " ", ["ordinal"]],
+  "97b90801a4366413": ["Personal ", ["provider"]],
+  "e5bdfefaea06874a": ["Personal ", ["provider"], " ", ["ordinal"]],
+  "b644504fb33fe9ed": [["account"], " added to ", ["pool"]],
+  "0ee086621a10a7a9": "Signed in again",
+  "b6ab481c123893dc": [
+    ["machine"],
+    " only takes work accounts, so this personal account isn't added there."
+  ],
+  "02d1b51819f8089f": [
+    ["machine"],
+    " only takes personal accounts, so this work account isn't added there."
+  ],
+  "6d6b640e0194366c": "Its login would sit on a work machine, where your employer may be able to read it. Work threads still never use it.",
+  "29a9477db964ab3d": "Its login would sit on a personal machine, outside your employer's control. Personal threads still never use it.",
+  "0930ad3df8f400be": ["A different account signed in on ", ["machine"], "."],
+  "6f4c8e2f93cf27f3": [
+    "The connection to ",
+    ["machine"],
+    " dropped before it answered. Checking again once it reconnects."
+  ],
+  "34dc568415955c0b": [["machine"], " didn't add the account."],
+  "17cc59d210f04625": ["The connection to ", ["machine"], " dropped. Try again once it's back."],
+  "e65d3e4e6a7680af": "The sign-in did not finish.",
   "25d449961765212f": "Failed to read notification permissions.",
   "e2609c7786505d7f": "Failed to request notification permissions.",
   "6a23e2b2e563f467": "Agent alerts",
@@ -13534,6 +13597,7 @@
   "33ceaf55cd028504": "A new version has been downloaded and installs automatically the next time you leave the app. Install it now instead?",
   "e821adbeb7085e2f": "Later",
   "f6b7dae49b652100": "Install Now",
+  "62bdf2efa3c6ccd4": ["Sign in to ", ["account"]],
   "7cfd321d052c5fe2": "Loading usage…",
   "6753deea17e91bf5": "ChatGPT shared usage",
   "6548d89073d94bb4": [
@@ -13824,10 +13888,6 @@
   "d1c32e217a2344a5": "Scanning provider transcripts…",
   "49c4cd88ca4d260a": "No activity in this window.",
   "4dae288a1d2ec708": "yesterday",
-  "c363f9f286ae2705": ["Work ", ["provider"]],
-  "3a41d632f160f429": ["Work ", ["provider"], " ", ["ordinal"]],
-  "97b90801a4366413": ["Personal ", ["provider"]],
-  "e5bdfefaea06874a": ["Personal ", ["provider"], " ", ["ordinal"]],
   "c5b58e0e3814184e": "Work",
   "85e139f2d0305dbe": ["Work ", ["ordinal"]],
   "594d9409e78d87ad": "Personal",

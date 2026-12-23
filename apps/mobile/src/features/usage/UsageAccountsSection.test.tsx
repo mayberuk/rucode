@@ -30,6 +30,15 @@ interface ToggleProps {
   readonly disabled?: boolean;
   readonly onValueChange: (value: boolean) => void;
 }
+interface MenuProps {
+  readonly accessibilityLabel?: string;
+  readonly actions: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly subtitle?: string;
+  }>;
+  readonly onPressAction: (event: { readonly nativeEvent: { readonly event: string } }) => void;
+}
 interface Write {
   readonly targets: ReadonlyArray<string>;
   readonly writes: ReadonlyArray<{ readonly environmentId: string; readonly patch: unknown }>;
@@ -39,6 +48,8 @@ const fake = vi.hoisted(() => {
   process.env.TZ = "UTC";
   return {
     toggle: null as ToggleProps | null,
+    menus: [] as MenuProps[],
+    navigations: [] as Array<readonly [string, unknown]>,
     limits: [] as Array<{
       readonly hideInstances?: ReadonlyMap<string, ReadonlySet<string>>;
     }>,
@@ -133,6 +144,24 @@ vi.mock("../../components/ui/ListToggleRow", () => ({
     );
   },
 }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: (props: MenuProps & { children: ReactNode }) => {
+    fake.menus.push(props);
+    return <div data-menu={props.accessibilityLabel}>{props.children}</div>;
+  },
+}));
+vi.mock("../../components/ui/ListActionRow", () => ({
+  ListActionRow: (props: { label: string }) => (
+    <div data-action-row="">
+      <span data-text="">{props.label}</span>
+    </div>
+  ),
+}));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({
+    navigate: (name: string, params: unknown) => fake.navigations.push([name, params]),
+  }),
+}));
 vi.mock("./UsageLimitsPooled", () => ({
   UsageLimitsSection: (props: {
     readonly hideInstances?: ReadonlyMap<string, ReadonlySet<string>>;
@@ -171,9 +200,10 @@ vi.mock("../../state/session", () => ({
   environmentSession: {
     sessionStateAtom: (environmentId: string) => fake.sessionAtom(environmentId),
   },
-  sessionHasScope: (granted: unknown, scope: string) => {
-    if (scope !== "settings:write") throw new Error(`unexpected scope ${scope}`);
-    return granted === true;
+  sessionHasScope: (granted: { write: boolean; manage: boolean } | undefined, scope: string) => {
+    if (scope === "settings:write") return granted?.write === true;
+    if (scope === "providers:manage") return granted?.manage === true;
+    throw new Error(`unexpected scope ${scope}`);
   },
 }));
 vi.mock("../../state/threads", () => ({ threadEnvironment: { setAccountMode: {} } }));
@@ -437,6 +467,8 @@ interface Machine {
   readonly read: Result<UsageFleetRead>;
   readonly settings?: AccountSwitchingSettings & { readonly moveOnForecast?: boolean };
   readonly canWrite?: boolean;
+  /** Grants this session the right to manage providers, which sign-in needs. Off by default. */
+  readonly canManage?: boolean;
   readonly managed?: boolean;
   readonly connected?: boolean;
   readonly enabled?: boolean;
@@ -444,7 +476,8 @@ interface Machine {
 
 const snapshotSources = new Map<string, Atom.Writable<Result<AccountRegistrySnapshot>>>();
 const readSources = new Map<string, Atom.Writable<Result<UsageFleetRead>>>();
-const sessionSources = new Map<string, Atom.Writable<boolean>>();
+type Grants = { readonly write: boolean; readonly manage: boolean };
+const sessionSources = new Map<string, Atom.Writable<Grants>>();
 const snapshotSource = (id: string) => {
   const source =
     snapshotSources.get(id) ?? Atom.make<Result<AccountRegistrySnapshot>>(AsyncResult.initial());
@@ -481,7 +514,7 @@ fake.read = (key) => {
   return readAtom(environmentId);
 };
 fake.sessionAtom = (id) => {
-  const source = sessionSources.get(id) ?? Atom.make(false);
+  const source = sessionSources.get(id) ?? Atom.make<Grants>({ write: false, manage: false });
   sessionSources.set(id, source);
   return source;
 };
@@ -512,7 +545,10 @@ function setMachines(machines: Partial<Record<EnvironmentId, Machine>>) {
     for (const [id, value] of Object.entries(machines) as [EnvironmentId, Machine][]) {
       registry.set(snapshotSource(id), value.snapshot);
       registry.set(readSource(id), value.read);
-      registry.set(fake.sessionAtom(id) as Atom.Writable<boolean>, value.canWrite ?? true);
+      registry.set(fake.sessionAtom(id) as Atom.Writable<Grants>, {
+        write: value.canWrite ?? true,
+        manage: value.canManage ?? false,
+      });
     }
     registry.set(
       presentationsAtom,
@@ -529,6 +565,8 @@ function setMachines(machines: Partial<Record<EnvironmentId, Machine>>) {
 function render(machines: Partial<Record<EnvironmentId, Machine>>) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   fake.toggle = null;
+  fake.menus = [];
+  fake.navigations = [];
   fake.limits = [];
   fake.writes = [];
   setMachines(machines);
@@ -1299,6 +1337,134 @@ describe("UsageAccountsSection", () => {
     expect([...fake.usageReads].sort()).toEqual([devbox, macBook].sort());
     act(() => root.unmount());
     expect(screen.container).toBeDefined();
+  });
+
+  describe("Add account and Sign in", () => {
+    const managing = (environmentIds: ReadonlyArray<EnvironmentId>, settings = on) =>
+      Object.fromEntries(
+        Object.entries(mockFleet(settings)).map(([id, machine]) => [
+          id,
+          { ...machine, canManage: environmentIds.includes(id as EnvironmentId) },
+        ]),
+      ) as Partial<Record<EnvironmentId, Machine>>;
+    const addMenu = () => fake.menus.findLast((menu) => menu.accessibilityLabel === "Add account");
+    const pick = (id: string) =>
+      act(() => addMenu()?.onPressAction({ nativeEvent: { event: id } }));
+    /** Where Add account sits among the pool sections and today's limits. */
+    const order = (container: HTMLElement) =>
+      [...container.querySelectorAll("section, [data-limits]")].map((element) =>
+        element.matches("[data-limits]") ? "limits" : (texts(element)[0] ?? ""),
+      );
+
+    it("hides Add account when no connected machine permits managing providers", () => {
+      using screen = render({
+        ...managing([]),
+        [workbox]: {
+          snapshot: live(snapshot(workbox, [], [])),
+          read: ok(fleetRead(workbox, [])),
+          canManage: true,
+          connected: false,
+        },
+      });
+      expect(addMenu()).toBeUndefined();
+      expect(screen.container.textContent).not.toContain("Add account");
+    });
+
+    it("offers Claude and Codex after the pools for the one machine that permits it", () => {
+      using screen = render(managing([devbox]));
+      expect(order(screen.container)).toEqual([
+        "Automatic switching",
+        "Personal Claude",
+        "Personal Codex",
+        "Work Claude",
+        "Add account",
+        "limits",
+      ]);
+      expect(addMenu()?.actions).toEqual([
+        { id: `claudeAgent\n${devbox}`, title: "Claude" },
+        { id: `codex\n${devbox}`, title: "Codex" },
+      ]);
+      pick(`codex\n${devbox}`);
+      expect(fake.navigations).toEqual([
+        ["AccountSignIn", { mode: "add", provider: "codex", environmentId: devbox }],
+      ]);
+    });
+
+    it("names the machine on each item when several machines permit it", () => {
+      using _screen = render(managing([devbox, macBook]));
+      expect(addMenu()?.actions).toEqual([
+        { id: `claudeAgent\n${devbox}`, title: "Claude", subtitle: "devbox · biruk" },
+        { id: `codex\n${devbox}`, title: "Codex", subtitle: "devbox · biruk" },
+        { id: `claudeAgent\n${macBook}`, title: "Claude", subtitle: "MacBook" },
+        { id: `codex\n${macBook}`, title: "Codex", subtitle: "MacBook" },
+      ]);
+      pick(`claudeAgent\n${macBook}`);
+      expect(fake.navigations).toEqual([
+        ["AccountSignIn", { mode: "add", provider: "claudeAgent", environmentId: macBook }],
+      ]);
+    });
+
+    it("ignores a menu item for a machine that no longer permits it", () => {
+      using _screen = render(managing([devbox]));
+      pick(`claudeAgent\n${macBook}`);
+      expect(fake.navigations).toEqual([]);
+    });
+
+    it("still offers Add account below today's limits when the fleet is empty", () => {
+      using screen = render({
+        [devbox]: {
+          snapshot: live(snapshot(devbox, [], [])),
+          read: ok(fleetRead(devbox, [])),
+          settings: on,
+          canManage: true,
+        },
+      });
+      expect(order(screen.container)).toEqual(["limits", "Add account"]);
+      pick(`claudeAgent\n${devbox}`);
+      expect(fake.navigations).toEqual([
+        ["AccountSignIn", { mode: "add", provider: "claudeAgent", environmentId: devbox }],
+      ]);
+    });
+
+    it("puts a Sign in pill on the expired account and opens Sign in again on its machine", () => {
+      using screen = render(managing([devbox]));
+      const codex = sections(screen.container).find((section) => section[0] === "Personal Codex");
+      expect(codex).toEqual([
+        "Personal Codex",
+        "Covered until Tue 08:00",
+        "Plus",
+        "ChatGPT Plus",
+        "Sign-in expired",
+        "Sign in",
+        "Last reading 42% left · yesterday",
+        "Pro",
+        "ChatGPT Pro",
+        "In use · 2 agents",
+        "Lasts past reset",
+        "5h 78% left · 17:55",
+        "Week 72% left · Tue",
+      ]);
+      expect(screen.container.querySelectorAll('button[aria-label^="Sign in to "]')).toHaveLength(
+        1,
+      );
+      act(() =>
+        screen.container
+          .querySelector<HTMLButtonElement>('button[aria-label="Sign in to Plus"]')
+          ?.click(),
+      );
+      expect(fake.navigations).toEqual([
+        [
+          "AccountSignIn",
+          { mode: "again", environmentId: devbox, instanceId: "codex-plus", accountKey: plus },
+        ],
+      ]);
+    });
+
+    it("leaves the pill off when the account's machine does not permit managing providers", () => {
+      using screen = render(managing([macBook]));
+      expect(screen.container.querySelector('button[aria-label^="Sign in to "]')).toBeNull();
+      expect(sections(screen.container)).toContainEqual(personalCodex);
+    });
   });
 
   it("shows no email address or organization name anywhere", () => {

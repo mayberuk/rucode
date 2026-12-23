@@ -1,5 +1,14 @@
+import type { GlanceAccountRow } from "@t3tools/client-runtime/state/account-glance";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
-import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type AccountProvider,
+  type EnvironmentId,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
+import type { MenuAction } from "@react-native-menu/menu";
+import { useNavigation } from "@react-navigation/native";
+import { Atom } from "effect/reactivity";
 import { requireNativeModule } from "expo";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -9,12 +18,17 @@ import { AppState, Platform, Pressable, View } from "react-native";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { Menu } from "../../components/ui/Menu";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { useAtomValueWhileVisible } from "../home/home-route-visibility";
+import { environmentPresentations } from "../../state/presentation";
+import { environmentSession, sessionHasScope } from "../../state/session";
 import {
   useAccountGlance,
   useAccountReadings,
@@ -68,6 +82,68 @@ function boundInstancesByEnvironment(fleet: AccountFleet) {
     }
   }
   return bound;
+}
+
+// Sign-in runs on a machine this session can reach and is allowed to manage providers on.
+const manageableMachinesAtom = Atom.make((get) =>
+  [...get(environmentPresentations.presentationsAtom)]
+    .filter(
+      ([environmentId, presentation]) =>
+        presentation.connection.phase === "connected" &&
+        sessionHasScope(
+          get(environmentSession.sessionStateAtom(environmentId)),
+          AuthProvidersManageScope,
+        ),
+    )
+    .map(([environmentId, presentation]) => ({
+      environmentId,
+      label: presentation.entry.target.label,
+    })),
+).pipe(Atom.withLabel("mobile-usage:manageable-machines"));
+
+const SIGN_IN_PROVIDERS: ReadonlyArray<{
+  readonly provider: AccountProvider;
+  readonly name: string;
+}> = [
+  { provider: "claudeAgent", name: "Claude" },
+  { provider: "codex", name: "Codex" },
+];
+
+function AddAccountRow(props: {
+  readonly machines: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
+  readonly onPick: (provider: AccountProvider, environmentId: EnvironmentId) => void;
+}) {
+  const gt = useGT();
+  const several = props.machines.length > 1;
+  const actions: MenuAction[] = props.machines.flatMap((machine) =>
+    SIGN_IN_PROVIDERS.map(({ provider, name }) => ({
+      id: `${provider}\n${machine.environmentId}`,
+      title: name,
+      ...(several ? { subtitle: machine.label } : {}),
+    })),
+  );
+  return (
+    <ListSection>
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={gt`Add account`}
+        title={gt`Add account`}
+        actions={actions}
+        onPressAction={({ nativeEvent }) => {
+          const [provider, environmentId] = nativeEvent.event.split("\n");
+          const picked = SIGN_IN_PROVIDERS.find((entry) => entry.provider === provider);
+          const machine = props.machines.find((entry) => entry.environmentId === environmentId);
+          if (picked && machine) props.onPick(picked.provider, machine.environmentId);
+        }}
+      >
+        <ListActionRow icon="plus" label={gt`Add account`} onPress={() => {}} />
+      </Menu>
+    </ListSection>
+  );
 }
 
 function MachineFailureRow(props: {
@@ -127,7 +203,32 @@ export function UsageAccountsSection(props: {
   const setAutomatic = useSetAutomaticSwitching();
   const retry = useRetryAccountMachine();
   const labelOf = useEnvironmentLabel();
+  const navigation = useNavigation();
+  const machines = useAtomValueWhileVisible(manageableMachinesAtom, visible);
+  const canManage = (environmentId: EnvironmentId) =>
+    machines.some((machine) => machine.environmentId === environmentId);
+  const signInAgain = (target: GlanceAccountRow["signInTarget"]) =>
+    target === null || !canManage(target.environmentId)
+      ? {}
+      : {
+          onSignIn: () =>
+            navigation.navigate("AccountSignIn", {
+              mode: "again",
+              environmentId: target.environmentId,
+              instanceId: target.instanceId,
+              accountKey: target.accountKey,
+            }),
+        };
   const hasAccounts = fleet.accounts.length > 0;
+  const addAccount =
+    machines.length === 0 ? null : (
+      <AddAccountRow
+        machines={machines}
+        onPick={(provider, environmentId) =>
+          navigation.navigate("AccountSignIn", { mode: "add", provider, environmentId })
+        }
+      />
+    );
   const answered = readings.machines.filter((machine) => machine.state === "answered").length;
   const failures = failedEnvironments.map((environmentId, index) => (
     <MachineFailureRow
@@ -215,11 +316,13 @@ export function UsageAccountsSection(props: {
                 waiting={readings.pending}
                 machineLabel={labelOf}
                 first={index === 0}
+                {...signInAgain(row.signInTarget)}
               />
             ))}
           </ListSection>
         );
       })}
+      {hasAccounts ? addAccount : null}
       <UsageLimitsSection
         now={props.now}
         failedLabels={props.failedLabels}
@@ -227,6 +330,7 @@ export function UsageAccountsSection(props: {
         wide={props.wide ?? false}
         hideInstances={boundInstancesByEnvironment(fleet)}
       />
+      {hasAccounts ? null : addAccount}
     </View>
   );
 }

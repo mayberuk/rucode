@@ -11428,6 +11428,73 @@
   "a1a79b14515e8dba": "Dieses Video konnte nicht geladen werden. Prüfe die Verbindung und versuch es erneut.",
   "df9802dc2391f80d": "Video konnte nicht geöffnet werden",
   "1f38fd1449f594cc": "Dieses Video konnte nicht geladen oder abgespielt werden. Prüfe die Verbindung oder halte das Video gedrückt, um das Original zu speichern oder zu teilen.",
+  "c943cb9a79d665ba": "Füge den Code oder die Adresse ein, bei der der Browser gelandet ist",
+  "982c471455cc6737": "Code oder Adresse",
+  "486875c2bf7a5c8c": "Der Code konnte nicht kopiert werden.",
+  "9748c9521b19387c": "Warte, bis du im Browser fertig bist. Das schließt sich von selbst.",
+  "6935c2db23e386b8": "Adresse einfügen, bei der der Browser gelandet ist",
+  "6d1af0c523757132": "claude.ai öffnen",
+  "cd31ebcb15054d4a": "Name",
+  "8b2ce05242d06d4b": "Trotzdem anmelden",
+  "130f894b6471301c": "Trotzdem anmelden …",
+  "783bc75769839629": "Konto hinzufügen",
+  "0829c83ad016e14c": "Als neues Konto verwenden",
+  "a8b563c9ef3ecc62": "Wenn die Seite nicht geladen wurde (localhost:…), kopiere ihre Adresse aus der Adressleiste.",
+  "381a3077dbd41278": [
+    "Gib diesen Code ein unter",
+    " ",
+    {
+      "t": "Text",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "6efa332c94daa959": "Browser bei localhost:1455 gelandet? Füge stattdessen die Adresse ein",
+  "26e0357aa9504bdc": ["Bei ", ["provider"], " auf ", ["machine"], " anmelden"],
+  "0731d3d57bf6ea63": [
+    "Die Anmeldung läuft auf ",
+    ["machine"],
+    ". RuCode gibt den Code oder die Adresse an die CLI weiter und sieht dein Passwort nie."
+  ],
+  "ec3f08a50e06f23e": ["Callback-Link · Anmeldung wird auf ", ["machine"], " abgeschlossen"],
+  "2c0b89d878f628e1": ["Anmeldung auf ", ["machine"], " wird gestartet …"],
+  "c1283c7cfeec454e": ["Anmeldung auf ", ["machine"], " wird abgeschlossen …"],
+  "9fc2ebc04b5c77bc": ["Konto auf ", ["machine"], " wird gelesen …"],
+  "6824d5cc5fcf6372": "Arbeitsorganisation",
+  "cc3ca0c6619d8bc9": "Private Konten",
+  "c363f9f286ae2705": [["provider"], " Arbeit"],
+  "3a41d632f160f429": [["provider"], " Arbeit ", ["ordinal"]],
+  "97b90801a4366413": [["provider"], " privat"],
+  "e5bdfefaea06874a": [["provider"], " privat ", ["ordinal"]],
+  "b644504fb33fe9ed": [["account"], " zu ", ["pool"], " hinzugefügt"],
+  "0ee086621a10a7a9": "Erneut angemeldet",
+  "b6ab481c123893dc": [
+    ["machine"],
+    " nimmt nur Arbeitskonten an, daher wird dieses private Konto dort nicht hinzugefügt."
+  ],
+  "02d1b51819f8089f": [
+    ["machine"],
+    " nimmt nur private Konten an, daher wird dieses Arbeitskonto dort nicht hinzugefügt."
+  ],
+  "6d6b640e0194366c": "Die Anmeldung läge dann auf einem Arbeitsrechner, auf dem dein Arbeitgeber sie möglicherweise lesen kann. Arbeits-Chats verwenden sie trotzdem nie.",
+  "29a9477db964ab3d": "Die Anmeldung läge dann auf einem privaten Rechner, außerhalb der Kontrolle deines Arbeitgebers. Private Chats verwenden sie trotzdem nie.",
+  "0930ad3df8f400be": ["Auf ", ["machine"], " hat sich ein anderes Konto angemeldet."],
+  "6f4c8e2f93cf27f3": [
+    "Die Verbindung zu ",
+    ["machine"],
+    " ist abgebrochen, bevor eine Antwort kam. Sobald sie wieder steht, wird erneut geprüft."
+  ],
+  "34dc568415955c0b": [["machine"], " hat das Konto nicht hinzugefügt."],
+  "17cc59d210f04625": [
+    "Die Verbindung zu ",
+    ["machine"],
+    " ist abgebrochen. Versuche es erneut, sobald sie wieder steht."
+  ],
+  "e65d3e4e6a7680af": "Die Anmeldung wurde nicht abgeschlossen.",
   "25d449961765212f": "Benachrichtigungsberechtigungen konnten nicht gelesen werden.",
   "e2609c7786505d7f": "Benachrichtigungsberechtigungen konnten nicht angefordert werden.",
   "6a23e2b2e563f467": "Agenten-Benachrichtigungen",
@@ -13803,6 +13870,7 @@
   "33ceaf55cd028504": "Eine neue Version wurde heruntergeladen und wird automatisch installiert, wenn du die App das nächste Mal verlässt. Stattdessen jetzt installieren?",
   "e821adbeb7085e2f": "Später",
   "f6b7dae49b652100": "Jetzt installieren",
+  "62bdf2efa3c6ccd4": ["Bei ", ["account"], " anmelden"],
   "7cfd321d052c5fe2": "Nutzung wird geladen…",
   "6753deea17e91bf5": "Geteilte ChatGPT-Nutzung",
   "6548d89073d94bb4": [
@@ -14093,10 +14161,6 @@
   "d1c32e217a2344a5": "Anbieter-Transkripte werden gescannt…",
   "49c4cd88ca4d260a": "Keine Aktivität in diesem Zeitraum.",
   "4dae288a1d2ec708": "gestern",
-  "c363f9f286ae2705": [["provider"], " Arbeit"],
-  "3a41d632f160f429": [["provider"], " Arbeit ", ["ordinal"]],
-  "97b90801a4366413": [["provider"], " privat"],
-  "e5bdfefaea06874a": [["provider"], " privat ", ["ordinal"]],
   "c5b58e0e3814184e": "Arbeit",
   "85e139f2d0305dbe": ["Arbeit ", ["ordinal"]],
   "594d9409e78d87ad": "Privat",

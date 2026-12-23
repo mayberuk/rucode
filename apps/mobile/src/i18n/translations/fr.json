@@ -11453,6 +11453,73 @@
   "a1a79b14515e8dba": "Impossible de charger cette vidéo. Vérifiez la connexion et réessayez.",
   "df9802dc2391f80d": "Impossible d’ouvrir la vidéo",
   "1f38fd1449f594cc": "Cette vidéo n’a pas pu être chargée ou lue. Vérifiez la connexion, ou appuyez longuement sur la vidéo pour enregistrer ou partager l’original.",
+  "c943cb9a79d665ba": "Collez le code, ou l’adresse sur laquelle le navigateur s’est arrêté",
+  "982c471455cc6737": "Code ou adresse",
+  "486875c2bf7a5c8c": "Impossible de copier le code.",
+  "9748c9521b19387c": "En attente de la fin dans le navigateur. Ceci se ferme tout seul.",
+  "6935c2db23e386b8": "Coller l’adresse sur laquelle le navigateur s’est arrêté",
+  "6d1af0c523757132": "Ouvrir claude.ai",
+  "cd31ebcb15054d4a": "Nom",
+  "8b2ce05242d06d4b": "Se connecter quand même",
+  "130f894b6471301c": "Se connecter quand même…",
+  "783bc75769839629": "Ajouter un compte",
+  "0829c83ad016e14c": "Utiliser comme nouveau compte",
+  "a8b563c9ef3ecc62": "Si la page ne s’est pas chargée (localhost:…), copiez son adresse depuis la barre d’adresse.",
+  "381a3077dbd41278": [
+    "Saisissez ce code sur",
+    " ",
+    {
+      "t": "Text",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    "."
+  ],
+  "6efa332c94daa959": "Le navigateur s’est arrêté sur localhost:1455 ? Collez plutôt l’adresse",
+  "26e0357aa9504bdc": ["Se connecter à ", ["provider"], " sur ", ["machine"]],
+  "0731d3d57bf6ea63": [
+    "La connexion s’exécute sur ",
+    ["machine"],
+    ". RuCode transmet le code ou l’adresse à la CLI ; il ne voit jamais votre mot de passe."
+  ],
+  "ec3f08a50e06f23e": ["Lien de retour · fin de la connexion sur ", ["machine"]],
+  "2c0b89d878f628e1": ["Démarrage de la connexion sur ", ["machine"], "…"],
+  "c1283c7cfeec454e": ["Fin de la connexion sur ", ["machine"], "…"],
+  "9fc2ebc04b5c77bc": ["Lecture du compte sur ", ["machine"], "…"],
+  "6824d5cc5fcf6372": "Organisation pro",
+  "cc3ca0c6619d8bc9": "Comptes perso",
+  "c363f9f286ae2705": [["provider"], " pro"],
+  "3a41d632f160f429": [["provider"], " pro ", ["ordinal"]],
+  "97b90801a4366413": [["provider"], " perso"],
+  "e5bdfefaea06874a": [["provider"], " perso ", ["ordinal"]],
+  "b644504fb33fe9ed": [["account"], " ajouté à ", ["pool"]],
+  "0ee086621a10a7a9": "Reconnecté",
+  "b6ab481c123893dc": [
+    ["machine"],
+    " n’accepte que les comptes pro, ce compte perso n’y est donc pas ajouté."
+  ],
+  "02d1b51819f8089f": [
+    ["machine"],
+    " n’accepte que les comptes perso, ce compte pro n’y est donc pas ajouté."
+  ],
+  "6d6b640e0194366c": "Sa connexion se trouverait sur une machine pro, où votre employeur pourrait la lire. Les fils pro ne l’utilisent jamais pour autant.",
+  "29a9477db964ab3d": "Sa connexion se trouverait sur une machine perso, hors du contrôle de votre employeur. Les fils perso ne l’utilisent jamais pour autant.",
+  "0930ad3df8f400be": ["Un autre compte s’est connecté sur ", ["machine"], "."],
+  "6f4c8e2f93cf27f3": [
+    "La connexion à ",
+    ["machine"],
+    " a été coupée avant sa réponse. Nouvelle vérification dès la reconnexion."
+  ],
+  "34dc568415955c0b": [["machine"], " n’a pas ajouté le compte."],
+  "17cc59d210f04625": [
+    "La connexion à ",
+    ["machine"],
+    " a été coupée. Réessayez dès qu’elle sera rétablie."
+  ],
+  "e65d3e4e6a7680af": "La connexion n’a pas abouti.",
   "25d449961765212f": "Impossible de lire les autorisations de notification.",
   "e2609c7786505d7f": "Impossible de demander les autorisations de notification.",
   "6a23e2b2e563f467": "Alertes des agents",
@@ -13810,6 +13877,7 @@
   "33ceaf55cd028504": "Une nouvelle version a été téléchargée et s’installera automatiquement la prochaine fois que vous quitterez l’app. L’installer maintenant ?",
   "e821adbeb7085e2f": "Plus tard",
   "f6b7dae49b652100": "Installer maintenant",
+  "62bdf2efa3c6ccd4": ["Se connecter à ", ["account"]],
   "7cfd321d052c5fe2": "Chargement de l’utilisation…",
   "6753deea17e91bf5": "Utilisation partagée ChatGPT",
   "6548d89073d94bb4": [
@@ -14100,10 +14168,6 @@
   "d1c32e217a2344a5": "Analyse des transcriptions des fournisseurs…",
   "49c4cd88ca4d260a": "Aucune activité dans cette fenêtre.",
   "4dae288a1d2ec708": "hier",
-  "c363f9f286ae2705": [["provider"], " pro"],
-  "3a41d632f160f429": [["provider"], " pro ", ["ordinal"]],
-  "97b90801a4366413": [["provider"], " perso"],
-  "e5bdfefaea06874a": [["provider"], " perso ", ["ordinal"]],
   "c5b58e0e3814184e": "Pro",
   "85e139f2d0305dbe": ["Pro ", ["ordinal"]],
   "594d9409e78d87ad": "Perso",
