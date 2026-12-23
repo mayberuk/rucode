@@ -1258,8 +1258,16 @@ export const resolveSessionCheckout = Effect.fn("AgentSessionScanner.resolveSess
 
     const realCwd = yield* fileSystem.realPath(cwd).pipe(Effect.option);
     if (Option.isNone(realCwd)) return null;
+    const holdsGit = Effect.fnUntraced(function* (directory: string) {
+      const gitPath = path.join(directory, ".git");
+      const entry = yield* stat(gitPath);
+      if (Option.isNone(entry)) return false;
+      if (entry.value.type !== "Directory") return true;
+      const head = yield* stat(path.join(gitPath, "HEAD"));
+      return Option.isSome(head) && head.value.type === "File";
+    });
     let checkoutRoot = realCwd.value;
-    while (Option.isNone(yield* stat(path.join(checkoutRoot, ".git")))) {
+    while (!(yield* holdsGit(checkoutRoot))) {
       const parent = path.dirname(checkoutRoot);
       if (parent === checkoutRoot) return null;
       checkoutRoot = parent;

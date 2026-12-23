@@ -94,6 +94,7 @@ async function installOver(input: {
   readonly binDir: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly cwd?: string;
+  readonly unsetShell?: boolean;
 }) {
   const target = NodePath.join(input.home, "runtime", "versions", "1.2.3");
   await NodeFSP.mkdir(target, { recursive: true });
@@ -103,7 +104,8 @@ async function installOver(input: {
   const installer = NodePath.resolve(import.meta.dirname, input.script);
   const [command, args] =
     input.script === "install.sh"
-      ? ["sh", [installer]]
+      ? // bash as `sh` fills an unset SHELL from the login account, so unset it inside that shell.
+        ["sh", input.unsetShell ? ["-c", 'unset SHELL; . "$0"', installer] : [installer]]
       : ["powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", installer]];
   const result = NodeChildProcess.spawnSync(command, args, {
     encoding: "utf8",
@@ -186,7 +188,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
         script: "install.sh",
         home,
         binDir,
-        env: { HOME: root, SHELL: undefined, PATH: "/usr/bin:/bin" },
+        env: { HOME: root, PATH: "/usr/bin:/bin" },
+        unsetShell: true,
       });
       expect(noShell.code, noShell.output).toBe(0);
       expect(noShell.output).toContain(`Add ${binDir} to your PATH`);

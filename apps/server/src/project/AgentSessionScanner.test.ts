@@ -2071,6 +2071,11 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         cwd: "bw",
         expected: { checkoutRoot: "bw", mainCheckout: "bw", worktree: null },
       },
+      {
+        name: "a folder under an empty .git directory inside a main checkout",
+        cwd: "main/hollow/sub",
+        expected: { checkoutRoot: "main", mainCheckout: "main", worktree: null },
+      },
       { name: "a folder outside git", cwd: "plain", expected: null },
       { name: "a folder whose .git file names no git directory", cwd: "broken", expected: null },
       { name: "a folder that does not exist", cwd: "missing", expected: null },
@@ -2113,6 +2118,9 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           });
 
         yield* write("main/.git/config", "[core]\n\tbare = false\n");
+        yield* write("main/.git/HEAD", "ref: refs/heads/main\n");
+        yield* fileSystem.makeDirectory(at("main/hollow/.git"), { recursive: true });
+        yield* fileSystem.makeDirectory(at("main/hollow/sub"));
         yield* fileSystem.makeDirectory(at("main/src/deep"), { recursive: true });
         yield* linkedWorktree("wt", "main/.git", "ref: refs/heads/feature/x\n");
         yield* fileSystem.makeDirectory(at("wt/pkg"), { recursive: true });
