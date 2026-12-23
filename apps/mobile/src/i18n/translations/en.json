@@ -4380,6 +4380,7 @@
   "717d88e22d7c1404": ["≈", ["percent"], "% unused at reset"],
   "b3964baea0dc7f85": ["Last reading ", ["percent"], "% left · ", ["when"]],
   "b2dda1d775455894": ["Gap ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["Gap ", ["start"], "–", ["end"]],
   "fb6af554ba1aeb1a": ["Covered until ", ["when"]],
   "34aa9bcf6b9c601a": "Week",
   "ab953edab38edb97": "5h",

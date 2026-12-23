@@ -4411,6 +4411,7 @@
   "717d88e22d7c1404": ["≈", ["percent"], " % oanvänt vid återställning"],
   "b3964baea0dc7f85": ["Senaste avläsning ", ["percent"], " % kvar · ", ["when"]],
   "b2dda1d775455894": ["Lucka ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["Lucka ", ["start"], "–", ["end"]],
   "fb6af554ba1aeb1a": ["Täckt till ", ["when"]],
   "34aa9bcf6b9c601a": "Vecka",
   "ab953edab38edb97": "5 tim",

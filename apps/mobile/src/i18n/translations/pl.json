@@ -4608,6 +4608,7 @@
   "717d88e22d7c1404": ["≈", ["percent"], "% niewykorzystane przy resecie"],
   "b3964baea0dc7f85": ["Ostatni odczyt: pozostało ", ["percent"], "% · ", ["when"]],
   "b2dda1d775455894": ["Przerwa ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["Przerwa ", ["start"], "–", ["end"]],
   "fb6af554ba1aeb1a": ["Wystarczy do ", ["when"]],
   "34aa9bcf6b9c601a": "Tydzień",
   "ab953edab38edb97": "5 godz.",

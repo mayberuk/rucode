@@ -94,6 +94,12 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
             else -> 2
           }
         }
+        // Only about four rows fit, so the sentence takes the place of all but the tightest window.
+        if (provider.optBoolean("detailIsCoverage")) {
+          lines.add(WidgetLine.Note(name, detail))
+          val tightest = windowList.minByOrNull { it.optInt("remaining", 0) }
+          windowList.retainAll { it === tightest }
+        }
         dropped += (totalWindows - windowList.size).coerceAtLeast(0)
         for (w in windowList) {
           lines.add(

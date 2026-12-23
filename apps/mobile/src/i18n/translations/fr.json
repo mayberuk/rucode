@@ -4467,6 +4467,7 @@
   "717d88e22d7c1404": ["≈", ["percent"], " % inutilisé à la réinitialisation"],
   "b3964baea0dc7f85": ["Dernière mesure ", ["percent"], " % restant · ", ["when"]],
   "b2dda1d775455894": ["Creux ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["Creux ", ["start"], "–", ["end"]],
   "fb6af554ba1aeb1a": ["Couvert jusqu’à ", ["when"]],
   "34aa9bcf6b9c601a": "Semaine",
   "ab953edab38edb97": "5 h",

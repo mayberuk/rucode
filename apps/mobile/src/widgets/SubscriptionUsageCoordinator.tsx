@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react-native";
 import * as Linking from "expo-linking";
@@ -6,10 +7,17 @@ import { useEffect, useEffectEvent } from "react";
 import { Platform } from "react-native";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { environmentCatalog } from "../connection/catalog";
+import { useFormattingLocale } from "../i18n/formattingLocale";
+import { useNowMinuteMs } from "../lib/clock";
+import { useAccountGlance } from "../state/accounts";
 import { environmentPresentations } from "../state/presentation";
 import { republishAgentActivityWidget } from "./publishAgentActivityWidget";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
-import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
+import {
+  buildSubscriptionUsageSnapshot,
+  type SubscriptionUsageSnapshot,
+  type WidgetPoolCoverage,
+} from "./subscriptionUsageSnapshot";
 import { useSubscriptionUsageWidgetInstalled } from "./subscriptionUsageWidgetPresence";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";
@@ -18,15 +26,25 @@ import type { MessageResolver } from "../i18n/messages";
 // One atom per UI language, so a language switch republishes the widget's copy.
 const snapshotAtoms = new Map<string, ReturnType<typeof makeSnapshotAtom>>();
 
+interface SnapshotSource {
+  readonly build: (poolCoverage?: WidgetPoolCoverage) => SubscriptionUsageSnapshot;
+  /** The snapshot without pool coverage, serialized. */
+  readonly key: string;
+}
+
 function makeSnapshotAtom(resolve: MessageResolver) {
-  return Atom.make((get) =>
-    buildSubscriptionUsageSnapshot(
-      get(environmentPresentations.presentationsWithProvidersAtom),
-      Linking.createURL("settings/usage", { queryParams: { tab: "limits" } }),
-      Platform.OS === "android" ? Infinity : 6,
-      resolve,
-    ),
-  ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
+  return Atom.make((get): SnapshotSource => {
+    const presentations = get(environmentPresentations.presentationsWithProvidersAtom);
+    const build = (poolCoverage?: WidgetPoolCoverage) =>
+      buildSubscriptionUsageSnapshot(
+        presentations,
+        Linking.createURL("settings/usage", { queryParams: { tab: "limits" } }),
+        Platform.OS === "android" ? Infinity : 6,
+        resolve,
+        poolCoverage,
+      );
+    return { build, key: JSON.stringify(build()) };
+  }).pipe(Atom.withEquality((a: SnapshotSource, b: SnapshotSource) => a.key === b.key));
 }
 
 function snapshotAtom(locale: string, resolve: MessageResolver) {
@@ -52,27 +70,30 @@ function SubscriptionUsagePublisher({
     isReady: appearanceReady,
   } = useAppearancePreferences();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const snapshot = useAtomValue(snapshotAtom(locale, resolve));
+  const { build } = useAtomValue(snapshotAtom(locale, resolve));
+  const { pools } = useAccountGlance();
+  const clock = {
+    now: DateTime.makeUnsafe(useNowMinuteMs()),
+    locale: useFormattingLocale(),
+  };
+  // Serialized so the minute tick republishes only when the widget's content changes.
+  const content = JSON.stringify({
+    ...build({ pools, clock }),
+    theme: createWidgetTheme(themeMode, themeVariablesByAppearance),
+  });
   const androidAppearance = Platform.OS === "android" ? themeAppearance : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes subscription usage and theme to the native home screen widget
   useEffect(() => {
     if (!catalog.isReady || !appearanceReady) return;
     void Promise.resolve()
-      .then(() =>
-        publishSubscriptionUsage({
-          ...snapshot,
-          theme: createWidgetTheme(themeMode, themeVariablesByAppearance),
-        }),
-      )
+      .then(() => publishSubscriptionUsage(JSON.parse(content) as SubscriptionUsageSnapshot))
       .catch((error: unknown) => {
         console.warn("Could not update subscription usage widget", error);
       });
   }, [
     catalog.isReady,
     appearanceReady,
-    snapshot,
-    themeMode,
-    themeVariablesByAppearance,
+    content,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Android stores resolved colors; System appearance changes must republish them.
     androidAppearance,
   ]);

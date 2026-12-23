@@ -4160,6 +4160,7 @@
   "717d88e22d7c1404": ["重置时约 ", ["percent"], "% 未用"],
   "b3964baea0dc7f85": ["上次读数 剩余 ", ["percent"], "% · ", ["when"]],
   "b2dda1d775455894": ["空档 ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["空档 ", ["start"], "–", ["end"]],
   "fb6af554ba1aeb1a": ["可撑到 ", ["when"]],
   "34aa9bcf6b9c601a": "每周",
   "ab953edab38edb97": "5 小时",

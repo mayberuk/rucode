@@ -4450,6 +4450,7 @@
   "717d88e22d7c1404": ["≈", ["percent"], "% sin usar al reiniciar"],
   "b3964baea0dc7f85": ["Última lectura: queda un ", ["percent"], "% · ", ["when"]],
   "b2dda1d775455894": ["Hueco ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "73ac1b6dcb689a20": ["Hueco ", ["start"], "–", ["end"]],
   "fb6af554ba1aeb1a": ["Cubierto hasta ", ["when"]],
   "34aa9bcf6b9c601a": "Semana",
   "ab953edab38edb97": "5 h",
