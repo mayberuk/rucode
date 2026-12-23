@@ -11,6 +11,7 @@ import {
   type ThreadAccountMode,
 } from "@t3tools/contracts";
 import {
+  CLAUDE_ACCOUNT_SWITCH_NATIVE,
   CODEX_ACCOUNT_SWITCH_NATIVE,
   pickPoolAccount,
   planTurnAccount,
@@ -412,12 +413,12 @@ const make = Effect.gen(function* () {
       at: now,
       reason: plan.reason,
       trigger: plan.trigger,
-      // The orchestrator replaces this with the transition it plans; a Claude move resumes natively
-      // only where the two homes share their transcripts.
-      method:
-        account.provider === "codex" && CODEX_ACCOUNT_SWITCH_NATIVE
-          ? "nativeResume"
-          : "summaryHandoff",
+      // The orchestrator replaces this with the transition it plans.
+      method: (
+        account.provider === "codex" ? CODEX_ACCOUNT_SWITCH_NATIVE : CLAUDE_ACCOUNT_SWITCH_NATIVE
+      )
+        ? "nativeResume"
+        : "summaryHandoff",
       contextTokens: compacted?.afterTokenCount ?? contextTokensOf(thread),
       compactedFromTokens: compacted?.beforeTokenCount ?? null,
       savedMinutes:

@@ -119,7 +119,7 @@ export function PoolInspectorPanel({
       name,
       environmentIds: holders,
     });
-    setDraft(null);
+    setDraft((current) => (current === draft ? null : current));
     if (failed.length > 0) {
       const machines = new Intl.ListFormat(locale, { type: "conjunction" }).format(
         failed.map(labelOf),

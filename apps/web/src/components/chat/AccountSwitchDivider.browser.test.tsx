@@ -54,6 +54,7 @@ vi.mock(import("../../state/accounts"), async (original) => ({
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentsWithScope: (() => new Set(["devbox-biruk"])) as never,
+  useEnvironmentScope: (() => state.operate) as never,
   readEnvironmentScope: (() => state.operate) as never,
 }));
 vi.mock(import("../../state/entities"), async (original) => {
@@ -351,9 +352,7 @@ describe("AccountSwitchDivider", () => {
       .toBeVisible();
     expect(rowLabels()).toEqual(["Why", "Context", "First turn", "Saved", "Next"]);
     expect(rowValue("why")).toBe("Main's 5-hour window had 5% left. It resets at 15:40.");
-    expect(rowValue("context")).toBe(
-      "Moved as is, 84k tokens. Under the 200k line, so nothing was compacted.",
-    );
+    expect(rowValue("context")).toBe("Moved as is, 84k tokens.");
     expect(rowValue("firstTurn")).toBe("96k written to Spare's cache");
     expect(rowValue("saved")).toBe("55 min of waiting for Main");
     expect(rowValue("next")).toBe("Stays on Spare unless you choose.");
@@ -465,13 +464,14 @@ describe("AccountSwitchDivider", () => {
       .toHaveAttribute("aria-checked", "true");
   });
 
-  it("sends nothing from a connection that cannot operate threads", async () => {
+  it("offers no action on a connection that cannot operate threads", async () => {
     setup();
     useClockFormat("24-hour");
     state.operate = false;
     await using _screen = await render(timelineRow(switchItem()));
     await userEvent.click(pill());
-    await userEvent.click(popover().getByRole("button", { name: "Pin to Spare" }));
+    await expect.element(popover()).toBeVisible();
+    await expect.element(popover().getByRole("button")).not.toBeInTheDocument();
     expect(state.commands).toEqual([]);
   });
 

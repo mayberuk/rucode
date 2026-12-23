@@ -97,7 +97,6 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { CODEX_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -1274,14 +1273,6 @@ function followsCurrentConversation(
 
 interface AccountRefusalHolder {
   current: { readonly runId: RunId; readonly error: AccountSwitchRefusedError } | null;
-}
-
-function forcesAccountHandoff(decision: TurnStartDecision | null): boolean {
-  return (
-    decision?._tag === "move" &&
-    decision.record.provider === "codex" &&
-    !CODEX_ACCOUNT_SWITCH_NATIVE
-  );
 }
 
 const accountRefusalCode = (error: AccountSwitchRefusedError) => `account_${error.reason}`;
@@ -3223,7 +3214,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     }
                   : projection,
                 targetModelSelection: queuedRun.modelSelection,
-                forceHandoff: forcesAccountHandoff(accountSwitch),
               })
               .pipe(
                 Effect.mapError(
@@ -8287,7 +8277,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         },
         targetModelSelection: move.modelSelection,
-        forceHandoff: forcesAccountHandoff(move),
       })
       .pipe(Effect.option);
     if (Option.isNone(plan) || plan.value.transition.type !== "restart_and_resume") return false;
@@ -9937,7 +9926,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               },
             },
             targetModelSelection: modelSelection,
-            forceHandoff: forcesAccountHandoff(accountSwitch),
           })
           .pipe(mapDispatchError(command))
       : null;

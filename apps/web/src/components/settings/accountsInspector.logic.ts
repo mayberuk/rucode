@@ -20,7 +20,7 @@ import {
   type AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
 import type { ExpectedPoolMove, PoolSwitchingState } from "@t3tools/shared/accountSwitching";
-import { blockingWindows, type PoolCoverage } from "@t3tools/shared/usageInsights";
+import { blockingWindows, tighterWindow, type PoolCoverage } from "@t3tools/shared/usageInsights";
 import * as DateTime from "effect/DateTime";
 import { msg, part, plural } from "gt-react";
 
@@ -98,6 +98,25 @@ export function accountWindowMeters(
   });
 }
 
+/** The reset of the window that triggers the hand-off: the tighter of the 5-hour and weekly windows. */
+function handOffWindowReset(
+  reading: UsageAccountReading | null,
+  now: DateTime.Utc,
+): DateTime.Utc | null {
+  if (reading === null) return null;
+  const driving = tighterWindow(
+    blockingWindows(reading.windows)
+      .filter((window) => window.kind === "session" || window.kind === "weekly")
+      .map((window) =>
+        window.resetsAt !== null && millis(window.resetsAt) <= millis(now)
+          ? { ...window, usedPercent: 0 }
+          : window,
+      ),
+  );
+  const resetsAt = driving?.resetsAt ?? null;
+  return resetsAt !== null && millis(resetsAt) > millis(now) ? resetsAt : null;
+}
+
 /** One sentence on what the account is doing: its agents, its hand-off and what it takes over. */
 export function accountStatusSentence(
   input: {
@@ -139,9 +158,7 @@ export function accountStatusSentence(
             msg`Hands off to ${{ account }} at ${{ percent }}% left, about ${{ time: when(out.at) }}.`,
           ),
     );
-    const refill = accountWindowMeters(input.reading, input.now, resolve).find(
-      (meter) => meter.kind === "session",
-    )?.resetsAt;
+    const refill = handOffWindowReset(input.reading, input.now);
     if (refill) sentences.push(resolve(msg`Refills ${{ time: when(refill) }}.`));
   } else if (gap !== null && input.coverage?.waiting.includes(accountKey)) {
     sentences.push(
@@ -331,7 +348,10 @@ export function runningRows(
   return activity.rows
     .filter(
       (row) =>
-        row.activeSessions > 0 && row.accounts.some((account) => account.accountKey === accountKey),
+        row.activeSessions > 0 &&
+        row.accounts.some(
+          (account) => account.accountKey === accountKey && account.costPerHourUsd > 0,
+        ),
     )
     .map((row) => ({
       key: `${row.consumer.kind}:${row.consumer.key}`,
@@ -352,14 +372,16 @@ export function removeAccountConfirmText(
   resolve: MessageResolver = m,
 ): string {
   if (runningAgents === 0) {
-    return resolve(msg`Remove ${{ account }} from RuCode? It signs out on every machine.`);
+    return resolve(
+      msg`Remove ${{ account }} from RuCode? It signs out on every connected machine.`,
+    );
   }
   return resolve(
     msg`${plural(
       { count: runningAgents },
       {
-        one: part`Remove ${{ account }} from RuCode? It signs out on every machine and its ${{ count: runningAgents }} running agent stops.`,
-        other: part`Remove ${{ account }} from RuCode? It signs out on every machine and its ${{ count: runningAgents }} running agents stop.`,
+        one: part`Remove ${{ account }} from RuCode? It signs out on every connected machine and its ${{ count: runningAgents }} running agent stops.`,
+        other: part`Remove ${{ account }} from RuCode? It signs out on every connected machine and its ${{ count: runningAgents }} running agents stop.`,
       },
     )}`,
   );
@@ -372,4 +394,23 @@ export function notSignedOutText(
 ): string {
   const list = new Intl.ListFormat(locale, { type: "conjunction" }).format(machines);
   return resolve(msg`${{ machines: list }} did not sign out. Try again.`);
+}
+
+/** Machines the fleet read no sign-ins from: a removal cannot sign the account out there. */
+export function unreachableMachines(
+  machines: ReadonlyArray<{ readonly label: string; readonly load: { readonly kind: string } }>,
+): ReadonlyArray<string> {
+  return machines.filter((machine) => machine.load.kind !== "ready").map(({ label }) => label);
+}
+
+export function notConnectedText(
+  machines: ReadonlyArray<string>,
+  locale: string,
+  resolve: MessageResolver = m,
+): string | null {
+  if (machines.length === 0) return null;
+  const list = new Intl.ListFormat(locale, { type: "conjunction" }).format(machines);
+  return resolve(
+    msg`Couldn't reach ${{ machines: list }}. A sign-in there stays until you sign out on that machine.`,
+  );
 }

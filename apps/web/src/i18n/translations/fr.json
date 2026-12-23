@@ -12147,7 +12147,9 @@
   "9cdd66bcf2496b9b": ["Zoom ", ["percent"], " %"],
   "e805e889a6f54e2c": "Ignorer l’avis de changement de compte",
   "53f9c8e2d790a3a5": "Pro",
+  "cab65567f044fa62": ["Pro ", ["ordinal"]],
   "bb3d45845cb2f870": "Personnel",
+  "88551498e6060c8b": ["Personnel ", ["ordinal"]],
   "c98d1d558102c1bd": ["Il restait ", ["percent"], " % à ", ["account"]],
   "09f121b07ae896a3": [["account"], " s’est épuisé en plein tour"],
   "de0ca7faf84faca9": ["La connexion à ", ["account"], " a pris fin"],
@@ -12293,13 +12295,6 @@
     " tokens, car une reprise native était impossible."
   ],
   "374b9bae9f85fb34": "Transféré tel quel.",
-  "22b59ae889e3e545": [
-    "Transféré tel quel, ",
-    ["tokens"],
-    " tokens. Sous le seuil de ",
-    ["limit"],
-    ", donc rien n’a été compacté."
-  ],
   "b0188faaed578c92": ["Transféré tel quel, ", ["tokens"], " tokens."],
   "f0462004befbf6e0": [["tokens"], " écrits dans le cache de ", ["account"]],
   "4c311ff8875a448a": "Pas encore connu",
@@ -17555,8 +17550,8 @@
   "69edf46f7754d190": ["Actions pour ", ["account"]],
   "c70047f777e18919": ["Se reconnecter sur ", ["machine"]],
   "a8afc13575606610": ["Se déconnecter sur ", ["machine"]],
-  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
-  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
+  "840b492eb56ca48e": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec un résumé de leur conversation.",
+  "3e79d965f570bb13": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec un résumé de leur conversation.",
   "8dfca7a51581ee93": ["Déplacer vers ", ["pool"], " quand même"],
   "4fcd2d2de45a10e9": "Règles de bascule",
   "03fddeaabe389f94": "Canevas",
@@ -17666,6 +17661,8 @@
   "a3481fb647e81589": ["Se connecter sur une autre machine · ", ["account"]],
   "cab8c3b895a146f4": "Chaque machine se connecte de son côté, dans son propre dossier.",
   "783bc75769839629": "Ajouter un compte",
+  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
+  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " ne contient que des comptes professionnels, pour que les fils ne passent jamais d’une connexion professionnelle à une connexion personnelle."
@@ -23389,12 +23386,12 @@
   "0170ef76bdec88bb": "Connecté · se reconnecter",
   "3eb81024eedea605": "Machine professionnelle · Se connecter quand même…",
   "5e794ed1f23b42cc": "Machine personnelle · Se connecter quand même…",
-  "7aa4a9842d0cee53": [
+  "de8d7ea2b5903242": [
     "Supprimer ",
     ["account"],
-    " de RuCode ? Il est déconnecté sur toutes les machines."
+    " de RuCode ? Il est déconnecté sur toutes les machines connectées."
   ],
-  "9591fc64b77c6c24": [
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -23402,14 +23399,14 @@
         "one": [
           "Supprimer ",
           ["account"],
-          " de RuCode ? Il est déconnecté sur toutes les machines et son ",
+          " de RuCode ? Il est déconnecté sur toutes les machines connectées et son ",
           ["count"],
           " agent en cours s’arrête."
         ],
         "other": [
           "Supprimer ",
           ["account"],
-          " de RuCode ? Il est déconnecté sur toutes les machines et ses ",
+          " de RuCode ? Il est déconnecté sur toutes les machines connectées et ses ",
           ["count"],
           " agents en cours s’arrêtent."
         ]
@@ -23417,6 +23414,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " n’a pas été déconnecté. Réessayez."],
+  "624de479ecb3ad79": [
+    "Impossible de joindre ",
+    ["machines"],
+    ". Une connexion y reste active tant que vous ne vous déconnectez pas sur cette machine."
+  ],
   "9052ec822facbcc8": "Connexion expirée",
   "c0805785fc913f83": "Connecté sur aucune machine",
   "cf69e6aa254d5e70": [
@@ -23451,8 +23453,6 @@
   "d66086d9134cb0be": "Organisation professionnelle",
   "36fc86777e2b1d76": ["Vers ", ["account"], " · à ", ["percent"], "% restants"],
   "9ae92489357f619a": ["Vers ", ["account"], " · à ", ["percent"], "% restants · vers ", ["time"]],
-  "cab65567f044fa62": ["Pro ", ["ordinal"]],
-  "88551498e6060c8b": ["Personnel ", ["ordinal"]],
   "40a189972b572d80": "Codex personnel",
   "f3ae68a986ee77fa": "Claude personnel",
   "dbb737765d017d77": "Codex pro",

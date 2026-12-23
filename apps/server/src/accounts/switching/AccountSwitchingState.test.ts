@@ -1,4 +1,5 @@
-import { assert, it } from "@effect/vitest";
+import { afterEach, assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   AccountKey,
   AccountPoolKey,
@@ -30,6 +31,19 @@ import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 import * as ClaudeTranscriptOverlay from "./ClaudeTranscriptOverlay.ts";
+
+const claudeSwitch = vi.hoisted(() => ({ native: true }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CLAUDE_ACCOUNT_SWITCH_NATIVE() {
+    return claudeSwitch.native;
+  },
+}));
+
+afterEach(() => {
+  claudeSwitch.native = true;
+});
 
 const environmentId = EnvironmentId.make("environment:devbox");
 const mainKey = AccountKey.make("claude:main");
@@ -369,6 +383,35 @@ it.effect("rebuilds exactly the instances whose transcripts were just linked", (
         yield* SubscriptionRef.set(harness.registry, snapshotWith([mainKey, spareKey]));
         yield* Queue.take(harness.ensures);
         yield* Queue.take(harness.reads);
+        assert.strictEqual(yield* Queue.size(harness.rebuilds), 0);
+      }),
+  ),
+);
+
+it.effect("creates no transcript link while Claude moves hand over by summary", () =>
+  run(
+    (harness) =>
+      Effect.gen(function* () {
+        claudeSwitch.native = false;
+        yield* Ref.set(harness.readResults, [[reading(mainKey, 20)], [reading(mainKey, 30)]]);
+        yield* Ref.set(harness.overlays, [
+          [
+            {
+              poolKey: pool,
+              anchorInstanceId: mainInstance,
+              linkedInstanceIds: [spareInstance],
+              newlyLinkedInstanceIds: [spareInstance],
+              unlinkedInstanceIds: [],
+            },
+          ],
+        ]);
+      }),
+    (harness) =>
+      Effect.gen(function* () {
+        yield* Queue.take(harness.reads);
+        yield* SubscriptionRef.set(harness.registry, snapshotWith([mainKey, spareKey]));
+        yield* Queue.take(harness.reads);
+        assert.strictEqual(yield* Queue.size(harness.ensures), 0);
         assert.strictEqual(yield* Queue.size(harness.rebuilds), 0);
       }),
   ),

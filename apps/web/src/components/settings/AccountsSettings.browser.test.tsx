@@ -528,7 +528,7 @@ describe("AccountsSettings", () => {
     await expect
       .element(
         page.getByText(
-          "Work threads could then move onto this personal account, taking their history with them.",
+          "Work threads could then move onto this personal account, bringing a summary of the conversation with them.",
         ),
       )
       .toBeVisible();
@@ -912,6 +912,92 @@ describe("AccountsSettings", () => {
       await expect.element(page.getByRole("complementary", { name: "MacBook" })).toBeVisible();
     });
 
+    it("shows the node's panel when it is clicked after Switching rules opened over its selection", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      withDefaultRules();
+      await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+
+      await userEvent.click(machineNode("MacBook"));
+      await expect.element(page.getByRole("complementary", { name: "MacBook" })).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Switching rules", exact: true }));
+      const rules = page.getByRole("complementary", { name: "Switching rules" });
+      await expect.element(rules).toBeVisible();
+
+      await userEvent.click(machineNode("MacBook"));
+      await expect.element(rules).not.toBeInTheDocument();
+      await expect.element(page.getByRole("complementary", { name: "MacBook" })).toBeVisible();
+    });
+
+    describe("while a name is saving", () => {
+      const selectNode = async (selector: string) => {
+        const node = await vi.waitFor(() => {
+          const found = document.querySelector<HTMLElement>(selector);
+          if (found === null) throw new Error(`No ${selector} yet`);
+          return found;
+        });
+        await userEvent.click(page.elementLocator(node));
+      };
+      const gate = () => {
+        let release = () => {};
+        const held = new Promise<{ failed: ReadonlyArray<string> }>((resolve) => {
+          release = () => resolve({ failed: [] });
+        });
+        return { held, release };
+      };
+
+      it("keeps text typed after a pool name was submitted", async () => {
+        await using _wide = await wideWindow();
+        setup();
+        withDefaultRules();
+        const saving = gate();
+        const renames: FanOutCall[] = [];
+        mocks.renameEverywhere = (input) => {
+          renames.push(input);
+          return saving.held;
+        };
+        await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+        await selectNode(`[data-canvas-pool="${workClaude}"] > button`);
+        const name = page
+          .getByRole("complementary", { name: "Work Claude" })
+          .getByRole("textbox", { name: "Name" });
+
+        await userEvent.type(name, "Day job{Enter}");
+        await vi.waitFor(() => expect(renames).toHaveLength(1));
+        await userEvent.type(name, " shift");
+        saving.release();
+
+        await userEvent.type(name, "!");
+        await expect.element(name).toHaveValue("Day job shift!");
+      });
+
+      it("keeps text typed after an account label was submitted", async () => {
+        await using _wide = await wideWindow();
+        setup();
+        withDefaultRules();
+        const saving = gate();
+        const updates: FanOutCall[] = [];
+        mocks.updateEverywhere = (input) => {
+          updates.push(input);
+          return saving.held;
+        };
+        await using _screen = await render(withHeader(), { router: "/settings/accounts" });
+        await selectNode(`[data-canvas-account="${workKey}"]`);
+        const label = page
+          .getByRole("complementary", { name: "Work", exact: true })
+          .getByRole("textbox", { name: "Label" });
+
+        await label.fill("Day");
+        await userEvent.keyboard("{Enter}");
+        await vi.waitFor(() => expect(updates).toHaveLength(1));
+        await userEvent.type(label, " job");
+        saving.release();
+
+        await userEvent.type(label, "!");
+        await expect.element(label).toHaveValue("Day job!");
+      });
+    });
+
     it("keeps the same Add account wizard mounted when the first account appears behind it", async () => {
       await using _wide = await wideWindow();
       setup({
@@ -1093,6 +1179,31 @@ describe("AccountsSettings", () => {
         .element(page.getByRole("navigation", { name: "Settings sections" }))
         .toBeVisible();
       await expect.element(settings).toBeVisible();
+    });
+
+    it("leaves the full window when the canvas goes away behind it", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      await using _screen = await render(expandableSettings(), { router: "/settings/accounts" });
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Expand canvas" }));
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .not.toBeInTheDocument();
+
+      await act(() => {
+        for (const environmentId of [devboxBiruk, devboxWork, macBook]) {
+          setSnapshot(
+            environmentId,
+            AsyncResult.success(snapshot(environmentId, "any", emptyParts)),
+          );
+        }
+      });
+
+      await expect.element(page.getByText("No accounts yet")).toBeVisible();
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .toBeVisible();
     });
 
     it("leaves the full window when the view switches to List", async () => {

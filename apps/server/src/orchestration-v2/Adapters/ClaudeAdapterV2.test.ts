@@ -115,6 +115,15 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 
+const claudeNativeSwitch = vi.hoisted(() => ({ value: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CLAUDE_ACCOUNT_SWITCH_NATIVE() {
+    return claudeNativeSwitch.value;
+  },
+}));
+
 vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof ClaudeSdk>()),
   resolveSettings: vi.fn(),
@@ -310,13 +319,38 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
   });
 
   it.each([
-    ["a fresh session", false, false, undefined, false],
-    ["a resumed session", true, false, undefined, true],
-    ["a resumed restricted session", true, true, undefined, true],
-    ["a resumed session that already passes the flag", true, false, "--allow-account-switch", true],
+    ["a fresh session", false, false, undefined, true, false],
+    ["a resumed session", true, false, undefined, true, true],
+    ["a resumed restricted session", true, true, undefined, true, true],
+    [
+      "a resumed session that already passes the flag",
+      true,
+      false,
+      "--allow-account-switch",
+      true,
+      true,
+    ],
+    ["a resumed session while native account resume is off", true, false, undefined, false, false],
+    [
+      "a resumed restricted session while native account resume is off",
+      true,
+      true,
+      undefined,
+      false,
+      false,
+    ],
+    [
+      "a resumed session that passes the flag itself while native account resume is off",
+      true,
+      false,
+      "--allow-account-switch",
+      false,
+      true,
+    ],
   ] as const)(
     "passes allow-account-switch only to %s",
-    (_name, resume, restrictedLaunch, launchArgs, expected) => {
+    (_name, resume, restrictedLaunch, launchArgs, nativeResume, expected) => {
+      claudeNativeSwitch.value = nativeResume;
       const options = ClaudeAdapterV2.makeClaudeQueryOptions({
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         nativeThreadId: "native-account-switch",

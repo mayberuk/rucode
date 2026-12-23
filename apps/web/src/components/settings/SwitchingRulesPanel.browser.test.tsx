@@ -406,6 +406,55 @@ describe("SwitchingRulesPanel", () => {
       );
   });
 
+  it("saves nothing when a stepped field is typed back to the stored value", async () => {
+    const { saved } = setup();
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(field("5-hour window"));
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(field("5-hour window")).toHaveValue("6");
+    await userEvent.fill(field("5-hour window"), "5");
+    await userEvent.tab();
+    await expect.element(field("5-hour window")).toHaveValue("5");
+
+    await enter("Weekly window", "9");
+    await expect
+      .poll(() => saved)
+      .toEqual(everyMachine({ ...defaults, moveAtWeeklyLeftPercent: 9 }));
+  });
+
+  it("saves nothing when a stepped field is typed out of range", async () => {
+    const { saved } = setup();
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(field("5-hour window"));
+    await userEvent.keyboard("{ArrowUp}");
+    await userEvent.fill(field("5-hour window"), "60");
+    await userEvent.tab();
+    await expect.element(page.getByText("Enter a whole number from 0 to 50")).toBeVisible();
+
+    await enter("Weekly window", "9");
+    await expect
+      .poll(() => saved)
+      .toEqual(everyMachine({ ...defaults, moveAtWeeklyLeftPercent: 9 }));
+  });
+
+  it("saves nothing when a stepped field is typed over with text that is not a number", async () => {
+    const { saved } = setup();
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(field("5-hour window"));
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(field("5-hour window")).toHaveValue("6");
+    await userEvent.keyboard("{Control>}a{/Control}-");
+    await userEvent.tab();
+
+    await enter("Weekly window", "9");
+    await expect
+      .poll(() => saved)
+      .toEqual(everyMachine({ ...defaults, moveAtWeeklyLeftPercent: 9 }));
+  });
+
   it.each([
     ["5-hour window", "60", "Enter a whole number from 0 to 50"],
     ["Compact over", "49", "Enter a number from 50 to 1000"],
@@ -459,6 +508,27 @@ describe("SwitchingRulesPanel", () => {
       .poll(() => saved)
       .toEqual(everyMachine({ ...defaults, moveAtFiveHourLeftPercent: 8 }));
     await expect.element(notSaved()).not.toBeInTheDocument();
+    toast.mockRestore();
+  });
+
+  it("sends only the failed edit again, keeping a rule changed elsewhere meanwhile", async () => {
+    const toast = vi.spyOn(toastManager, "add");
+    const { saved, failed } = setup({ failing: ids });
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await enter("5-hour window", "8");
+    await expect.element(notSaved()).toBeVisible();
+    appAtomRegistry.set(environmentsAtom, machines({ ...defaults, moveAtWeeklyLeftPercent: 9 }));
+    await expect.element(field("Weekly window")).toHaveValue("9");
+
+    saved.length = 0;
+    failed.clear();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect
+      .poll(() => saved)
+      .toEqual(
+        everyMachine({ ...defaults, moveAtWeeklyLeftPercent: 9, moveAtFiveHourLeftPercent: 8 }),
+      );
     toast.mockRestore();
   });
 

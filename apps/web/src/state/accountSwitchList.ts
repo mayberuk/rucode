@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
+import { useState } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -38,6 +39,20 @@ const switchListAtom = Atom.family((key: string) => {
 });
 
 /**
+ * While a read with a new range start is still pending and has nothing yet, the rows of the last
+ * read of the same machines and filters stay up, so a new minute does not blank the list.
+ * @public
+ */
+export function keepSwitchesWhilePending(
+  kept: { readonly shape: string; readonly view: AccountSwitchListView } | null,
+  shape: string,
+  view: AccountSwitchListView,
+): AccountSwitchListView {
+  if (!view.pending || view.switches.length > 0 || kept?.shape !== shape) return view;
+  return { ...kept.view, pending: true, failedEnvironments: view.failedEnvironments };
+}
+
+/**
  * The switches every given machine logged, merged by switch. A machine this session may not read
  * threads on is left out rather than reported as failed.
  */
@@ -49,13 +64,21 @@ export function useAccountSwitchList(
     environmentIds.map((environmentId) => ({ environmentId })),
     AuthOrchestrationReadScope,
   );
-  const key = JSON.stringify({
-    environmentIds: environmentIds
-      .filter((environmentId) => readable.has(environmentId))
-      .toSorted(),
-    input: JSON.parse(accountSwitchListKey(input)),
+  const readableIds = environmentIds
+    .filter((environmentId) => readable.has(environmentId))
+    .toSorted();
+  const rangeInput = JSON.parse(accountSwitchListKey(input));
+  const key = JSON.stringify({ environmentIds: readableIds, input: rangeInput });
+  const shape = JSON.stringify({
+    environmentIds: readableIds,
+    accountKeys: rangeInput.accountKeys,
+    threadId: rangeInput.threadId,
+    limit: rangeInput.limit,
   });
-  return useAtomValue(switchListAtom(key));
+  const view = useAtomValue(switchListAtom(key));
+  const [kept, setKept] = useState<{ shape: string; view: AccountSwitchListView } | null>(null);
+  if (!view.pending && kept?.view !== view) setKept({ shape, view });
+  return keepSwitchesWhilePending(kept, shape, view);
 }
 
 /** Asks the given machines again; the switches already shown stay until they answer. */

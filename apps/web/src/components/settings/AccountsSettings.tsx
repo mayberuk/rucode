@@ -38,7 +38,7 @@ import {
   TriangleAlertIcon,
   UsersRoundIcon,
 } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -231,7 +231,13 @@ export function AccountsSettings() {
     </>
   );
 
-  if (view === "canvas" && state !== "empty" && state !== "noMachines") {
+  const canvasShown = view === "canvas" && state !== "empty" && state !== "noMachines";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the full window is an atom the Settings route reads, and only the canvas holds its exit control
+  useEffect(() => {
+    if (!canvasShown) setExpanded(false);
+  }, [canvasShown, setExpanded]);
+
+  if (canvasShown) {
     const machines = enabled.map((environment): CanvasMachine => {
       const result =
         results.find((candidate) => candidate.environmentId === environment.environmentId)
@@ -268,7 +274,8 @@ export function AccountsSettings() {
           rules={rules}
           now={now}
           when={when}
-          selection={canvasFocusOf(selection)}
+          selection={rulesOpen ? null : canvasFocusOf(selection)}
+          selectionIsLine={selection?.kind === "signIn"}
           onSelect={(next) => {
             setSelection(next);
             if (next !== null) setRulesOpen(false);
@@ -1125,8 +1132,8 @@ function AccountRow({
             <AlertDescription>
               <span>
                 {poolScopeOf(derivedPoolKey(account)) === "personal"
-                  ? gt`Work threads could then move onto this personal account, taking their history with them.`
-                  : gt`Personal threads could then move onto this work account, taking their history with them.`}
+                  ? gt`Work threads could then move onto this personal account, bringing a summary of the conversation with them.`
+                  : gt`Personal threads could then move onto this work account, bringing a summary of the conversation with them.`}
               </span>
               <span className="flex flex-wrap gap-2">
                 <Button size="xs" variant="ghost" onClick={() => setPanel(null)}>

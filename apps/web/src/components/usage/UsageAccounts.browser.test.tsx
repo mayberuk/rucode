@@ -1490,6 +1490,24 @@ describe("UsageAccountsView", () => {
     expect(screen.container.querySelector('[data-lane="acct-work"]')).toBeNull();
   });
 
+  it("shows a linked account and pool even when the provider filter hides their provider", async () => {
+    setup();
+    await using screen = await render(
+      <UsageAccountsView frame={{ ...frame, hiddenProviders: new Set(["claude"]) }} />,
+      { router: "/usage?account=acct-main&lanes=claudeAgent%3Apersonal" },
+    );
+    await expect
+      .element(screen.getByRole("button", { name: /^Main/, expanded: true }))
+      .toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("region", { name: "Personal Claude" })
+          .getByRole("button", { name: "Next 6 hours", expanded: true }),
+      )
+      .toBeVisible();
+  });
+
   it("prints no email address or organization name in any view", async () => {
     setup({
       fleet: fleetWith([

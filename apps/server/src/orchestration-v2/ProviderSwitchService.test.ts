@@ -1,4 +1,5 @@
-import { assert, it } from "@effect/vitest";
+import { afterEach, assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -16,6 +17,23 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import * as ProviderSwitch from "./ProviderSwitchService.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+const nativeSwitch = vi.hoisted(() => ({ codex: false, claudeAgent: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CODEX_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.codex;
+  },
+  get CLAUDE_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.claudeAgent;
+  },
+}));
+
+afterEach(() => {
+  nativeSwitch.codex = false;
+  nativeSwitch.claudeAgent = false;
+});
 
 const driver = ProviderDriverKind.make("codex");
 const currentInstanceId = ProviderInstanceId.make("codex_primary");
@@ -66,7 +84,7 @@ function deadSessionRecord(
 }
 
 function layerTest(
-  metadata: Readonly<Record<string, { continuationKey: string }>>,
+  metadata: Readonly<Record<string, { continuationKey: string; driver?: string }>>,
   planSelectionTransition: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"] = () =>
     Effect.succeed({ type: "restart_session" }),
 ) {
@@ -74,7 +92,7 @@ function layerTest(
     instanceId: ProviderInstanceId,
   ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
     instanceId,
-    driver,
+    driver: ProviderDriverKind.make(metadata[instanceId]?.driver ?? driver),
     getCapabilities: () => Effect.succeed(capabilitiesWithoutModelSwitch),
     planSelectionTransition,
     openSession: () => Effect.die("ProviderSwitchService tests do not open sessions."),
@@ -94,7 +112,7 @@ function layerTest(
             new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
           )
         : Effect.succeed({
-            driver,
+            driver: ProviderDriverKind.make(value.driver ?? driver),
             continuationKey: value.continuationKey,
             enabled: true,
             capabilities: capabilitiesWithoutModelSwitch,
@@ -269,6 +287,7 @@ it.effect("rejects a model change the dead record never negotiated support for",
 
 it.effect("distinguishes compatible and incompatible instances of the same driver", () =>
   Effect.gen(function* () {
+    nativeSwitch.codex = true;
     const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
     const compatibleId = ProviderInstanceId.make("codex_compatible");
     const incompatibleId = ProviderInstanceId.make("codex_incompatible");
@@ -293,34 +312,90 @@ it.effect("distinguishes compatible and incompatible instances of the same drive
   ),
 );
 
-it.effect("a forced handoff hands off between instances sharing a continuation key", () =>
+const sharedHistoryInstances = (instanceDriver: string) => ({
+  [currentInstanceId]: { continuationKey: `${instanceDriver}:home:shared`, driver: instanceDriver },
+  account_spare: { continuationKey: `${instanceDriver}:home:shared`, driver: instanceDriver },
+});
+
+it.effect.each(["codex", "claudeAgent"] as const)(
+  "hands a %s account move over as a summary while native resume is off, even on a shared home",
+  (instanceDriver) =>
+    Effect.gen(function* () {
+      const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+      const result = yield* service.plan({
+        projection: projection(),
+        targetModelSelection: {
+          instanceId: ProviderInstanceId.make("account_spare"),
+          model: "gpt-5.1-codex",
+        },
+      });
+      assert.deepEqual(result, {
+        instanceChanged: true,
+        releaseProviderSessionIds: [currentSessionId],
+        transition: { type: "create_with_handoff" },
+      });
+    }).pipe(Effect.provide(layerTest(sharedHistoryInstances(instanceDriver)))),
+);
+
+it.effect.each(["codex", "claudeAgent"] as const)(
+  "resumes the native thread across %s accounts once native resume is on",
+  (instanceDriver) =>
+    Effect.gen(function* () {
+      nativeSwitch[instanceDriver] = true;
+      const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+      const result = yield* service.plan({
+        projection: projection(),
+        targetModelSelection: {
+          instanceId: ProviderInstanceId.make("account_spare"),
+          model: "gpt-5.1-codex",
+        },
+      });
+      assert.equal(result.transition.type, "restart_and_resume");
+    }).pipe(Effect.provide(layerTest(sharedHistoryInstances(instanceDriver)))),
+);
+
+it.effect("keeps one driver's switch from deciding another driver's move", () =>
   Effect.gen(function* () {
+    nativeSwitch.claudeAgent = true;
     const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
-    const spareId = ProviderInstanceId.make("codex_spare");
-    const forced = yield* service.plan({
+    const result = yield* service.plan({
       projection: projection(),
-      targetModelSelection: { instanceId: spareId, model: "gpt-5.1-codex" },
-      forceHandoff: true,
+      targetModelSelection: {
+        instanceId: ProviderInstanceId.make("account_spare"),
+        model: "gpt-5.1-codex",
+      },
     });
-    const unforced = yield* service.plan({
-      projection: projection(),
-      targetModelSelection: { instanceId: spareId, model: "gpt-5.1-codex" },
-      forceHandoff: false,
-    });
-    assert.deepEqual(forced, {
-      instanceChanged: true,
-      releaseProviderSessionIds: [currentSessionId],
-      transition: { type: "create_with_handoff" },
-    });
-    assert.equal(unforced.transition.type, "restart_and_resume");
-  }).pipe(
-    Effect.provide(
-      layerTest({
-        [currentInstanceId]: { continuationKey: "codex:account:primary" },
-        codex_spare: { continuationKey: "codex:account:primary" },
-      }),
+    assert.equal(result.transition.type, "create_with_handoff");
+  }).pipe(Effect.provide(layerTest(sharedHistoryInstances("codex")))),
+);
+
+it.effect(
+  "hands a move to a different driver over exactly as before, whatever the switches say",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+      const plan = service.plan({
+        projection: projection(),
+        targetModelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-sonnet-4-6",
+        },
+      });
+      const withSwitchesOff = yield* plan;
+      nativeSwitch.codex = true;
+      nativeSwitch.claudeAgent = true;
+      const withSwitchesOn = yield* plan;
+      assert.deepEqual(withSwitchesOff, withSwitchesOn);
+      assert.equal(withSwitchesOff.transition.type, "create_with_handoff");
+      assert.deepEqual(withSwitchesOff.releaseProviderSessionIds, [currentSessionId]);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          [currentInstanceId]: { continuationKey: "codex:home:shared", driver: "codex" },
+          claudeAgent: { continuationKey: "claudeAgent:home:shared", driver: "claudeAgent" },
+        }),
+      ),
     ),
-  ),
 );
 
 it.effect(
