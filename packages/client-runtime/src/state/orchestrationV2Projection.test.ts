@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  AccountKey,
   EventId,
   MessageId,
   PlanId,
@@ -159,6 +160,20 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
       expect(next?.updatedAt).toEqual(emptyProjection.thread.updatedAt);
     },
   );
+
+  it("applies a thread's new account mode without counting it as activity", () => {
+    const accountMode = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
+    const later = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
+    const next = applyOrchestrationV2ProjectionEvent(emptyProjection, {
+      id: EventId.make("event-account-mode"),
+      type: "thread.account-mode-updated",
+      threadId,
+      occurredAt: later,
+      payload: { ...emptyProjection.thread, accountMode },
+    });
+    expect(next?.thread).toStrictEqual({ ...emptyProjection.thread, accountMode });
+    expect(next?.updatedAt).toEqual(emptyProjection.updatedAt);
+  });
 
   it("applies thread lifecycle payloads instead of leaving stale metadata", () => {
     const archivedAt = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");

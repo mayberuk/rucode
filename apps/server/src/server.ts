@@ -73,6 +73,11 @@ import * as IssueService from "./issue/IssueService.ts";
 import * as SlackLayer from "./slack/SlackLayer.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
+import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
+import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
+import * as AccountSwitchReactor from "./accounts/switching/AccountSwitchReactor.ts";
+import * as AccountTurnPlanner from "./accounts/switching/AccountTurnPlanner.ts";
+import * as ClaudeTranscriptOverlay from "./accounts/switching/ClaudeTranscriptOverlay.ts";
 import * as ProviderLoginIdentity from "./accounts/ProviderLoginIdentity.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
@@ -888,6 +893,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerSettledThreadNotesWorker,
   layerIdleCompactionWorker,
+  // Records account switches as they happen and answers the Usage page's reads.
+  AccountSwitchLog.layer,
   layerPluginCards,
   layerInitiativeBoard,
   layerDispatchPair,
@@ -1004,7 +1011,17 @@ const layerUsageLedger = Layer.mergeAll(
   UsageInsights.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
 ).pipe(Layer.provideMerge(layerRuntimeCoreDependenciesBase));
 
-const layerRuntimeCoreDependencies = layerUsageLedger.pipe(
+// Over the ledger: the orchestration runtime below reaches the planner through its slot.
+const layerAccountSwitching = AccountSwitchReactor.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provideMerge(AccountTurnPlanner.layer),
+  Layer.provideMerge(
+    AccountSwitchingState.layer.pipe(Layer.provide(ClaudeTranscriptOverlay.layer)),
+  ),
+  Layer.provideMerge(layerUsageLedger),
+);
+
+const layerRuntimeCoreDependencies = layerAccountSwitching.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(

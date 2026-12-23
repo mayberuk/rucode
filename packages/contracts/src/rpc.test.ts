@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 
 import { AccountReadBack, AccountRegistryEntry, AccountRegistrySnapshot } from "./accounts.ts";
+import { AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { AuthSourceControlWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
@@ -397,6 +398,51 @@ describe("WebSocket RPC contracts", () => {
     ).toBe(true);
   });
 
+  describe("launchThread account mode", () => {
+    const launchThread = WsRpcGroup.requests.get(ORCHESTRATION_V2_WS_METHODS.launchThread);
+    if (launchThread === undefined) throw new Error("launchThread is not registered");
+    const codec = Schema.toCodecJson(launchThread.payloadSchema);
+    const decode = Schema.decodeUnknownExit(codec);
+    const encode = Schema.encodeSync(codec);
+    const launch = {
+      commandId: "launch-1",
+      projectId: "project-1",
+      title: "New thread",
+      modelSelection: { instanceId: "claude-main", model: "claude-sonnet-5-6" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+    };
+
+    it.each([
+      { name: "no mode", fields: {} },
+      { name: "automatic", fields: { accountMode: { _tag: "automatic" } } },
+      { name: "a pin", fields: { accountMode: { _tag: "pinned", accountKey: "account:spare" } } },
+      {
+        name: "a return at reset",
+        fields: {
+          accountMode: {
+            _tag: "returnAtReset",
+            accountKey: "account:main",
+            at: "2026-12-22T18:00:00.000Z",
+          },
+        },
+      },
+    ])("keeps $name in the launch payload", ({ fields }) => {
+      const payload = { ...launch, ...fields };
+      const decoded = decode(payload);
+      expect(Exit.isSuccess(decoded)).toBe(true);
+      if (Exit.isSuccess(decoded)) expect(encode(decoded.value)).toStrictEqual(payload);
+    });
+
+    it.each([
+      { name: "a pin without an account", accountMode: { _tag: "pinned" } },
+      { name: "an unknown mode", accountMode: { _tag: "roundRobin" } },
+    ])("rejects a launch with $name", ({ accountMode }) => {
+      expect(Exit.isFailure(decode({ ...launch, accountMode }))).toBe(true);
+    });
+  });
+
   it("lets the server pick a new worktree's folder", () => {
     const createWorktree = WsRpcGroup.requests.get(WS_METHODS.vcsCreateWorktree);
     if (createWorktree === undefined) throw new Error("vcs.createWorktree is not registered");
@@ -516,6 +562,39 @@ describe("WebSocket RPC contracts", () => {
         message: "Scope required.",
       };
       expect(decodeError(refusal)).toMatchObject(refusal);
+    });
+  });
+
+  describe("switching.listSwitches", () => {
+    const rpc = WsRpcGroup.requests.get("switching.listSwitches");
+    if (rpc === undefined) throw new Error("switching.listSwitches is not registered");
+
+    it("is registered with the switch list schemas", () => {
+      expect(WS_METHODS.switchingListSwitches).toBe("switching.listSwitches");
+      expect(rpc.payloadSchema).toBe(AccountSwitchListInput);
+      expect(rpc.successSchema).toBe(AccountSwitchList);
+    });
+
+    it("fails with a switching error or an authorization refusal", () => {
+      const decodeError = Schema.decodeUnknownSync(Schema.toCodecJson(rpc.errorSchema));
+      const failure = {
+        _tag: "AccountSwitchingError",
+        reason: "invalidRange",
+        message: "Out of range.",
+      };
+      expect(decodeError(failure)).toMatchObject(failure);
+      const refusal = {
+        _tag: "EnvironmentAuthorizationError",
+        requiredScope: "orchestration:read",
+        message: "Scope required.",
+      };
+      expect(decodeError(refusal)).toMatchObject(refusal);
+    });
+
+    it("is not guarded on the client, being a read", () => {
+      expect(clientRpcRequiredScopes(WS_METHODS.switchingListSwitches, undefined)).toStrictEqual(
+        [],
+      );
     });
   });
 

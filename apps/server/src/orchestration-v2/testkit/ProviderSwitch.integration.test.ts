@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { vi } from "vite-plus/test";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
-import { assert, describe, it } from "@effect/vitest";
+import { afterEach, assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
   type ChatAttachment,
@@ -69,6 +69,19 @@ import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as EffectAcpErrors from "effect-acp/errors";
+
+const nativeSwitch = vi.hoisted(() => ({ codex: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CODEX_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.codex;
+  },
+}));
+
+afterEach(() => {
+  nativeSwitch.codex = false;
+});
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -3717,6 +3730,7 @@ describe("orchestration v2 provider switching", () => {
     },
   ])("$name", ({ released }) =>
     Effect.gen(function* () {
+      nativeSwitch.codex = true;
       const cwd = yield* checkpointWorkspace("queued-account-switch");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const destinationSessions = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -5283,6 +5297,7 @@ describe("orchestration v2 provider switching", () => {
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const compatible = target !== "Claude";
+        nativeSwitch.codex = compatible;
         const broken = target === "broken compatible Codex";
         const generation = yield* Ref.make(0);
         const selection = {

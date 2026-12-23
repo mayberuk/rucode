@@ -883,6 +883,30 @@ describe("sign in on other machines", () => {
     expect(atOtherMachines().othersRevealed).toBe(false);
     expect(run(atOtherMachines(), { type: "revealOtherMachines" }).othersRevealed).toBe(true);
   });
+
+  it.each([
+    ["no machine named", {}, null, false],
+    ["a machine inside the boundary", { environmentId: devboxWork }, devboxWork, false],
+    [
+      "a machine the owner overrode the boundary for",
+      { environmentId: macBook, boundaryOverride: true },
+      macBook,
+      true,
+    ],
+  ] as const)(
+    "opens Sign in elsewhere on the machine a canvas drop named: %s",
+    (_case, drop, environmentId, revealed) => {
+      const state = initialAddAccountState({
+        kind: "signInElsewhere",
+        accountKey: workKey,
+        ...drop,
+      });
+      expect(state.step).toBe(3);
+      expect(state.environmentId).toBe(environmentId);
+      expect(state.othersRevealed).toBe(revealed);
+      expect(state.machines).toEqual({});
+    },
+  );
 });
 
 describe("suggested values", () => {
@@ -989,6 +1013,11 @@ describe("names", () => {
   it.each([
     { provider: "claudeAgent" as const, plan: "max", expected: "Max" },
     { provider: "codex" as const, plan: "plus", expected: "ChatGPT Plus" },
+    {
+      provider: "codex" as const,
+      plan: "self_serve_business_prolite",
+      expected: "ChatGPT Self Serve Business Prolite",
+    },
     { provider: "claudeAgent" as const, plan: null, expected: null },
   ])("names the $provider plan $plan", ({ provider, plan, expected }) => {
     expect(planDisplayName(provider, plan)).toBe(expected);

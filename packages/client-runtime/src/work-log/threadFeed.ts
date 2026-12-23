@@ -637,6 +637,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "check";
     case "compaction":
     case "handoff":
+    case "account_switch":
     case "fork":
     case "thread_created":
       return "zap";
@@ -718,6 +719,8 @@ function itemSummary(
         : resolve(msg("Provider error"));
     case "handoff":
       return resolve(msg("Context handed off"));
+    case "account_switch":
+      return resolve(msg("Moved to another account"));
     case "fork":
       return resolve(msg("Thread forked"));
     case "thread_created":
@@ -799,6 +802,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
     case "compaction":
     case "handoff":
       return item.summary ?? null;
+    case "account_switch":
+      return null;
     case "fork":
     case "thread_created":
       return item.targetThreadId;

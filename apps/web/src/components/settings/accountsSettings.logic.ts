@@ -1,3 +1,4 @@
+import type { ExpectedPoolMove, PoolSwitchingState } from "@t3tools/shared/accountSwitching";
 import type {
   AccountKey,
   AccountPoolKey,
@@ -305,4 +306,50 @@ export function machineAccountCount(fleet: AccountFleet, environmentId: Environm
   return fleet.accounts.filter((account) =>
     account.signIns.some((signIn) => signIn.environmentId === environmentId),
   ).length;
+}
+
+/** A pool row's description; the switching half waits for a machine's settings. */
+export function poolLine(
+  scope: PoolGroup["scope"],
+  state: PoolSwitchingState | null,
+  accountCount: number,
+  resolve: MessageResolver = m,
+): string {
+  const owner = resolve(scope === "personal" ? msg("Personal accounts") : msg("Work org"));
+  if (state === null) return owner;
+  // A provider that never switches automatically still reads "One account" while it has one.
+  const label =
+    accountCount < 2
+      ? msg("One account")
+      : {
+          automatic: msg("Automatic"),
+          off: msg("Switching off"),
+          providerNotSwitchable: msg("Manual"),
+          oneAccount: msg("One account"),
+        }[state];
+  return `${owner} · ${resolve(label)}`;
+}
+
+/** The expected move off this account, else whether new threads start on it, else null. */
+export function accountSwitchingLine(
+  input: {
+    readonly accountKey: AccountKey;
+    readonly newThreadKey: AccountKey | null;
+    readonly moves: ReadonlyArray<ExpectedPoolMove>;
+    readonly nameOf: (accountKey: AccountKey) => string;
+    readonly when: (at: DateTime.Utc) => string;
+  },
+  resolve: MessageResolver = m,
+): string | null {
+  const move = input.moves.find((candidate) => candidate.fromAccountKey === input.accountKey);
+  if (move === undefined) {
+    return input.accountKey === input.newThreadKey ? resolve(msg("New threads")) : null;
+  }
+  const account = input.nameOf(move.toAccountKey);
+  const percent = move.moveAtLeftPercent;
+  return move.at === null
+    ? resolve(msg`To ${{ account }} · at ${{ percent }}% left`)
+    : resolve(
+        msg`To ${{ account }} · at ${{ percent }}% left · about ${{ time: input.when(move.at) }}`,
+      );
 }

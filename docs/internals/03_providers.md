@@ -95,6 +95,27 @@ and permission claims match what the protocol can enforce.
   account key already set is never relabelled. The hashed account id read from a
   transcript only matches a request to an account already registered; it never registers one.
   Prompts, tool output and raw provider account ids are never stored.
+- **Account switching.** Every account move, Claude or Codex, hands the conversation to the new
+  account as a summary, whatever started it: the turn planner, a pin, a model-picker pick or a queued
+  message. `ProviderSwitchService.plan` enforces it, planning `create_with_handoff` whenever two
+  instances of one driver differ and that driver's switch is false, so no caller can reach a native
+  resume. Native resume stays off until two live probes pass: `CODEX_ACCOUNT_SWITCH_NATIVE`
+  (Codex resuming across homes) and `CLAUDE_ACCOUNT_SWITCH_NATIVE` (Claude resuming over shared
+  transcripts), both in `@t3tools/shared/accountSwitching`. While the Claude switch is false no home
+  links its transcripts to another. When it is true, `ClaudeTranscriptOverlay` makes each pool's homes
+  share one `projects` folder, so the continuation key (the real path of `projects`) matches across the
+  pool while the credential key (the real path of the config folder) still differs; the transition
+  policy then picks a native resume only where transcripts are shared. The overlay creates the anchor
+  home's `projects` folder when missing and puts a symlink in every other home whose entry is missing or
+  an empty folder. A home that holds its own transcripts, or whose link leaves the pool's homes, is left
+  unlinked and falls back to a summary. It reads only directory names, never a transcript or credential
+  file. Background work holds a move back only when the move would end a native session, so while native
+  resume is off it holds none back; a turn started by a provider notification always stays on its
+  account. Only the server's turn planner acts on `planTurnAccount`. The chip and banner reuse its
+  planning through `announceSwitch`; Usage forecasts and Canvas use the module's helpers and their own
+  simulation, so a changed rule needs those checked too. `AUTOMATIC_SWITCHING_PROVIDERS` limits
+  automatic moves to Codex. Pins work for every provider, and Return at a time only follows an
+  automatic move. Account modes and switch items ride thread events, so the feature adds no migration.
 
 ## Model manifest
 

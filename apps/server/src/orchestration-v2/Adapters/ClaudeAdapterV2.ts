@@ -82,6 +82,7 @@ import type {
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK takes a Node ChildProcess for the CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
+import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
@@ -2883,6 +2884,16 @@ export function makeClaudeQueryOptions(input: {
       : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null && !restrictedLaunch) extraArgs["plugin-dir"] = null;
+  // Claude refuses to resume a session another account started. The flag lifts that refusal, so
+  // it is passed only while native account resume is proven; until then the refusal also stops a
+  // rebound instance from replaying an old session's history under a new login.
+  if (
+    input.resume &&
+    CLAUDE_ACCOUNT_SWITCH_NATIVE &&
+    extraArgs["allow-account-switch"] === undefined
+  ) {
+    extraArgs["allow-account-switch"] = null;
+  }
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };

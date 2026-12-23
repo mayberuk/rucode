@@ -20,6 +20,7 @@ import {
   OrchestrationV2AppThread,
   OrchestrationV2AppThreadJson,
   OrchestrationV2Command,
+  OrchestrationV2IdleCompaction,
   OrchestrationV2CommandSummary,
   OrchestrationV2CommandSummaryChip,
   OrchestrationV2CommandViewKind,
@@ -51,6 +52,8 @@ const encodeOrchestrationV2ProviderThreadJson = Schema.encodeSync(
   OrchestrationV2ProviderThreadJson,
 );
 const decodeOrchestrationV2ProviderThread = Schema.decodeUnknownSync(OrchestrationV2ProviderThread);
+const decodeThreadShellJson = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
+const encodeThreadShellJson = Schema.encodeSync(OrchestrationV2ThreadShellJson);
 const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
   OrchestrationV2ProviderCapabilities,
 );
@@ -76,6 +79,12 @@ describe("orchestration V2 contracts", () => {
     };
     const parentThreadId = "thread-parent";
     const group = { id: "qa-1", name: "QA" };
+    const pinned = { _tag: "pinned", accountKey: "account:spare" };
+    const returnAtReset = {
+      _tag: "returnAtReset",
+      accountKey: "account:main",
+      at: "2026-12-22T18:00:00.000Z",
+    };
 
     it.each([
       { name: "neither field", fields: {} },
@@ -87,9 +96,16 @@ describe("orchestration V2 contracts", () => {
         name: "maximum group lengths",
         fields: { group: { id: "a".repeat(64), name: "x".repeat(80) } },
       },
+      { name: "an automatic account mode", fields: { accountMode: { _tag: "automatic" } } },
+      { name: "a pinned account mode", fields: { accountMode: pinned } },
     ])("keeps $name in the command on decode and encode", ({ fields }) => {
       const command = { ...create, ...fields };
       expect(decode(command)).toStrictEqual(command);
+      expect(encode(decode(command))).toStrictEqual(command);
+    });
+
+    it("keeps a return-at-reset account mode when encoded again", () => {
+      const command = { ...create, accountMode: returnAtReset };
       expect(encode(decode(command))).toStrictEqual(command);
     });
 
@@ -113,8 +129,149 @@ describe("orchestration V2 contracts", () => {
       { group: { id: "qa-1", name: "QA\nTeam" } },
       { group: { id: "a".repeat(65), name: "QA" } },
       { group: { id: "qa-1", name: "x".repeat(81) } },
+      { accountMode: { _tag: "pinned" } },
+      { accountMode: { _tag: "returnAtReset", accountKey: "account:main" } },
+      { accountMode: { ...returnAtReset, at: "not a time" } },
+      { accountMode: { _tag: "roundRobin" } },
     ])("rejects malformed optional fields %j", (fields) => {
       expect(() => decode({ ...create, ...fields })).toThrow();
+    });
+  });
+
+  describe("account switching", () => {
+    const codec = Schema.toCodecJson(OrchestrationV2Command);
+    const decode = Schema.decodeUnknownSync(codec);
+    const encode = Schema.encodeSync(codec);
+    const setMode = {
+      type: "thread.account-mode.set",
+      commandId: "account-mode-1",
+      threadId: "thread-1",
+    };
+
+    it.each([
+      { name: "automatic", accountMode: { _tag: "automatic" } },
+      { name: "pinned", accountMode: { _tag: "pinned", accountKey: "account:spare" } },
+      {
+        name: "returnAtReset",
+        accountMode: {
+          _tag: "returnAtReset",
+          accountKey: "account:main",
+          at: "2026-12-22T18:00:00.000Z",
+        },
+      },
+    ])("round-trips a $name thread.account-mode.set", ({ accountMode }) => {
+      const command = { ...setMode, accountMode };
+      expect(encode(decode(command))).toStrictEqual(command);
+    });
+
+    it.each([
+      { name: "no mode", fields: {} },
+      { name: "a pin without an account", fields: { accountMode: { _tag: "pinned" } } },
+      { name: "an unknown mode", fields: { accountMode: { _tag: "roundRobin" } } },
+    ])("rejects thread.account-mode.set with $name", ({ fields }) => {
+      expect(() => decode({ ...setMode, ...fields })).toThrow();
+    });
+
+    it("keeps thread.account-switch.settle out of the commands a client can send", () => {
+      expect(() =>
+        decodeOrchestrationV2Command({
+          type: "thread.account-switch.settle",
+          commandId: "settle-1",
+          threadId: "thread-1",
+          switchId: "switch-1",
+          firstTurnCacheWriteTokens: 48_000,
+          settledAt: now,
+        }),
+      ).toThrow();
+    });
+
+    const switchRecord = {
+      switchId: "switch-1",
+      threadId: "thread-1",
+      environmentId: "environment-devbox",
+      runId: "run-2",
+      threadTitle: "Fix the build",
+      provider: "claudeAgent",
+      poolKey: "pool:claude",
+      fromAccountKey: "account:main",
+      toAccountKey: "account:spare",
+      fromInstanceId: "claude-main",
+      toInstanceId: "claude-spare",
+      at: "2026-12-22T10:00:00.000Z",
+      reason: "fiveHourLow",
+      trigger: { windowKind: "session", leftPercent: 4, resetsAt: "2026-12-22T11:30:00.000Z" },
+      method: "nativeResume",
+      contextTokens: 120_000,
+      compactedFromTokens: 260_000,
+      savedMinutes: 90,
+      firstTurnCacheWriteTokens: 48_000,
+      settledAt: "2026-12-22T10:05:00.000Z",
+    };
+    const switchItem = {
+      id: "item-switch-1",
+      threadId: "thread-1",
+      runId: "run-2",
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: null,
+      startedAt: "2026-12-22T10:00:00.000Z",
+      completedAt: "2026-12-22T10:00:00.000Z",
+      updatedAt: "2026-12-22T10:05:00.000Z",
+      type: "account_switch",
+      switch: switchRecord,
+    };
+    const unsettledItem = {
+      ...switchItem,
+      switch: {
+        ...switchRecord,
+        reason: "pinned",
+        trigger: null,
+        method: "summaryHandoff",
+        contextTokens: null,
+        compactedFromTokens: null,
+        savedMinutes: null,
+        firstTurnCacheWriteTokens: null,
+        settledAt: null,
+      },
+    };
+
+    it.each([
+      { name: "a settled switch with a trigger", item: switchItem },
+      { name: "an unsettled pinned switch", item: unsettledItem },
+    ])("round-trips $name through the stored JSON item", ({ item }) => {
+      const decoded = decodeOrchestrationV2TurnItemJson(item);
+      expect(decoded.type).toBe("account_switch");
+      if (decoded.type === "account_switch") {
+        expect(DateTime.formatIso(decoded.switch.at)).toBe(item.switch.at);
+      }
+      expect(encodeOrchestrationV2TurnItemJson(decoded)).toStrictEqual(item);
+    });
+
+    it("round-trips an account_switch item through the wire codec", () => {
+      const wire = Schema.toCodecJson(OrchestrationV2TurnItem);
+      expect(Schema.encodeSync(wire)(Schema.decodeSync(wire)(switchItem))).toStrictEqual(
+        switchItem,
+      );
+    });
+
+    it("rejects an account_switch item whose switch has an unknown reason", () => {
+      expect(() =>
+        decodeOrchestrationV2TurnItemJson({
+          ...switchItem,
+          switch: { ...switchRecord, reason: "bored" },
+        }),
+      ).toThrow();
+    });
+
+    it("accepts beforeAccountSwitch as a server compaction and still rejects unknown ones", () => {
+      const decodeIdle = Schema.decodeUnknownSync(OrchestrationV2IdleCompaction);
+      expect(decodeIdle("beforeAccountSwitch")).toBe("beforeAccountSwitch");
+      expect(() => decodeIdle("beforeLunch")).toThrow();
     });
   });
 
@@ -686,6 +843,15 @@ describe("thread contracts", () => {
       }
     });
 
+    it.each([
+      { name: "automatic", accountMode: { _tag: "automatic" } },
+      { name: "pinned", accountMode: { _tag: "pinned", accountKey: "account:spare" } },
+    ])("round-trips a $name account mode", ({ accountMode }) => {
+      const decoded = decode({ ...input, accountMode });
+      expect(decoded).toHaveProperty("accountMode", accountMode);
+      expect(encode(decoded)).toHaveProperty("accountMode", accountMode);
+    });
+
     it("decodes an older shell with optional fields absent", () => {
       const decoded = decode(input);
       expect(decoded).not.toHaveProperty("handedOffFrom");
@@ -694,6 +860,23 @@ describe("thread contracts", () => {
       expect(decoded).not.toHaveProperty("openQuestionCount");
       expect(decoded).not.toHaveProperty("possibleQuestionAt");
     });
+  });
+
+  it("stores a return-at-reset time as an ISO string in the cached JSON shell", () => {
+    const accountMode = {
+      _tag: "returnAtReset",
+      accountKey: "account:main",
+      at: "2026-12-22T18:00:00.000Z",
+    };
+    const decoded = decodeThreadShellJson({
+      ...shell,
+      accountMode,
+    });
+    expect(decoded.accountMode?._tag).toBe("returnAtReset");
+    if (decoded.accountMode?._tag === "returnAtReset") {
+      expect(DateTime.formatIso(decoded.accountMode.at)).toBe(accountMode.at);
+    }
+    expect(encodeThreadShellJson(decoded)).toHaveProperty("accountMode", accountMode);
   });
 });
 

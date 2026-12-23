@@ -19,6 +19,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   accountRowStatus,
+  accountSwitchingLine,
   accountTitle,
   attentionCopy,
   environmentsHolding,
@@ -29,6 +30,7 @@ import {
   movePatch,
   moveTargets,
   poolGroups,
+  poolLine,
   type MachineSnapshotResult,
 } from "./accountsSettings.logic";
 
@@ -460,5 +462,48 @@ describe("fan-out targets and machine counts", () => {
     expect(machineAccountCount(fleet, devboxWork)).toBe(1);
     expect(machineAccountCount(fleet, macBook)).toBe(1);
     expect(machineAccountCount(fleet, EnvironmentId.make("elsewhere"))).toBe(0);
+  });
+});
+
+describe("poolLine", () => {
+  it.each([
+    ["personal", "automatic", 2, "Personal accounts · Automatic"],
+    ["personal", "off", 2, "Personal accounts · Switching off"],
+    ["personal", "providerNotSwitchable", 2, "Personal accounts · Manual"],
+    ["work", "providerNotSwitchable", 1, "Work org · One account"],
+    ["work", "oneAccount", 1, "Work org · One account"],
+    ["work", null, 2, "Work org"],
+  ] as const)("reads a %s pool in state %s with %i accounts", (scope, state, count, line) => {
+    expect(poolLine(scope, state, count)).toBe(line);
+  });
+});
+
+describe("accountSwitchingLine", () => {
+  const move = {
+    fromAccountKey: mainKey,
+    toAccountKey: spareKey,
+    moveAtLeftPercent: 5,
+    at: DateTime.makeUnsafe("2026-12-17T14:45:00Z") as DateTime.Utc | null,
+  };
+  const line = (accountKey: AccountKey, moves = [move], newThreadKey = mainKey) =>
+    accountSwitchingLine({
+      accountKey,
+      newThreadKey,
+      moves,
+      nameOf: (key) => (key === spareKey ? "Spare" : "wrong account"),
+      when: (at) => DateTime.formatIso(at).slice(11, 16),
+    });
+
+  it("names the expected move ahead of New threads", () => {
+    expect(line(mainKey)).toBe("To Spare · at 5% left · about 14:45");
+  });
+
+  it("leaves out the time when the pace gives none", () => {
+    expect(line(mainKey, [{ ...move, at: null }])).toBe("To Spare · at 5% left");
+  });
+
+  it("marks only the account new threads go to", () => {
+    expect(line(mainKey, [])).toBe("New threads");
+    expect(line(spareKey, [])).toBeNull();
   });
 });

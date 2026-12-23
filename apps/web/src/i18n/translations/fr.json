@@ -2706,8 +2706,10 @@
   "10205cfa484b5416": "Comprendre pourquoi la barre latérale saute quand on redimensionne la fenêtre en vue partagée",
   "df4fdf30955a7955": "Compactage avant l’expiration du cache…",
   "01072a167f10eb08": "Compactage…",
+  "ad3e5c373d4853af": "Compactage avant le changement de compte…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "874b4df9cffe26b8": "Compacté avant le changement de compte",
   "b4dc01021faf4127": "Associez cet environnement à T3 Connect pour obtenir une URL publique.",
   "c197c95f5ed66584": "Seul cet ordinateur peut appeler cette adresse. Associez T3 Connect pour obtenir une URL publique.",
   "656bc2938fa43ab7": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy. Associez T3 Connect pour obtenir une URL publique.",
@@ -5773,6 +5775,7 @@
   "499d4cb718be8538": "Limite d’utilisation atteinte",
   "257edec5a125ff6e": "Erreur du fournisseur",
   "dd4c9171aa1932db": "Contexte transféré",
+  "cb7aa5874cb14389": "Déplacé vers un autre compte",
   "93518930036bf744": "Fil dupliqué",
   "680804065f42e3a9": "Fil créé",
   "40a7e6fe2f6fce24": "Retour pour l'équipe T3",
@@ -10079,6 +10082,9 @@
   "890b662798f00182": "Aucune sortie.",
   "346e42415ac6d374": "Sortie antérieure non affichée",
   "c1bd3baa29cca071": "Plus de commandes de la zone de saisie",
+  "29bb38599a7a80e3": "Compte",
+  "69cf4697f41058d8": "Automatique",
+  "3af1236158aed2c0": "État du groupe",
   "a13e3bbafd7c8946": "Joindre des fichiers",
   "0ebf9046d78c81e0": "Joindre des fichiers ou un dossier",
   "c0065b0031e19301": "Joindre des fichiers ou une note",
@@ -12139,6 +12145,174 @@
   "ca5397d714dca11e": [["name"], ", image zoomable"],
   "a94e7cc3467cdfec": "Cliquez pour zoomer ou revenir à l’ajustement. Pincez ou utilisez Ctrl+molette pour zoomer, faites défiler ou glissez pour vous déplacer. Utilisez Enter pour basculer le zoom, plus ou moins pour zoomer, et 0 pour ajuster.",
   "9cdd66bcf2496b9b": ["Zoom ", ["percent"], " %"],
+  "e805e889a6f54e2c": "Ignorer l’avis de changement de compte",
+  "53f9c8e2d790a3a5": "Pro",
+  "cab65567f044fa62": ["Pro ", ["ordinal"]],
+  "bb3d45845cb2f870": "Personnel",
+  "88551498e6060c8b": ["Personnel ", ["ordinal"]],
+  "c98d1d558102c1bd": ["Il restait ", ["percent"], " % à ", ["account"]],
+  "09f121b07ae896a3": [["account"], " s’est épuisé en plein tour"],
+  "de0ca7faf84faca9": ["La connexion à ", ["account"], " a pris fin"],
+  "fdbec0a84631eb6f": "épinglé",
+  "2b46b04a91e601b7": [["account"], " réinitialisé"],
+  "41e7e322de48297e": ["De retour sur ", ["account"]],
+  "5cb7be8b952d5dc9": ["De retour sur ", ["account"], " à ", ["time"]],
+  "62344d58a809bb4d": [
+    "De retour sur ",
+    ["account"],
+    " à ",
+    ["time"],
+    ". Pourquoi ce fil a changé de compte"
+  ],
+  "4c70fd9ab6b9f177": ["Passé de ", ["from"], " à ", ["to"]],
+  "4f5d713968467dbe": ["Passé de ", ["from"], " à ", ["to"], " à ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Passé de ",
+    ["from"],
+    " à ",
+    ["to"],
+    " à ",
+    ["time"],
+    ". Pourquoi ce fil a changé de compte"
+  ],
+  "a46dbd0a4f51deed": [["account"], " était presque épuisé."],
+  "ad7dc81430fe7783": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    "."
+  ],
+  "77105db70767720e": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ". Elle se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Le fil était inactif et ", ["account"], " était presque épuisé."],
+  "d24ab2d57bcf6085": [
+    "Le fil était inactif et il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    "."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Le fil était inactif et il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ". Elle se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " allait s’épuiser au rythme actuel."],
+  "c980e0221b93f433": [
+    ["account"],
+    " allait s’épuiser avant sa réinitialisation à ",
+    ["time"],
+    "."
+  ],
+  "86b0ed0ccb7f2f28": [["account"], " s’est épuisé en plein tour."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " s’est épuisé en plein tour. Il se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["La connexion à ", ["account"], " a pris fin."],
+  "7fce59fa7195d674": ["Vous avez épinglé ce fil sur ", ["account"], "."],
+  "3a2dd9d039dc38d4": [
+    "Vous avez choisi de revenir sur ",
+    ["account"],
+    " après sa réinitialisation."
+  ],
+  "32206c38a761681d": [
+    "Compacté d’abord, depuis ",
+    ["from"],
+    ", puis transféré sous forme de résumé, car une reprise native était impossible."
+  ],
+  "374e3ae4b2340a9c": ["Compacté d’abord, depuis ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Compacté d’abord, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", puis transféré sous forme de résumé, car une reprise native était impossible."
+  ],
+  "1b2a43105c498381": ["Compacté d’abord, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Transféré sous forme de résumé, car une reprise native était impossible.",
+  "e1b50da8bca9e5a2": [
+    "Transféré sous forme de résumé, ",
+    ["tokens"],
+    " tokens, car une reprise native était impossible."
+  ],
+  "374b9bae9f85fb34": "Transféré tel quel.",
+  "b0188faaed578c92": ["Transféré tel quel, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " écrits dans le cache de ", ["account"]],
+  "4c311ff8875a448a": "Pas encore connu",
+  "0f9994eb7d9ff15f": "Inconnu",
+  "ac23c52f695252e1": [["minutes"], " min d’attente de ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h d’attente de ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min d’attente de ", ["account"]],
+  "5ff3b7400335bdea": ["Reste sur ", ["account"], ", sauf si vous choisissez autrement."],
+  "391d21ccba2180a8": ["Reste sur ", ["account"], " tant qu’il est épinglé."],
+  "9444e90236de26c7": ["Revient sur ", ["account"], " à ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Désormais sur ", ["account"], "."],
+  "4fb6fc142b65a75a": "Pourquoi",
+  "f49380ed314107d0": "Contexte",
+  "28ea21504aebff4a": "Premier tour",
+  "e5d36303a0b54615": "Gagné",
+  "86e02e3cf64e29cf": "Ensuite",
+  "65d42d9bbccd129d": ["Revenir sur ", ["account"], " à ", ["time"]],
+  "a7daef0d0e9994bc": ["Épingler sur ", ["account"]],
   "79f4f5308329d5ec": "La demande précédente a peut-être démarré. Ouvrez son fil pour vérifier avant de renvoyer.",
   "4cc80e7eebc431d7": ["Impossible de démarrer ", ["model"]],
   "0c2408352fbf45df": "Échec de l’envoi du message.",
@@ -12174,6 +12348,60 @@
   "8b12cec191057d09": "Le texte sélectionné reste enregistré dans votre citation.",
   "0114626b2f60c7b9": ["Compactage automatique vers ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "Le contexte est compacté automatiquement si nécessaire.",
+  "8346989c809ebccc": "Compte",
+  "62f81e239c20ad50": "Le changement automatique n'est pas encore disponible pour les comptes Claude",
+  "f58c57aa3e838e78": "Le changement est désactivé",
+  "510ce1f52b12085b": "Aucun autre compte dans ce groupe",
+  "3b3a92528dd6d6de": ["Démarre sur ", ["account"]],
+  "653906b51a7e3437": [
+    "Actuellement sur ",
+    ["account"],
+    " ; reste dessus sauf si vous en choisissez un autre"
+  ],
+  "84cfac92889f0c74": [
+    ["account"],
+    " est épuisé jusqu’à ",
+    ["time"],
+    " ; déplace ce fil vers un autre compte"
+  ],
+  "3a0a7d4cfcfe16f5": ["Déplace ce fil vers un autre compte près de la limite de ", ["account"]],
+  "4b897ce40f0d200a": [
+    "Déplace ce fil vers ",
+    ["destination"],
+    " près de la limite de ",
+    ["account"]
+  ],
+  "8bc9635fdea302a8": [["percent"], " % restant cette semaine"],
+  "222867c216caaf7d": [["percent"], " % restant sur 5 h"],
+  "3a4bf729dbbfa0fe": "Non connecté sur cette machine",
+  "4b5923bd58f51f20": ["attend jusqu’à ", ["time"]],
+  "a5687bd1f0568861": ["si épuisé, attend jusqu’à ", ["time"]],
+  "4e5b4ac9d2f9c4d7": ["Revient sur ", ["account"], " à ", ["time"]],
+  "b7f3c003eea8fe03": ["Compte : ", ["account"]],
+  "b8bfa97cca72befa": ["Compte : ", ["account"], ", épinglé"],
+  "56aa532137c758b6": ["Compte : ", ["account"], ", épinglé sur ", ["pinned"]],
+  "4a23a071ba4adb8e": ["Passe sur ", ["destination"], " à ", ["percent"], " % restant"],
+  "9725bbb975462f34": ["Le prochain tour passe sur ", ["destination"]],
+  "d1e3873ebcc9b8ba": [
+    "Le prochain tour passe sur ",
+    ["destination"],
+    ", qui a ",
+    ["percent"],
+    " % restant cette semaine"
+  ],
+  "157023eb22a1a70d": [
+    "Le prochain tour passe sur ",
+    ["destination"],
+    ", qui a ",
+    ["percent"],
+    " % restant sur 5 h"
+  ],
+  "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % restant"],
+  "20c30f642c1ab015": [["account"], " n’est pas connecté sur cette machine"],
+  "59443a48d8929f9b": "Un nouveau fil ne peut pas démarrer épinglé dessus",
+  "18d59891d450104e": "Utiliser Automatique",
+  "122c44461d420374": "Les comptes de cette machine n’ont pas pu être lus",
+  "8e63a06ea19af37f": "Un nouveau fil démarre quand même sur le compte épinglé",
   "599230b637e5b1a8": "En attente du serveur avant de pouvoir envoyer les pièces jointes",
   "68c7c2b2ff49a6a3": "Ce serveur n’accepte pas les pièces jointes pour le moment. Retirez les fichiers pour envoyer.",
   "8c4abc09d27b4a86": "elle est vide",
@@ -17114,6 +17342,35 @@
   "26880aa2e980d51a": "Couleur du compte",
   "14f378d42dca1e75": [["color"], ", utilisée par ", ["account"]],
   "31a728cab4d3dc13": ["Utilisée par ", ["account"]],
+  "113e20645a210a3e": ["Ouvrir ", ["account"], " sur la page Utilisation"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% restant"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% restant · se réinitialise ", ["time"]],
+  "0d2caea9e7668292": ["Actions pour ", ["account"], " sur ", ["machine"]],
+  "0c98d3155293914c": ["Connecter ", ["account"], " sur"],
+  "fc540a9dce858292": ["Connecter ", ["account"], " sur ", ["machine"], " quand même ?"],
+  "3b6fa321347d14f2": [
+    "Sa connexion resterait sur une machine professionnelle, où les outils de travail peuvent la lire. Les fils professionnels n’utiliseront toujours pas ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Sa connexion resterait sur une machine personnelle. Les fils personnels n’utiliseront toujours pas ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], " n’a pas pris en compte la modification."],
+  "1a8cf7a054ea7c82": "Pas encore de relevé d’utilisation",
+  "ef35149595066a71": "Ouvrir dans Utilisation",
+  "89e8c3be7fa5627a": "Connecté sur aucune machine",
+  "32111e0efc4c768e": "Se reconnecter",
+  "78a1a02732fc74e8": "Se déconnecter",
+  "30acc772bd65b287": "Lier à une machine…",
+  "bbbb1d67ba13c56f": "Aucune machine connectée",
+  "28c9510ff8e94893": "Se connecter quand même",
+  "622a159ad0eabdcb": "En cours",
+  "b67dfd6af7548dc9": "Épinglé",
+  "12213bee093a9859": "Libellé",
+  "88ece39da5270cc6": "Supprimer le compte",
   "2ff57f87e8109ebd": "La connexion au fournisseur a échoué. Réessayez.",
   "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
   "73395c448cbb9d95": "Impossible de copier dans le presse-papiers.",
@@ -17194,17 +17451,86 @@
     },
     ". RuCode ne voit jamais votre mot de passe."
   ],
+  "7649181bd2173f19": "Automatique",
+  "1139bcab5a0969ae": "Bascule désactivée",
+  "a0d235e2e38f9a13": "Manuel",
+  "ec89520753822bc2": "Un compte",
+  "717e6a5f980a6fc6": ["Déposez sur une machine pour y connecter ", ["account"]],
+  "81cc91e981c9ad63": ["Connecter ", ["account"], " sur ", ["machine"]],
+  "303c69171465a529": ["Reconnecter ", ["account"], " sur ", ["machine"]],
+  "82c292a215e760c5": "Connexion impossible ici",
+  "a108dd0be3f09fd9": [
+    ["machine"],
+    " est une machine professionnelle. Les comptes personnels n’y sont pas proposés."
+  ],
+  "0f5d48792f47f0ce": [
+    ["machine"],
+    " est une machine personnelle. Les comptes professionnels n’y sont pas proposés."
+  ],
+  "012ec9227b6e1f3a": "Déposez pour vous connecter",
+  "effa10e441241bfa": "Déposez pour vous reconnecter",
+  "3590e89600f73e95": "Comptes professionnels uniquement",
+  "c68534b01324b1b4": "Comptes personnels uniquement",
+  "cd59489645d99ba7": "Canevas des machines et des comptes",
+  "d689ed00c59a4157": "Les lignes sont des connexions. Chaque pool liste ses comptes. Les flèches déplacent la carte active, Maj la déplace plus loin. Plus et moins zooment, zéro ajuste. Échap efface la sélection.",
+  "60c53bebdaf79848": ["À ", ["percent"], " % restants"],
+  "79d6f24b752a8016": ["À ", ["percent"], " % restants · vers ", ["time"]],
+  "d9df1c86437f6f4a": [
+    ["from"],
+    " bascule vers ",
+    ["to"],
+    " : ",
+    ["when"],
+    ". Ouvrir les règles de bascule"
+  ],
+  "f20e67a8e715b9db": [["account"], " : ", ["status"]],
+  "4c60e49157d88978": "Commandes du canevas",
+  "355888dd870327db": "Ajuster à la vue",
+  "d9f260cc96022b2d": "Quitter la fenêtre entière",
+  "147f4181eb7ead3b": "Agrandir le canevas",
+  "56b0e64b1cf03345": "Utiliser le canevas",
+  "b9a07af86d5bc4a9": "Les lignes sont des connexions. Une ligne étiquetée mérite un coup d’œil.",
+  "024841b850c71214": "Les comptes marqués prennent les nouveaux fils. Les flèches montrent la prochaine bascule prévue.",
+  "31170060b3780026": "Faites glisser le plus d’un compte sur une machine pour l’y connecter.",
+  "d5052ed14ac91b09": "Faites glisser une carte, ou sélectionnez-la et utilisez les flèches, pour la déplacer.",
+  "b8f048d9ca82ccb9": "Faites glisser un espace vide ou défilez pour vous déplacer. Plus et moins zooment, zéro ajuste.",
+  "d28722845b0056e7": "Impossible de charger les comptes",
+  "5b4e100bf1ecb304": "Chargement des comptes…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Aucun agent",
+        "one": [["count"], " agent"],
+        "other": [["count"], " agents"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Recharger les comptes de ", ["machine"]],
+  "cb298350eb4c2cba": ["5 heures : ", ["percent"], " % restants"],
+  "d822e0a1cc449631": ["5 heures : ", ["percent"], " % restants · réinitialisation ", ["time"]],
+  "253d6feac8b8221c": ["Connecter ", ["account"], " sur une autre machine"],
+  "289f9e106b00e160": [["account"], " ne peut pas se connecter sur ", ["machine"]],
+  "91b6e44a06862db8": ["Reconnecter ", ["account"], " sur ", ["machine"], " ?"],
+  "f37445c93f099886": "Réinitialiser la disposition",
+  "7227fa8bd55c5c1e": "Nouveaux fils",
+  "ee30eb1ca80a2245": "Se connecter quand même…",
+  "707751a55102e02d": [["account"], " sur ", ["machine"]],
+  "41472813772e2baa": ["sur ", ["machine"]],
+  "7943cecdc68ea462": ["Connexion · ", ["plan"]],
+  "d0e591f300bfefff": "Connexion",
+  "2bfe5134101b5279": ["Les fils de cette machine ne peuvent pas utiliser ", ["account"], "."],
+  "d87f14c8d9a1e099": "Vue d’ensemble",
+  "57886ae9c159ba86": "Requiert votre attention",
   "d2e3935596086f7e": "Non modifié sur toutes les machines",
-  "080f091b98fdb3b0": [["machines"], " n’a pas pris en compte la modification."],
+  "eba58f63e54a4b26": "Afficher les comptes en",
   "99dc2bc33b72657d": "Comptes",
   "23dcf9b0aeab1d6b": "Chargement des comptes",
   "96276ed1e7c293e8": "Connectez-vous à Claude ou Codex sur l’une de vos machines.",
   "367280f294c12f25": "Connectez une machine pour voir ses comptes Claude et Codex.",
   "969c6dfdfacd5f51": "Requiert votre attention",
   "ca4c9a2f87404e30": "Machines",
-  "2bfe5134101b5279": ["Les fils de cette machine ne peuvent pas utiliser ", ["account"], "."],
-  "c68534b01324b1b4": "Comptes personnels uniquement",
-  "3590e89600f73e95": "Comptes professionnels uniquement",
   "b60cc938ddd3c388": "Tout compte",
   "b0cee0ecb3b88d96": ["Impossible de charger les comptes : ", ["reason"]],
   "891c403933a23309": [
@@ -17219,40 +17545,26 @@
     ]
   ],
   "78bb6168707da8fb": ["Comptes autorisés sur ", ["machine"], " : ", ["scope"]],
-  "cc3ca0c6619d8bc9": "Comptes personnels",
-  "d66086d9134cb0be": "Organisation professionnelle",
   "c984aef70c0ee594": ["Actions pour ", ["pool"]],
   "3a43422d09cf215a": "Laissez vide pour utiliser le nom par défaut.",
   "69edf46f7754d190": ["Actions pour ", ["account"]],
   "c70047f777e18919": ["Se reconnecter sur ", ["machine"]],
   "a8afc13575606610": ["Se déconnecter sur ", ["machine"]],
-  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
-  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
+  "840b492eb56ca48e": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec un résumé de leur conversation.",
+  "3e79d965f570bb13": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec un résumé de leur conversation.",
   "8dfca7a51581ee93": ["Déplacer vers ", ["pool"], " quand même"],
+  "4fcd2d2de45a10e9": "Règles de bascule",
+  "03fddeaabe389f94": "Canevas",
+  "dc6de46021f4f9ec": "Liste",
   "6d8e4ebc889bace9": "Ajouter un compte",
   "795b4237872c1386": "Aucun compte pour l’instant",
-  "bbbb1d67ba13c56f": "Aucune machine connectée",
-  "32111e0efc4c768e": "Se reconnecter",
+  "42a1cdfded79dbd2": "Rien ne bascule tant qu’aucun groupe n’a un deuxième compte.",
   "e39a57514be028e9": "Consulter",
   "ce29e376510a40f0": "Enregistré",
   "2f1374c97bc95825": "Connecté maintenant",
   "65f0cf7f5bb6f35d": "Une autre organisation",
   "34f92dad67eaa32c": "Un autre compte",
   "f868e5b3d0a59111": "Utiliser comme nouveau compte",
-  "78a1a02732fc74e8": "Se déconnecter",
-  "d1fc9b0696400c3a": [
-    "Déconnecter ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sur ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " ? Les agents qui l’utilisent là-bas s’arrêtent."
-  ],
   "f4c9ed38c1d2b868": "Chargement des comptes…",
   "1bffb4298d6653cb": "Comptes autorisés ici",
   "1874bdb4f9e4ea01": "Renommer le groupe",
@@ -17262,7 +17574,6 @@
   "5d7213b6f0205d15": "Se connecter sur une autre machine…",
   "09f1dfae9e766719": "C’est un compte personnel",
   "fc7acaa1ee7156a7": "C’est un compte professionnel",
-  "12213bee093a9859": "Libellé",
   "9b43664a04147b5d": "L’ACP n’a pas pu être préparé.",
   "c1700d02d01e7577": "Rechercher dans l’ACP Registry",
   "63d9d513f86087ec": "Rechercher des agents…",
@@ -17350,6 +17661,8 @@
   "a3481fb647e81589": ["Se connecter sur une autre machine · ", ["account"]],
   "cab8c3b895a146f4": "Chaque machine se connecte de son côté, dans son propre dossier.",
   "783bc75769839629": "Ajouter un compte",
+  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
+  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " ne contient que des comptes professionnels, pour que les fils ne passent jamais d’une connexion professionnelle à une connexion personnelle."
@@ -17417,7 +17730,6 @@
     },
     " n’est pas connectée."
   ],
-  "28c9510ff8e94893": "Se connecter quand même",
   "7c56f79945b8c2fe": "Ajouter quand même",
   "80bbda74ee500b82": "Machine",
   "2319644ed3463020": "Aucune machine ici ne peut ajouter de comptes.",
@@ -17450,7 +17762,6 @@
     "…"
   ],
   "f510356291976f4f": "Annuler",
-  "ee30eb1ca80a2245": "Se connecter quand même…",
   "89ae21822aa2dc7e": "Connecté à l’instant",
   "0bc312b763816730": "Connecté à un autre compte",
   "858dcecbe8550cec": "Démarrage de la connexion…",
@@ -19354,7 +19665,6 @@
   "d4345c90894a3220": "Ouvrir keybindings.json",
   "e56a8d51219efaa0": "Aucun raccourci clavier ne correspond à votre recherche.",
   "67b629d0f2dcabdb": "À ma demande",
-  "7649181bd2173f19": "Automatique",
   "a0027242afc82925": "Les agents n'envoient aucun retour à l'équipe T3.",
   "c78934e1585176fc": "À votre demande, les agents vous présentent un court rapport sur RuCode et l'envoient à l'équipe T3 si vous l'approuvez.",
   "e1243dba2445b8a0": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans RuCode, comme un outil T3 qui échoue.",
@@ -19581,6 +19891,9 @@
   "e9be5e698b7d57ed": "RuCode va redémarrer et exécuter à nouveau un serveur sur cet ordinateur.",
   "ad4c0dc7cb149010": "Redémarrer et désactiver",
   "6cf55bab5d92fa90": "Redémarrer et activer",
+  "4b9afe99117b1be2": ["Examiner le compte sur ", ["machine"]],
+  "32082c645a3e6577": "Aucun compte",
+  "062fd011b893cd11": "Connecter un compte…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -19751,6 +20064,10 @@
   "dfabc4c20ab78d41": "Aucune licence ne correspond à cette recherche.",
   "a6f0345697704afa": "Chargement des mentions open source…",
   "b52370a0dcac31a2": "Rejouer l’aperçu de l’animation du panneau",
+  "e7b371abd7ee2328": ["Ouvrir la prévision de ", ["pool"], " sur la page Utilisation"],
+  "05985cca3a53d804": "Bascule",
+  "8fb8602602fa51a3": "Prévision dans Utilisation",
+  "1c8845254ed8c4e1": "RuCode regroupe les comptes en groupes par organisation.",
   "1ecf552066a9867c": ["Envoyer ", ["signal"]],
   "7048eb1a797cac72": [
     "Envoyer ",
@@ -20918,7 +21235,6 @@
   "ee817488b5716bc0": "Saisissez le compte 1Password.",
   "75302d75e5939d6a": "Un fournisseur de secrets porte déjà ce nom.",
   "a6163bffd6001d73": "Ajouter un fournisseur 1Password",
-  "bb3d45845cb2f870": "Personnel",
   "bfea440b9c1f4c9d": "Enregistrer les modifications",
   "8fce5b783b71ed3f": [
     "Les variables de fournisseur sur ",
@@ -21047,7 +21363,6 @@
   "bb3c7c70d30c7891": "Chaque paragraphe ou bloc de code apparaît dès qu’il est complet.",
   "83690272e2be1308": "Dernier message envoyé",
   "a5c1aee697204304": "Date de création",
-  "a0d235e2e38f9a13": "Manuel",
   "cf75eca753221a56": "12 heures",
   "c9c17730fd1e34cc": "24 heures",
   "b20f155f055c7bce": "Empilé",
@@ -21544,6 +21859,19 @@
   "fa7abddc6635a0c7": "Aperçu",
   "25432b92f63341de": "Aléatoire",
   "819b8358f449c6c2": "Hauteur des lignes",
+  "d1fc9b0696400c3a": [
+    "Déconnecter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ? Les agents qui l’utilisent là-bas s’arrêtent."
+  ],
   "c29d5f2a4c4e6870": "Ajouter un hôte Simlock",
   "7e36fa960692e061": "Modifier l’hôte Simlock",
   "f605747d4ffbc063": "Le serveur de chaque environnement sélectionné loue des appareils à votre passerelle Simlock avec son propre jeton d’agent, et les libère à leur fermeture.",
@@ -22279,6 +22607,38 @@
   "a899361f5deb3476": "Tous les fichiers locaux",
   "8c92f29a2b29adb5": "Modifications non commitées",
   "deb572d6e83f3818": "Fichiers suivis modifiés",
+  "54375711eee758c8": "Règles de bascule",
+  "822f9bb031334713": "Fermer les règles de bascule",
+  "c316b28b9bf3fea6": "Chargement des règles de bascule",
+  "0f5c1c5d2840f6ce": "Connectez une machine pour les charger.",
+  "9d187fe58eee86d6": "Désactivé, plus de bascule automatique ni de choix pour les nouveaux fils. Les épinglages restent actifs.",
+  "20e96e366beaafe6": "Comptes Codex uniquement ; les comptes Claude changent quand vous les épinglez. Désactivé, plus de bascule automatique ni de choix pour les nouveaux fils.",
+  "6cd668adc41ae312": "Fenêtre de 5 heures",
+  "2ada090bbe328cff": "Basculer quand il reste cette part dans la fenêtre de 5 heures.",
+  "4047fc713c18607f": "Fenêtre hebdomadaire",
+  "68cbc2add899451a": "Basculer quand il reste cette part dans la fenêtre hebdomadaire.",
+  "8a2987a9a3e57842": "En cas d’inactivité",
+  "ee0f74c9ea8ca576": "Un fil inactif depuis cette durée bascule à ce seuil.",
+  "29453847c228bb88": "Attendre si réinitialisation sous",
+  "643b6c338ec894aa": "Rester si la fenêtre se réinitialise dans ce délai.",
+  "4f29a2656eb065d9": "Marge supplémentaire requise",
+  "1d95d57405e73cbf": "L’autre compte doit avoir au moins cette marge en plus.",
+  "38472326ca04df5f": "Compacter au-delà de",
+  "fbfbe53f57c8d6a3": "Un contexte plus grand est compacté sur l’ancien compte avant la bascule.",
+  "dab6572e157dd602": "% restants",
+  "294c9d0e649e3fac": "Impossible de charger les règles de bascule",
+  "8b66b2b7ee81e7ad": "Non connecté. Reconnectez-vous pour modifier ces règles.",
+  "94ff3b1d0a218443": "Fonctionnement de la bascule",
+  "7ddc39544317eb28": "Les nouveaux fils vont là où le quota serait sinon perdu",
+  "94c7f4d68ae692b2": "Les fils en cours basculent entre deux tours à un seuil de bascule",
+  "1f52e392faeb0bfe": "Les fils épinglés attendent la réinitialisation",
+  "82359ca82dbdffcf": "Basculer automatiquement",
+  "caeaa0244c88b5fe": "Basculer à",
+  "7d386efbc7492653": "Avant de basculer",
+  "45364730b756553d": "min",
+  "1d913a055c6d28db": "k jetons",
+  "1730d6b8786f9dd9": "Rétablir les valeurs par défaut",
+  "18ed00f55215e6c6": "Pas encore enregistré",
   "d359c0e820b71a1f": "Point de terminaison des traces",
   "e3c9ceb7fbf1f7e7": "Point de terminaison des métriques",
   "92331a279d905231": "Point de terminaison des journaux",
@@ -22961,11 +23321,6 @@
   "f679a90b37c71003": "Création",
   "c7dc5fc7033b8b8f": "Branches",
   "b4e2508071ea7a6b": "Expire bientôt",
-  "9052ec822facbcc8": "Connexion expirée",
-  "6ac112d1fd762a45": "Déconnecté",
-  "e15cd61017247408": "Autre organisation",
-  "ebd138034bbee6f9": "Autre compte",
-  "da240aea90636e95": "Vérification impossible",
   "e1260998fdfd3dd5": "Expire dans moins d’un jour",
   "03620c7b7897054d": [
     [
@@ -22977,6 +23332,94 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Déconnecté",
+  "e15cd61017247408": "Autre organisation",
+  "ebd138034bbee6f9": "Autre compte",
+  "da240aea90636e95": "Vérification impossible",
+  "d0dc9743595c7b5d": "5 heures",
+  "b3f11f03195b5d6b": "Hebdomadaire",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Utilisé · ", ["count"], " agent."],
+        "other": ["Utilisé · ", ["count"], " agents."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Les nouveaux fils démarrent ici.",
+  "5541f6d19dbfde0b": ["Passe la main à ", ["account"], " à ", ["percent"], "% restant."],
+  "ccdecffb4bbad8f2": [
+    "Passe la main à ",
+    ["account"],
+    " à ",
+    ["percent"],
+    "% restant, vers ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Se recharge à ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Épuisé vers ", ["start"], ". Interruption jusqu’à ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Reprend les agents de ", ["account"], " à ", ["percent"], "% restant."],
+  "20a7e8b449a8e8cf": ["Reprend les agents de ", ["account"], " vers ", ["time"], "."],
+  "11ab8e23fbe0596a": [
+    "Bascule à ",
+    ["percent"],
+    " % restants · compactage au-delà de ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "La bascule automatique est désactivée",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Valide ", ["count"], " jour"],
+        "other": ["Valide ", ["count"], " jours"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Expiré ", ["when"]],
+  "cec6d08ea16f47a4": "Se connecter ici",
+  "0170ef76bdec88bb": "Connecté · se reconnecter",
+  "3eb81024eedea605": "Machine professionnelle · Se connecter quand même…",
+  "5e794ed1f23b42cc": "Machine personnelle · Se connecter quand même…",
+  "de8d7ea2b5903242": [
+    "Supprimer ",
+    ["account"],
+    " de RuCode ? Il est déconnecté sur toutes les machines connectées."
+  ],
+  "ee207dc239b3ee42": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Supprimer ",
+          ["account"],
+          " de RuCode ? Il est déconnecté sur toutes les machines connectées et son ",
+          ["count"],
+          " agent en cours s’arrête."
+        ],
+        "other": [
+          "Supprimer ",
+          ["account"],
+          " de RuCode ? Il est déconnecté sur toutes les machines connectées et ses ",
+          ["count"],
+          " agents en cours s’arrêtent."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " n’a pas été déconnecté. Réessayez."],
+  "624de479ecb3ad79": [
+    "Impossible de joindre ",
+    ["machines"],
+    ". Une connexion y reste active tant que vous ne vous déconnectez pas sur cette machine."
+  ],
+  "9052ec822facbcc8": "Connexion expirée",
   "c0805785fc913f83": "Connecté sur aucune machine",
   "cf69e6aa254d5e70": [
     [
@@ -23006,9 +23449,10 @@
   "5e4f3d5303935140": [["machine"], " est connecté à un autre compte"],
   "5a8662f560def0a8": [["account"], " est déconnecté sur ", ["machine"]],
   "8c00c3ad5d82749c": ["Impossible de vérifier ", ["account"], " sur ", ["machine"]],
-  "53f9c8e2d790a3a5": "Pro",
-  "cab65567f044fa62": ["Pro ", ["ordinal"]],
-  "88551498e6060c8b": ["Personnel ", ["ordinal"]],
+  "cc3ca0c6619d8bc9": "Comptes personnels",
+  "d66086d9134cb0be": "Organisation professionnelle",
+  "36fc86777e2b1d76": ["Vers ", ["account"], " · à ", ["percent"], "% restants"],
+  "9ae92489357f619a": ["Vers ", ["account"], " · à ", ["percent"], "% restants · vers ", ["time"]],
   "40a189972b572d80": "Codex personnel",
   "f3ae68a986ee77fa": "Claude personnel",
   "dbb737765d017d77": "Codex pro",
@@ -23422,6 +23866,10 @@
       }
     ]
   ],
+  "b1cc9ea7314c821a": ["Saisissez un nombre entier de ", ["min"], " à ", ["max"]],
+  "979c4605d6c968e9": ["Saisissez un nombre de ", ["min"], " à ", ["max"]],
+  "6046241833ed4f9f": ["Inactif depuis plus de ", ["hours"], " h"],
+  "bb5eb715f80e8c0f": ["Inactif depuis plus de ", ["minutes"], " min"],
   "9ca6dc8dd0127c29": "Le canal de mise à jour n’a pas changé.",
   "62a91a077eb715c2": [
     "Cette app a trouvé ",
@@ -24340,6 +24788,7 @@
   ],
   "86df1eb66c363a5b": "Pas encore de relevé",
   "9575aa48b3b1fdd7": ["Vérifier ", ["account"], " dans les réglages"],
+  "ca01a40b263ef580": "Suivant",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · n’a pas répondu"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · dernier relevé ", ["when"]],
@@ -24357,6 +24806,7 @@
   "06a908c5a35c6f84": "Impossible de lire l’utilisation.",
   "8f096e5f87d59e9e": "Compte inconnu",
   "f6765fba335da2f8": ["Non actualisé · relevés de ", ["time"]],
+  "4bcb2fc283f9a1de": "Activer le changement",
   "6cc72c6d77565861": "Ouvrir dans le tableau",
   "b71eaf03454f3176": "Le filtre des fournisseurs masque tous les comptes enregistrés.",
   "f4bea0ec5b3f7c68": [
@@ -24630,6 +25080,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Les changements sur ", ["machines"], " n'ont pas pu être lus."],
+  "53c02bbcd9ed5d2d": "Changements récents",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " de plus"],
+        "other": [["count"], " de plus"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Changements précédents",
+  "91ef5a791108fe89": "Changements dans cette fenêtre",
+  "e07560ae81afab1c": "Aucun",
+  "9af30506fb3e6f7c": "Heure",
+  "e6ae9cf78840e65f": "Changement",
+  "f56965a6e4b84bff": "Changements cette semaine",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " changement"],
+        "other": [["count"], " changements"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " machines sur ", ["total"], " répondent"],
   "10f8c0146d6b1962": "Lecture de votre historique…",
   "1970dd579f8318a4": "Tokens traités",
@@ -24658,16 +25136,6 @@
   "5358338967bf07b2": "Contexte",
   "d2ab31a194e6bdba": "Succès de cache",
   "32bf681a6f915d10": "Compactages",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " de plus"],
-        "other": [["count"], " de plus"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Aucune utilisation ce jour-là.",
   "5c7b778c245f9341": "Aucune utilisation au cours des dernières 24 heures.",
   "d800db6a1b94f80c": ["Aucune utilisation au cours des ", ["days"], " derniers jours."],
@@ -24726,6 +25194,8 @@
   "1ef7e3b4aa5c43b9": "Tient jusqu’à la réinitialisation",
   "b2dda1d775455894": ["Creux ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Couvert jusqu’à la réinitialisation hebdomadaire · ", ["when"]],
+  "0f31ed992c5bf69e": ["Passe à ", ["account"], " à ", ["percent"], " % restants"],
+  "9c4e1e8b52f5c52b": ["Passe à ", ["account"], " à ", ["percent"], " % restants, vers ", ["time"]],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -24784,6 +25254,7 @@
   "e13121c85b52f04a": "Projet inconnu",
   "015b46f93bba0611": ["Ouvrir les détails de ", ["name"]],
   "1c4f3c2e7bda2d12": ["Ouvrir les détails pour ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
   "b2b0196ed100a298": "Modifications non enregistrées",
   "e2c568e32501dd8e": "Enregistré et en service",

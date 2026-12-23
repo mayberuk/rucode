@@ -1,4 +1,7 @@
 import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
   MessageId,
   RuntimeRequestId,
   CheckpointId,
@@ -1091,6 +1094,48 @@ describe("native provider presentation in the v2 timeline", () => {
       deriveTimelineEntriesFromVisibleTurnItems({ ...input, visibleTurnItems: [visible(reply)] })[0]
         ?.kind,
     ).toBe("message");
+  });
+
+  it("gives an account switch its own event entry rather than a generic work row", () => {
+    const item: OrchestrationV2TurnItem = {
+      ...base,
+      id: TurnItemId.make("account-switch"),
+      type: "account_switch",
+      switch: {
+        switchId: "switch-1",
+        threadId: base.threadId,
+        environmentId: EnvironmentId.make("devbox"),
+        runId: base.runId,
+        threadTitle: null,
+        provider: "codex",
+        poolKey: AccountPoolKey.make("codex:personal"),
+        fromAccountKey: AccountKey.make("codex:main"),
+        toAccountKey: AccountKey.make("codex:spare"),
+        fromInstanceId: ProviderInstanceId.make("codex-main"),
+        toInstanceId: ProviderInstanceId.make("codex-spare"),
+        at: timestamp,
+        reason: "pinned",
+        trigger: null,
+        method: "nativeResume",
+        contextTokens: null,
+        compactedFromTokens: null,
+        savedMinutes: null,
+        firstTurnCacheWriteTokens: null,
+        settledAt: null,
+      },
+    };
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [visible(item)],
+      optimisticMessages: [],
+    });
+    expect(entries).toEqual([
+      {
+        id: "account-switch",
+        kind: "event",
+        createdAt: "2026-09-04T12:00:00.000Z",
+        projectedItem: visible(item),
+      },
+    ]);
   });
 
   it("excludes checkpoint-only work from the timeline", () => {

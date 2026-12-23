@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
+import { AccountKey } from "./accounts.ts";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "./baseSchemas.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import {
@@ -614,6 +615,45 @@ describe("compact shell wire codec", () => {
     ) as { readonly threads: ReadonlyArray<Record<string, unknown>> };
     expect("handedOffFrom" in wire.threads[1]!).toBe(false);
     expect("handedOffTo" in wire.threads[1]!).toBe(false);
+    expect(decodeHttp(wire)).toEqual(snapshot);
+  });
+
+  it("carries a thread's account mode through thread patches and compact snapshots", () => {
+    const pinned = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
+    const returnAtReset = {
+      _tag: "returnAtReset" as const,
+      accountKey: AccountKey.make("account:main"),
+      at: t1,
+    };
+
+    for (const accountMode of [pinned, returnAtReset, { _tag: "automatic" as const }]) {
+      const patched: OrchestrationV2ShellStreamItem = {
+        kind: "thread.patched",
+        sequence: 23,
+        location: "active",
+        threadId: ThreadId.make("thread:account-mode"),
+        patch: { accountMode },
+      };
+      const wire = JSON.parse(JSON.stringify(encodeStreamItem(patched)));
+      expect(decodeStreamItem(wire)).toEqual(patched);
+    }
+
+    const snapshot: OrchestrationV2ShellHttpSnapshot = {
+      schemaVersion: 1,
+      snapshotSequence: 24,
+      projects: [makeProjectShell(projectA)],
+      threads: [
+        makeFullThreadShell("thread:account-pinned", { accountMode: pinned }),
+        makeFullThreadShell("thread:account-returning", { accountMode: returnAtReset }),
+        makeFullThreadShell("thread:account-absent"),
+      ],
+      archivedThreads: [],
+    };
+    const wire = JSON.parse(
+      JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true })),
+    ) as { readonly threads: ReadonlyArray<Record<string, unknown>> };
+    expect(wire.threads[0]!.accountMode).toEqual(pinned);
+    expect("accountMode" in wire.threads[2]!).toBe(false);
     expect(decodeHttp(wire)).toEqual(snapshot);
   });
 

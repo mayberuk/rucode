@@ -1,0 +1,189 @@
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountRegistrySnapshot,
+  type AccountSwitchingSettings,
+  type ServerProvider,
+  type UsageAccountReading,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
+import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import { forkParked } from "../../serverActivation.ts";
+import * as Settings from "../../serverSettings.ts";
+import * as UsageInsights from "../../usage/ledger/UsageInsights.ts";
+import * as AccountRegistry from "../AccountRegistry.ts";
+import * as ClaudeTranscriptOverlay from "./ClaudeTranscriptOverlay.ts";
+
+export interface AccountSwitchingSnapshot {
+  readonly registry: AccountRegistrySnapshot;
+  /** This machine's account readings; empty until the ledger has answered once. */
+  readonly readings: ReadonlyArray<UsageAccountReading>;
+  readonly settings: AccountSwitchingSettings;
+  /** When `readings` were last asked for, whether or not the ledger answered. */
+  readonly readAt: DateTime.Utc;
+}
+
+export type AccountSwitchingRefreshReason =
+  | "start"
+  | "registry"
+  | "settings"
+  | "usageLimits"
+  | "stale";
+
+export class AccountSwitchingState extends Context.Service<
+  AccountSwitchingState,
+  {
+    /** The current state, refreshed first when its readings are more than a minute old. */
+    readonly snapshot: Effect.Effect<AccountSwitchingSnapshot>;
+    readonly refresh: (reason: AccountSwitchingRefreshReason) => Effect.Effect<void>;
+  }
+>()("t3/accounts/switching/AccountSwitchingState") {}
+
+// Usage limits are polled often; a decision needs a reading at most this fresh.
+const USAGE_REFRESH_SPACING_MS = 30_000;
+const STALE_READINGS_MS = 60_000;
+
+const usageLimitsKey = (providers: ReadonlyArray<ServerProvider>) =>
+  JSON.stringify(providers.map((provider) => [provider.instanceId, provider.usageLimits ?? null]));
+
+const make = Effect.gen(function* () {
+  const registry = yield* AccountRegistry.AccountRegistry;
+  const insights = yield* UsageInsights.UsageInsights;
+  const settingsService = yield* Settings.ServerSettingsService;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
+  const overlay = yield* ClaudeTranscriptOverlay.ClaudeTranscriptOverlay;
+  const mutator = yield* ProviderInstanceRegistryMutator;
+  const lock = yield* Semaphore.make(1);
+
+  // The registry's stream starts with its current snapshot, so this never waits for a change.
+  const initialRegistry = yield* Stream.runHead(registry.subscribe()).pipe(
+    Effect.flatMap((head) =>
+      Option.isSome(head)
+        ? Effect.succeed(head.value)
+        : Effect.die(new Error("The account registry published no snapshot.")),
+    ),
+  );
+  const initialSettings = yield* settingsService.getSettings.pipe(Effect.option);
+  const state = yield* Ref.make<AccountSwitchingSnapshot>({
+    registry: initialRegistry,
+    readings: [],
+    settings: Option.match(initialSettings, {
+      onNone: () => DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+      onSome: (current) => current.accountSwitching,
+    }),
+    readAt: DateTime.makeUnsafe(0),
+  });
+
+  const isStale = (current: AccountSwitchingSnapshot) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.map((now) => now - DateTime.toEpochMillis(current.readAt) > STALE_READINGS_MS),
+    );
+
+  const readReadings = Effect.fnUntraced(function* (previous: ReadonlyArray<UsageAccountReading>) {
+    const answer = yield* insights.read({ _tag: "accounts" }).pipe(Effect.option);
+    if (Option.isNone(answer) || answer.value.body._tag !== "accounts") return previous;
+    const readings = answer.value.body.result;
+    return readings.length === 0 ? previous : readings;
+  });
+
+  const refresh = Effect.fn("AccountSwitchingState.refresh")(function* (
+    reason: AccountSwitchingRefreshReason,
+  ) {
+    yield* Effect.annotateCurrentSpan({ "account_switching.refresh_reason": reason });
+    const current = yield* Ref.get(state);
+    if (reason === "stale" && !(yield* isStale(current))) return;
+    const readings = yield* readReadings(current.readings);
+    const settings = yield* settingsService.getSettings.pipe(
+      Effect.map((value) => value.accountSwitching),
+      Effect.orElseSucceed(() => current.settings),
+    );
+    const readAt = yield* DateTime.now;
+    yield* Ref.update(state, (latest) => ({ ...latest, readings, settings, readAt }));
+  }, lock.withPermit);
+
+  const snapshot = Effect.gen(function* () {
+    const current = yield* Ref.get(state);
+    if (!(yield* isStale(current))) return current;
+    yield* refresh("stale");
+    return yield* Ref.get(state);
+  }).pipe(Effect.withSpan("AccountSwitchingState.snapshot"));
+
+  // A Claude driver computes its continuation key when it is built, so a home linked just now
+  // still hands off by summary until its instance is rebuilt.
+  const linkTranscripts = Effect.fn("AccountSwitchingState.linkTranscripts")(function* () {
+    if (!CLAUDE_ACCOUNT_SWITCH_NATIVE) return;
+    const pools = yield* overlay.ensure();
+    const newlyLinked = pools.flatMap((pool) => pool.newlyLinkedInstanceIds);
+    if (newlyLinked.length > 0) yield* mutator.rebuild(newlyLinked);
+  });
+
+  const onRegistry = Effect.fn("AccountSwitchingState.onRegistry")(function* (
+    next: AccountRegistrySnapshot,
+  ) {
+    yield* Ref.update(state, (latest) => ({ ...latest, registry: next }));
+    yield* linkTranscripts();
+    yield* refresh("registry");
+  });
+
+  let usageRefreshPending = false;
+  const onUsageLimits = Effect.gen(function* () {
+    if (usageRefreshPending) return;
+    usageRefreshPending = true;
+    const readAtMs = DateTime.toEpochMillis((yield* Ref.get(state)).readAt);
+    const wait = Math.max(
+      0,
+      readAtMs + USAGE_REFRESH_SPACING_MS - (yield* Clock.currentTimeMillis),
+    );
+    yield* Effect.sleep(Duration.millis(wait)).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          usageRefreshPending = false;
+        }),
+      ),
+      Effect.andThen(refresh("usageLimits")),
+      forkParked,
+    );
+  });
+
+  yield* linkTranscripts().pipe(Effect.andThen(refresh("start")), forkParked);
+  yield* registry.subscribe().pipe(
+    Stream.filter((next) => next !== initialRegistry),
+    Stream.runForEach(onRegistry),
+    forkParked,
+  );
+  yield* settingsService.streamChanges.pipe(
+    Stream.map((value) => value.accountSwitching),
+    Stream.filterEffect((next) =>
+      Ref.get(state).pipe(Effect.map((latest) => !Equal.equals(next, latest.settings))),
+    ),
+    Stream.runForEach(() => refresh("settings")),
+    forkParked,
+  );
+  let lastUsageLimits = usageLimitsKey(yield* providers.getProviders);
+  yield* providers.streamChanges.pipe(
+    Stream.map(usageLimitsKey),
+    Stream.filter((next) => {
+      const changed = next !== lastUsageLimits;
+      lastUsageLimits = next;
+      return changed;
+    }),
+    Stream.runForEach(() => onUsageLimits),
+    forkParked,
+  );
+
+  return AccountSwitchingState.of({ snapshot, refresh });
+});
+
+export const layer = Layer.effect(AccountSwitchingState, make);

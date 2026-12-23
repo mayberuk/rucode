@@ -351,6 +351,30 @@ function AddAccountWizard({
     });
   }
 
+  const droppedStarted = useRef(false);
+  const startDropped = useStableCallback(() => {
+    if (droppedStarted.current || mode.kind !== "signInElsewhere" || stepFourEntry === null) return;
+    const environmentId = mode.environmentId;
+    if (environmentId === undefined) return;
+    droppedStarted.current = true;
+    const split = otherMachines({
+      fleet,
+      accountKey: stepFourEntry.key,
+      scope: poolScopeOf(derivedPoolKey(stepFourEntry)),
+      machines,
+    });
+    const named = (list: ReadonlyArray<MachineChoice>) =>
+      list.some((machine) => machine.environmentId === environmentId);
+    if (named(split.offered)) void signInOn(environmentId, false);
+    else if (named(split.outside) && mode.boundaryOverride === true) {
+      void signInOn(environmentId, true);
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a canvas drop already named the machine, so its sign-in starts as the dialog opens instead of asking for that machine again
+  useEffect(() => {
+    if (open) startDropped();
+  }, [open, startDropped]);
+
   async function finishOn(environmentId: EnvironmentId) {
     const machine = state.machines[environmentId];
     if (stepFourEntry === null || machine?.phase !== "signingIn") return;

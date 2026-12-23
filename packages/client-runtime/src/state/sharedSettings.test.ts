@@ -1,11 +1,12 @@
 import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { filterSharedServerPatch } from "./sharedSettings.ts";
+import { filterSharedServerPatch, splitSharedServerPatch } from "./sharedSettings.ts";
 
 describe("filterSharedServerPatch", () => {
   it.each(["missing", "disabled", "different-driver", "enabled"] as const)(
@@ -40,4 +41,21 @@ describe("filterSharedServerPatch", () => {
       );
     },
   );
+});
+
+describe("splitSharedServerPatch", () => {
+  it("sends the account switching rules to every connected environment", () => {
+    const accountSwitching = { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false };
+    const { sharedPatch, localPatch } = splitSharedServerPatch({
+      accountSwitching,
+      usageHistoryRetentionDays: 30,
+    });
+    expect(sharedPatch).toStrictEqual({ accountSwitching });
+    expect(localPatch).toStrictEqual({ usageHistoryRetentionDays: 30 });
+    // A target whose settings are unknown still receives the rules.
+    expect(filterSharedServerPatch(sharedPatch)).toStrictEqual({ accountSwitching });
+    expect(filterSharedServerPatch(sharedPatch, DEFAULT_SERVER_SETTINGS)).toStrictEqual({
+      accountSwitching,
+    });
+  });
 });

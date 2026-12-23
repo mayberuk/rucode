@@ -27,7 +27,14 @@ import { m, type MessageResolver } from "../../i18n/messages";
 
 export type AddAccountMode =
   | { kind: "add"; provider?: AccountProvider; environmentId?: EnvironmentId }
-  | { kind: "signInElsewhere"; accountKey: AccountKey }
+  | {
+      kind: "signInElsewhere";
+      accountKey: AccountKey;
+      /** The machine to sign in on at once; the owner picks one when absent. */
+      environmentId?: EnvironmentId;
+      /** The owner already accepted the stated risk of signing in outside the machine's boundary. */
+      boundaryOverride?: boolean;
+    }
   | {
       kind: "signInAgain";
       environmentId: EnvironmentId;
@@ -209,12 +216,7 @@ export function initialAddAccountState(mode: AddAccountMode): AddAccountState {
     kind: mode.kind,
     step: mode.kind === "signInElsewhere" ? ADD_ACCOUNT_STEPS.otherMachines : 0,
     provider: (mode.kind === "add" ? mode.provider : undefined) ?? "claudeAgent",
-    environmentId:
-      mode.kind === "signInAgain"
-        ? mode.environmentId
-        : mode.kind === "add"
-          ? (mode.environmentId ?? null)
-          : null,
+    environmentId: mode.kind === "signInAgain" ? mode.environmentId : (mode.environmentId ?? null),
     prepared: [],
     confirmedInstances: [],
     signedIn: [],
@@ -225,7 +227,7 @@ export function initialAddAccountState(mode: AddAccountMode): AddAccountState {
     boundaryOverride: false,
     confirming: null,
     confirmed: null,
-    othersRevealed: false,
+    othersRevealed: mode.kind === "signInElsewhere" && mode.boundaryOverride === true,
     machines: {},
     reauth: { phase: "signingIn" },
     reauthAttempt: 0,
@@ -739,11 +741,17 @@ export function poolChoices(
   return keys.includes(derived) ? keys : [...keys, derived];
 }
 
-/** The provider's plan word as its product names it; plan names stay in English. */
+/**
+ * The provider's plan as its product names it; plan names stay in English. Providers report some
+ * plans as snake_case slugs, such as `self_serve_business_prolite`.
+ */
 export function planDisplayName(provider: AccountProvider, plan: string | null): string | null {
-  if (plan === null || plan.trim() === "") return null;
-  const word = plan.trim().charAt(0).toUpperCase() + plan.trim().slice(1);
-  return provider === "codex" ? `ChatGPT ${word}` : word;
+  const words = (plan ?? "")
+    .split(/[_\s-]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1));
+  if (words.length === 0) return null;
+  return provider === "codex" ? `ChatGPT ${words.join(" ")}` : words.join(" ");
 }
 
 export function fleetAccount(fleet: AccountFleet, key: AccountKey): AccountFleetAccount | null {

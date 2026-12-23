@@ -17,7 +17,7 @@ If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_
 
 To add a second Codex account, use **Add account** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). It gives the new account its own folder for its sign-in and keeps sessions shared with your existing Codex setup.
 
-To do it by hand, configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
+To do it by hand, configure multiple CLI logins with a **shadow home** so work and personal accounts share one Codex setup:
 
 ```bash
 mkdir -p ~/.codex_personal
@@ -35,7 +35,7 @@ CODEX_HOME=~/.codex_personal codex login
 - The shadow account needs file-based credential storage (`auth.json`); see [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage).
 - Use a separate **CODEX_HOME path** (no shadow home) if you want completely isolated sessions.
 
-To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
+To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker. The new account continues from a summary of the conversation.
 
 ## Connect a ChatGPT account
 

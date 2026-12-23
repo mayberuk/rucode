@@ -36,6 +36,7 @@ import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as UsageFederation from "../../../usage/ledger/UsageFederation.ts";
 import { usageToolAnswer } from "./usageToolAnswer.ts";
 
@@ -46,19 +47,19 @@ const LOCAL = EnvironmentId.make("env-biruk");
 const PEER = EnvironmentId.make("env-work");
 const LAPTOP = EnvironmentId.make("env-macbook");
 
-const MAIN = AccountKey.make("claudeAgent:main");
-const SPARE = AccountKey.make("claudeAgent:spare");
-const WORK = AccountKey.make("claudeAgent:work");
-const PLUS = AccountKey.make("codex:plus");
+const MAIN = AccountKey.make("codex:main");
+const SPARE = AccountKey.make("codex:spare");
+const WORK = AccountKey.make("codex:work");
+const PLUS = AccountKey.make("claudeAgent:plus");
 
-const PERSONAL_POOL = AccountPoolKey.make("claudeAgent:personal");
-const WORK_POOL = AccountPoolKey.make("claudeAgent:org:org-1");
-const CODEX_POOL = AccountPoolKey.make("codex:personal");
+const PERSONAL_POOL = AccountPoolKey.make("codex:personal");
+const WORK_POOL = AccountPoolKey.make("codex:org:org-1");
+const CLAUDE_POOL = AccountPoolKey.make("claudeAgent:personal");
 
 const account = (
   key: AccountKey,
   label: string,
-  provider: "claudeAgent" | "codex",
+  provider: "codex" | "claudeAgent",
   organizationId: string | null,
 ): AccountRegistrySnapshot["accounts"][number] => ({
   key,
@@ -96,7 +97,7 @@ const signIn = (
 const pool = (
   key: AccountPoolKey,
   name: string | null,
-  provider: "claudeAgent" | "codex",
+  provider: "codex" | "claudeAgent",
   organizationId: string | null,
 ): AccountRegistrySnapshot["pools"][number] => ({
   key,
@@ -112,22 +113,29 @@ const registry: AccountRegistrySnapshot = {
   environmentId: LOCAL,
   machineScope: "any",
   accounts: [
-    account(MAIN, "Main", "claudeAgent", null),
-    account(SPARE, "Spare", "claudeAgent", null),
-    account(WORK, "Work", "claudeAgent", "org-1"),
-    account(PLUS, "Plus", "codex", null),
+    account(MAIN, "Main", "codex", null),
+    account(SPARE, "Spare", "codex", null),
+    account(WORK, "Work", "codex", "org-1"),
+    account(PLUS, "Plus", "claudeAgent", null),
   ],
   pools: [
-    pool(PERSONAL_POOL, "Pro", "claudeAgent", null),
-    pool(WORK_POOL, "Work", "claudeAgent", "org-1"),
-    pool(CODEX_POOL, null, "codex", null),
+    pool(PERSONAL_POOL, "Pro", "codex", null),
+    pool(WORK_POOL, "Work", "codex", "org-1"),
+    pool(CLAUDE_POOL, null, "claudeAgent", null),
   ],
   signIns: [
-    signIn(MAIN, "claude_main"),
-    signIn(SPARE, "claude_spare"),
-    signIn(WORK, "claude_work"),
-    signIn(PLUS, "codex"),
+    signIn(MAIN, "codex_main"),
+    signIn(SPARE, "codex_spare"),
+    signIn(WORK, "codex_work"),
+    signIn(PLUS, "claude_plus"),
   ],
+};
+
+const CLAUDE_SPARE = AccountKey.make("claudeAgent:spare");
+const twoClaudeAccounts: AccountRegistrySnapshot = {
+  ...registry,
+  accounts: [...registry.accounts, account(CLAUDE_SPARE, "Claude spare", "claudeAgent", null)],
+  signIns: [...registry.signIns, signIn(CLAUDE_SPARE, "claude_spare")],
 };
 
 const window = (
@@ -284,6 +292,7 @@ interface World {
   readonly remoteChildren?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly live?: Stream.Stream<PluginLiveState, PluginCardError>;
+  readonly settings?: ReturnType<typeof ServerSettings.layerTest>;
 }
 
 const summaryLive = (
@@ -304,6 +313,8 @@ const unexpected = (what: string) => Effect.die(new Error(`unexpected ${what}`))
 
 const world = (input: World) =>
   Layer.mergeAll(
+    // A test layer that cannot build is a broken test, not an answer under test.
+    Layer.orDie(input.settings ?? ServerSettings.layerTest()),
     Layer.mock(UsageFederation.UsageFederation)({
       read: ({ request, reach }: { request: UsageReadRequest; reach: string }) => {
         if (reach !== "fleet") return unexpected(`reach ${reach}`);
@@ -397,7 +408,7 @@ describe("usageToolAnswer pools", () => {
           {
             poolKey: PERSONAL_POOL,
             name: "Pro",
-            provider: "claudeAgent",
+            provider: "codex",
             scope: "personal",
             coveredUntil: at("2026-10-04T12:00:00Z"),
             gap: null,
@@ -413,7 +424,7 @@ describe("usageToolAnswer pools", () => {
           {
             poolKey: WORK_POOL,
             name: "Work",
-            provider: "claudeAgent",
+            provider: "codex",
             scope: "work",
             coveredUntil: null,
             gap: { start: at("2026-10-03T14:40:00Z"), end: at("2026-10-03T16:20:00Z") },
@@ -421,9 +432,9 @@ describe("usageToolAnswer pools", () => {
             accounts: [entry(WORK, "Work", workWindows, { activeSessions: 2 })],
           },
           {
-            poolKey: CODEX_POOL,
+            poolKey: CLAUDE_POOL,
             name: null,
-            provider: "codex",
+            provider: "claudeAgent",
             scope: "personal",
             coveredUntil: at("2026-10-06T09:00:00Z"),
             gap: null,
@@ -436,6 +447,72 @@ describe("usageToolAnswer pools", () => {
         spend: null,
       });
       assert.notMatch(JSON.stringify(result), /[\w.+-]+@[\w-]+\.\w+/);
+    }),
+  );
+
+  // Main burns 30 points an hour with 35 left: out at 15:10, back at 15:40. Spare has room.
+  const runningOut = [
+    window("session", 65, "2026-10-03T15:40:00Z", {
+      pointsPerHour: 30,
+      runsOutAt: at("2026-10-03T15:10:00Z"),
+    }),
+    window("weekly", 60, "2026-10-05T00:00:00Z"),
+  ];
+  it.effect.each([
+    { name: "on", automatic: true, coveredUntil: at("2026-10-04T12:00:00Z"), gap: null },
+    {
+      name: "off",
+      automatic: false,
+      coveredUntil: null,
+      gap: { start: at("2026-10-03T15:10:00Z"), end: at("2026-10-03T15:40:00Z") },
+    },
+  ])("covers a running pool with switching $name", ({ automatic, coveredUntil, gap }) =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { pool: PERSONAL_POOL },
+        {
+          settings: ServerSettings.layerTest({ accountSwitching: { automatic } }),
+          accounts: accountsRead([reading(MAIN, runningOut, 1), reading(SPARE, spareWindows)], []),
+        },
+      );
+      assert.deepStrictEqual(
+        [result.pools[0]!.coveredUntil, result.pools[0]!.gap],
+        [coveredUntil, gap],
+      );
+    }),
+  );
+
+  it.effect("covers a running Claude pool as if switching were off, whatever the setting", () =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { pool: CLAUDE_POOL },
+        {
+          settings: ServerSettings.layerTest({ accountSwitching: { automatic: true } }),
+          registry: twoClaudeAccounts,
+          accounts: accountsRead(
+            [],
+            [reading(PLUS, runningOut, 1), reading(CLAUDE_SPARE, spareWindows)],
+          ),
+        },
+      );
+      assert.deepStrictEqual(
+        [result.pools[0]!.coveredUntil, result.pools[0]!.gap],
+        [null, { start: at("2026-10-03T15:10:00Z"), end: at("2026-10-03T15:40:00Z") }],
+      );
+    }),
+  );
+
+  it.effect("refuses when the switching rules cannot be read", () =>
+    Effect.gen(function* () {
+      const failure = yield* ask(
+        {},
+        {
+          settings: Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.fail({ _tag: "ServerSettingsError" } as never),
+          }),
+        },
+      ).pipe(Effect.flip);
+      assert.strictEqual(failure.code, "orchestration_error");
     }),
   );
 
@@ -476,7 +553,7 @@ describe("usageToolAnswer pools", () => {
         {
           registry: {
             ...registry,
-            signIns: statuses.map((status, index) => signIn(WORK, `claude_${index}`, status)),
+            signIns: statuses.map((status, index) => signIn(WORK, `codex_${index}`, status)),
           },
           accounts: accountsRead(windows === null ? [] : [reading(WORK, windows)], []),
         },
@@ -485,32 +562,32 @@ describe("usageToolAnswer pools", () => {
     }),
   );
 
-  it.effect.each<{ percent: number; personal: string; work: string; codex: string }>([
+  it.effect.each<{ percent: number; personal: string; work: string; claude: string }>([
     // Main is full until 15:30 with 40% of its week left; Spare has 30% of its week until 12:00.
     {
       percent: 50,
       personal: "2026-10-04T12:00:00Z",
       work: "2026-10-03T16:20:00Z",
-      codex: "2026-10-03T14:00:00Z",
+      claude: "2026-10-03T14:00:00Z",
     },
     {
       percent: 1,
       personal: "2026-10-03T14:00:00Z",
       work: "2026-10-03T14:00:00Z",
-      codex: "2026-10-03T14:00:00Z",
+      claude: "2026-10-03T14:00:00Z",
     },
     {
       percent: 100,
       personal: "2026-10-04T12:00:00Z",
       work: "2026-10-03T16:20:00Z",
-      codex: "2026-10-06T09:00:00Z",
+      claude: "2026-10-06T09:00:00Z",
     },
-  ])("finds when each pool has $percent% left", ({ percent, personal, work, codex }) =>
+  ])("finds when each pool has $percent% left", ({ percent, personal, work, claude }) =>
     Effect.gen(function* () {
       const result = yield* ask({ headroomPercent: percent });
       assert.deepStrictEqual(
         result.pools.map((entry) => entry.headroomAt),
-        [at(personal), at(work), at(codex)],
+        [at(personal), at(work), at(claude)],
       );
     }),
   );
@@ -520,8 +597,8 @@ describe("usageToolAnswer pools", () => {
     { name: "a headroom above 100", input: { headroomPercent: 101 }, message: /1 to 100/ },
     {
       name: "an unknown pool",
-      input: { pool: AccountPoolKey.make("codex") },
-      message: /codex:personal/,
+      input: { pool: AccountPoolKey.make("claudeAgent") },
+      message: /claudeAgent:personal/,
     },
   ])("refuses $name", ({ input, message }) =>
     Effect.gen(function* () {
@@ -630,7 +707,7 @@ describe("usageToolAnswer burning", () => {
         burning(homebase, WORK_POOL, 30, 1),
         // Spends faster than checkout, but only an initiative can be paused.
         burning(chat, WORK_POOL, 10, 9),
-        burning(rollout, CODEX_POOL, 100, 2),
+        burning(rollout, CLAUDE_POOL, 100, 2),
       ]);
     }),
   );
@@ -682,7 +759,7 @@ const RESET = "2026-10-03T16:20:00.000Z";
 const shell = (overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
   ({
     id: THREAD,
-    providerInstanceId: ProviderInstanceId.make("claude_work"),
+    providerInstanceId: ProviderInstanceId.make("codex_work"),
     latestRunId: "run-2",
     lastErrorClass: "usage_limit",
     usageLimitResetAt: RESET,
@@ -690,8 +767,8 @@ const shell = (overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
   }) as OrchestrationV2ThreadShell;
 
 const limitedProvider = {
-  instanceId: ProviderInstanceId.make("claude_work"),
-  driver: ProviderDriverKind.make("claudeAgent"),
+  instanceId: ProviderInstanceId.make("codex_work"),
+  driver: ProviderDriverKind.make("codex"),
   usageLimits: {
     checkedAt: "2026-10-03T13:59:00.000Z",
     windows: [
@@ -716,7 +793,7 @@ const askThread = (stubs: World) =>
   );
 
 describe("usageToolAnswer thread", () => {
-  it.effect("returns a limited thread's account and reset, and never that it can switch", () =>
+  it.effect("returns a limited thread's account and reset; a one-account pool cannot switch", () =>
     Effect.gen(function* () {
       const result = yield* askThread({});
       assert.deepStrictEqual(result.thread, {
@@ -729,10 +806,64 @@ describe("usageToolAnswer thread", () => {
     }),
   );
 
+  it.effect.each<{
+    name: string;
+    canSwitch: boolean;
+    shell?: Partial<OrchestrationV2ThreadShell>;
+    automatic?: boolean;
+    spare?: AccountSignInStatus;
+    spareUsed?: number;
+  }>([
+    { name: "another eligible account", canSwitch: true },
+    {
+      name: "a pinned thread",
+      canSwitch: false,
+      shell: { accountMode: { _tag: "pinned", accountKey: MAIN } },
+    },
+    { name: "switching off", canSwitch: false, automatic: false },
+    { name: "the other sign-in expired", canSwitch: false, spare: "expired" },
+    { name: "the other account limited", canSwitch: false, spareUsed: 100 },
+  ])(
+    "reports canSwitch $canSwitch with $name",
+    ({ canSwitch, shell: overrides, automatic = true, spare = "signedIn", spareUsed = 10 }) =>
+      Effect.gen(function* () {
+        const onMain = shell({
+          providerInstanceId: ProviderInstanceId.make("codex_main"),
+          ...overrides,
+        });
+        const result = yield* askThread({
+          shell: () => Effect.succeed(onMain),
+          settings: ServerSettings.layerTest({ accountSwitching: { automatic } }),
+          registry: {
+            ...registry,
+            signIns: [signIn(MAIN, "codex_main"), signIn(SPARE, "codex_spare", spare)],
+          },
+          accounts: accountsRead(
+            [reading(SPARE, [window("session", spareUsed, "2026-10-03T17:00:00Z")])],
+            [],
+          ),
+        });
+        assert.strictEqual(result.thread!.canSwitch, canSwitch);
+      }),
+  );
+
+  it.effect("reports canSwitch false for a Claude thread with another eligible account", () =>
+    Effect.gen(function* () {
+      const result = yield* askThread({
+        shell: () =>
+          Effect.succeed(shell({ providerInstanceId: ProviderInstanceId.make("claude_plus") })),
+        settings: ServerSettings.layerTest({ accountSwitching: { automatic: true } }),
+        registry: twoClaudeAccounts,
+        accounts: accountsRead([], [reading(CLAUDE_SPARE, spareWindows)]),
+      });
+      assert.strictEqual(result.thread!.canSwitch, false);
+    }),
+  );
+
   it.effect("names the account the instance is actually signed into", () =>
     Effect.gen(function* () {
       const result = yield* askThread({
-        registry: { ...registry, signIns: [signIn(WORK, "claude_work", "mismatch", SPARE)] },
+        registry: { ...registry, signIns: [signIn(WORK, "codex_work", "mismatch", SPARE)] },
       });
       assert.strictEqual(result.thread!.accountKey, SPARE);
     }),
@@ -740,9 +871,9 @@ describe("usageToolAnswer thread", () => {
 
   it.effect("names a signed-in account the registry has no entry for", () =>
     Effect.gen(function* () {
-      const stranger = AccountKey.make("claudeAgent:stranger");
+      const stranger = AccountKey.make("codex:stranger");
       const result = yield* askThread({
-        registry: { ...registry, signIns: [signIn(WORK, "claude_work", "mismatch", stranger)] },
+        registry: { ...registry, signIns: [signIn(WORK, "codex_work", "mismatch", stranger)] },
       });
       assert.strictEqual(result.thread!.accountKey, stranger);
     }),

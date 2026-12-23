@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
   ProviderDriverKind,
+  type AccountKey,
+  type AccountSwitchRecord,
   type EnvironmentId,
   type ProviderInstanceId,
   type UsageAccountReading,
@@ -20,7 +22,7 @@ import { collectExternalUsageLinks, collectLimitNotices } from "@t3tools/shared/
 import * as DateTime from "effect/DateTime";
 import { T, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { BarChart3Icon, ChevronRightIcon, MonitorIcon, TriangleAlertIcon } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -40,6 +42,8 @@ import {
   type AccountRowState,
   type ClockContext,
 } from "./usageAccounts.logic";
+import { WindowSwitches } from "./UsageRecentSwitches";
+import { switchesInWindow } from "./usageSwitches.logic";
 import { ConsumerIcon, ConsumerName, UsageWindowContributors } from "./UsageWindowContributors";
 
 export interface SignInAgainTarget {
@@ -55,6 +59,16 @@ export interface AccountRowContext {
   /** Machines in the fleet read that did not answer, by id. */
   readonly missingMachines: ReadonlyMap<EnvironmentId, UsageMachine>;
   readonly forecastsUnavailable: boolean;
+  readonly nameOfAccount: (accountKey: AccountKey) => string;
+}
+
+export interface AccountRowSwitching {
+  /** New threads in the pool start on this account. */
+  readonly next: boolean;
+  /** "Hands off to Spare at 5% left, about 14:45"; null when no move is expected. */
+  readonly handOff: string | null;
+  /** The last week's switches from or to the account. */
+  readonly switches: ReadonlyArray<AccountSwitchRecord>;
 }
 
 function SignInAgainButton({
@@ -133,6 +147,8 @@ export function UsageAccountRow({
   resetCredits,
   limits,
   context,
+  switching,
+  initiallyOpen,
   onSignInAgain,
 }: {
   readonly account: AccountFleetAccount;
@@ -145,14 +161,22 @@ export function UsageAccountRow({
   /** The account's own provider instances, for the notices and links beside its limits. */
   readonly limits: LimitPresentations;
   readonly context: AccountRowContext;
+  readonly switching: AccountRowSwitching;
+  /** Opens expanded and scrolls into view, for a link to this account. */
+  readonly initiallyOpen: boolean;
   readonly onSignInAgain: (target: SignInAgainTarget) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
+  const rowRef = useRef<HTMLDivElement>(null);
   const detailId = useId();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page to the row a link opened, once, after it mounts
+  useEffect(() => {
+    if (initiallyOpen) rowRef.current?.scrollIntoView({ block: "start" });
+  }, [initiallyOpen]);
   const clock = { ...context.clock, locale };
   const nowMs = DateTime.toEpochMillis(context.now);
   const plan = usagePlanName(account);
@@ -163,6 +187,14 @@ export function UsageAccountRow({
       : null;
   const contributorsWindow =
     reading?.windows.find((window) => window.kind === "session") ?? meterWindow;
+  const windowSwitches = (window: UsageWindowForecast) => (
+    <WindowSwitches
+      switches={switchesInWindow(switching.switches, account.key, window, context.now)}
+      nameOf={context.nameOfAccount}
+      now={context.now}
+      clock={clock}
+    />
+  );
 
   const meter =
     meterWindow === null ? null : (
@@ -173,6 +205,7 @@ export function UsageAccountRow({
         environmentIds={context.environmentIds}
         now={context.now}
         clock={clock}
+        switches={windowSwitches(meterWindow)}
         trigger={
           <button
             type="button"
@@ -244,19 +277,26 @@ export function UsageAccountRow({
       );
       break;
     case "noReading":
+      if (switching.next) {
+        status = (
+          <span className="truncate text-xs text-muted-foreground">
+            {gt({ context: "the account new threads start on" })`Next`}
+          </span>
+        );
+      }
       break;
     case "stale":
     case "live":
       status = (
         <span className="truncate text-xs text-muted-foreground">
-          {readingStatusText(state, context.now, clock, showUsed, m)}
+          {readingStatusText(state, context.now, clock, showUsed, m, switching.next)}
         </span>
       );
       break;
   }
 
   return (
-    <div data-account-row={account.key}>
+    <div ref={rowRef} data-account-row={account.key} className="scroll-mt-4">
       <div className="relative grid min-h-12 grid-cols-[minmax(0,15rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-8 rounded-lg px-2 hover:bg-muted/50 has-focus-visible:bg-muted/50 max-md:grid-cols-[minmax(0,1fr)_minmax(0,12rem)] max-md:gap-x-4 max-md:py-1.5">
         <button
           type="button"
@@ -293,6 +333,10 @@ export function UsageAccountRow({
           resetCredits={resetCredits}
           limits={limits}
           contributorsWindow={contributorsWindow}
+          contributorsSwitches={
+            contributorsWindow === null ? null : windowSwitches(contributorsWindow)
+          }
+          handOff={switching.handOff}
           context={{ ...context, clock }}
         />
       ) : null}
@@ -309,6 +353,8 @@ function AccountDetail({
   resetCredits,
   limits,
   contributorsWindow,
+  contributorsSwitches,
+  handOff,
   context,
 }: {
   readonly id: string;
@@ -319,6 +365,8 @@ function AccountDetail({
   readonly resetCredits: AccountResetCredits | null;
   readonly limits: LimitPresentations;
   readonly contributorsWindow: UsageWindowForecast | null;
+  readonly contributorsSwitches: ReactNode;
+  readonly handOff: string | null;
   readonly context: AccountRowContext;
 }) {
   const gt = useGT();
@@ -404,6 +452,7 @@ function AccountDetail({
             environmentIds={context.environmentIds}
             now={context.now}
             clock={context.clock}
+            switches={contributorsSwitches}
             trigger={<Button size="xs" variant="ghost" className="-ms-1.5 w-fit" />}
           >
             <BarChart3Icon aria-hidden />
@@ -443,6 +492,9 @@ function AccountDetail({
               </li>
             ))}
           </ul>
+        )}
+        {handOff === null ? null : (
+          <p className="pt-1.5 text-xs text-muted-foreground tabular-nums">{handOff}</p>
         )}
       </div>
     </div>

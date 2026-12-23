@@ -4,6 +4,10 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  CLAUDE_ACCOUNT_SWITCH_NATIVE,
+  CODEX_ACCOUNT_SWITCH_NATIVE,
+} from "@t3tools/shared/accountSwitching";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -48,6 +52,10 @@ export class ProviderSwitchServiceV2 extends Context.Service<
   ProviderSwitchServiceV2Shape
 >()("t3/orchestration-v2/ProviderSwitchService/ProviderSwitchServiceV2") {}
 
+const nativeAccountResumeOff = (driver: string) =>
+  (driver === "codex" && !CODEX_ACCOUNT_SWITCH_NATIVE) ||
+  (driver === "claudeAgent" && !CLAUDE_ACCOUNT_SWITCH_NATIVE);
+
 const isLiveProviderSession = (
   session: OrchestrationV2ThreadProjection["providerSessions"][number],
 ) => session.status !== "stopped" && session.status !== "error";
@@ -83,6 +91,13 @@ export const layer: Layer.Layer<
           const currentInstance = yield* Effect.option(getMetadata(current.instanceId));
           const targetInstance = yield* Effect.option(getMetadata(targetModelSelection.instanceId));
           const targetAdapter = yield* Effect.option(adapters.get(targetModelSelection.instanceId));
+          // Every path ends here, so a caller cannot reach a native resume the switch holds off.
+          const forcesSummary =
+            instanceChanged &&
+            Option.isSome(currentInstance) &&
+            Option.isSome(targetInstance) &&
+            currentInstance.value.driver === targetInstance.value.driver &&
+            nativeAccountResumeOff(targetInstance.value.driver);
           const currentSessions = projection.providerSessions
             .filter((session) => session.providerInstanceId === current.instanceId)
             .toSorted(
@@ -143,7 +158,9 @@ export const layer: Layer.Layer<
                     driver: targetInstance.value.driver,
                     continuationIdentity: {
                       driverKind: targetInstance.value.driver,
-                      continuationKey: targetInstance.value.continuationKey,
+                      continuationKey: forcesSummary
+                        ? `forced-handoff:${targetInstance.value.continuationKey}`
+                        : targetInstance.value.continuationKey,
                     },
                     modelSelection: targetModelSelection,
                     runtimeMode: projection.thread.runtimeMode,

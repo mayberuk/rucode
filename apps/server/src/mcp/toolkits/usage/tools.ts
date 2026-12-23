@@ -10,6 +10,7 @@ import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as UsageFederation from "../../../usage/ledger/UsageFederation.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -27,6 +28,7 @@ const UsageReadTool = Tool.make(USAGE_TOOL_NAME, {
     ThreadManagementService.ThreadManagementService,
     ProviderRegistry.ProviderRegistry,
     PluginCards.PluginCards,
+    ServerSettings.ServerSettingsService,
   ],
 })
   .annotate(Tool.Title, "Read account usage")

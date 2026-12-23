@@ -55,6 +55,11 @@ import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
 import {
+  AccountSwitchRecord,
+  AccountSwitchTrigger,
+  ThreadAccountMode,
+} from "./accountSwitching.ts";
+import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
 } from "./threadSearch.ts";
@@ -687,6 +692,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Absent: automatic. */
+  accountMode: Schema.optional(ThreadAccountMode),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -1678,7 +1685,11 @@ export const OrchestrationV2Notification = Schema.Struct({
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
 /** Why RuCode compacted a thread on its own, on the `/compact` it sent. */
-export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpires", "onReturn"]);
+export const OrchestrationV2IdleCompaction = Schema.Literals([
+  "beforeCacheExpires",
+  "onReturn",
+  "beforeAccountSwitch",
+]);
 export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
 
 export const OrchestrationV2ConversationMessage = Schema.Struct({
@@ -2380,6 +2391,11 @@ export const OrchestrationV2TurnItem = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
+    type: Schema.Literal("account_switch"),
+    switch: AccountSwitchRecord,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("fork"),
     source: Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -2512,6 +2528,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.account-mode-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.metadata-updated",
@@ -2805,6 +2822,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Absent: automatic. */
+  accountMode: Schema.optional(ThreadAccountMode),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -2901,6 +2920,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   tags: OrchestrationV2ThreadShell.fields.tags,
   group: OrchestrationV2ThreadShell.fields.group,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
+  accountMode: OrchestrationV2ThreadShell.fields.accountMode,
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
   opens: OrchestrationV2ThreadShell.fields.opens,
   titleRegeneration: OrchestrationV2ThreadShell.fields.titleRegeneration,
@@ -3109,8 +3129,17 @@ export const OrchestrationV2StoredEvent = Schema.Struct({
 });
 export type OrchestrationV2StoredEvent = typeof OrchestrationV2StoredEvent.Type;
 
+const [AutomaticAccountMode, PinnedAccountMode, ReturnAtResetAccountMode] =
+  ThreadAccountMode.members;
+const ThreadAccountModeJson = Schema.Union([
+  AutomaticAccountMode,
+  PinnedAccountMode,
+  ReturnAtResetAccountMode.mapFields((mode) => ({ ...mode, at: Schema.DateTimeUtcFromString })),
+]);
+
 export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((fields) => ({
   ...fields,
+  accountMode: Schema.optional(ThreadAccountModeJson),
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
@@ -3284,6 +3313,18 @@ export const OrchestrationV2CheckpointRollbackRequestJson =
     ...fields,
     requestedAt: Schema.DateTimeUtcFromString,
   }));
+
+const AccountSwitchRecordJson = AccountSwitchRecord.mapFields((fields) => ({
+  ...fields,
+  at: Schema.DateTimeUtcFromString,
+  trigger: Schema.NullOr(
+    AccountSwitchTrigger.mapFields((trigger) => ({
+      ...trigger,
+      resetsAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+    })),
+  ),
+  settledAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+}));
 
 const OrchestrationV2TurnItemJsonBaseFields = {
   ...OrchestrationV2TurnItemBaseFields,
@@ -3468,6 +3509,11 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
+    type: Schema.Literal("account_switch"),
+    switch: AccountSwitchRecordJson,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("fork"),
     source: Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -3591,6 +3637,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  accountMode: Schema.optional(ThreadAccountModeJson),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
@@ -3673,6 +3720,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.account-mode-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.pull-request-synced",
@@ -3835,6 +3883,7 @@ export const OrchestrationV2Command = Schema.Union([
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
+    accountMode: Schema.optional(ThreadAccountMode),
     parentThreadId: Schema.optionalKey(ThreadId),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
@@ -3981,6 +4030,13 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     toolOverrides: ThreadToolOverrides,
+  }),
+  Schema.Struct({
+    /** Replaces how the thread picks its account; the next turn applies it. */
+    type: Schema.Literal("thread.account-mode.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    accountMode: ThreadAccountMode,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
@@ -4381,6 +4437,15 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  /** Records the first destination run's cache cost on the thread's matching `account_switch` item. */
+  Schema.Struct({
+    type: Schema.Literal("thread.account-switch.settle"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    switchId: Schema.String,
+    firstTurnCacheWriteTokens: Schema.NullOr(NonNegativeInt),
+    settledAt: Schema.DateTimeUtc,
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),
@@ -4854,6 +4919,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
+  /** The new thread's initial account mode. Ignored for an existing thread. */
+  accountMode: Schema.optional(ThreadAccountMode),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

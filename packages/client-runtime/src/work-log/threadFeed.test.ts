@@ -1,5 +1,8 @@
 import {
+  AccountKey,
+  AccountPoolKey,
   CheckpointId,
+  EnvironmentId,
   CheckpointScopeId,
   MessageId,
   RuntimeRequestId,
@@ -56,6 +59,46 @@ it.each(["info", "warning", "error", undefined] as const)(
     expect(activity?.summary).toBe(item.message);
   },
 );
+
+it("renders an account switch as one plain info line", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("account-switch", "2026-08-29T00:00:00.000Z", 0),
+    type: "account_switch",
+    switch: {
+      switchId: "switch-1",
+      threadId,
+      environmentId: EnvironmentId.make("environment-devbox"),
+      runId,
+      threadTitle: "Fix the build",
+      provider: "claudeAgent",
+      poolKey: AccountPoolKey.make("pool-claude"),
+      fromAccountKey: AccountKey.make("account-main"),
+      toAccountKey: AccountKey.make("account-spare"),
+      fromInstanceId: ProviderInstanceId.make("claude-main"),
+      toInstanceId: ProviderInstanceId.make("claude-spare"),
+      at: DateTime.makeUnsafe("2026-08-29T00:00:00.000Z"),
+      reason: "fiveHourLow",
+      trigger: null,
+      method: "nativeResume",
+      contextTokens: null,
+      compactedFromTokens: null,
+      savedMinutes: null,
+      firstTurnCacheWriteTokens: null,
+      settledAt: null,
+    },
+  };
+  const activities = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  );
+  expect(activities).toHaveLength(1);
+  expect(activities[0]).toMatchObject({
+    icon: "zap",
+    summary: "Moved to another account",
+    detail: null,
+    toolLike: false,
+    workEntry: { tone: "info" },
+  });
+});
 
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {

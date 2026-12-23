@@ -9,6 +9,10 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   AccountKey,
+  AccountPoolKey,
+  type AccountSwitchRecord,
+  AccountSwitchingError,
+  CommandId,
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
@@ -216,6 +220,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
+import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
@@ -1719,6 +1724,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(UsageFederation.UsageFederation)({}),
+  Layer.mock(AccountSwitchLog.AccountSwitchLog)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
   Layer.mock(WorkspaceEntries.WorkspaceEntries)({}),
@@ -5233,6 +5239,129 @@ it.effect.each([
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
+const switchListRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      "switching.listSwitches"
+    > => tag !== WS_METHODS.switchingListSwitches,
+  ),
+);
+const switchLogFailure = new AccountSwitchingError({
+  reason: "logUnavailable",
+  message: "The account switch log cannot be read.",
+});
+const switchOutOfRange = new AccountSwitchingError({
+  reason: "invalidRange",
+  message: "The range must start within the last 35 days.",
+});
+const listedSwitch: AccountSwitchRecord = {
+  switchId: "switch-1",
+  threadId: ThreadId.make("thread-a"),
+  environmentId: EnvironmentId.make("devbox-biruk"),
+  runId: RunId.make("run-1"),
+  threadTitle: "Fix the parser",
+  provider: "codex",
+  poolKey: AccountPoolKey.make("codex:personal"),
+  fromAccountKey: AccountKey.make("codex:main:none"),
+  toAccountKey: AccountKey.make("codex:spare:none"),
+  fromInstanceId: ProviderInstanceId.make("codex-main"),
+  toInstanceId: ProviderInstanceId.make("codex-spare"),
+  at: DateTime.makeUnsafe("2026-12-20T10:00:00.000Z"),
+  reason: "fiveHourLow",
+  trigger: null,
+  method: "nativeResume",
+  contextTokens: null,
+  compactedFromTokens: null,
+  savedMinutes: null,
+  firstTurnCacheWriteTokens: null,
+  settledAt: null,
+};
+
+it.effect.each([
+  {
+    name: "answers with the switch log's list",
+    scopes: [AuthOrchestrationReadScope],
+    answer: Effect.succeed({ switches: [listedSwitch] }),
+    expected: Result.succeed({ switches: [listedSwitch] }),
+    reads: 1,
+  },
+  {
+    name: "passes the switch log's error through",
+    scopes: [AuthOrchestrationReadScope],
+    answer: Effect.fail(switchLogFailure),
+    expected: { _tag: "AccountSwitchingError", reason: "logUnavailable" },
+    reads: 1,
+  },
+  {
+    name: "passes an out of range answer through as invalidRange",
+    scopes: [AuthOrchestrationReadScope],
+    answer: Effect.fail(switchOutOfRange),
+    expected: { _tag: "AccountSwitchingError", reason: "invalidRange" },
+    reads: 1,
+  },
+  {
+    name: "is refused without orchestration read",
+    scopes: [AuthDiagnosticsReadScope],
+    answer: Effect.succeed({ switches: [listedSwitch] }),
+    expected: { _tag: "EnvironmentAuthorizationError" },
+    reads: 0,
+  },
+])("switching.listSwitches $name", ({ scopes, answer, expected, reads }) =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(AccountSwitchLog.AccountSwitchLog)({
+        list: (input) => Effect.sync(() => calls.push(input)).pipe(Effect.andThen(answer)),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(switchListRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("switching-test"),
+            subject: "switching-test",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+    const request = {
+      since: DateTime.makeUnsafe("2026-12-15T00:00:00.000Z"),
+      accountKeys: [AccountKey.make("codex:main:none")],
+      limit: 5,
+    };
+    const result = yield* client[WS_METHODS.switchingListSwitches](request).pipe(Effect.result);
+    if (Result.isResult(expected)) {
+      assert.deepEqual(result, expected);
+    } else {
+      assert.isTrue(Result.isFailure(result));
+      assert.containSubset(Result.isFailure(result) ? result.failure : {}, expected);
+    }
+    assert.deepEqual(
+      calls,
+      Array.from({ length: reads }, () => request),
+    );
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
 const omittableShellTags = [
   ORCHESTRATION_V2_WS_METHODS.getThreadFamily,
   ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds,
@@ -6903,6 +7032,98 @@ it.effect(
         assert.strictEqual(omittedVisibleCheckpointItem.filesOmitted, true);
       }
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const launchThreadRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof ORCHESTRATION_V2_WS_METHODS.launchThread
+    > => tag !== ORCHESTRATION_V2_WS_METHODS.launchThread,
+  ),
+);
+
+it.effect("launchThread hands the launch service a new thread's initial account mode", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunchService.ThreadLaunchInput> = [];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+        enqueueCommand: (effect) => effect,
+      }),
+      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        resolveClientWorkspaceStrategy: (input) => Effect.succeed(input.workspaceStrategy),
+        checkWorktreeBase: () => Effect.void,
+        // Failing right after the capture keeps the test off the launch result's projection.
+        launch: (input) =>
+          Effect.sync(() => launched.push(input)).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new ThreadLaunchService.ThreadLaunchError({
+                  operation: "create-thread",
+                  commandId: input.commandId,
+                  projectId: input.projectId,
+                  cause: "captured",
+                }),
+              ),
+            ),
+          ),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(launchThreadRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("launch-account-mode-test"),
+            subject: "launch-account-mode-test",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+        ),
+      ),
+    );
+    const launch = {
+      commandId: CommandId.make("command-launch-account-mode"),
+      projectId: ProjectId.make("project-launch-account-mode"),
+      title: "New thread",
+      modelSelection: { instanceId: ProviderInstanceId.make("claude-main"), model: "sonnet" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "root" },
+    } as const;
+    const accountMode = {
+      _tag: "returnAtReset" as const,
+      accountKey: AccountKey.make("account:main"),
+      at: DateTime.makeUnsafe("2026-12-22T18:00:00.000Z"),
+    };
+
+    yield* Effect.flip(
+      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({ ...launch, accountMode }),
+    );
+    yield* Effect.flip(client[ORCHESTRATION_V2_WS_METHODS.launchThread](launch));
+
+    assert.lengthOf(launched, 2);
+    assert.deepEqual(launched[0]?.accountMode, accountMode);
+    assert.notProperty(launched[1], "accountMode");
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
 it.effect(

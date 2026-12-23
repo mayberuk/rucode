@@ -5,6 +5,8 @@ import {
   USAGE_GROUP_OTHER,
   USAGE_LEDGER_GROUP_LIMIT,
   type AccountSignIn,
+  type AccountSwitchingSettings,
+  type EnvironmentId,
   type UsageAccountReading,
   type UsageLedgerGroup,
   type UsageLedgerQuery,
@@ -25,6 +27,11 @@ import {
   type AccountFleetPool,
 } from "@t3tools/shared/accountRegistry";
 import {
+  canThreadSwitch,
+  forecastSwitchingCoverage,
+  threadAccountChipData,
+} from "@t3tools/shared/accountSwitching";
+import {
   forecastPoolCoverage,
   headroomAt,
   limitedUntilFor,
@@ -43,6 +50,7 @@ import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as UsageFederation from "../../../usage/ledger/UsageFederation.ts";
 
 const SPEND_GROUP_LIMIT = 20;
@@ -169,7 +177,14 @@ const burningOn = Effect.fn("usageToolAnswer.burning")(function* (
 const threadUsage = Effect.fn("usageToolAnswer.thread")(function* (
   threadId: ThreadId,
   signIns: ReadonlyArray<AccountSignIn>,
-  now: DateTime.Utc,
+  switching: {
+    /** This machine's; undefined before the registry has published. */
+    readonly environmentId: EnvironmentId | undefined;
+    readonly fleet: AccountFleet;
+    readonly readings: ReadonlyArray<UsageAccountReading>;
+    readonly settings: AccountSwitchingSettings;
+    readonly now: DateTime.Utc;
+  },
 ): Effect.fn.Return<
   UsageToolThread,
   OrchestratorMcpFailure,
@@ -191,11 +206,23 @@ const threadUsage = Effect.fn("usageToolAnswer.thread")(function* (
     recovery?.autoResume === true &&
     recovery.runId === shell.latestRunId &&
     recovery.resetAt === shell.usageLimitResetAt;
+  const { environmentId, now } = switching;
+  const chip =
+    environmentId === undefined
+      ? null
+      : threadAccountChipData({
+          ...switching,
+          environmentId,
+          instanceId: shell.providerInstanceId,
+          isDraft: false,
+          mode: shell.accountMode,
+          lastRunEndedAt: shell.latestRunCompletedAt ?? null,
+        });
   return {
     threadId,
     accountKey: signIn?.observedAccountKey ?? signIn?.accountKey ?? null,
     limitedUntil: limitedUntilFor(provider?.usageLimits, now),
-    canSwitch: false,
+    canSwitch: chip !== null && canThreadSwitch({ chip }),
     recoveryState: !limitFailed ? "none" : resumes ? "resumeScheduled" : "waitingForReset",
   };
 });
@@ -356,6 +383,10 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     return yield* failure("invalid_request", "headroomPercent takes 1 to 100.");
   }
   const registry = yield* AccountRegistry.AccountRegistry;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const { accountSwitching: settings } = yield* serverSettings.getSettings.pipe(
+    Effect.mapError(() => failure("orchestration_error", "Unable to read the switching rules.")),
+  );
   const snapshot = yield* registry.subscribe().pipe(Stream.runHead);
   const fleet = mergeAccountFleet(Option.toArray(snapshot));
   const pools =
@@ -372,8 +403,15 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
   const readings = mergeAccountReadings(accountsRead.answers);
   const burning = input.burning ? yield* burningOn(pools, fleet, readings, now) : null;
   const spend = input.spend ? yield* spendFor(input.spend, now) : null;
+  const machineRegistry = Option.getOrUndefined(snapshot);
   const thread = input.threadId
-    ? yield* threadUsage(input.threadId, Option.getOrUndefined(snapshot)?.signIns ?? [], now)
+    ? yield* threadUsage(input.threadId, machineRegistry?.signIns ?? [], {
+        environmentId: machineRegistry?.environmentId,
+        fleet,
+        readings,
+        settings,
+        now,
+      })
     : null;
 
   const reads = [
@@ -397,7 +435,7 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     partial: missing.size > 0 || reads.some((fleetRead) => fleetRead.partial),
     missingMachines: [...missing.values()],
     pools: pools.map((pool) => {
-      const coverage = forecastPoolCoverage(pool, fleet, readings, now);
+      const coverage = forecastSwitchingCoverage(pool, fleet, readings, settings, now);
       return {
         poolKey: pool.key,
         name: pool.name,
