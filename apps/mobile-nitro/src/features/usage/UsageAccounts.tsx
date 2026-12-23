@@ -3,16 +3,20 @@ import type {
   GlancePool,
   GlanceWindow,
 } from "@t3tools/client-runtime/state/account-glance";
-import type {
-  AccountIconName,
-  EnvironmentId,
-  ProviderInstanceId,
-  UsageAccountReading,
-  UsageWindowForecast,
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthProvidersManageScope,
+  type AccountIconName,
+  type AccountProvider,
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type UsageAccountReading,
+  type UsageWindowForecast,
 } from "@t3tools/contracts";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { Fragment, useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
@@ -26,10 +30,16 @@ import {
   useRetryAccountMachine,
   useSetAutomaticSwitching,
 } from "../../state/accounts.ts";
+import { environmentPresentations } from "../../state/environments.ts";
+import { environmentSession, sessionHasScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
+import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
+import { openAccountSignInSheet } from "../accounts/AccountSignInScreen.tsx";
+import { addAccountChoices } from "../accounts/accountSignInCopy.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { ToggleRow } from "../settings/controls.tsx";
 import {
@@ -71,6 +81,23 @@ const ACCOUNT_SYMBOLS: Record<AccountIconName, string> = {
 };
 
 const ROW_INSET = 28;
+
+/** Connected machines on which this session may sign accounts in. */
+const manageableMachinesAtom = Atom.make((get) =>
+  [...get(environmentPresentations.presentationsAtom)]
+    .filter(
+      ([environmentId, presentation]) =>
+        presentation.connection.phase === "connected" &&
+        sessionHasScope(
+          get(environmentSession.sessionStateAtom(environmentId)),
+          AuthProvidersManageScope,
+        ),
+    )
+    .map(([environmentId, presentation]) => ({
+      environmentId,
+      label: presentation.entry.target.label,
+    })),
+).pipe(Atom.withLabel("nitro:usage:manageable-machines"));
 
 function toneColor(theme: Theme, tone: GlanceText["tone"]): ColorValue {
   switch (tone) {
@@ -193,6 +220,8 @@ function AccountRow(props: {
   /** Readings are still on their way, so a row without meters waits rather than settles. */
   readonly waiting: boolean;
   readonly machineLabel: (environmentId: EnvironmentId) => string;
+  /** Set when this connection may sign the account in again on the machine that lost it. */
+  readonly onSignIn?: (() => void) | undefined;
 }) {
   const { row, clock } = props;
   const theme = useTheme();
@@ -231,6 +260,17 @@ function AccountRow(props: {
             ) : null}
             <ToneText text={state} numberOfLines={1} />
           </View>
+        )}
+        {props.onSignIn === undefined ? null : (
+          <Pressable
+            onPress={props.onSignIn}
+            layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
+            style={{ background: theme.subtleStrong, cornerRadius: 14 }}
+          >
+            <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+              {m(msg("Sign in"))}
+            </Text>
+          </Pressable>
         )}
       </View>
       {forecast === null ? null : (
@@ -277,6 +317,10 @@ function PoolSection(props: {
   readonly clock: GlanceClock;
   readonly waiting: boolean;
   readonly machineLabel: (environmentId: EnvironmentId) => string;
+  readonly signInAgain: (
+    row: GlanceAccountRow,
+    provider: AccountProvider,
+  ) => (() => void) | undefined;
 }) {
   const { pool, clock } = props;
   const theme = useTheme();
@@ -334,6 +378,7 @@ function PoolSection(props: {
               clock={clock}
               waiting={props.waiting}
               machineLabel={props.machineLabel}
+              onSignIn={props.signInAgain(row, pool.provider)}
             />
           </Fragment>
         ))}
@@ -439,6 +484,87 @@ function AutomaticSwitchingRow(props: {
   );
 }
 
+/** Which account is signing in again, at the top of the sign-in sheet. */
+function AccountIdentity(props: {
+  readonly row: GlanceAccountRow;
+  readonly provider: AccountProvider;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const plan = planName(props.provider, props.row.plan);
+  return (
+    <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <AccountSwatch icon={props.row.icon} color={props.row.color} />
+      <Text
+        fontSize={15}
+        fontWeight="medium"
+        color={theme.foreground}
+        numberOfLines={1}
+        layout={{ flexShrink: 1 }}
+      >
+        {accountLabel(props.row, m)}
+      </Text>
+      {plan === null ? null : (
+        <Text fontSize={12} color={theme.secondary} numberOfLines={1} layout={{ flexShrink: 1 }}>
+          {plan}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** One native menu picks both the provider and the machine. */
+function AddAccountRow(props: {
+  readonly machines: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
+  readonly fleet: AccountFleet;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const title = m(msg("Add account"));
+  const choices = addAccountChoices(props.machines);
+  return (
+    <View
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        minHeight: 48,
+        paddingLeft: 18,
+        paddingRight: 18,
+      }}
+    >
+      <Icon name="plus" size={22} color={theme.primary} />
+      <Text fontSize={17} color={theme.primary} layout={{ flex: 1 }}>
+        {title}
+      </Text>
+      <MenuOverlay
+        accessibilityTitle={title}
+        items={choices.map((choice) => ({
+          id: choice.id,
+          title: choice.title,
+          ...(choice.subtitle === undefined ? {} : { subtitle: choice.subtitle }),
+          group: "",
+          on: false,
+        }))}
+        onSelect={(id) => {
+          const choice = choices.find((candidate) => candidate.id === id);
+          if (choice === undefined) return;
+          const { provider, machine } = choice;
+          openAccountSignInSheet({
+            mode: { _tag: "add", provider, environmentId: machine.environmentId },
+            provider,
+            machine: machine.label,
+            fleet: props.fleet,
+          });
+        }}
+      />
+    </View>
+  );
+}
+
 // Instance ids repeat across machines, so a sign-in bound on one must not hide another's.
 function boundInstancesByEnvironment(fleet: AccountFleet) {
   const bound = new Map<EnvironmentId, Set<ProviderInstanceId>>();
@@ -472,6 +598,7 @@ export function UsageAccounts(props: {
   const setAutomatic = useSetAutomaticSwitching();
   const retry = useRetryAccountMachine();
   const labelOf = useEnvironmentLabel();
+  const machines = useAtomValue(manageableMachinesAtom);
   const hasAccounts = fleet.accounts.length > 0;
   const answered = readings.machines.filter((machine) => machine.state === "answered").length;
   const failures = failedEnvironments.map((environmentId) => (
@@ -481,6 +608,29 @@ export function UsageAccounts(props: {
       onRetry={() => retry(environmentId)}
     />
   ));
+  const signInAgain = (row: GlanceAccountRow, provider: AccountProvider) => {
+    const target = row.signInTarget;
+    if (
+      target === null ||
+      !machines.some((machine) => machine.environmentId === target.environmentId)
+    ) {
+      return undefined;
+    }
+    return () =>
+      void openAccountSignInSheet({
+        mode: { _tag: "again", ...target },
+        provider,
+        machine: labelOf(target.environmentId),
+        fleet,
+        identity: <AccountIdentity row={row} provider={provider} />,
+      });
+  };
+  const addAccount =
+    machines.length === 0 ? null : (
+      <GroupedSection>
+        <AddAccountRow machines={machines} fleet={fleet} />
+      </GroupedSection>
+    );
 
   return (
     <View layout={{ gap: 24 }}>
@@ -510,14 +660,17 @@ export function UsageAccounts(props: {
           clock={clock}
           waiting={readings.pending}
           machineLabel={labelOf}
+          signInAgain={signInAgain}
         />
       ))}
+      {hasAccounts ? addAccount : null}
       <UsageLimitsSection
         now={props.now}
         failedLabels={props.failedLabels}
         selectedEnvironmentIds={props.selectedEnvironmentIds}
         hideInstances={boundInstancesByEnvironment(fleet)}
       />
+      {hasAccounts ? null : addAccount}
     </View>
   );
 }
