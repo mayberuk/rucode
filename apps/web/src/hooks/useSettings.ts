@@ -155,7 +155,7 @@ async function hydrateClientSettings(): Promise<void> {
         return;
       }
       if (persistedSettings) {
-        replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
+        replaceClientSettingsSnapshot(fromStoredClientSettings(persistedSettings));
       }
       unsubscribeOtherTabClientSettings ??= subscribeBrowserClientSettingsWrites(
         refreshClientSettingsFromOtherTab,
@@ -183,11 +183,18 @@ async function hydrateClientSettings(): Promise<void> {
   return clientSettingsHydrationPromise;
 }
 
+function fromStoredClientSettings(stored: ClientSettings): ClientSettings {
+  const settings = { ...DEFAULT_CLIENT_SETTINGS, ...stored };
+  return settings.sidebarWorkingShelfChosen
+    ? settings
+    : { ...settings, sidebarWorkingShelfEnabled: false };
+}
+
 function refreshClientSettingsFromOtherTab(): void {
   void enqueueClientSettingsPersistence(async () => {
     const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
     if (persistedSettings) {
-      replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
+      replaceClientSettingsSnapshot(fromStoredClientSettings(persistedSettings));
     }
   }).catch((error) => {
     console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} refresh failed`, {
@@ -210,9 +217,13 @@ function enqueueClientSettingsPersistence<A>(work: () => Promise<A>): Promise<A>
 }
 
 export function persistClientSettingsPatch(
-  patch: ClientSettingsPatch,
+  requested: ClientSettingsPatch,
   persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
 ): Promise<void> {
+  const patch: ClientSettingsPatch =
+    requested.sidebarWorkingShelfEnabled === undefined
+      ? requested
+      : { ...requested, sidebarWorkingShelfChosen: true };
   // Patches queued before hydration must publish before newer optimistic patches.
   const deferPatch =
     clientSettingsHydrationStatus !== "ready" || deferredClientSettingsPatchCount > 0;

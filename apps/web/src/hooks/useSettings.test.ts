@@ -165,6 +165,50 @@ describe("persistClientSettingsPatch", () => {
   });
 });
 
+describe("a stored Working shelf", () => {
+  const savedOn = { ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true };
+
+  it.each([
+    ["saved along with other settings", savedOn, false],
+    ["set by a person", { ...savedOn, sidebarWorkingShelfChosen: true }, true],
+  ])("loads a shelf %s", async (_, stored, shown) => {
+    persistenceMocks.getClientSettings.mockResolvedValue(stored);
+    await ensureClientSettingsHydrated();
+    expect(getClientSettings().sidebarWorkingShelfEnabled).toBe(shown);
+  });
+
+  it("stays on after a person turns it on again", async () => {
+    persistenceMocks.getClientSettings.mockResolvedValue(savedOn);
+    await persistClientSettingsPatch({ sidebarWorkingShelfEnabled: true });
+    const saved = persistenceMocks.setClientSettings.mock.lastCall![0];
+
+    __resetClientSettingsPersistenceForTests();
+    persistenceMocks.getClientSettings.mockResolvedValue(saved);
+    await ensureClientSettingsHydrated();
+    expect(getClientSettings().sidebarWorkingShelfEnabled).toBe(true);
+  });
+
+  it("stays off when another tab saves the old default", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    try {
+      await ensureClientSettingsHydrated();
+      persistenceMocks.getClientSettings.mockResolvedValue({ ...savedOn, wordWrap: false });
+      window.dispatchEvent(
+        Object.assign(new Event("storage"), { key: "t3code:client-settings:v1" }),
+      );
+
+      await persistClientSettingsPatch({ snapShotFlash: false });
+
+      expect(getClientSettings()).toMatchObject({
+        wordWrap: false,
+        sidebarWorkingShelfEnabled: false,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("mergeEnvironmentSettings", () => {
   it("keeps server settlement settings when legacy client data contains retired keys", () => {
     const serverSettings = {
