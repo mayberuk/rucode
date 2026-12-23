@@ -2196,7 +2196,7 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
             {...setting("auto-settle-inactive-threads")}
-            description={gt`Sidebar threads with no activity for this long settle automatically. Threads that agents create settle after 24 idle hours, even when this is off.`}
+            description={gt`Sidebar threads with no activity for this long settle automatically. Threads that agents create settle after 24 idle hours, even when this is off, but not while their pull request is open.`}
             resetAction={
               settings.sidebarAutoSettleAfterDays !==
               DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays ? (
