@@ -1,7 +1,11 @@
-import type { ContextMenuItem, KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ArchiveIcon,
+<<<<<<< HEAD
   CalendarClockIcon,
+=======
+  CheckIcon,
+>>>>>>> refs/upstream-sync/pin
   CircleCheckIcon,
   CircleStopIcon,
   ClockIcon,
@@ -23,7 +27,12 @@ import {
   PinOffIcon,
   PlayIcon,
   RefreshCwIcon,
+<<<<<<< HEAD
   ScrollTextIcon,
+=======
+  SquareArrowDownLeftIcon,
+  SquareArrowOutUpRightIcon,
+>>>>>>> refs/upstream-sync/pin
   TimerIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -35,11 +44,15 @@ import {
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "./CommandPalette.logic";
+<<<<<<< HEAD
 import {
   isCoordinatorMenuId,
   pairActionOfMenuId,
   type ThreadActionMenuId,
 } from "./threadActionMenu.logic";
+=======
+import { THREAD_ACTION_SHORTCUTS, type ThreadActionMenuId } from "./threadActionMenu.logic";
+>>>>>>> refs/upstream-sync/pin
 
 const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
@@ -64,14 +77,24 @@ const ICONS: Record<string, LucideIcon> = {
   "pin-off": PinOffIcon,
   play: PlayIcon,
   "refresh-cw": RefreshCwIcon,
+<<<<<<< HEAD
   "scroll-text": ScrollTextIcon,
+=======
+  "square-arrow-down-left": SquareArrowDownLeftIcon,
+  "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
+>>>>>>> refs/upstream-sync/pin
   timer: TimerIcon,
   trash: Trash2Icon,
 };
 
 // The palette has its own rows for these, and no inline title editor for rename.
-const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set(["rename", "project-settings"]);
+const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
+  "rename",
+  "project-settings",
+  "copy-thread",
+]);
 
+<<<<<<< HEAD
 const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
   settle: "thread.settle",
   unsettle: "thread.settle",
@@ -79,6 +102,10 @@ const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
   recap: "thread.recap",
+=======
+const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
+>>>>>>> refs/upstream-sync/pin
 };
 
 /** The open thread's menu actions (settle, pin, snooze, archive...) as palette rows. */
@@ -97,11 +124,15 @@ export function useCommandPaletteThreadActions(input: {
     const Icon = item.icon ? ICONS[item.icon] : undefined;
     const shared = {
       value: `thread-action:${item.id}`,
+<<<<<<< HEAD
       // "Check in now" never says pair, and searching for the pair should find its controls.
       searchTerms: [
         ...(pairActionOfMenuId(item.id) === null ? [] : ["pair"]),
         ...(isCoordinatorMenuId(item.id) ? ["coordinator"] : []),
       ],
+=======
+      searchTerms: [...(SEARCH_TERMS[item.id] ?? [])],
+>>>>>>> refs/upstream-sync/pin
       title: item.label,
       icon: Icon ? <Icon className={ITEM_ICON_CLASS} /> : null,
       ...(item.detail ? { description: item.detail } : {}),
@@ -120,12 +151,19 @@ export function useCommandPaletteThreadActions(input: {
         groups: [{ value: shared.value, label: item.label, items: children }],
       };
     }
-    const shortcutCommand = SHORTCUTS[item.id];
+    const shortcutCommand = THREAD_ACTION_SHORTCUTS[item.id];
     return {
       ...shared,
       kind: "action",
       ...(shortcutCommand ? { shortcutCommand } : {}),
       ...(item.checked !== undefined ? { checked: item.checked } : {}),
+      ...(item.checked
+        ? {
+            titleTrailingContent: (
+              <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
+            ),
+          }
+        : {}),
       run: () => menu.run(item.id),
     };
   };

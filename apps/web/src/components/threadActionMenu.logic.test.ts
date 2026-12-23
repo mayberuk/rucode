@@ -1,6 +1,7 @@
 import { ThreadId, type CoordinatorSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+<<<<<<< HEAD
 import type { PairActionItem } from "./chat/pair/pairView.logic";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 import {
@@ -8,6 +9,13 @@ import {
   coordinatorMenuState,
   pairActionOfMenuId,
   threadActionRequiresOperate,
+=======
+import type { ContextMenuItem } from "@t3tools/contracts";
+
+import {
+  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
+>>>>>>> refs/upstream-sync/pin
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
@@ -15,7 +23,6 @@ const baseState: ThreadActionMenuState = {
   canOperate: true,
   pair: null,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
@@ -140,6 +147,7 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
+<<<<<<< HEAD
 describe("send instruction in the thread menu", () => {
   const ids = (state: Partial<ThreadActionMenuState>) =>
     buildThreadActionMenuItems({ ...baseState, ...state }).map((item) => item.id);
@@ -426,5 +434,36 @@ describe("coordinatorMenuState", () => {
       lost,
     ];
     for (const feed of feeds) expect(coordinatorMenuState(feed, thread)).toBeNull();
+=======
+describe("buildSidebarThreadMenuItems", () => {
+  it("keeps guest sharing, copying and triage open to read-only clients", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      canOperate: false,
+      canTriage: true,
+      grouped: false,
+      branch: "main",
+      canShareWithGuest: true,
+      canContinueElsewhere: true,
+      canMoveWorkspace: true,
+      confirmsDelete: true,
+    });
+    const disabled = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [
+        ...(item.disabled ? [item.id] : []),
+        ...disabled(item.children ?? []),
+      ]);
+    expect(disabled(items)).toEqual([
+      "pin",
+      "rename",
+      "regenerate-title",
+      "organize",
+      "group",
+      "move-workspace",
+      "continue-elsewhere",
+      "archive",
+      "delete",
+    ]);
+>>>>>>> refs/upstream-sync/pin
   });
 });

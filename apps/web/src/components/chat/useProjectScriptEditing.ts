@@ -1,7 +1,11 @@
+<<<<<<< HEAD
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
+=======
+import { useMessages, msg } from "gt-react";
+>>>>>>> refs/upstream-sync/pin
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import type {
   KeybindingCommand,
   ProjectId,
@@ -55,6 +59,7 @@ export function useProjectScriptEditing(input: {
   readonly project: EnvironmentProject | null;
   readonly settings: UnifiedSettings;
 }) {
+  const m = useMessages();
   const { environmentId, project } = input;
   const allProjects = useProjects();
   const queue = useRef<Promise<unknown>>(Promise.resolve());

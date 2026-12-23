@@ -15,20 +15,31 @@ import {
   type PluginLiveInitiative,
   type PluginLiveState,
   type ScopedThreadRef,
+<<<<<<< HEAD
   type ServerProvider,
   type ServerProviderUsageLimits,
+=======
+  ThreadIssueLink,
+>>>>>>> refs/upstream-sync/pin
   type ThreadPullRequestLink,
   type VcsRef,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
 import * as Effect from "effect/Effect";
+<<<<<<< HEAD
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+=======
+import * as Schema from "effect/Schema";
+import { AsyncResult, Atom } from "effect/reactivity";
+>>>>>>> refs/upstream-sync/pin
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
+<<<<<<< HEAD
 const state = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
@@ -74,6 +85,18 @@ vi.mock(import("./pair/pairState"), async (importOriginal) => {
 // Its gauges need a live host sample; this file asks only whether the panel shows the block.
 vi.mock(import("./ThreadDetailsMachineLoad"), () => ({
   ThreadDetailsMachineLoad: () => <p>Machine load gauges</p>,
+=======
+const state = vi.hoisted(() => ({
+  workspaceRoot: "",
+  folder: "",
+  pullRequests: [] as unknown[],
+  issues: [] as unknown[],
+  configLoaded: true,
+  configAtom: null as unknown,
+  hasServerThread: true,
+  statusAtom: null as unknown,
+  refsAtom: null as unknown,
+>>>>>>> refs/upstream-sync/pin
 }));
 
 vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
@@ -208,6 +231,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
           branch: null,
           runtime: null,
           pullRequests: state.pullRequests,
+          issues: state.issues,
         };
   return {
     ...(await importOriginal()),
@@ -225,6 +249,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
     useQuietThreadShell: threadShell as never,
     useThreadRelationshipShells: () => state.relationshipShells,
     readThreadShell: threadShell as never,
+    useThreadIssueLinks: (() => state.issues) as never,
     useServerConfigs: (() =>
       new Map(
         state.configLoaded
@@ -239,6 +264,18 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
             ]
           : [],
       )) as never,
+    useServerConfigEnvironmentIds: () =>
+      new Set(state.configLoaded ? [EnvironmentId.make("environment")] : []),
+  };
+});
+vi.mock(import("~/state/server"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: (() => state.configAtom) as never,
+    },
   };
 });
 vi.mock(import("~/state/session"), async (importOriginal) => {
@@ -302,12 +339,16 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+<<<<<<< HEAD
 import {
   __resetClientSettingsPersistenceForTests,
   __setClientSettingsForTests,
   getClientSettings,
 } from "../../hooks/useSettings";
 import appCss from "../../index.css?inline";
+=======
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+>>>>>>> refs/upstream-sync/pin
 import { useRightPanelStore } from "../../rightPanelStore";
 import { ThreadDetailsItemsRow } from "../settings/ThreadDetailsItemsRow";
 import { PopoverCreateHandle } from "../ui/popover";
@@ -329,6 +370,7 @@ function setup(input: {
   workspaceRoot: string;
   folder: string;
   pullRequests?: ThreadPullRequestLink[];
+  issues?: ThreadIssueLink[];
   configLoaded?: boolean;
   hasServerThread?: boolean;
   repo?: { currentBranch: string; refs: readonly VcsRef[] };
@@ -336,9 +378,23 @@ function setup(input: {
   draftId?: DraftId;
 }) {
   state.configLoaded = input.configLoaded ?? true;
+  if (state.configAtom === null) {
+    state.configAtom = Atom.make<unknown>(undefined);
+  }
+  appAtomRegistry.set(
+    state.configAtom as Atom.Writable<unknown>,
+    state.configLoaded
+      ? {
+          scratchWorkspaceRoot: SCRATCH_ROOT,
+          environment: { capabilities: { pullRequests: true } },
+          settings: {},
+        }
+      : undefined,
+  );
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
   state.pullRequests = input.pullRequests ?? [];
+  state.issues = input.issues ?? [];
   state.hasServerThread = input.hasServerThread ?? true;
   state.relationshipShells = [];
   state.pair = null;
@@ -436,6 +492,7 @@ function Panel({
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
   return (
+<<<<<<< HEAD
     <ChatCanvasContext
       value={{
         container,
@@ -492,6 +549,66 @@ function Panel({
         taskList={null}
       />
     </ChatCanvasContext>
+=======
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ChatCanvasContext
+        value={{
+          container,
+          lane: { padding: 48, minChatWidth: 640 },
+          layout: resolveChatCanvasLayout({ container, preview: null }),
+          previewKey: null,
+          measureDetailsCard: noop,
+          detailsCardTopInset: 0,
+          preferredDetailsCard: placement,
+          detailsCardPlacement: placement,
+        }}
+      >
+        <ThreadDetailsPanel
+          anchor={fixture.anchor}
+          handle={fixture.handle}
+          environmentId={threadRef.environmentId}
+          threadId={threadRef.threadId}
+          projectId={ProjectId.make("project")}
+          {...(draftId ? { draftId } : {})}
+          composerDraftTarget={draftId ?? threadRef}
+          worktreePath={
+            worktreePath !== undefined
+              ? worktreePath
+              : draftEnvMode === undefined
+                ? state.folder
+                : null
+          }
+          isServerThread={draftEnvMode === undefined}
+          activeProjectName={state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain"}
+          activeProjectScripts={withScripts ? [] : undefined}
+          preferredScriptId={null}
+          keybindings={[]}
+          availableEditors={[]}
+          showOpenInPicker={false}
+          openInShortcutEnabled={false}
+          gitCwd={state.folder}
+          workspaceMutationId={null}
+          isGitRepo={isGitRepo}
+          offersWorkspaceModes={offersWorkspaceModes}
+          forceNewWorktree={forceNewWorktree}
+          envLocked={draftEnvMode === undefined}
+          availableEnvironments={onMachines ? machines : []}
+          {...(onMachines ? { onEnvironmentChange: noop } : {})}
+          onEnvModeChange={noop}
+          envMode={draftEnvMode ?? "local"}
+          startFromOrigin={false}
+          onStartFromOriginChange={noop}
+          onComposerFocusRequest={noop}
+          onRunProjectScript={noop}
+          onAddProjectScript={scriptResult}
+          onUpdateProjectScript={scriptResult}
+          onDeleteProjectScript={scriptResult}
+          usage={{} as never}
+          taskList={null}
+        />
+      </ChatCanvasContext>
+    </RegistryContext.Provider>
+>>>>>>> refs/upstream-sync/pin
   );
 }
 
@@ -1252,6 +1369,7 @@ it("names the Changes row's line counts in words for screen readers", async () =
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
 });
 
+<<<<<<< HEAD
 const otherEnvironment = EnvironmentId.make("other");
 const coordinatorHomes = [
   ["is the coordinator thread", threadRef.environmentId, threadRef.threadId, true],
@@ -1309,3 +1427,31 @@ it.each(coordinatorHomes)(
     }
   },
 );
+=======
+it("lists a linked issue when the project root is not a repository", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/plain",
+    folder: "/work/plain",
+    issues: [
+      decodeIssueLink({
+        tracker: "jira",
+        host: "example.atlassian.net",
+        scope: "PROJ",
+        key: "PROJ-7",
+        projectId: "project",
+        url: "https://example.atlassian.net/browse/PROJ-7",
+        source: "agent",
+        linkedAt: "2026-12-10T00:00:00.000Z",
+        displayKey: "PROJ-7",
+        title: "Linked from a plain folder",
+      }),
+    ],
+  });
+
+  await using _screen = await render(<Panel fixture={fixture} />);
+
+  await expect
+    .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
+    .toBeInTheDocument();
+});
+>>>>>>> refs/upstream-sync/pin

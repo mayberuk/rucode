@@ -5,8 +5,7 @@ import {
   EnvironmentHttpApi,
   EnvironmentId,
   type ExecutionEnvironmentCapabilities,
-  isManagedSettingPath,
-  managedPolicyDeniedMessage,
+  managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
   type PeerLink,
   type PeerLinkCreateInput,
@@ -95,9 +94,6 @@ export interface ResolvedPeerLink {
 /** What a link's session is called in the peer's Connections, before this environment's label. */
 export const LINK_CLIENT_NAME_PREFIX = "RuCode · ";
 
-export const LINKED_ENVIRONMENTS_OFF =
-  "Linked environments is off on this machine. Turn it on in Settings → Labs.";
-
 /**
  * Links from this environment to others. Linking signs this environment in to
  * the peer's `/mcp` as an outside agent with a pairing code from the peer, the
@@ -107,6 +103,7 @@ export const LINKED_ENVIRONMENTS_OFF =
 export class PeerLinks extends Context.Service<
   PeerLinks,
   {
+<<<<<<< HEAD
     /** Whether the Linked environments beta (Settings → Labs) is on here. */
     readonly enabled: Effect.Effect<boolean>;
     /**
@@ -117,6 +114,11 @@ export class PeerLinks extends Context.Service<
       input: PeerLinksLinkInput,
       source?: "card",
     ) => Effect.Effect<PeerLink, PeerLinkError>;
+=======
+    /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
+    readonly disabled?: string | undefined;
+    readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
+>>>>>>> refs/upstream-sync/pin
     /**
      * Links like `link`, except that a machine whose link has not expired is
      * left as it is, with its pairing code unused.
@@ -404,6 +406,7 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
+<<<<<<< HEAD
   const fileSystem = yield* FileSystem.FileSystem;
   const enabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
@@ -419,6 +422,9 @@ const make = Effect.gen(function* () {
           ),
         )
       : Effect.undefined;
+=======
+  const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+>>>>>>> refs/upstream-sync/pin
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -448,6 +454,7 @@ const make = Effect.gen(function* () {
         executable: HostProcess.ExecutablePath,
         isExecutable: HostProcess.IsExecutable,
         environment: HostProcess.Environment,
+        platform: HostProcess.Platform,
       }).pipe(Effect.map(PeerNameLookup.makeWorkerResolver)),
       (resolver) => Effect.sync(resolver.close),
     ));
@@ -783,8 +790,8 @@ const make = Effect.gen(function* () {
     keepLinked: boolean,
     source?: "card",
   ) {
-    if (!(yield* enabled)) {
-      return yield* new PeerLinkError({ reason: "disabled", message: LINKED_ENVIRONMENTS_OFF });
+    if (disabled !== undefined) {
+      return yield* new PeerLinkError({ reason: "disabled", message: disabled });
     }
     const urls = [input.url, ...(input.alternateUrls ?? [])];
     // The user picked a machine: link through the addresses that answer as
@@ -882,10 +889,20 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.catch(failStorage));
       return previous;
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
-    // Linking again replaces the old token. A racing link may leave its own
-    // behind; it is unused either way.
+    // Linking again replaces the old token and ends its session there, as unlinking does.
+    // A racing link may leave its own behind; it is unused either way.
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
+      const token = yield* secrets
+        .get(previous.value.secret_name)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
+      if (Option.isSome(token)) {
+        yield* revokeAtPeer(
+          peer.environmentId,
+          previous.value.urls_json,
+          new TextDecoder().decode(token.value),
+        );
+      }
     }
     return { link: linked, alreadyLinked: false };
   });
@@ -932,8 +949,19 @@ const make = Effect.gen(function* () {
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
     const rows = yield* readRows;
     const now = yield* DateTime.now;
+<<<<<<< HEAD
     const denial = yield* policyDenial;
     return yield* Effect.forEach(rows, (row) => statusOf(row, now, denial), {
+=======
+    if (disabled !== undefined) {
+      return links.map((link) => ({
+        ...link,
+        status: DateTime.isLessThanOrEqualTo(link.expiresAt, now) ? "expired" : "unreachable",
+        lastError: disabled,
+      }));
+    }
+    return yield* Effect.forEach(links, (link) => statusOf(link, now), {
+>>>>>>> refs/upstream-sync/pin
       concurrency: "unbounded",
     });
   });
@@ -1014,27 +1042,45 @@ const make = Effect.gen(function* () {
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
-      const denial = yield* policyDenial;
-      if (denial !== undefined) {
-        return yield* new PeerLinkError({ reason: "disabled", message: denial });
+      if (disabled !== undefined) {
+        return yield* new PeerLinkError({ reason: "disabled", message: disabled });
       }
       const notLinked = new PeerLinkError({
         reason: "unknown_link",
         message: `This environment is not linked to ${environmentId}. t3_environment_links lists the linked ones.`,
       });
-      const row = yield* readRow(environmentId);
+      let row = yield* readRow(environmentId);
       if (Option.isNone(row)) return yield* notLinked;
-      const link = yield* toLink(row.value);
-      if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
+      let link = yield* toLink(row.value);
+      let stored: Option.Option<Uint8Array> = Option.none();
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
+          return yield* new PeerLinkError({
+            reason: "expired",
+            message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
+          });
+        }
+        stored = yield* secrets.get(row.value.secret_name).pipe(Effect.catch(failStorage));
+        if (Option.isSome(stored)) break;
+        const latest = yield* readRow(environmentId);
+        // An unlink between the two reads removes the row before its secret.
+        if (Option.isNone(latest)) return yield* notLinked;
+        // A concurrent link renewal rotates the secret_name and removes the previous secret.
+        if (latest.value.secret_name !== row.value.secret_name) {
+          row = latest;
+          link = yield* toLink(row.value);
+          continue;
+        }
         return yield* new PeerLinkError({
-          reason: "expired",
-          message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
+          reason: "unknown_link",
+          message: `The link to ${link.label} lost its credential. Link it again.`,
         });
       }
+<<<<<<< HEAD
       const stored = yield* readCredential(row.value.secret_name).pipe(Effect.catch(failStorage));
+=======
+>>>>>>> refs/upstream-sync/pin
       if (Option.isNone(stored)) {
-        // An unlink between the two reads removes the row before its secret.
-        if (Option.isNone(yield* readRow(environmentId))) return yield* notLinked;
         return yield* new PeerLinkError({
           reason: "unknown_link",
           message: `The link to ${link.label} lost its credential. Link it again.`,
@@ -1112,7 +1158,7 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }));
 
   return PeerLinks.of({
-    enabled,
+    disabled,
     link,
     linkUnlessLinked,
     list,

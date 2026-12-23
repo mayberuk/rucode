@@ -17,6 +17,7 @@ import { formatInlineContextReference } from "../../lib/composerContextReference
 import { buildMessageContext } from "../../lib/composerContextRecords";
 import { type NoteChipRef, noteContextReference } from "../../lib/noteContext";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+<<<<<<< HEAD
 import { snapshotComposerSend } from "../ChatView.logic";
 import { restoreComposerDraft } from "./chatViewSend";
 import {
@@ -28,6 +29,12 @@ import {
   prepareNoteSend,
   skippedNoteFilesCopy,
   referencedNoteContexts,
+=======
+import {
+  composerDraftContentChanged,
+  environmentsReadingEveryThread,
+  multipleModelSendBlock,
+>>>>>>> refs/upstream-sync/pin
 } from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");
@@ -167,6 +174,7 @@ describe("multipleModelSendBlock", () => {
   });
 });
 
+<<<<<<< HEAD
 const noteRef = (key: string, title: string, environmentId = local): NoteChipRef => ({
   environmentId,
   projectId: ProjectId.make("project-1"),
@@ -534,5 +542,30 @@ describe("linkSentNotes", () => {
         title: "Beta now",
       },
     ]);
+=======
+describe("environmentsReadingEveryThread", () => {
+  const remote = EnvironmentId.make("remote");
+  const remoteThread = threadContextRecord(scopeThreadRef(remote, ThreadId.make("b")), "Remote");
+  const readers = (
+    threadContexts: ReadonlyArray<typeof localThread>,
+    draftEnvironmentId: EnvironmentId,
+    linked: ReadonlyArray<EnvironmentId>,
+  ) =>
+    environmentsReadingEveryThread({
+      threadContexts,
+      candidateEnvironmentIds: [local, remote],
+      draftEnvironmentId,
+      linkedEnvironments: new Map(linked.map((id) => [id, id])),
+    });
+
+  it("keeps only a machine holding every thread, even when the draft's machine links to it", () => {
+    expect(readers([remoteThread], local, [remote])).toEqual([remote]);
+  });
+
+  it("counts the draft's machine through its links when the threads are split", () => {
+    expect(readers([localThread, remoteThread], local, [remote])).toEqual([local]);
+    expect(readers([localThread, remoteThread], local, [])).toEqual([]);
+    expect(readers([localThread, remoteThread], remote, [])).toEqual([]);
+>>>>>>> refs/upstream-sync/pin
   });
 });

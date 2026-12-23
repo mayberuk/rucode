@@ -6,10 +6,12 @@ import type {
   SnapShotSource,
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { CircleAlertIcon, ImageIcon, NotebookPenIcon, PlayIcon, XIcon } from "lucide-react";
 import {
+<<<<<<< HEAD
   type ComponentProps,
   type ReactNode,
   type Ref,
@@ -17,6 +19,18 @@ import {
   useRef,
   useState,
 } from "react";
+=======
+  CircleAlertIcon,
+  FileIcon,
+  FolderIcon,
+  ImageIcon,
+  KeyRoundIcon,
+  PaperclipIcon,
+  PlayIcon,
+  XIcon,
+} from "lucide-react";
+import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
+>>>>>>> refs/upstream-sync/pin
 
 import {
   type ComposerFileAttachment,
@@ -25,6 +39,7 @@ import {
   composerFileNeedsReattach,
 } from "../../composerDraftStore";
 import { retryAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { textDirection } from "../../textDirection";
 import {
   attachmentUploadFailureText,
   type AttachmentUploadState,
@@ -41,14 +56,18 @@ import { cn } from "~/lib/utils";
 import { getRestingComposerImagePreviewCounts } from "../composerFooterLayout";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
+import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
+import { isQueuedFileAttachment } from "./queuedMessageEdit";
+import { fileFitsUploadLimit } from "./composerAttachmentFiles";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import type { PreparingComposerImage } from "./preparingComposerImages";
 import {
   attachVideoThumbnail,
+  buildAttachmentVideoAsset,
   buildExpandedImagePreview,
   type ExpandedImagePreview,
 } from "./ExpandedImagePreview";
@@ -60,6 +79,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useAssetUrlState } from "../../assets/assetUrls";
 
 function ComposerAttachmentUploadProgress({
   id,
@@ -145,9 +165,41 @@ function ComposerVideoThumbnail({ file }: { file: File }) {
     return attachVideoThumbnail(video, file);
   };
 
+  return <ComposerVideoFrame ref={setVideo} />;
+}
+
+/** A draft restored after reload has no local bytes, only its uploaded copy. */
+function ComposerUploadedVideoThumbnail({
+  environmentId,
+  attachmentId,
+  name,
+  mimeType,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly attachmentId: string;
+  readonly name: string;
+  readonly mimeType: string;
+}) {
+  const { resource } = buildAttachmentVideoAsset(environmentId, {
+    id: attachmentId,
+    name,
+    mimeType,
+  });
+  const assetUrl = useAssetUrlState(environmentId, resource);
+  return <ComposerVideoFrame src={assetUrl._tag === "Success" ? assetUrl.url : undefined} />;
+}
+
+function ComposerVideoFrame({
+  ref,
+  src,
+}: {
+  readonly ref?: Ref<HTMLVideoElement>;
+  readonly src?: string | undefined;
+}) {
   return (
     <video
-      ref={setVideo}
+      ref={ref}
+      src={src}
       muted
       playsInline
       preload="metadata"
@@ -434,9 +486,18 @@ export function ComposerAttachmentMediaRow({
       {videos.map((file) => {
         const fileCanUpload =
           supportsAttachmentUploads &&
-          maxFileAttachmentBytes !== null &&
-          file.sizeBytes <= maxFileAttachmentBytes;
+          fileFitsUploadLimit(file, maxFileAttachmentBytes, environmentId);
         const upload = fileCanUpload ? uploadsByImageId[file.id] : undefined;
+        const thumbnail = file.file ? (
+          <ComposerVideoThumbnail file={file.file} />
+        ) : file.uploadedAttachmentId && file.uploadEnvironmentId ? (
+          <ComposerUploadedVideoThumbnail
+            environmentId={file.uploadEnvironmentId}
+            attachmentId={file.uploadedAttachmentId}
+            name={file.name}
+            mimeType={file.mimeType}
+          />
+        ) : null;
         return (
           <div
             key={file.id}
@@ -456,9 +517,9 @@ export function ComposerAttachmentMediaRow({
                 onFileOpen({ ...file, id: file.uploadedAttachmentId });
               }}
             >
-              {file.file && (
+              {thumbnail && (
                 <>
-                  <ComposerVideoThumbnail file={file.file} />
+                  {thumbnail}
                   <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-black/10" />
                 </>
               )}
@@ -542,8 +603,7 @@ export function ComposerAttachmentFileList({
       {files.map((file) => {
         const fileCanUpload =
           supportsAttachmentUploads &&
-          maxFileAttachmentBytes !== null &&
-          file.sizeBytes <= maxFileAttachmentBytes;
+          fileFitsUploadLimit(file, maxFileAttachmentBytes, environmentId);
         const upload = fileCanUpload ? uploadsByImageId[file.id] : undefined;
         const needsReattach = composerFileNeedsReattach(file);
         const canReattachFile = fileStagingLimit !== null && file.sizeBytes <= fileStagingLimit;
@@ -556,6 +616,7 @@ export function ComposerAttachmentFileList({
             <button
               type="button"
               disabled={needsReattach}
+              dir={textDirection(file.name)}
               className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2"
               onClick={() => onPreviewFile(file.id)}
             >
@@ -763,8 +824,12 @@ export function ComposerRestingImagePreviews({
 /** Attachments of the queued message being edited; they are already uploaded. */
 export function ComposerQueuedAttachmentRow({
   attachments,
+  environmentId,
+  onOpen,
   onRemove,
 }: {
+  readonly environmentId: EnvironmentId;
+  readonly onOpen: (file: ChatFileAttachment) => void;
   readonly attachments: ReadonlyArray<{
     readonly attachment: ChatAttachment;
     readonly url: string | null;
@@ -774,29 +839,53 @@ export function ComposerQueuedAttachmentRow({
   const gt = useGT();
   return (
     <div className="mb-3 flex flex-wrap gap-2">
-      {attachments.map(({ attachment, url }) => (
-        <div
-          key={attachment.id}
-          className="relative h-16 w-16 overflow-hidden rounded-lg border border-border/80 bg-background"
-        >
-          {attachment.type === "image" && url ? (
-            <img src={url} alt={attachment.name} className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center px-1 text-center text-3xs text-secondary-label">
-              {attachment.name}
-            </div>
-          )}
-          <Button
-            variant="media-close"
-            size="icon-xs"
-            className="absolute right-1 top-1"
-            onClick={() => onRemove(attachment.id)}
-            aria-label={gt`Remove ${{ name: attachment.name }}`}
+      {attachments.map(({ attachment, url }) => {
+        if (isQueuedFileAttachment(attachment)) {
+          const duration = voiceMessageDuration(attachment);
+          if (duration !== null) {
+            return (
+              <InlineAudioPreview
+                key={attachment.id}
+                name={attachment.name}
+                voiceDuration={duration}
+                environmentId={environmentId}
+                resource={{
+                  _tag: "attachment",
+                  attachmentId: attachment.id,
+                  fileName: attachment.name,
+                  mimeType: attachment.mimeType,
+                  disposition: "inline",
+                }}
+                onOpen={() => onOpen(attachment)}
+                onRemove={() => onRemove(attachment.id)}
+              />
+            );
+          }
+        }
+        return (
+          <div
+            key={attachment.id}
+            className="relative h-16 w-16 overflow-hidden rounded-lg border border-border/80 bg-background"
           >
-            <XIcon />
-          </Button>
-        </div>
-      ))}
+            {attachment.type === "image" && url ? (
+              <img src={url} alt={attachment.name} className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center px-1 text-center text-3xs text-secondary-label">
+                {attachment.name}
+              </div>
+            )}
+            <Button
+              variant="media-close"
+              size="icon-xs"
+              className="absolute right-1 top-1"
+              onClick={() => onRemove(attachment.id)}
+              aria-label={gt`Remove ${{ name: attachment.name }}`}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -824,3 +913,85 @@ export function ComposerAttachInput({
     />
   );
 }
+<<<<<<< HEAD
+=======
+
+export function ComposerAttachButton({
+  onOpenPicker,
+  onPickFolder,
+  onAddSecret,
+}: {
+  readonly onOpenPicker: () => void;
+  /** Present when a folder can be attached; the button then opens a menu. */
+  readonly onPickFolder?: (() => void) | undefined;
+  /** Present when the environment can keep a key out of chat; the button then opens a menu. */
+  readonly onAddSecret?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
+  const icon = <PaperclipIcon className="translate-y-px" />;
+  if (onPickFolder === undefined && onAddSecret === undefined) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onOpenPicker}
+            aria-label={gt`Attach files`}
+          />
+        }
+        label={
+          <>
+            <T>Attach files</T>
+          </>
+        }
+      >
+        {icon}
+      </SharedTooltipTrigger>
+    );
+  }
+  const label =
+    onAddSecret === undefined
+      ? gt`Attach files or a folder`
+      : onPickFolder === undefined
+        ? gt`Attach files or a secret`
+        : gt`Attach`;
+  return (
+    <Menu>
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
+          />
+        }
+        label={label}
+      >
+        {icon}
+      </SharedTooltipTrigger>
+      <MenuPopup align="start" {...composerFloatingLayerProps}>
+        <MenuItem onClick={onOpenPicker}>
+          <FileIcon />
+          <T context="attach menu item, opens a file picker">Files…</T>
+        </MenuItem>
+        {onPickFolder ? (
+          <MenuItem onClick={onPickFolder}>
+            <FolderIcon />
+            <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        ) : null}
+        {onAddSecret ? (
+          <MenuItem onClick={onAddSecret}>
+            <KeyRoundIcon />
+            <T context="attach menu item, opens a dialog to add an API key or password to the message">
+              Secret…
+            </T>
+          </MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+>>>>>>> refs/upstream-sync/pin

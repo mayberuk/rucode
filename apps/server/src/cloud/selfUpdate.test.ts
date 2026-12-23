@@ -1,6 +1,14 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+<<<<<<< HEAD
 import type { LaunchFenceHold, ManagedPolicyDocument } from "@t3tools/contracts";
+=======
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  type ManagedPolicyDocument,
+} from "@t3tools/contracts";
+>>>>>>> refs/upstream-sync/pin
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -9,18 +17,21 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { UptimeHistory } from "./alwaysOn.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_CONTEXT_ENV, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
@@ -45,6 +56,7 @@ interface HarnessOptions {
   readonly omitRestartGuard?: boolean;
 }
 
+<<<<<<< HEAD
 const quietWork = {
   workingThreads: 0,
   runningParts: 0,
@@ -68,6 +80,15 @@ const fenceWith = (hold: LaunchFenceHold | null, enforced = true) => ({
   enforced,
   read: Effect.succeed(hold),
 });
+=======
+// Three full days before the test clock's start, so background staging runs.
+const alwaysOnHistory = new TextEncoder().encode(
+  Schema.encodeSync(Schema.fromJsonString(UptimeHistory))({
+    since: -864,
+    slots: Array.from({ length: 864 }, (_, index) => index - 864),
+  }),
+);
+>>>>>>> refs/upstream-sync/pin
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
 const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Effect.Effect<void>) =>
@@ -181,6 +202,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   const config = yield* ServerConfig.ServerConfig.pipe(
     Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
+<<<<<<< HEAD
   const guard =
     options.omitRestartGuard === true ||
     (options.work === undefined && options.protectedWork === undefined && !options.fence?.enforced)
@@ -202,6 +224,15 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
         supportsQuietCheck: options.supportsQuietCheck,
       }),
     }),
+=======
+  const secrets = yield* ServerSecretStore.make.pipe(
+    Effect.provideService(ServerConfig.ServerConfig, config),
+    Effect.provide(NodeCrypto.layer),
+  );
+  yield* secrets.set("environment-uptime", alwaysOnHistory);
+  const selfUpdate = yield* ServerSelfUpdate.make().pipe(
+    Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+>>>>>>> refs/upstream-sync/pin
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
     Effect.provideService(ServiceLauncherClient.ServiceLauncherClient, launcher),
     Effect.provideService(
@@ -622,6 +653,8 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           (yield* harness.selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
         ).toBe("Example Corp manages RuCode updates.");
       }
+      yield* TestClock.adjust("1 hour");
+      expect([...service.urls, ...desktop.urls]).toEqual([]);
       expect([...service.order, ...desktop.order]).toEqual([]);
     }),
   );
@@ -665,11 +698,13 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         mode: "desktop",
         desktopAppUpdate: {
           available: true,
-          run: (reportProgress) =>
-            reportProgress("downloading").pipe(
+          run: (reportProgress, target) => {
+            expect(target).toEqual({ targetVersion: "1.1.0" });
+            return reportProgress("downloading").pipe(
               Effect.andThen(reportProgress("installing")),
               Effect.as({ targetVersion: "1.2.0", method: "desktop-app" as const }),
-            ),
+            );
+          },
           commit: () => Effect.never,
         },
       });
@@ -717,6 +752,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+<<<<<<< HEAD
   it.effect.each([
     { name: "one thread is waiting on background work", workingThreads: 1, runningParts: 0 },
     { name: "dispatch parts are running", workingThreads: 0, runningParts: 2 },
@@ -872,6 +908,46 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       );
       expect(order).toEqual(["download", "extract", "preflight", "accept"]);
     }),
+=======
+  it.effect(
+    "an update during a background mirror download shares the archive and restarts once",
+    () =>
+      Effect.gen(function* () {
+        const downloading = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const transfers: string[] = [];
+        const { selfUpdate, order } = yield* makeHarness({
+          policy: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
+          },
+          httpClient: releaseHttpClient(
+            transfers,
+            [],
+            Deferred.succeed(downloading, undefined).pipe(Effect.andThen(Deferred.await(release))),
+          ).pipe(
+            HttpClient.transform((response, request) =>
+              request.url.startsWith("https://updates.example.com/latest")
+                ? Effect.succeed(
+                    HttpClientResponse.fromWeb(request, new Response("version: 1.1.0")),
+                  )
+                : response,
+            ),
+          ),
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(downloading);
+        expect(order).toEqual([]);
+        const install = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(release, undefined);
+        expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
+        expect(transfers).toEqual(["download"]);
+        expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
+      }),
+>>>>>>> refs/upstream-sync/pin
   );
 
   it.effect("keeps preparing after the progress stream closes", () =>
@@ -879,13 +955,30 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       const releaseDownload = yield* Deferred.make<void>();
       const sawDownloading = yield* Deferred.make<void>();
       const accepted = yield* Deferred.make<void>();
+      const markerPublished = yield* Deferred.make<void>();
+      const fs = yield* FileSystem.FileSystem;
       const { selfUpdate, order } = yield* makeHarness({
         beforeDownload: Deferred.await(releaseDownload),
         requestUpdate: () =>
           Effect.sync(() => {
             order.push("accept");
           }).pipe(Effect.andThen(Deferred.succeed(accepted, undefined)), Effect.as("launcher-id")),
-      });
+      }).pipe(
+        // The detached update writes this marker after the handoff; cleanup must not race it.
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          rename: (from, to) =>
+            fs
+              .rename(from, to)
+              .pipe(
+                Effect.tap(() =>
+                  to.endsWith(DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE)
+                    ? Deferred.succeed(markerPublished, undefined)
+                    : Effect.void,
+                ),
+              ),
+        }),
+      );
 
       const consumed = yield* ServerSelfUpdate.updateProgressStream(selfUpdate, {
         targetVersion: "1.1.0",
@@ -911,6 +1004,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",
       );
+      yield* Deferred.await(markerPublished);
     }),
   );
 });
@@ -946,7 +1040,11 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
     const baseDir = input.symlinkedHome ? path.join(tempDir, "linked-home") : realHome;
     const versionsDir = path.join(baseDir, "runtime", "versions");
     yield* TestClock.setTime(24 * 60 * 60 * 1000);
-    for (const version of [staleVersion, packageJson.version]) {
+    for (const version of [
+      staleVersion,
+      packageJson.version,
+      ...(input.managed ? ["1.0.0", "1.1.0"] : []),
+    ]) {
       const directory = path.join(realHome, "runtime", "versions", version);
       yield* fs.makeDirectory(directory, { recursive: true });
       yield* fs.writeFileString(path.join(directory, "t3"), "");
@@ -974,7 +1072,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       input.executable === "own runtime"
         ? yield* fs.realPath(path.join(versionsDir, packageJson.version, "t3"))
         : "/usr/local/bin/node";
-    const removed = yield* ServerSelfUpdate.pruneRuntimesOnStart({
+    const removed = yield* ServerSelfUpdate.pruneRuntimes({
       baseDir,
       managed: input.managed ?? false,
     }).pipe(
@@ -1006,8 +1104,8 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
 
   it.effect("prunes for a boot-service server wherever it runs from", () =>
     Effect.gen(function* () {
-      const { removed } = yield* pruneOnStart({ executable: "elsewhere", managed: true });
-      expect(removed).toEqual([staleVersion]);
+      const { remaining } = yield* pruneOnStart({ executable: "elsewhere", managed: true });
+      expect(remaining).toEqual([packageJson.version, "1.1.0"].toSorted());
     }),
   );
 

@@ -8,10 +8,14 @@ import {
   type LimitPoolWindow,
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
+<<<<<<< HEAD
 import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react-native";
+=======
+import { type M, mSource, msg, plural, part } from "gt-react-native";
+>>>>>>> refs/upstream-sync/pin
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 import {
   meterText,
@@ -365,8 +369,12 @@ export function buildSubscriptionUsageSnapshot(
   presentations: LimitPresentations,
   url: string,
   maxWindowsPerProvider = 6,
+<<<<<<< HEAD
   resolve: MessageResolver = m,
   poolCoverage?: WidgetPoolCoverage,
+=======
+  resolve: MessageResolver = mSource,
+>>>>>>> refs/upstream-sync/pin
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
     [...presentations.values()].flatMap((presentation) =>
@@ -400,7 +408,7 @@ export function buildSubscriptionUsageSnapshot(
   };
 }
 
-export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, now: number) {
+export function subscriptionUsageTimeline(snapshot: SubscriptionUsageSnapshot, now: number, m: M) {
   const deadlines = [...new Set(snapshot.providers.map((p) => p.expiresAt))]
     .filter((deadline) => deadline > now)
     .sort((a, b) => a - b);

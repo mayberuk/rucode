@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off - Widget sync intentionally debounces outside Effect.
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -40,11 +39,21 @@ import {
   createWidgetPresenceTracker,
   installGatedSubscriptionUsageRefresh,
 } from "./subscriptionUsageWidgetGate.ts";
+import {
+  homeWidgetSourcesAtom,
+  publishHomeWidgets,
+  syncHomeWidgetEdits,
+} from "./homeWidgetsRuntime.ts";
 import { createWidgetTheme } from "./widgetTheme.ts";
 
 // Defer initial widget IPC/disk work past cold launch (<500ms) and coalesce bursts during hydration.
 const INITIAL_WIDGET_PUBLISH_DELAY_MS = 750;
 const WIDGET_PUBLISH_DEBOUNCE_MS = 300;
+
+// Provider presentations change on every limits reply; rebuild the widget once they settle.
+const settledPresentationsAtom = environmentPresentations.presentationsWithProvidersAtom.pipe(
+  Atom.debounce(`${WIDGET_PUBLISH_DEBOUNCE_MS} millis`),
+);
 
 const snapshotAtoms = new Map<string, ReturnType<typeof makeSnapshotAtom>>();
 
@@ -55,6 +64,7 @@ interface SnapshotSource {
 }
 
 function makeSnapshotAtom(resolve: MessageResolver) {
+<<<<<<< HEAD
   return Atom.make((get): SnapshotSource => {
     const presentations = get(environmentPresentations.presentationsWithProvidersAtom);
     const build = (poolCoverage?: WidgetPoolCoverage) =>
@@ -67,6 +77,16 @@ function makeSnapshotAtom(resolve: MessageResolver) {
       );
     return { build, key: JSON.stringify(build()) };
   }).pipe(Atom.withEquality((a: SnapshotSource, b: SnapshotSource) => a.key === b.key));
+=======
+  return Atom.make((get) =>
+    buildSubscriptionUsageSnapshot(
+      get(settledPresentationsAtom),
+      "t3nitro://settings/usage?tab=limits",
+      Platform.OS === "android" ? Infinity : 6,
+      resolve,
+    ),
+  ).pipe(Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)));
+>>>>>>> refs/upstream-sync/pin
 }
 
 function snapshotAtom(locale: string, resolve: MessageResolver) {
@@ -131,6 +151,7 @@ function installSubscriptionUsageRefresh(): () => void {
   };
 }
 
+<<<<<<< HEAD
 interface PublisherProps {
   /** The snapshot, serialized so it republishes only when its content changes. */
   readonly content: string;
@@ -141,6 +162,30 @@ function SnapshotPublisher({ content, hasPublishedOnceRef }: PublisherProps) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
+=======
+function widgetTheme(preferences: typeof preferencesAtom extends Atom.Atom<infer A> ? A : never) {
+  const light = themeFor(preferences.lightThemeId, "light").variables;
+  const dark = themeFor(preferences.darkThemeId, "dark").variables;
+  return createWidgetTheme(preferences.theme, { light, dark });
+}
+
+/**
+ * Publishes throttled, deferred subscription usage and agent activity snapshots to native
+ * Home Screen widgets (iOS WidgetKit & Android AppWidgetProvider).
+ */
+export function WidgetSyncCoordinator() {
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
+  const preferences = useAtomValue(preferencesAtom);
+  const resolve = useMessages();
+  const locale = useLocale();
+  const snapshot = useAtomValue(snapshotAtom(locale, resolve));
+  const homeWidgetSources = useAtomValue(homeWidgetSourcesAtom);
+  const hasPublishedOnceRef = useRef(false);
+
+  // Quota refresher for the usage widget: only while one is installed, after thread shells settle.
+  useEffect(() => installSubscriptionUsageRefresh(), []);
+>>>>>>> refs/upstream-sync/pin
 
   useEffect(() => {
     if (!catalog.isReady || !preferencesLoaded) return;
@@ -150,6 +195,7 @@ function SnapshotPublisher({ content, hasPublishedOnceRef }: PublisherProps) {
     const timer = setTimeout(() => {
       hasPublishedOnceRef.current = true;
       try {
+<<<<<<< HEAD
         const snapshot = JSON.parse(content) as SubscriptionUsageSnapshot;
         const light = themeFor(preferences.lightThemeId, "light").variables;
         const dark = themeFor(preferences.darkThemeId, "dark").variables;
@@ -157,13 +203,21 @@ function SnapshotPublisher({ content, hasPublishedOnceRef }: PublisherProps) {
           ...snapshot,
           theme: createWidgetTheme(preferences.theme, { light, dark }),
         };
+=======
+        const theme = widgetTheme(preferences);
+>>>>>>> refs/upstream-sync/pin
         const deadlines = subscriptionUsageDeadlines(snapshot, Date.now());
-        t3Platform().setWidgetSnapshot("SubscriptionUsage", JSON.stringify(payload), deadlines);
+        t3Platform().setWidgetSnapshot(
+          "SubscriptionUsage",
+          JSON.stringify({ ...snapshot, theme }),
+          deadlines,
+        );
       } catch {
         // Non-fatal if widget host is unavailable.
       }
     }, delay);
     return () => clearTimeout(timer);
+<<<<<<< HEAD
   }, [
     catalog.isReady,
     preferencesLoaded,
@@ -173,6 +227,31 @@ function SnapshotPublisher({ content, hasPublishedOnceRef }: PublisherProps) {
     preferences.darkThemeId,
     hasPublishedOnceRef,
   ]);
+=======
+  }, [catalog.isReady, preferencesLoaded, snapshot, preferences]);
+
+  // Always published, even with no widget placed: the widget picker reads this list.
+  useEffect(() => {
+    if (!catalog.isReady || !preferencesLoaded) return;
+    const timer = setTimeout(() => {
+      try {
+        publishHomeWidgets(homeWidgetSources, widgetTheme(preferences), resolve);
+      } catch {
+        // Non-fatal if widget host is unavailable.
+      }
+    }, INITIAL_WIDGET_PUBLISH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [catalog.isReady, preferencesLoaded, homeWidgetSources, preferences, resolve]);
+
+  // Taps on interactive widgets wait on the phone until the app is back in front.
+  useEffect(
+    () =>
+      onAppStateChange((state) => {
+        if (state === "active") void syncHomeWidgetEdits();
+      }),
+    [],
+  );
+>>>>>>> refs/upstream-sync/pin
 
   return null;
 }

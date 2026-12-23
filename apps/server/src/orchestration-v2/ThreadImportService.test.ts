@@ -9,14 +9,21 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadImportInput,
   ProjectId,
+<<<<<<< HEAD
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+=======
+  ProviderDriverKind,
+>>>>>>> refs/upstream-sync/pin
   ProviderInstanceId,
-  RunId,
   ThreadId,
   threadMoveMessageId,
 } from "@t3tools/contracts";
+<<<<<<< HEAD
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+=======
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+>>>>>>> refs/upstream-sync/pin
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -27,14 +34,20 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+<<<<<<< HEAD
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ImportedHistory from "./importedHistory.ts";
+=======
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+>>>>>>> refs/upstream-sync/pin
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 // A thread handed off from another environment arrives with its conversation as run-less
 // imported history, which the orchestrator hands to the first run here. The run itself is
@@ -70,10 +83,15 @@ const request = {
   continuationPrompt: "Carry on from where you stopped on the laptop.",
 };
 
-const stores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer).pipe(
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-);
+const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
+  instanceId: ProviderInstanceId.make("codex"),
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+  openSession: () => Effect.die("ThreadImportService test does not run the effect worker"),
+};
 
+<<<<<<< HEAD
 type Command = OrchestrationV2ServerCommand;
 
 const layerDeparture = (
@@ -194,7 +212,53 @@ const layerFor = (
     ),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-import-" })),
     Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
+=======
+const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuation = false) => {
+  const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+    { name: "thread-import-service" },
+    ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    {
+      databaseLayer: SqlitePersistence.layerMemory,
+      runEffectWorker: false,
+      settings: {
+        providerInstances: {
+          [modelSelection.instanceId]: { driver: codexAdapter.driver, enabled: true },
+        },
+      },
+    },
+>>>>>>> refs/upstream-sync/pin
   );
+  const decoratedThreads = Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      return ThreadManagement.ThreadManagementService.of({
+        ...threads,
+        dispatch: (command) =>
+          Ref.update(dispatched, (seen) => [...seen, command.commandId]).pipe(
+            Effect.andThen(
+              rejectContinuation
+                ? Effect.fail(
+                    new OrchestratorDispatchError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      cause: "The model is unavailable.",
+                    }),
+                  )
+                : threads.dispatch(command),
+            ),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(baseRuntime));
+
+  return Layer.mergeAll(
+    baseRuntime,
+    ThreadImportService.layer.pipe(
+      Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer)),
+    ),
+  );
+};
 
 it.effect("an import writes the conversation as imported history, once", () =>
   Effect.gen(function* () {
@@ -205,21 +269,28 @@ it.effect("an import writes the conversation as imported history, once", () =>
 
       const first = yield* imports.importThread(request);
       assert.isTrue(first.created);
-      assert.equal(first.runId, RunId.make("run:continued"));
+      assert.isNotNull(first.runId);
       const projection = yield* projections.getThreadProjection(first.threadId);
       assert.equal(projection.thread.historyOrigin, "v1_import");
       assert.deepEqual(projection.thread.linkOrigin, request.linkOrigin);
       assert.notProperty(projection.thread, "handoffLeftOut");
       assert.deepEqual(
-        projection.messages.map((message) => [message.role, message.text, message.runId]),
+        projection.messages
+          .filter((message) => message.runId === null)
+          .map((message) => [message.role, message.text, message.runId]),
         history.map((message) => [message.role, message.text, null]),
       );
+      const continuedRun = projection.runs.find((run) => run.id === first.runId);
+      assert.equal(continuedRun?.userMessageId, threadMoveMessageId(first.threadId));
 
       // A retry returns the same thread, writes nothing, and replays the same command.
       const retried = yield* imports.importThread(request);
       assert.deepEqual(retried, { ...first, created: false });
       const after = yield* projections.getThreadProjection(first.threadId);
-      assert.equal(after.messages.length, history.length);
+      assert.equal(
+        after.messages.filter((message) => message.runId === null).length,
+        history.length,
+      );
       const commands = yield* Ref.get(dispatched);
       assert.equal(commands.length, 2);
       assert.equal(commands[0]?.commandId, commands[1]?.commandId);

@@ -12,11 +12,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import * as ProviderSwitch from "./ProviderSwitchService.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const nativeSwitch = vi.hoisted(() => ({ codex: false, claudeAgent: false }));
 
@@ -40,9 +40,9 @@ const currentInstanceId = ProviderInstanceId.make("codex_primary");
 const currentSessionId = ProviderSessionId.make("session_primary");
 const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 const capabilitiesWithoutModelSwitch = {
-  ...CodexProviderCapabilitiesV2,
+  ...CodexProviderCapabilities,
   sessions: {
-    ...CodexProviderCapabilitiesV2.sessions,
+    ...CodexProviderCapabilities.sessions,
     supportsModelSwitchInSession: false,
   },
 };
@@ -84,19 +84,23 @@ function deadSessionRecord(
 }
 
 function layerTest(
+<<<<<<< HEAD
   metadata: Readonly<Record<string, { continuationKey: string; driver?: string }>>,
   planSelectionTransition: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"] = () =>
+=======
+  metadata: Readonly<Record<string, { continuationKey: string }>>,
+  planSelectionTransition: ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"] = () =>
+>>>>>>> refs/upstream-sync/pin
     Effect.succeed({ type: "restart_session" }),
 ) {
-  const adapter = (
-    instanceId: ProviderInstanceId,
-  ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  const adapter = (instanceId: ProviderInstanceId): ProviderAdapter.ProviderAdapter["Service"] => ({
     instanceId,
     driver: ProviderDriverKind.make(metadata[instanceId]?.driver ?? driver),
     getCapabilities: () => Effect.succeed(capabilitiesWithoutModelSwitch),
     planSelectionTransition,
     openSession: () => Effect.die("ProviderSwitchService tests do not open sessions."),
   });
+<<<<<<< HEAD
   const layerRegistry = Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
     get: (instanceId) =>
       metadata[instanceId] === undefined
@@ -120,6 +124,15 @@ function layerTest(
     },
   });
   return ProviderSwitch.layer.pipe(Layer.provide(layerRegistry));
+=======
+  const adapters = Object.keys(metadata).map((id) => adapter(ProviderInstanceId.make(id)));
+  const continuationKeys = Object.fromEntries(
+    Object.entries(metadata).map(([id, value]) => [id, value.continuationKey]),
+  );
+  return ProviderSwitch.layer.pipe(
+    Layer.provide(ProviderAdapterRegistry.layerFromAdapters(adapters, { continuationKeys })),
+  );
+>>>>>>> refs/upstream-sync/pin
 }
 
 it.effect("releases the newest live session, not the newest record overall", () =>
@@ -144,29 +157,6 @@ it.effect("releases the newest live session, not the newest record overall", () 
     });
     assert.equal(result.transition.type, "restart_and_resume");
     assert.deepEqual(result.releaseProviderSessionIds, [newerLiveSessionId]);
-  }).pipe(
-    Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }),
-    ),
-  ),
-);
-
-it.effect("creates a fresh session with handoff when every recorded session is dead", () =>
-  Effect.gen(function* () {
-    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
-    const thread = projection();
-    const result = yield* service.plan({
-      projection: {
-        ...thread,
-        providerSessions: [
-          deadSessionRecord("dead_session_older", "stopped"),
-          deadSessionRecord("dead_session_newer", "error", DateTime.add(now, { seconds: 2 })),
-        ],
-      },
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
-    });
-    assert.equal(result.transition.type, "create_with_handoff");
-    assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
     Effect.provide(
       layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }),
@@ -212,60 +202,6 @@ function deadNativeThreadProjection(
   } as OrchestrationV2ThreadProjection;
 }
 
-it.effect("falls back to the native provider thread when every recorded session is dead", () =>
-  Effect.gen(function* () {
-    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
-    const result = yield* service.plan({
-      projection: deadNativeThreadProjection("stopped"),
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
-    });
-    assert.equal(result.transition.type, "restart_and_resume");
-    assert.deepEqual(result.releaseProviderSessionIds, []);
-  }).pipe(
-    Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }),
-    ),
-  ),
-);
-
-it.effect.each(["stopped"] as const)(
-  "applies a model change on next turn when a %s session negotiated model switching",
-  (deadStatus) =>
-    Effect.gen(function* () {
-      const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
-      const result = yield* service.plan({
-        projection: deadNativeThreadProjection(deadStatus, CodexProviderCapabilitiesV2),
-        targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
-      });
-      assert.equal(result.transition.type, "switch_model_in_session");
-      assert.deepEqual(result.releaseProviderSessionIds, []);
-    }).pipe(
-      Effect.provide(
-        layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }, (input) =>
-          Effect.succeed(acpSelectionTransition(input)),
-        ),
-      ),
-    ),
-);
-
-it.effect("applies a model change on next turn after a settled thread's session detached", () =>
-  Effect.gen(function* () {
-    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
-    const result = yield* service.plan({
-      projection: { ...deadNativeThreadProjection("stopped"), providerSessions: [] },
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
-    });
-    assert.equal(result.transition.type, "switch_model_in_session");
-    assert.deepEqual(result.releaseProviderSessionIds, []);
-  }).pipe(
-    Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }, (input) =>
-        Effect.succeed(acpSelectionTransition(input)),
-      ),
-    ),
-  ),
-);
-
 it.effect("rejects a model change the dead record never negotiated support for", () =>
   Effect.gen(function* () {
     const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
@@ -285,6 +221,7 @@ it.effect("rejects a model change the dead record never negotiated support for",
   ),
 );
 
+<<<<<<< HEAD
 it.effect("distinguishes compatible and incompatible instances of the same driver", () =>
   Effect.gen(function* () {
     nativeSwitch.codex = true;
@@ -398,6 +335,8 @@ it.effect(
     ),
 );
 
+=======
+>>>>>>> refs/upstream-sync/pin
 it.effect(
   "applies a next-turn selection change when a shared session's cwd is another thread's",
   () =>

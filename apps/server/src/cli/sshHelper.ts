@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDateInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import -- port probes are Promise helpers over raw node:net sockets and a node:http request
+// oxlint-disable effecttsgo/global-timers -- wait-ready polls in a plain async loop that sleeps between probes
+// oxlint-disable effecttsgo/global-date-in-effect -- the wait-ready deadline is tracked inside a plain async loop wrapped in Effect.promise
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
@@ -13,6 +13,7 @@ import { Argument, Command } from "effect/cli";
 import packageJson from "../../package.json" with { type: "json" };
 import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
+import { ownerElsewhere } from "../serverOwnerMachine.ts";
 import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
 
 const canBind = (port: number) =>
@@ -62,12 +63,19 @@ const pickPort = Command.make("pick-port", {
   ),
 );
 
+<<<<<<< HEAD
 export const probe = (port: number, probeTimeoutMs: number, path: string) =>
   new Promise<
     { readonly kind: "ok"; readonly body: string } | { readonly kind: "refused" | "not-ready" }
   >((resolve) => {
     const request = NodeHttp.get(
       { hostname: "127.0.0.1", port, path, timeout: probeTimeoutMs },
+=======
+export const probe = (port: number, probeTimeoutMs: number, host = "127.0.0.1") =>
+  new Promise<"ready" | "refused" | "not-ready">((resolve) => {
+    const request = NodeHttp.get(
+      { hostname: host, port, path: "/", timeout: probeTimeoutMs },
+>>>>>>> refs/upstream-sync/pin
       (response) => {
         let body = "";
         response.setEncoding("utf8");
@@ -124,16 +132,23 @@ const waitReady = Command.make("wait-ready", {
   port: Argument.Int("port"),
   timeoutMs: Argument.Int("timeout-ms"),
   probeTimeoutMs: Argument.Int("probe-timeout-ms"),
+<<<<<<< HEAD
   environmentIdFile: Argument.String("environment-id-file").pipe(Argument.optional),
   pid: Argument.Int("pid").pipe(Argument.optional),
 }).pipe(
   Command.withHandler(({ port, timeoutMs, probeTimeoutMs, environmentIdFile, pid }) =>
+=======
+  host: Argument.Literals("host", ["127.0.0.1", "::1"]).pipe(Argument.withDefault("127.0.0.1")),
+}).pipe(
+  Command.withHandler(({ port, timeoutMs, probeTimeoutMs, host }) =>
+>>>>>>> refs/upstream-sync/pin
     Effect.promise(async () => {
       const idFile = Option.getOrUndefined(environmentIdFile);
       const path = idFile === undefined ? "/" : "/.well-known/t3/environment";
       const deadline = Date.now() + timeoutMs;
       let refusedOnly = true;
       while (Date.now() < deadline) {
+<<<<<<< HEAD
         const result = await probe(port, probeTimeoutMs, path);
         if (result.kind === "ok") {
           if (idFile === undefined) return;
@@ -150,6 +165,11 @@ const waitReady = Command.make("wait-ready", {
           process.exitCode = 4;
           return;
         }
+=======
+        const result = await probe(port, probeTimeoutMs, host);
+        if (result === "ready") return;
+        refusedOnly &&= result === "refused";
+>>>>>>> refs/upstream-sync/pin
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       // The launcher reads 2 as "nothing listens on this port".
@@ -158,14 +178,14 @@ const waitReady = Command.make("wait-ready", {
   ),
 );
 
-/** Prints `<pid> <port>` for a live default-home server, or exits 1. */
+/** Prints `<pid> <port> <loopback host>` for a live default-home server, or exits 1. */
 const runtimePort = Command.make("runtime-port", {
   runtimeFile: Argument.String("runtime-file"),
 }).pipe(
   Command.withHandler(({ runtimeFile }) =>
     Effect.sync(() => {
       try {
-        // @effect-diagnostics-next-line globalJsonInEffect:off - mirrors the shell snippet's loose parse.
+        // oxlint-disable-next-line effecttsgo/global-json-in-effect -- mirrors the shell snippet's loose parse.
         const runtime = JSON.parse(NodeFS.readFileSync(runtimeFile, "utf8")) as {
           pid?: unknown;
           port?: unknown;
@@ -178,12 +198,18 @@ const runtimePort = Command.make("runtime-port", {
           return;
         }
         const origin = new URL(String(runtime.origin ?? ""));
-        if (origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname)) {
+        const host =
+          origin.hostname === "[::1]"
+            ? "::1"
+            : ["127.0.0.1", "localhost"].includes(origin.hostname)
+              ? "127.0.0.1"
+              : "";
+        if (origin.protocol !== "http:" || !host) {
           process.exitCode = 1;
           return;
         }
         process.kill(pid, 0);
-        process.stdout.write(`${pid} ${port}`);
+        process.stdout.write(`${pid} ${port} ${host}`);
       } catch {
         process.exitCode = 1;
       }
@@ -248,6 +274,19 @@ const homeOwned = Command.make("home-owned", {
   ),
 );
 
+/** Prints the hostname of another machine whose server holds this home, or exits 1. */
+const ownerElsewhereCommand = Command.make("owner-elsewhere", {
+  baseDir: Argument.String("base-dir"),
+}).pipe(
+  Command.withHandler(({ baseDir }) =>
+    Effect.sync(() => {
+      const hostname = ownerElsewhere(baseDir);
+      if (hostname === undefined) process.exitCode = 1;
+      else process.stdout.write(hostname);
+    }),
+  ),
+);
+
 export const sshHelperCommand = Command.make("__ssh-helper").pipe(
   Command.unlisted,
   Command.withSubcommands([
@@ -256,6 +295,7 @@ export const sshHelperCommand = Command.make("__ssh-helper").pipe(
     runtimePort,
     updateRemaining,
     homeOwned,
+    ownerElsewhereCommand,
     keepServer,
   ]),
 );

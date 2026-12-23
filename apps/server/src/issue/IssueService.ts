@@ -41,10 +41,15 @@ import {
   type IssueRef,
   type IssueScopeRef,
   type IssueSetStateInput,
+<<<<<<< HEAD
   type IssueSnapshotAttachment,
   type IssueSnapshotInput,
   type IssueSnapshotResult,
   type IssueSnapshotSkippedFile,
+=======
+  type IssueSummariesInput,
+  type IssueSummary,
+>>>>>>> refs/upstream-sync/pin
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
@@ -207,6 +212,9 @@ function toIssueError(operation: string): (error: IssueTrackerError) => IssueErr
         });
 }
 
+/** A key naming its team or project, like ENG-7; git hosts number their issues. */
+const PREFIXED_KEY = /^[a-z][a-z0-9_]*-\d+$/i;
+
 const isNotFound = (error: IssueError) =>
   error._tag === "IssueOperationError" && error.reason === "not-found";
 
@@ -280,6 +288,9 @@ export class IssueService extends Context.Service<
   IssueService,
   {
     readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    readonly summaries: (
+      input: IssueSummariesInput,
+    ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
     readonly attachmentFile: (ref: IssueRef, name: string) => Effect.Effect<string, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
@@ -378,8 +389,9 @@ const make = Effect.gen(function* () {
   ) =>
     (project.repositoryIdentity != null
       ? Effect.succeed(project.repositoryIdentity)
-      : repositoryIdentities.resolve(project.workspaceRoot)
+      : repositoryIdentities.resolve(project.workspaceRoot).pipe(Effect.orElseSucceed(() => null))
     ).pipe(
+<<<<<<< HEAD
       Effect.flatMap((repositoryIdentity) =>
         resolveStandaloneBindings(binding).pipe(
           Effect.map((standalone) => [
@@ -389,6 +401,12 @@ const make = Effect.gen(function* () {
           ]),
         ),
       ),
+=======
+      Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
+        ...standalone,
+        ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+      ]),
+>>>>>>> refs/upstream-sync/pin
     );
 
   const listProjects = (filter: {
@@ -750,6 +768,7 @@ const make = Effect.gen(function* () {
     capabilities: project.api.capabilities,
   });
 
+<<<<<<< HEAD
   /** Names and sizes only; a listing that fails leaves the issue readable without its files. */
   const listFiles = (
     project: SupportedProject,
@@ -768,6 +787,21 @@ const make = Effect.gen(function* () {
       ),
     );
   };
+=======
+  const summaries = Effect.fn("IssueService.summaries")(function* (input: IssueSummariesInput) {
+    const project = yield* requireProject(input);
+    const read = project.api.getIssueSummaries;
+    if (!read) return yield* unsupported("summaries", "reading linked issues together");
+    const { tracker, host, scope } = project;
+    const items = yield* read({
+      cwd: project.project.workspaceRoot,
+      host,
+      scope,
+      keys: input.keys,
+    }).pipe(Effect.mapError(toIssueError("summaries")));
+    return items.map((item) => ({ ...item, tracker, host, scope }));
+  });
+>>>>>>> refs/upstream-sync/pin
 
   const detail: IssueService["Service"]["detail"] = (input) =>
     requireProject(input).pipe(
@@ -1166,6 +1200,7 @@ const make = Effect.gen(function* () {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
     const named = select?.scope?.trim().toLowerCase();
+<<<<<<< HEAD
     const prefix = select?.key?.toLowerCase();
     // Notes are bound last, so a note's key would otherwise land on the project's first tracker.
     const noteBinding =
@@ -1177,7 +1212,25 @@ const make = Effect.gen(function* () {
         ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
           noteBinding ??
           supported[0])
+=======
+    const key = select?.key?.trim();
+    const prefix = key?.toLowerCase();
+    const prefixed = key !== undefined && PREFIXED_KEY.test(key);
+    const own =
+      named === undefined
+        ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
+          (prefixed
+            ? supported.find((candidate) => registry.standaloneKinds.includes(candidate.tracker))
+            : supported[0]))
+>>>>>>> refs/upstream-sync/pin
         : supported.find((candidate) => candidate.scope.toLowerCase() === named);
+    if (own === undefined && named === undefined) {
+      return yield* new IssueOperationError({
+        operation: "scope",
+        reason: "not-found",
+        detail: `This project does not track ${key}. Name the project bound to its team, or pass the issue's URL.`,
+      });
+    }
     if (own === undefined) {
       return yield* new IssueOperationError({
         operation: "scope",
@@ -1394,6 +1447,7 @@ const make = Effect.gen(function* () {
 
   return IssueService.of({
     list,
+    summaries,
     detail: traced("detail", detail),
     attachmentFile,
     linkMetadata: traced("linkMetadata", linkMetadata),

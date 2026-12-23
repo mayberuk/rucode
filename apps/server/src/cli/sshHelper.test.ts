@@ -1,6 +1,10 @@
+<<<<<<< HEAD
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+=======
+// oxlint-disable effecttsgo/node-builtin-import -- the probe under test speaks raw node:http, so the test serves a real truncated response.
+>>>>>>> refs/upstream-sync/pin
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import type * as NodeNet from "node:net";

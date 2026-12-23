@@ -53,6 +53,8 @@ RuCode builds are on the fork's [GitHub Releases](https://github.com/mayberuk/ru
 | Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
 | Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
 
+If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+
 ### Command line
 
 RuCode builds are on the fork's [GitHub Releases](https://github.com/mayberuk/rucode/releases). The install scripts and the `t3` npm package below are upstream T3 Code's, so they install upstream T3 Code, not this fork. They install the `t3` command. Run `t3` to start the server and open the web app.

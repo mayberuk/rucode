@@ -21,18 +21,23 @@ describe("thread details items", () => {
   it.each([
     {
       legacy: true,
-      items: { usage: false, repositories: false },
+      items: { usage: false },
       usage: false,
       context: true,
+<<<<<<< HEAD
       usageMeter: true,
       gitActions: true,
       repositories: false,
+=======
+      repositories: true,
+>>>>>>> refs/upstream-sync/pin
     },
     {
       legacy: false,
       items: { usage: true, retired: false, gitActions: false },
       usage: true,
       context: false,
+<<<<<<< HEAD
       usageMeter: true,
       gitActions: false,
       repositories: false,
@@ -63,6 +68,9 @@ describe("thread details items", () => {
       usageMeter: true,
       gitActions: true,
       repositories: true,
+=======
+      repositories: false,
+>>>>>>> refs/upstream-sync/pin
     },
   ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
     const visibility = resolveThreadDetailsVisibility({
@@ -73,12 +81,18 @@ describe("thread details items", () => {
     expect(visibility.context).toBe(row.context);
     expect(visibility).toMatchObject({ usageMeter: row.usageMeter });
     expect(visibility.servers).toBe(true);
+<<<<<<< HEAD
     expect(visibility.initiative).toBe(true);
     expect(visibility.gitActions).toBe(row.gitActions);
+=======
+    expect(visibility.gitActions).toBe(false);
+    expect(visibility.branch).toBe(true);
+    expect(visibility.changes).toBe(true);
+>>>>>>> refs/upstream-sync/pin
     expect(visibility.repositories).toBe(row.repositories);
   });
 
-  it.each([{}, { gitActions: false }])(
+  it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
     "keeps Repositories where it was when Git actions changes: %o",
     (items) => {
       const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
@@ -202,6 +216,7 @@ describe("thread details items", () => {
       "context",
       "machineLoad",
       "environment",
+      "workspace",
       "openIn",
       "scripts",
       "branch",
@@ -244,9 +259,14 @@ describe("thread details items", () => {
         "usageMeter",
       ),
     ).toEqual([]);
+<<<<<<< HEAD
     expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 4)).toEqual([
       "coordinator",
       "openIn",
+=======
+    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
+      "workspace",
+>>>>>>> refs/upstream-sync/pin
       "environment",
       "scripts",
     ]);

@@ -57,6 +57,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
     );
   });
 
+<<<<<<< HEAD
   describe("Claude continuation and credential keys", () => {
     it.effect(
       "gives homes whose projects resolve to one folder one continuation key and their own credential keys",
@@ -108,6 +109,19 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
       }),
     );
   });
+=======
+  // regression: #63619 Claude Code declares io.modelcontextprotocol/ui to MCP servers only with this set
+  it.effect("launches Claude Code as an MCP Apps host", () =>
+    Effect.gen(function* () {
+      const environment = yield* mergeClaudeProcessEnvironment(
+        { homePath: "", enabled: false },
+        undefined,
+        {},
+      );
+      expect(environment.CLAUDE_CODE_MCP_APPS_HOST).toBe("1");
+    }),
+  );
+>>>>>>> refs/upstream-sync/pin
 
   it.effect(
     "drops the launching Claude session and Electron's run-as-Node flag, and labels processes t3-code unless overridden, without reading settings while turned off",
@@ -134,12 +148,14 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, host),
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: "t3-code",
+          CLAUDE_CODE_MCP_APPS_HOST: "1",
           KEEP: "1",
         });
         expect(
           yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, host),
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: "instance",
+          CLAUDE_CODE_MCP_APPS_HOST: "1",
           CLAUDE_EFFORT: "low",
           KEEP: "1",
         });

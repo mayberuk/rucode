@@ -2,12 +2,21 @@ import type { Messages } from "./en";
 
 export const fr: Messages = {
   layout: {
+<<<<<<< HEAD
     defaultTitle: "RuCode",
     defaultDescription: "RuCode. Le poste de pilotage open source pour agents de codage.",
     socialImageAlt:
       "RuCode : le poste de pilotage open source pour agents de codage, avec Claude Code, Codex, OpenCode, Grok Build, Muse Code et Antigravity.",
     homeLabel: "Accueil RuCode",
+=======
+    defaultTitle: "RuCode",
+    defaultDescription: "RuCode. La meilleure façon de gérer vos agents.",
+    socialImageAlt:
+      "RuCode : la meilleure façon de gérer vos agents. Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity",
+    homeLabel: "Accueil RuCode",
+>>>>>>> refs/upstream-sync/pin
     docs: "Docs",
+    webApp: "Appli web",
     download: "Télécharger",
     starsLabel: "Mettre une étoile à RuCode sur GitHub, {stars} étoiles",
     githubStars: "{stars} étoiles sur GitHub",
@@ -20,21 +29,32 @@ export const fr: Messages = {
     security: "Sécurité",
   },
   home: {
+<<<<<<< HEAD
     title: "RuCode | Le poste de pilotage open source pour agents de codage",
     description: "RuCode. Le poste de pilotage open source pour agents de codage.",
     heroTitle: ["Le poste de pilotage", "open source", "pour agents de codage."],
     heroSub:
       "Orchestrez Claude Code, Codex, Antigravity, OpenCode, Grok Build et Muse Code depuis une seule interface. Utilisez votre propre abonnement. Forkez tout le projet.",
+=======
+    title: "RuCode | La meilleure façon de gérer vos agents",
+    description: "RuCode. La meilleure façon de gérer vos agents.",
+    heroTitle: ["La meilleure façon", "de gérer", "vos agents."],
+    heroSub: "Conçu pour vos ordinateurs, vos agents et {subs}. RuCode fonctionne avec tout.",
+    heroSubs: "vos abonnements",
+>>>>>>> refs/upstream-sync/pin
     downloadForMac: "Télécharger pour macOS",
     downloadForWindows: "Télécharger pour Windows",
     downloadForLinux: "Télécharger pour Linux",
     downloadForIos: "Télécharger pour iOS",
     downloadForAndroid: "Télécharger pour Android",
+    desktop: "Ordinateur",
+    heroSource: "Volez notre code",
+    appOfTheYear: "App de l'année",
     sourceLink: "Volez notre code (légalement)",
-    alsoOnPhone: "Aussi sur votre téléphone :",
     screenshotAlt:
       "RuCode exécutant des sous-agents Claude, Codex, Muse et Gemini dans un même fil",
     endorsementsTitle: "Toléré par plus de {users} devs",
+<<<<<<< HEAD
     endorsementsSub: "Certains en ont même dit du bien sur X.",
     endorsementsLabel: "Avis de développeurs",
     readPost: "Lire le post de {handle} sur X",
@@ -63,7 +83,35 @@ export const fr: Messages = {
       "PR en brouillon, empilées ou amendées",
       "Fonctionne avec votre authentification GitHub actuelle",
     ],
+=======
+    harnessTitle: ["Apportez votre", "abonnement."],
+    googleSignIn: "Connexion Google",
+    browserSignIn: "Connexion dans le navigateur",
+    phoneAlt: "RuCode sur un téléphone, avec les fils d'agents de trois machines",
+    phonesTitle: ["Notre app gagne des prix,", "les leurs chargent encore"],
+    phoneCaptions: {
+      threads: "Tous les agents, toutes les machines, une seule boîte.",
+      thread: "Parlez à l'agent, pas à l'ordinateur.",
+      review: "Relisez chaque ligne avant qu'elle parte.",
+      terminal: "Un vrai terminal, dans votre poche.",
+    },
+    liveActivityAlt:
+      "Activité en direct sur l'écran verrouillé : 3 agents actifs, 2 demandent votre attention",
+    relayTitle: ["Utilisez tous vos agents et", "tous vos ordinateurs ensemble"],
+    relayPrompt:
+      "J'aime ta proposition. Demande à {astra} de la relire et à {neon} de la coder sur {mac}",
+    relayMachines: { phone: "Votre téléphone", linux: "PC Linux" },
+    relaySteps: {
+      ask: "Demande une relecture à Astra",
+      review: "Trouve une faille dans le plan",
+      fix: "La corrige et passe le plan à Neon",
+      build: "Construit le tout",
+      done: "C'est prêt à essayer.",
+    },
+    relayDone: "Terminé",
+>>>>>>> refs/upstream-sync/pin
     openTitle: "Si quelque chose ne vous plaît pas, forkez-le.",
+    openLead: "Chaque ligne est open source.",
     openPoints: [
       { lead: "Changez l'interface.", rest: "Personnalisez chaque écran à votre goût." },
       { lead: "Ajoutez un agent.", rest: "Branchez vos propres outils, modèles et workflows." },
@@ -72,6 +120,7 @@ export const fr: Messages = {
         rest: "Hébergez-la vous-même ou distribuez-la sous votre nom.",
       },
     ],
+<<<<<<< HEAD
     stars: "{stars} étoiles",
     forkOnGithub: "Forker sur GitHub",
     browseSource: "Parcourir le code",
@@ -79,6 +128,9 @@ export const fr: Messages = {
     ctaSub:
       "RuCode est gratuit, open source et rapide. Installez-le, branchez l'outil auquel vous êtes déjà abonné et laissez vos agents se mettre au travail.",
     otherPlatforms: "Autres plateformes",
+=======
+    ctaTitle: ["Vos agents méritent", "mieux qu'un terminal."],
+>>>>>>> refs/upstream-sync/pin
   },
   download: {
     title: "Télécharger RuCode pour macOS, Windows et Linux | RuCode",
@@ -91,7 +143,8 @@ export const fr: Messages = {
     nightly: "Nightly",
     intelNote: "Sur un Mac Intel ? {link}.",
     intelLink: "Téléchargez la version x64",
-    armNote: "Sur ARM ? Téléchargez le {deb} ou l'{appimage} arm64.",
+    linuxNote:
+      "Pour les mises à jour intégrées, installez le paquet .deb ou lancez directement l’AppImage. Les copies extraites ne peuvent pas se mettre à jour seules.",
     mobile: "Mobile",
     iphoneIpad: "iPhone et iPad",
     terminal: "Terminal",

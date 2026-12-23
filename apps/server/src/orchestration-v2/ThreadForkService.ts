@@ -9,6 +9,7 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  sideChatContextThreadId,
   ThreadGroup,
   ThreadId,
 } from "@t3tools/contracts";
@@ -103,26 +104,39 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           cause: forkableSourceRunStatusError(sourceRun),
         });
       }
-      // The remote parent delegated the source thread, not its forks.
+      // The remote parent delegated the source thread, and an agent launched it, not its forks.
       // Nor is a fork a step of the run its source was one of, or part of its move.
       const {
         delegatedFrom: _delegatedFrom,
+<<<<<<< HEAD
         handedOffFrom: _handedOffFrom,
         handedOffTo: _handedOffTo,
+=======
+        launchedFrom: _launchedFrom,
+>>>>>>> refs/upstream-sync/pin
         workflowRun: _workflowRun,
         handoff: _handoff,
+        movedSubagentBranches: _movedSubagentBranches,
+        // The source's rewind is not the fork's to wait on.
+        rollbackRequestId: _rollbackRequestId,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
         // The source is still the one a coordinator runs.
         overseenByThreadId: _overseenByThreadId,
         ...inherited
+<<<<<<< HEAD
       } = withoutQuestions(input.sourceProjection.thread);
+=======
+      } = input.sourceProjection.thread;
+      const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);
+>>>>>>> refs/upstream-sync/pin
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
         ...(input.group === undefined ? {} : { group: input.group }),
-        // PR context follows the conversation; watching remains the source thread's responsibility.
+        // PR context follows the conversation; watches and review ownership stay with the source.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
-          ({ watch: _watch, ...link }) => link,
+          ({ watch: _watch, endedWatch: _endedWatch, reviewTarget: _reviewTarget, ...link }) =>
+            link,
         ),
         createdBy: input.createdBy,
         creationSource: input.creationSource,
@@ -130,12 +144,14 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         title: input.title ?? `${input.sourceProjection.thread.title} fork`,
         // The source's title job and rename stay with the source thread.
         titleRegeneration: null,
+        lastTitleRegeneration: null,
         titleRenamed: false,
         activeProviderThreadId: null,
         lineage: {
           parentThreadId: input.sourceProjection.thread.id,
           relationshipToParent: "fork",
-          rootThreadId: input.sourceProjection.thread.lineage.rootThreadId,
+          rootThreadId: sourceLineage.rootThreadId,
+          ...(contextThreadId === null ? {} : { sideChatContextThreadId: contextThreadId }),
           ...(input.sideChat ? { sideChat: true } : {}),
         },
         forkedFrom:
@@ -147,9 +163,13 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         archivedAt: null,
         settledOverride: null,
         settledAt: null,
+        unsettledAt: null,
         snoozedUntil: null,
         snoozedAt: null,
         lastSnoozeWakeAt: null,
+        limitRecovery: null,
+        rollbackFailure: null,
+        rollbackUnrestored: null,
         pinnedAt: null,
         pinOrderKey: null,
         activeOrderKey: null,

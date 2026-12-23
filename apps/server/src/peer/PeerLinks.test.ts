@@ -183,6 +183,14 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       const notFound = yield* probe(a, undefined, "refuse").pipe(Effect.flip);
       expect(notFound).toMatchObject({ code: "thread_not_found", message: "No such thread." });
 
+      // Linking again ends the session it replaces on B.
+      const again = yield* b.auth.issuePairingCredential({
+        access: "read-only",
+        purpose: "peer-link",
+      });
+      yield* a.links.link({ url: b.url, pairingCode: again.credential, access: "read-only" });
+      expect(yield* linkedSessions(b)).toHaveLength(1);
+
       // Unlinking ends the session on B too, instead of leaving a live credential behind.
       expect(yield* a.links.unlink(box.environmentId)).toEqual({ removed: true, endedThere: true });
       expect(yield* linkedSessions(b)).toEqual([]);
@@ -222,6 +230,7 @@ it.effect("the peer names a linked environment by its current name after it is r
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+<<<<<<< HEAD
 it.effect(
   "each machine's Linked environments beta gates links, and a link waits while it is off",
   () =>
@@ -263,6 +272,8 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+=======
+>>>>>>> refs/upstream-sync/pin
 /** A bare HTTP server on a socket of its own, answering with `handle`. */
 const serveRaw = <E, R>(
   handle: (

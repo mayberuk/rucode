@@ -132,6 +132,9 @@ export interface ServiceLauncherContext {
   readonly childVersion: string;
   readonly supportsQuietCheck?: true;
   readonly update?: ServiceUpdateRecord;
+  /** The launcher restarts its trial deadline on `migrating`. Absent means unknown: the first
+      nightlies that do so, from 0.1.18-nightly.20261219.6465 on, do not say it. */
+  readonly waitsForMigrations?: boolean;
 }
 
 export type ServiceLauncherChildMessage =
@@ -145,9 +148,15 @@ export type ServiceLauncherChildMessage =
       readonly updateId: string;
     }
   | {
+<<<<<<< HEAD
       readonly type: "quiet-report";
       readonly checkId: string;
       readonly quiet: boolean;
+=======
+      /** The trial is still running migrations. Launchers that predate it ignore it. */
+      readonly type: "migrating";
+      readonly updateId: string;
+>>>>>>> refs/upstream-sync/pin
     };
 
 export type ServiceLauncherParentMessage =
@@ -322,10 +331,18 @@ export function parseLegacyServiceState(value: string) {
   }
 }
 
-export function serviceStateHasPendingUpdate(value: string): boolean {
+export function serviceStateHasPendingUpdate(
+  value: string,
+  protocol?: SupportedLauncherProtocol,
+): boolean {
   try {
     const parsed: unknown = JSON.parse(value);
-    return isRecord(parsed) && isRecord(parsed.update) && parsed.update.status === "pending";
+    return (
+      isRecord(parsed) &&
+      (protocol === undefined || parsed.protocol === protocol) &&
+      isRecord(parsed.update) &&
+      parsed.update.status === "pending"
+    );
   } catch {
     return false;
   }
@@ -375,6 +392,7 @@ export function decodeServiceLauncherContext(value: string): ServiceLauncherCont
     childVersion: parsed.childVersion,
     ...(parsed.supportsQuietCheck === true ? { supportsQuietCheck: true } : {}),
     ...(update === undefined ? {} : { update }),
+    ...(parsed.waitsForMigrations === true ? { waitsForMigrations: true } : {}),
   };
 }
 
@@ -389,6 +407,7 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, targetVersion: value.targetVersion, dbPath: value.dbPath };
   }
+<<<<<<< HEAD
   if (
     value.type === "quiet-report" &&
     typeof value.checkId === "string" &&
@@ -398,6 +417,10 @@ export function decodeServiceLauncherChildMessage(
     return { type: value.type, checkId: value.checkId, quiet: value.quiet };
   }
   return value.type === "prepared" && typeof value.updateId === "string"
+=======
+  return (value.type === "prepared" || value.type === "migrating") &&
+    typeof value.updateId === "string"
+>>>>>>> refs/upstream-sync/pin
     ? { type: value.type, updateId: value.updateId }
     : undefined;
 }

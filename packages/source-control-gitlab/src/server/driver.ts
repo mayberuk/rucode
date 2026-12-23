@@ -8,6 +8,8 @@ import * as Layer from "effect/Layer";
 import { definition } from "../shared/definition.ts";
 
 import * as GitLabCli from "./GitLabCli.ts";
+import * as GitLabCredentials from "./GitLabCredentials.ts";
+import * as GitLabMediaFetch from "./gitLabMediaFetch.ts";
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import * as GitLabIssueTracker from "./GitLabIssueTracker.ts";
 import * as GitLabPullRequestProvider from "./GitLabPullRequestProvider.ts";
@@ -16,14 +18,22 @@ import * as GitLabStreamEvents from "./streams/gitLabStreamEvents.ts";
 
 export { gitLabCommand, make as makeGitLabCli } from "./GitLabCli.ts";
 
-const services = GitLabPullRequestCli.layer.pipe(Layer.provideMerge(GitLabCli.layer));
+const services = Layer.merge(
+  GitLabPullRequestCli.layer.pipe(Layer.provideMerge(GitLabCli.layer)),
+  GitLabCredentials.layer,
+);
 
 const makeInstance = Effect.all({
   sourceControl: GitLabSourceControlProvider.make,
   discovery: Effect.succeed(GitLabSourceControlProvider.discovery),
+<<<<<<< HEAD
   pullRequests: Effect.all([GitLabPullRequestProvider.make, GitLabStreamEvents.make]).pipe(
     Effect.map(([provider, changeRequestEvents]) => ({ ...provider, changeRequestEvents })),
   ),
+=======
+  pullRequests: GitLabPullRequestProvider.make,
+  fetchMedia: GitLabMediaFetch.make,
+>>>>>>> refs/upstream-sync/pin
   issues: GitLabIssueTracker.make,
 });
 

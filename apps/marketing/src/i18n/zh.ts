@@ -2,12 +2,21 @@ import type { Messages } from "./en";
 
 export const zh: Messages = {
   layout: {
+<<<<<<< HEAD
     defaultTitle: "RuCode",
     defaultDescription: "RuCode：面向编程智能体的开源控制中心。",
     socialImageAlt:
       "RuCode：面向编程智能体的开源控制中心，支持 Claude Code、Codex、OpenCode、Grok Build、Muse Code 和 Antigravity。",
     homeLabel: "RuCode 首页",
+=======
+    defaultTitle: "RuCode",
+    defaultDescription: "RuCode：管理智能体的最佳方式。",
+    socialImageAlt:
+      "RuCode：管理智能体的最佳方式。Claude Code, Codex, OpenCode, Grok Build, Muse Code, Antigravity",
+    homeLabel: "RuCode 首页",
+>>>>>>> refs/upstream-sync/pin
     docs: "文档",
+    webApp: "网页版",
     download: "下载",
     starsLabel: "在 GitHub 上为 RuCode 加星标，已有 {stars} 个星标",
     githubStars: "{stars} GitHub 星标",
@@ -20,17 +29,29 @@ export const zh: Messages = {
     security: "安全",
   },
   home: {
+<<<<<<< HEAD
     title: "RuCode | 面向编程智能体的开源控制中心",
     description: "RuCode：面向编程智能体的开源控制中心。",
     heroTitle: ["开源的", "编程智能体", "控制中心。"],
     heroSub:
       "在同一个界面里调度 Claude Code、Codex、Antigravity、OpenCode、Grok Build 和 Muse Code。用你自己的订阅。整个项目都可以 fork。",
+=======
+    title: "RuCode | 管理智能体的最佳方式",
+    description: "RuCode：管理智能体的最佳方式。",
+    heroTitle: ["管理智能体", "的最佳方式。"],
+    heroSub: "为你的电脑、你的智能体和{subs}而打造。RuCode 什么都能配合。",
+    heroSubs: "你的订阅",
+>>>>>>> refs/upstream-sync/pin
     downloadForMac: "下载 macOS 版",
     downloadForWindows: "下载 Windows 版",
     downloadForLinux: "下载 Linux 版",
     downloadForIos: "下载 iOS 版",
     downloadForAndroid: "下载 Android 版",
+    desktop: "桌面版",
+    heroSource: "来偷我们的代码",
+    appOfTheYear: "年度应用",
     sourceLink: "来偷我们的代码（合法地）",
+<<<<<<< HEAD
     alsoOnPhone: "手机上也能用：",
     screenshotAlt: "RuCode 在同一个线程中运行 Claude、Codex、Muse 和 Gemini 子智能体",
     endorsementsTitle: "超过 {users} 名开发者觉得还行",
@@ -61,18 +82,50 @@ export const zh: Messages = {
       "草稿 PR、堆叠 PR、修改 PR",
       "沿用你现有的 GitHub 授权",
     ],
+=======
+    screenshotAlt: "RuCode 在同一个线程中运行 Claude、Codex、Muse 和 Gemini 子智能体",
+    endorsementsTitle: "超过 {users} 名开发者觉得还行",
+    harnessTitle: ["自带", "订阅。"],
+    googleSignIn: "Google 登录",
+    browserSignIn: "浏览器登录",
+    phoneAlt: "手机上的 RuCode，列出三台机器上的智能体线程",
+    phonesTitle: ["我们的手机应用在拿奖，", "他们的还在加载"],
+    phoneCaptions: {
+      threads: "所有智能体和机器，一个收件箱。",
+      thread: "直接跟智能体对话，不用守着电脑。",
+      review: "发布前逐行审查。",
+      terminal: "口袋里的真终端。",
+    },
+    liveActivityAlt: "锁屏实时活动：3 个智能体运行中，2 个需要处理",
+    relayTitle: ["让你所有的智能体", "和所有的电脑一起工作"],
+    relayPrompt: "你的方案不错。让 {astra} 审一下，再让 {neon} 在 {mac} 上做出来",
+    relayMachines: { phone: "你的手机", linux: "Linux 主机" },
+    relaySteps: {
+      ask: "请 Astra 审查方案",
+      review: "发现方案里的漏洞",
+      fix: "修好后交给 Neon",
+      build: "动手实现",
+      done: "可以试用了。",
+    },
+    relayDone: "完成",
+>>>>>>> refs/upstream-sync/pin
     openTitle: "哪里不喜欢，就 fork 它。",
+    openLead: "每一行代码都开源。",
     openPoints: [
       { lead: "改 UI。", rest: "按你的喜好重新设计每个界面。" },
       { lead: "加智能体。", rest: "接入你自己的工具、模型和工作流。" },
       { lead: "发布你自己的版本。", rest: "自行托管，或以你自己的名义分发。" },
     ],
+<<<<<<< HEAD
     stars: "{stars} 星标",
     forkOnGithub: "在 GitHub 上 fork",
     browseSource: "浏览源码",
     ctaTitle: "终端配不上你的智能体。",
     ctaSub: "RuCode 免费、开源、速度快。安装它，接入你已经订阅的智能体，然后让它们开工。",
     otherPlatforms: "其他平台",
+=======
+    ctaTitle: ["终端配不上", "你的智能体。"],
+>>>>>>> refs/upstream-sync/pin
   },
   download: {
     title: "下载 RuCode：macOS、Windows 和 Linux 版 | RuCode",
@@ -85,7 +138,8 @@ export const zh: Messages = {
     nightly: "Nightly 版",
     intelNote: "使用 Intel 芯片的 Mac？{link}。",
     intelLink: "下载 x64 版本",
-    armNote: "ARM 架构？下载 arm64 版 {deb} 或 {appimage}。",
+    linuxNote:
+      "如需在应用内更新，请安装 .deb 软件包或直接运行 AppImage。解压后的副本无法自行更新。",
     mobile: "移动端",
     iphoneIpad: "iPhone 和 iPad",
     terminal: "终端",

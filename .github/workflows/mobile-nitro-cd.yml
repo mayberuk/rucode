@@ -26,6 +26,7 @@ on:
       - apps/mobile/modules/t3-preview-tunnel/ios/T3SocksListener.swift
       - native/libghostty-vt/**
       - .github/workflows/mobile-nitro-cd.yml
+      - .github/actions/build-nitro-android/**
       - .github/scripts/asc-next-build-number.*
   workflow_dispatch:
     inputs:
@@ -352,6 +353,7 @@ jobs:
       - name: Drop checkout credentials
         uses: ./.github/actions/drop-checkout-credentials
 
+<<<<<<< HEAD
       - name: Prepare Android build cache
         run: |
           cache="$HOME/.cache/t3-nitro-android-apk"
@@ -394,22 +396,13 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
+=======
+      - name: Build Android release APK
+        uses: ./.github/actions/build-nitro-android
+>>>>>>> refs/upstream-sync/pin
         with:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
-          install-args: --filter=@t3tools/mobile-nitro...
-
-      - name: Cache T3Markdown vendor
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/mobile-nitro/Modules/T3Markdown/vendor
-          key: nitro-t3markdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile-nitro/Modules/T3Markdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
-
-      - name: Prepare native Android project
-        run: vp run --filter @t3tools/mobile-nitro prepare:native
-
-      - name: Build Android release APK
-        working-directory: apps/mobile-nitro/android
-        run: ./gradlew :app:assembleRelease --no-daemon
+          version-code: ${{ github.run_number }}
 
       - name: Name the APK artifact
         id: artifact
