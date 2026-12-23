@@ -1,11 +1,11 @@
 // More words may follow a status only as its detail, so "(Draft mode) Fix toggle" keeps its subject.
 const LEADING_STATUS =
-  /^\((?:abandoned|blocked|building|cancell?ed|closed|completed?|done|draft|failed|finished|held|idle|in progress|in review|landed|merged|needs you|on hold|parked|paused|pending|planning|queued|ready|reviewing|running|settled|shipped|stopped|superseded|testing|waiting|wip|working)(?:\s*[,;:#—–-][^()]*|\s+(?:after|as|at|by|for|in|into|on|since|to|until|with|pr|\d)\b[^()]*)?\)\s+/i;
+  /^\((?:abandoned|blocked|building|cancell?ed|closed|completed?|done|draft|failed|finished|held|idle|in progress|in review|landed|merged|needs you|on hold|parked|paused|pending|planning|queued|ready|reviewing|running|settled|shipped|stopped|superseded|testing|waiting|wip|working)(?:\s*[,;:#—–][^()]*|\s+-[^()]*|\s+(?:after|as|at|by|for|in|into|on|since|to|until|with|pr|\d)\b[^()]*)?\)\s+/i;
 const FAMILY =
   "(?:opus|sonnet|haiku|fable|claude|gpt|codex|sol|astra|luna|terra|gemini|argon|carbon|neon)";
 const ROLES = "(?:driver|planner|executor|reviewer|coordinator)";
 const QUALIFIER =
-  "(?:code|effort|fast|flash|high|latest|lite|low|max|medium|mini|nano|preview|pro|thinking|turbo|ultra|xhigh)";
+  "(?:effort|fast|flash|high|latest|lite|low|max|medium|mini|nano|preview|pro|thinking|turbo|ultra|xhigh)";
 // Only names, versions and settings may follow, so "(Carbon footprint)" and "(Solo)" stay.
 const MODEL = new RegExp(
   `\\s*\\(${FAMILY}(?:\\d[\\w.]*)?(?:[\\s,@/+&-]+(?:${FAMILY}(?:\\d[\\w.]*)?|v?\\d[\\w.]*|${QUALIFIER}|${ROLES}))*\\s*\\)$`,
