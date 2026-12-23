@@ -387,7 +387,8 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
         event.type === "thread.settled" ||
         event.type === "thread.unsettled" ||
         event.type === "thread.archived" ||
-        event.type === "thread.unarchived"
+        event.type === "thread.unarchived" ||
+        event.type === "thread.pinned"
       ) {
         yield* host.emit({ kind: "record-changed", threadId: thread.id });
       }
