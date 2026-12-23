@@ -93,6 +93,7 @@ import { CoordinatorGrant, nowIso, startOfLocalDay, storeFailed } from "./Coordi
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { CoordinatorRegistry, readRotation } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
+import { ownQuestions } from "./DomainEventIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
@@ -2099,9 +2100,10 @@ export const inputsLayer = Layer.effect(
         function* (threadId: ThreadId, coordinatorThreadId: ThreadId) {
           const thread = yield* projections.findThread(threadId);
           if (thread?.overseenByThreadId !== coordinatorThreadId) return [];
-          const asked = (thread.openQuestions ?? []).flatMap(({ runId, text }) =>
-            runId === undefined ? [] : [{ runId, text }],
-          );
+          const asked = (yield* ownQuestions(projections, thread)).map(({ runId, text }) => ({
+            runId,
+            text,
+          }));
           if (asked.length === 0) return [];
           const request = (yield* projections.getThreadShell(threadId))?.pendingRuntimeRequest;
           return request != null && questionKeyOfRequest(request.id) !== null ? asked : [];

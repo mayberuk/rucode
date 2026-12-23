@@ -1581,7 +1581,14 @@ describe("thread facts from events", () => {
           },
         });
       };
+      yield* write(
+        ...["run-0", "run-1", "run-2"].map((id, ordinal) =>
+          runEvent("run.created", run(worker, id, ordinal + 1, "running")),
+        ),
+        runEvent("run.created", run(coordinator, "run-other", 1, "running")),
+      );
       yield* asks("unmarked", null, ["run-0"]);
+      yield* asks("copied from another thread", coordinator, ["run-other"]);
       yield* asks("first", coordinator, ["run-1"]);
       yield* asks("unchanged", coordinator, ["run-1"]);
       yield* asks("second", coordinator, ["run-1", "run-2"]);

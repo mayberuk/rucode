@@ -118,6 +118,40 @@ const thread = (id: ThreadId, createdBy: "user" | "agent"): OrchestrationV2AppTh
   };
 };
 
+const writeRun = (threadId: ThreadId, runId: RunId, status: "running" | "completed") =>
+  Effect.flatMap(EventSink.EventSinkV2, (sink) => {
+    const now = DateTime.makeUnsafe(START);
+    return sink.write({
+      events: [
+        {
+          type: status === "running" ? "run.created" : "run.updated",
+          id: EventId.make(`event:${runId}:${status}`),
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId: provider,
+            modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+            providerThreadId: null,
+            userMessageId: MessageId.make(`message:${runId}`),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status,
+            queuePosition: null,
+            requestedAt: now,
+            startedAt: now,
+            completedAt: status === "running" ? null : now,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        },
+      ],
+    });
+  });
+
 const card = (question: string): RaiseCallParameters => ({
   threadId: null,
   class: "direction",
@@ -289,9 +323,19 @@ it.effect("reads what a thread asks for the coordinator that runs it, only while
           firstAskedAt: DateTime.makeUnsafe(START),
           runId: RunId.make("run:asks"),
         },
+        {
+          key: "copied-question",
+          text: "Publish it?",
+          summary: "Publish it?",
+          kind: "needs-your-call",
+          firstAskedAt: DateTime.makeUnsafe(START),
+          runId: RunId.make("run:elsewhere"),
+        },
       ],
     };
     yield* write("thread.created", asking);
+    yield* writeRun(driver, RunId.make("run:asks"), "completed");
+    yield* writeRun(successor, RunId.make("run:elsewhere"), "completed");
     const asked = [{ runId: RunId.make("run:asks"), text: "Keep the old name?" }];
     assert.deepStrictEqual(yield* inputs.openQuestions(driver, coordinator), asked);
     assert.deepStrictEqual(yield* inputs.openQuestions(driver, successor), []);
@@ -350,36 +394,7 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
     assert.deepStrictEqual(yield* inputs.threadState(driver), quiet);
 
     const runId = RunId.make("run:gate");
-    const turn = (status: "running" | "completed") =>
-      sink.write({
-        events: [
-          {
-            type: status === "running" ? "run.created" : "run.updated",
-            id: EventId.make(`event:${runId}:${status}`),
-            threadId: driver,
-            runId,
-            occurredAt: now,
-            payload: {
-              id: runId,
-              threadId: driver,
-              ordinal: 1,
-              providerInstanceId: provider,
-              modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
-              providerThreadId: null,
-              userMessageId: MessageId.make("message:gate"),
-              rootNodeId: null,
-              activeAttemptId: null,
-              status,
-              queuePosition: null,
-              requestedAt: now,
-              startedAt: now,
-              completedAt: status === "running" ? null : now,
-              checkpointId: null,
-              contextHandoffId: null,
-            },
-          },
-        ],
-      });
+    const turn = (status: "running" | "completed") => writeRun(driver, runId, status);
     yield* turn("running");
     assert.deepStrictEqual(yield* inputs.threadState(driver), { ...quiet, turnRunning: true });
 
