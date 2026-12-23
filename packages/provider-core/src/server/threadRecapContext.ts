@@ -54,11 +54,13 @@ export function formatThreadRecapContext(messages: ReadonlyArray<ThreadRecapMess
   const firstUser =
     eligible.find(({ label }) => label === "USER") ??
     eligible.find(({ label }) => label === "ANOTHER AGENT");
-  const recentStart = Math.max(0, eligible.length - MAX_MESSAGES);
-  const selected =
-    firstUser && firstUser.index < recentStart
-      ? [firstUser, ...eligible.slice(recentStart + 1)]
-      : eligible.slice(recentStart);
+  const latestUser = eligible.findLast(({ label }) => label === "USER");
+  const pinned = new Set([firstUser, latestUser].filter((message) => message !== undefined));
+  const recent = eligible
+    .slice(-MAX_MESSAGES)
+    .filter((message) => !pinned.has(message))
+    .slice(-(MAX_MESSAGES - pinned.size));
+  const selected = [...pinned, ...recent].sort((a, b) => a.index - b.index);
 
   let previousIndex = -1;
   const sections = selected.map(({ index, label, text }) => {

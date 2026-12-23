@@ -55,7 +55,9 @@ const make = Effect.gen(function* () {
           DateTime.toEpochMillis(left.createdAt) - DateTime.toEpochMillis(right.createdAt),
       );
     const recapContext = formatThreadRecapContext(finishedMessages);
-    const newestMessage = finishedMessages.findLast(({ id }) => id === recapContext.newestMessageId);
+    const newestMessage = finishedMessages.findLast(
+      ({ id }) => id === recapContext.newestMessageId,
+    );
     if (newestMessage === undefined) {
       return yield* new ThreadRecapError({
         reason: "no-messages",
