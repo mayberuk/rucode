@@ -14,7 +14,13 @@ export function watcherLabel(thread: EnvironmentThreadShell, nowMs: number): Wat
     return { kind, startedAtMs: startedAtMs <= nowMs ? startedAtMs : null };
   };
   // Read from the links: the pending list is empty during a run, while the watch stays on.
-  const watch = thread.pullRequests.find((link) => link.watch !== undefined)?.watch;
+  // A watch outlives its checks until the pull request closes, so finished checks are not CI.
+  const watch = thread.pullRequests.find(
+    (link) =>
+      link.source !== "stack-dismissed" &&
+      link.watch !== undefined &&
+      link.watch.checksPending !== false,
+  )?.watch;
   if (watch !== undefined) return since("ci", watch.startedAt);
   const task = thread.pendingBackgroundTasks.find(
     (candidate) =>

@@ -1,5 +1,6 @@
 import "~/index.css";
 
+import { secondTick } from "@t3tools/client-runtime/clock";
 import { RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -162,6 +163,40 @@ describe("SidebarThreadRow watcher label", () => {
       ),
     );
     expect(labels(screen.container)).toEqual(["shell"]);
+  });
+
+  const waitingOnShell = makeThreadFixture({
+    pendingBackgroundTasks: [{ taskId: "task-1", kind: "command", awaited: true }],
+    latestRun: run(at(27)),
+  });
+
+  it.each(["card", "folder", "folder-multiline"] as const)(
+    "puts the label in place of the word and its duration on a waiting %s row",
+    async (variant) => {
+      using _now = vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
+      await using screen = await render(row(waitingOnShell, { variant }));
+      expect(labels(screen.container)).toEqual(["shell · 3m"]);
+      expect(screen.container.textContent.match(/3m/gu)).toHaveLength(1);
+      const word = screen.container.querySelector("[data-watcher-label]")?.previousElementSibling;
+      expect(word?.textContent).toBe("Waiting");
+      expect(word?.className).toContain("sr-only");
+    },
+  );
+
+  it("adds one clock listener for a labelled row", async () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
+    using subscribe = vi.spyOn(secondTick, "subscribe");
+    await using screen = await render(row(waitingOnShell));
+    expect(labels(screen.container)).toEqual(["shell · 3m"]);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the kind alone for a watch that starts after now", async () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
+    await using screen = await render(
+      row(makeThreadFixture({ pullRequests: [watched(at(31))], latestRun: run(null) })),
+    );
+    expect(labels(screen.container)).toEqual(["CI"]);
   });
 
   it("appears once the thread's data calls for it", async () => {

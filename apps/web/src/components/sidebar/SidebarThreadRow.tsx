@@ -242,24 +242,32 @@ function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: 
   return <span className="tabular-nums">{formatWorkingDurationLabel(shownMs, messages)}</span>;
 }
 
-// Its own start-time subscription, so only labelled rows listen to the clock.
-function SidebarWatcherLabel(props: { thread: SidebarThreadSummary; kindLabel: string }) {
-  const { environmentId } = props.thread;
-  const readStartedAtMs = () =>
-    watcherLabel(props.thread, toServerClock(environmentId, secondTick.getSnapshot()))
-      ?.startedAtMs ?? null;
-  const startedAtMs = useSyncExternalStore(secondTick.subscribe, readStartedAtMs, readStartedAtMs);
+// One clock subscription for the whole label, so only labelled rows listen.
+function SidebarWatcherLabel(props: {
+  environmentId: EnvironmentId;
+  startedAtMs: number | null;
+  kindLabel: string;
+}) {
+  const { environmentId, startedAtMs } = props;
+  // Null hides a start time the thread's server clock has not reached.
+  const readShownMs = () => {
+    if (startedAtMs === null) return null;
+    const elapsedMs = toServerClock(environmentId, secondTick.getSnapshot()) - startedAtMs;
+    return elapsedMs < 0 ? null : workingDurationShownMs(elapsedMs);
+  };
+  const shownMs = useSyncExternalStore(secondTick.subscribe, readShownMs, readShownMs);
+  const messages = useMessages();
   return (
     <span
       data-watcher-label=""
       className="mr-1 whitespace-nowrap font-normal text-secondary-label text-xs"
     >
       {props.kindLabel}
-      {startedAtMs === null ? null : (
-        <>
+      {shownMs === null ? null : (
+        <span className="tabular-nums">
           {" · "}
-          <WorkingDurationLabel environmentId={environmentId} startedMs={startedAtMs} />
-        </>
+          {formatWorkingDurationLabel(shownMs, messages)}
+        </span>
       )}
     </span>
   );
@@ -1205,14 +1213,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     jarvisWaitingCount !== null && jarvisWaitingCount > 0
       ? gt`${plural({ count: jarvisWaitingCount }, { one: part`${{ count: jarvisWaitingCount }} waiting on you`, other: part`${{ count: jarvisWaitingCount }} waiting on you` })}`
       : null;
-  // Which label applies does not depend on the clock; only its start time does.
-  const watcherKind = watcherLabel(thread, Number.POSITIVE_INFINITY)?.kind;
+  // The label component holds a future start back, so none is filtered out here.
+  const watcher = watcherLabel(thread, Number.POSITIVE_INFINITY);
   const watcherKindLabel =
-    watcherKind === undefined
+    watcher === null
       ? null
-      : watcherKind === "ci"
+      : watcher.kind === "ci"
         ? gt({ context: "sidebar label for a running CI watch" })`CI`
-        : watcherKind === "shell"
+        : watcher.kind === "shell"
           ? gt({ context: "sidebar label for an awaited background shell" })`shell`
           : gt({ context: "sidebar label for a running monitor" })`watch`;
   const accessibility = resolveSidebarRowAccessibility({
@@ -1255,54 +1263,53 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={variant === "card" ? undefined : "-mx-1"}
     />
   ) : (
-    <>
-      {titleParts.status === null ? null : (
-        // Capped, so a long status leaves the title room; the hover card has the full text.
-        <span className="flex h-5 max-w-[40%] min-w-0 shrink-0 items-center">
-          <Badge data-title-status="" size="sm" variant="outline" className="max-w-full">
-            <span className="truncate" dir={textDirection(titleParts.status)}>
-              {titleParts.status}
-            </span>
-          </Badge>
-        </span>
+    <span
+      ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+      className={cn(
+        "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+        shouldRecede ? "font-normal" : "font-medium",
+        isRegeneratingTitle
+          ? "relative truncate text-muted-foreground"
+          : variant !== "slim"
+            ? cn(
+                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
+                shouldRecede
+                  ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                  : status === "failed" && !isUnread && !isWoke
+                    ? "text-sidebar-foreground/95"
+                    : "text-sidebar-foreground",
+              )
+            : cn(
+                "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                shouldRecede
+                  ? "text-secondary-label"
+                  : props.isActive || isWoke || status === "input" || status === "request"
+                    ? "text-foreground"
+                    : isUnread
+                      ? "text-muted-foreground"
+                      : "text-secondary-label/70",
+              ),
       )}
-      <span
-        ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
-        className={cn(
-          "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-          sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-          shouldRecede ? "font-normal" : "font-medium",
-          isRegeneratingTitle
-            ? "relative truncate text-muted-foreground"
-            : variant !== "slim"
-              ? cn(
-                  titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
-                  shouldRecede
-                    ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
-                    : status === "failed" && !isUnread && !isWoke
-                      ? "text-sidebar-foreground/95"
-                      : "text-sidebar-foreground",
-                )
-              : cn(
-                  "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
-                  shouldRecede
-                    ? "text-secondary-label"
-                    : props.isActive || isWoke || status === "input" || status === "request"
-                      ? "text-foreground"
-                      : isUnread
-                        ? "text-muted-foreground"
-                        : "text-secondary-label/70",
-                ),
-        )}
-        dir={textDirection(titleParts.title)}
-      >
-        {titleParts.title}
-        {isRegeneratingTitle ? (
-          <ActivityShimmerOverlay className="truncate">{titleParts.title}</ActivityShimmerOverlay>
-        ) : null}
-      </span>
-    </>
+      dir={textDirection(titleParts.title)}
+    >
+      {titleParts.title}
+      {isRegeneratingTitle ? (
+        <ActivityShimmerOverlay className="truncate">{titleParts.title}</ActivityShimmerOverlay>
+      ) : null}
+    </span>
   );
+  const titleStatusTag =
+    isRenaming || titleParts.status === null ? null : (
+      // Capped, so a long status leaves the title room; the hover card has the full text.
+      <span className="flex h-5 max-w-[40%] min-w-0 shrink-0 items-center">
+        <Badge data-title-status="" size="sm" variant="outline" className="max-w-full">
+          <span className="truncate" dir={textDirection(titleParts.status)}>
+            {titleParts.status}
+          </span>
+        </Badge>
+      </span>
+    );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1582,9 +1589,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </SharedTooltipTrigger>
     );
   const watcherTag =
-    watcherKindLabel === null ? null : (
-      <SidebarWatcherLabel thread={thread} kindLabel={watcherKindLabel} />
+    watcher === null || watcherKindLabel === null ? null : (
+      <SidebarWatcherLabel
+        environmentId={thread.environmentId}
+        startedAtMs={watcher.startedAtMs}
+        kindLabel={watcherKindLabel}
+      />
     );
+  // A waiting row names what it waits on in place of the word, so the title keeps its room.
+  const watcherReplacesWaiting =
+    status === "waiting" && watcherTag !== null && !pendingSync && !isWokeStatus;
+  const looseWatcherTag = watcherReplacesWaiting ? null : watcherTag;
+  const waitingOnWatcher = (word: ReactNode) => (
+    <>
+      <span className="sr-only">{word}</span>
+      {watcherTag}
+    </>
+  );
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1618,22 +1639,28 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {/* Not a live region: a collapsed sidebar is inert, so
             BackgroundThreadAnnouncer and the open thread's
             timeline speak status changes instead. */}
-        {topStatus.label}
-        {status === "preparing" || status === "working" ? (
-          <span aria-hidden>
-            <WorkingDuration
-              environmentId={thread.environmentId}
-              startedAt={resolveWorkingStartedAt(thread)}
-            />
-          </span>
-        ) : status === "waiting" ? (
-          <span aria-hidden>
-            <WorkingDuration
-              environmentId={thread.environmentId}
-              startedAt={thread.latestRun?.completedAt ?? null}
-            />
-          </span>
-        ) : null}
+        {watcherReplacesWaiting ? (
+          waitingOnWatcher(topStatus.label)
+        ) : (
+          <>
+            {topStatus.label}
+            {status === "preparing" || status === "working" ? (
+              <span aria-hidden>
+                <WorkingDuration
+                  environmentId={thread.environmentId}
+                  startedAt={resolveWorkingStartedAt(thread)}
+                />
+              </span>
+            ) : status === "waiting" ? (
+              <span aria-hidden>
+                <WorkingDuration
+                  environmentId={thread.environmentId}
+                  startedAt={thread.latestRun?.completedAt ?? null}
+                />
+              </span>
+            ) : null}
+          </>
+        )}
       </span>
     )
   ) : null;
@@ -1712,13 +1739,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
             {inTerminalTag}
-            {watcherTag}
+            {looseWatcherTag}
             {statusNode ?? timeOrSilence(activityTime)}
           </span>
         );
       case "title":
         return (
           <>
+            {titleStatusTag}
             {title}
             {coordinatedMark}
             {isRegeneratingTitle ? (
@@ -1832,6 +1860,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
+    // Only a folder row shows the waiting word in this slot; an outline row shows its icon alone.
+    const folderCarriesWatcher =
+      watcherReplacesWaiting &&
+      variant !== "outline" &&
+      inFolder &&
+      !(variantAction === "unsnooze" && props.snoozeWakeLabelText !== null);
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -1941,6 +1975,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
+            {titleStatusTag}
             {title}
             {coordinatedMark}
             {outline ? (
@@ -1987,7 +2022,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )}
                 >
                   {inTerminalTag}
-                  {watcherTag}
+                  {folderCarriesWatcher ? null : watcherTag}
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
@@ -2028,7 +2063,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {!outline || sidebarStatusCountsAsWaiting(status) ? topStatus.label : null}
+                      {folderCarriesWatcher
+                        ? waitingOnWatcher(topStatus.label)
+                        : !outline || sidebarStatusCountsAsWaiting(status)
+                          ? topStatus.label
+                          : null}
                     </span>
                   ) : (
                     timeOrSilence(
@@ -2239,7 +2278,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )}
                 >
                   {statusInSlot ? inTerminalTag : null}
-                  {statusInSlot ? watcherTag : null}
+                  {statusInSlot ? looseWatcherTag : null}
                   {statusInSlot && statusNode !== null
                     ? statusNode
                     : statusInSlot

@@ -75,6 +75,33 @@ describe("watcherLabel", () => {
     expect(watcherLabel(running, NOW)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
   });
 
+  const finished = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
+    ...link,
+    watch: { ...link.watch!, checksPending: false },
+  });
+  const dismissed = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
+    ...link,
+    source: "stack-dismissed",
+  });
+
+  it.each([
+    ["finished checks", finished(pullRequest(at(16)))],
+    ["a dismissed link", dismissed(pullRequest(at(16)))],
+  ])("gives no CI label for %s", (_, link) => {
+    expect(watcherLabel(shell({ pullRequests: [link] }), NOW)).toBeNull();
+    expect(watcherLabel(shell({ pullRequests: [link], tasks: [task("command")] }), NOW)).toEqual({
+      kind: "shell",
+      startedAtMs: Date.parse(at(20)),
+    });
+  });
+
+  it("times CI from the watch whose checks are still running", () => {
+    const thread = shell({
+      pullRequests: [finished(pullRequest(at(10))), pullRequest(at(16))],
+    });
+    expect(watcherLabel(thread, NOW)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
+  });
+
   it("puts the pull request watch before an awaited shell", () => {
     const thread = shell({ tasks: [task("command")], pullRequests: [pullRequest(at(16))] });
     expect(watcherLabel(thread, NOW)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
