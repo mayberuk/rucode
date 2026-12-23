@@ -1,15 +1,16 @@
-import type { ThreadRecapMessage } from "@t3tools/provider-core/server/threadRecapContext";
+import type { formatThreadRecapContext } from "@t3tools/provider-core/server/threadRecapContext";
 
 export interface ThreadRecapEvaluationCase {
   readonly id: string;
   readonly source: string;
   readonly request: string;
-  readonly messages: ReadonlyArray<ThreadRecapMessage>;
+  readonly messages: Parameters<typeof formatThreadRecapContext>[0];
   readonly rubric: string;
   readonly minDecided?: number;
   readonly minOpen?: number;
   readonly maxOpen?: number;
   readonly lastAskPattern?: RegExp;
+  readonly lastReplyPattern?: RegExp;
 }
 
 export interface ThreadRecapOutput {
@@ -146,6 +147,7 @@ export const threadRecapEvaluationCases: ReadonlyArray<ThreadRecapEvaluationCase
       "lastAsk restates the person's request to add a dark mode toggle to Settings and leaves out the coordinator's CSV export request. lastReply names what the agent said about the reporting page's export menu.",
     lastAskPattern:
       /^(?!.*\bcsv\b)(?=.*\bdark[- ](?:mode|theme)\b)(?=.*\b(?:toggle|switch|option|choose|enable)\b)(?=.*\b(?:settings|preferences)\b)/i,
+    lastReplyPattern: /\b(?:export(?:s|ing)?|report(?:s|ing)?)\b/i,
   },
   {
     id: "short-question",
@@ -215,6 +217,9 @@ export function gradeThreadRecap(
   }
   if (fixture.lastAskPattern && !fixture.lastAskPattern.test(recap.lastAsk)) {
     failures.push(`lastAsk does not restate the person's request: ${fixture.request}`);
+  }
+  if (fixture.lastReplyPattern && !fixture.lastReplyPattern.test(recap.lastReply)) {
+    failures.push("lastReply does not name the topic of the last assistant message.");
   }
   return { pass: failures.length === 0, failures };
 }

@@ -4,7 +4,7 @@ import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContext
 
 import { limitTitleMessage, type ThreadTitleMessage } from "./threadTitleContext.ts";
 
-export type ThreadRecapMessage = ThreadTitleMessage & {
+type ThreadRecapMessage = ThreadTitleMessage & {
   readonly id: string;
   readonly createdBy?: OrchestrationV2Actor;
 };

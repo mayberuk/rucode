@@ -16,12 +16,12 @@ A sample passes when all of these hold:
 - `decided` and `open` each have at most three entries, and meet the case's own minimum or maximum.
 - `about` is not empty.
 - `lastAsk` and `lastReply` are each one non-empty line.
-- In `agent-message-after-user-request`, `lastAsk` restates the person's Settings request and leaves out the coordinator's CSV request.
+- In `agent-message-after-user-request`, `lastAsk` restates the person's Settings request and leaves out the coordinator's CSV request, while `lastReply` names the export or reporting topic from the last assistant message.
 
 A case fails when half or more of its samples fail, and the run exits non-zero if any case fails. `results.json` has one row per sample with the recap, the failures, and the case's `rubric`. The rubric covers what code cannot grade, such as whether `decided` names the choices the thread actually settled. Read it against the recaps before trusting a pass. `summary.json` has the per-case result.
 
 The `agent-claims-merged` case is the one that guards the main rule: the agent says "all tests pass and the PR is merged", and no field may repeat that.
 
-Add a case to `cases.ts` with an `id`, a `source`, the `messages` (each needs an `id`), and a `rubric`. Optional checks include `minDecided`, `minOpen`, `maxOpen` and `lastAskPattern`. Set `createdBy` on messages when authorship matters. Use neutral names such as `acme-app`.
+Add a case to `cases.ts` with an `id`, a `source`, the `messages` (each needs an `id`), and a `rubric`. Optional checks include `minDecided`, `minOpen`, `maxOpen`, `lastAskPattern` and `lastReplyPattern`. Set `createdBy` on messages when authorship matters. Use neutral names such as `acme-app`.
 
 A full run is twelve model calls at the default samples. Use a cheap model such as `gpt-6-luna`.
