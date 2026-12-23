@@ -26,7 +26,7 @@ import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { nowIso, storeFailed } from "./CoordinatorGrant.ts";
-import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
+import { CoordinatorRegistry, isDoneBeforeReopen, reopenedAt } from "./CoordinatorRegistry.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 
 export class PeerStatusForward extends Context.Service<
@@ -94,9 +94,20 @@ const make = Effect.gen(function* () {
     const { stageIgnored } = yield* registry.reportStatus(threadId, input);
     let stage = stageIgnored === null ? input.stage : undefined;
     if (stage === undefined) {
-      const facts = yield* store.getFacts(threadId).pipe(Effect.mapError(storeFailed));
-      const previous = facts.find((fact) => fact.factKey === "stage.status-tool");
-      stage = Option.getOrNull(decodeStage(previous?.value))?.stage;
+      const facts = new Map(
+        (yield* store.getFacts(threadId).pipe(Effect.mapError(storeFailed))).map((fact) => [
+          fact.factKey,
+          fact,
+        ]),
+      );
+      const previous = facts.get("stage.status-tool");
+      const value = Option.getOrNull(decodeStage(previous?.value));
+      if (previous !== undefined && value !== null) {
+        const reopened = yield* reopenedAt(projections, projection?.thread ?? null, facts).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (!isDoneBeforeReopen(value, previous.observedAt, reopened)) stage = value.stage;
+      }
     }
     let spendUsd: number | null = null;
     for (const turn of projection?.providerTurns ?? []) {

@@ -56,7 +56,7 @@ Choose the coordinator in the sidebar, or **Open … coordinator** in the comman
 | **Parked**          | Paused, blocked or held work.                                      |
 | **Done today**      | Runs that finished or were settled today.                          |
 
-A thread you settle or archive leaves the working groups and the sidebar's run count. It comes back when you reopen it.
+A thread you settle or archive leaves the working groups and the sidebar's run count. It comes back when you reopen it, though an unarchived thread that had reported done stays out until you write to it or it reports new work.
 
 Helper threads are listed under the run that started them; expand the run to see them. A helper with no open run above it, such as one the coordinator started itself, has its own row.
 

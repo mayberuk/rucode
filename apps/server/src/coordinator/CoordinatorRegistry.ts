@@ -330,12 +330,41 @@ interface StageResolution {
   readonly evidence: Parameters<typeof acceptStage>[1];
 }
 
+const REPORTED_STAGE_KEYS = ["stage.status-tool", "stage.coordinator"] as const;
+
+/** When the person last reopened the thread, by unsettling it or writing to it. */
+export const reopenedAt = Effect.fnUntraced(function* (
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  thread: OrchestrationV2AppThread | null,
+  facts: ReadonlyMap<string, StoredFact>,
+) {
+  if (thread === null) return null;
+  // The shell is a costly read and this runs for every linked thread, so read it only for an open done one.
+  const written =
+    thread.settledOverride !== "settled" &&
+    thread.archivedAt === null &&
+    thread.deletedAt === null &&
+    REPORTED_STAGE_KEYS.some((key) => decodeFact(key, facts.get(key))?.value?.stage === "done")
+      ? (yield* projections.getThreadShell(thread.id))?.latestUserAuthoredMessageAt
+      : null;
+  const times = [thread.unsettledAt, written].flatMap((at) =>
+    at == null ? [] : [at.epochMilliseconds],
+  );
+  return times.length === 0 ? null : Math.max(...times);
+});
+
+export const isDoneBeforeReopen = (
+  stage: StageValue,
+  observedAt: IsoDateTime,
+  reopened: number | null,
+) => stage.stage === "done" && reopened !== null && Date.parse(observedAt) < reopened;
+
 function resolveStage(
   facts: ReadonlyMap<string, StoredFact>,
   runs: ReadonlyArray<StoredRun>,
   fallbackObservedAt: IsoDateTime,
   now: Date,
-  unsettledAt: DateTime.Utc | null | undefined,
+  reopened: number | null,
 ): StageResolution {
   const candidates: Array<Fact<StageValue>> = [];
   for (const { view } of runs) {
@@ -349,14 +378,12 @@ function resolveStage(
     });
     break;
   }
-  for (const key of ["stage.status-tool", "stage.coordinator"] as const) {
+  for (const key of REPORTED_STAGE_KEYS) {
     const fact = decodeFact(key, facts.get(key));
     if (fact?.value == null) continue;
-    const reopened =
-      fact.value.stage === "done" &&
-      unsettledAt != null &&
-      Date.parse(fact.observedAt) < unsettledAt.epochMilliseconds;
-    if (!reopened) candidates.push({ ...fact, value: fact.value });
+    if (!isDoneBeforeReopen(fact.value, fact.observedAt, reopened)) {
+      candidates.push({ ...fact, value: fact.value });
+    }
   }
   const fresh = candidates.find((fact) => readFact(fact, [], now).kind === "known");
   const newest = candidates.toSorted(
@@ -486,6 +513,9 @@ const make = Effect.gen(function* () {
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
     const link = links.get(threadId);
     const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    const reopened = yield* reopenedAt(projections, thread, facts).pipe(
+      Effect.mapError(unreadable),
+    );
     const now = yield* DateTime.nowAsDate;
     return {
       facts,
@@ -494,7 +524,7 @@ const make = Effect.gen(function* () {
         runsFor(link, runs),
         link?.createdAt ?? now.toISOString(),
         now,
-        thread?.unsettledAt,
+        reopened,
       ),
     };
   });
@@ -944,7 +974,8 @@ const make = Effect.gen(function* () {
         : { ...stored, value: stored.value };
     };
 
-    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now, thread.unsettledAt);
+    const reopened = yield* reopenedAt(projections, thread, facts);
+    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now, reopened);
     const latestRun = runs[0];
     const runFact: Fact<NonNullable<CoordinatorThreadRecord["run"]["value"]>> =
       latestRun === undefined
@@ -1011,8 +1042,7 @@ const make = Effect.gen(function* () {
             parentThreadId,
             running:
               closedAt === null &&
-              (yield* projections.getThreadShell(thread.id).pipe(Effect.mapError(unreadable)))
-                ?.activeRunId != null,
+              (yield* projections.getThreadShell(thread.id))?.activeRunId != null,
           }
         : null;
     const built: CoordinatorThreadRecord = {
@@ -1046,7 +1076,7 @@ const make = Effect.gen(function* () {
       lastHeardAt: decodeFact("lastHeardAt", facts.get("lastHeardAt"))?.value ?? null,
     };
     return { ...built, group: threadGroup(built, now) };
-  });
+  }, Effect.mapError(unreadable));
 
   const buildRecords = Effect.fnUntraced(function* (only?: ThreadId) {
     const nowDate = yield* DateTime.nowAsDate;

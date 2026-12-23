@@ -6,9 +6,11 @@ import {
   ProviderInstanceId,
   ThreadId,
   type DispatchRunView,
+  MessageId,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import { isRunFinished } from "@t3tools/shared/coordinator";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -602,6 +604,57 @@ describe("a reopened run", () => {
       yield* registry.reportStatus(worker, report("done"));
       assert.strictEqual((yield* stageOf(registry))?.stage, "done");
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  const message = (createdBy: "user" | "agent", at: string) =>
+    ({
+      type: "message.updated",
+      id: EventId.make(`event:message:${at}`),
+      threadId: worker,
+      occurredAt: DateTime.makeUnsafe(at),
+      payload: {
+        createdBy,
+        creationSource: createdBy === "user" ? "web" : "server",
+        id: MessageId.make(`message:${at}`),
+        threadId: worker,
+        runId: null,
+        nodeId: null,
+        role: "user",
+        text: "One more thing",
+        attachments: [],
+        streaming: false,
+        createdAt: DateTime.makeUnsafe(at),
+        updatedAt: DateTime.makeUnsafe(at),
+      },
+    }) satisfies OrchestrationV2DomainEvent;
+
+  it.effect.each([
+    { createdBy: "user", finished: false },
+    { createdBy: "agent", finished: true },
+  ] as const)(
+    "leaves a never settled done run finished after a message by $createdBy: $finished",
+    ({ createdBy, finished }) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const store = yield* CoordinatorStore.CoordinatorStore;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* reportMergedDone(registry);
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+
+        yield* TestClock.adjust("1 minute");
+        yield* sink.write({ events: [message(createdBy, "2026-12-13T10:01:00.000Z")] });
+
+        assert.strictEqual(isRunFinished(yield* registry.record(worker)), finished);
+        const segments = yield* store.listStageSegments({ threadId: worker, since: START });
+        assert.deepStrictEqual(
+          segments.filter((segment) => segment.endedAt === null).map((segment) => segment.stage),
+          finished ? ["done"] : [],
+        );
+
+        yield* TestClock.adjust("1 minute");
+        yield* registry.reportStatus(worker, report("done"));
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+      }).pipe(Effect.provide(testLayer)),
   );
 });
 
